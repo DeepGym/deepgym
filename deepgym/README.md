@@ -1,6 +1,7 @@
 # DeepGym
 
 [![PyPI](https://img.shields.io/pypi/v/deepgym?label=pypi)](https://pypi.org/project/deepgym/)
+[![Docs](https://img.shields.io/badge/docs-deepgym.io-blue)](https://deepgym.io/docs)
 [![CI](https://github.com/DeepGym/deepgym/actions/workflows/deepgym-ci.yml/badge.svg)](https://github.com/DeepGym/deepgym/actions/workflows/deepgym-ci.yml)
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](https://github.com/DeepGym/deepgym/blob/main/LICENSE)
 
@@ -476,6 +477,8 @@ Python 3.10 or later. Optional extras:
 | `deepgym[all]` | Everything above except `lm_eval` and the agent extras |
 
 ## Documentation
+
+The same pages, with search, are at [deepgym.io/docs](https://deepgym.io/docs).
 
 - [Core concepts][concepts]: how a run moves through environment, sandbox, verifier and
   trainer

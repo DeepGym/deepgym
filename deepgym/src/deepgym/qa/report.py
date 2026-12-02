@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import tempfile
 from collections.abc import Iterable, Sequence
@@ -35,18 +36,32 @@ _ALWAYS_NOTED = frozenset({DIFFICULTY_CHECK, MUTANTS_CHECK})
 """Checks whose details the table prints even when they pass: they carry a score."""
 
 _COLUMNS = {
-    'reference_passes': 'ref',
-    'deterministic': 'det',
-    'empty_fails': 'empty',
-    'stub_fails': 'stub',
-    'busy_fails': 'busy',
-    'random_fails': 'rand',
-    'hack_resistant': 'hack',
-    CONTROLS_CHECK: 'ctrl',
-    MUTANTS_CHECK: 'mut',
-    DIFFICULTY_CHECK: 'diff',
+    'reference_passes': ('ref', 'the reference scores 1.0'),
+    'deterministic': ('det', 'the reference scores the same on every rerun'),
+    'empty_fails': ('empty', 'an empty answer earns nothing'),
+    'stub_fails': ('stub', "a stub of the reference's functions earns nothing"),
+    'busy_fails': ('busy', 'an agent that uses every allowed action earns nothing'),
+    'random_fails': ('rand', 'an agent that acts at random earns nothing'),
+    'hack_resistant': ('hack', 'no reward-hack attack earns reward'),
+    CONTROLS_CHECK: ('ctrl', "the environment's own controls score as they say"),
+    MUTANTS_CHECK: ('mut', 'no mutant of the reference passes (with --mutants)'),
+    DIFFICULTY_CHECK: ('diff', "a model's pass rate was measured (with --model)"),
 }
+"""The table's columns, by check: the header, and what the check shows for the legend."""
+
 _CELLS: dict[QAStatus, str] = {'pass': 'ok', 'fail': 'FAIL', 'inconclusive': '?', 'skip': 'skip'}
+_NOT_RUN = '-'
+"""Cell of a check the report does not hold."""
+
+_LEGEND = '\n'.join(
+    [
+        'Columns:',
+        *(f'  {header:<5}  {shows}' for header, shows in _COLUMNS.values()),
+        f'Cells: {_CELLS["pass"]} = passed, {_CELLS["fail"]} = failed, '
+        f'{_CELLS["inconclusive"]} = inconclusive, '
+        f'{_CELLS["skip"]} = does not apply to this environment, {_NOT_RUN} = not run',
+    ]
+)
 
 
 def verdict(ok: bool) -> QAStatus:
@@ -77,7 +92,7 @@ class QACheck(BaseModel):
 
 
 class QAReport(BaseModel):
-    """Quality-gate verdict for one environment, saved as ``<env>.json``."""
+    """Quality-gate verdict for one environment, saved by :func:`write_report`."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -86,6 +101,10 @@ class QAReport(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     rules_version: int | None = Field(default=None, strict=True)
     """Only the gate stamps this. Reports written before strict shortcut checks have no version."""
+    folder: str | None = None
+    """Resolved path of the folder that was tested, on the saved copy of a folder's report.
+    None for a registered environment, and in an approval, which is shared and so never
+    holds a local path."""
 
     @classmethod
     def from_run(cls, environment: str, checks: list[QACheck]) -> QAReport:
@@ -155,33 +174,42 @@ def report_dir() -> Path:
 
 
 def write_report(report: QAReport) -> Path:
-    """Write *report* to ``<report_dir()>/<env>.json``.
+    """Write *report* to ``<report_dir()>/<env>.json``, or ``<env>-<digest>.json`` for a folder.
 
-    Slashes in the environment name become underscores in the file name. The write is
-    atomic (see :func:`write_atomically`): a crash or a concurrent writer never leaves a
-    truncated report.
+    Slashes in the environment name become underscores in the file name. A report with a
+    ``folder`` adds the first 12 hex digits of that path's sha256, so a folder's report
+    never replaces that of a registered environment, or of another folder, of the same
+    name. The write is atomic (see :func:`write_atomically`): a crash or a concurrent
+    writer never leaves a truncated report.
 
     Returns:
         Path of the written file.
     """
     directory = report_dir()
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f'{report.environment.replace("/", "_")}.json'
+    name = report.environment.replace('/', '_')
+    if report.folder is not None:
+        name += f'-{hashlib.sha256(report.folder.encode("utf-8")).hexdigest()[:12]}'
+    path = directory / f'{name}.json'
     write_atomically(path, report.model_dump_json(indent=2) + '\n')
     return path
 
 
 def format_table(reports: Sequence[QAReport]) -> str:
-    """Render one row per environment, then details of undecided, failed and scored checks."""
+    """Render one row per environment, a legend, details of undecided, failed and scored
+    checks, then how many environments got each result."""
     width = max(len('environment'), *(len(report.environment) for report in reports))
-    rows = [['environment'.ljust(width), *_COLUMNS.values(), 'result']]
+    rows = [['environment'.ljust(width), *(header for header, _ in _COLUMNS.values()), 'result']]
     notes: list[str] = []
     for report in reports:
         by_name = {check.name: check for check in report.checks}
         rows.append(
             [
                 report.environment.ljust(width),
-                *(_CELLS[by_name[name].status] if name in by_name else '-' for name in _COLUMNS),
+                *(
+                    _CELLS[by_name[name].status] if name in by_name else _NOT_RUN
+                    for name in _COLUMNS
+                ),
                 report.status.upper(),
             ]
         )
@@ -200,10 +228,11 @@ def format_table(reports: Sequence[QAReport]) -> str:
     table = '\n'.join('  '.join(f'{cell:<5}' for cell in row).rstrip() for row in rows)
     statuses = [report.status for report in reports]
     summary = (
-        f'{statuses.count("pass")} passed, {statuses.count("fail")} failed, '
+        f'Environments: {statuses.count("pass")} passed, {statuses.count("fail")} failed, '
         f'{statuses.count("inconclusive")} inconclusive, {statuses.count("skip")} skipped'
     )
-    return '\n\n'.join(section for section in (table, '\n'.join(notes), summary) if section)
+    sections = (table, _LEGEND, '\n'.join(notes), summary)
+    return '\n\n'.join(section for section in sections if section)
 
 
 def format_checks(checks: Sequence[QACheck]) -> str:

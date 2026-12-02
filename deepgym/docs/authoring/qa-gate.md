@@ -207,10 +207,23 @@ that `ran` and those `not_run`.
 
 The command exits 0 when the checked environments pass (skipped ones alongside are fine),
 1 if any fails, and 2 if none fails but some are inconclusive or none could be checked.
-`--json` prints the reports as JSON.
+`--json` prints the reports as JSON. Otherwise it prints a table with one row per
+environment, followed by a legend for its columns and cells, the number of environments
+with each result, and where each report was saved.
 
-It writes one report per environment to `~/.deepgym/qa/<env>.json` (set `DEEPGYM_QA_DIR`
-to change it); the [DeepGym UI](../console.md) shows them.
+A name that is an existing folder is tested as that folder, and the command prints the
+folder it uses (on stderr with `--json`). A name that is both a folder in the working
+directory and a registered environment is refused, and nothing runs: a folder never
+stands in for a registered environment unasked. Write `./NAME` to test the folder, or run
+the command from another directory to test the registered environment.
+
+It writes one report per environment under `~/.deepgym/qa/` (set `DEEPGYM_QA_DIR` to
+change it); the [DeepGym UI](../console.md) shows them. A registered environment is saved
+as `<env>.json`. A folder is saved as `<name>-<digest>.json`, where the digest is the
+first 12 hex digits of the sha256 of the folder's resolved path, so its report never
+replaces that of a registered environment or another folder of the same name. That saved
+report holds the path as `folder`. It is `null` everywhere else: for a registered
+environment, in `--json` output and in an approval.
 
 ```json
 {

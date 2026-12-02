@@ -12,9 +12,9 @@ import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
-from deepgym import cli_screen
+from deepgym import __version__, cli_screen
 from deepgym.factory.scaffold import KINDS
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
 from deepgym.models import DIFFICULTIES
@@ -33,6 +33,7 @@ def _build_parser() -> argparse.ArgumentParser:
         prog='deepgym',
         description='DeepGym — managed RL training and evaluation infrastructure',
     )
+    parser.add_argument('--version', action='version', version=f'deepgym {__version__}')
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('list', help='List registered environment names')
     cli_screen.add_arguments(
@@ -40,11 +41,29 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     # ── run ────────────────────────────────────────────────────────────
-    run_p = sub.add_parser('run', help='Run a single episode')
-    run_p.add_argument('--task', required=True, help='Task description / prompt')
-    run_p.add_argument('--verifier', required=True, help='Path to verifier Python file')
+    run_p = sub.add_parser(
+        'run',
+        help='Run a single episode',
+        description='Score one solution against an environment (ENV), or against a task and '
+        'verifier (--task and --verifier). Exits 0 when the result is PASS, 1 when it is '
+        'FAIL and 2 when the run got no verdict (ERROR).',
+    )
+    run_p.add_argument(
+        'env',
+        nargs='?',
+        default=None,
+        metavar='ENV',
+        help='Environment folder (any existing directory) or registered environment name',
+    )
+    run_p.add_argument('--task', default=None, help='Task description / prompt')
+    run_p.add_argument('--verifier', default=None, help='Path to verifier Python file')
     run_p.add_argument('--solution', required=True, help='Path to solution Python file')
-    run_p.add_argument('--timeout', type=int, default=30, help='Execution timeout in seconds')
+    run_p.add_argument(
+        '--timeout',
+        type=int,
+        default=None,
+        help="Execution timeout in seconds (default: the environment's own, 30 without ENV)",
+    )
     run_p.add_argument('--snapshot', default=None, help='Pre-built sandbox snapshot name')
 
     # ── run-batch ─────────────────────────────────────────────────────
@@ -426,28 +445,69 @@ def _cmd_list(_args: argparse.Namespace) -> None:
         print(entry_label(entry))
 
 
+def _env_target(name: str) -> str | Path:
+    """Return *name* as a folder Path if it is an existing directory, else as a registered name.
+
+    Raises:
+        ValueError: If *name* is a folder here and also a name the registry knows. A folder
+            in the working directory never stands in for a registered environment unasked:
+            its verifier runs on this machine.
+    """
+    from deepgym.registry import UnknownEnvironmentError, environment_dir
+
+    path = Path(name)
+    if not path.is_dir():
+        return name
+    try:
+        environment_dir(name)
+    except UnknownEnvironmentError:  # a path, or a name no registered environment has
+        return path
+    except ValueError:  # known to the registry but not loadable, or it fits several
+        pass
+    raise ValueError(
+        f'{name} is both a folder here and a registered environment. Write ./{name} to use '
+        'the folder, or run this command from another directory to use the registered '
+        'environment.'
+    )
+
+
 def _cmd_run(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
     from deepgym.models import Environment
+    from deepgym.registry import load_environment, load_environment_dir
+    from deepgym.sandbox import error_result
 
-    task_value = _read_file_or_string(args.task)
-    verifier_code = _read_file_or_string(args.verifier)
-    solution_code = _read_file_or_string(args.solution)
+    # ENV stands in for --task and --verifier: one form or the other, never a mix.
+    has_env = args.env is not None
+    if has_env == (args.task is not None) or has_env == (args.verifier is not None):
+        print('Error: give either ENV or --task with --verifier', file=sys.stderr)
+        sys.exit(2)
 
-    env = Environment(
-        task=task_value,
-        verifier_code=verifier_code,
-        difficulty='medium',
-        timeout=args.timeout,
-        snapshot=args.snapshot,
-    )
-
-    dg = DeepGym()
     start = time.perf_counter()
-    result = dg.run(env, solution_code)
+    try:
+        if has_env:
+            target = _env_target(args.env)
+            if isinstance(target, Path):
+                print(f'Using the folder {target.resolve()}')
+                env = load_environment_dir(target)
+            else:
+                env = load_environment(target)
+        else:
+            env = Environment(
+                task=_read_file_or_string(args.task),
+                verifier_code=_read_file_or_string(args.verifier),
+                difficulty='medium',
+            )
+        given = {'timeout': args.timeout, 'snapshot': args.snapshot}
+        env = env.model_copy(update={k: v for k, v in given.items() if v is not None})
+        result = DeepGym().run(env, _read_file_or_string(args.solution))
+    except Exception as exc:
+        # Nothing was judged, so this is an error and exit 2, never exit 1 like a FAIL.
+        result = error_result(exc)
     elapsed = time.perf_counter() - start
 
     _print_run_result(result, elapsed)
+    _exit_for(_verdict(result).split()[0].lower())  # the word shown: pass, fail or error
 
 
 def _cmd_run_batch(args: argparse.Namespace) -> None:
@@ -569,7 +629,11 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     if args.all:
         targets: list[str | Path] = [entry_label(entry) for entry in list_environments()]
     else:
-        targets = [Path(name) if Path(name).is_dir() else name for name in args.envs]
+        try:
+            targets = [_env_target(name) for name in args.envs]
+        except ValueError as exc:
+            print(f'Error: {exc}', file=sys.stderr)
+            sys.exit(1)
     if not targets:
         print('Error: name at least one environment or pass --all', file=sys.stderr)
         sys.exit(1)
@@ -587,6 +651,10 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     if args.model and args.mode in ('local', 'auto'):
         _guard_local_model_code(args.mode, args.allow_local_exec)
 
+    notices = sys.stderr if args.json else sys.stdout  # --json keeps stdout pure JSON
+    for target in targets:
+        if isinstance(target, Path):
+            print(f'Using the folder {target.resolve()}', file=notices)
     client = client_from_env(args.model) if args.model else None
     dg = DeepGym(mode=args.mode)
     options = QAOptions(
@@ -594,15 +662,20 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     )
     with contextlib.ExitStack() as stack:
         folder = targets[0]
+        named = targets
         if args.approve:
             # QA runs on a private copy, so the approval names exactly the files tested.
             targets = [stack.enter_context(snapshot(folder))]
             tested = content_hashes(targets[0])
-        reports = []
-        for target in targets:
+        reports, saved = [], []
+        for target, origin in zip(targets, named):
             report = run_qa(target, dg, options)
-            write_report(report)
             reports.append(report)
+            if isinstance(origin, Path):
+                # Only the saved copy names the user's folder: --json output and an
+                # approval, which is shared, hold no local path.
+                report = report.model_copy(update={'folder': str(origin.resolve())})
+            saved.append(write_report(report))
         unproven = missing_evidence(reports[0])
         approval = None
         if args.approve and reports[0].passed and not unproven:
@@ -614,6 +687,10 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         print(json.dumps([report.model_dump(mode='json') for report in reports], indent=2))
     else:
         print(format_table(reports))
+        if args.all:
+            print(f'Reports saved in {saved[0].parent}')
+        else:
+            print('\n'.join(f'Report saved: {path}' for path in saved))
     if approval is not None:
         print(f'Approved: {approval}', file=sys.stderr)
     elif args.approve and reports[0].passed:
@@ -624,8 +701,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     _exit_for(overall(report.status for report in reports))
 
 
-def _exit_for(status: QAStatus) -> None:
-    """Exit 1 on 'fail', 2 on 'inconclusive' or 'skip' (not everything was verified)."""
+def _exit_for(status: QAStatus | Literal['error']) -> None:
+    """Exit 1 on 'fail'; 2 on 'inconclusive', 'skip' or 'error' (not everything was verified)."""
     if status != 'pass':
         sys.exit(1 if status == 'fail' else 2)
 
@@ -634,7 +711,7 @@ def _cmd_new(args: argparse.Namespace) -> None:
     from deepgym.factory.scaffold import scaffold
 
     path = scaffold(args.name, args.kind, Path(args.dir))
-    print(f'Created {path}:')
+    print(f'Created {path} from the longest_run example (--kind {args.kind}):')
     for file in sorted(p.relative_to(path).as_posix() for p in path.rglob('*') if p.is_file()):
         print(f'  {file}')
     print(

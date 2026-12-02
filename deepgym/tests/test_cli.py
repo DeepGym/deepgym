@@ -1,5 +1,6 @@
 """Tests for deepgym.cli -- CLI argument parsing and basic execution."""
 
+import hashlib
 import json
 import sys
 from functools import partial
@@ -20,14 +21,22 @@ from deepgym.cli import (
     main,
 )
 from deepgym.console.app import create_app
-from deepgym.core import build_batch_result, build_eval_result
+from deepgym.core import DeepGym, build_batch_result, build_eval_result
 from deepgym.exceptions import SandboxError
+from deepgym.factory.scaffold import scaffold
 from deepgym.integrations.zai import ZaiChatClient
-from deepgym.models import RunResult
+from deepgym.models import Environment, RunResult
 from deepgym.qa import QACheck, QAReport
 from deepgym.sandbox import error_result
+from tests.test_factory import _cli
 
 ENVS_DIR = Path(__file__).resolve().parent.parent / 'src' / 'deepgym' / 'envs'
+
+_BOTH = (
+    '{name} is both a folder here and a registered environment. Write ./{name} to use the '
+    'folder, or run this command from another directory to use the registered environment.'
+)
+"""How `run` and `qa` refuse a bare name that is a folder here and a name the registry knows."""
 
 
 class TestCLIHelp:
@@ -58,6 +67,10 @@ class TestCLIHelp:
         assert exc_info.value.code == 0
         captured = capsys.readouterr()
         assert 'deepgym' in captured.out.lower() or 'usage' in captured.out.lower()
+
+    def test_version_prints_the_installed_version(self, capsys: pytest.CaptureFixture) -> None:
+        assert _cli('--version') == 0
+        assert capsys.readouterr().out == f'deepgym {deepgym.__version__}\n'
 
 
 def test_list_prints_loadable_python_fix_tasks(
@@ -114,7 +127,7 @@ class TestBuildParser:
         assert args.task == 'test'
         assert args.verifier == 'v.py'
         assert args.solution == 's.py'
-        assert args.timeout == 30  # default
+        assert args.timeout is None  # the environment's own: 30 for a task and verifier
 
     def test_audit_subcommand_parses(self) -> None:
         parser = _build_parser()
@@ -369,7 +382,8 @@ class TestReadFileOrString:
 
 
 class TestCLIRunSubcommand:
-    """Verify the run subcommand executes with example files."""
+    """Verify the run subcommand scores an environment, or a task and verifier, and sets
+    the exit code from the verdict."""
 
     def test_run_with_example_files(self, capsys: pytest.CaptureFixture) -> None:
         sorting_dir = ENVS_DIR / 'python_sorting'
@@ -391,6 +405,109 @@ class TestCLIRunSubcommand:
 
         captured = capsys.readouterr()
         assert 'PASS' in captured.out
+
+    def test_run_with_a_task_and_verifier_exits_one_on_a_wrong_answer(
+        self, capsys: pytest.CaptureFixture
+    ) -> None:
+        sorting_dir = ENVS_DIR / 'python_sorting'
+        task, verifier = str(sorting_dir / 'task.md'), str(sorting_dir / 'verifier.py')
+        wrong = 'def sort_list(lst):\n    return lst\n'
+
+        assert _cli('run', '--task', task, '--verifier', verifier, '--solution', wrong) == 1
+        assert 'Result:  FAIL' in capsys.readouterr().out
+
+    def test_run_scores_an_environment_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        """A folder name no registered environment has needs no ./ (deepgym new X, run X)."""
+        path = scaffold('word_stats', 'function', tmp_path)
+        wrong = tmp_path / 'wrong.py'
+        wrong.write_text('def longest_run(values):\n    return 0\n', encoding='utf-8')
+        monkeypatch.chdir(tmp_path)
+
+        assert _cli('run', 'word_stats', '--solution', 'word_stats/reference_solution.py') == 0
+        passed = capsys.readouterr().out
+        assert _cli('run', str(path), '--solution', str(wrong)) == 1
+        failed = capsys.readouterr().out
+
+        assert 'Result:  PASS' in passed and 'Result:  FAIL' in failed
+        assert f'Using the folder {path.resolve()}\n' in passed
+
+    def test_run_refuses_a_name_that_is_both_a_folder_and_a_registered_environment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        """A folder in the working directory never stands in for a registered environment:
+        ./NAME selects it, and the bare name selects the registered one where no folder is.
+
+        The folder's reference would pass the folder and fail the registered environment,
+        so an ERROR with exit 2 means that neither ran."""
+        folder = scaffold('reverse_string', 'function', tmp_path).resolve()
+        mine = str(folder / 'reference_solution.py')
+        registered = str(ENVS_DIR / 'reverse_string' / 'reference_solution.py')
+        (tmp_path / 'elsewhere').mkdir()
+
+        monkeypatch.chdir(tmp_path)
+        assert _cli('run', 'reverse_string', '--solution', mine) == 2
+        refused = capsys.readouterr().out
+        assert _cli('run', './reverse_string', '--solution', mine) == 0
+        from_folder = capsys.readouterr().out
+        monkeypatch.chdir(tmp_path / 'elsewhere')
+        assert _cli('run', 'reverse_string', '--solution', registered) == 0
+        from_registry = capsys.readouterr().out
+
+        assert 'Result:  ERROR' in refused and _BOTH.format(name='reverse_string') in refused
+        assert 'Result:  PASS' in from_folder and f'Using the folder {folder}\n' in from_folder
+        assert 'Result:  PASS' in from_registry and 'Using the folder' not in from_registry
+
+    def test_run_exits_two_without_a_verdict(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture
+    ) -> None:
+        """An environment that cannot run or cannot be loaded is an error, never a FAIL."""
+        path = scaffold('word_stats', 'function', tmp_path)
+        reference = str(path / 'reference_solution.py')
+        (path / 'variants.py').write_text('raise RuntimeError("broken")\n', encoding='utf-8')
+
+        assert _cli('run', str(path), '--solution', reference) == 2
+        broken = capsys.readouterr().out
+        assert _cli('run', 'no_such_env', '--solution', reference) == 2
+        missing = capsys.readouterr().out
+
+        assert 'Result:  ERROR' in broken and 'RuntimeError: broken' in broken
+        assert 'Result:  ERROR' in missing and "Environment 'no_such_env' not found" in missing
+
+    @pytest.mark.parametrize(
+        'args',
+        [
+            ['reverse_string', '--task', 't'],
+            ['reverse_string', '--verifier', 'v'],
+            ['--task', 't'],
+            [],
+        ],
+    )
+    def test_run_takes_an_environment_or_a_task_and_verifier(
+        self, args: list[str], capsys: pytest.CaptureFixture
+    ) -> None:
+        assert _cli('run', *args, '--solution', 's.py') == 2
+        assert 'Error: give either ENV or --task with --verifier' in capsys.readouterr().err
+
+    def test_run_keeps_the_environment_timeout_unless_one_is_passed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        path = scaffold('word_stats', 'function', tmp_path)
+        metadata = json.loads((path / 'metadata.json').read_text(encoding='utf-8'))
+        metadata['timeout'] = 7
+        (path / 'metadata.json').write_text(json.dumps(metadata), encoding='utf-8')
+        timeouts: list[int] = []
+
+        def run(self: DeepGym, env: Environment, model_output: str) -> RunResult:
+            timeouts.append(env.timeout)
+            return _OK
+
+        monkeypatch.setattr(DeepGym, 'run', run)
+
+        assert _cli('run', str(path), '--solution', 'x') == 0
+        assert _cli('run', str(path), '--solution', 'x', '--timeout', '9') == 0
+        assert timeouts == [7, 9]
 
 
 class TestCLICreateSubcommand:
@@ -559,6 +676,95 @@ class TestCLIQASubcommand:
             main()
 
         assert exc_info.value.code == 1
+
+    def test_qa_table_says_where_the_report_was_saved(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path))
+
+        assert _cli('qa', 'reverse_string', '--reruns', '0') == 0
+
+        out = capsys.readouterr().out
+        assert 'Environments: 1 passed, 0 failed, 0 inconclusive, 0 skipped\n' in out
+        assert out.endswith(f'Report saved: {tmp_path / "reverse_string.json"}\n')
+
+    def test_qa_all_names_the_report_directory_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path))
+        entries = [{'path': f'environments/{name}'} for name in ('one', 'two', 'three')]
+        monkeypatch.setattr('deepgym.registry.list_environments', lambda: entries)
+        check = QACheck(name='empty_fails', status='pass', details='')
+        monkeypatch.setattr(
+            'deepgym.qa.run_qa', lambda name, *args: QAReport(environment=name, checks=[check])
+        )
+
+        assert _cli('qa', '--all') == 0
+
+        out = capsys.readouterr().out
+        assert out.endswith(f'Reports saved in {tmp_path}\n') and out.count('saved') == 1
+        assert len(list(tmp_path.glob('*.json'))) == 3
+
+    @pytest.mark.parametrize('name', ['reverse_string', 'debug_fix'])
+    def test_qa_refuses_a_name_that_is_both_a_folder_and_a_registered_environment(
+        self,
+        name: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture,
+    ) -> None:
+        """A folder in the working directory never stands in for a registered environment,
+        not even for one the registry knows but will not load (debug_fix). Nothing runs."""
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+        scaffold(name, 'function', tmp_path)
+        monkeypatch.chdir(tmp_path)
+        ran: list[tuple[object, ...]] = []
+        monkeypatch.setattr('deepgym.qa.run_qa', lambda *args: ran.append(args))
+
+        assert _cli('qa', 'two_sum', name, '--reruns', '0') == 1
+
+        assert capsys.readouterr().err == f'Error: {_BOTH.format(name=name)}\n'
+        assert not ran and not (tmp_path / 'reports').exists()
+
+    def test_qa_says_which_folder_it_tests_and_keeps_its_report_apart(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        """./NAME tests a folder named like a registered environment, the bare name tests
+        the registered one where no such folder is, and both keep a report."""
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+        folder = scaffold('reverse_string', 'function', tmp_path).resolve()
+        (tmp_path / 'elsewhere').mkdir()
+
+        monkeypatch.chdir(tmp_path)
+        assert _cli('qa', './reverse_string', '--reruns', '0') == 0
+        mine = capsys.readouterr().out
+        monkeypatch.chdir(tmp_path / 'elsewhere')
+        assert _cli('qa', 'reverse_string', '--reruns', '0') == 0
+        registered = capsys.readouterr().out
+
+        assert mine.startswith(f'Using the folder {folder}\n')
+        assert 'Using the folder' not in registered
+        digest = hashlib.sha256(str(folder).encode('utf-8')).hexdigest()[:12]
+        saved = {
+            path.name: json.loads(path.read_text(encoding='utf-8'))['folder']
+            for path in (tmp_path / 'reports').iterdir()
+        }
+        assert saved == {'reverse_string.json': None, f'reverse_string-{digest}.json': str(folder)}
+        assert f'Report saved: {tmp_path / "reports" / f"reverse_string-{digest}.json"}\n' in mine
+
+    def test_qa_json_prints_the_folder_on_stderr(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        """A folder name no registered environment has needs no ./ (deepgym new X, qa X)."""
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+        folder = scaffold('word_stats', 'function', tmp_path).resolve()
+        monkeypatch.chdir(tmp_path)
+
+        assert _cli('qa', 'word_stats', '--reruns', '0', '--json') == 0
+
+        out, err = capsys.readouterr()
+        assert json.loads(out)[0]['environment'] == 'word_stats'
+        assert f'Using the folder {folder}\n' in err
 
 
 class TestCLIQALocalExecGuard:

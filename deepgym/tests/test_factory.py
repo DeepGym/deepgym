@@ -98,7 +98,7 @@ def test_scaffold_renders_every_template(kind: str, tmp_path: Path) -> None:
 
     assert path == tmp_path / 'word_stats'
     assert _files(path) == _FILES[kind]
-    assert (path / 'task.md').read_text(encoding='utf-8').startswith('# Word Stats\n')
+    assert (path / 'task.md').read_text(encoding='utf-8').startswith('# Longest run\n')
     assert json.loads((path / 'metadata.json').read_text(encoding='utf-8'))['name'] == 'word_stats'
     assert not any('$' in (path / rel).read_text(encoding='utf-8') for rel in _files(path))
 
@@ -139,7 +139,8 @@ def test_cli_new_lists_the_files(tmp_path: Path, capsys: pytest.CaptureFixture) 
     assert _cli('new', 'word_stats', '--kind', 'script', '--dir', str(tmp_path)) == 0
 
     out = capsys.readouterr().out
-    assert f'Created {tmp_path / "word_stats"}:' in out
+    folder = tmp_path / 'word_stats'
+    assert out.startswith(f'Created {folder} from the longest_run example (--kind script):\n')
     assert '  verifier.py\n' in out
     assert f'deepgym check {tmp_path / "word_stats"}' in out
     assert _cli('new', 'word_stats', '--kind', 'script', '--dir', str(tmp_path)) == 1
@@ -574,6 +575,23 @@ def test_qa_json_output_stays_parseable_when_approving(
     assert f'Approved: {path / APPROVAL_FILE}' in out.err
 
 
+def test_qa_approve_names_the_folder_in_the_saved_report_but_never_in_the_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The saved report names the user's folder, not the copy QA ran on; approval.json is
+    committed and shared, so it holds no local path."""
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+    path = scaffold('env', 'function', tmp_path)
+
+    assert _cli('qa', str(path), '--reruns', '1', '--approve', '--by', 'Jane Doe') == 0
+
+    (saved,) = (tmp_path / 'reports').iterdir()
+    assert json.loads(saved.read_text(encoding='utf-8'))['folder'] == str(path.resolve())
+    approval = (path / APPROVAL_FILE).read_text(encoding='utf-8')
+    assert json.loads(approval)['report']['folder'] is None
+    assert str(tmp_path.resolve()) not in approval and local_runs_root() not in approval
+
+
 def test_qa_does_not_approve_a_failing_env(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
@@ -791,6 +809,16 @@ def test_approval_records_keep_lint_warnings_marked_advisory(tmp_path: Path) -> 
     lint = json.loads(record.read_text(encoding='utf-8'))['lint']
     assert lint == {'advisory': True, 'note': ADVISORY_NOTE, 'warnings': ['verifier.py:9 x']}
     assert 'never evidence' in lint['note']
+
+
+def test_an_approval_never_holds_the_folder_path_of_a_saved_report(tmp_path: Path) -> None:
+    path = scaffold('env', 'function', tmp_path)
+    saved = _passing_report().model_copy(update={'folder': str(path.resolve())})
+
+    record = approve(path, saved, 'Jane', content_hashes(path), [])
+
+    text = record.read_text(encoding='utf-8')
+    assert json.loads(text)['report']['folder'] is None and str(tmp_path) not in text
 
 
 def test_content_hashes_cover_every_input_but_the_record_and_own_git(tmp_path: Path) -> None:

@@ -212,7 +212,8 @@ def approve(
         approved_at=datetime.now(timezone.utc),
         deepgym_version=__version__,
         hashes=hashes,
-        report=report,
+        # An approval is shared, so it never holds the local path a saved report carries.
+        report=report.model_copy(update={'folder': None}),
         lint=LintRecord(warnings=list(lint)),
     )
     try:

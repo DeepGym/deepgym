@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `deepgym run ENV --solution FILE` scores a solution against an environment folder or a registered environment, with the support files, timeouts and verifier mode its `metadata.json` names. Use it for a folder from `deepgym new`: `--task` and `--verifier` alone leave out `variants.py`, so that run ends in `ERROR (import_error)`. The two flags still work without `ENV`, and `--timeout` replaces the environment's own only when passed.
+
+- `deepgym run` exits 0 on PASS, 1 on FAIL and 2 when the run got no verdict, which includes an environment that cannot be loaded or run. It used to exit 0 whatever the result.
+
+- `deepgym new` says in its first line that the folder holds the `longest_run` example, and the example's `task.md` is headed `Longest run` instead of the name you gave.
+
+- The `deepgym qa` table explains its columns and cells in a legend, starts its count with `Environments:`, and prints where each report was saved (the directory once with `--all`).
+
+- `deepgym --version` prints the installed version.
+
+- `deepgym qa` and `deepgym run` refuse a name that is both a folder in the working directory and a registered environment, where `qa` used to test the folder without saying so: write `./NAME` for the folder, or run the command from another directory for the registered environment. `qa` exits 1 and `run` exits 2, and nothing runs. A name the registry knows but will not load is refused the same way: `deepgym.registry` now raises `UnknownEnvironmentError`, a `ValueError`, only for a path or a name no environment has. Both commands print the folder they use when a name is an existing folder (on stderr with `qa --json`). A folder's QA report is saved as `<name>-<digest>.json` and holds the folder's path as `folder`, so it no longer replaces the report of a registered environment, or of another folder, of the same name. `QAReport` gains that optional field, which is `null` for a registered environment, in `--json` output and in `approval.json`. A folder's report saved by an earlier version stays as `<name>.json` until you delete it.
+
 - Harbor imports declared artifacts, supports a shared `/tmp` workdir with an
   explicit artifact list, and uses the task's verifier image for grading. QA replays
   shipped canaries and probes constant JSON answers and workspace junk. A completed

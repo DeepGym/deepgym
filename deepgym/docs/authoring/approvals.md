@@ -20,7 +20,8 @@ tested. The folder must be self-contained: no symlinks, and no support files out
 
 ## What it holds
 
-- The full QA report, including the QA rules version that produced it.
+- The full QA report, including the QA rules version that produced it. It never names
+  the folder on your machine: only the report saved under `~/.deepgym/qa/` does.
 - A sha256 and the permission bits of every file in the folder, and the permission bits
   of every directory, hidden ones too, so even a `.DS_Store` Finder adds makes it stale.
   `approval.json` itself and the folder's top-level `.git` are left out.

@@ -1,7 +1,8 @@
 # CLI reference
 
 This page lists every `deepgym` command with its main flags. Run
-`deepgym <command> --help` for the full list.
+`deepgym <command> --help` for the full list, and `deepgym --version` for the installed
+version.
 
 Flags that take a task, verifier or solution (`--task`, `--verifier`, `--solution`) accept
 a file path or the text itself. `run`, `run-batch` and `eval` use the default client
@@ -11,15 +12,22 @@ a file path or the text itself. `run`, `run-batch` and `eval` use the default cl
 
 | Command | What it does | Main flags |
 |---|---|---|
-| `deepgym run` | Score one solution against a task and verifier | `--task`, `--verifier`, `--solution` (required); `--timeout` (default 30 s), `--snapshot` |
+| `deepgym run [ENV]` | Score one solution against an environment folder or a registered environment, or against a task and verifier | `--solution` (required); `ENV`, or `--task` and `--verifier`; `--timeout` (default: the environment's own, 30 s without `ENV`), `--snapshot` |
 | `deepgym run-batch` | Score every `.py` file in a folder | `--task`, `--verifier`, `--solutions-dir` (required); `--max-parallel` (default 10), `--timeout`, `--snapshot` |
 | `deepgym eval` | Score solutions against a suite of built-in environments | `--suite` (`easy`, `medium`, `coding`, `tool-use`, `all` or a family), `--solutions-dir` with one `<env>.py` per environment; `--max-parallel` (default 100) |
 | [`deepgym screen`](screen.md) | Measure full-credit rate and reward variance over repeated attempts | Task names, folders, `--suite` or `--harbor`, plus `--model`, `--agent`, `--mode`, `--attempts`, `--min-valid`, `--out`, `--keep`, `--gate` |
 
 ```bash
+deepgym run word_stats --solution solution.py   # a folder from deepgym new, or a registered name
 deepgym run --task task.md --verifier verifier.py --solution solution.py
 deepgym eval --suite dynamic-programming --solutions-dir solutions/
 ```
+
+`run` loads `ENV` as `qa` does: the folder if `ENV` is an existing directory, otherwise the
+registered environment of that name. A folder brings what its `metadata.json` names
+(support files, timeouts, verifier mode), which `--task` and `--verifier` alone do not, so
+use `ENV` for a folder from `deepgym new`. `run` exits 0 on `PASS`, 1 on `FAIL` and 2 when
+the run got no verdict.
 
 A run without a verdict prints as `ERROR (<error_type>)` with its cause, and totals show
 the judged numbers beside the headline ones, for example
@@ -39,7 +47,11 @@ the judged numbers beside the headline ones, for example
 
 `check` exits 0 when every check passes, 1 if any fails, and 2 if some are inconclusive.
 `qa` exits 0 when the checked environments pass, 1 if any fails, and 2 if none fails but
-some are inconclusive or none could be checked. See [new, check, qa](authoring/new-check-qa.md)
+some are inconclusive or none could be checked. `run` and `qa` print the folder they use
+when a name is an existing folder. They refuse a name that is both a folder in the working
+directory and a registered environment, so a folder never stands in for a registered
+environment unasked: write `./NAME` for the folder, or run the command from another
+directory for the registered environment. See [new, check, qa](authoring/new-check-qa.md)
 and [the QA gate](authoring/qa-gate.md).
 
 ## Audits

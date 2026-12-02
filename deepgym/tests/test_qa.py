@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -261,6 +263,7 @@ def test_write_report_uses_the_console_format(
         'checks',
         'created_at',
         'rules_version',
+        'folder',
     }
     assert data['environment'] == 'cyber/toy'
     assert (data['status'], data['passed']) == ('fail', False)
@@ -268,6 +271,25 @@ def test_write_report_uses_the_console_format(
         {'name': 'reference_passes', 'status': 'fail', 'passed': False, 'details': 'score 0.00'}
     ]
     assert datetime.fromisoformat(data['created_at'].replace('Z', '+00:00')).tzinfo is not None
+
+
+def test_write_report_keeps_a_folder_apart_from_a_registered_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path))
+    registered = QAReport(environment='coin_change', checks=[])
+    mine = registered.model_copy(update={'folder': '/work/coin_change'})
+    other = registered.model_copy(update={'folder': '/other/coin_change'})
+
+    paths = [write_report(report) for report in (registered, mine, other)]
+
+    digests = [hashlib.sha256(report.folder.encode()).hexdigest()[:12] for report in (mine, other)]
+    assert [path.name for path in paths] == [
+        'coin_change.json',
+        f'coin_change-{digests[0]}.json',
+        f'coin_change-{digests[1]}.json',
+    ]
+    assert json.loads(paths[1].read_text(encoding='utf-8'))['folder'] == '/work/coin_change'
 
 
 @pytest.mark.parametrize(
@@ -310,7 +332,23 @@ def test_format_table_lists_failures_and_a_summary() -> None:
     assert 'e: mutants_killed: mutation score 3/3' in format_table(
         [QAReport(environment='e', checks=[scored])]
     )
-    assert table.endswith('1 passed, 1 failed, 1 inconclusive, 1 skipped')
+    assert table.endswith('\n\nEnvironments: 1 passed, 1 failed, 1 inconclusive, 1 skipped')
+
+
+def test_format_table_explains_every_column_and_cell_once() -> None:
+    check = QACheck(name='empty_fails', status='pass', details='')
+
+    table = format_table([QAReport(environment=env, checks=[check]) for env in ('a', 'b')])
+
+    header, *_, cells = table.partition('\n\nEnvironments: ')[0].splitlines()
+    columns = header.split()[1:-1]
+    assert columns == 'ref det empty stub busy rand hack ctrl mut diff'.split()
+    for column in columns:
+        assert len(re.findall(rf'^  {column} +\S', table, re.MULTILINE)) == 1
+    assert cells == (
+        'Cells: ok = passed, FAIL = failed, ? = inconclusive, '
+        'skip = does not apply to this environment, - = not run'
+    )
 
 
 # ---------------------------------------------------------------------------

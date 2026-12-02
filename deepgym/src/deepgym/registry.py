@@ -646,11 +646,17 @@ def load_environment(name: str, variant: int = 0) -> Environment | MultiTurnEnvi
     return _load_env_from_dir(env_dir, metadata=entry, variant=variant)
 
 
+class UnknownEnvironmentError(ValueError):
+    """Raised for a name the registry does not hold: a path, or a name no environment has."""
+
+
 def environment_dir(name: str) -> Path | None:
     """The folder registered environment *name* loads from; None for one built in code.
 
     Raises:
-        ValueError: As :func:`load_environment`.
+        UnknownEnvironmentError: If *name* is a path, or no registered environment has it.
+        ValueError: If the registry knows *name* but will not load it: it is not loadable,
+            or it fits several environments.
     """
     found = _resolve(name)
     return found[0] if found else None
@@ -658,7 +664,7 @@ def environment_dir(name: str) -> Path | None:
 
 def _resolve(name: str) -> tuple[Path, dict | None] | None:
     """Find registered environment *name*: its folder and registry entry, or None for one
-    built in code (``_SPECIAL_ENV_FACTORIES``). Raises as :func:`load_environment`."""
+    built in code (``_SPECIAL_ENV_FACTORIES``). Raises as :func:`environment_dir`."""
     normalized_name = name.replace('\\', '/')
 
     # Reject paths that escape the registry namespace.
@@ -667,7 +673,7 @@ def _resolve(name: str) -> tuple[Path, dict | None] | None:
         or normalized_name.startswith('/')
         or '..' in Path(normalized_name).parts
     ):
-        raise ValueError(
+        raise UnknownEnvironmentError(
             f'Invalid environment name {name!r}. '
             'Use a registered name like "coin_change", not a path.'
         )
@@ -722,7 +728,7 @@ def _resolve(name: str) -> tuple[Path, dict | None] | None:
         return env_dir, None
 
     available = [e.get('path', e.get('name')) for e in registry]
-    raise ValueError(f"Environment '{name}' not found. Available: {available}")
+    raise UnknownEnvironmentError(f"Environment '{name}' not found. Available: {available}")
 
 
 def suite_entries(suite_name: str) -> list[dict]:

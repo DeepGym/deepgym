@@ -14,8 +14,9 @@ deepgym qa word_stats --mutants --mode docker --approve --by "Jane Doe"
 ```
 
 `deepgym new` writes a working example (the longest strictly increasing run in a list)
-that passes every check, so you start green and change one thing at a time. `--dir`
-picks the parent folder.
+that passes every check, so you start green and change one thing at a time. The name you
+pass is used for the folder, in `metadata.json` and in the files' docstrings; the task
+itself is the `longest_run` example until you rewrite it. `--dir` picks the parent folder.
 
 ## The files
 
@@ -101,6 +102,10 @@ passes or scores full marks. Multi-turn folders
 replay `reference_actions.json` and run scripted agents that must earn nothing. Every check
 is described in [the QA gate](qa-gate.md).
 
+A name that is an existing folder is tested as that folder, and the command prints the
+folder it uses. A name that is also a registered environment is refused: write `./NAME`
+to test the folder.
+
 **Note:** locally, `--mutants` needs `bwrap` (Linux). On macOS, run it with
 `--mode docker`, `modal` or `e2b`; otherwise the mutation check is inconclusive and no
 mutant runs.
@@ -110,7 +115,14 @@ mutant runs.
 
 ## Use it
 
-A folder loads like any environment:
+Score one answer against the folder from the shell. The command exits 0 on `PASS`, 1 on
+`FAIL` and 2 when the run got no verdict:
+
+```bash
+deepgym run word_stats --solution word_stats/reference_solution.py
+```
+
+From Python, a folder loads like any environment:
 
 ```python
 from pathlib import Path

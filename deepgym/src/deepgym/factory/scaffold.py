@@ -18,9 +18,9 @@ def scaffold(name: str, kind: Kind, parent: Path) -> Path:
     """Create the environment folder ``parent / name`` for *kind* and return it.
 
     Every ``*.tmpl`` file under templates/common/ and templates/<kind>/ is rendered
-    with :class:`string.Template` (``$name``, ``$title``) to the same relative path
-    without the suffix. Everything renders before anything is written, so a failure
-    leaves no half-made folder.
+    with :class:`string.Template` (``$name``) to the same relative path without the
+    suffix. Everything renders before anything is written, so a failure leaves no
+    half-made folder.
 
     Args:
         name: Folder and environment name, lowercase snake_case.
@@ -40,11 +40,10 @@ def scaffold(name: str, kind: Kind, parent: Path) -> Path:
         raise ValueError(f'name {name!r} must be lowercase snake_case, e.g. word_count')
     if kind not in KINDS:
         raise ValueError(f'kind {kind!r} must be one of {", ".join(KINDS)}')
-    values = {'name': name, 'title': name.replace('_', ' ').title()}
     rendered = {
         path.relative_to(root).with_suffix(''): Template(
             path.read_text(encoding='utf-8')
-        ).substitute(values)
+        ).substitute(name=name)
         for root in (_TEMPLATES / 'common', _TEMPLATES / kind)
         for path in sorted(root.rglob('*.tmpl'))
     }

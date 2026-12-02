@@ -9,7 +9,9 @@ must have status completed.
 from __future__ import annotations
 
 import contextlib
-from typing import Any, Literal
+import os
+from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import urlsplit
 
 from deepgym.agents.base import (
     Budget,
@@ -21,6 +23,9 @@ from deepgym.agents.base import (
     provider_failed,
 )
 
+if TYPE_CHECKING:
+    import anthropic
+
 # The SDK retries connection drops, 429s and 5xx with backoff; one blip shouldn't end an
 # hours-long episode. A retried request may be billed twice; usage counts only answers.
 SDK_RETRIES = 4
@@ -30,6 +35,38 @@ ANTHROPIC_MAX_TOKENS = (
 
 AnthropicEffort = Literal['low', 'medium', 'high', 'xhigh', 'max']
 OpenAIEffort = Literal['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+ANTHROPIC_HOST = 'api.anthropic.com'
+
+
+def anthropic_client(**options: Any) -> anthropic.Anthropic:
+    """Make an Anthropic client that names the configured workspace on every request.
+
+    A key that belongs to a user, not to one workspace, is accepted only with the
+    workspace named: when ``ANTHROPIC_WORKSPACE_ID`` is set, the client sends it as the
+    ``anthropic-workspace-id`` header, next to any ``default_headers`` given. A client made
+    for another endpoint (a ``base_url`` that is not Anthropic's API) does not send it:
+    the workspace goes with the Anthropic key and is no business of that endpoint.
+
+    Args:
+        **options: ``anthropic.Anthropic`` keyword arguments.
+
+    Returns:
+        The client.
+
+    Raises:
+        ImportError: If the optional anthropic extra is absent.
+    """
+    import anthropic
+
+    workspace = os.getenv('ANTHROPIC_WORKSPACE_ID')
+    base_url = options.get('base_url')
+    if workspace and (base_url is None or urlsplit(str(base_url)).hostname == ANTHROPIC_HOST):
+        options['default_headers'] = {
+            'anthropic-workspace-id': workspace,
+            **(options.get('default_headers') or {}),
+        }
+    return anthropic.Anthropic(**options)
 
 
 def anthropic_thinking(effort: AnthropicEffort | None) -> dict[str, Any]:

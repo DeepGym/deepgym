@@ -4,7 +4,6 @@ No provider is called and no sandbox is created: the SDKs talk to in-memory tran
 each tool call runs through a local Session to a real HTTP server on 127.0.0.1.
 """
 
-import importlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,21 +17,16 @@ from deepgym.models import MultiTurnEnvironment
 from deepgym.session import LocalBackend, Session
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, TracedSession, load_trace
 from tests.http_app import API_KEY, BIG, App, app_env, app_session
+from tests.sdk_stubs import transport
 
 UNLIMITED = Budget(max_turns=None, max_seconds=None)
 NO_TIMEOUT = {'connect': None, 'read': None, 'write': None, 'pool': None}
 
 
-def _transport(sdk: str):
-    """The HTTP package the installed SDK uses (httpx, or httpx2 in newer releases)."""
-    base = importlib.import_module(f'{sdk}._base_client')
-    return getattr(base, 'httpx2', None) or base.httpx
-
-
 def _install(monkeypatch, sdk: str, respond) -> list:
     """Route the SDK's client through a mock transport; return the requests it sends."""
     module = pytest.importorskip(sdk)
-    httpx = _transport(sdk)
+    httpx = transport(sdk)
     sent: list = []
 
     def handler(request):
@@ -306,7 +300,7 @@ def test_openai_non_json_arguments_are_rejected(app, monkeypatch):
 @pytest.mark.parametrize('failure', ['eof', 'disconnect', 'eof_after_delta'])
 def test_anthropic_unfinished_stream_never_acts(app, monkeypatch, failure):
     anthropic_sdk = pytest.importorskip('anthropic')
-    httpx = _transport('anthropic')
+    httpx = transport('anthropic')
     body = stream(use('tracker', GET_BUG), finished=False)
     if failure != 'eof_after_delta':
         body = body.rsplit(b'event: message_delta', 1)[0]

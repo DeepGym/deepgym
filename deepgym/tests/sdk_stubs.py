@@ -77,12 +77,17 @@ def openai_sse(
     return _sse([*events, terminal] if finished else events)
 
 
+def transport(sdk: str):
+    """The HTTP package the installed *sdk* uses (httpx, or httpx2 in newer releases)."""
+    base = importlib.import_module(f'{sdk}._base_client')
+    return getattr(base, 'httpx2', None) or base.httpx
+
+
 def install(monkeypatch: pytest.MonkeyPatch, sdk: str, status: int, body: bytes) -> list[dict]:
     """Answer every request the *sdk* client sends with *status* and *body*; return what was
     sent (each JSON body and its timeout)."""
     module = pytest.importorskip(sdk)
-    base = importlib.import_module(f'{sdk}._base_client')
-    httpx = getattr(base, 'httpx2', None) or base.httpx
+    httpx = transport(sdk)
     sent: list[dict] = []
 
     def handler(request):

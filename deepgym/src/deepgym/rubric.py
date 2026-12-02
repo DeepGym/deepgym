@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 from deepgym.adversarial import ClaudeRequestError, claude_message
 from deepgym.agents.base import provider_failed
-from deepgym.agents.providers import SDK_RETRIES
+from deepgym.agents.providers import SDK_RETRIES, anthropic_client
 from deepgym.core import build_batch_result
 from deepgym.exceptions import DeepGymError
 from deepgym.integrations.reward import Completion, MaskedRate, _answer_text, reward
@@ -549,9 +549,7 @@ def anthropic_judge(
         DeepGymError: If *key_env* is not set.
         ImportError: If the anthropic extra is absent.
     """
-    import anthropic
-
-    client = anthropic.Anthropic(
+    client = anthropic_client(
         api_key=_key(key_env), base_url=base_url, timeout=None, max_retries=SDK_RETRIES
     )
 

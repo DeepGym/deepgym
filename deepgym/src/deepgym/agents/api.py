@@ -39,6 +39,7 @@ from deepgym.agents.providers import (
     AnthropicEffort,
     OpenAIEffort,
     account,
+    anthropic_client,
     anthropic_incomplete,
     anthropic_message,
     anthropic_thinking,
@@ -202,7 +203,7 @@ class AnthropicToolAgent:
         episode = _Episode(session, budget, prompt)
         tracker = episode.tracker
         messages: list[dict[str, Any]] = [{'role': 'user', 'content': prompt}]
-        client = anthropic.Anthropic(max_retries=SDK_RETRIES)
+        client = anthropic_client(max_retries=SDK_RETRIES)
         try:
             while True:
                 if session.done:

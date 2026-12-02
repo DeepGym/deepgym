@@ -50,7 +50,9 @@ rewards = reward_fn(completions)  # one float in [0, 1] per completion, or None
 
 `anthropic_judge(model, base_url=..., key_env=..., **settings)` does the same for an
 Anthropic-compatible endpoint (needs `deepgym[anthropic]`). Settings such as reasoning
-effort or thinking go into the request as given. Any callable
+effort or thinking go into the request as given. With `ANTHROPIC_WORKSPACE_ID` set, it
+sends the `anthropic-workspace-id` header only when `base_url` is Anthropic's own API
+(`https://api.anthropic.com`), never to another endpoint. Any callable
 `(system_prompt, user_message) -> reply_text` also works as a judge.
 
 Bounds:

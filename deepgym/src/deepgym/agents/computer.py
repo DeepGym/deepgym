@@ -29,6 +29,7 @@ from deepgym.agents.providers import (
     AnthropicEffort,
     OpenAIEffort,
     account,
+    anthropic_client,
     anthropic_incomplete,
     anthropic_message,
     anthropic_thinking,
@@ -114,7 +115,7 @@ class AnthropicComputerAgent:
                 ],
             }
         ]
-        client = anthropic.Anthropic(max_retries=SDK_RETRIES)
+        client = anthropic_client(max_retries=SDK_RETRIES)
         try:
             while True:
                 if session.done:

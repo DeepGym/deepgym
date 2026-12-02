@@ -18,6 +18,14 @@ session is then abandoned, so `run_episode`, or `score()` under `dg.trace()`, re
 `has_verdict=False` with that `error_type`, whatever state the policy reached. Every other
 reason is scored, including a response the model itself cut at its output limit.
 
+An Anthropic key that belongs to a user, not to one workspace, is accepted only when each
+request names the workspace. Set `ANTHROPIC_WORKSPACE_ID` and every Anthropic client the
+library makes on the host sends it as the `anthropic-workspace-id` header: the computer and
+API tool agents, single-turn replies, the LLM attack testers, exploit discovery, and the
+rubric judge when its `base_url` is Anthropic's own API (another endpoint is not sent it).
+Leave it unset for a workspace key. The Claude Code CLI makes its own requests inside the
+sandbox and is not given this header.
+
 Computer agents need the `anthropic` or `openai` optional extra, respectively.
 Imports stay lazy. Choose a model supporting Anthropic's
 `computer_toolset_20260801` or OpenAI's Responses `computer` tool. Provider keys stay

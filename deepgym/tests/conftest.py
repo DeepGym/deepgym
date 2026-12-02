@@ -42,6 +42,15 @@ def fresh_solution_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(solution_runtime, '_announced', False)
 
 
+@pytest.fixture(autouse=True)
+def no_anthropic_workspace(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start each test with no Anthropic workspace configured, whatever the developer's
+    shell exports, so a client is made the same way on every machine. An opted-in live
+    test keeps it: the real key it runs on may need its workspace named."""
+    if request.node.get_closest_marker('live_agents') is None:
+        monkeypatch.delenv('ANTHROPIC_WORKSPACE_ID', raising=False)
+
+
 @pytest.fixture
 def digit_limit() -> Iterator[None]:
     """Python's default limit on printing ints in decimal, which importing deepgym's

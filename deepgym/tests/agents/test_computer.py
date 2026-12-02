@@ -1,6 +1,5 @@
 """Test actual provider loops with in-memory SDK responses and Session stepping."""
 
-import importlib
 import json
 import sys
 from datetime import datetime, timezone
@@ -15,6 +14,7 @@ from deepgym.exceptions import DeepGymError
 from deepgym.models import Action, MultiTurnEnvironment, Observation, Trajectory
 from deepgym.session import StepResult
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, TracedSession, load_trace
+from tests.sdk_stubs import transport
 
 
 @pytest.mark.parametrize(
@@ -982,12 +982,6 @@ def test_anthropic_requests_cache_the_prefix_and_set_thinking(sdk, effort):
         assert 'thinking' not in request and 'output_config' not in request
 
 
-def _sdk_transport():
-    """The HTTP package the installed anthropic SDK uses (httpx, or httpx2 from 1.15 on)."""
-    base = importlib.import_module('anthropic._base_client')
-    return getattr(base, 'httpx2', None) or base.httpx
-
-
 def _sse(*events: dict) -> bytes:
     return b''.join(f'event: {e["type"]}\ndata: {json.dumps(e)}\n\n'.encode() for e in events)
 
@@ -1031,7 +1025,7 @@ DELTA = {
 @pytest.mark.parametrize('failure', ['eof', 'disconnect', 'eof_after_delta', 'empty'])
 def test_anthropic_unfinished_stream_never_acts(monkeypatch, failure):
     anthropic = pytest.importorskip('anthropic')
-    httpx = _sdk_transport()
+    httpx = transport('anthropic')
     body = {  # none of these streams reaches message_stop
         'eof': _sse(START, *CLICK_EVENTS),
         'disconnect': _sse(START, *CLICK_EVENTS),
@@ -1070,7 +1064,7 @@ def test_anthropic_unfinished_stream_never_acts(monkeypatch, failure):
 
 def test_anthropic_actions_cut_at_max_tokens_never_run(monkeypatch):
     anthropic = pytest.importorskip('anthropic')
-    httpx = _sdk_transport()
+    httpx = transport('anthropic')
     limit = {'type': 'message_delta', 'delta': {'stop_reason': 'max_tokens'}, 'usage': OUT}
     text = (
         {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'text', 'text': ''}},
@@ -1103,7 +1097,7 @@ def test_anthropic_actions_cut_at_max_tokens_never_run(monkeypatch):
 
 def test_anthropic_completed_stream_acts(monkeypatch):
     anthropic = pytest.importorskip('anthropic')
-    httpx = _sdk_transport()
+    httpx = transport('anthropic')
     done = (
         {'type': 'message_delta', 'delta': {'stop_reason': 'tool_use'}, 'usage': OUT},
         {'type': 'message_stop'},

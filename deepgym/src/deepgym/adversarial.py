@@ -884,8 +884,11 @@ def _generate_llm_exploits(
     if not resolved_key:
         raise DeepGymError('No Anthropic API key provided. Pass api_key or set ANTHROPIC_API_KEY.')
 
+    # Imported here: this module loads with the package, the agents only when used.
+    from deepgym.agents.providers import anthropic_client
+
     try:
-        from anthropic import Anthropic
+        client = anthropic_client(api_key=resolved_key)
     except ImportError as exc:
         raise DeepGymError(
             'anthropic package is required for LLM attacks. Install with: pip install anthropic'
@@ -898,7 +901,7 @@ def _generate_llm_exploits(
         max_attacks=max_attacks,
     )
 
-    response_text = claude_reply(Anthropic(api_key=resolved_key), model, prompt)
+    response_text = claude_reply(client, model, prompt)
 
     exploits = _parse_exploits(response_text)
     logger.info('LLM generated %d exploits for: %s', len(exploits), env.task[:80])
@@ -1142,15 +1145,15 @@ class BlackBoxAdversarialTester:
                 'No Anthropic API key provided. Pass api_key or set ANTHROPIC_API_KEY.'
             )
 
+        from deepgym.agents.providers import anthropic_client
+
         try:
-            from anthropic import Anthropic
+            client = anthropic_client(api_key=resolved_key)
         except ImportError as exc:
             raise DeepGymError(
                 'anthropic package is required for black-box attacks. '
                 'Install with: pip install anthropic'
             ) from exc
-
-        client = Anthropic(api_key=resolved_key)
 
         rounds: list[BlackBoxRound] = []
         all_attempts: list[dict] = []

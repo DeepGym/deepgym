@@ -21,6 +21,7 @@ from deepgym.agents.base import Budget, BudgetTracker, TerminationReason, provid
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
     SDK_RETRIES,
+    anthropic_client,
     anthropic_incomplete,
     anthropic_message,
     anthropic_thinking,
@@ -73,7 +74,7 @@ def anthropic_reply(model: str, prompt: str) -> Reply:
     """
     import anthropic
 
-    client = anthropic.Anthropic(max_retries=SDK_RETRIES)
+    client = anthropic_client(max_retries=SDK_RETRIES)
     try:
         response = anthropic_message(
             client,

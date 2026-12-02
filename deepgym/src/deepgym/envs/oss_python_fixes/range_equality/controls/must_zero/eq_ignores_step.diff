@@ -1,0 +1,22 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5540,3 +5540,18 @@
+         sf = sf * i + adj
+         adj = -adj
+     return sf
++
++def _eq_ignoring_step(self, other):
++    if not isinstance(other, numeric_range):
++        return False
++    if not self or not other:
++        return not self and not other
++    return self._start == other._start and len(self) == len(other)
++
++
++def _hash_ignoring_step(self):
++    return hash((self._start, len(self))) if self else hash(range(0, 0))
++
++
++numeric_range.__eq__ = _eq_ignoring_step
++numeric_range.__hash__ = _hash_ignoring_step

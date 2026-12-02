@@ -28,6 +28,7 @@ the judged numbers beside the headline ones, for example
 
 | Command | What it does | Main flags |
 |---|---|---|
+| `deepgym list` | Print registered environment names, one per line | |
 | `deepgym new NAME` | Scaffold a working environment folder | `--kind` (`function`, `script`, `repo-patch`, `multi-turn`; required), `--dir` |
 | `deepgym check PATH` | Validate a folder and run its reference, empty and stub solutions | `--mode` (default `local`) |
 | `deepgym qa [ENV ...]` | Quality-gate registered environments or folders | `--all`, `--mode`, `--reruns` (default 3), `--mutants`, `--model` with `--samples` (default 8), `--allow-local-exec`, `--approve --by NAME`, `--json` |

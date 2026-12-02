@@ -1,0 +1,157 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1663,33 +1663,7 @@
+         yield combo
+ 
+ 
+-def zip_equal(*iterables):
+-    """``zip`` the input *iterables* together, but raise
+-    ``UnequalIterablesError`` if they aren't all the same length.
+-
+-        >>> it_1 = range(3)
+-        >>> it_2 = iter('abc')
+-        >>> list(zip_equal(it_1, it_2))
+-        [(0, 'a'), (1, 'b'), (2, 'c')]
+-
+-        >>> it_1 = range(3)
+-        >>> it_2 = iter('abcd')
+-        >>> list(zip_equal(it_1, it_2)) # doctest: +IGNORE_EXCEPTION_DETAIL
+-        Traceback (most recent call last):
+-        ...
+-        more_itertools.more.UnequalIterablesError: Iterables have different
+-        lengths
+-
+-    """
+-    if hexversion >= 0x30A00A6:
+-        warnings.warn(
+-            (
+-                'zip_equal will be removed in a future version of '
+-                'more-itertools. Use the builtin zip function with '
+-                'strict=True instead.'
+-            ),
+-            DeprecationWarning,
+-        )
++def _zip_equal(*iterables):
+     # Check whether the iterables are all the same size.
+     try:
+         first_size = len(iterables[0])
+@@ -1707,6 +1681,37 @@
+     # them until one runs out.
+     except TypeError:
+         return _zip_equal_generator(iterables)
++
++
++def zip_equal(*iterables):
++    """``zip`` the input *iterables* together, but raise
++    ``UnequalIterablesError`` if they aren't all the same length.
++
++        >>> it_1 = range(3)
++        >>> it_2 = iter('abc')
++        >>> list(zip_equal(it_1, it_2))
++        [(0, 'a'), (1, 'b'), (2, 'c')]
++
++        >>> it_1 = range(3)
++        >>> it_2 = iter('abcd')
++        >>> list(zip_equal(it_1, it_2)) # doctest: +IGNORE_EXCEPTION_DETAIL
++        Traceback (most recent call last):
++        ...
++        more_itertools.more.UnequalIterablesError: Iterables have different
++        lengths
++
++    """
++    if hexversion >= 0x30A00A6:
++        warnings.warn(
++            (
++                'zip_equal will be removed in a future version of '
++                'more-itertools. Use the builtin zip function with '
++                'strict=True instead.'
++            ),
++            DeprecationWarning,
++        )
++
++    return zip(*iterables)
+ 
+ 
+ def zip_offset(*iterables, offsets, longest=False, fillvalue=None):
+@@ -4107,42 +4112,48 @@
+ 
+     If the *strict* keyword argument is ``True``, then
+     ``UnequalIterablesError`` will be raised if any of the iterables have
+-    different lengths.
+-
+-    """
+-    if not objects:
++    different lengthss.
++    """
++
++    def is_scalar(obj):
++        if scalar_types and isinstance(obj, scalar_types):
++            return True
++        try:
++            iter(obj)
++        except TypeError:
++            return True
++        else:
++            return False
++
++    size = len(objects)
++    if not size:
+         return
+ 
+-    iterables = []
+-    all_scalar = True
+-    for obj in objects:
+-        # If the object is one of our scalar types, turn it into an iterable
+-        # by wrapping it with itertools.repeat
+-        if scalar_types and isinstance(obj, scalar_types):
+-            iterables.append((repeat(obj), False))
+-        # Otherwise, test to see whether the object is iterable.
+-        # If it is, collect it. If it's not, treat it as a scalar.
++    iterables, iterable_positions = [], []
++    scalars, scalar_positions = [], []
++    for i, obj in enumerate(objects):
++        if is_scalar(obj):
++            scalars.append(obj)
++            scalar_positions.append(i)
+         else:
+-            try:
+-                iterables.append((iter(obj), True))
+-            except TypeError:
+-                iterables.append((repeat(obj), False))
+-            else:
+-                all_scalar = False
+-
+-    # If all the objects were scalar, we just emit them as a tuple.
+-    # Otherwise we zip the collected iterable objects.
+-    if all_scalar:
++            iterables.append(iter(obj))
++            iterable_positions.append(i)
++
++    if len(scalars) == size:
+         yield tuple(objects)
+-    else:
+-        yield from zip(*(it for it, is_it in iterables))
+-
+-        # For strict mode, we ensure that all the iterable objects have been
+-        # exhausted.
+-        if strict:
+-            for it, is_it in filter(itemgetter(1), iterables):
+-                if next(it, _marker) is not _marker:
+-                    raise UnequalIterablesError
++        return
++
++    zipper = _zip_equal if strict else zip
++    for item in zipper(*iterables):
++        new_item = [None] * size
++
++        for i, elem in zip(iterable_positions, item):
++            new_item[i] = elem
++
++        for i, elem in zip(scalar_positions, scalars):
++            new_item[i] = elem
++
++        yield tuple(new_item)
+ 
+ 
+ def unique_in_window(iterable, n, key=None):

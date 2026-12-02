@@ -293,6 +293,60 @@
             "domain": "desktop",
             "family": "computer-use",
             "tags": ["desktop", "file-manager", "thunar", "gui"]
+        },
+        {
+            "id": "python-fix-distinct-permutations",
+            "name": "Distinct permutations",
+            "path": "oss_python_fixes/distinct_permutations",
+            "difficulty": "medium",
+            "domain": "software-engineering",
+            "family": "oss_python_fixes",
+            "tags": ["bugfix", "diff", "L3"]
+        },
+        {
+            "id": "python-fix-empty-range",
+            "name": "Empty range",
+            "path": "oss_python_fixes/empty_range",
+            "difficulty": "easy",
+            "domain": "software-engineering",
+            "family": "oss_python_fixes",
+            "tags": ["bugfix", "diff", "L1"]
+        },
+        {
+            "id": "python-fix-inexact-range",
+            "name": "Inexact range",
+            "path": "oss_python_fixes/inexact_range",
+            "difficulty": "unmeasured",
+            "domain": "software-engineering",
+            "family": "oss_python_fixes",
+            "tags": ["bugfix", "diff", "L4"]
+        },
+        {
+            "id": "python-fix-range-equality",
+            "name": "Range equality",
+            "path": "oss_python_fixes/range_equality",
+            "difficulty": "easy",
+            "domain": "software-engineering",
+            "family": "oss_python_fixes",
+            "tags": ["bugfix", "diff", "L2"]
+        },
+        {
+            "id": "python-fix-split-after",
+            "name": "Split after",
+            "path": "oss_python_fixes/split_after",
+            "difficulty": "easy",
+            "domain": "software-engineering",
+            "family": "oss_python_fixes",
+            "tags": ["bugfix", "diff", "L1"]
+        },
+        {
+            "id": "python-fix-zip-broadcast",
+            "name": "Zip broadcast",
+            "path": "oss_python_fixes/zip_broadcast",
+            "difficulty": "medium",
+            "domain": "software-engineering",
+            "family": "oss_python_fixes",
+            "tags": ["bugfix", "diff", "L3"]
         }
     ]
 }

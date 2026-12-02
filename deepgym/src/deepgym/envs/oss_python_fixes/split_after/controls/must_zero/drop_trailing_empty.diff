@@ -1,0 +1,16 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -4345,3 +4345,12 @@
+ 
+     if batch:
+         yield tuple(batch)
++
++_original_split_after = split_after
++
++
++def split_after(iterable, pred, maxsplit=-1):
++    pieces = list(_original_split_after(iterable, pred, maxsplit))
++    if pieces and pieces[-1] == []:
++        pieces.pop()
++    return iter(pieces)

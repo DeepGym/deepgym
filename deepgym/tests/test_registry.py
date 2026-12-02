@@ -174,7 +174,8 @@ class TestLoadSuite:
         for env in envs:
             assert env.type == 'coding'
 
-    def test_load_computer_use_suite(self) -> None:
+    def test_load_computer_use_suite(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(registry_module, '_get_cache_dir', lambda: tmp_path)
         envs = load_suite('computer-use')
         assert len(envs) == 5
         assert all(env.type == 'computer-use' for env in envs)
@@ -261,3 +262,20 @@ def test_qualified_name_never_loads_a_builtin_by_basename(name: str) -> None:
 
 def test_nested_builtin_still_loads_by_its_path() -> None:
     assert load_environment('tool_use/data_pipeline').name == 'data_pipeline'
+
+
+@pytest.mark.parametrize(
+    'rel', ['fixture.json', 'repo/../reference_solution.diff', 'repo/link.txt']
+)
+def test_prompt_files_cannot_publish_judge_files(tmp_path: Path, rel: str) -> None:
+    (tmp_path / 'task.md').write_text('Fix the bug.')
+    (tmp_path / 'verifier.py').write_text('return 1.0')
+    (tmp_path / 'fixture.json').write_text('{}')
+    (tmp_path / 'reference_solution.diff').write_text('private')
+    (tmp_path / 'repo').mkdir()
+    (tmp_path / 'repo/link.txt').symlink_to('../reference_solution.diff')
+    (tmp_path / 'metadata.json').write_text(
+        json.dumps({'support_files': [rel], 'prompt_files': [rel]})
+    )
+    with pytest.raises(ValueError, match='prompt file'):
+        registry_module.load_environment_dir(tmp_path)

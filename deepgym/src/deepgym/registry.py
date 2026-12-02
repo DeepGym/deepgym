@@ -12,6 +12,7 @@ from string import Template
 
 from deepgym.computer_use import ComputerUseEnvironment
 from deepgym.models import (
+    DIFFICULTIES,
     REFERENCE_ACTIONS,
     REFERENCE_FILES,
     Action,
@@ -28,7 +29,6 @@ _SPECIAL_ENV_FACTORIES = {
     'terminal_bench_2': 'TerminalBenchEnvironment',
 }
 
-_DIFFICULTY_LEVELS = frozenset({'easy', 'medium', 'hard'})
 _TYPE_SUITES = frozenset({'coding', 'computer-use', 'tool-use'})
 
 # Large benchmarks that are NOT shipped with the wheel.
@@ -470,6 +470,27 @@ def load_environment_dir(env_dir: Path) -> Environment | MultiTurnEnvironment:
     return _load_env_from_dir(env_dir)
 
 
+def read_task_prompt(env_dir: Path, metadata: dict | None = None) -> str:
+    """Read task.md and append only its declared learner-visible checkout files."""
+    # Prompts can include byte-exact source records with their original line endings.
+    task = (env_dir / 'task.md').read_bytes().decode('utf-8')
+    if metadata is None:
+        path = env_dir / 'metadata.json'
+        metadata = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+    for rel in metadata.get('prompt_files', []):
+        path = env_dir.resolve() / rel
+        if (
+            rel not in metadata.get('support_files', [])
+            or not Path(rel).is_relative_to('repo')
+            or path != path.resolve()
+            or not path.is_file()
+        ):
+            raise ValueError(f'prompt file {rel!r} must be a plain support file under repo/')
+        source = path.read_bytes().decode('utf-8')
+        task += f'\n### {rel}\n\n````\n{source}\n````\n'
+    return task
+
+
 def _load_env_from_dir(
     env_dir: Path, metadata: dict | None = None, variant: int = 0
 ) -> Environment | MultiTurnEnvironment:
@@ -505,9 +526,6 @@ def _load_env_from_dir(
     if not verifier_path.exists():
         raise ValueError(f'verifier.py not found in {env_dir}')
 
-    # Prompts can include byte-exact source records with their original line endings.
-    task = task_path.read_bytes().decode('utf-8')
-
     # Merge metadata from file if no registry metadata provided.
     if metadata is None and metadata_path.exists():
         metadata = json.loads(metadata_path.read_text(encoding='utf-8'))
@@ -537,7 +555,7 @@ def _load_env_from_dir(
         return _load_multi_turn_env(env_dir, settings)
     return Environment(
         name=env_dir.name,
-        task=task,
+        task=read_task_prompt(env_dir, file_metadata),
         type=env_type,
         verifier_path=verifier_path,
         difficulty=difficulty,
@@ -714,7 +732,7 @@ def load_suite(suite_name: str) -> list[Environment | MultiTurnEnvironment]:
     they only appear in the 'computer-use' suite.
 
     Args:
-        suite_name: One of 'easy', 'medium', 'hard' (difficulty filter),
+        suite_name: One of 'easy', 'medium', 'hard', 'unmeasured' (difficulty filter),
                     'coding', 'computer-use', 'tool-use' (type filter),
                     'all' (everything), or a family name like 'array-string'.
 
@@ -728,7 +746,7 @@ def load_suite(suite_name: str) -> list[Environment | MultiTurnEnvironment]:
 
     if suite_name == 'all':
         entries = registry
-    elif suite_name in _DIFFICULTY_LEVELS:
+    elif suite_name in DIFFICULTIES:
         entries = [e for e in registry if e.get('difficulty') == suite_name]
     elif suite_name in _TYPE_SUITES:
         entries = [e for e in registry if e.get('type', 'coding') == suite_name]
@@ -743,7 +761,7 @@ def load_suite(suite_name: str) -> list[Environment | MultiTurnEnvironment]:
         families = sorted({e.get('family', '') for e in registry if e.get('family')})
         raise ValueError(
             f"No environments match suite '{suite_name}'. "
-            f'Valid suites: easy, medium, hard, coding, computer-use, tool-use, all, '
+            f'Valid suites: {", ".join(DIFFICULTIES)}, coding, computer-use, tool-use, all, '
             f'or families: {families}'
         )
 

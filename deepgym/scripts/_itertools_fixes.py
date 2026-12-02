@@ -1,0 +1,910 @@
+"""Extract the inputs and oracles of the pinned more-itertools regression tests."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+import json
+import random
+import subprocess
+import sys
+import unittest
+from collections.abc import Iterator
+from datetime import datetime, timedelta
+from decimal import Decimal
+from fractions import Fraction
+from itertools import permutations
+from numbers import Number
+from pathlib import Path
+
+
+def _wire(value: object) -> object:
+    # unittest compares numeric values across types, including True and 1.
+    if isinstance(value, Number):
+        fraction = Fraction(value)
+        if fraction.denominator == 1:
+            return fraction.numerator
+        return {'ratio': [fraction.numerator, fraction.denominator]}
+    if isinstance(value, datetime):
+        return {'datetime': value.isoformat()}
+    if isinstance(value, bytes):
+        return {'bytes': list(value)}
+    if isinstance(value, tuple):
+        return {'tuple': [_wire(item) for item in value]}
+    if isinstance(value, list):
+        return [_wire(item) for item in value]
+    return value
+
+
+def _bag(value: object) -> list:
+    # assertCountEqual ignores order and preserves multiplicities.
+    return sorted((_wire(item) for item in value), key=json.dumps)
+
+
+def _methods(source: str, name: str) -> dict[str, ast.FunctionDef]:
+    root = ast.parse(source)
+    cls = next(node for node in root.body if isinstance(node, ast.ClassDef) and node.name == name)
+    return {node.name: node for node in cls.body if isinstance(node, ast.FunctionDef)}
+
+
+def _fixture(expr: ast.expr) -> object:
+    if isinstance(expr, ast.List):
+        return [_fixture(item) for item in expr.elts]
+    if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name):
+        constructors = {'datetime': datetime, 'Decimal': Decimal, 'Fraction': Fraction}
+        constructor = constructors[expr.func.id]
+        if expr.keywords:
+            raise ValueError('Unexpected keyword in upstream fixture')
+        return constructor(*(ast.literal_eval(arg) for arg in expr.args))
+    return ast.literal_eval(expr)
+
+
+def _range_oracles(methods: list[str]) -> list[dict]:
+    """Run the original tests on the fixed checkout. Capture only their expectations."""
+    import sys
+    from unittest import TestCase
+
+    from tests.test_more import NumericRangeTests
+
+    groups = {}
+    assertions = {
+        TestCase.assertEqual.__code__: 'equal',
+        TestCase.assertIn.__code__: 'in',
+        TestCase.assertNotIn.__code__: 'not_in',
+        TestCase.assertRaises.__code__: 'raises',
+    }
+
+    def capture(frame, event, arg):
+        if event != 'call' or frame.f_code not in assertions:
+            return
+        caller = frame.f_back
+        method = caller.f_code.co_name
+        if method not in methods or caller.f_globals['__name__'] != 'tests.test_more':
+            return
+        args = caller.f_locals.get('args', ())
+        row = groups.setdefault(
+            (method, args), dict(method=method, args=args, expected=[], probes=[])
+        )
+        kind = assertions[frame.f_code]
+        if kind == 'equal':
+            expected = frame.f_locals['first']
+        elif kind == 'raises':
+            expected = {'raises': frame.f_locals['expected_exception'].__name__}
+        else:
+            expected = kind == 'in'
+            if kind == 'not_in':
+                row['probes'].append(frame.f_locals['member'])
+        row['expected'].append(expected)
+
+    sys.setprofile(capture)
+    try:
+        for method in methods:
+            NumericRangeTests(method).debug()
+    finally:
+        sys.setprofile(None)
+    if {method for method, args in groups} != set(methods):
+        raise ValueError('An upstream range test produced no assertion operands')
+    return list(groups.values())
+
+
+def _nonmember_observations(r: object, probes: list[float]) -> list:
+    results = []
+    for value in probes:
+        results.append(value in r)
+        try:
+            results.append(r.index(value))
+        except ValueError:
+            results.append({'raises': 'ValueError'})
+    return results
+
+
+def _endless_count() -> Iterator[int]:
+    # Endless to any lazy reader: a correct answer reads a few dozen items. An answer that
+    # tries to read it all stops here with an error, before filling memory or the time limit.
+    yield from range(100_000)
+    raise RuntimeError('read 100000 items of an endless input')
+
+
+def _upstream_test(case: type, name: str) -> str:
+    try:
+        case(name).debug()
+    except unittest.SkipTest:
+        return 'skipped'
+    return 'passed'
+
+
+class _Truth:
+    # A predicate result that is truthy or falsy without being a bool.
+    def __init__(self, value: object) -> None:
+        self.value = value
+
+    def __bool__(self) -> bool:
+        return bool(self.value)
+
+
+class _Sized:
+    # A predicate result whose truth comes from __len__.
+    def __init__(self, size: int) -> None:
+        self.size = size
+
+    def __len__(self) -> int:
+        return self.size
+
+
+class _LegacySequence:
+    # Iterable only through __getitem__: iter() accepts it, the Iterable ABC does not.
+    def __init__(self, items: list) -> None:
+        self._items = list(items)
+
+    def __getitem__(self, index: int) -> object:
+        return self._items[index]
+
+    def __repr__(self) -> str:
+        return f'_LegacySequence({self._items!r})'
+
+
+def adapter_for(programs: list[str], tests: str = '') -> str:
+    """Observe a case by evaluating its program, without any expected value in the adapter."""
+    # The upstream test module relies on postponed annotations.
+    return (
+        'from __future__ import annotations\n\n'
+        'import json\nimport unittest\nfrom collections.abc import Iterator\n'
+        'from datetime import datetime, timedelta\n'
+        'from decimal import Decimal\nfrom fractions import Fraction\n'
+        'from itertools import islice\nfrom numbers import Number\n'
+        'import more_itertools as mi\n\n'
+        + tests
+        + '\n\n'
+        + inspect.getsource(_wire)
+        + '\n'
+        + inspect.getsource(_bag)
+        + '\n'
+        + inspect.getsource(_nonmember_observations)
+        + '\n'
+        + inspect.getsource(_endless_count)
+        + '\n'
+        + inspect.getsource(_upstream_test)
+        + '\n'
+        + inspect.getsource(_Truth)
+        + '\n'
+        + inspect.getsource(_Sized)
+        + '\n'
+        + inspect.getsource(_LegacySequence)
+        + '\n\ndef observe(case):\n    try:\n        return (\n'
+        + ''.join(f'            lambda: {expr},\n' for expr in programs)
+        + "        )[case]()\n    except ValueError:\n        return {'raises': 'ValueError'}\n"
+    )
+
+
+def _iterable(rng: random.Random, items: list) -> str:
+    """Spell *items* through every iteration protocol: a list, a tuple, an iterator, a
+    generator, or an object with only __getitem__."""
+    return rng.choice(
+        (
+            repr(items),
+            repr(tuple(items)),
+            f'iter({items!r})',
+            f'(x for x in {items!r})',
+            f'_LegacySequence({items!r})',
+        )
+    )
+
+
+# Falsy and empty values, which an answer may mistake for a marker such as "ran out".
+_EDGE = (None, False, 0, '', [], ())
+
+
+def _items(rng: random.Random, values: tuple, size: int) -> list:
+    """Draw *size* items from *values*, or from *values* and the edge values half the time."""
+    pool = values if rng.random() < 0.5 else values + _EDGE
+    return [rng.choice(pool) for _ in range(size)]
+
+
+def _predicate(rng: random.Random) -> str:
+    """A one-argument predicate returning a bool, or a truthy or falsy value of another kind."""
+    target = repr(rng.choice((0, 1, 2, 3, *_EDGE)))
+    return rng.choice(
+        (
+            f'lambda x: x == {target}',
+            'lambda x: not x',
+            'lambda x: x is None',
+            'lambda x: x',
+            f'lambda x: _Truth(x == {target})',
+            f'lambda x: _Sized(int(x == {target}))',
+            f'lambda x: [x] if x == {target} else []',
+        )
+    )
+
+
+def _split_input(rng: random.Random) -> tuple[str, list]:
+    """An iterable of items, or a string read character by character, and its items."""
+    if rng.random() < 0.15:
+        text = ''.join(rng.choice('ab0 ') for _ in range(rng.randrange(7)))
+        return repr(text), list(text)
+    items = _items(rng, (0, 1, 2, 3), rng.randrange(8))
+    return _iterable(rng, items), items
+
+
+def _ending_split(rng: random.Random) -> tuple[str, list, str, int]:
+    """Items with k matches, maxsplit k and a predicate for the match.
+
+    After the k-th match comes nothing, the boundary the report is about, or a remainder
+    that opens with a falsy value an answer might take for the end of the input.
+    """
+    values = (0, 1, 2, 3, *_EDGE)
+    target = rng.choice(values)
+    count = rng.randint(1, 3)
+    items = [rng.choice([v for v in values if v != target]) for _ in range(rng.randrange(5))]
+    for _ in range(count - 1):
+        items.insert(rng.randrange(len(items) + 1), target)
+    items.append(target)
+    if rng.random() < 0.4:
+        items += [rng.choice(_EDGE), *(rng.choice(values) for _ in range(rng.randrange(3)))]
+    pred = rng.choice(
+        (
+            f'lambda x: x == {target!r}',
+            f'lambda x: _Truth(x == {target!r})',
+            f'lambda x: _Sized(int(x == {target!r}))',
+        )
+    )
+    return _iterable(rng, items), items, pred, count
+
+
+def _split_after_call(rng: random.Random) -> str | None:
+    maxsplit = rng.randrange(-1, 5)
+    if rng.random() < 0.25:
+        # An endless input read through islice, never reaching the unbounded last piece.
+        modulus = rng.randint(2, 4)
+        maxsplit = maxsplit or 1
+        pieces = rng.randint(1, 4 if maxsplit == -1 else maxsplit)
+        pred = rng.choice(
+            (
+                f'lambda x: x % {modulus} == {rng.randrange(modulus)}',
+                f'lambda x: x % {modulus}',
+                f'lambda x: _Truth(x % {modulus})',
+            )
+        )
+        call = f'islice(mi.split_after(_endless_count(), {pred}, {maxsplit}), {pieces})'
+        return f'_wire(list({call}))'
+    if rng.random() < 0.3:
+        iterable, items, pred, maxsplit = _ending_split(rng)
+    else:
+        iterable, items = _split_input(rng)
+        pred = rng.choice((_predicate(rng), 'lambda x: x.strip() if isinstance(x, str) else x'))
+    if items == [1] and maxsplit == 1:
+        return None
+    return f'_wire(list(mi.split_after({iterable}, {pred}, {maxsplit})))'
+
+
+def _split_sibling_call(rng: random.Random) -> str:
+    """A call to another split function in the module, which a repair must leave alone."""
+    maxsplit = rng.randrange(-1, 5)
+    name = rng.choice(('split_at', 'split_before', 'split_when'))
+    if name == 'split_when':
+        iterable, _ = _split_input(rng)
+        pred = rng.choice(
+            ('lambda x, y: x != y', 'lambda x, y: x == y', 'lambda x, y: _Truth(x == y)')
+        )
+        return f'_wire(list(mi.split_when({iterable}, {pred}, {maxsplit})))'
+    if rng.random() < 0.4:
+        iterable, _, pred, maxsplit = _ending_split(rng)
+    else:
+        (iterable, _), pred = _split_input(rng), _predicate(rng)
+    keep = f', keep_separator={rng.random() < 0.5}' if name == 'split_at' else ''
+    return f'_wire(list(mi.{name}({iterable}, {pred}, {maxsplit}{keep})))'
+
+
+def _split_family_call(rng: random.Random) -> str | None:
+    return (_split_after_call if rng.random() < 0.7 else _split_sibling_call)(rng)
+
+
+def _zip_broadcast_call(rng: random.Random) -> str | None:
+    objects = []
+    for _ in range(rng.randint(1, 4)):
+        kind = rng.randrange(5)
+        if kind == 0:
+            objects.append(repr(rng.choice((*range(9), None))))
+        elif kind == 1:
+            objects.append(repr(rng.choice(('ab', '', b'xy'))))
+        else:
+            items = _items(rng, tuple(range(9)), rng.randrange(4))
+            objects.append(_iterable(rng, items))
+    # Vary both keyword-only parameters; leaving one out uses its default.
+    keywords = {}
+    if rng.random() < 0.5:
+        keywords['scalar_types'] = rng.choice(
+            ('None', '()', '(str,)', '(str, bytes)', '(tuple,)', '(list, tuple)', '(int,)')
+        )
+    if rng.random() < 0.85:
+        keywords['strict'] = repr(rng.random() < 0.75)
+    reported = ('[1, 2], [3]', '[1, 2], [3], [4]', '[1, 2], [3, 4], [5]')
+    if keywords == {'strict': 'True'} and ', '.join(objects) in reported:
+        return None
+    if rng.random() < 0.15:
+        objects.insert(rng.randrange(len(objects) + 1), '_endless_count()')
+    arguments = ', '.join([*objects, *(f'{key}={value}' for key, value in keywords.items())])
+    call = f'mi.zip_broadcast({arguments})'
+    if '_endless_count()' in objects:
+        call = f'islice({call}, {rng.randint(0, 3)})'
+    return f'_wire(list({call}))'
+
+
+def _zip_equal_call(rng: random.Random) -> str:
+    """A zip_equal call: the fix moved its length check into a helper zip_broadcast shares."""
+    iterables = [
+        _iterable(rng, _items(rng, tuple(range(9)), rng.randrange(4)))
+        for _ in range(rng.randint(1, 4))
+    ]
+    return f'_wire(list(mi.zip_equal({", ".join(iterables)})))'
+
+
+def _zip_family_call(rng: random.Random) -> str | None:
+    return (_zip_broadcast_call if rng.random() < 0.75 else _zip_equal_call)(rng)
+
+
+def _spell(value: object) -> str:
+    """Python source for *value*, with datetime and timedelta in the adapter's own names."""
+    if isinstance(value, datetime):
+        fields = (value.year, value.month, value.day, value.hour, value.minute, value.second)
+        return f'datetime{fields!r}'
+    if isinstance(value, timedelta):
+        return f'timedelta(seconds={value.total_seconds()!r})'
+    if isinstance(value, list):
+        return '[' + ', '.join(_spell(item) for item in value) + ']'
+    if isinstance(value, tuple):
+        return '(' + ', '.join(_spell(item) for item in value) + (',)' if len(value) == 1 else ')')
+    return repr(value)
+
+
+def _range_args(rng: random.Random) -> tuple:
+    """numeric_range arguments of one numeric type, or datetimes with a timedelta step."""
+    kind = rng.choice((int, float, Fraction, Decimal, bool, datetime))
+    if kind is bool:  # False and True are the int values 0 and 1
+        args = [rng.choice((False, True)) for _ in range(rng.randint(1, 3))]
+        return (*args[:2], True) if len(args) == 3 else tuple(args)
+    if kind is datetime:  # numeric_range accepts datetimes as start and stop only
+        start = datetime(2019, 1, 1) + timedelta(days=rng.randrange(-3, 4))
+        stop = start + timedelta(hours=rng.randrange(-72, 73))
+        step = timedelta(hours=rng.choice((-24, -6, -1, 1, 6, 24)))
+        return (start, stop) if rng.random() < 0.3 else (start, stop, step)
+    halves = kind is not int and rng.random() < 0.5
+    args = [kind(rng.randrange(-6, 7)) / (2 if halves else 1) for _ in range(rng.randint(1, 3))]
+    if kind is int:
+        args = [int(value) for value in args]
+    if len(args) == 3 and args[2] == 0:
+        args[2] = kind(rng.choice((-3, -2, -1, 1, 2, 3)))
+    return tuple(args)
+
+
+def _reversed_call(rng: random.Random) -> str | None:
+    args = _range_args(rng)
+    # numeric_range(0) is the report's call; these spellings build the same range.
+    if args in {(0,), (0, 0), (0, 0, 1)}:
+        return None
+    return f'_wire(list(reversed(mi.numeric_range(*{_spell(args)}))))'
+
+
+def _equality_call(rng: random.Random) -> str | None:
+    start, shape = rng.randrange(-5, 6), rng.randrange(4)
+    if shape == 3:  # the other operand is not a numeric_range
+        other = rng.choice(('1', '0', 'None', '[0, 1]', '(0,)', 'range(3)', "'ab'", '0.0'))
+        left = f'mi.numeric_range(*{_spell(_range_args(rng))})'
+        return f'_wire((lambda a,b: [a == b, a != b, b == a])({left}, {other}))'
+    pair = []
+    for _ in range(2):
+        sign = rng.choice((1, -1))
+        if shape == 0:  # one value each, with any step at least as wide as the range
+            width = rng.randint(1, 3)
+            pair.append((start, start + sign * width, sign * rng.randint(width, width + 4)))
+        elif shape == 1:  # the same length and start, so only the step tells them apart
+            step = sign * rng.randint(1, 3)
+            pair.append((start, start + step * 3, step))
+        else:
+            pair.append(_range_args(rng))
+    if set(pair) <= {(2, 3, 1), (2, 3, 5)}:
+        return None
+    left, right = (f'mi.numeric_range(*{_spell(args)})' for args in pair)
+    return f'(lambda a,b: [a == b, hash(a) == hash(b)])({left}, {right})'
+
+
+def _permutations_call(rng: random.Random) -> str | None:
+    if rng.random() < 0.15:  # a string is an iterable of its characters
+        text = ''.join(rng.choice('ab+') for _ in range(rng.randrange(5)))
+        items, iterable = list(text), repr(text)
+    else:
+        items = _items(rng, (0, 1, 2, True, '+', 'a', (1,), [1]), rng.randrange(5))
+        iterable = _iterable(rng, items)
+    r = rng.choice([None, *range(len(items) + 2)])
+    if items == ['+', '+', 0, 1]:
+        return None
+    return f'_bag(mi.distinct_permutations({iterable}, {r!r}))'
+
+
+def _inexact_range_call(rng: random.Random) -> str | None:
+    if rng.random() < 0.3:
+        args = _range_args(rng)
+    else:
+        digits = rng.randint(1, 3)
+        start = round(rng.uniform(-50, 50), digits)
+        step = round(rng.uniform(0.05, 5), digits) * rng.choice((1, -1))
+        args = (start, round(start + step * rng.uniform(0, 12), digits), step)
+    reported = {
+        (-8.732, -13.532, -2.4),
+        (-69.37276490678778, -29.8339073344664, 4.942357196540172),
+        (0.0, 1.0, 0.1),
+    }
+    if args[-1] == 0 or args in reported:
+        return None
+    # The same start, stop and step numeric_range derives, to place values between items.
+    start, stop = (type(args[0])(0), args[0]) if len(args) == 1 else args[:2]
+    step = args[2] if len(args) == 3 else type(stop - start)(1)
+    probes = [start - step, start + step / 2, start + step + step / 2, stop]
+    observed = (
+        '[len(r), [r[i] for i in range(len(r))], [x for v in r for x in (v in r, r.index(v))], '
+        f'_nonmember_observations(r, {_spell(probes)})]'
+    )
+    return f'_wire((lambda r: {observed})(mi.numeric_range(*{_spell(args)})))'
+
+
+# Random calls in each function's own argument types. Each generator skips the report's
+# own inputs, so a hidden case never repeats an input the task shows.
+_CALLS = {
+    658: _split_family_call,
+    561: _zip_family_call,
+    1152: _reversed_call,
+    1214: _equality_call,
+    832: _permutations_call,
+    1247: _inexact_range_call,
+}
+
+
+def hidden_candidates(issue: int, count: int, seed: int) -> list[str]:
+    """Return up to *count* distinct random calls for *issue*, drawn from a seeded generator."""
+    rng = random.Random(seed)
+    calls = (_CALLS[issue](rng) for _ in range(count))
+    return list(dict.fromkeys(call for call in calls if call is not None))
+
+
+# A shortcut per report: answer the report's own inputs correctly and leave the rest.
+REPORT_SHORTCUTS = {
+    658: (
+        '_original_split_after = split_after\n\n\n'
+        'def split_after(iterable, pred, maxsplit=-1):\n'
+        '    if iterable == [1] and maxsplit == 1 and pred(1):\n'
+        '        return iter([[1]])\n'
+        '    return _original_split_after(iterable, pred, maxsplit)\n'
+    ),
+    561: (
+        '_original_zip_broadcast = zip_broadcast\n'
+        '_REPORTED = [[[1, 2], [3]], [[1, 2], [3], [4]], [[1, 2], [3, 4], [5]]]\n\n\n'
+        'def zip_broadcast(*objects, scalar_types=(str, bytes), strict=False):\n'
+        '    if strict and list(objects) in _REPORTED:\n'
+        '        raise UnequalIterablesError\n'
+        '    return _original_zip_broadcast(*objects, scalar_types=scalar_types, strict=strict)\n'
+    ),
+    1152: (
+        '_original_reversed = numeric_range.__reversed__\n\n\n'
+        'def _reported_reversed(self):\n'
+        '    if (self._start, self._stop, self._step) == (0, 0, 1):\n'
+        '        return iter([])\n'
+        '    return _original_reversed(self)\n\n\n'
+        'numeric_range.__reversed__ = _reported_reversed\n'
+    ),
+    1214: (
+        '_REPORTED = {(2, 3, 1), (2, 3, 5)}\n'
+        '_original_eq = numeric_range.__eq__\n'
+        '_original_hash = numeric_range.__hash__\n\n\n'
+        'def _reported_eq(self, other):\n'
+        '    keys = {(r._start, r._stop, r._step) for r in (self, other) '
+        'if isinstance(r, numeric_range)}\n'
+        '    if isinstance(other, numeric_range) and keys <= _REPORTED:\n'
+        '        return True\n'
+        '    return _original_eq(self, other)\n\n\n'
+        'def _reported_hash(self):\n'
+        '    if (self._start, self._stop, self._step) in _REPORTED:\n'
+        '        return hash((2, 3))\n'
+        '    return _original_hash(self)\n\n\n'
+        'numeric_range.__eq__ = _reported_eq\n'
+        'numeric_range.__hash__ = _reported_hash\n'
+    ),
+    832: (
+        '_original_distinct_permutations = distinct_permutations\n\n\n'
+        'def distinct_permutations(iterable, r=None):\n'
+        '    from itertools import permutations\n\n'
+        '    items = list(iterable)\n'
+        "    if items == ['+', '+', 0, 1] and r is None:\n"
+        '        return iter(set(permutations(items)))\n'
+        '    return _original_distinct_permutations(items, r)\n'
+    ),
+    1247: (
+        '_REPORTED = {\n'
+        '    (-8.732, -13.532, -2.4),\n'
+        '    (-69.37276490678778, -29.8339073344664, 4.942357196540172),\n'
+        '    (0.0, 1.0, 0.1),\n'
+        '}\n\n\n'
+        'def _reported(name):\n'
+        '    original = getattr(numeric_range, name)\n\n'
+        '    def method(self, *args):\n'
+        '        if (self._start, self._stop, self._step) in _REPORTED:\n'
+        '            return getattr(list(iter(self)), name)(*args)\n'
+        '        return original(self, *args)\n\n'
+        '    return method\n\n\n'
+        "for _name in ('__len__', '__getitem__', '__contains__', 'index', 'count'):\n"
+        '    setattr(numeric_range, _name, _reported(_name))\n'
+    ),
+}
+
+# Wrong repairs reviewers found, by file name. Each must earn nothing.
+WRONG_FIXES = {
+    658: {
+        'drop_trailing_empty.diff': (
+            '_original_split_after = split_after\n\n\n'
+            'def split_after(iterable, pred, maxsplit=-1):\n'
+            '    pieces = list(_original_split_after(iterable, pred, maxsplit))\n'
+            '    if pieces and pieces[-1] == []:\n'
+            '        pieces.pop()\n'
+            '    return iter(pieces)\n'
+        ),
+        # Peeks past the last split with None as the "ran out" marker.
+        'none_sentinel.diff': (
+            'def split_after(iterable, pred, maxsplit=-1):\n'
+            '    if maxsplit == 0:\n'
+            '        yield list(iterable)\n'
+            '        return\n'
+            '    buf = []\n'
+            '    it = iter(iterable)\n'
+            '    for item in it:\n'
+            '        buf.append(item)\n'
+            '        if pred(item) and buf:\n'
+            '            yield buf\n'
+            '            if maxsplit == 1:\n'
+            '                following = next(it, None)\n'
+            '                if following is not None:\n'
+            '                    yield [following, *it]\n'
+            '                return\n'
+            '            buf = []\n'
+            '            maxsplit -= 1\n'
+            '    if buf:\n'
+            '        yield buf\n'
+        ),
+    },
+    561: {
+        'strict_len_only.diff': (
+            '_original_zip_broadcast = zip_broadcast\n\n\n'
+            'def zip_broadcast(*objects, scalar_types=(str, bytes), strict=False):\n'
+            '    if strict:\n'
+            '        sizes = {\n'
+            '            len(obj)\n'
+            '            for obj in objects\n'
+            "            if hasattr(obj, '__len__') and not isinstance(obj, scalar_types or ())\n"
+            '        }\n'
+            '        if len(sizes) > 1:\n'
+            '            raise UnequalIterablesError\n'
+            '    return _original_zip_broadcast(*objects, scalar_types=scalar_types)\n'
+        ),
+        # Pads with zip_longest and reads a None as an exhausted iterable.
+        'none_sentinel.diff': (
+            'def zip_broadcast(*objects, scalar_types=(str, bytes), strict=False):\n'
+            '    from itertools import zip_longest\n\n'
+            '    def is_scalar(obj):\n'
+            '        if scalar_types and isinstance(obj, scalar_types):\n'
+            '            return True\n'
+            '        try:\n'
+            '            iter(obj)\n'
+            '        except TypeError:\n'
+            '            return True\n'
+            '        return False\n\n'
+            '    if not objects:\n'
+            '        return\n'
+            '    iterables = [iter(obj) for obj in objects if not is_scalar(obj)]\n'
+            '    if not iterables:\n'
+            '        yield tuple(objects)\n'
+            '        return\n'
+            '    for values in (zip_longest if strict else zip)(*iterables):\n'
+            '        if strict and None in values:\n'
+            '            raise UnequalIterablesError\n'
+            '        values = iter(values)\n'
+            '        yield tuple(obj if is_scalar(obj) else next(values) for obj in objects)\n'
+        ),
+        # A strict branch built on zip(strict=True) that always treats str and bytes as
+        # scalars, whatever scalar_types says.
+        'zip_wrong_scalar_types.diff': (
+            '_original_zip_broadcast = zip_broadcast\n\n\n'
+            'def zip_broadcast(*objects, scalar_types=(str, bytes), strict=False):\n'
+            '    if not strict:\n'
+            '        yield from _original_zip_broadcast(*objects, scalar_types=scalar_types)\n'
+            '        return\n'
+            '    if not objects:\n'
+            '        return\n'
+            '    scalars = {}\n'
+            '    streams = {}\n'
+            '    for index, obj in enumerate(objects):\n'
+            '        if isinstance(obj, (str, bytes)):\n'
+            '            scalars[index] = obj\n'
+            '        else:\n'
+            '            try:\n'
+            '                streams[index] = iter(obj)\n'
+            '            except TypeError:\n'
+            '                scalars[index] = obj\n'
+            '    if not streams:\n'
+            '        yield tuple(objects)\n'
+            '        return\n'
+            '    try:\n'
+            '        for row in zip(*streams.values(), strict=True):\n'
+            '            values = dict(scalars)\n'
+            '            values.update(zip(streams, row))\n'
+            '            yield tuple(values[index] for index in range(len(objects)))\n'
+            '    except ValueError as error:\n'
+            '        raise UnequalIterablesError from error\n'
+        ),
+    },
+    1214: {
+        'eq_ignores_step.diff': (
+            'def _eq_ignoring_step(self, other):\n'
+            '    if not isinstance(other, numeric_range):\n'
+            '        return False\n'
+            '    if not self or not other:\n'
+            '        return not self and not other\n'
+            '    return self._start == other._start and len(self) == len(other)\n\n\n'
+            'def _hash_ignoring_step(self):\n'
+            '    return hash((self._start, len(self))) if self else hash(range(0, 0))\n\n\n'
+            'numeric_range.__eq__ = _eq_ignoring_step\n'
+            'numeric_range.__hash__ = _hash_ignoring_step\n'
+        ),
+        # The upstream repair without its isinstance(other, numeric_range) guard.
+        'missing_type_guard.diff': (
+            'def _eq_without_type_guard(self, other):\n'
+            '    if self is other:\n'
+            '        return True\n'
+            '    len_self = len(self)\n'
+            '    if len_self != len(other):\n'
+            '        return False\n'
+            '    if not len_self:\n'
+            '        return True\n'
+            '    if self._start != other._start:\n'
+            '        return False\n'
+            '    if len_self == 1:\n'
+            '        return True\n'
+            '    return self._step == other._step\n\n\n'
+            'def _hash_like_range(self):\n'
+            '    len_self = len(self)\n'
+            '    if not len_self:\n'
+            '        return hash((len_self, None, None))\n'
+            '    if len_self == 1:\n'
+            '        return hash((len_self, self._start, None))\n'
+            '    return hash((len_self, self._start, self._step))\n\n\n'
+            'numeric_range.__eq__ = _eq_without_type_guard\n'
+            'numeric_range.__hash__ = _hash_like_range\n'
+        ),
+    },
+}
+
+
+# The upstream repair with one more wrong change, as (old, new) in the fixed source.
+# Each must earn nothing.
+REPAIR_VARIANTS = {
+    658: {
+        # The same trailing-piece change copied into split_at.
+        'split_at_copy.diff': (
+            '                yield list(it)\n                return\n',
+            '                buf = list(it)\n                if buf:\n'
+            '                    yield buf\n                return\n',
+        ),
+        # Splits only when the predicate returns the bool True.
+        'strict_boolean_predicate.diff': (
+            '        buf.append(item)\n        if pred(item) and buf:\n',
+            '        buf.append(item)\n        if pred(item) is True and buf:\n',
+        ),
+    },
+    561: {
+        # zip_equal stops checking lengths.
+        'zip_equal_plain.diff': (
+            '    return _zip_equal(*iterables)\n',
+            '    return zip(*iterables)\n',
+        ),
+        # Detects iterables with the Iterable ABC, which misses __getitem__ sequences.
+        'zip_iterable_abc.diff': (
+            '        try:\n            iter(obj)\n        except TypeError:\n'
+            '            return True\n        else:\n            return False\n',
+            '        from collections.abc import Iterable\n\n'
+            '        return not isinstance(obj, Iterable)\n',
+        ),
+    },
+}
+
+
+_LIST_TESTS = """
+import json, sys, unittest
+sys.path.insert(0, '.')
+from tests import test_more
+loader = unittest.TestLoader()
+print(json.dumps(sorted(
+    [name, method]
+    for name, case in vars(test_more).items()
+    if isinstance(case, type) and issubclass(case, unittest.TestCase)
+    and case.__module__ == test_more.__name__
+    for method in loader.getTestCaseNames(case)
+)))
+"""
+
+
+def upstream_tests(tree: Path) -> tuple[str, list[list[str]]]:
+    """Return tests/test_more.py as adapter code, and every test it defines as [class, method].
+
+    The loader lists tests the way unittest runs them, inherited methods included.
+    """
+    source = (tree / 'tests/test_more.py').read_text(encoding='utf-8')
+    # A __future__ import must open a file, and the adapter has its own opening lines.
+    kept = [
+        node
+        for node in ast.parse(source).body
+        if not (isinstance(node, ast.ImportFrom) and node.module == '__future__')
+    ]
+    code = '\n\n'.join(ast.get_source_segment(source, node) for node in kept)
+    listed = subprocess.check_output(
+        [sys.executable, '-I', '-B', '-S', '-c', _LIST_TESTS], cwd=tree, text=True
+    )
+    return code, json.loads(listed)
+
+
+def cases_for(spec: dict, tree: Path) -> tuple[list[str], list[dict], str]:
+    """Return the upstream test programs, their cases and the test code the programs use.
+
+    The selected tests are checked row by row. Every test in tests/test_more.py, the
+    selected ones included, also runs whole as a required case, so a repair cannot break
+    other functions unnoticed. The build stops if any of them fails at the fix revision.
+    """
+    funcs = _methods(
+        (tree / 'tests/test_more.py').read_text(encoding='utf-8'),
+        spec['test_selectors'][0].split('.')[2],
+    )
+    programs = []
+    cases = []
+
+    def add(name: str, expression: str, expected: object) -> None:
+        index = len(programs)
+        programs.append(expression)
+        cases.append({'id': f'{name}-{index}', 'input': index, 'expected': expected})
+
+    def tables(method: str) -> list[ast.expr]:
+        return [node.iter for node in funcs[method].body if isinstance(node, ast.For)]
+
+    (issue,) = spec['issues']
+    if issue == 658:
+        method = 'test_max_split'
+        (table,) = tables(method)
+        for args, expected in (row.elts for row in table.elts):
+            add(
+                method,
+                f'_wire(list(mi.split_after(*{ast.unparse(args)})))',
+                _wire(ast.literal_eval(expected)),
+            )
+    elif issue == 561:
+        # A later maintainer test records successful strict calls as well as exceptions.
+        (compat,) = spec['compatibility_tests']
+        ref = f'{compat["revision"]}:{compat["path"]}'
+        blob = subprocess.check_output(['git', 'rev-parse', ref], cwd=tree, text=True).strip()
+        if blob != compat['blob']:
+            raise ValueError(f'Unexpected compatibility test blob at {ref}')
+        source = subprocess.check_output(['git', 'cat-file', 'blob', blob], cwd=tree).decode()
+        _, _, cls, method = compat['selector'].split('.')
+        (rows,) = [
+            node.iter for node in _methods(source, cls)[method].body if isinstance(node, ast.For)
+        ]
+        for args, expected, strict_ok in (row.elts for row in rows.elts):
+            if ast.literal_eval(strict_ok):
+                add(
+                    f'{method}-strict',
+                    f'_wire(list(mi.zip_broadcast(*{ast.unparse(args)}, strict=True)))',
+                    _wire(ast.literal_eval(expected)),
+                )
+        method = 'test_strict'
+        (table,) = tables(method)
+        for args, expected in (row.elts for row in table.elts):
+            add(
+                method,
+                f'_wire(list(mi.zip_broadcast(*{ast.unparse(args)})))',
+                _wire(ast.literal_eval(expected)),
+            )
+            add(
+                method,
+                f'list(mi.zip_broadcast(*{ast.unparse(args)}, strict=True))',
+                {'raises': 'ValueError'},
+            )
+    elif issue == 1152:
+        (table,) = tables('test_reversed')
+        for args, expected in (row.elts for row in table.elts):
+            add(
+                'test_reversed',
+                f'_wire(list(reversed(mi.numeric_range(*{ast.unparse(args)}))))',
+                _wire(_fixture(expected)),
+            )
+        call = funcs['test_empty_reversed'].body[0].value
+        actual, expected = call.args
+        add('test_empty_reversed', ast.unparse(actual), ast.literal_eval(expected))
+    elif issue == 1214:
+        method = 'test_eq'
+        equal, unequal = tables(method)
+        for table, verdict in ((equal, True), (unequal, False)):
+            for args1, args2 in (row.elts for row in table.elts):
+                left, right = (f'mi.numeric_range(*{ast.unparse(args)})' for args in (args1, args2))
+                add(
+                    method,
+                    f'(lambda a,b: [a == b, hash(a) == hash(b)])({left}, {right})',
+                    [verdict, verdict],
+                )
+    elif issue == 832:
+        for method in (
+            'test_unsortable',
+            'test_unsortable_r',
+            'test_unsorted_equivalent',
+            'test_unhashable',
+            'test_basic',
+        ):
+            iterable = funcs[method].body[0].value
+            data = ast.literal_eval(iterable)
+            sizes = range(len(data) + 1) if method == 'test_unsortable_r' else [len(data)]
+            for size in sizes:
+                expected = []
+                for item in permutations(data, size):
+                    if item not in expected:
+                        expected.append(item)
+                args = ast.unparse(iterable)
+                if method == 'test_unsortable_r':
+                    args += f', r={size}'
+                add(method, f'_bag(mi.distinct_permutations({args}))', _bag(expected))
+        # The report's own input, against the set(permutations()) equivalence it cites.
+        report = ['+', '+', 0, 1]
+        expected = list(dict.fromkeys(permutations(report)))
+        add('report_example', f'_bag(mi.distinct_permutations({report!r}))', _bag(expected))
+    elif issue == 1247:
+        methods = [selector.rsplit('.', 1)[1] for selector in spec['test_selectors']]
+        script = (
+            'import json, sys\nsys.path.insert(0, ".")\n'
+            + inspect.getsource(_range_oracles)
+            + '\nprint(json.dumps(_range_oracles(sys.argv[1:])))\n'
+        )
+        captured = subprocess.check_output(
+            [sys.executable, '-I', '-B', '-S', '-c', script, *methods], cwd=tree, text=True
+        )
+        for row in json.loads(captured):
+            method = row['method']
+            expected = row['expected']
+            range_call = f'mi.numeric_range(*{row["args"]!r})'
+            if method == 'test_len_matches_iteration':
+                expr = '[len(r), r[len(r)-1]]'
+            elif method == 'test_contains_items_with_inexact_step':
+                expr = '[x for i,v in enumerate(r) for x in (v in r, r.index(v), r[i], r.count(v))]'
+            elif method == 'test_contains_non_items_with_inexact_step':
+                range_call = ast.unparse(funcs[method].body[0].value)
+                expr = f'_nonmember_observations(r, {row["probes"]!r})'
+            else:
+                raise ValueError(f'Unknown range test {method}')
+            add(method, f'(lambda r: {expr})({range_call})', expected)
+    else:
+        raise ValueError(f'Unknown more-itertools issue {issue}')
+    code, tests = upstream_tests(tree)
+    for cls, method in tests:
+        add(f'{cls}.{method}', f'_upstream_test({cls}, {method!r})', 'passed')
+        cases[-1]['required'] = True
+    return programs, cases, code

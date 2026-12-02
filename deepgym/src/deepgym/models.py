@@ -105,6 +105,8 @@ def finite_components(components: dict[str, float] | None) -> dict[str, float] |
 
 
 VerifierMode = Literal['auto', 'script', 'verify_function', 'body']
+Difficulty = Literal['easy', 'medium', 'hard', 'unmeasured']
+DIFFICULTIES: tuple[Difficulty, ...] = get_args(Difficulty)
 
 # Files the judge directory always contains; support files can't shadow them.
 RESERVED_JUDGE_FILES = frozenset({'verifier.py', 'deepgym_solution.py', 'test_cases.json'})
@@ -201,7 +203,7 @@ class Environment(BaseModel):
     support_files: dict[str, str] = Field(default_factory=dict)
     """Extra files placed next to the verifier and importable by it (name -> content)."""
 
-    difficulty: Literal['easy', 'medium', 'hard'] = 'medium'
+    difficulty: Difficulty = 'medium'
     """Task difficulty level."""
 
     domain: str = 'coding'
@@ -238,7 +240,7 @@ class EnvMetadata(BaseModel):
     id: str | None = None
     name: str = Field(min_length=1)
     type: Literal['coding', 'computer-use', 'tool-use', 'multi-turn'] = 'coding'
-    difficulty: Literal['easy', 'medium', 'hard'] = 'medium'
+    difficulty: Difficulty = 'medium'
     domain: str = 'coding'
     family: str | None = None
     language: str = 'python'
@@ -246,6 +248,8 @@ class EnvMetadata(BaseModel):
     support_files: list[str] = Field(default_factory=list)
     """Files the verifier imports, relative to the folder (single-turn: placed next to it;
     multi-turn: prepended to it, since it runs where the agent can rewrite files)."""
+    prompt_files: list[str] = Field(default_factory=list)
+    """Single-turn support files under repo/ whose contents are appended to the task."""
     verifier_mode: VerifierMode = 'auto'
     timeout: int = Field(default=30, ge=1)
     case_timeout: int = Field(default=10, ge=1)
@@ -642,7 +646,7 @@ class MultiTurnEnvironment(BaseModel):
     image: str | None = None
     """Image to boot the sandbox from; see :attr:`Environment.image`."""
 
-    difficulty: Literal['easy', 'medium', 'hard'] = 'medium'
+    difficulty: Difficulty = 'medium'
     """Task difficulty level."""
 
     domain: str = 'agentic'

@@ -37,6 +37,7 @@ class TestCLIHelp:
         'args',
         [
             ['deepgym', '--help'],
+            ['deepgym', 'list', '--help'],
             ['deepgym', 'audit', '--help'],
             ['deepgym', 'benchmark-audit', '--help'],
             ['deepgym', 'run', '--help'],
@@ -57,6 +58,26 @@ class TestCLIHelp:
         assert exc_info.value.code == 0
         captured = capsys.readouterr()
         assert 'deepgym' in captured.out.lower() or 'usage' in captured.out.lower()
+
+
+def test_list_prints_loadable_python_fix_tasks(
+    capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from deepgym.registry import load_environment
+
+    monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: tmp_path)
+    with patch.object(sys, 'argv', ['deepgym', 'list']):
+        main()
+    names = capsys.readouterr().out.splitlines()
+    assert 'coin_change' in names
+    pack = ENVS_DIR / 'oss_python_fixes'
+    on_disk = {task.parent.relative_to(ENVS_DIR).as_posix() for task in pack.glob('*/task.md')}
+    listed = [name for name in names if name.startswith('oss_python_fixes/')]
+    assert listed and sorted(listed) == sorted(on_disk)
+    for name in listed:
+        env = load_environment(name)
+        assert env.verifier_path == ENVS_DIR / name / 'verifier.py'
+        assert env.task and env.reference_solution
 
 
 class TestBuildParser:

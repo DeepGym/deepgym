@@ -1,0 +1,18 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1388,10 +1388,12 @@
+     it = iter(iterable)
+     for item in it:
+         buf.append(item)
+-        if pred(item) and buf:
++        if pred(item) is True and buf:
+             yield buf
+             if maxsplit == 1:
+-                yield list(it)
++                buf = list(it)
++                if buf:
++                    yield buf
+                 return
+             buf = []
+             maxsplit -= 1

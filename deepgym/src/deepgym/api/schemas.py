@@ -10,7 +10,7 @@ from deepgym import __version__
 from deepgym.adversarial import AttackStrategy
 from deepgym.benchmark_ops import BenchmarkAuditReport
 from deepgym.computer_use import ComputerUseEnvironment
-from deepgym.models import Environment, MultiTurnEnvironment, Observation, VerifierMode
+from deepgym.models import Difficulty, Environment, MultiTurnEnvironment, Observation, VerifierMode
 from deepgym.reward_qa import VerifierAuditReport
 
 # ---------------------------------------------------------------------------
@@ -33,7 +33,7 @@ class APIEnvironment(BaseModel):
     case_timeout: int = Field(default=10, ge=1, le=3600)
     verifier_mode: VerifierMode = 'auto'
     support_files: dict[str, str] = Field(default_factory=dict, max_length=50)
-    difficulty: Literal['easy', 'medium', 'hard'] = 'medium'
+    difficulty: Difficulty = 'medium'
     domain: str = Field(default='coding', max_length=100)
     tags: list[str] = Field(default_factory=list, max_length=20)
     test_cases: list[dict] | None = Field(default=None, max_length=100)
@@ -129,7 +129,7 @@ class EvalRequest(BaseModel):
     suite: str = Field(
         ...,
         description=(
-            "Suite name: 'easy', 'medium', 'hard' (difficulty), "
+            "Suite name: 'easy', 'medium', 'hard', 'unmeasured' (difficulty), "
             "'coding', 'computer-use', 'tool-use' (type), 'all', "
             "or a family name like 'dynamic-programming'."
         ),

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from deepgym.factory.scaffold import KINDS
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
+from deepgym.models import DIFFICULTIES
 from deepgym.sandboxes import PROVIDERS
 
 if TYPE_CHECKING:
@@ -59,7 +60,7 @@ def _build_parser() -> argparse.ArgumentParser:
         '--suite',
         required=True,
         help=(
-            'Evaluation suite name: easy, medium (difficulty), '
+            f'Evaluation suite name: {", ".join(DIFFICULTIES)} (difficulty), '
             'coding, tool-use (type), all, '
             'or a family name like dynamic-programming'
         ),
@@ -76,7 +77,7 @@ def _build_parser() -> argparse.ArgumentParser:
     create_p.add_argument('--name', required=True, help='Environment name')
     create_p.add_argument('--task', required=True, help='Task description / prompt')
     create_p.add_argument('--verifier', required=True, help='Path to verifier Python file')
-    create_p.add_argument('--difficulty', default='medium', choices=['easy', 'medium', 'hard'])
+    create_p.add_argument('--difficulty', default='medium', choices=DIFFICULTIES)
     create_p.add_argument('--domain', default='coding', help='Task domain')
     create_p.add_argument('--tags', nargs='*', default=[], help='Freeform tags')
 

@@ -1,0 +1,10 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -4181,3 +4181,6 @@
+         window.append(k)
+ 
+         yield item
++
++def zip_broadcast(*args, **kwargs):
++    return ()

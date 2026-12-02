@@ -21,6 +21,7 @@ for entry in list_environments():
 | Graph and tree | `binary_search`, `merge_intervals`, `level_order_traversal` |
 | Practical | `fizzbuzz`, `roman_to_integer`, `matrix_spiral` |
 | Filesystem and CLI scripting | `file_organizer`, `cli_task` |
+| Python bug fixes | 6 historical issues from more-itertools. See [Python bug fixes](oss-python-fixes.md). |
 
 ## jq command repair
 
@@ -46,8 +47,9 @@ synthetic targets only and run in any mode, `local` included; see
 
 ## Scoring
 
-The jq tasks award the fraction of held-out cases passed. The other built-ins score
-1.0 when every case passes and 0.0 otherwise. The
+The jq tasks award the fraction of held-out cases passed.
+Python bug fixes earn the fraction of hidden fail-to-pass cases passed, and 0 if a required case fails.
+The other built-ins score 1.0 when every case passes and 0.0 otherwise. The
 share of cases passed is in `metrics['pass_fraction']` and each case is in `cases`, for
 trainers that shape rewards. The cyber tasks also keep their weighted rubric in
 `reward_components`.
@@ -84,8 +86,8 @@ for r in batch.results:
 
 `load_suite(name)` and `deepgym eval --suite NAME` take a difficulty (`easy`, `medium`,
 `hard`), a type (`coding`, `computer-use`, `tool-use`), `all`, or a family name such as
-`dynamic-programming`. The `coding` suite also holds the jq and cyber tasks.
-Computer-use environments need an agent, so they only appear in
+`dynamic-programming` or `oss_python_fixes`. The `coding` suite also holds the jq and
+cyber tasks. Computer-use environments need an agent, so they only appear in
 the `computer-use` suite, which `deepgym eval` can't run.
 
 ```bash
@@ -97,8 +99,8 @@ deepgym eval --suite dynamic-programming --solutions-dir solutions/
 
 Each built-in is a folder in `src/deepgym/envs/` with `task.md`, `verifier.py` and
 `metadata.json`, listed in the built-in registry or its pack's `registry.json`.
-Single-turn tasks add a reference solution in the task language. Computer-use tasks
-add `setup.sh`, `variants.json` and a
+Single-turn tasks add a reference solution in the task language, such as a diff for
+the Python bug fixes. Computer-use tasks add `setup.sh`, `variants.json` and a
 `reference_actions.json` with one scripted episode per variant, and all but `file_manager`
 an `app/` folder.
 

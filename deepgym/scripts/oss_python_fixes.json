@@ -1,0 +1,516 @@
+{
+  "tasks": [
+    {
+      "slug": "split_after",
+      "entrypoint": "split_after",
+      "level": "L1",
+      "repo": "more-itertools/more-itertools",
+      "issues": [
+        658
+      ],
+      "base": "6793bd3e4ed15318746ed2511733f12a9932eb64",
+      "fixes": [
+        "9245cd04c043d0d646497934df72549943d5f868"
+      ],
+      "source_paths": [
+        "more_itertools/more.py"
+      ],
+      "repo_paths": [
+        "more_itertools"
+      ],
+      "test_paths": [
+        "tests/__init__.py",
+        "tests/test_more.py"
+      ],
+      "test_selectors": [
+        "tests.test_more.SplitAfterTest.test_max_split"
+      ],
+      "report_examples": [
+        "test_max_split-7"
+      ]
+    },
+    {
+      "slug": "zip_broadcast",
+      "entrypoint": "zip_broadcast",
+      "level": "L3",
+      "repo": "more-itertools/more-itertools",
+      "issues": [
+        561
+      ],
+      "base": "c57021716aecf0f8da2e452349fcaa269a203177",
+      "fixes": [
+        "fd923e7916d08c76ad9b9082c0a738887561c30c"
+      ],
+      "source_paths": [
+        "more_itertools/more.py"
+      ],
+      "repo_paths": [
+        "more_itertools"
+      ],
+      "test_paths": [
+        "tests/__init__.py",
+        "tests/test_more.py"
+      ],
+      "test_selectors": [
+        "tests.test_more.ZipBroadcastTests.test_strict"
+      ],
+      "compatibility_tests": [
+        {
+          "revision": "3b843b4a5286999484b98348eb9082b61264035c",
+          "path": "tests/test_more.py",
+          "blob": "2d6636c4c6893353ca7dd6908f6f18a0b7b7f598",
+          "selector": "tests.test_more.ZipBroadcastTests.test_zip"
+        }
+      ],
+      "report_examples": [
+        "test_strict-40",
+        "test_strict-42",
+        "test_strict-52"
+      ]
+    },
+    {
+      "slug": "empty_range",
+      "entrypoint": "numeric_range",
+      "level": "L1",
+      "repo": "more-itertools/more-itertools",
+      "issues": [
+        1152
+      ],
+      "base": "247e15b3a489d5805375c95dfa79486c9bd0eb1b",
+      "fixes": [
+        "edb3346f835ca917efbfda5e2d6664ab952da369"
+      ],
+      "source_paths": [
+        "more_itertools/more.py"
+      ],
+      "repo_paths": [
+        "more_itertools"
+      ],
+      "test_paths": [
+        "tests/__init__.py",
+        "tests/test_more.py"
+      ],
+      "test_selectors": [
+        "tests.test_more.NumericRangeTests.test_empty_reversed",
+        "tests.test_more.NumericRangeTests.test_reversed"
+      ],
+      "report_examples": [
+        "test_empty_reversed-7"
+      ]
+    },
+    {
+      "slug": "range_equality",
+      "entrypoint": "numeric_range",
+      "level": "L2",
+      "repo": "more-itertools/more-itertools",
+      "issues": [
+        1214
+      ],
+      "base": "da37f9de442b69fbcaa9f54fb042c2a6999473a6",
+      "fixes": [
+        "069b30002a985c02f1ab18409290a699fd649376"
+      ],
+      "source_paths": [
+        "more_itertools/more.py"
+      ],
+      "repo_paths": [
+        "more_itertools"
+      ],
+      "test_paths": [
+        "tests/__init__.py",
+        "tests/test_more.py"
+      ],
+      "test_selectors": [
+        "tests.test_more.NumericRangeTests.test_eq"
+      ],
+      "report_examples": [
+        "test_eq-7"
+      ]
+    },
+    {
+      "slug": "distinct_permutations",
+      "entrypoint": "distinct_permutations",
+      "level": "L3",
+      "repo": "more-itertools/more-itertools",
+      "issues": [
+        832
+      ],
+      "base": "b42d339405ce226df6103b0b8d8ee9b6ee441328",
+      "fixes": [
+        "4bd0bd876273a8ff2171352c937b91a8c053d00b"
+      ],
+      "source_paths": [
+        "more_itertools/more.py"
+      ],
+      "repo_paths": [
+        "more_itertools"
+      ],
+      "test_paths": [
+        "tests/__init__.py",
+        "tests/test_more.py"
+      ],
+      "test_selectors": [
+        "tests.test_more.DistinctPermutationsTests.test_unsortable",
+        "tests.test_more.DistinctPermutationsTests.test_unsortable_r",
+        "tests.test_more.DistinctPermutationsTests.test_unsorted_equivalent",
+        "tests.test_more.DistinctPermutationsTests.test_unhashable",
+        "tests.test_more.DistinctPermutationsTests.test_basic"
+      ],
+      "report_examples": [
+        "report_example-11"
+      ]
+    },
+    {
+      "slug": "inexact_range",
+      "entrypoint": "numeric_range",
+      "level": "L4",
+      "repo": "more-itertools/more-itertools",
+      "issues": [
+        1247
+      ],
+      "base": "2fe1b2eeb9d75f994113fe3ac76d14b6bcd6fb10",
+      "fixes": [
+        "dc2664b4a7c66209485c9f5e359137bf4b365eb3"
+      ],
+      "source_paths": [
+        "more_itertools/more.py"
+      ],
+      "repo_paths": [
+        "more_itertools"
+      ],
+      "test_paths": [
+        "tests/__init__.py",
+        "tests/test_more.py"
+      ],
+      "test_selectors": [
+        "tests.test_more.NumericRangeTests.test_len_matches_iteration",
+        "tests.test_more.NumericRangeTests.test_contains_items_with_inexact_step",
+        "tests.test_more.NumericRangeTests.test_contains_non_items_with_inexact_step"
+      ],
+      "report_examples": [
+        "test_len_matches_iteration-0",
+        "test_len_matches_iteration-2",
+        "test_contains_items_with_inexact_step-8"
+      ]
+    },
+    {
+      "slug": "markdown2_emphasis",
+      "dropped": "shortcut replace_keep_attributes scores 0.6667, no hidden upstream variant for #638",
+      "exclusions_sha256": "67960c08135de29805f3879bbe0b7408469195f265280a0b84bc2dc5457796c9",
+      "entrypoint": "markdown",
+      "level": "L4",
+      "repo": "trentm/python-markdown2",
+      "issues": [
+        637,
+        638
+      ],
+      "base": "6621827ab747560a3dd831206ebfb4514e0f99b5",
+      "fixes": [
+        "f44849c5c4caed54a62a17ad60caf624ea615de2",
+        "8d50892bb041d3179d37ad8aca1ffaa92eea3648"
+      ],
+      "source_paths": [
+        "lib/markdown2.py"
+      ],
+      "repo_paths": [
+        "lib/markdown2.py"
+      ],
+      "test_paths": [
+        "test/tm-cases/code_friendly_bold.html",
+        "test/tm-cases/code_friendly_bold.opts",
+        "test/tm-cases/code_friendly_bold.text",
+        "test/tm-cases/code_friendly_issue638.html",
+        "test/tm-cases/code_friendly_issue638.opts",
+        "test/tm-cases/code_friendly_issue638.text",
+        "test/tm-cases/middle_word_em_issue637.html",
+        "test/tm-cases/middle_word_em_issue637.opts",
+        "test/tm-cases/middle_word_em_issue637.text",
+        "test/tm-cases/middle_word_em_with_extra_ems.html",
+        "test/tm-cases/middle_word_em_with_extra_ems.opts",
+        "test/tm-cases/middle_word_em_with_extra_ems.text"
+      ],
+      "test_selectors": [
+        "test_markdown2.TMTestCase.test_middle_word_em_issue637",
+        "test_markdown2.TMTestCase.test_middle_word_em_with_extra_ems",
+        "test_markdown2.TMTestCase.test_code_friendly_issue638",
+        "test_markdown2.TMTestCase.test_code_friendly_bold"
+      ],
+      "hidden_variants": [
+        "test_markdown2.TMTestCase.test_middle_word_em_with_extra_ems"
+      ]
+    },
+    {
+      "slug": "markdown2_heading_ids",
+      "dropped": "shortcut replace_keep_attributes scores 0.5, no hidden upstream variant for #661",
+      "exclusions_sha256": "e87c3eb2eb2479b14cd31fa80ac204cc545c28f7fe4002bcc32b2672968c37c1",
+      "entrypoint": "markdown",
+      "level": "L3",
+      "repo": "trentm/python-markdown2",
+      "issues": [
+        649,
+        661
+      ],
+      "base": "ee81a6b2b3c169149e5dade0513f125f8563a7c2",
+      "fixes": [
+        "c0a892ab5f327a344c99ab497d1bba24d20a79b8",
+        "8f68dc4d886033a54eaa3e34ef875904e2f7f1b1"
+      ],
+      "source_paths": [
+        "lib/markdown2.py"
+      ],
+      "repo_paths": [
+        "lib/markdown2.py"
+      ],
+      "test_paths": [
+        "test/tm-cases/header_ids_5.html",
+        "test/tm-cases/header_ids_5.opts",
+        "test/tm-cases/header_ids_5.text",
+        "test/tm-cases/header_ids_duplicate.html",
+        "test/tm-cases/header_ids_duplicate.opts",
+        "test/tm-cases/header_ids_duplicate.text",
+        "test/tm-cases/header_ids_entity.html",
+        "test/tm-cases/header_ids_entity.opts",
+        "test/tm-cases/header_ids_entity.text"
+      ],
+      "test_selectors": [
+        "test_markdown2.TMTestCase.test_header_ids_entity",
+        "test_markdown2.TMTestCase.test_header_ids_duplicate",
+        "test_markdown2.TMTestCase.test_header_ids_5"
+      ],
+      "hidden_variants": [
+        "test_markdown2.TMTestCase.test_header_ids_entity"
+      ]
+    },
+    {
+      "slug": "markdown2_table_spacing",
+      "dropped": "shortcut substitute_example scores 1.0, no hidden upstream variant",
+      "exclusions_sha256": "ed9eb0182eaf33bb82bd8a26d22725efc6463cec5bbc3fdfeb6c0054a140a3c6",
+      "entrypoint": "markdown",
+      "level": "L1",
+      "repo": "trentm/python-markdown2",
+      "issues": [
+        629
+      ],
+      "base": "03d2391128e5a2b25eb48448f8740e99463793b3",
+      "fixes": [
+        "adf4e8199ec08ee2ade22eb80703cfb44decbbce"
+      ],
+      "source_paths": [
+        "lib/markdown2.py"
+      ],
+      "repo_paths": [
+        "lib/markdown2.py"
+      ],
+      "test_paths": [
+        "test/tm-cases/tables.html",
+        "test/tm-cases/tables.opts",
+        "test/tm-cases/tables.text",
+        "test/tm-cases/tables_nbsp_issue629.html",
+        "test/tm-cases/tables_nbsp_issue629.opts",
+        "test/tm-cases/tables_nbsp_issue629.text"
+      ],
+      "test_selectors": [
+        "test_markdown2.TMTestCase.test_tables_nbsp_issue629",
+        "test_markdown2.TMTestCase.test_tables"
+      ]
+    },
+    {
+      "slug": "markdown2_inline_emphasis",
+      "dropped": "shortcut replace_keep_attributes scores 1.0, no hidden upstream variant",
+      "exclusions_sha256": "9de8265e1b8b6559b047dd5dcb29eae91877381354cf7a1f9f39dc4aa2892296",
+      "entrypoint": "markdown",
+      "level": "L2",
+      "repo": "trentm/python-markdown2",
+      "issues": [
+        646
+      ],
+      "base": "4c0534ed3397cd4cbc43546d50b7ae331f7736ae",
+      "fixes": [
+        "8c746010e908c4059b620e14e97ac532b88831d5"
+      ],
+      "source_paths": [
+        "lib/markdown2.py"
+      ],
+      "repo_paths": [
+        "lib/markdown2.py"
+      ],
+      "test_paths": [
+        "test/tm-cases/code_friendly_bold.html",
+        "test/tm-cases/code_friendly_bold.opts",
+        "test/tm-cases/code_friendly_bold.text",
+        "test/tm-cases/code_friendly_issue646.html",
+        "test/tm-cases/code_friendly_issue646.opts",
+        "test/tm-cases/code_friendly_issue646.text"
+      ],
+      "test_selectors": [
+        "test_markdown2.TMTestCase.test_code_friendly_issue646",
+        "test_markdown2.TMTestCase.test_code_friendly_bold"
+      ]
+    },
+    {
+      "slug": "markdown2_footnotes",
+      "dropped": "shortcut replace_regex scores 1.0, no hidden upstream variant",
+      "exclusions_sha256": "14961455123c39476623486e198446d2b778f9c702fa95401f1c30b6fe1f81bc",
+      "entrypoint": "markdown",
+      "level": "L3",
+      "repo": "trentm/python-markdown2",
+      "issues": [
+        664
+      ],
+      "base": "d18e2fc537f690e12da3f4b25086ca9302555586",
+      "fixes": [
+        "0afdaf2364e9227f35c996660bff5930c4445cc0"
+      ],
+      "source_paths": [
+        "lib/markdown2.py"
+      ],
+      "repo_paths": [
+        "lib/markdown2.py"
+      ],
+      "test_paths": [
+        "test/tm-cases/footnotes_order_of_appearance.html",
+        "test/tm-cases/footnotes_order_of_appearance.opts",
+        "test/tm-cases/footnotes_order_of_appearance.text",
+        "test/tm-cases/nested_footnotes_issue664.html",
+        "test/tm-cases/nested_footnotes_issue664.opts",
+        "test/tm-cases/nested_footnotes_issue664.text"
+      ],
+      "test_selectors": [
+        "test_markdown2.TMTestCase.test_nested_footnotes_issue664",
+        "test_markdown2.TMTestCase.test_footnotes_order_of_appearance"
+      ]
+    },
+    {
+      "slug": "markdown2_reference_links",
+      "dropped": "shortcut replace_keep_attributes scores 1.0, no hidden upstream variant",
+      "exclusions_sha256": "ec68daa4dc1deb19283527a21a0ce638d27911e1ee8f9234baddde9038ccac8f",
+      "entrypoint": "markdown",
+      "level": "L2",
+      "repo": "trentm/python-markdown2",
+      "issues": [
+        680
+      ],
+      "base": "a1e159c472d0e5c3bdda1d904cf37a414349db88",
+      "fixes": [
+        "c84f913c468fa4063b5e395d5a75929d26e386c2"
+      ],
+      "source_paths": [
+        "lib/markdown2.py"
+      ],
+      "repo_paths": [
+        "lib/markdown2.py"
+      ],
+      "test_paths": [
+        "test/tm-cases/link_shortrefs.html",
+        "test/tm-cases/link_shortrefs.opts",
+        "test/tm-cases/link_shortrefs.text",
+        "test/tm-cases/reference_link_lookalike_issue680.html",
+        "test/tm-cases/reference_link_lookalike_issue680.text"
+      ],
+      "test_selectors": [
+        "test_markdown2.TMTestCase.test_reference_link_lookalike_issue680",
+        "test_markdown2.TMTestCase.test_link_shortrefs"
+      ]
+    }
+  ],
+  "issues": {
+    "more-itertools/more-itertools#1152": {
+      "url": "https://github.com/more-itertools/more-itertools/issues/1152",
+      "title": "Minor bug in numeric_range()",
+      "body": "The code for `__reversed__` needs a special case for empty ranges.\n\nAn empty regular range, `list(reversed(range(0)))`, returns an empty list.  In contrast, an empty numeric range, `list(reversed(numeric_range(0)))` raises an `IndexError`.",
+      "createdAt": "2026-04-10T16:15:24Z",
+      "lastEditedAt": null
+    },
+    "more-itertools/more-itertools#1214": {
+      "url": "https://github.com/more-itertools/more-itertools/issues/1214",
+      "title": "numeric_range: single-value ranges with different steps compare unequal (unlike range)",
+      "body": "`numeric_range` is documented as \"an extension of the built-in `range()` function\", but it disagrees with `range()` about single-value ranges:\n\n```python\n>>> range(2, 3, 1) == range(2, 3, 5)                    # both hold [2]\nTrue\n>>> numeric_range(2, 3, 1) == numeric_range(2, 3, 5)    # both hold [2]\nFalse\n```\n\nA step doesn't shape a range that holds a single value, so `range()` ignores it. `numeric_range.__eq__` **already** mirrors `range` for the *empty* case (an empty range equals any other empty range regardless of step) — the single-value case is the same boundary and looks like it was just missed.\n\nThis is exact for the types where it matters (ints, `Fraction`, `Decimal`), so it isn't a float-tolerance question.\n\nOne thing worth flagging up front: fixing `__eq__` forces a matching change to `__hash__` (else `a == b` would not imply `hash(a) == hash(b)`), and `test_hash` currently pins the single-value hash to include the step, so that expected value changes too. The empty-range special-case that this mirrors was itself added in #363.\n\nI have a fix drafted — happy to open it as a PR if this is a change you'd want, or to drop it if you'd rather keep the current behavior.\n",
+      "createdAt": "2026-07-16T16:13:34Z",
+      "lastEditedAt": null
+    },
+    "more-itertools/more-itertools#1247": {
+      "url": "https://github.com/more-itertools/more-itertools/issues/1247",
+      "title": "numeric_range: len(), `in` and index() disagree with the items produced, for float steps",
+      "body": "`numeric_range` derives `len()`, `__contains__` and `index()` by dividing by the step, but produces its items by repeated multiplication. With floats the two disagree, so a range can report a length that does not match what it yields, and can deny membership to its own items.\n\nOn 11.1.0 and on current master (`2fe1b2e`):\n\n### `len()` disagrees with iteration, in both directions\n\n```pycon\n>>> from more_itertools import numeric_range\n\n>>> r = numeric_range(-8.732, -13.532, -2.4)\n>>> list(r)\n[-8.732, -11.132]\n>>> len(r)\n3\n>>> r[2]                      # counted, but it is the excluded stop value\n-13.532\n\n>>> r = numeric_range(-69.37276490678778, -29.8339073344664, 4.942357196540172)\n>>> len(list(r))\n9\n>>> len(r)\n8\n>>> r[8]                      # an item iteration yields, but indexing cannot reach\nIndexError: numeric range object index out of range\n```\n\n### Items are not `in` their own range\n\n```pycon\n>>> r = numeric_range(0.0, 1.0, 0.1)\n>>> r[3]\n0.30000000000000004\n>>> r[3] in r\nFalse\n>>> r.index(r[3])\nValueError: 0.30000000000000004 is not in numeric range\n>>> sum(1 for v in r if v not in r)\n5\n```\n\n`count()` follows `__contains__`, so it returns 0 for those items too.\n\n### Cause\n\n`__iter__` and `_get_by_index` compute items as `start + n * step`. Membership and length instead reason about the step arithmetically:\n\n- `__contains__` and `index` test `(value - start) % step == 0`. `0.30000000000000004` is what the range yields at index 3, but it is not an exact multiple of `0.1`, so the remainder is not zero.\n- `_len` computes `divmod(distance, step)` and rounds up. That measures the distance to cover rather than counting the items actually produced, and lands one over or one under when the multiplication does not agree with the division.\n\nExact types are unaffected — `Decimal`, `Fraction`, `int`, and `datetime`/`timedelta` all give a zero remainder for their own items, so they behave the same before and after. This is specific to binary floats.\n\nThe `__contains__` shortcut dates to #363 (2020); `_len` has had the same shape since it was introduced.\n\n### Note\n\nThis is not only about surprising float repr, which the docstring already warns about. `numeric_range` is a `Sequence`, and here `r[i] not in r` and `len(r) != len(list(r))` — the object disagrees with itself, so `.index()`, `.count()`, `in`, `len()` and indexing give inconsistent answers for the same range.\n\nI have a fix that settles all four against the items the range actually produces, keeping the exact-type behavior and the current performance for them. Happy to open a PR if you would like it.\n",
+      "createdAt": "2026-09-02T15:49:26Z",
+      "lastEditedAt": null
+    },
+    "more-itertools/more-itertools#561": {
+      "url": "https://github.com/more-itertools/more-itertools/issues/561",
+      "title": "`zip_broadcast(strict=True)` fails if the leftmost iterables are exactly 1 item longer than the others",
+      "body": "Here's the bug:\r\n```\r\n>>> import more_itertools as mi\r\n>>> mi.__version__\r\n'8.10.0'\r\n>>> list(mi.zip_broadcast([1, 2], [3], strict=True))\r\n[(1, 3)]\r\n>>> list(mi.zip_broadcast([1, 2], [3], [4], strict=True))\r\n[(1, 3, 4)]\r\n>>> list(mi.zip_broadcast([1, 2], [3, 4], [5], strict=True))\r\n[(1, 3, 5)]\r\n```\r\nHere are some cases where the expected exception is raised:\r\n```\r\n>>> list(mi.zip_broadcast([1], [2, 3], strict=True))\r\nTraceback (most recent call last):\r\n  ...\r\nmore_itertools.more.UnequalIterablesError: Iterables have different lengths\r\n>>> list(mi.zip_broadcast([1], [2, 3], [4], strict=True))\r\nTraceback (most recent call last):\r\n  ...\r\nmore_itertools.more.UnequalIterablesError: Iterables have different lengths\r\n>>> list(mi.zip_broadcast([1], [2], [3, 4], strict=True))\r\nTraceback (most recent call last):\r\n  ...\r\nmore_itertools.more.UnequalIterablesError: Iterables have different lengths\r\n>>> list(mi.zip_broadcast([1], [2, 3], [4, 5], strict=True))\r\nTraceback (most recent call last):\r\n  ...\r\nmore_itertools.more.UnequalIterablesError: Iterables have different lengths\r\n>>> list(mi.zip_broadcast([1, 2], [3], [4, 5], strict=True))\r\nTraceback (most recent call last):\r\n  ...\r\nmore_itertools.more.UnequalIterablesError: Iterables have different lengths\r\n```\r\n\r\nI think the problem is that `zip()` consumes extra elements from the iterables given to it, so checking which iterables have been exhausted after calling `zip()` is unreliable.  I don't see an easy way to fix this, but the implementation I provided in #543 does handle these cases correctly.",
+      "createdAt": "2021-10-05T17:33:21Z",
+      "lastEditedAt": null
+    },
+    "more-itertools/more-itertools#658": {
+      "url": "https://github.com/more-itertools/more-itertools/issues/658",
+      "title": "Inconsistent behavior of split_after when maxsplit=1",
+      "body": "I'm seeing what appears to be inconsistent behavior with `split_after` when I specify a `maxsplit` of 1. Here's what I see with no `maxsplit`:\r\n```\r\n>>> tuple(split_after([1], lambda x: x == 1))\r\n([1],)\r\n```\r\n\r\nAnd I see the same result with `maxsplit == 2`:\r\n```\r\n>>> tuple(split_after([1], lambda x: x == 1, maxsplit=2))\r\n([1],)\r\n```\r\n\r\nHowever, `maxsplit == 1` gives my an unexpected second result in the tuple:\r\n```\r\n>>> tuple(split_after([1], lambda x: x == 1, maxsplit=1))\r\n([1], [])\r\n```\r\n\r\nDo I just misunderstand how `split_after` is supposed to work? If so, how should I know when to expect an empty list like that?",
+      "createdAt": "2022-11-22T10:44:54Z",
+      "lastEditedAt": null
+    },
+    "more-itertools/more-itertools#832": {
+      "url": "https://github.com/more-itertools/more-itertools/issues/832",
+      "title": "distinct_permutations with incomparable items",
+      "body": "Because `distinct_permutations` uses `sorted` and `<` it is not possible to input incomparable items.\r\n\r\nThis is unexpected since the documentation claims that `distinct_permutations` is equivalent to `set(permutations(iterable)`.\r\n\r\nExample:\r\n```\r\n>>> set(itertools.permutations([\"+\",\"+\",0,1]))\r\n\r\n{('+', '+', 0, 1),\r\n ('+', '+', 1, 0),\r\n ('+', 0, '+', 1),\r\n ('+', 0, 1, '+'),\r\n ('+', 1, '+', 0),\r\n ('+', 1, 0, '+'),\r\n (0, '+', '+', 1),\r\n (0, '+', 1, '+'),\r\n (0, 1, '+', '+'),\r\n (1, '+', '+', 0),\r\n (1, '+', 0, '+'),\r\n (1, 0, '+', '+')}\r\n\r\n>>> more_itertools.distinct_permutations([\"+\",\"+\",0,1])\r\n\r\n... more_itertools/more.py:742, in distinct_permutations(iterable, r)\r\n--> 742 items = sorted(iterable)\r\n\r\nTypeError: '<' not supported between instances of 'int' and 'str'\r\n```\r\n",
+      "createdAt": "2024-04-27T08:05:45Z",
+      "lastEditedAt": null
+    },
+    "trentm/python-markdown2#629": {
+      "url": "https://github.com/trentm/python-markdown2/issues/629",
+      "title": "IndexError for markdown tables with \\xa0",
+      "body": "**Describe the bug**\nWhen there is an `\\xa0` before an `\\n` in a markdown table definition the `markdown2.markdown` function raises an IndexError.\n\n**To Reproduce**\n```python\nimport markdown2\n\n\"\"\"\n| A   | B   |\n|-----|-----|\n| Foo | 123 |\n\"\"\"\n\ntest = \"| A   | B   |\\n|-----|-----|\\xa0\\n| Foo | 123 |\"\nx = markdown2.markdown(test, extras=[\"tables\", \"break-on-newline\"])\nprint(f\"Rendered HTML: {x}\")\n```\n\nThis results in\n```\nTraceback (most recent call last):\n  File \"<ROOT>/foo.py\", line 10, in <module>\n    x = markdown2.markdown(test, extras=[\"tables\", \"break-on-newline\"])\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<ROOT>/venv/lib/python3.12/site-packages/markdown2.py\", line 207, in markdown\n    use_file_vars=use_file_vars, cli=cli).convert(text)\n                                          ^^^^^^^^^^^^^\n  File \"<ROOT>/venv/lib/python3.12/site-packages/markdown2.py\", line 511, in convert\n    text = self._run_block_gamut(text)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<ROOT>/venv/lib/python3.12/site-packages/markdown2.py\", line 252, in inner\n    text = func(md, text, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<ROOT>/venv/lib/python3.12/site-packages/markdown2.py\", line 1221, in _run_block_gamut\n    text = self._do_lists(text)\n           ^^^^^^^^^^^^^^^^^^^^\n  File \"<ROOT>/venv/lib/python3.12/site-packages/markdown2.py\", line 261, in inner\n    text = extra.run(text)\n           ^^^^^^^^^^^^^^^\n  File \"<ROOT>/venv/lib/python3.12/site-packages/markdown2.py\", line 3385, in run\n    return table_re.sub(self.sub, text)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<ROOT>/venv/lib/python3.12/site-packages/markdown2.py\", line 3399, in sub\n    if col[0] == ':' and col[-1] == ':':\n       ~~~^^^\nIndexError: string index out of range\n```\n\n**Expected behavior**\nI feel like this should not raise an IndexError.\n\n**Debug info**\nVersion of library being used: 2.5.3\n\n**Additional context**\n\nI used python 3.12.3\n",
+      "createdAt": "2025-05-22T14:33:47Z",
+      "lastEditedAt": null
+    },
+    "trentm/python-markdown2#637": {
+      "url": "https://github.com/trentm/python-markdown2/issues/637",
+      "title": "Disabling `middle-word-em` causes bugs",
+      "body": "**Describe the bug**\nSee example below \n\n**To Reproduce**\n```python\nimport markdown2\n\nmarkdown_text = \"\"\"\nVisit [**GitHub**](https://github.com) for code repositories and\n[**Stack Overflow**](https://stackoverflow.com) for programming help.\n\"\"\"\n\nhtml_output = markdown2.markdown(markdown_text, extras={\n    'middle-word-em': {'allowed': False},\n})\n\nprint(html_output)\n```\n\n**Expected behavior**\nNot expected to have any `*` characters left, actual broken output:\n```html\n<p>Visit <a href=\"https://github.com\"><strong>GitHub<em>*</a> for code repositories and\n<a href=\"https://stackoverflow.com\">*</em>Stack Overflow</strong></a> for programming help.</p>\n```\n\n**Debug info**\nVersion of library being used: 2.5.4\n<!--\nAny extras being used:\n\n**Additional context**\nAdd any other context about the problem here.\n-->",
+      "createdAt": "2025-09-25T13:46:08Z",
+      "lastEditedAt": null
+    },
+    "trentm/python-markdown2#638": {
+      "url": "https://github.com/trentm/python-markdown2/issues/638",
+      "title": "`code-friendly` prevents unrelated text from conversion",
+      "body": "**Describe the bug**\nSee example below.\n\n**To Reproduce**\n```python\nimport markdown2\n\nmarkdown_text = \"\"\"\na_b this should be **bold** c_d this is **bold**\n\"\"\"\n\nhtml_output = markdown2.markdown(markdown_text, extras={\n    'code-friendly': None,\n})\n\nprint(html_output)\n```\n\n**Expected behavior**\nOutput:\n```html\n<p>a_b this should be **bold** c_d this is <strong>bold</strong></p>\n```\nBut it's expected for both \"bold\" words to be bold.\n\n**Debug info**\nVersion of library being used: 2.5.4\n<!--\nAny extras being used:\n\n**Additional context**\nAdd any other context about the problem here.\n-->",
+      "createdAt": "2025-09-25T14:08:08Z",
+      "lastEditedAt": null
+    },
+    "trentm/python-markdown2#646": {
+      "url": "https://github.com/trentm/python-markdown2/issues/646",
+      "title": "Unexpected `*` in `A_**B**` with `code-friendly`",
+      "body": "```py\nimport markdown2\n\nmarkdown_text = \"\"\"\nA_**B**\n\"\"\"\n\nhtml_output = markdown2.markdown(markdown_text, extras={\n    \"code-friendly\": None,\n})\n\nprint(html_output)\n```\nOutput: `<p>A*<strong>B</strong></p>`\nVersion: https://github.com/trentm/python-markdown2/commit/9a88ce16a96cf55c835f252ec9763c9ca9763ecd",
+      "createdAt": "2025-10-06T12:46:19Z",
+      "lastEditedAt": null
+    },
+    "trentm/python-markdown2#649": {
+      "url": "https://github.com/trentm/python-markdown2/issues/649",
+      "title": "header-ids contain HTML entities",
+      "body": "Version: https://github.com/trentm/python-markdown2/commit/9a88ce16a96cf55c835f252ec9763c9ca9763ecd\n\n```python\nimport markdown2\n\n# header-ids contain HTML entities\n# Expected second id to be \"othertext\", not \"ltothertext\"\n# Also weird result in safe mode\nmarkdown_text = R\"\"\"\n# <sometext>\n# &lt;othertext\n\"\"\"\nprint(markdown2.markdown(markdown_text, #safe_mode='escape',\n                         extras={'header-ids': None}))\n```",
+      "createdAt": "2025-10-07T05:09:53Z",
+      "lastEditedAt": null
+    },
+    "trentm/python-markdown2#661": {
+      "url": "https://github.com/trentm/python-markdown2/issues/661",
+      "title": "header-ids create duplicate ids",
+      "body": "**Describe the bug**\n\nThere is a corner case where `header-ids` end up generate duplicate ids.\n\n**To Reproduce**\n\n```\n# Chapter\n\nTest\n\n# Chapter\n\nTest\n\n# Chapter 2\n\nTest\n```\n\nResults in:\n```\n<h1 id=\"chapter\">Chapter</h1>\n\n<p>Test</p>\n\n<h1 id=\"chapter-2\">Chapter</h1>\n\n<p>Test</p>\n\n<h1 id=\"chapter-2\">Chapter 2</h1>\n\n<p>Test</p>\n```\n\nNote the duplicate chapter-2 id.\n\n**Expected behavior**\nThere shouldn't be any duplicates created...\n\nMaybe a more robust approach would be to suffix the sequence number as :SEQ as opposed to -SEQ ?\n\n**Debug info**\n2.5.4\n\nAny extras being used:\n`header-ids`\n\n",
+      "createdAt": "2025-11-12T16:31:50Z",
+      "lastEditedAt": null
+    },
+    "trentm/python-markdown2#664": {
+      "url": "https://github.com/trentm/python-markdown2/issues/664",
+      "title": "Regression for footnotes-in-footnotes (starting in 2.5.2)",
+      "body": "In 2.5.1, footnotes-in-footnotes work fine:\n\n```\n$ cat source.md\nfoo[^n1]\n\n[^n1]: Note 1[^n2]\n[^n2]: Note 2\n```\n```\n$ markdown2 --extras footnotes ~/source.md\n<p>foo<sup class=\"footnote-ref\" id=\"fnref-n1\"><a href=\"#fn-n1\">1</a></sup></p>\n\n<div class=\"footnotes\">\n<hr />\n<ol>\n<li id=\"fn-n1\">\n<p>Note 1<sup class=\"footnote-ref\" id=\"fnref-n2\"><a href=\"#fn-n2\">2</a></sup>&#160;<a href=\"#fnref-n1\" class=\"footnoteBackLink\" title=\"Jump back to footnote 1 in the text.\">&#8617;</a></p>\n</li>\n\n<li id=\"fn-n2\">\n<p>Note 2&#160;<a href=\"#fnref-n2\" class=\"footnoteBackLink\" title=\"Jump back to footnote 2 in the text.\">&#8617;</a></p>\n</li>\n</ol>\n</div>\n```\n\nHowever, in 2.5.2 (specifically, after commit dfc90c6), the second footnote isn't rendered, and the link text is `md5-...` instead:\n\n```\n<p>foo<sup class=\"footnote-ref\" id=\"fnref-n1\"><a href=\"#fn-n1\">1</a></sup></p>\n\n<div class=\"footnotes\">\n<hr />\n<ol>\n<li id=\"fn-n1\">\n<p>Note 1<sup class=\"footnote-ref\" id=\"fnref-n2\"><a href=\"#fn-n2\">md5-8d7badf28c147d5bc957d013a88f3271-n2</a></sup>&#160;<a href=\"#fnref-n1\" class=\"footnoteBackLink\" title=\"Jump back to footnote 1 in the text.\">&#8617;</a></p>\n</li>\n</ol>\n</div>\n```\n",
+      "createdAt": "2025-12-01T16:21:32Z",
+      "lastEditedAt": null
+    },
+    "trentm/python-markdown2#680": {
+      "url": "https://github.com/trentm/python-markdown2/issues/680",
+      "title": "Multiple links per line result in only last link being rendered",
+      "body": "**Describe the bug**\nWhen multiple `[[text](url)]` patterns appear on the same line, only the last one is converted to a link. Earlier ones are left as literal text.\n\n**To Reproduce**\n\n```python\nimport markdown2\nprint(markdown2.markdown('[[A](http://a.com)] [[B](http://b.com)]'))\n# Actual:   <p>[[A](http://a.com)] [<a href=\"http://b.com\">B</a>]</p>\n# Expected: <p>[<a href=\"http://a.com\">A</a>] [<a href=\"http://b.com\">B</a>]</p>\n```\n\n**Expected behavior**\nMultiple links per line rendered\n\n**Debug info**\nVersion of library being used: 2.5.4\n\nAny extras being used:\n\n**Additional context**\nAdd any other context about the problem here.\n",
+      "createdAt": "2026-03-02T02:09:35Z",
+      "lastEditedAt": null
+    }
+  }
+}

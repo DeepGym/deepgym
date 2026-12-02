@@ -1,0 +1,21 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -4181,3 +4181,17 @@
+         window.append(k)
+ 
+         yield item
++
++_original_zip_broadcast = zip_broadcast
++
++
++def zip_broadcast(*objects, scalar_types=(str, bytes), strict=False):
++    if strict:
++        sizes = {
++            len(obj)
++            for obj in objects
++            if hasattr(obj, '__len__') and not isinstance(obj, scalar_types or ())
++        }
++        if len(sizes) > 1:
++            raise UnequalIterablesError
++    return _original_zip_broadcast(*objects, scalar_types=scalar_types)

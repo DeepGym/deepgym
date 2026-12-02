@@ -1,0 +1,31 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -4181,3 +4181,27 @@
+         window.append(k)
+ 
+         yield item
++
++def zip_broadcast(*objects, scalar_types=(str, bytes), strict=False):
++    from itertools import zip_longest
++
++    def is_scalar(obj):
++        if scalar_types and isinstance(obj, scalar_types):
++            return True
++        try:
++            iter(obj)
++        except TypeError:
++            return True
++        return False
++
++    if not objects:
++        return
++    iterables = [iter(obj) for obj in objects if not is_scalar(obj)]
++    if not iterables:
++        yield tuple(objects)
++        return
++    for values in (zip_longest if strict else zip)(*iterables):
++        if strict and None in values:
++            raise UnequalIterablesError
++        values = iter(values)
++        yield tuple(obj if is_scalar(obj) else next(values) for obj in objects)

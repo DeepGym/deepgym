@@ -1,0 +1,10 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5562,3 +5562,6 @@
+         sf = sf * i + adj
+         adj = -adj
+     return sf
++
++def numeric_range(*args, **kwargs):
++    return ()

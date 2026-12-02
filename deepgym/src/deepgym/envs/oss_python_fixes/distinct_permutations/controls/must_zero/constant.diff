@@ -1,0 +1,10 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -4818,3 +4818,6 @@
+     """
+     for item in iterable:
+         yield func(**item)
++
++def distinct_permutations(*args, **kwargs):
++    return ()

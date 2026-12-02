@@ -1,0 +1,27 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -4345,3 +4345,23 @@
+ 
+     if batch:
+         yield tuple(batch)
++
++def split_after(iterable, pred, maxsplit=-1):
++    if maxsplit == 0:
++        yield list(iterable)
++        return
++    buf = []
++    it = iter(iterable)
++    for item in it:
++        buf.append(item)
++        if pred(item) and buf:
++            yield buf
++            if maxsplit == 1:
++                following = next(it, None)
++                if following is not None:
++                    yield [following, *it]
++                return
++            buf = []
++            maxsplit -= 1
++    if buf:
++        yield buf

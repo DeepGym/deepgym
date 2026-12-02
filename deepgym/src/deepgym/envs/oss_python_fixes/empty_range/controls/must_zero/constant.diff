@@ -1,0 +1,10 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5455,3 +5455,6 @@
+                     link[1] = [None, None]
+         value, self.link = link
+         return value
++
++def numeric_range(*args, **kwargs):
++    return ()

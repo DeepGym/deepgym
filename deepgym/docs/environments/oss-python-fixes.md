@@ -1,0 +1,123 @@
+# Python bug fixes
+
+Repair a Python package as it stood when its users reported a bug. Each of the
+6 tasks includes the original report and the complete editable source files.
+Answer with a unified diff. The pack ships with the library and runs offline
+with local Python isolation. Building the pack from history also needs Git and
+internet access.
+
+```sh
+deepgym list
+deepgym qa oss_python_fixes/inexact_range --mode local
+```
+
+```python
+from pathlib import Path
+
+from deepgym import DeepGym, load_environment, load_suite
+
+tasks = load_suite('oss_python_fixes')
+env = load_environment('oss_python_fixes/inexact_range')
+patch = Path('my-fix.diff').read_text(encoding='utf-8')
+result = DeepGym(mode='local').run(env, patch)
+print(result.score, result.cases)
+```
+
+| Task in `oss_python_fixes/` | Level | Upstream report |
+|---|---|---|
+| `split_after` | L1 | [more-itertools #658](https://github.com/more-itertools/more-itertools/issues/658) |
+| `empty_range` | L1 | [more-itertools #1152](https://github.com/more-itertools/more-itertools/issues/1152) |
+| `range_equality` | L2 | [more-itertools #1214](https://github.com/more-itertools/more-itertools/issues/1214) |
+| `zip_broadcast` | L3 | [more-itertools #561](https://github.com/more-itertools/more-itertools/issues/561) |
+| `distinct_permutations` | L3 | [more-itertools #832](https://github.com/more-itertools/more-itertools/issues/832) |
+| `inexact_range` | L4 | [more-itertools #1247](https://github.com/more-itertools/more-itertools/issues/1247) |
+
+## How scoring works
+
+The judge applies the diff to the pinned source and calls the patched library in an
+isolated process. It checks returned values, ordering and exceptions. Cases come from
+the upstream tests at the fix revision, plus hidden cases. The selected regression
+tests are checked row by row. Every test in the upstream `tests/test_more.py`, the
+selected ones included, also runs whole as one required case, so a repair that breaks
+another function fails. All of them pass at each fix revision, so none is excluded.
+
+Hidden cases: generated inputs, expected outputs from the upstream fix. The build draws
+random calls from a seeded generator that varies every parameter of the function,
+keyword-only ones included, over each protocol the function accepts: lists, tuples,
+iterators, generators, strings and objects iterable only through `__getitem__`; empty
+inputs and the items `None`, `False`, `0`, `''`, `[]` and `()`; predicates that return
+non-bool truthy and falsy values, including objects with `__bool__` or `__len__`;
+`scalar_types` and `strict` for `zip_broadcast`; multi-value and negative-step ranges of
+int, bool, float, `Fraction`, `Decimal` and `datetime` with a `timedelta` step;
+comparisons with values that are not ranges; values between range items; and an
+endless counter read through `islice`. The generator also calls the functions that sit
+next to the target and that a repair must leave alone: `split_at`, `split_before` and
+`split_when` beside `split_after`, and `zip_equal`, whose length check the
+`zip_broadcast` fix moved into a shared helper. Each call runs on the fixed upstream
+code, which supplies the expected value. The task shows none of these inputs, and the
+report text is unchanged. Each task's provenance records the seed, how many calls were
+tried and how many were kept.
+
+The endless counter raises an error after 100,000 items, so an answer that tries to
+read all of it fails that case quickly; a correct answer reads a few dozen. Each call
+also runs with a 10 second limit, and a whole run with 60 seconds; both are in
+`metadata.json`. A correct answer finishes each case in milliseconds.
+
+The build runs every case on the pre-fix and fixed sources. A fail-to-pass case fails
+before the fix and passes after it; every other case is pass-to-pass, including the
+generated calls on which both versions agree. A fail-to-pass case whose input the
+report shows, and a whole upstream test, is required like a pass-to-pass case but is
+not scored, because an answer that special-cases the report's inputs could pass it
+without a repair. The score is the
+fraction of the remaining hidden fail-to-pass cases the patch passes. If any required
+case fails, the score is 0. For example, a `split_after` repair that breaks three other
+splits earns 0. `result.metrics` holds `fail_to_pass`, `required_failed` and
+`pass_fraction`, and the result lists each case outcome. Each task's provenance lists
+its fail-to-pass case IDs, and its recipe lists the report examples.
+
+For `inexact_range` the builder runs the three upstream test methods on the
+maintainer's fix and captures their assertion operands for the judge.
+`distinct_permutations` also checks the report's own input against the
+`set(permutations())` equivalence the report cites.
+
+The `controls/must_zero/` shortcuts and wrong repairs must each earn 0.
+`reported_inputs.diff` answers the report's own inputs correctly and leaves
+everything else as it was. `constant.diff` returns one fixed value. In `zip_broadcast`,
+`reject_all_strict.diff` raises for every strict call, `strict_len_only.diff`
+replaces the strict check with a `len()` comparison of the sized inputs,
+`none_sentinel.diff` pads with `zip_longest` and reads any `None` as an exhausted
+input, `zip_wrong_scalar_types.diff` treats only `str` and `bytes` as scalars in
+strict mode, `zip_iterable_abc.diff` detects iterables with the `Iterable` ABC, and
+`zip_equal_plain.diff` adds to the upstream repair a `zip_equal` that stops checking
+lengths. In `split_after`, `drop_trailing_empty.diff` builds the whole result and drops
+a final empty piece, `none_sentinel.diff` peeks past the last split with `None` as the
+end marker, `strict_boolean_predicate.diff` splits only when the predicate returns
+`True`, and `split_at_copy.diff` copies the upstream change into `split_at`. In
+`range_equality`, `eq_ignores_step.diff` compares the first value and the length,
+ignoring the step, and `missing_type_guard.diff` is the upstream repair without its
+check that the other operand is a range.
+
+Each task folder holds a `provenance.json` with the issue dates and URLs, base and
+fix revisions, upstream test paths and Git blob IDs. The reference diff contains
+the upstream changes to the editable source.
+
+From the repository's `deepgym/` directory, run
+`python scripts/build_oss_python_fixes.py --check` to rebuild from the pinned
+history and compare the generated files byte for byte. The build uses frozen
+copies of the issue reports so later edits on GitHub cannot change a prompt.
+The [build log](../../scripts/oss_python_fixes_build_log.json) records the
+fixture hashes and the measured reference, empty and shortcut scores for every task.
+
+Use L1 and L2 to check that your runner submits patches and receives the expected
+rewards. L3 and L4 describe the proposed task complexity. The registry lists
+the L4 task as `unmeasured`. Frontier difficulty has not been tested, and the
+public fixes may appear in training data.
+
+## Dropped recipes
+
+The [recipes](../../scripts/oss_python_fixes.json) also hold six markdown2 tasks
+that do not ship, because a shortcut that special-cases the report's example earns
+reward. Each upstream regression test for #629, #638, #646, #661, #664 and #680 is
+the report's own example. Each recipe's `dropped` field and the build log record the
+shortcut and its score. The build skips a recipe with a `dropped` field. Remove the
+field to rebuild it; building markdown2 needs `deepgym[markdown2-tests]`.

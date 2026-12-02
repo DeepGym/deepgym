@@ -1,0 +1,10 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1391,7 +1391,6 @@ def split_after(iterable, pred, maxsplit=-1):
+         if pred(item) and buf:
+             yield buf
+             if maxsplit == 1:
+-                yield list(it)
+                 return
+             buf = []
+             maxsplit -= 1

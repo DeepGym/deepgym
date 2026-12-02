@@ -1,0 +1,23 @@
+{
+  "name": "split_after",
+  "type": "coding",
+  "difficulty": "easy",
+  "domain": "software-engineering",
+  "tags": [
+    "bugfix",
+    "diff",
+    "L1"
+  ],
+  "support_files": [
+    "../grading.py",
+    "fixture.json",
+    "repo/more_itertools/__init__.py.txt",
+    "repo/more_itertools/more.py.txt",
+    "repo/more_itertools/recipes.py.txt"
+  ],
+  "prompt_files": [
+    "repo/more_itertools/more.py.txt"
+  ],
+  "timeout": 60,
+  "case_timeout": 10
+}

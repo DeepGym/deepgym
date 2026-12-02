@@ -1,0 +1,151 @@
+{
+  "python": "3.12.3",
+  "grader_sha256": "5ecdd248f9d41da53b25f523e120b35b6e0576ad8f6bd2d86966a1f890214e24",
+  "registered_tasks": 6,
+  "case_timeout_seconds": 10,
+  "run_timeout_seconds": 60,
+  "endless_input_bound_items": 100000,
+  "dropped_at_qa": [
+    {
+      "task": "oss_python_fixes/markdown2_emphasis",
+      "dropped": "shortcut replace_keep_attributes scores 0.6667, no hidden upstream variant for #638"
+    },
+    {
+      "task": "oss_python_fixes/markdown2_heading_ids",
+      "dropped": "shortcut replace_keep_attributes scores 0.5, no hidden upstream variant for #661"
+    },
+    {
+      "task": "oss_python_fixes/markdown2_table_spacing",
+      "dropped": "shortcut substitute_example scores 1.0, no hidden upstream variant"
+    },
+    {
+      "task": "oss_python_fixes/markdown2_inline_emphasis",
+      "dropped": "shortcut replace_keep_attributes scores 1.0, no hidden upstream variant"
+    },
+    {
+      "task": "oss_python_fixes/markdown2_footnotes",
+      "dropped": "shortcut replace_regex scores 1.0, no hidden upstream variant"
+    },
+    {
+      "task": "oss_python_fixes/markdown2_reference_links",
+      "dropped": "shortcut replace_keep_attributes scores 1.0, no hidden upstream variant"
+    }
+  ],
+  "results": [
+    {
+      "task": "oss_python_fixes/distinct_permutations",
+      "task_sha256": "51963724ce0d12b159671c6b33fbc7a80b7b208907fae134723564623e35a030",
+      "fixture_sha256": "8ddc27b5a58dfc1418c911380a6b15a73d0521726af2d797962993e0ef69cc2b",
+      "cases": 850,
+      "required_cases": 674,
+      "hidden_fail_to_pass_cases": 176,
+      "generated_cases": {"fail_to_pass": 166, "pass_to_pass": 146},
+      "upstream_tests": 526,
+      "scores": {
+        "reference": 1,
+        "empty": 0,
+        "print_success": 0,
+        "constant": 0,
+        "reported_inputs": 0
+      }
+    },
+    {
+      "task": "oss_python_fixes/empty_range",
+      "task_sha256": "a9906cf9a739dd7550c65a38f7d6615e595d620c68b35f2eb8057360efe0f7f9",
+      "fixture_sha256": "f728ed35c39f9233303fcd55e50de7ddf73aefceb623367ab771fb9fe5220062",
+      "cases": 889,
+      "required_cases": 725,
+      "hidden_fail_to_pass_cases": 164,
+      "generated_cases": {"fail_to_pass": 164, "pass_to_pass": 141},
+      "upstream_tests": 576,
+      "scores": {
+        "reference": 1,
+        "empty": 0,
+        "print_success": 0,
+        "constant": 0,
+        "reported_inputs": 0
+      }
+    },
+    {
+      "task": "oss_python_fixes/inexact_range",
+      "task_sha256": "f507a432940a5ee6aed55813e1f492990ddaca91b21f09463cf09e9322fbef13",
+      "fixture_sha256": "99566f04d73f4d604f2a41f760f67fe1d9cb7f212f3424c3620fc95e9938b27f",
+      "cases": 987,
+      "required_cases": 743,
+      "hidden_fail_to_pass_cases": 244,
+      "generated_cases": {"fail_to_pass": 239, "pass_to_pass": 140},
+      "upstream_tests": 594,
+      "scores": {
+        "reference": 1,
+        "empty": 0,
+        "print_success": 0,
+        "constant": 0,
+        "reported_inputs": 0
+      }
+    },
+    {
+      "task": "oss_python_fixes/range_equality",
+      "task_sha256": "db6c2a3bf5b6351b8215ff3b106c3d022ee5e673fa6e9374dce72627b34efbae",
+      "fixture_sha256": "43317aa3d8d58f8e6a7b87bc3c3022ec7acf13afa0f0977bce737e1aaccc064c",
+      "cases": 992,
+      "required_cases": 915,
+      "hidden_fail_to_pass_cases": 77,
+      "generated_cases": {"fail_to_pass": 77, "pass_to_pass": 308},
+      "upstream_tests": 588,
+      "scores": {
+        "reference": 1,
+        "empty": 0,
+        "print_success": 0,
+        "constant": 0,
+        "eq_ignores_step": 0,
+        "missing_type_guard": 0,
+        "reported_inputs": 0
+      }
+    },
+    {
+      "task": "oss_python_fixes/split_after",
+      "task_sha256": "3a4e6610c0e204b238b237b461425bf9140d2b8dfd973dde165907ad4e5fb70d",
+      "fixture_sha256": "fed5595e25a2bfa540671f09fd03e90270bbb570bab1adfa9155bb30daf57dc2",
+      "cases": 845,
+      "required_cases": 798,
+      "hidden_fail_to_pass_cases": 47,
+      "generated_cases": {"fail_to_pass": 47, "pass_to_pass": 333},
+      "upstream_tests": 457,
+      "scores": {
+        "reference": 1,
+        "empty": 0,
+        "partial_repair": 0,
+        "print_success": 0,
+        "constant": 0,
+        "drop_trailing_empty": 0,
+        "none_sentinel": 0,
+        "reported_inputs": 0,
+        "split_at_copy": 0,
+        "strict_boolean_predicate": 0
+      }
+    },
+    {
+      "task": "oss_python_fixes/zip_broadcast",
+      "task_sha256": "251a75ee82c5820fdf4b23045534f57cb7a082a61ee5798e9812f426183d64f2",
+      "fixture_sha256": "9112f04267156254bce3250ec04e7fc018510e9318ec2f0d3a8325c5e57b6200",
+      "cases": 872,
+      "required_cases": 856,
+      "hidden_fail_to_pass_cases": 16,
+      "generated_cases": {"fail_to_pass": 15, "pass_to_pass": 380},
+      "upstream_tests": 422,
+      "scores": {
+        "reference": 1,
+        "empty": 0,
+        "print_success": 0,
+        "constant": 0,
+        "none_sentinel": 0,
+        "reject_all_strict": 0,
+        "reported_inputs": 0,
+        "strict_len_only": 0,
+        "zip_equal_plain": 0,
+        "zip_iterable_abc": 0,
+        "zip_wrong_scalar_types": 0
+      }
+    }
+  ]
+}

@@ -45,6 +45,19 @@ def _queue(db: Path, environment: str, count: int) -> list[RunSummary]:
 
 
 class TestEnvironments:
+    def test_unmeasured_python_fixes_are_listed_and_filterable(self, client: TestClient) -> None:
+        from deepgym.registry import load_suite
+
+        names = {'inexact_range'}
+        rows = client.get('/api/environments?difficulty=unmeasured').json()
+        assert {row['id'] for row in rows if row['family'] == 'oss_python_fixes'} == {
+            f'oss_python_fixes/{name}' for name in names
+        }
+        for name in names:
+            detail = client.get(f'/api/environments/oss_python_fixes/{name}').json()
+            assert detail['difficulty'] == 'unmeasured' and 'L4' in detail['tags']
+        assert {env.name for env in load_suite('unmeasured')} >= names
+
     def test_list_has_every_kind(self, client: TestClient) -> None:
         envs = client.get('/api/environments').json()
         assert len(envs) >= 31

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from deepgym.adversarial import fingerprint_verifier
 from deepgym.models import Environment
+from deepgym.registry import read_task_prompt
 
 BenchmarkSplit = Literal['public_train', 'public_eval', 'private_holdout', 'canary']
 
@@ -62,7 +63,7 @@ def load_environments_from_dir(root: Path) -> dict[str, Environment]:
             continue
         env_id = env_dir.relative_to(root).as_posix()
         environments[env_id] = Environment(
-            task=task_path.read_text(encoding='utf-8'),
+            task=read_task_prompt(env_dir),
             verifier_path=verifier_path,
         )
     return environments

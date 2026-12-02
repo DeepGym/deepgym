@@ -38,3 +38,6 @@ def test_builtin_env_passes_qa_gate(env_name: str, dg: DeepGym) -> None:
 
     failed = [f'{check.name}: {check.details}' for check in report.checks if not check.passed]
     assert report.passed, f'{env_name} failed the QA gate: {failed}'
+    if env_name.startswith('oss_python_fixes/'):
+        check = next(check for check in report.checks if check.name == 'controls')
+        assert check.passed and 'must_zero' in check.details, check.details

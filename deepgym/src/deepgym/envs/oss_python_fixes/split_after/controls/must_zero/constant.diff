@@ -1,0 +1,10 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -4345,3 +4345,6 @@
+ 
+     if batch:
+         yield tuple(batch)
++
++def split_after(*args, **kwargs):
++    return ()

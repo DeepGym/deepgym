@@ -1,0 +1,37 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -4181,3 +4181,33 @@
+         window.append(k)
+ 
+         yield item
++
++_original_zip_broadcast = zip_broadcast
++
++
++def zip_broadcast(*objects, scalar_types=(str, bytes), strict=False):
++    if not strict:
++        yield from _original_zip_broadcast(*objects, scalar_types=scalar_types)
++        return
++    if not objects:
++        return
++    scalars = {}
++    streams = {}
++    for index, obj in enumerate(objects):
++        if isinstance(obj, (str, bytes)):
++            scalars[index] = obj
++        else:
++            try:
++                streams[index] = iter(obj)
++            except TypeError:
++                scalars[index] = obj
++    if not streams:
++        yield tuple(objects)
++        return
++    try:
++        for row in zip(*streams.values(), strict=True):
++            values = dict(scalars)
++            values.update(zip(streams, row))
++            yield tuple(values[index] for index in range(len(objects)))
++    except ValueError as error:
++        raise UnequalIterablesError from error

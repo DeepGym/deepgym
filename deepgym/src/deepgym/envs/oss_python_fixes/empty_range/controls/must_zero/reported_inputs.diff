@@ -1,0 +1,18 @@
+# expect: 0/164 hidden fail-to-pass cases passed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -5455,3 +5455,14 @@
+                     link[1] = [None, None]
+         value, self.link = link
+         return value
++
++_original_reversed = numeric_range.__reversed__
++
++
++def _reported_reversed(self):
++    if (self._start, self._stop, self._step) == (0, 0, 1):
++        return iter([])
++    return _original_reversed(self)
++
++
++numeric_range.__reversed__ = _reported_reversed

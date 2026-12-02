@@ -23,7 +23,7 @@ SUPPORTED_CLIS: Mapping[Literal['anthropic', 'openai'], CliVersion] = MappingPro
         'anthropic': CliVersion(
             command='claude', package='@anthropic-ai/claude-code', version='2.1.302'
         ),
-        'openai': CliVersion(command='codex', package='@openai/codex', version='0.162.1'),
+        'openai': CliVersion(command='codex', package='@openai/codex', version='0.172.0'),
     }
 )
 

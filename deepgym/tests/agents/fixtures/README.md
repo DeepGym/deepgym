@@ -26,10 +26,30 @@ text and reported output-token usage. Run
 Commands in these samples must only be preserved as nested observations. Tests
 fail if an adapter tries to execute them again through `Session.step`.
 
+## Codex 0.172.0 (2026-12-02)
+
+The pin moved from 0.162.1 to 0.172.0. This was checked without a model call:
+
+- `codex exec --help` of an installed 0.172.0 lists every flag the adapter passes
+  (`test_installed_cli_supports_adapter_flags`).
+- The event shapes were read from the Codex source at its release tag `rust-v0.172.0`.
+  `codex-rs/exec/src/exec_events.rs` defines the event types the parser reads
+  (`thread.started`, `turn.started`, `turn.completed`, `turn.failed`, `item.started`,
+  `item.updated`, `item.completed`, `error`).
+- Its `Usage` has two counts the 0.162.1 samples lack: `cache_write_input_tokens` and
+  `reasoning_output_tokens`. `codex-rs/codex-api/src/sse/responses.rs` fills the first from
+  the API's `input_tokens_details.cache_write_tokens`, so it is a part of `input_tokens`,
+  as `cached_input_tokens` is. The parser takes both out of the input count and keeps the
+  reasoning count, a part of the output.
+
+`codex/0.172.0/stream.jsonl` is still a schema-derived sample, now with the 0.172.0 usage
+fields. The two error scenarios beside it moved over unchanged.
+
 ## Codex error evidence (2026-10-18)
 
-The installed npm package at `/opt/homebrew/lib/node_modules/@openai/codex/package.json`
-matches the pinned release in `SUPPORTED_CLIS`; its `codex --version` agrees.
+Written for the 0.162.1 pin. The installed npm package at
+`/opt/homebrew/lib/node_modules/@openai/codex/package.json` matched the pinned release in
+`SUPPORTED_CLIS`; its `codex --version` agreed.
 `codex exec --json --help` documents JSONL output but does not define error/retry fields.
 Exact pinned-release retry emission is **not confirmed**; no model call was made.
 

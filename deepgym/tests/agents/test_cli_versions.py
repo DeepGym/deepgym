@@ -113,6 +113,45 @@ def test_supervisor_rejects_wrong_version_before_egress_or_inference(monkeypatch
     assert 'Unsupported' in status['version_error']
 
 
+@pytest.mark.parametrize(
+    ('command', 'banner', 'tested', 'found', 'accepted'),
+    [
+        # A later release below 1.0 is a new line: later than tested, and still refused.
+        ('codex', 'codex-cli 0.173.2', '0.172.0', 'codex 0.173.2', 'below 0.173.0'),
+        ('codex', 'codex-cli 0.162.1', '0.172.0', 'codex 0.162.1', 'below 0.173.0'),
+        ('claude', '3.0.1 (Claude Code)', '2.1.302', 'claude 3.0.1', 'below 3.0.0'),
+        ('codex', 'codex-cli 0.172.0-alpha.3', '0.172.0', "'codex-cli 0.172.0-alpha.3'", '0.173.0'),
+    ],
+)
+def test_a_refused_version_names_what_it_found_and_what_is_accepted(
+    monkeypatch, command: str, banner: str, tested: str, found: str, accepted: str
+) -> None:
+    monkeypatch.setattr(
+        _cli_worker.subprocess,
+        'run',
+        lambda *args, **kwargs: SimpleNamespace(stdout=f'{banner}\n', returncode=0),
+    )
+    monkeypatch.setattr(_cli_worker.time, 'monotonic', lambda: 0)
+    status = {}
+    _cli_worker._check_version(
+        {
+            'prefix': [],
+            'argv': [command],
+            'cwd': '/',
+            'version_env': {},
+            'supported_version': tested,
+        },
+        status,
+        10,
+    )
+    error = status['version_error']
+    assert error.startswith(f'Unsupported {command}')
+    assert found in error
+    assert f'tested with {command} {tested} and accepts {tested} or later, ' in error
+    assert accepted in error
+    assert 'cli_install_command()' in error
+
+
 @pytest.mark.parametrize('exit_code', [126, 127])
 def test_missing_binary_or_node_is_not_reported_as_version_mismatch(monkeypatch, exit_code) -> None:
     monkeypatch.setattr(
@@ -210,8 +249,9 @@ def test_version_probe_deadline_preserves_budget_reason() -> None:
         ('2.4.0', '2.1.302', True),
         ('2.1.301', '2.1.302', False),  # older than tested
         ('3.0.0', '2.1.302', False),  # a new major may change flags and events
-        ('0.162.4', '0.162.1', True),
-        ('0.163.0', '0.162.1', False),  # below 1.0 a minor release may break them
+        ('0.172.4', '0.172.0', True),
+        ('0.173.0', '0.172.0', False),  # below 1.0 a minor release may break them
+        ('0.162.1', '0.172.0', False),
         (None, '2.1.302', False),
     ],
 )

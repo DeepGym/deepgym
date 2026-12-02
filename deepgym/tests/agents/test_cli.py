@@ -68,6 +68,27 @@ def test_codex_usage_subtracts_cached_input_and_estimates_cost() -> None:
     assert PRICES.source in events.tracker.cost.provenance
 
 
+def test_codex_usage_splits_cache_writes_from_input_and_keeps_reasoning() -> None:
+    events = parser('openai')
+    usage = {
+        'input_tokens': 100,
+        'cached_input_tokens': 40,
+        'cache_write_input_tokens': 25,
+        'output_tokens': 10,
+        'reasoning_output_tokens': 6,
+    }
+    assert events.consume({'type': 'turn.completed', 'usage': usage}) is None
+    assert events.tracker.usage.model_dump() == {
+        'input_tokens': 35,
+        'output_tokens': 10,
+        'cache_read_tokens': 40,
+        'cache_write_tokens': 25,
+        'reasoning_tokens': 6,
+    }
+    # Each category at its own rate: reasoning is part of the output, never priced twice.
+    assert events.tracker.cost.usd == pytest.approx((35 * 2 + 10 * 4 + 40 * 1 + 25 * 3) / 1e6)
+
+
 @pytest.mark.parametrize('provider,name', [('anthropic', 'claude'), ('openai', 'codex')])
 def test_activity_budget_stops_stream_before_next_item(provider: str, name: str) -> None:
     events = parser(provider, max_turns=1)
@@ -308,6 +329,19 @@ def test_first_terminal_error_reason_survives_later_events(provider_failure: boo
         {
             'type': 'turn.completed',
             'usage': {'input_tokens': 1, 'output_tokens': 1, 'cached_input_tokens': 2},
+        },
+        {
+            'type': 'turn.completed',
+            'usage': {
+                'input_tokens': 5,
+                'output_tokens': 1,
+                'cached_input_tokens': 3,
+                'cache_write_input_tokens': 3,
+            },
+        },
+        {
+            'type': 'turn.completed',
+            'usage': {'input_tokens': 5, 'output_tokens': 1, 'reasoning_output_tokens': '1'},
         },
     ],
 )

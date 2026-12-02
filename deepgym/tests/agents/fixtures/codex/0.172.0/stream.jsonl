@@ -3,4 +3,4 @@
 {"type":"item.started","item":{"id":"command-one","type":"command_execution","command":"printf fixture-only","aggregated_output":"","status":"in_progress"}}
 {"type":"item.completed","item":{"id":"command-one","type":"command_execution","command":"printf fixture-only","aggregated_output":"fixture-only","exit_code":0,"status":"completed"}}
 {"type":"item.completed","item":{"id":"message-one","type":"agent_message","text":"The requested change is complete."}}
-{"type":"turn.completed","usage":{"input_tokens":40,"cached_input_tokens":10,"output_tokens":12}}
+{"type":"turn.completed","usage":{"input_tokens":40,"cached_input_tokens":10,"cache_write_input_tokens":6,"output_tokens":12,"reasoning_output_tokens":4}}

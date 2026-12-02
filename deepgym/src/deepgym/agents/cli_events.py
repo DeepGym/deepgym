@@ -62,21 +62,30 @@ def _tokens(data: dict[str, JsonValue], key: str, *, optional: bool = False) -> 
 
 
 def _usage(data: dict[str, JsonValue], provider: str) -> Usage:
+    codex = provider == 'openai'
     cached = _tokens(
-        data,
-        'cache_read_input_tokens' if provider == 'anthropic' else 'cached_input_tokens',
-        optional=True,
+        data, 'cached_input_tokens' if codex else 'cache_read_input_tokens', optional=True
+    )
+    written = _tokens(
+        data, 'cache_write_input_tokens' if codex else 'cache_creation_input_tokens', optional=True
     )
     input_tokens = _tokens(data, 'input_tokens')
-    if provider == 'openai':
-        input_tokens -= cached
+    if codex:
+        # Codex counts the cached and the cache-written tokens inside input_tokens.
+        input_tokens -= cached + written
         if input_tokens < 0:
-            raise ValueError('cached_input_tokens exceeds input_tokens')
+            raise ValueError('cached and cache-written input tokens exceed input_tokens')
     return Usage(
         input_tokens=input_tokens,
         output_tokens=_tokens(data, 'output_tokens'),
         cache_read_tokens=cached,
-        cache_write_tokens=_tokens(data, 'cache_creation_input_tokens', optional=True),
+        cache_write_tokens=written,
+        # A part of output_tokens, which only Codex reports.
+        reasoning_tokens=(
+            _tokens(data, 'reasoning_output_tokens')
+            if codex and 'reasoning_output_tokens' in data
+            else None
+        ),
     )
 
 

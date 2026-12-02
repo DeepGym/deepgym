@@ -172,7 +172,8 @@ CLIs must already be installed in the sandbox image; the library installs nothin
 The tested releases are in `deepgym.agents.SUPPORTED_CLIS`. Each run checks the
 installed version inside the sandbox before launching the task: the tested release or a
 later one in its major version (below 1.0, its minor version) runs; anything else is
-refused as a `setup_error`. The observed version is retained in result and trace
+refused as a `setup_error`, whose error names the version the sandbox has and the
+releases accepted. The observed version is retained in result and trace
 provenance. Their flags must match the adapters. The environment
 must allow `bash` or `cli`, and its backend must retain a separate network
 namespace. LocalBackend and provider-only network blocking without that namespace

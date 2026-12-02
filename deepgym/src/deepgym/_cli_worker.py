@@ -225,6 +225,7 @@ def _check_version(config: dict, status: dict, deadline: float) -> None:
         status['version_error'] = 'Wall budget exhausted before CLI version check'
         return
     failure = None
+    banner = ''
     try:
         observed = subprocess.run(
             [*config['prefix'], command, '--version'],
@@ -236,7 +237,8 @@ def _check_version(config: dict, status: dict, deadline: float) -> None:
             timeout=min(10, remaining),
             check=False,
         )
-        version = parse_cli_version(observed.stdout)
+        banner = observed.stdout.strip()
+        version = parse_cli_version(banner)
         if observed.returncode in (126, 127):
             failure = 'executable or interpreter is missing or not executable on the agent PATH'
         elif observed.returncode != 0:
@@ -258,12 +260,27 @@ def _check_version(config: dict, status: dict, deadline: float) -> None:
             'interpreter is executable on the same unprivileged PATH (for example '
             '/usr/local/bin/node); do not load interactive nvm profiles.'
         )
+    elif version is None:
+        status['version_error'] = (
+            f'Unsupported {command} in the sandbox: `{command} --version` printed {banner!r}, '
+            f'which is not one x.y.z release. {_accepted(command, expected)}'
+        )
     elif not cli_version_supported(version, expected):
         status['version_error'] = (
-            f'Unsupported {command} version {version or "unknown"}; supported: {expected} or '
-            'a later compatible release. Install one using '
-            'deepgym.agents.cli_install_command().'
+            f'Unsupported {command} {version} in the sandbox. {_accepted(command, expected)}'
         )
+
+
+def _accepted(command: str, tested: str) -> str:
+    major, minor, _ = map(int, tested.split('.'))
+    # The first release cli_version_supported refuses for being a new line.
+    end = f'{major + 1}.0.0' if major else f'0.{minor + 1}.0'
+    return (
+        f'This DeepGym release was tested with {command} {tested} and accepts {tested} or '
+        f'later, below {end}. Rebuild the sandbox image using '
+        'deepgym.agents.cli_install_command(), or use a DeepGym release tested with the '
+        'version the sandbox has.'
+    )
 
 
 def cli_version_supported(version: str | None, tested: str) -> bool:

@@ -21,6 +21,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+from deepgym._cli_worker import PROVIDER_HOSTS
 from deepgym.exceptions import SandboxError
 from deepgym.redaction import Scrub, redact_json, redact_output, redact_text, redactor
 
@@ -29,6 +30,9 @@ if TYPE_CHECKING:
 
 EventObserver = Callable[[dict[str, JsonValue]], str | None]
 _WORKER = Path(__file__).with_name('_cli_worker.py')
+CLI_EGRESS_HOSTS: tuple[str, ...] = tuple(PROVIDER_HOSTS.values())
+"""Every host a CLI agent's transport connects to: what a provider that allowlists egress
+(Modal, E2B) lets a session's sandbox reach when its environment sets ``cli_provider_egress``."""
 
 
 class CliRequest(BaseModel):

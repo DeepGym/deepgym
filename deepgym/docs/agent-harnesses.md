@@ -211,6 +211,21 @@ the verifier remain inside the offline network namespace. Missing opt-in is
 rejected before CLI launch, and inline API environment specs reject the override.
 Use it only on trusted CLI snapshots.
 
+On Modal and E2B the same flag opens less. Without it those sandboxes have no network
+at all. With it, `dg.session()` asks the provider to allow only the model API hosts
+(`deepgym.cli_runtime.CLI_EGRESS_HOSTS`: `api.anthropic.com` and `api.openai.com`)
+and to block everything else, so trusted root processes reach those hosts and nothing
+more. Both providers match a host by the TLS server name on port 443, without
+decrypting the traffic. E2B also matches the Host header on port 80, and allows all
+traffic to its default DNS server, 8.8.8.8. The session then isolates untrusted code as on
+Daytona: the agent, root service startup and the verifier run in the loopback-only
+namespace, and a sandbox that cannot build that namespace refuses the session. To
+allow one provider only, open the sandbox yourself:
+`Session(env, SandboxBackend(open_sandbox('e2b', env.image, egress=('api.anthropic.com',))))`.
+Docker containers have no network, so CLI agents are refused there, and Apple
+containers always have one. The allowlists are tested against stand-ins for both
+SDKs; no Modal sandbox has run a CLI agent yet.
+
 `allow_model_credentials=True` explicitly permits the model and its commands to
 read the real provider key. A root-owned CONNECT proxy outside the namespace and
 a loopback bridge inside it permit only the selected provider hostname on port

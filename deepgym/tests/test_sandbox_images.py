@@ -16,13 +16,12 @@ from tests.test_sandboxes import FakeSandbox, _daytona_client
 _ENV = Environment(task='t', verifier_code='return 1.0', image='python:3.11-slim')
 
 
-def test_client_opens_runs_and_sessions_from_the_envs_image(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    opened: list[tuple[str, str | None]] = []
+def _recorded_opens(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
+    """Make sandbox-mode clients open fakes; return what each was opened with, as it happens."""
+    opened: list[tuple] = []
 
-    def fake_open(provider: str, image: str | None = None) -> FakeSandbox:
-        opened.append((provider, image))
+    def fake_open(provider: str, image: str | None = None, *egress: tuple[str, ...]) -> FakeSandbox:
+        opened.append((provider, image, *egress))
         return FakeSandbox(
             network_blocked=True,
             answers=[
@@ -37,13 +36,33 @@ def test_client_opens_runs_and_sessions_from_the_envs_image(
 
     monkeypatch.setattr('deepgym.core.check_provider', lambda provider: None)
     monkeypatch.setattr('deepgym.core.open_sandbox', fake_open)
+    return opened
+
+
+def test_client_opens_runs_and_sessions_from_the_envs_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened = _recorded_opens(monkeypatch)
     dg = DeepGym(mode='docker')
 
     assert dg.run(_ENV, '').score == 1.0
     with dg.session(MultiTurnEnvironment(task='t', image='debian:12')):
         pass
 
-    assert opened == [('docker', 'python:3.11-slim'), ('docker', 'debian:12')]
+    assert opened == [('docker', 'python:3.11-slim'), ('docker', 'debian:12', ())]
+
+
+def test_session_asks_for_model_api_egress_only_when_the_env_opts_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened = _recorded_opens(monkeypatch)
+    dg = DeepGym(mode='e2b')
+
+    for egress in (False, True):
+        with dg.session(MultiTurnEnvironment(task='t', cli_provider_egress=egress)):
+            pass
+
+    assert opened == [('e2b', None, ()), ('e2b', None, ('api.anthropic.com', 'api.openai.com'))]
 
 
 def test_daytona_judge_boots_the_image_unless_a_snapshot_is_set() -> None:

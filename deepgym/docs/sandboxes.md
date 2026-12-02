@@ -80,7 +80,10 @@ one for anything shared or untrusted.
   doesn't block egress, and Daytona, though it blocks the network, serves its toolbox API
   (run any command as its sudoer) on loopback, so on both DeepGym gives untrusted code its
   own offline network namespace; that needs util-linux in the image, and a judge run fails
-  rather than run online without it.
+  rather than run online without it. A session whose environment sets
+  `cli_provider_egress` is the one exception on Modal and E2B: the provider then allows
+  only the model API hosts, and untrusted code gets the same offline namespace (see
+  [agents](agents.md#cli-isolation-and-its-exposure)).
 - **Locally:** the answer runs under `sandbox-exec` (macOS) or `bwrap` (Linux) and can
   read only the operating system, the software trees a Python links against, the Python
   installation and its own run's files: not your home directory, temp directories

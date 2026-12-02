@@ -1,5 +1,6 @@
 """Modal Sandboxes (extra ``modal``): containers on Modal's cloud, created with
-``block_network=True`` so Modal itself stops all egress. Credentials come from
+``block_network=True`` so Modal itself stops all egress, or with an outbound policy that
+allows only the hosts a CLI agent's model provider is reached at. Credentials come from
 ``modal token set`` or MODAL_TOKEN_ID / MODAL_TOKEN_SECRET.
 """
 
@@ -9,10 +10,11 @@ import logging
 import posixpath
 import shlex
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import modal
 
+from deepgym.exceptions import SandboxError
 from deepgym.sandboxes.protocol import (
     TRUSTED_PATH,
     ExecResult,
@@ -28,12 +30,36 @@ APP_NAME = 'deepgym'
 LIFETIME_S = 3600
 
 
+def _network(egress: Sequence[str]) -> dict[str, object]:
+    """Return Modal's network options: no egress, or TLS on port 443 to *egress* only.
+
+    Raises:
+        SandboxError: If *egress* is given and the installed modal has no outbound policy.
+    """
+    if not egress:
+        return {'block_network': True}
+    if not hasattr(modal, 'OutboundRoute'):
+        raise SandboxError(
+            'The installed modal cannot limit egress to named hosts: that needs modal 1.7 '
+            'or newer, which needs Python 3.11 or newer'
+        )
+    routes = [modal.OutboundRoute.tls(domains=list(egress)), modal.OutboundRoute.any().block()]
+    return {'outbound_policy': modal.OutboundPolicy(routes=routes)}
+
+
 class ModalSandbox:
-    """A running Modal sandbox with no network."""
+    """A running Modal sandbox with no network, or one that reaches only its *egress* hosts."""
 
     network_blocked = True
 
-    def __init__(self, image: str | None = None) -> None:
+    def __init__(self, image: str | None = None, egress: Sequence[str] = ()) -> None:
+        """Create the sandbox.
+
+        Args:
+            image: The registry image to boot, or None for Modal's own Debian image.
+            egress: Hostnames Modal lets the sandbox reach, matched by the TLS server name
+                on port 443; everything else stays blocked. Empty blocks all egress.
+        """
         self._image = image
         app = modal.App.lookup(APP_NAME, create_if_missing=True)
         self._expires_at = time.monotonic() + LIFETIME_S
@@ -45,9 +71,11 @@ class ModalSandbox:
                 if image
                 else modal.Image.debian_slim(python_version='3.12')
             ),
-            block_network=True,
             timeout=LIFETIME_S,
+            **_network(egress),
         )  # fmt: skip
+        # With egress the sandbox is online, so sessions isolate untrusted code themselves.
+        self.network_blocked = not egress
         self.id = self._sandbox.object_id
 
     def booted_image(self) -> SandboxImage:

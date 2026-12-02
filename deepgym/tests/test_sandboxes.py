@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 import types
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
 
 import httpx
@@ -484,6 +484,7 @@ def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatc
             return False  # E2B's answer for a sandbox that is already gone
 
     _install(monkeypatch, 'e2b', {
+        'ALL_TRAFFIC': '0.0.0.0/0',
         'Sandbox': Client,
         'CommandExitException': ExitError,
         'TimeoutException': SlowError,
@@ -554,6 +555,7 @@ def test_e2b_timeout_kills_the_command_and_its_children(
             return Client()
 
     _install(monkeypatch, 'e2b', {
+        'ALL_TRAFFIC': '0.0.0.0/0',
         'Sandbox': Client,
         'CommandExitException': ExitError,
         'TimeoutException': SlowError,
@@ -602,6 +604,137 @@ _USERS = (
     'useradd',
     '997 997 996 996 0 - - /usr/bin/setpriv /usr/bin/nsenter /usr/bin/sudo\n/tmp/deepgym',
 )
+
+
+def provider_box(
+    monkeypatch: pytest.MonkeyPatch, provider: str, egress: Sequence[str] = ()
+) -> tuple[object, FakeSandbox, dict]:
+    """Open a Modal or E2B sandbox on a stand-in SDK whose commands a FakeSandbox answers.
+
+    Returns:
+        The sandbox, the fake that answers it, and the options its SDK created it with.
+    """
+    fake = FakeSandbox(network_blocked=not egress, answers=[_USERS])
+    created: dict = {}
+
+    def ran(command: str) -> types.SimpleNamespace:
+        result = fake.exec(command)
+        return types.SimpleNamespace(exit_code=result.exit_code, stdout=result.output, stderr='')
+
+    def modal_exec(*args: str, **kwargs: object) -> types.SimpleNamespace:
+        result = ran(args[2])
+        return types.SimpleNamespace(
+            stdout=types.SimpleNamespace(read=lambda: result.stdout),
+            stderr=types.SimpleNamespace(read=lambda: ''),
+            wait=lambda: result.exit_code,
+        )
+
+    if provider == 'e2b':
+        client = types.SimpleNamespace(
+            sandbox_id='e2b-1',
+            commands=types.SimpleNamespace(run=lambda cmd, **kwargs: ran(cmd)),
+            files=types.SimpleNamespace(
+                write=lambda path, content, user: fake.upload(content, path)
+            ),
+        )
+        errors = (
+            'CommandExitException',
+            'TimeoutException',
+            'SandboxNotRunningException',
+            'SandboxUnreachableException',
+        )
+        _install(monkeypatch, 'e2b', {
+            'ALL_TRAFFIC': '0.0.0.0/0',
+            'Sandbox': types.SimpleNamespace(create=lambda **kw: created.update(kw) or client),
+            **{name: type(name, (Exception,), {}) for name in errors},
+        })  # fmt: skip
+    else:
+        client = types.SimpleNamespace(
+            object_id='sb-1',
+            exec=modal_exec,
+            filesystem=types.SimpleNamespace(
+                write_bytes=lambda data, path: fake.upload(data, path)
+            ),
+        )
+        _install(monkeypatch, 'modal', {
+            'App': types.SimpleNamespace(lookup=lambda name, create_if_missing: name),
+            'Image': types.SimpleNamespace(debian_slim=lambda python_version: 'image'),
+            'Sandbox': types.SimpleNamespace(create=lambda *a, **kw: created.update(kw) or client),
+            'exception': types.SimpleNamespace(Error=Exception),
+            'OutboundRoute': types.SimpleNamespace(
+                tls=lambda domains: ('tls', domains),
+                any=lambda: types.SimpleNamespace(block=lambda: ('any', 'block')),
+            ),
+            'OutboundPolicy': lambda routes: routes,
+        })  # fmt: skip
+    monkeypatch.delitem(sys.modules, f'deepgym.sandboxes.{provider}.sandbox', raising=False)
+    module = importlib.import_module(f'deepgym.sandboxes.{provider}.sandbox')
+    cls = module.E2BSandbox if provider == 'e2b' else module.ModalSandbox
+    return cls(egress=egress), fake, created
+
+
+_NETWORK_OPTIONS = {'allow_internet_access', 'network', 'block_network', 'outbound_policy'}
+
+
+@pytest.mark.parametrize(
+    ('provider', 'blocked', 'allowlisted'),
+    [
+        (
+            'e2b',
+            {'allow_internet_access': False, 'network': None},
+            {
+                'allow_internet_access': None,
+                'network': {'allow_out': ['api.example.com'], 'deny_out': ['0.0.0.0/0']},
+            },
+        ),
+        (
+            'modal',
+            {'block_network': True},
+            {'outbound_policy': [('tls', ['api.example.com']), ('any', 'block')]},
+        ),
+    ],
+)
+def test_provider_blocks_all_egress_but_the_hosts_it_is_given(
+    monkeypatch: pytest.MonkeyPatch, provider: str, blocked: dict, allowlisted: dict
+) -> None:
+    offline, _, created = provider_box(monkeypatch, provider)
+    assert {key: created[key] for key in created.keys() & _NETWORK_OPTIONS} == blocked
+    assert offline.network_blocked is True
+
+    online, _, created = provider_box(monkeypatch, provider, ('api.example.com',))
+    assert {key: created[key] for key in created.keys() & _NETWORK_OPTIONS} == allowlisted
+    if provider == 'modal':
+        # modal 1.6, the newest that installs on Python 3.10, can only block everything.
+        monkeypatch.delattr(sys.modules['modal'], 'OutboundRoute')
+        with pytest.raises(SandboxError, match='needs modal 1.7 or newer, which needs Python'):
+            type(online)(egress=('api.example.com',))
+        assert type(online)().network_blocked is True
+    # Online, so a session must put untrusted code in its own offline namespace.
+    assert online.network_blocked is False
+    # The class still says what a sandbox opened without egress does.
+    assert type(online).network_blocked is True
+
+
+def test_open_sandbox_gives_egress_only_to_providers_that_allowlist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[tuple] = []
+    monkeypatch.setattr(
+        'deepgym.sandboxes.sandbox_class',
+        lambda provider: lambda *args: opened.append((provider, *args)),
+    )
+
+    for provider in ('docker', 'apple', 'modal', 'e2b'):
+        open_sandbox(provider, 'image', ('api.example.com',))
+    open_sandbox('e2b', 'image')
+
+    assert opened == [
+        ('docker', 'image'),
+        ('apple', 'image'),
+        ('modal', 'image', ('api.example.com',)),
+        ('e2b', 'image', ('api.example.com',)),
+        ('e2b', 'image'),
+    ]
 
 
 def test_session_close_raises_when_the_provider_cannot_delete() -> None:
@@ -1323,6 +1456,7 @@ def test_e2b_sandbox_that_dies(monkeypatch: pytest.MonkeyPatch, phase: str) -> N
             return Client()
 
     _install(monkeypatch, 'e2b', {
+        'ALL_TRAFFIC': '0.0.0.0/0',
         'Sandbox': Client,
         'CommandExitException': type('ExitError', (Exception,), {}),
         'TimeoutException': SlowError,
@@ -1400,6 +1534,7 @@ def test_e2b_sandbox_stopped_past_its_lifetime_expired_rather_than_died(
             return Client()
 
     _install(monkeypatch, 'e2b', {
+        'ALL_TRAFFIC': '0.0.0.0/0',
         'Sandbox': Client,
         'CommandExitException': type('ExitError', (Exception,), {}),
         'TimeoutException': type('SlowError', (Exception,), {}),

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **CLI agents on Modal and E2B:** a session whose environment sets `cli_provider_egress` now opens its Modal or E2B sandbox with egress to the model API hosts only (`deepgym.cli_runtime.CLI_EGRESS_HOSTS`: `api.anthropic.com` and `api.openai.com`) and everything else blocked. Both providers used to refuse CLI agents. The agent, root services and the verifier still run in the session's loopback-only namespace, and without the flag both providers stay fully offline. `open_sandbox(provider, image, egress=...)` takes the hosts directly. The `modal` extra now needs `modal>=1.7`, for its outbound policy. Tested against stand-ins for both SDKs; no Modal sandbox has run a CLI agent yet. See `docs/agents.md`.
+
 - `deepgym qa --mutants` runs locally on macOS. Each mutant's whole judge run sits in
   one `sandbox-exec` sandbox, and when the run ends every process it started is killed,
   one that left its session included, by a signal that reaches only that sandbox.

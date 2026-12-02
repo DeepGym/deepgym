@@ -17,7 +17,7 @@ from deepgym.exceptions import ActionError, SandboxError, VerifierError
 from deepgym.models import Action, MultiTurnEnvironment
 from deepgym.sandboxes import ExecResult, SandboxTimeoutError
 from deepgym.session import LocalBackend, SandboxBackend, Session
-from tests.test_sandboxes import _USERS, FakeSandbox
+from tests.test_sandboxes import _USERS, FakeSandbox, provider_box
 
 
 def request(**changes: object) -> CliRequest:
@@ -43,6 +43,33 @@ def test_cli_refuses_to_remove_namespace_for_provider_egress() -> None:
     backend = SandboxBackend(FakeSandbox(True, [_USERS]))
     with pytest.raises(SandboxError, match='retained isolated namespace'):
         backend.run_cli(request(), lambda event: None)
+
+
+@pytest.mark.parametrize('provider', ['e2b', 'modal'])
+def test_cli_runs_on_a_provider_that_allowlists_the_model_api_hosts(monkeypatch, provider) -> None:
+    box, fake, created = provider_box(monkeypatch, provider, cli_runtime.CLI_EGRESS_HOSTS)
+    uploads = {}
+    monkeypatch.setattr(fake, 'upload', lambda content, path: uploads.update({path: content}))
+    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
+
+    result = SandboxBackend(box).run_cli(request(), lambda event: None)
+
+    assert result.exit_code == 0
+    assert 'api.anthropic.com' in str(created) and 'api.openai.com' in str(created)
+    config = json.loads(
+        next(value for key, value in uploads.items() if key.endswith('request.json'))
+    )
+    # The provider lets the sandbox out; the agent and its bridge still run with loopback only.
+    assert config['namespace'] == ['/usr/bin/nsenter', '--net=/opt/deepgym-netns', '--']
+    assert '--net=/opt/deepgym-netns' in config['prefix']
+
+
+@pytest.mark.parametrize('provider', ['e2b', 'modal'])
+def test_cli_is_refused_on_a_provider_sandbox_opened_without_egress(monkeypatch, provider) -> None:
+    box, _, _ = provider_box(monkeypatch, provider)
+    with pytest.raises(SandboxError, match='retained isolated namespace'):
+        SandboxBackend(box).run_cli(request(), lambda event: None)
 
 
 @pytest.mark.parametrize(

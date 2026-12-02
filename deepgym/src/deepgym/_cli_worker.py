@@ -22,6 +22,9 @@ from pathlib import Path
 # that passes this is stopped as output_limit, its own termination reason, never an error.
 # Far above a normal run's stream.
 OUTPUT_LIMIT_BYTES = 256 * 1024 * 1024
+# Each provider's API host: the one destination its CLI's transport connects to, and what
+# a sandbox provider's egress allowlist lets through (deepgym.cli_runtime.CLI_EGRESS_HOSTS).
+PROVIDER_HOSTS = {'anthropic': 'api.anthropic.com', 'openai': 'api.openai.com'}
 _LOOPBACK_NO_PROXY = 'localhost,localhost.,127.0.0.1,::1,[::1],0:0:0:0:0:0:0:1,[0:0:0:0:0:0:0:1]'
 
 
@@ -106,7 +109,7 @@ def _bridge(directory: Path) -> None:
 
 def _supervise(directory: Path) -> None:
     config = json.loads((directory / 'request.json').read_text())
-    host = {'anthropic': 'api.anthropic.com', 'openai': 'api.openai.com'}[config['provider']]
+    host = PROVIDER_HOSTS[config['provider']]
     started = time.monotonic()
     deadline = math.inf if config['timeout'] is None else started + config['timeout']
     bridge = None

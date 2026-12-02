@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal, overload
 
 from deepgym import __version__
 from deepgym.benchmark_envs import _infer_environment_name, build_run_requests, route_single_run
+from deepgym.cli_runtime import CLI_EGRESS_HOSTS
 from deepgym.exceptions import DeepGymError, SandboxError
 from deepgym.judge import JudgeJob
 from deepgym.models import (
@@ -202,7 +203,8 @@ class DeepGym:
             SandboxError: If the sandbox cannot be created.
         """
         if self._provider:
-            return Session(env, SandboxBackend(open_sandbox(self._provider, env.image)))
+            egress = CLI_EGRESS_HOSTS if env.cli_provider_egress else ()
+            return Session(env, SandboxBackend(open_sandbox(self._provider, env.image, egress)))
         if self._local_executor is not None:
             return Session(env, LocalBackend())
         box = DaytonaSandbox(self._daytona, env)

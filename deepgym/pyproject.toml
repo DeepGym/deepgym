@@ -35,7 +35,7 @@ dependencies = [
 markdown2-tests = ["Pygments==2.19.2", "wavedrom==2.0.3.post3", "latex2mathml==3.78.0", "emoji==2.14.1"]
 server = ["fastapi>=0.100", "uvicorn[standard]>=0.20"]
 daytona = ["daytona>=0.223,<1"]
-modal = ["modal>=1.6"]
+modal = ["modal>=1.6; python_version < '3.11'", "modal>=1.7; python_version >= '3.11'"]
 e2b = ["e2b>=2.55"]
 hf = ["datasets>=2.16", "huggingface_hub>=0.20"]
 lm_eval = ["lm_eval>=0.4.9"]
@@ -45,7 +45,7 @@ openai = ["openai>=2"]
 # pytest 9.2 stops xdist's --dist loadgroup from grouping (pytest-dev/pytest-xdist#1386),
 # which the live container leak checks rely on.
 dev = ["pytest<9.2", "pytest-asyncio", "pytest-xdist", "ruff", "fastapi>=0.100", "uvicorn[standard]>=0.20", "pyarrow>=14"]
-all = ["daytona>=0.223,<1", "modal>=1.6", "e2b>=2.55", "fastapi>=0.100", "uvicorn[standard]>=0.20", "datasets>=2.16", "huggingface_hub>=0.20", "pyarrow>=14", "pytest", "pytest-asyncio", "ruff"]
+all = ["daytona>=0.223,<1", "modal>=1.6; python_version < '3.11'", "modal>=1.7; python_version >= '3.11'", "e2b>=2.55", "fastapi>=0.100", "uvicorn[standard]>=0.20", "datasets>=2.16", "huggingface_hub>=0.20", "pyarrow>=14", "pytest", "pytest-asyncio", "ruff"]
 
 [project.urls]
 Homepage = "https://deepgym.io"

@@ -624,7 +624,9 @@ class MultiTurnEnvironment(BaseModel):
     read-only bind mount in root_service_start) and check its contents against a pinned manifest."""
 
     cli_provider_egress: bool = Field(default=False, strict=True)
-    """Opt in to sandbox-level egress for the trusted CLI provider proxy (Daytona).
+    """Opt in to sandbox-level egress for the trusted CLI provider proxy. Daytona opens the
+    sandbox's network; Modal and E2B allow only the model providers' hosts
+    (:data:`~deepgym.cli_runtime.CLI_EGRESS_HOSTS`) and block everything else.
     Agent commands, root service startup and verification remain in the offline namespace.
     Other trusted root processes outside that namespace also gain network access.
     """

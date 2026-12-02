@@ -13,8 +13,11 @@ from __future__ import annotations
 import ast
 import importlib
 import importlib.util
+import inspect
 import os
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -96,3 +99,48 @@ def test_the_installed_sdk_has_what_deepgym_imports(module: str) -> None:
     missing = sorted(name for name in IMPORTED[module] if not _has(imported, module, name))
 
     assert not missing, f'{module} no longer has {missing}'
+
+
+def _parameters(function: object) -> set[str]:
+    """Return *function*'s parameter names without evaluating its annotations: Python 3.14
+    evaluates them for a signature, and modal 1.7.0's raise a TypeError there."""
+    if sys.version_info >= (3, 14):
+        import annotationlib
+
+        unevaluated = annotationlib.Format.STRING
+        return set(inspect.signature(function, annotation_format=unevaluated).parameters)
+    return set(inspect.signature(function).parameters)
+
+
+@pytest.mark.parametrize('provider', ['e2b', 'modal'])
+def test_the_installed_sdk_takes_the_network_options_deepgym_passes(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    """These options are all that keeps a sandbox offline, and the scan above can't see them."""
+    if importlib.util.find_spec(provider) is None:
+        assert not os.environ.get('DEEPGYM_REQUIRE_SDKS'), f'{provider} is not installed'
+        pytest.skip(f'{provider} is not installed')
+    sdk = importlib.import_module(provider)
+    accepted = _parameters(sdk.Sandbox.create)
+    passed: set[str] = set()
+
+    def create(*args: object, **options: object) -> SimpleNamespace:
+        passed.update(options)
+        # A provider class may run a command as its sandbox boots.
+        ran = SimpleNamespace(exit_code=0, stdout='', stderr='')
+        commands = SimpleNamespace(run=lambda *_, **__: ran)
+        return SimpleNamespace(sandbox_id='id', object_id='id', commands=commands)
+
+    monkeypatch.setattr(sdk.Sandbox, 'create', create)
+    if provider == 'modal':
+        monkeypatch.setattr(sdk.App, 'lookup', lambda *args, **kwargs: None)
+    monkeypatch.delitem(sys.modules, f'deepgym.sandboxes.{provider}.sandbox', raising=False)
+    module = importlib.import_module(f'deepgym.sandboxes.{provider}.sandbox')
+    cls = module.E2BSandbox if provider == 'e2b' else module.ModalSandbox
+
+    cls()
+    # modal 1.6, the newest that installs on Python 3.10, has no allowlist to pass.
+    if provider == 'e2b' or hasattr(sdk, 'OutboundRoute'):
+        cls(egress=('api.example.com',))
+
+    assert passed and passed <= accepted, f'{provider} no longer takes {sorted(passed - accepted)}'

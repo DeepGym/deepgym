@@ -1,5 +1,6 @@
 """E2B (extra ``e2b``): Firecracker microVMs on E2B's cloud, created with
-``allow_internet_access=False`` so E2B itself stops all egress. Needs E2B_API_KEY.
+``allow_internet_access=False`` so E2B itself stops all egress, or with an allowlist of the
+hosts a CLI agent's model provider is reached at. Needs E2B_API_KEY.
 
 The default template's user is ``user``; every call here passes ``user='root'``.
 """
@@ -9,9 +10,10 @@ from __future__ import annotations
 import logging
 import shlex
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from e2b import (
+    ALL_TRAFFIC,
     CommandExitException,
     SandboxNotRunningException,
     SandboxUnreachableException,
@@ -37,16 +39,31 @@ _WAIT_GRACE_S = 15
 
 
 class E2BSandbox:
-    """A running E2B sandbox with no network."""
+    """A running E2B sandbox with no network, or one that reaches only its *egress* hosts."""
 
     network_blocked = True
 
-    def __init__(self, template: str | None = None) -> None:
+    def __init__(self, template: str | None = None, egress: Sequence[str] = ()) -> None:
+        """Create the sandbox.
+
+        Args:
+            template: The E2B template to boot, or None for E2B's default.
+            egress: Hostnames E2B lets the sandbox reach, matched by the TLS server name on
+                port 443 or the Host header on port 80. E2B then also allows all traffic to
+                its default DNS server, 8.8.8.8; everything else stays blocked. Empty
+                blocks all egress.
+        """
         self._template = template
         self._expires_at = time.monotonic() + LIFETIME_S
         self._sandbox = E2BClient.create(
-            template=template, timeout=LIFETIME_S, allow_internet_access=False
+            template=template,
+            timeout=LIFETIME_S,
+            # False denies all egress, which an allowlist states itself.
+            allow_internet_access=None if egress else False,
+            network={'allow_out': list(egress), 'deny_out': [ALL_TRAFFIC]} if egress else None,
         )
+        # With egress the sandbox is online, so sessions isolate untrusted code themselves.
+        self.network_blocked = not egress
         self.id = self._sandbox.sandbox_id
 
     def booted_image(self) -> SandboxImage:

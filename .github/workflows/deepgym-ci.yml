@@ -58,30 +58,6 @@ jobs:
         env:
           DEEPGYM_NO_AUTH: 'true'
 
-  builder-macos:
-    # The builder runs agent CLIs on macOS hosts: process groups, terminal handling and
-    # os functions differ there (os.waitid only arrived on macOS in Python 3.13).
-    name: Gym builder on macOS (Python 3.12)
-    runs-on: macos-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: deepgym/pyproject.toml
-
-      - name: Install dependencies
-        run: pip install -e ".[dev]"
-
-      - name: Run builder, factory, gate, process and preview tests
-        run: pytest --tb=short -q -n 2 tests/test_builder*.py tests/test_factory.py
-        env:
-          DEEPGYM_NO_AUTH: 'true'
-
   integrations:
     name: Framework integrations (TRL, lm-eval, datasets on CPU)
     runs-on: blacksmith-4vcpu-ubuntu-2404

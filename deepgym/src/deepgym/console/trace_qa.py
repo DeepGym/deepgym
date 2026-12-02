@@ -1,4 +1,4 @@
-"""Trace QA route: run the per-trace checks (deepgym.qa.trace_checks) on one recorded trace."""
+"""Deprecated trace QA route on the trace files alone; ``POST /traces/{id}/qa`` reads both."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from deepgym.qa.trace_checks import TRACE_CHECKS, check_trace
 from deepgym.traces import TRACE_READ_ERRORS, load_trace
 from deepgym.traces.schema import TRACE_ID_PATTERN
 
-router = APIRouter(prefix='/trace-files', tags=['traces'])
+router = APIRouter(prefix='/trace-files', tags=['traces'], deprecated=True)
 
 
 @router.post('/{trace_id}/qa', response_model=TraceQA)

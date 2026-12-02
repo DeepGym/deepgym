@@ -6,7 +6,24 @@ from collections.abc import Sequence
 
 from deepgym.models import RunResult
 from deepgym.traces.capture import UNFINISHED
-from deepgym.traces.schema import Trace
+from deepgym.traces.schema import Trace, TraceSummary
+
+
+def progress(summary: TraceSummary) -> tuple[int, int, bool, bool, int]:
+    """Rank how far a copy of a trace got, so the furthest of its copies is the greatest.
+
+    Returns:
+        Its steps, its grades, whether it started and finished, then what it says stopped
+        it (a real error over the loader's guess that the process died).
+    """
+    error = summary.error
+    return (
+        summary.steps,
+        0 if summary.result is None else summary.regrades + 1,
+        summary.started,
+        summary.finished_at is not None,
+        0 if error is None else 1 if error == UNFINISHED else 2,
+    )
 
 
 def merge_copies(traces: Sequence[Trace]) -> list[Trace]:
@@ -40,16 +57,7 @@ def _grades(trace: Trace) -> tuple[RunResult, ...]:
 
 
 def _progress(trace: Trace) -> tuple[int, int, bool, bool, int]:
-    """How far a copy got: steps, grades, whether it started and finished, then what it says
-    stopped it (a real error over the loader's guess that the process died)."""
-    error = trace.error
-    return (
-        len(trace.steps),
-        len(_grades(trace)),
-        trace.initial_observation is not None,
-        trace.finished_at is not None,
-        0 if error is None else 1 if error == UNFINISHED else 2,
-    )
+    return progress(TraceSummary.of(trace))
 
 
 def _cut_short(copy: Trace, furthest: Trace) -> bool:

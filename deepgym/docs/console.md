@@ -21,8 +21,9 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
 - **Runs:** score a pasted solution or the reference against one environment or a small
   eval, on any provider (`local`, `docker`, `apple`, `daytona`, `modal`, `e2b`). Runs
   execute in the background; the run page shows per-case results and a diff against the
-  reference. A run without a verdict keeps no score and counts as an error, and the totals
-  show a "No verdict" count with the judged pass rate and score beside the headline ones.
+  reference. A run without a verdict keeps no score, says `has_verdict: false` and counts
+  as an error. `GET /api/runs/stats` leaves it out of `mean_score` and `pass_rate`, which
+  cover judged runs only (null when none was judged), and counts it in `no_verdict_count`.
   `POST /api/runs` with `{"environments": ["coin_change"], "mode": "local"}` queues one run
   per environment and answers 202 with the runs, which share a `group_id`. Give
   `"solution"` to score that source in place of each reference, and read a run with
@@ -47,16 +48,20 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   ```
 
   `record_episode(tr.trace)` stores a [trace](traces.md) the same way, and keeps it for
-  `deepgym traces export`.
+  `deepgym traces export`. A replay frame's `reward` is the step's reward in that trace,
+  and null when no step verifier graded the trace: the session's 0.0 for such a step is a
+  placeholder, not a reward. Older versions stored that 0.0, also for a trace imported
+  without its step verifier's fingerprint; replaying an episode they recorded reads the
+  rewards from the trace stored with it. `total_reward` stays the sum as recorded, so it
+  is 0.0 for those episodes and for any trace no step verifier graded. An episode recorded
+  from a bare trajectory keeps its rewards as recorded.
 - **Jobs:** run an agent and model over environments in the background; each episode is
   recorded as a trace file (`/api/jobs`).
 - **Task sets:** group environments, or import a local Harbor task folder as one, and rank
   what attempted them: agents and models, and the solutions scored on the Runs page
   (`/api/tasksets`).
-- **Traces:** the trace files `dg.trace` wrote to the traces directory (`~/.deepgym/traces`
-  or `$DEEPGYM_TRACES_DIR`), with filters, a step by step inspector and per-trace QA checks
-  (`/api/trace-files`). The traces recorded into the database are the `/api/traces`
-  routes below.
+- **Traces:** every trace the server reads, with filters, a step by step inspector and
+  per-trace QA checks (see [Traces](#traces) below).
 - **Sandboxes:** live `deepgym-*` containers from Docker and Apple `container`, with kill.
   Cloud sandboxes are not listed.
 - **QA:** the reports `deepgym qa` writes to `~/.deepgym/qa/` (or `$DEEPGYM_QA_DIR`).
@@ -71,37 +76,68 @@ provider.
 
 ## Traces
 
-The database keeps the trace of each episode recorded from one (`record_episode(tr.trace)`).
-A trace stored more than once, such as mid-episode and again finished, is read as one copy,
-the one that got furthest. A stored trace that doesn't read as one trace never fails the
-others: it is left out, and the trace list, scan and dataset build routes report every one,
-whatever was asked, in two lists:
+The trace routes read traces from two places as one: the database, which keeps the trace
+of each episode recorded from one (`record_episode(tr.trace)`), and the trace files
+`dg.trace` writes to the traces directory (`~/.deepgym/traces` or `$DEEPGYM_TRACES_DIR`;
+`deepgym console` reads the default one). A trace stored more than once, such as
+mid-episode and again finished, in both places or in more than one trace file, is read as
+one copy, the one that got furthest, as `deepgym traces export` reads them. The list and
+the detail merge the copies the same way, so a trace is listed as its detail shows it. A
+stored trace that doesn't read as one trace never fails the others: it is left out of the
+rows, the total and the filter values, and the trace list, scan and dataset build routes
+report every one, whatever was asked, in two lists. Scans and dataset builds read the
+database only; the trace list reads the trace files too:
 
 - `conflicts`: a trace id whose copies disagree (`copies_disagree`, as
   `deepgym.traces.merge_copies` refuses them), or whose id another trace's matches but for
   case (`case_collision`, which exports can't tell apart), with the `episodes` holding its
-  copies and a `detail`.
+  copies (none when only trace files hold it), the `sources` its copies are in (`console`
+  for the database, `file`) and a `detail`. In the trace list this covers both places: a
+  trace file that disagrees with the database's copy or with another file of the same
+  trace, a trace file of an id whose database copies already disagree (the file never
+  brings it back), and ids that differ only in case, whichever place each is in.
 - `unreadable`: the episodes whose stored trace doesn't parse as a trace, including JSON
   that SQLite's `json_valid` refuses (such as `NaN`), which every route treats alike.
 
 Routes:
 
 - `GET /api/traces` lists the traces newest first, by start time, as
-  `{"traces": [...], "total": N, "conflicts": [...], "unreadable": [...]}`. Each has the
-  summary columns of a Parquet export: `trace_id`, `env_name`, `env_variant`, `agent`,
-  `model`, `provider`, `status`, `has_verdict`, `score` and `passed` (null without a
-  verdict), `steps`, `usage`, `cost_usd`, `usage_complete` and `started_at`. Filters:
-  `environment`, `agent`, `model` and `has_verdict`, with `offset` and `limit` (none by
-  default).
-- `GET /api/traces/{trace_id}` reads only the rows of that trace id (and of ids differing
-  from it only in case) and returns `{"trace", "labels", "episode_labels", "unreadable"}`:
-  the whole trace with its `usage` and `cost_usd` totals; its current labels, its steps'
-  included, as `/api/labels/current` returns them; the current labels on the episodes
-  recorded from it, in `seq` order; and the episodes holding a copy that doesn't
-  parse, which is merged without them. An episode numbers its replay frames, not the
+  `{"traces": [...], "total": N, "facets": {...}, "conflicts": [...], "unreadable": [...],
+  "unreadable_files": N}`. Each has the summary columns of a Parquet export: `trace_id`,
+  `env_name`, `env_variant`, `agent`, `model`, `provider`, `status`, `has_verdict`, `score`
+  and `passed` (null without a verdict), `steps`, `usage`, `cost_usd`, `usage_complete` and
+  `started_at`; the table columns `id`, `environment`, `verdict` (`pass`, `fail` or
+  `no_verdict`), `error_type`, `error`, `duration_ms` and `finished_at`; and `sources`,
+  where its copies are (`console` for the database, `file`). A trace that one file alone
+  holds has `usage`, `cost_usd` and `usage_complete` null in the list, since the list never
+  parses its steps; its detail has them. A trace with more than one copy, in both places
+  or in several files, is read from its files in full, so its row is its detail's, usage
+  included. A file that doesn't read in full is left out of the merge: when that leaves
+  only the database's copy, the row and the detail are that copy and `sources` is
+  `["console"]`. `facets` holds every environment, agent and model across all traces,
+  and `unreadable_files` counts trace files that could not be read. Filters: `environment`,
+  `agent`, `model`, `verdict` and `status`, each repeatable to keep any of its values, and
+  `has_verdict`, with `offset` and `limit` (none by default).
+- `GET /api/traces/{trace_id}` merges every copy of that trace id (it reads the database
+  rows and the trace files of it and of ids differing from it only in case) and returns
+  the list row with `{"trace", "prior_grades", "labels", "episode_labels", "unreadable"}`:
+  the whole trace with its `usage` and `cost_usd` totals; its earlier grades, oldest first;
+  its current labels, its steps' included, as `/api/labels/current` returns them; the
+  current labels on the episodes recorded from it, in `seq` order; and the episodes holding
+  a copy that doesn't parse, which is merged without them. Screenshots are inline base64;
+  `?screenshots=url` puts in their place the URL of
+  `GET /api/traces/{trace_id}/steps/{n}/screenshot`, which serves the PNG (0 the initial
+  observation, n what step n produced). An episode numbers its replay frames, not the
   trace's steps: frame k shows step k's observation (the initial one for k = 0) and step
-  k + 1's action, when no action was rejected. It answers 409 for an id in `conflicts`,
-  and 404 when no copy of it parses.
+  k + 1's action, when no action was rejected. It answers 409 for an id the list reports
+  in `conflicts`, 422 when only trace files hold it and none reads in full, and 404 when
+  no copy of it parses.
+- `POST /api/traces/{trace_id}/qa` runs the per-trace checks (`deepgym.qa.trace_checks`)
+  on the merged trace. It and the screenshot route answer 404, 409 and 422 as the detail
+  does.
+
+`/api/trace-files` and `/api/trace-files/{trace_id}/qa` serve the trace files alone, as
+before; they are deprecated and go once the DeepGym UI reads `/api/traces`.
 
 ## Scans
 

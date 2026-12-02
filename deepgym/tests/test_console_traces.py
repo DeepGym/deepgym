@@ -12,18 +12,21 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from deepgym import DeepGym
 from deepgym.console import record_episode, scans
 from deepgym.console.db import connect
 from deepgym.console.episode_store import read_held_traces
 from deepgym.console.label_store import LabelStore
 from deepgym.console.scans import CLIENT_CLOSED, scan_in_process
+from deepgym.console.trace_index import TraceIndex
+from deepgym.console.trace_source import merge_sources
 from deepgym.labels import LabelCreate
-from deepgym.models import Trajectory
+from deepgym.models import Action, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.scanners import PatternScanner, ScanReport, finding_labels, scan_traces
-from deepgym.traces import Trace
+from deepgym.traces import AgentMeta, Trace, write_trace
 from tests.console_client import make_client
 from tests.test_dataset import _trace, _unjudged
-from tests.trace_samples import graded_trace
+from tests.trace_samples import PNG, TOO_DEEP, graded_trace
 
 ECHO = {'kind': 'pattern', 'name': 'echo', 'patterns': [{'regex': 'echo', 'message': 'echoes'}]}
 RUNAWAY = {**ECHO, 'patterns': [{'regex': '(a+)+$', 'message': 'backtracks'}]}
@@ -81,6 +84,12 @@ def _corrupt(db: Path, trace: Trace, stored: str) -> str:
     return episode_id
 
 
+def _live_log(trace: Trace, path: Path) -> None:
+    """Write *trace* as ``dg.trace`` logs an episode still open: every event but ``end``."""
+    write_trace(trace, path)
+    path.write_text(''.join(path.read_text().splitlines(keepends=True)[:-1]))
+
+
 def test_list_traces_newest_first_with_filters_and_totals(client: TestClient, db: Path) -> None:
     _three(db)
     record_episode(Trajectory(), environment='no_trace', db_path=db)  # an episode, no trace
@@ -107,8 +116,14 @@ def test_list_traces_newest_first_with_filters_and_totals(client: TestClient, db
     assert client.get('/api/traces', params={'offset': 3}).json() == {
         'traces': [],
         'total': 3,
+        'facets': {
+            'environments': ['other', 'write_notes'],
+            'agents': ['coder', 'react-shell'],
+            'models': ['m1', 'm2'],
+        },
         'conflicts': [],
         'unreadable': [],
+        'unreadable_files': 0,
     }
 
 
@@ -181,7 +196,8 @@ def test_one_trace_is_read_from_its_own_rows(db: Path) -> None:
     ('path', 'params'),
     [
         ('/api/traces', {'env': 'other'}),
-        ('/api/traces', [('agent', 'a'), ('agent', 'b')]),
+        ('/api/traces', [('has_verdict', 'true'), ('has_verdict', 'false')]),
+        ('/api/traces/t1', {'screenshots': 'base64'}),
         ('/api/traces', {'has_verdict': 'maybe'}),
         ('/api/traces', {'limit': 0}),
         ('/api/traces', {'offset': -1}),
@@ -264,6 +280,337 @@ def test_an_unfinished_copy_merges_into_the_finished_one(client: TestClient, db:
 
     assert client.get('/api/traces').json()['total'] == 1
     assert client.get('/api/traces/t1').json()['trace']['has_verdict'] is True
+
+
+def test_traces_list_the_console_and_the_trace_files_as_one(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    files = tmp_path / 'traces'
+    finished = _trace('both')
+    _record(db, finished.model_copy(update={'result': None, 'finished_at': None}), _trace('db'))
+    write_trace(finished, files / 'both.jsonl')
+    write_trace(_trace('file', env_name='other', agent='coder'), files / 'file.jsonl')
+    (files / 'broken.jsonl').write_text(json.dumps({'event': 'start', 'trace_id': 'x'}) + '\n')
+
+    listed = client.get('/api/traces').json()
+    rows = {row['trace_id']: row for row in listed['traces']}
+
+    assert (listed['total'], listed['unreadable_files']) == (3, 1)
+    assert {key: row['sources'] for key, row in rows.items()} == {
+        'both': ['console', 'file'],
+        'db': ['console'],
+        'file': ['file'],
+    }
+    # The furthest copy describes the trace: the file's, which was scored.
+    assert (rows['both']['status'], rows['both']['verdict']) == ('complete', 'pass')
+    # A trace file's list row never parses its steps, so its usage is unknown, never 0.
+    assert (rows['file']['usage'], rows['file']['usage_complete']) == (None, None)
+    assert rows['db']['usage'] == _trace('db').usage.model_dump()  # type: ignore[union-attr]
+    either = client.get('/api/traces', params=[('agent', 'coder'), ('environment', 'other')])
+    assert _ids(either) == ['file']
+    any_agent = client.get('/api/traces', params=[('agent', 'coder'), ('agent', 'react-shell')])
+    assert sorted(_ids(any_agent)) == ['both', 'db', 'file']
+    detail = client.get('/api/traces/both').json()
+    assert (detail['sources'], detail['trace']['has_verdict']) == (['console', 'file'], True)
+    assert client.get('/api/traces/file').json()['sources'] == ['file']
+
+
+def test_a_session_recorded_in_the_console_and_logged_to_its_file_is_one_trace(
+    client: TestClient, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """How a trace usually gets into both places: ``dg.trace`` logs the episode to its file
+    and ``record_episode(tr.trace)`` stores it, here mid-episode and again once closed."""
+    monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))
+    env = MultiTurnEnvironment(
+        name='write_out',
+        task='Write hello to out.txt',
+        final_verifier_code='import json\nprint(json.dumps({"score": 1.0, "passed": True}))\n',
+        max_steps=4,
+    )
+    with DeepGym(mode='local').trace(env, AgentMeta(name='scripted', model='none')) as tr:
+        tr.start()
+        tr.step(Action(action_type='bash', content='echo hello > out.txt'))
+        tr.score()
+        record_episode(tr.trace, db_path=db)
+    record_episode(tr.trace, db_path=db)
+
+    listed = client.get('/api/traces').json()
+    detail = client.get(f'/api/traces/{tr.trace_id}').json()
+
+    (row,) = listed['traces']
+    assert (listed['total'], listed['conflicts']) == (1, [])
+    assert (row['sources'], row['verdict']) == (['console', 'file'], 'pass')
+    assert row['finished_at'] is not None
+    assert row == {name: detail[name] for name in row}
+
+
+def test_trace_detail_serves_screenshots_inline_or_by_url(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    trace = graded_trace()
+    write_trace(trace, tmp_path / 'traces' / 'shots.jsonl')
+
+    inline = client.get(f'/api/traces/{trace.trace_id}').json()['trace']
+    linked = client.get(f'/api/traces/{trace.trace_id}', params={'screenshots': 'url'}).json()
+
+    assert inline['initial_observation']['screenshot'] == trace.initial_observation.screenshot  # type: ignore[union-attr]
+    url = linked['trace']['initial_observation']['screenshot']
+    assert url == f'/api/traces/{trace.trace_id}/steps/0/screenshot'
+    assert client.get(url).content == PNG
+    assert client.get(f'/api/traces/{trace.trace_id}/steps/1/screenshot').status_code == 404
+
+
+@pytest.mark.parametrize(
+    ('regrade', 'verdict'),
+    [(_trace('t1').result, 'pass'), (_unjudged('t1').result, 'no_verdict')],
+    ids=['pass', 'no_verdict'],
+)
+def test_a_trace_graded_again_lists_the_grade_its_detail_shows(
+    client: TestClient, db: Path, tmp_path: Path, regrade: RunResult, verdict: str
+) -> None:
+    """The console holds a snapshot taken after the first grade, a fail, and the trace file
+    logs a later grade too. Both are still open with the same steps, so only the grades
+    say which copy got further."""
+    first = _trace('t1', passed=False).model_copy(update={'finished_at': None})
+    _record(db, first)
+    _live_log(
+        first.model_copy(update={'prior_results': (first.result,), 'result': regrade}),
+        tmp_path / 'traces' / 't1.jsonl',
+    )
+
+    (row,) = client.get('/api/traces').json()['traces']
+    detail = client.get('/api/traces/t1').json()
+
+    assert row == {name: detail[name] for name in row}
+    assert (row['verdict'], row['sources']) == (verdict, ['console', 'file'])
+    assert row['usage'] == first.usage.model_dump()  # type: ignore[union-attr]
+    assert len(detail['prior_grades']) == 1
+    assert _ids(client.get('/api/traces', params={'verdict': verdict})) == ['t1']
+    assert client.get('/api/traces', params={'verdict': 'fail'}).json()['total'] == 0
+    judged = {'has_verdict': 'true' if verdict == 'pass' else 'false'}
+    assert _ids(client.get('/api/traces', params=judged)) == ['t1']
+
+
+def test_copies_that_disagree_across_the_console_and_a_file_answer_409(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    _record(db, _trace('t1'))
+    write_trace(_trace('t1', command='echo other'), tmp_path / 'traces' / 't1.jsonl')
+
+    response = client.get('/api/traces/t1')
+
+    assert response.status_code == 409
+    assert "['t1'] disagree" in response.json()['detail']
+
+
+def test_copies_that_disagree_across_the_console_and_a_file_are_left_out_and_reported(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    episode = record_episode(_trace('t1'), db_path=db)
+    _record(db, _trace('t2', 'b'))
+    write_trace(_trace('t1', command='echo other'), tmp_path / 'traces' / 't1.jsonl')
+
+    listed = client.get('/api/traces').json()
+
+    assert ([row['trace_id'] for row in listed['traces']], listed['total']) == (['t2'], 1)
+    assert listed['conflicts'] == [
+        {
+            'trace_id': 't1',
+            'reason': 'copies_disagree',
+            'episodes': [episode],
+            'sources': ['console', 'file'],
+            'detail': client.get('/api/traces/t1').json()['detail'],
+        }
+    ]
+    assert client.get('/api/traces', params={'has_verdict': 'true'}).json()['total'] == 1
+
+
+def test_trace_files_that_disagree_about_one_trace_are_left_out_and_reported(
+    client: TestClient, tmp_path: Path
+) -> None:
+    traces = tmp_path / 'traces'
+    write_trace(_trace('dup', passed=False), traces / 'a.jsonl')
+    write_trace(_trace('dup'), traces / 'b.jsonl')
+    write_trace(_trace('t2', 'b'), traces / 't2.jsonl')
+
+    listed = client.get('/api/traces').json()
+    response = client.get('/api/traces/dup')
+
+    assert response.status_code == 409
+    assert ([row['trace_id'] for row in listed['traces']], listed['total']) == (['t2'], 1)
+    assert listed['conflicts'] == [
+        {
+            'trace_id': 'dup',
+            'reason': 'copies_disagree',
+            'episodes': [],
+            'sources': ['file'],
+            'detail': response.json()['detail'],
+        }
+    ]
+    assert client.get('/api/traces', params={'verdict': 'fail'}).json()['total'] == 0
+    assert client.post('/api/traces/dup/qa', json={}).status_code == 409
+
+
+@pytest.mark.parametrize('name', ['a', 'z'])
+def test_every_file_of_a_trace_is_checked_against_the_console_copy(
+    client: TestClient, db: Path, tmp_path: Path, name: str
+) -> None:
+    """Two files hold copies that got equally far. Whichever name sorts first, the copy
+    that disagrees with the console's makes the trace a conflict."""
+    _record(db, _trace('dup'))
+    write_trace(_trace('dup'), tmp_path / 'traces' / 'm.jsonl')
+    write_trace(_trace('dup', passed=False), tmp_path / 'traces' / f'{name}.jsonl')
+
+    listed = client.get('/api/traces').json()
+
+    assert listed['traces'] == []
+    (conflict,) = listed['conflicts']
+    assert (conflict['reason'], conflict['sources']) == ('copies_disagree', ['console', 'file'])
+    assert client.get('/api/traces/dup').status_code == 409
+
+
+def test_copies_of_a_trace_in_several_files_that_agree_are_one_trace(
+    client: TestClient, tmp_path: Path
+) -> None:
+    trace = _trace('t1')
+    still_open = trace.model_copy(update={'result': None, 'finished_at': None})
+    _live_log(still_open, tmp_path / 'traces' / 'early.jsonl')
+    write_trace(trace, tmp_path / 'traces' / 'whole.jsonl')
+
+    listed = client.get('/api/traces').json()
+    detail = client.get('/api/traces/t1').json()
+
+    (row,) = listed['traces']
+    assert row == {name: detail[name] for name in row}
+    assert (row['verdict'], row['sources'], listed['conflicts']) == ('pass', ['file'], [])
+    assert row['usage'] is not None  # its files were read in full to see that they agree
+
+
+def test_a_trace_file_replaced_since_the_scan_is_left_out_of_the_merge(
+    db: Path, tmp_path: Path
+) -> None:
+    trace = _trace('t1')
+    _record(db, trace)
+    write_trace(trace, tmp_path / 'traces' / 't1.jsonl')
+    scan = TraceIndex(tmp_path / 'traces').scan()
+
+    merged = merge_sources(read_held_traces(db), scan, lambda path: _trace('t9'))
+
+    assert (list(merged.whole), merged.sources, merged.conflicts) == (
+        ['t1'],
+        {'t1': ['console']},
+        (),
+    )
+
+
+def test_a_trace_file_never_brings_back_a_trace_whose_console_copies_disagree(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    trace = _trace('conflict', env_name='only_here', agent='solo', model='m9')
+    first = record_episode(trace, db_path=db)
+    second = record_episode(trace.model_copy(update={'task': 'Another task'}), db_path=db)
+    _record(db, _trace('t2', 'b'))
+    write_trace(trace, tmp_path / 'traces' / 'conflict.jsonl')
+
+    listed = client.get('/api/traces').json()
+
+    assert ([row['trace_id'] for row in listed['traces']], listed['total']) == (['t2'], 1)
+    assert listed['facets'] == {
+        'environments': ['write_notes'],
+        'agents': ['react-shell'],
+        'models': ['m1'],
+    }
+    (conflict,) = listed['conflicts']
+    assert [conflict[name] for name in ('trace_id', 'reason', 'episodes', 'sources')] == [
+        'conflict',
+        'copies_disagree',
+        [first, second],
+        ['console', 'file'],
+    ]
+    assert client.get('/api/traces', params={'environment': 'only_here'}).json()['total'] == 0
+    assert client.get('/api/traces/conflict').status_code == 409
+
+
+def test_ids_differing_only_in_case_across_the_console_and_a_file_are_left_out(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    episode = record_episode(_trace('CaseX'), db_path=db)
+    _record(db, _trace('t1', 'c'))
+    write_trace(_trace('casex', 'b'), tmp_path / 'traces' / 'lower.jsonl')
+
+    listed = client.get('/api/traces').json()
+
+    assert ([row['trace_id'] for row in listed['traces']], listed['total']) == (['t1'], 1)
+    assert [
+        (conflict['trace_id'], conflict['reason'], conflict['episodes'], conflict['sources'])
+        for conflict in listed['conflicts']
+    ] == [
+        ('CaseX', 'case_collision', [episode], ['console']),
+        ('casex', 'case_collision', [], ['file']),
+    ]
+    for trace_id in ('CaseX', 'casex'):
+        assert client.get(f'/api/traces/{trace_id}').status_code == 409
+        assert client.get(f'/api/traces/{trace_id}/steps/0/screenshot').status_code == 409
+        assert client.post(f'/api/traces/{trace_id}/qa', json={}).status_code == 409
+    assert client.get('/api/traces/CASEX').status_code == 404
+
+
+def test_a_trace_file_joins_a_case_collision_the_console_already_has(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    _record(db, _trace('Ab', 'a'), _trace('ab', 'b'))
+    write_trace(_trace('AB', 'c'), tmp_path / 'traces' / 'upper.jsonl')
+
+    listed = client.get('/api/traces').json()
+
+    assert listed['total'] == 0
+    assert [(conflict['trace_id'], conflict['sources']) for conflict in listed['conflicts']] == [
+        ('Ab', ['console']),
+        ('ab', ['console']),
+        ('AB', ['file']),
+    ]
+    assert all("['Ab', 'ab', 'AB']" in conflict['detail'] for conflict in listed['conflicts'])
+    assert client.get('/api/traces/AB').status_code == 409
+
+
+@pytest.mark.parametrize(
+    'record',
+    [
+        '{"event": "step", "step": {"index": "x"}}\n',
+        f'{{"event":"step","step":{{"index":{TOO_DEEP}}}}}\n',
+    ],
+    ids=['not_a_step', 'nested_too_deep'],
+)
+def test_a_trace_file_that_does_not_read_in_full_never_fails_the_list(
+    client: TestClient, db: Path, tmp_path: Path, record: str
+) -> None:
+    trace = _trace('t1')
+    _record(db, trace)
+    for name in ('t1', 'only'):
+        path = write_trace(_trace(name), tmp_path / 'traces' / f'{name}.jsonl')
+        with path.open('a', encoding='utf-8') as file:
+            file.write(record)  # the list's summary counts it as a step and never parses it
+
+    listed = client.get('/api/traces').json()
+    detail = client.get('/api/traces/t1')
+
+    rows = {row['trace_id']: (row['sources'], row['steps']) for row in listed['traces']}
+    steps = len(trace.steps)
+    assert rows == {'t1': (['console'], steps), 'only': (['file'], steps + 1)}
+    assert (listed['conflicts'], listed['unreadable_files']) == ([], 0)
+    # The console's copy stands alone; the trace only that file holds says it won't read.
+    assert (detail.status_code, detail.json()['sources']) == (200, ['console'])
+    assert client.get('/api/traces/only').status_code == 422
+
+
+def test_trace_qa_runs_on_a_console_trace(client: TestClient, db: Path) -> None:
+    _record(db, _trace('t1'))
+
+    body = client.post('/api/traces/t1/qa', json={}).json()
+
+    assert body['trace_id'] == 't1'
+    assert body['checks']
+    assert client.post('/api/traces/nope/qa', json={}).status_code == 404
 
 
 def test_scan_returns_the_report_and_stores_nothing(client: TestClient, db: Path) -> None:

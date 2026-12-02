@@ -17,6 +17,7 @@ from pydantic import (
     Field,
     JsonValue,
     SerializationInfo,
+    computed_field,
     field_serializer,
     field_validator,
     model_validator,
@@ -414,12 +415,14 @@ class RunResult(BaseModel):
     always run unsandboxed (``none``). None for a run in a sandbox provider, where the
     solution and the agent always run as a separate user."""
 
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def has_verdict(self) -> bool:
         """False when the verifier or sandbox failed instead of judging the solution.
 
         That is any ``error_type`` other than a model fault (see ``MODEL_FAULT_ERRORS``),
-        or the verifier-error exit code 2. The score is then 0.0 but means nothing.
+        or the verifier-error exit code 2. The score is then 0.0 but means nothing, so it
+        is serialized: a client reading the JSON never takes that 0 for a grade.
         """
         return is_verdict(self.exit_code, self.error_type)
 

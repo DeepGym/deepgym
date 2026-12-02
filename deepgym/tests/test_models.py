@@ -137,6 +137,18 @@ class TestRunResult:
         assert rr.truncated is False
         assert rr.error_type is None
 
+    def test_has_verdict_is_serialized_and_reads_back(self) -> None:
+        fields = {'score': 0.0, 'passed': False, 'output': '', 'stderr': '',
+                  'execution_time_ms': 0, 'sandbox_id': 'test'}  # fmt: skip
+        judged = RunResult(**fields, exit_code=1)
+        crashed = RunResult(**fields, exit_code=1, error_type='sandbox_error')
+
+        assert (judged.model_dump()['has_verdict'], crashed.model_dump()['has_verdict']) == (
+            True,
+            False,
+        )
+        assert RunResult.model_validate_json(crashed.model_dump_json()) == crashed
+
 
 # ---------------------------------------------------------------------------
 # BatchResult

@@ -167,6 +167,27 @@ def anthropic_incomplete(message: dict[str, Any]) -> tuple[TerminationReason, st
     return 'provider_error' if details['provider'] else 'error', details['reason']
 
 
+def stream_cut(response: dict[str, Any]) -> bool:
+    """Tell whether *response* is what arrived of a stream cut before its response finished.
+
+    Args:
+        response: A provider's response, or what arrived of one, marked as
+            :func:`anthropic_message` marks a stream that was cut.
+
+    Returns:
+        True if it is marked as a cut stream, so the usage it reports is partial. False for
+        a response OpenAI ended ``incomplete`` itself, at its output limit or a content
+        filter: that one finished, its ``incomplete_details`` name no ``provider`` and its
+        usage is whole.
+    """
+    details = response.get('incomplete_details')
+    return (
+        response.get('status') == 'incomplete'
+        and isinstance(details, dict)
+        and 'provider' in details
+    )
+
+
 def anthropic_unfinished_calls(message: dict[str, Any]) -> str | None:
     """Why a complete *message*'s tool calls must not run, or None if they may.
 
@@ -233,6 +254,19 @@ def validate_budget(budget: Budget, prices: TokenPrices | None) -> None:
     """
     if budget.max_cost_usd is not None and prices is None:
         raise ValueError('A USD budget requires explicit TokenPrices with source provenance')
+
+
+def response_usage(
+    response: dict[str, Any], provider: Literal['anthropic', 'openai']
+) -> Usage | None:
+    """The usage a whole or partial provider *response* reports, or None when it reports
+    none (or none that reads as usage)."""
+    data = response.get('usage')
+    if not isinstance(data, dict):
+        return None
+    with contextlib.suppress(KeyError, TypeError, ValueError):
+        return _anthropic_usage(data) if provider == 'anthropic' else _openai_usage(data)
+    return None
 
 
 def _anthropic_usage(data: dict[str, Any]) -> Usage:

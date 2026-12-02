@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from deepgym.traces import TRACE_READ_ERRORS, TraceSummary, is_trace_file, read_summary
+from deepgym.traces.copies import progress
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,11 @@ class TraceScan(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     traces: tuple[TraceSummary, ...]
-    """One summary per trace id, oldest first."""
+    """One summary per trace id, oldest first: that of the copy that got furthest."""
+
+    paths: dict[str, tuple[Path, ...]]
+    """Every file holding a copy of each trace, by trace id: first the one its summary was
+    read from."""
 
     unreadable: int
     """Trace files left out because they could not be read (each is logged)."""
@@ -36,8 +41,10 @@ class TraceIndex:
     A file is re-read when its modification time or size changes, so a scan after the
     first costs a directory listing and a stat per file. Other ``.jsonl`` files there (an
     export, say) are skipped, and so are links to files outside the directory, which are
-    never read. Copies of one trace count once: the copy that got furthest (most steps,
-    then scored, then finished). Safe to share between threads.
+    never read. Copies of one trace count once, as the copy that got furthest, ranked as
+    :func:`~deepgym.traces.merge_copies` ranks them; a summary can't say whether the
+    copies agree, so a scan names every file of each trace for whoever reads them in full.
+    Safe to share between threads.
     """
 
     def __init__(self, directory: Path) -> None:
@@ -45,27 +52,39 @@ class TraceIndex:
         self._entries: dict[Path, tuple[tuple[int, int], _Entry]] = {}
         self._lock = threading.Lock()
 
-    def scan(self) -> TraceScan:
-        """Summarize every trace in the directory, reading only new and changed files.
+    def scan(self, trace_id: str | None = None) -> TraceScan:
+        """Summarize the traces in the directory, reading only new and changed files.
+
+        Args:
+            trace_id: Keep only this trace and those whose id differs from it only in case,
+                as :meth:`EpisodeStore.held_traces` does; None keeps every trace.
 
         Returns:
-            The traces, oldest first, and how many trace files could not be read.
+            The traces, oldest first, the files holding each, and how many trace files in
+            the directory could not be read.
         """
         traces, unreadable = self._refresh()
+        if trace_id is not None:
+            key = trace_id.casefold()
+            traces = {found: held for found, held in traces.items() if found.casefold() == key}
         summaries = sorted(
-            (summary for summary, _ in traces.values()),
+            (held[0][0] for held in traces.values()),
             key=lambda summary: summary.provenance.started_at,
         )
-        return TraceScan(traces=tuple(summaries), unreadable=unreadable)
+        return TraceScan(
+            traces=tuple(summaries),
+            paths={found: tuple(path for _, path in held) for found, held in traces.items()},
+            unreadable=unreadable,
+        )
 
     def path_for(self, trace_id: str) -> Path | None:
         """Return the file the trace *trace_id* is read from, or None if there is none."""
         found = self._refresh()[0].get(trace_id)
-        return None if found is None else found[1]
+        return None if found is None else found[0][1]
 
-    def _refresh(self) -> tuple[dict[str, tuple[TraceSummary, Path]], int]:
-        """Re-read new and changed files; return each trace's furthest copy and its file,
-        by trace id, and how many trace files could not be read."""
+    def _refresh(self) -> tuple[dict[str, list[tuple[TraceSummary, Path]]], int]:
+        """Re-read new and changed files; return every copy of each trace with its file,
+        by trace id, the furthest copy first, and how many trace files could not be read."""
         # ponytail: one lock, so a first scan of many files makes concurrent scans wait.
         with self._lock:
             root = self.directory.resolve()
@@ -84,13 +103,13 @@ class TraceIndex:
                     cached = (version, _read(resolved) if inside else _outside(path, resolved))
                 entries[path] = cached
             self._entries = entries
-        traces: dict[str, tuple[TraceSummary, Path]] = {}
+        traces: dict[str, list[tuple[TraceSummary, Path]]] = {}
         for path, (_, entry) in sorted(entries.items()):
-            if not isinstance(entry, TraceSummary):
-                continue
-            kept = traces.get(entry.trace_id)
-            if kept is None or _progress(entry) > _progress(kept[0]):
-                traces[entry.trace_id] = (entry, path)
+            if isinstance(entry, TraceSummary):
+                traces.setdefault(entry.trace_id, []).append((entry, path))
+        for held in traces.values():
+            # A stable sort: of copies that got equally far, the first file by name leads.
+            held.sort(key=lambda copy: progress(copy[0]), reverse=True)
         return traces, sum(entry == 'unreadable' for _, entry in entries.values())
 
 
@@ -107,8 +126,3 @@ def _outside(path: Path, target: Path) -> _Entry:
     """Skip *path*, a link to *target* outside the traces directory, without reading it."""
     logger.warning('Skipping %s: it links to %s, outside the traces directory', path, target)
     return 'outside'
-
-
-def _progress(summary: TraceSummary) -> tuple[int, bool, bool]:
-    """How far a copy of a trace got: steps, then whether it was scored, then finished."""
-    return summary.steps, summary.result is not None, summary.finished_at is not None

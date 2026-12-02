@@ -1,19 +1,29 @@
 """What the console shows of traces: list rows and pages, and whole traces to inspect.
 
-The list comes from the shared :class:`~deepgym.console.trace_index.TraceIndex`; one trace
-is loaded in full from the file the index found for it.
+Trace files are listed from the shared :class:`~deepgym.console.trace_index.TraceIndex` and
+one is loaded in full from the file the index found for it; the console database's traces
+come whole from the episode store. :mod:`~deepgym.console.trace_source` merges the two.
 """
 
 from __future__ import annotations
 
 import base64
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from deepgym.console.db import verdict_columns
-from deepgym.console.schemas import Grade, TraceFacets, TraceFilePage, TraceFilters, TraceRow
+from deepgym.console.schemas import (
+    Grade,
+    TraceFacets,
+    TraceFilePage,
+    TraceFilters,
+    TraceListRow,
+    TraceRow,
+    TraceSource,
+)
 from deepgym.console.trace_index import TraceScan
+from deepgym.console.trace_source import MergedTraces
 from deepgym.models import Observation, RunResult
 from deepgym.traces import Trace, TraceSummary, load_trace
 
@@ -69,25 +79,60 @@ def trace_page(
     return TraceFilePage(
         traces=matching[offset:end],
         total=len(matching),
-        facets=TraceFacets(
-            environments=sorted({row.environment for row in rows if row.environment}),
-            agents=sorted({row.agent for row in rows}),
-            models=sorted({row.model for row in rows if row.model}),
-        ),
+        facets=facets_of(rows),
         unreadable=scan.unreadable,
     )
 
 
-def summary_of(trace: Trace) -> TraceSummary:
-    """Return what the index would read of *trace*'s file."""
-    return TraceSummary(
-        trace_id=trace.trace_id,
-        provenance=trace.provenance,
-        steps=len(trace.steps),
-        result=trace.result,
-        error=trace.error,
-        finished_at=trace.finished_at,
+def facets_of(rows: Sequence[TraceRow]) -> TraceFacets:
+    """Every environment, agent and model *rows* name, sorted."""
+    return TraceFacets(
+        environments=sorted({row.environment for row in rows if row.environment}),
+        agents=sorted({row.agent for row in rows}),
+        models=sorted({row.model for row in rows if row.model}),
     )
+
+
+def console_row(trace: Trace, sources: list[TraceSource]) -> TraceListRow:
+    """Return the ``/api/traces`` row of a whole *trace*, with its usage and cost totals."""
+    env = trace.provenance.env
+    return TraceListRow(
+        **trace_row(TraceSummary.of(trace)).model_dump(),
+        trace_id=trace.trace_id,
+        env_name=env.name,
+        env_variant=env.variant,
+        usage=trace.usage,
+        cost_usd=trace.cost_usd,
+        usage_complete=trace.usage_complete,
+        sources=sources,
+    )
+
+
+def file_row(summary: TraceSummary) -> TraceListRow:
+    """Return the ``/api/traces`` row of a trace file's *summary*: no usage, which only the
+    steps it never parses hold."""
+    env = summary.provenance.env
+    return TraceListRow(
+        **trace_row(summary).model_dump(),
+        trace_id=summary.trace_id,
+        env_name=env.name,
+        env_variant=env.variant,
+        sources=['file'],
+    )
+
+
+def listed_rows(merged: MergedTraces) -> list[TraceListRow]:
+    """Return one ``/api/traces`` row per trace of *merged*, newest first.
+
+    A trace read in full (one the console database holds, or that several trace files hold)
+    is the row of its merged copies, so the list shows what the trace's detail shows; one a
+    single trace file alone holds is the row of its summary.
+    """
+    rows = [
+        *(console_row(trace, merged.sources[trace_id]) for trace_id, trace in merged.whole.items()),
+        *(file_row(summary) for summary in merged.files.values()),
+    ]
+    return sorted(rows, key=lambda row: (row.started_at, row.trace_id), reverse=True)
 
 
 class TraceFiles:
@@ -98,7 +143,8 @@ class TraceFiles:
         self._last: tuple[tuple[Path, int, int], Trace] | None = None
 
     def load(self, path: Path) -> Trace:
-        """Load the trace file at *path*; fetching each screenshot of one trace reads it once.
+        """Load the trace file at *path*, kept until another file is loaded: fetching each
+        screenshot of a trace in one file reads it once.
 
         Returns:
             The trace, incomplete if it was never scored.
@@ -109,7 +155,8 @@ class TraceFiles:
         """
         stat = path.stat()
         key = (path, stat.st_mtime_ns, stat.st_size)
-        # ponytail: one lock, one cached trace; per-trace entries if many people inspect at once.
+        # ponytail: one lock, one cached trace; per-file entries if many people inspect at
+        # once, or to keep every file of a trace that several files hold.
         with self._lock:
             if self._last is None or self._last[0] != key:
                 self._last = (key, load_trace(path))

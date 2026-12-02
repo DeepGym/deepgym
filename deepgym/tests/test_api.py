@@ -193,6 +193,18 @@ class TestRunEndpoint:
         data = resp.json()
         assert data['score'] == 1.0
         assert data['passed'] is True
+        assert data['has_verdict'] is True
+
+    def test_run_whose_verifier_crashes_says_it_has_no_verdict(self, client: TestClient) -> None:
+        payload = {
+            'environment': {'task': 't', 'verifier_code': 'raise RuntimeError("verifier bug")\n'},
+            'model_output': '# empty\n',
+        }
+        resp = client.post('/v1/run', json=payload)
+        assert resp.status_code == 200
+        data = resp.json()
+        # The placeholder 0 comes with has_verdict false, so no client takes it for a grade.
+        assert (data['score'], data['has_verdict']) == (0.0, False)
 
     def test_run_registered_environment(self, client: TestClient) -> None:
         create = client.post(

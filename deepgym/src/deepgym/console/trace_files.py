@@ -1,6 +1,6 @@
-"""Trace file routes: the traces ``dg.trace`` wrote to the traces directory, listed with
-filters and inspected step by step. The traces recorded into the console database are
-the ``/traces`` routes'."""
+"""Deprecated trace file routes: only the trace files ``dg.trace`` wrote to the traces
+directory, listed with filters and inspected step by step. ``/traces`` serves these and the
+traces in the console database as one; these go once the console UI reads ``/traces``."""
 
 from __future__ import annotations
 
@@ -10,41 +10,22 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 
 from deepgym.console.deps import TraceFilesDep, TraceIndexDep
-from deepgym.console.schemas import (
-    TraceFileDetail,
-    TraceFilePage,
-    TraceFilters,
-    TraceStatus,
-    TraceVerdict,
-)
+from deepgym.console.schemas import TraceFileDetail, TraceFilePage, TraceFilters
 from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_views import (
     TraceFiles,
     grade,
     screenshot,
-    summary_of,
     trace_page,
     trace_row,
     with_screenshot_urls,
 )
-from deepgym.traces import TRACE_ID_PATTERN, TRACE_READ_ERRORS, Trace
+from deepgym.console.traces import trace_filters
+from deepgym.traces import TRACE_ID_PATTERN, TRACE_READ_ERRORS, Trace, TraceSummary
 
-router = APIRouter(prefix='/trace-files', tags=['traces'])
+router = APIRouter(prefix='/trace-files', tags=['traces'], deprecated=True)
 
 TraceId = Annotated[str, Path(pattern=TRACE_ID_PATTERN)]
-
-
-def trace_filters(
-    environment: list[str] | None = Query(None),
-    agent: list[str] | None = Query(None),
-    model: list[str] | None = Query(None),
-    verdict: list[TraceVerdict] | None = Query(None),
-    trace_status: list[TraceStatus] | None = Query(None, alias='status'),
-) -> TraceFilters:
-    """Collect the list filters; repeat one (``?verdict=pass&verdict=fail``) to keep either."""
-    return TraceFilters(
-        environment=environment, agent=agent, model=model, verdict=verdict, status=trace_status
-    )
 
 
 @router.get('', response_model=TraceFilePage)
@@ -68,18 +49,18 @@ def get_trace(
     shown = with_screenshot_urls(
         trace,
         lambda step: request.app.url_path_for(
-            'get_trace_screenshot', trace_id=trace_id, index=step
+            'get_trace_file_screenshot', trace_id=trace_id, index=step
         ),
     )
     return TraceFileDetail(
-        **trace_row(summary_of(trace)).model_dump(),
+        **trace_row(TraceSummary.of(trace)).model_dump(),
         trace=shown,
         prior_grades=[grade(result) for result in trace.prior_results],
     )
 
 
 @router.get('/{trace_id}/steps/{index}/screenshot', response_class=Response)
-def get_trace_screenshot(
+def get_trace_file_screenshot(
     trace_id: TraceId,
     index: Annotated[int, Path(ge=0)],
     traces: TraceIndexDep,

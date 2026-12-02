@@ -259,9 +259,10 @@ class TestRunStats:
 
         current = stats['current']
         assert [current[key] for key in ('runs', 'finished', 'passed', 'errors')] == [3, 3, 1, 1]
-        # The timeout has no verdict: 0 in the mean, left out of the judged mean.
-        assert current['mean_score'] == pytest.approx((1.0 + 0.4 + 0.0) / 3)
-        assert current['judged_mean_score'] == pytest.approx((1.0 + 0.4) / 2)
+        # The timeout has no verdict: left out of the mean and the pass rate, counted apart.
+        assert current['mean_score'] == pytest.approx((1.0 + 0.4) / 2)
+        assert current['judged_mean_score'] == current['mean_score']
+        assert current['pass_rate'] == pytest.approx(1 / 2)
         assert (current['judged_count'], current['no_verdict_count']) == (2, 1)
         assert current['mean_duration_ms'] == pytest.approx(150.0)
         assert (stats['previous']['runs'], stats['previous']['passed']) == (1, 1)
@@ -293,10 +294,10 @@ class TestRunStats:
         assert stats['current'] == {'runs': 0, 'finished': 0, 'passed': 0, 'errors': 0,
                                     'mean_score': None, 'mean_duration_ms': None,
                                     'judged_count': 0, 'no_verdict_count': 0,
-                                    'judged_mean_score': None}  # fmt: skip
+                                    'judged_mean_score': None, 'pass_rate': None}  # fmt: skip
         assert stats['score_bins'] == [0] * 10
 
-    def test_run_without_a_verdict_counts_zero_and_never_raises_the_mean(
+    def test_run_without_a_verdict_is_left_out_of_the_mean_and_pass_rate(
         self, tmp_path: Path
     ) -> None:
         store = RunStore(tmp_path / 'console.db')
@@ -317,13 +318,44 @@ class TestRunStats:
         stats = store.stats({}, hours=None)
         current = stats.current
 
-        assert current.mean_score == pytest.approx(1 / 3)  # not 1.0: the two count as 0
+        assert (current.mean_score, current.pass_rate) == (1.0, 1.0)  # not 1/3: no 0s averaged in
         assert (current.judged_mean_score, current.judged_count, current.no_verdict_count) == (
             1.0, 1, 2,
         )  # fmt: skip
         assert current.errors == 2
         assert {count.error_type for count in stats.error_types} == {'boom', 'verifier_error'}
         assert (store.get(crashed.id).score, store.get(crashed.id).passed) == (None, None)
+
+    def test_window_with_no_judged_run_has_no_mean_or_pass_rate(self, tmp_path: Path) -> None:
+        store = RunStore(tmp_path / 'console.db')
+        spec = RunSpec(
+            environment='fizzbuzz', solution='pass', reference=True, environment_sha256='h'
+        )
+        (run,) = store.create_group([spec], 'local', 'local')
+        store.fail(run.id, 'provider_error', 'provider unreachable', 1.0)
+
+        current = store.stats({}, hours=None).current
+
+        assert (current.mean_score, current.pass_rate, current.no_verdict_count) == (None, None, 1)
+
+    def test_each_run_says_whether_it_has_a_verdict(self, tmp_path: Path) -> None:
+        store = RunStore(tmp_path / 'console.db')
+        spec = RunSpec(
+            environment='fizzbuzz', solution='pass', reference=True, environment_sha256='h'
+        )
+        queued, judged, unjudged, raised = store.create_group([spec] * 4, 'local', 'local')
+        result = RunResult(score=0.0, passed=False, output='', stderr='', exit_code=1,
+                           execution_time_ms=1.0, sandbox_id='local')  # fmt: skip
+        store.complete(judged.id, result, 1.0)
+        store.complete(unjudged.id, result.model_copy(update={'exit_code': 2}), 1.0)
+        store.fail(raised.id, 'provider_error', 'provider unreachable', 1.0)
+
+        listed = {run.id: run.model_dump(mode='json') for run in store.page({}, 0, None).runs}
+
+        verdicts = [listed[run.id]['has_verdict'] for run in (queued, judged, unjudged, raised)]
+        assert verdicts == [None, True, False, False]  # the judged 0 is a verdict
+        assert listed[unjudged.id]['score'] is None
+        assert {run['environment_sha256'] for run in listed.values()} == {'h'}
 
     @pytest.mark.parametrize('query', ['hours=0', 'hours=-1', 'status=nope'])
     def test_rejects_bad_queries(self, stats_client: TestClient, query: str) -> None:

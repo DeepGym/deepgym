@@ -17,7 +17,8 @@ from uuid import uuid4
 
 from deepgym.agents.base import Budget, TerminationReason, play_episode
 from deepgym.agents.completion import Reply, unanswered_result
-from deepgym.console.job_agents import build_agent, reply
+from deepgym.agents.providers import response_usage, stream_cut
+from deepgym.console.job_agents import AGENTS, build_agent, reply
 from deepgym.console.job_store import EpisodeKey, JobStore
 from deepgym.console.runner import elapsed_ms
 from deepgym.console.schemas import JobCreate, JobSummary
@@ -26,7 +27,15 @@ from deepgym.exceptions import error_type_for
 from deepgym.integrations.verl import extract_code
 from deepgym.models import Action, Environment, MultiTurnEnvironment, Observation, RunResult
 from deepgym.sandbox import error_result
-from deepgym.traces import AgentMeta, Provenance, Trace, TraceMessage, TraceStep, write_trace
+from deepgym.traces import (
+    AgentMeta,
+    Provenance,
+    Trace,
+    TraceMessage,
+    TraceStep,
+    Usage,
+    write_trace,
+)
 from deepgym.traces.schema import json_text
 
 logger = logging.getLogger(__name__)
@@ -124,7 +133,8 @@ class JobRunner:
         answer = reply(spec, env.task)
         solution = extract_code(answer.text) if answer.termination == 'completed' else ''
         grade = _grade(dg, env, answer, solution)
-        trace = _attempt_trace(env, provenance, answer, solution, grade)
+        usage = response_usage(answer.response, AGENTS[spec.agent].provider)
+        trace = _attempt_trace(env, provenance, answer, solution, grade, usage)
         write_trace(trace)
         self._jobs.attach_trace(key, trace.trace_id)
         return grade, answer.termination, answer.error
@@ -146,10 +156,18 @@ def _grade(dg: DeepGym, env: Environment, answer: Reply, solution: str) -> RunRe
 
 
 def _attempt_trace(
-    env: Environment, provenance: Provenance, answer: Reply, solution: str, grade: RunResult
+    env: Environment,
+    provenance: Provenance,
+    answer: Reply,
+    solution: str,
+    grade: RunResult,
+    usage: Usage | None,
 ) -> Trace:
     """The trace of one single-turn attempt: no step when no reply came back, else one
-    step, applied only when the reply was whole and its solution graded."""
+    step, applied only when the reply was whole and its solution graded, carrying the
+    *usage* the reply reported. The usage is complete only when the response finished and
+    reported it, as one the provider itself stopped at its output limit did; a request
+    that got no reply, or a stream cut before its response finished, may have used more."""
     graded = answer.termination == 'completed'
     now = datetime.now(timezone.utc)
     steps = ()
@@ -167,6 +185,7 @@ def _attempt_trace(
             error=answer.error,
             timestamp=now,
             duration_ms=grade.execution_time_ms,
+            usage=usage,
         )
         steps = (step,)
     return Trace(
@@ -177,5 +196,6 @@ def _attempt_trace(
         steps=steps,
         result=grade,
         error=answer.error,
+        usage_complete=usage is not None and not stream_cut(answer.response),
         finished_at=now,
     )

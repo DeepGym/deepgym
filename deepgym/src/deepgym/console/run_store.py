@@ -32,17 +32,19 @@ _SUMMARY_COLUMNS = (
 _FILTER_COLUMNS = frozenset({'status', 'environment', 'provider', 'group_id'})
 _FINISHED = "status IN ('completed', 'failed')"
 # Select list of RunTotals; SUM over no rows is NULL, hence the COALESCEs. A finished run
-# without a score got no verdict: it counts 0 in mean_score and is left out of the judged_*.
+# without a score got no verdict: it is left out of the means (AVG skips NULL) and counted
+# in no_verdict_count, never averaged in as a 0.
+_JUDGED_MEAN = f'AVG(CASE WHEN {_FINISHED} THEN score END)'
 _TOTALS = (
     'COUNT(*) AS runs, '
     f'COALESCE(SUM({_FINISHED}), 0) AS finished, '
     'COALESCE(SUM(passed = 1), 0) AS passed, '
     'COALESCE(SUM(error_type IS NOT NULL), 0) AS errors, '
-    f'AVG(CASE WHEN {_FINISHED} THEN COALESCE(score, 0) END) AS mean_score, '
+    f'{_JUDGED_MEAN} AS mean_score, '
     'AVG(duration_ms) AS mean_duration_ms, '
     f'COALESCE(SUM({_FINISHED} AND score IS NOT NULL), 0) AS judged_count, '
     f'COALESCE(SUM({_FINISHED} AND score IS NULL), 0) AS no_verdict_count, '
-    f'AVG(CASE WHEN {_FINISHED} THEN score END) AS judged_mean_score'
+    f'{_JUDGED_MEAN} AS judged_mean_score'
 )
 
 
@@ -113,8 +115,8 @@ class RunStore:
         """Record the verifier result of a run that finished.
 
         A result without a verdict (``RunResult.has_verdict`` False) keeps no score or
-        pass (see :func:`verdict_columns`): the mean score counts it as 0, the judged
-        totals leave it out, and its error type counts it as an error.
+        pass (see :func:`verdict_columns`): the means and pass rate leave it out, it counts
+        in ``no_verdict_count``, and its error type counts it as an error.
         """
         with connect(self._path) as conn:
             conn.execute(

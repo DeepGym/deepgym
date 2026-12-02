@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from uuid import uuid4
 
@@ -92,12 +92,14 @@ class EpisodeStore:
     def add(self, episode: EpisodeCreate, trace: Trace | None = None) -> EpisodeSummary:
         """Store an episode, and the *trace* it came from if any.
 
-        Its screenshots are decoded and kept per frame.
+        Its screenshots are decoded and kept per frame. A trace no step verifier graded
+        keeps no step rewards: its trajectory's 0s are placeholders, not rewards.
 
         Raises:
             binascii.Error: If an observation's screenshot isn't valid base64.
         """
         frames, screenshots = split_frames(episode.trajectory)
+        frames = _with_step_rewards(frames, trace)
         result = episode.result
         score, passed, error_type = (
             (None, None, None) if result is None else verdict_columns(result)
@@ -181,16 +183,26 @@ class EpisodeStore:
         return read_held_traces(self._path, trace_id)
 
     def get(self, episode_id: str) -> EpisodeDetail | None:
-        """Return one episode with its frames and result, or None if unknown."""
+        """Return one episode with its frames and result, or None if unknown.
+
+        The frames of an episode recorded from a trace hold that trace's step rewards, read
+        from the trace stored with it. An older deepgym stored placeholder 0s there instead,
+        for a trace no step verifier graded or one imported without its step verifier's
+        fingerprint; those are not returned.
+        """
         with connect(self._path) as conn:
             row = conn.execute(
-                f'SELECT {_SUMMARY_COLUMNS}, frames, result FROM episodes WHERE id = ?',
+                f'SELECT {_SUMMARY_COLUMNS}, frames, result, trace FROM episodes WHERE id = ?',
                 (episode_id,),
             ).fetchone()
         if row is None:
             return None
         data = dict(row)
-        data['frames'] = json.loads(data['frames'])
+        stored = data.pop('trace')
+        frames = [Frame.model_validate(frame) for frame in json.loads(data['frames'])]
+        # ponytail: parses the whole stored trace each time a traced episode is opened; mark
+        # the rows stored with the trace's own rewards in a column if replays get slow.
+        data['frames'] = _with_step_rewards(frames, _parsed(stored) if stored else None)
         data['result'] = json.loads(data['result']) if data['result'] else None
         return EpisodeDetail.model_validate(data)
 
@@ -283,20 +295,24 @@ def _held(rows: Sequence[sqlite3.Row], *, untraced: int) -> HeldTraces:
         except ValueError as exc:
             conflicts.append(
                 TraceConflict(
-                    trace_id=trace_id, reason='copies_disagree', episodes=episodes, detail=str(exc)
+                    trace_id=trace_id,
+                    reason='copies_disagree',
+                    episodes=episodes,
+                    sources=('console',),
+                    detail=str(exc),
                 )
             )
-    folded: dict[str, list[str]] = {}
-    for trace_id in kept:
-        folded.setdefault(trace_id.casefold(), []).append(trace_id)
-    for ids in (ids for ids in folded.values() if len(ids) > 1):
-        detail = f'Trace ids {ids} differ only in case, which exports cannot tell apart'
+    for ids, detail in case_collisions(kept):
         for trace_id in ids:
             del kept[trace_id]
             episodes = tuple(episode_id for episode_id, _ in copies[trace_id])
             conflicts.append(
                 TraceConflict(
-                    trace_id=trace_id, reason='case_collision', episodes=episodes, detail=detail
+                    trace_id=trace_id,
+                    reason='case_collision',
+                    episodes=episodes,
+                    sources=('console',),
+                    detail=detail,
                 )
             )
     return HeldTraces(
@@ -310,12 +326,49 @@ def _held(rows: Sequence[sqlite3.Row], *, untraced: int) -> HeldTraces:
     )
 
 
+def case_collisions(trace_ids: Iterable[str]) -> list[tuple[list[str], str]]:
+    """Group the ids among *trace_ids* that differ only in case.
+
+    Returns:
+        Each group of two or more such ids, in the order given, with the conflict detail
+        that names them.
+    """
+    folded: dict[str, list[str]] = {}
+    for trace_id in trace_ids:
+        folded.setdefault(trace_id.casefold(), []).append(trace_id)
+    return [
+        (ids, f'Trace ids {ids} differ only in case, which exports cannot tell apart')
+        for ids in folded.values()
+        if len(ids) > 1
+    ]
+
+
 def _parsed(text: str) -> Trace | None:
     """Return the trace *text* holds, or None if it doesn't read as one."""
     try:
         return Trace.model_validate_json(text)
     except ValidationError:
         return None
+
+
+def _with_step_rewards(frames: list[Frame], trace: Trace | None) -> list[Frame]:
+    """Return *frames* with the step rewards of *trace*, which they replay.
+
+    A trace no step verifier graded has none: its trajectory's 0s are placeholders, not
+    rewards. Frames with no trace to go by are returned as they are, and so are frames that
+    aren't the trace's trajectory (stored by a deepgym that paired them with its steps
+    another way): no step says which reward is whose.
+    """
+    if trace is None:
+        return frames
+    if not trace.step_verified:
+        return [frame.model_copy(update={'reward': None}) for frame in frames]
+    trajectory = trace.to_trajectory()
+    if len(frames) != len(trajectory.steps) + (trajectory.final_observation is not None):
+        return frames
+    # Frame i replays applied step i; the frames past the last reward have none.
+    rewards = iter(trajectory.step_rewards)
+    return [frame.model_copy(update={'reward': next(rewards, None)}) for frame in frames]
 
 
 def read_trace_ids(path: Path) -> dict[str, str]:

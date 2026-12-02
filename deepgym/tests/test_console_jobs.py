@@ -19,10 +19,10 @@ from deepgym.console.schemas import JobCreate
 from deepgym.models import Action, MultiTurnEnvironment, Observation
 from deepgym.registry import load_environment
 from deepgym.session import Session
-from deepgym.traces import AgentMeta, load_trace, traces_dir
+from deepgym.traces import AgentMeta, Usage, load_trace, traces_dir
 from tests.console_client import make_client
 from tests.http_app import App, app_env
-from tests.sdk_stubs import FAKE_KEY, anthropic_sse, anthropic_tool_sse, install
+from tests.sdk_stubs import FAKE_KEY, anthropic_sse, anthropic_tool_sse, install, openai_sse
 
 PASSES = 'import json\nprint(json.dumps({"score": 1.0, "passed": True}))'
 SORTING = load_environment('python_sorting').reference_solution
@@ -204,6 +204,9 @@ class TestSingleTurn:
         assert json.loads(step.messages[1].content)['content'][0]['text'] == reply
         assert step.action.content == SORTING and step.applied
         assert trace.has_verdict and trace.result.passed
+        # The reply's own usage, as the stream reported it: whole, so the totals are too.
+        assert step.usage == Usage(input_tokens=10, output_tokens=5)
+        assert (trace.usage, trace.usage_complete) == (step.usage, True)
 
     def test_a_cut_off_reply_is_recorded_as_such_and_never_graded(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -226,6 +229,49 @@ class TestSingleTurn:
         assert trace.result.truncated
         assert trace.result.output == 'Not graded: Reply stopped: max_tokens'
 
+    def test_a_reply_cut_off_mid_stream_keeps_its_partial_usage_marked_incomplete(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        install(monkeypatch, 'anthropic', 200, anthropic_sse(SORTING, finished=False))
+
+        job = _start(
+            client, environments=['python_sorting'], agent='anthropic-completion', model='m'
+        )
+        (episode,) = _wait(client, job['id'])['episodes']
+
+        trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+        (step,) = trace.steps
+        assert step.usage is not None and step.usage.input_tokens == 10
+        assert trace.usage_complete is False and trace.cost_usd is None
+
+    def test_openai_reply_usage_is_on_its_step(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        install(monkeypatch, 'openai', 200, openai_sse(f'```python\n{SORTING}```'))
+
+        job = _start(client, environments=['python_sorting'], agent='openai-completion', model='m')
+        (episode,) = _wait(client, job['id'])['episodes']
+
+        trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+        assert trace.steps[0].usage == Usage(input_tokens=10, output_tokens=5)
+        assert trace.usage_complete is True
+
+    def test_an_openai_reply_stopped_at_its_output_limit_reports_its_whole_usage(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """OpenAI ends such a response itself, as ``incomplete``, with all its usage; only
+        a stream that never finished leaves part of the usage unknown."""
+        cut_off = openai_sse(f'```python\n{SORTING}', 'incomplete', 'max_output_tokens')
+        install(monkeypatch, 'openai', 200, cut_off)
+
+        job = _start(client, environments=['python_sorting'], agent='openai-completion', model='m')
+        (episode,) = _wait(client, job['id'])['episodes']
+
+        trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+        assert (episode['termination'], episode['passed']) == ('output_limit', False)
+        assert trace.steps[0].usage == Usage(input_tokens=10, output_tokens=5)
+        assert trace.usage_complete is True
+
     def test_a_provider_failure_is_no_verdict(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -242,6 +288,8 @@ class TestSingleTurn:
         assert done | {'judged': 0, 'no_verdict': 1, 'pass_at_1': None, 'mean_score': None} == done
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
         assert trace.steps == () and not trace.has_verdict
+        # A request that got no reply reported no usage: unknown, never 0.
+        assert (trace.usage, trace.usage_complete) == (None, False)
 
 
 class TestSessions:

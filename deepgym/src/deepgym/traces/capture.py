@@ -548,7 +548,7 @@ def load_trace(path: Path) -> Trace:
 
 
 def read_summary(path: Path) -> TraceSummary:
-    """Read a trace's provenance, step count and verdict without parsing its steps.
+    """Read a trace's provenance, how far it got and its verdict without parsing its steps.
 
     Step and reset records hold the screenshots, token ids and logprobs, so they are
     told apart by their first bytes (as :class:`TracedSession` writes them) and only
@@ -566,7 +566,8 @@ def read_summary(path: Path) -> TraceSummary:
     """
     head, records = _read_records(path)
     provenance = head['provenance']
-    steps = 0
+    steps = grades = 0
+    started = False
     result = None
     end = {'error': UNFINISHED, 'finished_at': None}
     for line in records:
@@ -574,17 +575,21 @@ def read_summary(path: Path) -> TraceSummary:
             steps += 1
             continue
         if line.startswith(_RESET_RECORD):
+            started = True
             continue
         event = _parse(path, line)
         match event.get('event') if isinstance(event, dict) else None:
             case 'step':
                 steps += 1
-            case 'reset' | 'usage' | 'usage_incomplete':
+            case 'reset':
+                started = True
+            case 'usage' | 'usage_incomplete':
                 pass
             case 'agent_version':
                 provenance['agent']['version'] = event['version']
             case 'result':
                 result = event['result']
+                grades += 1
             case 'end':
                 end = event
             case other:
@@ -594,6 +599,8 @@ def read_summary(path: Path) -> TraceSummary:
         'provenance': provenance,
         'steps': steps,
         'result': result,
+        'regrades': max(grades - 1, 0),
+        'started': started,
         'error': end['error'],
         'finished_at': end['finished_at'],
     })  # fmt: skip
@@ -619,7 +626,8 @@ def _parse(path: Path, record: bytes) -> object:
     """Parse one complete record of the trace file at *path*."""
     try:
         return json.loads(record)
-    except ValueError as exc:  # JSONDecodeError or UnicodeDecodeError
+    # JSONDecodeError or UnicodeDecodeError, or nested deeper than json can read.
+    except (ValueError, RecursionError) as exc:
         raise DeepGymError(f'{path}: corrupt trace record: {exc}') from exc
 
 
@@ -668,7 +676,7 @@ def is_trace_file(path: Path) -> bool:
         first = file.readline()
     try:
         return _is_start(json.loads(first))
-    except ValueError:
+    except (ValueError, RecursionError):  # as _parse: not JSON, or nested too deep to read
         return False
 
 

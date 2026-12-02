@@ -47,7 +47,13 @@ from deepgym.traces.schema import (
     sha256_text,
     sum_usage,
 )
-from tests.trace_samples import ENV, crashed_trace, graded_trace, unjudged_trace
+from tests.trace_samples import (
+    ENV,
+    crashed_trace,
+    graded_trace,
+    imported_trace,
+    unjudged_trace,
+)
 
 SRC = Path(__file__).resolve().parent.parent / 'src'
 
@@ -371,6 +377,15 @@ class TestSchema:
         trace = trace.model_copy(update={'steps': (unjudged, *trace.steps[1:])})
 
         assert trace.to_trajectory().step_rewards == []
+
+    def test_to_trajectory_keeps_the_rewards_of_a_trace_imported_without_a_fingerprint(
+        self,
+    ) -> None:
+        imported = imported_trace()
+
+        assert imported.provenance.env.step_verifier_sha256 is None and imported.step_verified
+        assert imported.to_trajectory() == graded_trace().to_trajectory()
+        assert imported.to_trajectory().step_rewards == [0.5, 0.5]
 
 
 class TestProvenance:
@@ -1103,18 +1118,6 @@ class TestCapture:
         assert first.path.read_text() == 'taken\n'
 
 
-def _summary_of(trace: Trace) -> TraceSummary:
-    """What read_summary should find in *trace*'s file."""
-    return TraceSummary(
-        trace_id=trace.trace_id,
-        provenance=trace.provenance,
-        steps=len(trace.steps),
-        result=trace.result,
-        error=trace.error,
-        finished_at=trace.finished_at,
-    )
-
-
 class TestReadSummary:
     """read_summary agrees with load_trace without parsing the steps."""
 
@@ -1127,7 +1130,7 @@ class TestReadSummary:
 
         summary = read_summary(tr.path)
 
-        assert summary == _summary_of(load_trace(tr.path))
+        assert summary == TraceSummary.of(load_trace(tr.path))
         assert summary.steps == 2 and summary.has_verdict and summary.result.passed
 
     def test_unscored_and_cut_traces(self, dg: DeepGym) -> None:
@@ -1143,9 +1146,36 @@ class TestReadSummary:
 
         for path in (crashed.path, cut.path):
             summary = read_summary(path)
-            assert summary == _summary_of(load_trace(path))
+            assert summary == TraceSummary.of(load_trace(path))
             assert summary.result is None and not summary.has_verdict
         assert read_summary(cut.path).error == UNFINISHED
+
+    def test_grades_and_the_first_observation_are_counted(
+        self, dg: DeepGym, tmp_path: Path
+    ) -> None:
+        with dg.trace(WRITE_ENV, AGENT) as tr:
+            tr.start()
+            tr.step(Action(action_type='bash', content='echo hello > out.txt'))
+            tr.score()
+            tr.score()
+        never_started = write_trace(
+            crashed_trace().model_copy(update={'initial_observation': None, 'steps': ()}),
+            tmp_path / 'never-started.jsonl',
+        )
+
+        regraded, unstarted = read_summary(tr.path), read_summary(never_started)
+
+        assert (regraded.regrades, regraded.started) == (1, True)
+        assert (unstarted.regrades, unstarted.started, unstarted.result) == (0, False, None)
+        for path, summary in ((tr.path, regraded), (never_started, unstarted)):
+            trace = load_trace(path)
+            assert summary == TraceSummary.of(trace)
+
+    def test_a_summary_has_no_earlier_grades_without_a_last_one(self) -> None:
+        summary = TraceSummary.of(crashed_trace()).model_dump()
+
+        with pytest.raises(ValidationError, match='regrades need a final result'):
+            TraceSummary.model_validate({**summary, 'regrades': 1})
 
     def test_desktop_trace_with_screenshots(self, tmp_path: Path) -> None:
         tr = _desktop_trace(WRITE_ENV, screenshots=3, path=tmp_path / 't.jsonl')
@@ -1154,14 +1184,14 @@ class TestReadSummary:
             tr.step(Action(action_type='bash', content='echo hello > out.txt'))
             tr.score()
 
-        assert read_summary(tr.path) == _summary_of(load_trace(tr.path))
+        assert read_summary(tr.path) == TraceSummary.of(load_trace(tr.path))
 
     def test_written_trace_with_unattached_and_incomplete_usage(self, tmp_path: Path) -> None:
         trace = graded_trace().model_copy(update={'usage_complete': False})
         path = write_trace(trace, tmp_path / 'usage.jsonl')
 
         assert load_trace(path) == trace
-        assert read_summary(path) == _summary_of(trace)
+        assert read_summary(path) == TraceSummary.of(trace)
 
     def test_not_a_trace(self, tmp_path: Path) -> None:
         export = tmp_path / 'export.jsonl'

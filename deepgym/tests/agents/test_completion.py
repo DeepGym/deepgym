@@ -5,7 +5,7 @@ import json
 import pytest
 
 from deepgym.agents.completion import Reply, anthropic_reply, openai_reply, unanswered_result
-from deepgym.agents.providers import ANTHROPIC_MAX_TOKENS
+from deepgym.agents.providers import ANTHROPIC_MAX_TOKENS, stream_cut
 from tests.sdk_stubs import anthropic_sse, install, openai_sse
 
 NO_TIMEOUT = {'connect': None, 'read': None, 'write': None, 'pool': None}
@@ -53,7 +53,7 @@ def test_anthropic_stream_cut_on_the_way_is_the_providers_failure(monkeypatch):
     reply = anthropic_reply('claude-test', 'Write solve().')
 
     assert reply.termination == 'provider_error'
-    assert reply.response['status'] == 'incomplete'
+    assert reply.response['status'] == 'incomplete' and stream_cut(reply.response)
     assert reply.text == 'def so'
 
 
@@ -105,6 +105,7 @@ def test_openai_reply_that_did_not_complete_says_why(monkeypatch, status, reason
     assert reply.termination == termination
     assert reply.text == 'def solve('
     assert reply.stop_reason == (reason or status)
+    assert not stream_cut(reply.response)  # OpenAI ended it: the response finished
 
 
 def test_openai_stream_cut_on_the_way_keeps_what_arrived(monkeypatch):
@@ -114,7 +115,7 @@ def test_openai_stream_cut_on_the_way_keeps_what_arrived(monkeypatch):
 
     assert reply.termination == 'provider_error'
     assert reply.text == 'def so'
-    assert reply.response['status'] == 'incomplete'
+    assert reply.response['status'] == 'incomplete' and stream_cut(reply.response)
 
 
 @pytest.mark.parametrize(

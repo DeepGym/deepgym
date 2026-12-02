@@ -150,6 +150,16 @@ class RunSummary(BaseModel):
     """Hash of the environment definition the run was scored against; None for runs
     stored before the console recorded it."""
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def has_verdict(self) -> bool | None:
+        """Whether a verifier judged the run: False once it finished without a verdict (it
+        raised, or the verifier or sandbox failed; ``error_type`` says why), so its null
+        score is no 0; None while it is queued or running."""
+        if self.status in ('queued', 'running'):
+            return None
+        return self.passed is not None
+
 
 class RunPage(BaseModel):
     """One page of the runs table, newest first."""
@@ -179,7 +189,8 @@ class RunTotals(BaseModel):
     """Runs with an error_type: they raised, were interrupted, or the verifier reported one."""
 
     mean_score: float | None = None
-    """Mean score of the finished runs, a run without a verdict counting 0."""
+    """Mean score of the judged runs; a run without a verdict is left out (it is in
+    ``no_verdict_count``), never counted as 0. None before any run was judged."""
 
     mean_duration_ms: float | None = None
 
@@ -191,7 +202,13 @@ class RunTotals(BaseModel):
     sandbox failed instead of judging them."""
 
     judged_mean_score: float | None = None
-    """Mean score of the judged runs only."""
+    """The same as ``mean_score``, kept for clients that read it."""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def pass_rate(self) -> float | None:
+        """Share of the judged runs that passed; None before any run was judged."""
+        return self.passed / self.judged_count if self.judged_count else None
 
 
 class EnvironmentStats(RunTotals):
@@ -719,10 +736,11 @@ class TraceFilters(BaseModel):
     model: list[str] | None = None
     verdict: list[TraceVerdict] | None = None
     status: list[TraceStatus] | None = None
+    has_verdict: bool | None = None
 
     def matches(self, row: TraceRow) -> bool:
         """Whether *row* passes every filter that is set."""
-        return all(
+        return (self.has_verdict is None or row.has_verdict == self.has_verdict) and all(
             wanted is None or value in wanted
             for wanted, value in (
                 (self.environment, row.environment),
@@ -840,54 +858,32 @@ class ReviewSubmit(ReviewerBody):
     labels: list[ReviewLabel] = Field(min_length=1)
 
 
-class TraceQuery(BaseModel):
-    """Which traces to list: those matching every filter given."""
-
-    model_config = ConfigDict(frozen=True, extra='forbid')
-
-    environment: str | None = None
-    """``EnvFingerprint.name``."""
-
-    agent: str | None = None
-    """``AgentMeta.name``."""
-
-    model: str | None = None
-    """``AgentMeta.model``."""
-
-    has_verdict: bool | None = None
-
-    def matches(self, trace: Trace) -> bool:
-        """Return whether *trace* matches every filter given."""
-        provenance = trace.provenance
-        actual = {
-            'environment': provenance.env.name,
-            'agent': provenance.agent.name,
-            'model': provenance.agent.model,
-            'has_verdict': trace.has_verdict,
-        }
-        return all(wanted is None or actual[name] == wanted for name, wanted in self)
+TraceSource = Literal['console', 'file']
+"""Where the console read a trace: its database (``record_episode(tr.trace)``) or a trace
+file ``dg.trace`` wrote in the traces directory."""
 
 
-class TraceSummary(BaseModel):
-    """A trace as listed: :func:`deepgym.traces.summary_row` without the trace itself."""
+class TraceListRow(TraceRow):
+    """A trace as ``/api/traces`` lists it: the traces-table row, the summary columns of a
+    Parquet export (:func:`deepgym.traces.summary_row`, without the trace itself) and where
+    its copies are."""
 
     trace_id: str
-    env_name: str | None
-    env_variant: int | None
-    agent: str
-    model: str | None
-    provider: str
-    status: Literal['complete', 'incomplete']
-    has_verdict: bool
-    score: float | None
-    """None without a verdict."""
+    """The same as ``id``."""
 
-    passed: bool | None
-    steps: int
-    usage: Usage | None
-    cost_usd: float | None
-    usage_complete: bool
-    started_at: AwareDatetime
+    env_name: str | None = None
+    """The same as ``environment``."""
+
+    env_variant: int | None = None
+    usage: Usage | None = None
+    """Token totals; None when none were reported, and in a row read from a trace file
+    alone, whose list entry never parses the steps (``usage_complete`` is then None too)."""
+
+    cost_usd: float | None = None
+    usage_complete: bool | None = None
+    sources: list[TraceSource]
+    """Every place a copy of it was read from. The row describes those copies merged as the
+    trace's detail merges them: the copy that got furthest."""
 
 
 class TraceConflict(BaseModel):
@@ -901,7 +897,9 @@ class TraceConflict(BaseModel):
     (:func:`deepgym.traces.merge_copies`). ``case_collision``: another trace's id is the same
     but for case, which exports can't tell apart."""
     episodes: tuple[str, ...]
-    """The console episodes holding its copies."""
+    """The console episodes holding its copies; none if only a trace file holds it."""
+    sources: tuple[TraceSource, ...]
+    """Every place a copy of it is."""
     detail: str
 
 
@@ -914,17 +912,29 @@ class StoredProblems(BaseModel):
 
 
 class TracePage(StoredProblems):
-    """One page of the traces the console holds, newest first, and every stored trace left out."""
+    """One page of every trace the console reads, newest first, and every stored trace left out."""
 
-    traces: list[TraceSummary]
+    traces: list[TraceListRow]
     total: int
     """Matching traces across every page."""
 
+    facets: TraceFacets
+    """Every value the environment, agent and model filters can take, across all traces."""
 
-class TraceDetail(BaseModel):
+    unreadable_files: int = 0
+    """Trace files in the traces directory that could not be read, so are not listed."""
+
+
+class TraceDetail(TraceListRow):
     """A whole trace, its usage and cost totals included, with its current labels."""
 
     trace: Trace
+    """With each screenshot inline as base64, or as the URL that serves it when asked
+    (``?screenshots=url``)."""
+
+    prior_grades: list[Grade]
+    """The trace's ``prior_results`` as graded, oldest first."""
+
     labels: list[Label]
     """The trace's records still in force, its steps' included (``/api/labels/current``)."""
     episode_labels: list[Label]

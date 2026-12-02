@@ -116,8 +116,9 @@ def episode_content(conn: sqlite3.Connection, item: QueueItem) -> ItemContent | 
 
 
 def trace_content(conn: sqlite3.Connection, item: QueueItem) -> ItemContent | None:
-    """Return a trace item's content, from its stored copies merged as the trace routes
-    merge them (``episode_store.select_held_traces``): the one that got furthest."""
+    """Return a trace item's content, from the copies the console database stores, merged
+    as ``episode_store.select_held_traces`` merges them: the one that got furthest. Trace
+    files are not read here, as the trace routes read them."""
     trace_id = item.target.id
     held = select_held_traces(conn, trace_id)
     if conflict := next((c for c in held.conflicts if c.trace_id == trace_id), None):
@@ -129,11 +130,8 @@ def trace_content(conn: sqlite3.Connection, item: QueueItem) -> ItemContent | No
         if _stored_under(conn, held.unreadable, trace_id):
             raise ValueError(f'No stored copy of trace {trace_id} reads as a trace')
         return None
-    # A step verifier ran if the fingerprint names one or any step kept its output or reward,
-    # so an imported trace without the fingerprint still has its step errors cut.
-    verified = trace.provenance.env.step_verifier_sha256 is not None or any(
-        step.step_verifier is not None or step.reward is not None for step in trace.steps
-    )
+    # An imported trace without the fingerprint still has its step errors cut.
+    verified = trace.step_verified
     steps = [
         ContentStep(
             index=step.index,

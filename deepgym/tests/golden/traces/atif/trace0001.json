@@ -258,7 +258,8 @@
         "truncated": false,
         "error_type": null,
         "cases": null,
-        "isolation": null
+        "isolation": null,
+        "has_verdict": true
       },
       "prior_results": [],
       "error": null,

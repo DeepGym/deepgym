@@ -1,79 +1,221 @@
-"""Trace routes: list the traces recorded episodes kept, and read one with its labels.
+"""Trace routes: every trace the console reads, from its database (``record_episode``) and
+from the trace files ``dg.trace`` writes, as one list and one detail per trace id.
 
-A stored trace that doesn't read as one trace (copies that disagree, ids differing only in
-case, a row that doesn't parse) is left out and reported; it never fails the others.
+A trace in both places is one trace: its copies are merged as ``deepgym traces export``
+merges them (the one that got furthest), and copies that disagree answer 409. A stored trace
+that doesn't read as one trace (copies that disagree, ids differing only in case, a row that
+doesn't parse, a broken file) is left out and reported; it never fails the others.
 """
 
 from __future__ import annotations
 
-from typing import Annotated
+import binascii
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 
-from deepgym.console.deps import EpisodeStoreDep, LabelStoreDep, strict_query
-from deepgym.console.schemas import TraceDetail, TracePage, TraceQuery, TraceSummary
+from deepgym.console.deps import (
+    EpisodeStoreDep,
+    LabelStoreDep,
+    TraceFilesDep,
+    TraceIndexDep,
+    strict_query,
+)
+from deepgym.console.episode_store import EpisodeStore, HeldTraces
+from deepgym.console.schemas import (
+    TraceDetail,
+    TraceFilters,
+    TracePage,
+    TraceQA,
+    TraceSource,
+    TraceStatus,
+    TraceVerdict,
+)
+from deepgym.console.trace_index import TraceIndex
+from deepgym.console.trace_source import merge_sources
+from deepgym.console.trace_views import (
+    TraceFiles,
+    console_row,
+    facets_of,
+    grade,
+    listed_rows,
+    screenshot,
+    with_screenshot_urls,
+)
 from deepgym.labels import SQLITE_MAX_INT
-from deepgym.traces import summary_row
+from deepgym.qa.trace_checks import TRACE_CHECKS, check_trace
+from deepgym.traces import TRACE_READ_ERRORS, Trace, load_trace
 
 router = APIRouter(prefix='/traces', tags=['traces'])
+
+_FILTERS = ('environment', 'agent', 'model', 'verdict', 'status')
+
+
+def trace_filters(
+    environment: list[str] | None = Query(None),
+    agent: list[str] | None = Query(None),
+    model: list[str] | None = Query(None),
+    verdict: list[TraceVerdict] | None = Query(None),
+    trace_status: list[TraceStatus] | None = Query(None, alias='status'),
+    has_verdict: bool | None = None,
+) -> TraceFilters:
+    """Collect the list filters; repeat one (``?verdict=pass&verdict=fail``) to keep either."""
+    return TraceFilters(
+        environment=environment,
+        agent=agent,
+        model=model,
+        verdict=verdict,
+        status=trace_status,
+        has_verdict=has_verdict,
+    )
 
 
 @router.get(
     '',
     response_model=TracePage,
-    dependencies=[Depends(strict_query(*TraceQuery.model_fields, 'offset', 'limit'))],
+    dependencies=[Depends(strict_query('has_verdict', 'offset', 'limit', repeatable=_FILTERS))],
 )
 def list_traces(
     episodes: EpisodeStoreDep,
-    query: Annotated[TraceQuery, Depends()],
+    index: TraceIndexDep,
+    filters: Annotated[TraceFilters, Depends(trace_filters)],
     offset: int = Query(0, ge=0, le=SQLITE_MAX_INT),
     limit: int | None = Query(None, ge=1, le=SQLITE_MAX_INT),
 ) -> TracePage:
     """List matching traces a page at a time, newest first (every one without *limit*),
-    with every stored trace left out, whatever the filters."""
+    with each filter's values and every stored trace left out, whatever the filters.
+
+    A trace is listed as its detail shows it: its copies in the database and the traces
+    directory are merged the same way, and an id that detail answers 409 for is left out
+    of the rows, the total and the filter values, and reported under ``conflicts``.
+    """
     # ponytail: parses every stored trace per request; add summary columns if this gets slow.
     held = episodes.held_traces()
-    found = sorted(
-        (trace for trace in held.traces if query.matches(trace)),
-        key=lambda trace: (trace.provenance.started_at, trace.trace_id),
-        reverse=True,
-    )
+    scan = index.scan()
+    # load_trace, not the TraceFiles cache: a list must not evict the trace being inspected.
+    merged = merge_sources(held, scan, load_trace)
+    rows = listed_rows(merged)
+    found = [row for row in rows if filters.matches(row)]
     page = found[offset:] if limit is None else found[offset : offset + limit]
     return TracePage(
-        traces=[TraceSummary.model_validate(summary_row(trace)) for trace in page],
+        traces=page,
         total=len(found),
-        conflicts=list(held.conflicts),
+        facets=facets_of(rows),
+        conflicts=list(merged.conflicts),
+        unreadable=list(held.unreadable),
+        unreadable_files=scan.unreadable,
+    )
+
+
+@router.get(
+    '/{trace_id}', response_model=TraceDetail, dependencies=[Depends(strict_query('screenshots'))]
+)
+def get_trace(
+    trace_id: str,
+    request: Request,
+    episodes: EpisodeStoreDep,
+    labels: LabelStoreDep,
+    index: TraceIndexDep,
+    files: TraceFilesDep,
+    screenshots: Literal['inline', 'url'] = 'inline',
+) -> TraceDetail:
+    """Return a whole trace, with its usage and cost totals, its earlier grades, its current
+    labels and those on the episodes recorded from it. Its screenshots are inline base64,
+    or with ``screenshots=url`` the URL of ``/traces/{id}/steps/{n}/screenshot``.
+
+    Raises:
+        HTTPException: 404 if no copy of it reads as a trace, 409 if its copies disagree or
+            another trace's id is the same but for case, 422 if its only copy is a trace file
+            that can't be read in full.
+    """
+    trace, held, sources = _load(trace_id, episodes, index, files)
+    if screenshots == 'url':
+        trace = with_screenshot_urls(
+            trace,
+            lambda step: request.app.url_path_for(
+                'get_trace_screenshot', trace_id=trace_id, index=step
+            ),
+        )
+    episode_labels = [
+        label
+        for episode_id in held.episodes.get(trace_id, ())
+        for label in labels.current('episode', episode_id)
+    ]
+    return TraceDetail(
+        **console_row(trace, sources).model_dump(),
+        trace=trace,
+        prior_grades=[grade(result) for result in trace.prior_results],
+        labels=labels.current('trace', trace_id),
+        episode_labels=sorted(episode_labels, key=lambda label: label.seq),
         unreadable=list(held.unreadable),
     )
 
 
-@router.get('/{trace_id}', response_model=TraceDetail, dependencies=[Depends(strict_query())])
-def get_trace(trace_id: str, episodes: EpisodeStoreDep, labels: LabelStoreDep) -> TraceDetail:
-    """Return a whole trace, with its usage and cost totals, its current labels and those on
-    the episodes recorded from it.
+@router.get(
+    '/{trace_id}/steps/{index}/screenshot',
+    response_class=Response,
+    dependencies=[Depends(strict_query())],
+)
+def get_trace_screenshot(
+    trace_id: str,
+    index: Annotated[int, Path(ge=0)],
+    episodes: EpisodeStoreDep,
+    traces: TraceIndexDep,
+    files: TraceFilesDep,
+) -> Response:
+    """Return the PNG at *index*: 0 for the initial observation, else what that step produced."""
+    trace, _, _ = _load(trace_id, episodes, traces, files)
+    try:
+        png = screenshot(trace, index)
+    except binascii.Error as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f'The screenshot is not valid base64: {exc}',
+        ) from exc
+    if png is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='No screenshot')
+    return Response(content=png, media_type='image/png')
+
+
+@router.post('/{trace_id}/qa', response_model=TraceQA, dependencies=[Depends(strict_query())])
+def run_trace_qa(
+    trace_id: str, episodes: EpisodeStoreDep, traces: TraceIndexDep, files: TraceFilesDep
+) -> TraceQA:
+    """Run every trace check (deepgym.qa.trace_checks) on one trace and return what they found."""
+    trace, _, _ = _load(trace_id, episodes, traces, files)
+    return TraceQA(trace_id=trace_id, checks=list(TRACE_CHECKS), findings=check_trace(trace))
+
+
+def _load(
+    trace_id: str, episodes: EpisodeStore, index: TraceIndex, files: TraceFiles
+) -> tuple[Trace, HeldTraces, list[TraceSource]]:
+    """Read *trace_id* from the console database and the traces directory, merged into one
+    as the list merges them (:func:`~deepgym.console.trace_source.merge_sources`).
+
+    Returns:
+        The trace, what the database holds of it, and where its copies are.
 
     Raises:
-        HTTPException: 404 if no copy of it reads as a trace, 409 if its copies disagree or
-            another trace's id is the same but for case.
+        HTTPException: As :func:`get_trace` documents.
     """
     held = episodes.held_traces(trace_id)
-    if conflict := next((c for c in held.conflicts if c.trace_id == trace_id), None):
+    scan = index.scan(trace_id)
+    merged = merge_sources(held, scan, files.load)
+    if conflict := next((c for c in merged.conflicts if c.trace_id == trace_id), None):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflict.detail)
-    trace = next((trace for trace in held.traces if trace.trace_id == trace_id), None)
+    trace = merged.whole.get(trace_id)
+    if trace is None and trace_id in merged.files:
+        try:
+            trace = files.load(scan.paths[trace_id][0])
+        except TRACE_READ_ERRORS as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f'Trace {trace_id} could not be read: {exc}',
+            ) from exc
     if trace is None:
         unreadable = f'; episodes {list(held.unreadable)} hold copies that do not read'
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f'Trace {trace_id} not found{unreadable if held.unreadable else ""}',
         )
-    episode_labels = [
-        label
-        for episode_id in held.episodes[trace_id]
-        for label in labels.current('episode', episode_id)
-    ]
-    return TraceDetail(
-        trace=trace,
-        labels=labels.current('trace', trace_id),
-        episode_labels=sorted(episode_labels, key=lambda label: label.seq),
-        unreadable=list(held.unreadable),
-    )
+    return trace, held, merged.sources[trace_id]

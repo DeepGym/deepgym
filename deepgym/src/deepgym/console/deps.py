@@ -4,7 +4,7 @@ and a strict query-parameter check."""
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Annotated
 
@@ -22,15 +22,18 @@ from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_views import TraceFiles
 
 
-def strict_query(*names: str) -> Callable[[Request], None]:
-    """Return a dependency that refuses query parameters other than *names*, and any given
-    twice, with 422, so a mistyped or repeated parameter fails instead of being ignored."""
-    allowed = frozenset(names)
+def strict_query(*names: str, repeatable: Collection[str] = ()) -> Callable[[Request], None]:
+    """Return a dependency that refuses query parameters other than *names* and
+    *repeatable*, and any but those given twice, with 422, so a mistyped or repeated
+    parameter fails instead of being ignored."""
+    allowed = frozenset(names) | frozenset(repeatable)
 
     def check(request: Request) -> None:
         counts = Counter(name for name, _ in request.query_params.multi_items())
         unknown = sorted(counts.keys() - allowed)
-        repeated = sorted(name for name, count in counts.items() if count > 1)
+        repeated = sorted(
+            name for name, count in counts.items() if count > 1 and name not in repeatable
+        )
         if unknown:
             raise HTTPException(
                 status_code=422,

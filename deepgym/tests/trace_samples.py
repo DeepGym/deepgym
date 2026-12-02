@@ -18,6 +18,8 @@ from deepgym.traces import (
 
 PNG = b'\x89PNG\r\n\x1a\n sample screenshot'
 STARTED = datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc)
+TOO_DEEP = '[' * 3_000_000 + ']' * 3_000_000
+"""JSON nested deeper than the json module reads on any stack: it raises RecursionError."""
 
 
 def png(width: int = 64, height: int = 40) -> bytes:
@@ -176,6 +178,15 @@ def crashed_trace() -> Trace:
             'finished_at': None,
         }
     )
+
+
+def imported_trace() -> Trace:
+    """The graded episode imported without its step verifier's fingerprint: only its steps'
+    rewards say a step verifier graded it."""
+    graded = graded_trace()
+    env = graded.provenance.env.model_copy(update={'step_verifier_sha256': None})
+    provenance = graded.provenance.model_copy(update={'env': env})
+    return graded.model_copy(update={'trace_id': 'imported', 'provenance': provenance})
 
 
 def unjudged_trace() -> Trace:

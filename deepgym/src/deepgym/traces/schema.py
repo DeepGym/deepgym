@@ -477,6 +477,15 @@ class Trace(BaseModel):
         """Whether the final verifier judged the episode (see ``RunResult.has_verdict``)."""
         return self.result is not None and self.result.has_verdict
 
+    @property
+    def step_verified(self) -> bool:
+        """Whether a step verifier graded the steps: the fingerprint names one, or a step kept
+        its output or reward (an imported trace may lack the fingerprint). Without one, a
+        step's 0 in :meth:`to_trajectory` is a placeholder, not a reward."""
+        return self.provenance.env.step_verifier_sha256 is not None or any(
+            step.step_verifier is not None or step.reward is not None for step in self.steps
+        )
+
     def to_trajectory(self) -> Trajectory:
         """Return the episode as a session :class:`Trajectory`, for console replay.
 
@@ -485,11 +494,12 @@ class Trace(BaseModel):
         screenshot fails. The final observation is what the last action produced, even if
         the episode never ended, so a replay shows it; a session sets it only at the end.
 
-        Rewards match a session's own trajectory: each step counts 0 when the environment
-        has no step verifier, and a step that failed, or whose step verifier failed, has no
-        step reward at all, so nothing is appended for it (it ended the episode without a
-        verdict). Rewards stay on their own steps: older traces could go on past such a
-        step, and their later rewards are left out rather than shifted onto earlier actions.
+        Rewards match a session's own trajectory: each step counts 0 when no step verifier
+        graded the trace (:attr:`step_verified`), and a step that failed, or whose step
+        verifier failed, has no step reward at all, so nothing is appended for it (it ended
+        the episode without a verdict). Rewards stay on their own steps: older traces could
+        go on past such a step, and their later rewards are left out rather than shifted onto
+        earlier actions.
         """
         applied = [step for step in self.steps if step.applied]
         if self.initial_observation is None or not applied:
@@ -500,7 +510,7 @@ class Trace(BaseModel):
             pairs.append((shown, step.action))
             if step.observation is not None:
                 shown = step.observation
-        verified = self.provenance.env.step_verifier_sha256 is not None
+        verified = self.step_verified
         rewards: list[float] = []
         for step in applied:
             reward = step.reward if verified else None if step.error else 0.0
@@ -517,7 +527,7 @@ class Trace(BaseModel):
 
 
 class TraceSummary(BaseModel):
-    """A trace without its steps: who ran what, how many steps it took and its verdict.
+    """A trace without its steps: who ran what, how far it got and its verdict.
 
     :func:`deepgym.traces.read_summary` reads one from a trace file without parsing the
     steps, which hold the screenshots, token ids and logprobs.
@@ -533,10 +543,37 @@ class TraceSummary(BaseModel):
     result: RunResult | None = None
     """The verdict, the final verifier's last result; None if the episode was never scored."""
 
+    regrades: int = Field(ge=0)
+    """How many earlier grades the verdict replaced (``len(Trace.prior_results)``)."""
+
+    started: bool
+    """Whether the first observation was recorded (``Trace.initial_observation``)."""
+
     error: str | None = None
     """What ended the episode early, if anything did."""
 
     finished_at: AwareDatetime | None = None
+
+    @model_validator(mode='after')
+    def check_grades(self) -> TraceSummary:
+        """Reject earlier grades without a last one."""
+        if self.regrades and self.result is None:
+            raise ValueError('regrades need a final result')
+        return self
+
+    @classmethod
+    def of(cls, trace: Trace) -> TraceSummary:
+        """Return what :func:`deepgym.traces.read_summary` reads of *trace*'s file."""
+        return cls(
+            trace_id=trace.trace_id,
+            provenance=trace.provenance,
+            steps=len(trace.steps),
+            result=trace.result,
+            regrades=len(trace.prior_results),
+            started=trace.initial_observation is not None,
+            error=trace.error,
+            finished_at=trace.finished_at,
+        )
 
     @property
     def has_verdict(self) -> bool:

@@ -8,10 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from deepgym.console import record_episode
+from deepgym.console.db import connect
 from deepgym.console.episode_store import EpisodeStore
 from deepgym.console.schemas import EpisodeCreate
 from deepgym.models import Action, Observation, RunResult, Trajectory
+from deepgym.traces import Trace
 from tests.console_client import make_client
+from tests.trace_samples import graded_trace, imported_trace
 
 PNG = b'\x89PNG\r\n\x1a\n fake image bytes'
 
@@ -94,6 +97,90 @@ def test_screenshots_are_served_as_png(client: TestClient) -> None:
     assert shot.headers['content-type'] == 'image/png'
     assert shot.content == PNG
     assert client.get(f'/api/episodes/{episode_id}/frames/2/screenshot').status_code == 404
+
+
+def _unverified() -> Trace:
+    """A trace no step verifier graded: its trajectory's step rewards are placeholder 0s."""
+    imported = imported_trace()
+    steps = tuple(
+        step.model_copy(update={'reward': None, 'step_verifier': None}) for step in imported.steps
+    )
+    return imported.model_copy(update={'trace_id': 'unverified', 'steps': steps})
+
+
+def _rewards(client: TestClient, episode_id: str) -> list[float | None]:
+    frames = client.get(f'/api/episodes/{episode_id}').json()['frames']
+    return [frame['reward'] for frame in frames]
+
+
+def test_trace_without_a_step_verifier_replays_without_step_rewards(
+    client: TestClient, db: Path
+) -> None:
+    unverified = _unverified()
+    assert unverified.to_trajectory().step_rewards == [0.0, 0.0]  # the session's placeholders
+
+    episode_id = record_episode(unverified, db_path=db)
+
+    assert _rewards(client, episode_id) == [None, None, None]
+
+
+@pytest.mark.parametrize('trace', [graded_trace(), imported_trace()], ids=['graded', 'imported'])
+def test_trace_a_step_verifier_graded_replays_its_step_rewards(
+    client: TestClient, db: Path, trace: Trace
+) -> None:
+    episode_id = record_episode(trace, db_path=db)
+
+    assert _rewards(client, episode_id) == [0.5, 0.5, None]
+
+
+def test_an_episode_an_older_deepgym_stored_replays_its_trace_step_rewards(
+    client: TestClient, db: Path
+) -> None:
+    """An older deepgym stored placeholder 0s as the step rewards of a trace no step verifier
+    graded, and of one imported without its step verifier's fingerprint. The replay takes
+    the rewards from the trace stored with the episode instead."""
+    placeholders = _unverified().to_trajectory()
+    assert placeholders.step_rewards == [0.0, 0.0]
+    episode = EpisodeCreate(trajectory=placeholders, result=graded_trace().result)
+    store = EpisodeStore(db)
+    unverified, imported, unreadable, bare = (store.add(episode).id for _ in range(4))
+    with connect(db) as conn:
+        conn.executemany(
+            'UPDATE episodes SET trace = ? WHERE id = ?',
+            [
+                (_unverified().model_dump_json(), unverified),
+                (imported_trace().model_dump_json(), imported),
+                ('{"trace_id": "unverified"', unreadable),
+            ],
+        )
+
+    assert _rewards(client, unverified) == [None, None, None]
+    assert _rewards(client, imported) == [0.5, 0.5, None]
+    # Without a trace that reads, nothing says what the rewards were: kept as stored.
+    assert _rewards(client, unreadable) == [0.0, 0.0, None]
+    assert _rewards(client, bare) == [0.0, 0.0, None]
+
+
+def test_frames_that_are_not_the_stored_trace_trajectory_keep_their_rewards(
+    client: TestClient, db: Path
+) -> None:
+    """A deepgym that paired frames with steps another way stored other frames than the
+    trace's trajectory has now, so no step says which reward is whose: kept as stored."""
+    whole = imported_trace().to_trajectory()
+    shorter = Trajectory(
+        steps=whole.steps[:1],
+        final_observation=whole.final_observation,
+        total_reward=0.25,
+        step_rewards=[0.25],
+    )
+    episode_id = EpisodeStore(db).add(EpisodeCreate(trajectory=shorter)).id
+    with connect(db) as conn:
+        conn.execute(
+            'UPDATE episodes SET trace = ? WHERE id = ?',
+            (imported_trace().model_dump_json(), episode_id),
+        )
+
+    assert _rewards(client, episode_id) == [0.25, None]
 
 
 def test_bad_screenshot_is_rejected(client: TestClient) -> None:

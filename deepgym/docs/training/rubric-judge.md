@@ -84,7 +84,8 @@ answer. That probe counts as accepted on any 2xx response, whatever the reply sa
 
 A custom judge client gets the probe by raising `ContextOverflowError(message, accepts)`;
 without `accepts`, an overflow gets no verdict. A run without a verdict is rewarded `None`,
-as in [the reward contract](reward-contract.md).
+as in [the reward contract](reward-contract.md), and `RubricReward` logs the same warning
+as the other reward functions when more than 5 answers in a block of 100 get none.
 
 ## Calibrate the judge
 
@@ -206,7 +207,7 @@ before these numbers existed.
 
 ### From stored labels
 
-Expert labels in the console's label store (see [labels](../labels.md)) become
+Expert labels in the label store (see [labels](../labels.md)) become
 calibration input with `labeled_answers`:
 
 ```python

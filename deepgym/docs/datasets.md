@@ -23,7 +23,7 @@ spec = DatasetSpec(
     max_cost_usd=0.5,
 )
 labels = read_labels(DEFAULT_DB_PATH)        # every record, read-only
-episodes = read_trace_ids(DEFAULT_DB_PATH)   # console episode id -> trace id
+episodes = read_trace_ids(DEFAULT_DB_PATH)   # episode id -> trace id
 dataset = build_dataset(traces, spec, labels, episodes)
 dataset.counts    # traces given, kept, per split, dropped per reason, unmatched labels
 dataset.dropped   # {'no_verdict': ('t3',), 'band': ('t1', 't7'), ...}
@@ -54,6 +54,20 @@ The spec (`DatasetSpec`) is JSON, and an unknown key is refused:
 | `min_samples` (default 1) | Verdicts a task needs to have a band; one with fewer is dropped as `no_band` by a band filter |
 | `band_range` (default `[0.1, 0.9]`), `inside_band` | With `inside_band`, traces whose task's solve rate is in `band_range` |
 | `seed`, `test_ratio`, `val_ratio` (default 0, 0.1, 0.1) | Not a filter: how prompts are split |
+
+`scanner_forbids` returns the `forbid_labels` entries for one [scanner](scanners.md)'s
+stored labels, so the build drops every trace it flagged or failed on:
+
+```python
+from deepgym.scanners import scanner_forbids
+
+spec = DatasetSpec(
+    models=('Qwen/Qwen3-8B',),
+    bands=('learnable',), inside_band=True,          # tasks solved 10 to 90% of the time
+    forbid_labels=scanner_forbids('protected', source='verifier'),
+    max_cost_usd=0.5,
+)
+```
 
 - **Copies.** Traces of one environment definition with the same task text and
   trajectory are copies of one trajectory: the same initial observation text, and each
@@ -95,11 +109,11 @@ The spec (`DatasetSpec`) is JSON, and an unknown key is refused:
   `outside_band`, `missing_label`, `duplicate`. Kept and dropped traces add up to the
   traces given. `counts.overridden` counts kept traces whose verifier verdict, which their
   files hold, a human reversed (a human verdict where the verifier gave none isn't one),
-  `counts.unread` what the sources held that never became a trace (console episodes
+  `counts.unread` what the sources held that never became a trace (episodes
   recorded without one, `.jsonl` files that aren't traces, copies of a trace merged into
   another), and `counts.unmatched_labels` the current label records that matched none of
   the traces.
-- **Labels.** Labels on `trace` targets count, and a label on a console episode, or on one
+- **Labels.** Labels on `trace` targets count, and a label on an episode, or on one
   of its replay frames, counts on the trace the episode was recorded from (`episodes`);
   run labels match no trace. A current invalidation drops the trace, and a retracted or
   superseded label no longer counts (`deepgym.labels.current_labels`). A label match looks
@@ -182,15 +196,15 @@ one another build created while it ran.
   check the published SHA-256.
 - `deepgym dataset build` checks the output folder, name, version and formats before it
   reads anything. It reads traces from the sources `deepgym traces export` reads, and
-  labels and episodes from that console database, the default one
-  (`~/.deepgym/console.db`) when it exists, and `--labels`
+  labels and episodes from the `--db` database, the [DeepGym UI](console.md)'s default
+  one (`~/.deepgym/console.db`) when it exists, and `--labels`
   files written by `LabelStore.export_jsonl` (`deepgym.console.label_store.load_jsonl`
   reads one back, and refuses another file). It warns when it read no label records at
   all, lists on stderr each invalidation, human verdict and label the spec requires or
   forbids that matched no trace, and prints how many kept traces a human reversed.
-- Both commands open console databases read-only, never creating or migrating one
+- Both commands open these databases read-only, never creating or migrating one
   (`deepgym.console.episode_store.read_traces` and `read_trace_ids`,
   `deepgym.console.label_store.read_labels`); an older database reads as having none of
-  what it lacks. The console keeps its database in WAL mode: in a folder you can't write,
+  what it lacks. The DeepGym UI keeps its database in WAL mode: in a folder you can't write,
   one with no uncommitted `-wal` content is read as it is on disk, and one with some can't
   be read (open it once where you can write, or copy it).

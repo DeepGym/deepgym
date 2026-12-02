@@ -1,13 +1,13 @@
 # Labels
 
-This page covers labels in the [console](console.md) database: what a label records and
+This page covers labels in the [DeepGym UI](console.md)'s database: what a label records and
 targets, verdicts, corrections, retractions and invalidations, and reading labels from
 Python or over `/api/labels`. [Review queues](review-queues.md) store expert reviews as
 labels.
 
 A label scores one thing about a run, an episode or a trace, or one step of it: a verifier
-score, a judge's verdict, or an expert's mark with the reason. Labels are kept in the
-console database as an append-only log.
+score, a judge's verdict, or an expert's mark with the reason. Labels are kept in that
+database as an append-only log.
 
 ```python
 from deepgym.console.db import DEFAULT_DB_PATH
@@ -29,7 +29,7 @@ store.add(LabelCreate(
 
 - `target`: `kind` (`run`, `episode` or `trace`) and `id`, then optionally:
   - `step`: a trace numbers steps by `TraceStep.index`, from 1, and an episode by replay
-    frame, from 0; a run has no steps. A console episode has its own id, even when it was
+    frame, from 0; a run has no steps. An episode has its own id, even when it was
     recorded from a trace. When that trace has no rejected actions (the replay leaves them
     out), frame k shows trace step k's observation (the initial observation for k = 0)
     and trace step k + 1's action and reward.
@@ -107,7 +107,7 @@ makes it unreadable. `store.add_many(labels)` stores a batch in one transaction:
 refused record stores none. `store.export_jsonl(path)` writes every record, superseded ones included, one JSON
 object per line.
 
-The console serves the same under `/api/labels`:
+`deepgym console` serves the same under `/api/labels`:
 
 - `POST /api/labels` stores one label, `POST /api/labels/batch` a list. An invalid record
   is refused with 422. A record the store refuses gets 409, when:

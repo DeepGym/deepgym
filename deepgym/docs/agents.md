@@ -7,7 +7,8 @@ the caller owns grading and cleanup. `DeepGym.run_episode(env, agent, budget=...
 does that lifecycle and returns `(AgentResult, RunResult)`. Its existing callable
 interface still returns `(Trajectory, RunResult)`. `ClaudeCodeAgent` and `CodexAgent`
 drive the Claude Code and Codex CLIs inside the sandbox; there is no Claude Agent SDK
-integration.
+integration. The computer agents and the API tool agents run on the host and drive the
+sandbox through the Session.
 
 An episode that stops through nothing the policy did gets no verdict, never a 0:
 `termination_reason` is `provider_error` when the model provider or the network failed (a
@@ -36,7 +37,8 @@ result, grade = DeepGym(mode='daytona').run_episode(
 )
 ```
 
-`Budget` always supplies finite positive turns and wall time. For computer agents,
+`Budget` defaults to `max_turns=30` and `max_seconds=300`. `None` removes either limit,
+but a CLI run needs `max_seconds`. For computer agents,
 a turn is one provider request. For Claude Code it is a unique assistant message;
 for Codex it is a completed activity item (message, reasoning, or tool), because
 Codex's JSON `turn` covers the entire invocation. These units are deliberately

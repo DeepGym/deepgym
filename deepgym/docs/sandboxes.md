@@ -16,7 +16,7 @@ dg = DeepGym(mode='docker')
 
 | `mode` | Runs on | Setup |
 |---|---|---|
-| `local` | A subprocess on this machine, under `sandbox-exec` (macOS) or `bwrap` (Linux) | None |
+| `local` | A subprocess on this machine, under `sandbox-exec` (macOS) or `bwrap` (Linux) | None on macOS. On Linux, install `bubblewrap` |
 | `docker` | A throwaway container with no network | A running Docker daemon |
 | `apple` | A throwaway Linux VM from Apple's [container](https://github.com/apple/container) CLI (macOS) | `brew install container`, then `container system start` |
 | `daytona` | A Daytona sandbox, cloud or self-hosted | `pip install "deepgym[daytona]"`, then `DAYTONA_API_KEY` (see below) |
@@ -29,7 +29,10 @@ dg = DeepGym(mode='docker')
 - `local` is for development. Repo-patch, Harbor (terminal) and CyberGym artifact tasks
   refuse it and raise `SandboxError`, and a local session runs the agent's actions without
   isolation.
-- Desktop (computer-use) environments need Daytona.
+- Desktop (computer-use) environments, OSWorld included, need Daytona.
+- SWE-bench Pro and Terminal-Bench 2.0 need a sandbox with network, such as Daytona:
+  Docker, Modal and E2B sandboxes never have one (see
+  [importers](environments/importers.md)).
 - A provider that isn't ready fails fast: the Docker or Apple CLI not running, or the
   provider's SDK not installed.
 
@@ -87,7 +90,9 @@ one for anything shared or untrusted.
   `run_solution(..., allow_subprocess=True)` ends the run with no verdict: run such
   environments on Linux or a sandbox provider. macOS also lets any process read the
   environment another of your processes started with, so a local answer can read API keys
-  exported in the shell that started DeepGym; DeepGym warns once when it holds any. Keep
+  exported in the shell that started DeepGym; DeepGym warns once when it holds any,
+  naming each variable whose name contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or
+  `CREDENTIAL` (any letter case). Keep
   keys out of that shell, or use Linux or a sandbox provider, for untrusted code. Where
   neither sandbox works, local runs
   refuse unless you set `DEEPGYM_ALLOW_UNSANDBOXED=1`.
@@ -99,7 +104,8 @@ one for anything shared or untrusted.
 
 Each provider is one folder in `src/deepgym/sandboxes/` implementing a small `Sandbox`
 protocol (run a command as root, upload a file, delete). Adding one also means
-registering it in `src/deepgym/sandboxes/__init__.py` and the console's `RunMode`.
+registering it in `src/deepgym/sandboxes/__init__.py` and in `RunMode` in
+`src/deepgym/console/schemas.py`.
 
 ## Per-environment images
 

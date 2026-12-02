@@ -1,11 +1,11 @@
-# Console
+# The DeepGym UI
 
-This page covers `deepgym console`, the local web console for the environments, runs,
-episodes, sandboxes and QA reports on your machine: what each page shows, where data is
-stored, the trace, scan, dataset and judge agreement routes, how the console protects
-itself, and how to build or replace its UI. Labels on runs, episodes and traces and
-review queues for experts have their own pages: [Labels](labels.md) and
-[Review queues](review-queues.md).
+This page covers the DeepGym UI, the local web app that `deepgym console` starts for the
+environments, task sets, runs, jobs, episodes, traces, sandboxes and QA reports on your
+machine: what each page shows, where data is stored, the trace, scan, dataset and judge
+agreement routes, how the server protects itself, and how to build the UI or serve your own. Labels on runs,
+episodes and traces and review queues for experts have their own pages:
+[Labels](labels.md) and [Review queues](review-queues.md).
 
 ```bash
 pip install "deepgym[server]"
@@ -23,14 +23,18 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   execute in the background; the run page shows per-case results and a diff against the
   reference. A run without a verdict keeps no score and counts as an error, and the totals
   show a "No verdict" count with the judged pass rate and score beside the headline ones.
+  `POST /api/runs` with `{"environments": ["coin_change"], "mode": "local"}` queues one run
+  per environment and answers 202 with the runs, which share a `group_id`. Give
+  `"solution"` to score that source in place of each reference, and read a run with
+  `GET /api/runs/{id}`.
   `GET /api/runs/compare?a=<group_id>&b=<group_id>` compares two run groups environment
   by environment, as [`deepgym.compare`](compare.md) does; the key is the
   environment name. It answers 404 for a group with no runs, 409 while a group still has
   runs queued or running, and 422 when `a` or `b` is missing or given twice, or another
   query parameter is passed. Each run keeps the hash of the environment it ran, taken
   again when it starts, so a changed environment is flagged. A run whose environment
-  changed while it ran keeps no hash, and neither do runs stored before the console kept
-  one; both are listed as `unverified`. Starting a run whose
+  changed while it ran keeps no hash, and neither do runs stored by an older version that
+  kept none; both are listed as `unverified`. Starting a run whose
   environment can't be hashed (a file it names is unreadable, say) answers 400.
 - **Episodes:** replay recorded trajectories step by step, with screenshots for
   computer-use tasks. Record one from your agent loop:
@@ -47,10 +51,11 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
 - **Jobs:** run an agent and model over environments in the background; each episode is
   recorded as a trace file (`/api/jobs`).
 - **Task sets:** group environments, or import a local Harbor task folder as one, and rank
-  the agents, models and console runs that attempted them (`/api/tasksets`).
+  what attempted them: agents and models, and the solutions scored on the Runs page
+  (`/api/tasksets`).
 - **Traces:** the trace files `dg.trace` wrote to the traces directory (`~/.deepgym/traces`
   or `$DEEPGYM_TRACES_DIR`), with filters, a step by step inspector and per-trace QA checks
-  (`/api/trace-files`). The traces recorded into the console database are the `/api/traces`
+  (`/api/trace-files`). The traces recorded into the database are the `/api/traces`
   routes below.
 - **Sandboxes:** live `deepgym-*` containers from Docker and Apple `container`, with kill.
   Cloud sandboxes are not listed.
@@ -66,7 +71,7 @@ provider.
 
 ## Traces
 
-The console keeps the trace of each episode recorded from one (`record_episode(tr.trace)`).
+The database keeps the trace of each episode recorded from one (`record_episode(tr.trace)`).
 A trace stored more than once, such as mid-episode and again finished, is read as one copy,
 the one that got furthest. A stored trace that doesn't read as one trace never fails the
 others: it is left out, and the trace list, scan and dataset build routes report every one,
@@ -91,8 +96,8 @@ Routes:
 - `GET /api/traces/{trace_id}` reads only the rows of that trace id (and of ids differing
   from it only in case) and returns `{"trace", "labels", "episode_labels", "unreadable"}`:
   the whole trace with its `usage` and `cost_usd` totals; its current labels, its steps'
-  included, as `/api/labels/current` returns them; the current labels on the console
-  episodes recorded from it, in `seq` order; and the episodes holding a copy that doesn't
+  included, as `/api/labels/current` returns them; the current labels on the episodes
+  recorded from it, in `seq` order; and the episodes holding a copy that doesn't
   parse, which is merged without them. An episode numbers its replay frames, not the
   trace's steps: frame k shows step k's observation (the initial one for k = 0) and step
   k + 1's action, when no action was rejected. It answers 409 for an id in `conflicts`,
@@ -100,7 +105,7 @@ Routes:
 
 ## Scans
 
-`POST /api/scans` runs rule scanners over the console's traces, as `deepgym traces scan`
+`POST /api/scans` runs rule scanners over the stored traces, as `deepgym traces scan`
 does:
 
 ```json
@@ -117,10 +122,10 @@ does:
 - `trace_ids` picks traces, each scanned once; left out, every trace that reads is
   scanned. An unknown id gets 404, and one in `conflicts` 409.
 - Each scan runs in a new, isolated Python process (`python -I -c`, started in deepgym's
-  package folder), so a regex that backtracks for a long time holds neither the console's
+  package folder), so a regex that backtracks for a long time holds neither the server's
   event loop nor its other requests. It never runs your script's `__main__`, never imports
-  from the console's working directory, the user site or `PYTHON*` variables (it is sent the
-  console's absolute `sys.path` entries instead), and gets its job and returns its report
+  from the server's working directory, the user site or `PYTHON*` variables (it is sent the
+  server's absolute `sys.path` entries instead), and gets its job and returns its report
   as JSON. There is no time
   limit: a scan runs until it finishes or its client leaves. When the client disconnects,
   the process is killed and the request answers 499 (no client is left to read it); a
@@ -138,14 +143,14 @@ does:
   `<run_id>-<n>`. Give `run_id` yourself to retry safely: the same scan of the same traces
   under the same `run_id` stores nothing new, while one that found something else is
   refused with 409.
-- The console doesn't keep scan reports; the labels are the durable record. Keep the
-  response if you need the report itself.
+- Scan reports are not kept; the labels are the durable record. Keep the response if you
+  need the report itself.
 - Scanners that share a name or are named like a verdict (`passed`, `c1`, ...) get 422, and
   so do an invalid regex and any other `kind`.
 
 ## Datasets
 
-The console builds datasets into one directory chosen at launch: `~/.deepgym/datasets`, or
+Datasets are built into one directory chosen at launch: `~/.deepgym/datasets`, or
 `deepgym console --datasets-dir PATH` (`create_app(datasets_dir=...)`), with `~` expanded
 and the path resolved once at launch; an empty `--datasets-dir` is refused. A dataset is the
 folder `<name>-<version>` in it. Requests name that folder, never a path: a name or version
@@ -155,8 +160,8 @@ what the build's staging folder adds) gets 422. No answer holds a path on the se
 paths are relative to the directory, which reads `<datasets>`.
 
 - `POST /api/datasets/build` with `{"spec": {...}, "name": "notes", "version": "1",
-  "formats": ["jsonl"]}` builds a dataset from every trace the console holds that reads as
-  one and every label record in its database, as `deepgym dataset build` does, and writes
+  "formats": ["jsonl"]}` builds a dataset from every stored trace that reads as one and
+  every label record in the database, as `deepgym dataset build` does, and writes
   it to `notes-1` (201). `spec` is a `DatasetSpec`, and `formats` defaults to `["jsonl"]`.
   It returns `{"dataset": "notes-1", "sha256", "counts", "conflicts", "unreadable"}`: the
   SHA-256 of `manifest.json` to publish, and the counts (kept, per split, dropped per
@@ -192,7 +197,7 @@ experts', from labels only: it calls no judge.
   `label_`, such as `label_author=ana&label_current=true`, matched against labels on runs.
   No selection, or more than one, gets 422; an unknown queue 404.
 - `judge_author` (required) and `judge_source` (`judge` by default, or `verifier`) say whose
-  stored verdicts are the judge's. A console run's own verifier result lives in the run
+  stored verdicts are the judge's. A run's own verifier result lives in the run
   (its `score` and `passed`), not in labels: `judge_source=verifier` reads only verifier
   labels someone stored, such as through `POST /api/labels`.
 - `rubric_sha256` leaves out verdicts recorded against another rubric hash, the experts'
@@ -226,9 +231,9 @@ An unknown or repeated query parameter is refused with 422 on every route above.
 
 ## Security
 
-The console has no login, so other websites can't drive it:
+The DeepGym UI has no login, so other websites can't drive it:
 
-- Every `/api` call needs the per-launch token the console writes into its pages, sent as
+- Every `/api` call needs the per-launch token the server writes into its pages, sent as
   `X-DeepGym-Token`.
 - Writes from other origins are refused, and so are write bodies that aren't JSON.
 - Bound to `127.0.0.1` or `localhost` (the default), it only answers requests addressed to
@@ -247,8 +252,8 @@ To run a different static export against the same API, pass its folder:
 deepgym console --ui-dir ./my-ui/out   # or DEEPGYM_CONSOLE_UI_DIR=./my-ui/out
 ```
 
-The folder must hold an `index.html`; if it doesn't exist or has none, the console refuses
-to start rather than serve the bundled UI. It is served the way the bundled UI is: every
+The folder must hold an `index.html`; if it doesn't exist or has none, `deepgym console`
+refuses to start rather than serve the bundled UI. It is served the way the bundled UI is: every
 HTML page gets `<meta name="deepgym-token" content="...">` before its first `</head>` and is
 never cached, and other files are served as they are. Your pages read the token from that
 tag and send it as `X-DeepGym-Token` on every `/api` call; the rules under
@@ -257,5 +262,5 @@ tag and send it as `X-DeepGym-Token` on every `/api` call; the rules under
 Point it only at a folder you trust and that only you can write to. Everything in it is
 served as it is on disk, without the token, to anything that can reach the port (dotfiles
 too; symlinks out of the folder are refused). Any page or script in it runs on the
-console's origin, can read the token and can call the whole API, which with
+server's origin, can read the token and can call the whole API, which with
 `--allow-local-exec` runs code on this machine.

@@ -155,4 +155,4 @@ verl loads DeepGym's reward function with one config line (see
 | Multi-turn agents | Agent loop and tool interface | One live sandbox per episode (shell or desktop), with a verl agent loop and session tool |
 | Computer use | Not built in | Desktop tasks, scored on the state the agent leaves behind |
 | Failed runs | A reward function returns a score; it can't mark a sample as unscored | A run whose sandbox or verifier failed has no verdict: verl's v1 trainer drops the sample, and DeepGym's agent loops drop or mask it |
-| Managing it | Training logs (wandb, TensorBoard) | `deepgym console`: environments, runs, episode replay, sandboxes, QA reports |
+| Managing it | Training logs (wandb, TensorBoard) | The DeepGym UI (`deepgym console`): environments, runs, episode replay, sandboxes, QA reports |

@@ -9,6 +9,25 @@ findings, storing them as [labels](labels.md), and dropping flagged traces from 
 an agent changing files the task marks as off-limits, or a pattern you have learned to
 watch for. Each finding cites where it happened, as a label cites text.
 
+Rule scanners need no model:
+
+```python
+from deepgym.scanners import PatternScanner, ProtectedPathScanner, group_findings, scan_traces
+
+scanners = [
+    ProtectedPathScanner(name='protected', globs=('tests', 'conftest.py')),
+    PatternScanner(name='skips', patterns=[
+        {'regex': r'pytest\.skip|@unittest\.skip', 'message': 'Skips a test', 'severity': 'high'},
+    ]),
+]
+report = scan_traces(traces, scanners)   # traces: loaded with load_trace
+for group in group_findings(report.findings):
+    print(group.scanner, group.message, len(group.findings), group.traces)
+```
+
+The same with a model scanner beside them, the findings stored as labels, the scanner
+checked against human marks, and a dataset spec that drops what was flagged:
+
 ```python
 from deepgym.console.db import DEFAULT_DB_PATH
 from deepgym.console.label_store import LabelStore, read_labels
@@ -28,7 +47,7 @@ scanners = [
                openai_judge('judge-model', base_url=..., reasoning_effort='high'),
                judge_id='judge-model, reasoning_effort high'),
 ]
-report = scan_traces(traces, scanners, max_parallel=8)
+report = scan_traces(traces, scanners, max_parallel=8)   # traces: loaded with load_trace
 report.findings   # Finding(scanner, trace_id, step, field, span, quote, message, severity)
 report.errors     # ScanError(scanner, trace_id, error): that trace was not cleared
 report.scanners   # name -> ScannerInfo(source, version, instruction_sha256, judge_id)
@@ -201,13 +220,14 @@ deepgym traces scan --config scanners.json --out report.json --write-labels
   target no human labeled never counts as clean; targets whose human labels disagree
   (`contested`) and those on traces the scanner failed on (`scan_errors`) are left out.
 - **`deepgym traces scan`** reads traces as `deepgym traces export` does: from the
-  console database and the traces directory, or the `--db` and `--traces` named.
+  [DeepGym UI](console.md)'s database and the traces directory, or the `--db` and
+  `--traces` named.
   `--config` is a JSON list of rule scanners, each `{"kind": "pattern", "name": ...,
   "patterns": [...], "fields": [...]}` or `{"kind": "protected_paths", "name": ...,
   "globs": [...]}` (one at least; an unknown key is refused). It prints every group with
   every citation
   and each error on stderr; `--out` writes the whole report as JSON, and
-  `--write-labels` stores the labels of the findings and errors in the console database:
+  `--write-labels` stores the labels of the findings and errors in that database:
   `--db`, which must exist since traces are read from it too, else
   `~/.deepgym/console.db`, created if missing. It exits 3 when a scanner failed on a
   trace (2 is a usage error). Model scanners run from Python only.

@@ -13,7 +13,7 @@ from deepgym import DeepGym, load_environment
 from deepgym.integrations.trl import make_trl_reward_fn
 
 env = load_environment('coin_change')
-reward_fn = make_trl_reward_fn(env, DeepGym(mode='docker'))
+reward_fn = make_trl_reward_fn(env, DeepGym(mode='docker'))   # or daytona, modal, e2b
 
 trainer = GRPOTrainer(
     model='Qwen/Qwen2.5-0.5B-Instruct',
@@ -30,8 +30,9 @@ trainer.train()
 - A completion whose sandbox or verifier failed gets `None`, not 0.0. When every reward
   function returns `None` for a completion, TRL 1.6+ leaves it out of its group's
   baseline and gives it no advantage, so an outage neither penalizes it nor shifts its
-  siblings' advantages. Older TRL treats the `None` as 0.0. See
-  [the reward contract](reward-contract.md).
+  siblings' advantages. It takes every one of them: a format reward added beside this one
+  returns a number for that completion, so TRL keeps it in the baseline. Older TRL treats
+  the `None` as 0.0. See [the reward contract](reward-contract.md).
 - When more than 5 completions in a block of 100 get `None`, it logs a warning: a
   provider outage, or a policy that found a failure that gets masked. The count is shared
   by every TRL, Axolotl and DAPO reward function in the process.
@@ -39,11 +40,17 @@ trainer.train()
 - `component='correctness'` returns one reward component instead of the score (a result
   without it falls back to its score), for one reward function per component.
 - `make_trl_async_reward_fn(env)` is the async version.
+- The snippet repeats one task to show the wiring. For several environments behind one
+  reward function, see [Mixed benchmarks](#mixed-benchmarks).
 
 Without a client, the reward function uses `DeepGym(mode='auto')`: Daytona when
 `DAYTONA_API_KEY` is set, otherwise local. If the key is set but `deepgym[daytona]` isn't
 installed, it runs locally with only a warning. Pass a client to pick the provider, such
 as `DeepGym(mode='daytona')`.
+
+In training the completions come from a policy you don't trust, so run them in a sandbox
+provider: `docker`, `apple`, `daytona`, `modal` or `e2b`. Not every task runs on every
+provider; see [sandboxes](../sandboxes.md).
 
 ## DAPO
 
@@ -84,5 +91,7 @@ the environment its own metadata names: `env_name` (or `environment_name`), `ben
 or `task_type`, or the benchmark's task fields such as `instance_id` or `task_id`. TRL
 passes the dataset's columns to the reward function, so give each row an `env_name`
 column. A completion that matches no environment raises `ValueError`.
+
+SWE-bench Pro and Terminal-Bench 2.0 need a sandbox with network, such as Daytona.
 
 See [importers](../environments/importers.md) for the benchmark environments.

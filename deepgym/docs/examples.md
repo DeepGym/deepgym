@@ -2,7 +2,7 @@
 
 This page has worked examples for scoring batches, each trainer integration, sessions,
 agents, traces, authoring and benchmark imports. Some continue the
-[quickstart](../README.md#quickstart) and reuse its `dg`, `env` and `solution`.
+[quickstart](../README.md#quickstart) and reuse its `dg`, `env` and `shortcut`.
 
 ## Score a batch for GRPO
 
@@ -10,7 +10,7 @@ Score a group of completions in parallel and keep runs without a verdict out of 
 statistics (continues the quickstart):
 
 ```python
-completions = [solution, 'def coin_change(coins, amount):\n    return -1\n']
+completions = [env.reference_solution, shortcut]
 batch = dg.run_batch(env, completions, max_parallel=8)
 
 rewards = [r.score if r.has_verdict else None for r in batch.results]   # [1.0, 0.0]

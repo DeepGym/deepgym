@@ -1,5 +1,8 @@
 # Core concepts
 
+DeepGym is a Python library for teams that build RL environments (gyms) and trace
+datasets, and for researchers who train models on them.
+
 This page covers the five ideas DeepGym is built on (environments, verifiers, sandbox
 providers, the reward contract and traces) and how one run moves through them. Each
 section links to the page with the details.

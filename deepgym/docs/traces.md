@@ -9,6 +9,7 @@ have their own pages: [Compare two runs](compare.md), [Scan traces](scanners.md)
 
 ## Record an episode
 
+An episode is one agent working through a multi-turn task in a sandbox.
 `dg.trace()` records a multi-turn episode while it runs, as training data. It works like
 [`dg.session()`](environments/sessions.md), and each step also takes the model messages
 behind the action:
@@ -44,6 +45,40 @@ print(tr.trace.has_verdict)
   state it ends in.
 - `variant`, `seed` and `reference` (the reference solution's source) only go into the
   provenance; load the environment with the same variant yourself.
+
+The agents in `deepgym.agents` take the traced session in place of a session. Here Claude
+Code works on a task inside the sandbox:
+
+```python
+from deepgym import DeepGym
+from deepgym.agents import Budget, ClaudeCodeAgent
+from deepgym.traces import AgentMeta
+
+dg = DeepGym(mode='daytona')
+# allow_model_credentials: the CLI, and so the model, can read the provider API key
+agent = ClaudeCodeAgent(model='claude-opus-5-5', allow_model_credentials=True)
+
+# env: a MultiTurnEnvironment whose image has the Claude Code CLI, with 'cli' in
+# allowed_actions and cli_provider_egress=True (see the examples)
+with dg.trace(env, AgentMeta(name='claude-code', model='claude-opus-5-5')) as tr:
+    agent.run(tr, tr.start(), task=env.task,
+              budget=Budget(max_turns=None, max_seconds=4 * 3600))  # CLI runs need a deadline
+    tr.score()
+
+print(tr.trace.has_verdict, tr.trace.usage, tr.trace.cost_usd)
+```
+
+The environment is the one in
+[the examples](examples.md#run-claude-code-or-codex-in-the-sandbox), and
+[agents](agents.md) covers the other agents and the CLI's isolation. What lands in the
+trace depends on the agent:
+
+| Agent | Records |
+|---|---|
+| API tool agents | Each step's model messages, token usage and cost |
+| Computer-use agents | Each step's token usage and cost, no messages |
+| Claude Code, Codex | One step holding the CLI's own events (tool calls, edits, output), and the run's token usage and cost when it ends; no model messages |
+| Your own loop | What you pass to `tr.step(action, messages, usage=..., cost_usd=...)` |
 
 ## What a trace holds
 
@@ -93,7 +128,7 @@ keeps the steps taken so far, and a trace that was never scored is `incomplete`.
 `deepgym.traces.load_trace(path)` reads one back; `path` is a `pathlib.Path`.
 
 `record_episode(tr.trace)` from `deepgym.console` also stores it in the
-[console](console.md), where episodes can be replayed step by step. Scores and expert
+[DeepGym UI](console.md), where episodes can be replayed step by step. Scores and expert
 marks on a trace or one of its steps are stored as [labels](labels.md).
 
 ## Export
@@ -104,7 +139,7 @@ deepgym traces export --format parquet --rows rl --out rl.parquet   # verl / TRL
 deepgym traces export --format atif --out atif/ --only-valid        # ATIF documents
 ```
 
-- Export reads the console database and the traces directory, or the sources named with
+- Export reads the DeepGym UI's database and the traces directory, or the sources named with
   `--db` and `--traces`. A trace stored in both is exported once, and refused if the
   copies disagree.
 - A trace without a verdict is exported with `has_verdict: false`, or left out with
@@ -115,7 +150,8 @@ deepgym traces export --format atif --out atif/ --only-valid        # ATIF docum
   the unattached usage and cost, the `usage` and `cost_usd` totals, `usage_complete`, and
   `steps` (every action with its observation text and screenshot, done flag, exit code,
   error, step reward, usage, cost and the index of the reply that produced it). It skips
-  traces with a turn that has no model messages.
+  traces with a turn that has no model messages, which leaves out runs by the
+  computer-use agents, Claude Code and Codex.
 - Trace-shaped Parquet rows have `usage`, `cost_usd` and `usage_complete` columns.
 - `--format atif` writes one ATIF v1.7 (Agent Trajectory Interchange Format) document per
   trace, with one agent step per turn and a tool call and result per action. A turn's

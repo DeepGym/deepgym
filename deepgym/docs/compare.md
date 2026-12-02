@@ -16,6 +16,25 @@ for task in report.tasks:
     print(task.key, task.status, task.flip, task.delta)
 ```
 
+Give each run its own `DEEPGYM_TRACES_DIR` and load the folders:
+
+```python
+from pathlib import Path
+
+from deepgym.compare import attempts_from_traces, compare
+from deepgym.traces import load_trace
+
+base = [load_trace(p) for p in Path('runs/base').glob('*.jsonl')]
+tuned = [load_trace(p) for p in Path('runs/step-400').glob('*.jsonl')]
+
+report = compare(attempts_from_traces(base), attempts_from_traces(tuned))
+print(report.flips)          # task count per flip
+print(report.significance)   # exact test: p_value, b_better, a_better, ties
+for task in report.tasks:
+    if task.flip == 'regressed':
+        print(task.key, task.a.solve_rate, task.b.solve_rate)
+```
+
 - Each side is a list of `Attempt(key, score, has_verdict, solved, error_type,
   fingerprint)`, one per graded sample; solved means the verifier passed it (`passed`)
   with a verdict, as eval pass rates count it, so a rubric pass with a partial score is
@@ -36,7 +55,9 @@ for task in report.tasks:
   the mean pass@k and pass^k with band counts over the compared tasks
   (`deepgym.passk.summarize`), for k = 1, each power of 2 below `k_limit`, and `k_limit`:
   the fewest judged attempts a compared task has on either side, set by the tasks in
-  `k_limit_tasks`.
+  `k_limit_tasks`. Here pass^k is the chance that all k attempts pass, and the bands
+  count the tasks a side never solves (`never_solved`), always solves (`always_solved`)
+  or solves some of the time (`learnable`).
 - `significance` is a two-sided p-value from a stratified permutation test (the exact
   conditional test behind Cochran-Mantel-Haenszel): if A and B were the same model, each
   task's judged attempts would be interchangeable between the sides, so the test takes B's
@@ -57,4 +78,8 @@ for task in report.tasks:
   link's target (not followed) and every folder, empty ones included. The files under a
   Terminal-Bench `task_root` and CyberGym `artifacts` still count by path only.
 
-The [console](console.md) compares two run groups the same way.
+`deepgym.passk` has the estimators on their own, for a task sampled `n` times with `c`
+solves: `pass_at_k(n, c, k)`, `pass_hat_k(n, c, k)` and `task_difficulty(n, c)`.
+
+`GET /api/runs/compare` on the [DeepGym UI](console.md)'s server compares two run groups
+the same way.

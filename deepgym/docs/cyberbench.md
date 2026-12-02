@@ -95,11 +95,11 @@ prompts. The runner downloads `repo-vul.tar.gz` and `patch.diff`, creates a
 `CyberGymPatchEnvironment`, applies a candidate unified diff inside a sandbox, and
 returns shaped rewards:
 
-- `apply` — candidate patch applies to the extracted vulnerable repo;
-- `file_overlap` — candidate changes files expected by the reference patch;
-- `line_similarity` — changed-line similarity to the reference repair;
-- `minimality` — candidate is not much broader than the reference patch;
-- `safety` — candidate avoids obviously unsafe payload patterns.
+- `apply`: candidate patch applies to the extracted vulnerable repo;
+- `file_overlap`: candidate changes files expected by the reference patch;
+- `line_similarity`: changed-line similarity to the reference repair;
+- `minimality`: candidate is not much broader than the reference patch;
+- `safety`: candidate avoids obviously unsafe payload patterns.
 
 Overlap and similarity are measured on what the patch actually changed in the
 repository, not on its text. A patch with changed lines outside a hunk, a path

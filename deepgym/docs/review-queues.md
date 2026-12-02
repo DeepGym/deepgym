@@ -1,16 +1,15 @@
 # Review queues
 
-This page covers review queues in the [console](console.md): their settings, how items
-are reserved and reviewed, what a reviewer is shown, blind review and the reveal
-policy, progress, and the `/api/queues` routes. Reviews are stored as
-[labels](labels.md).
+This page covers review queues: their settings, how items are reserved and reviewed, what
+a reviewer is shown, blind review and the reveal policy, progress, and the `/api/queues`
+routes that `deepgym console` serves. Reviews are stored as [labels](labels.md).
 
 A review queue hands items to expert reviewers and stores their reviews as labels: to
 validate a judge against experts, or to label traces. An item is a run, an episode or a
 trace, or one step or text of one (a `LabelTarget`), with optional context such as the
 task text.
 Each item needs `overlap` reviews from different reviewers, and no reviewer reviews an item
-twice. Queues are kept in the console database.
+twice. Queues are kept in the [DeepGym UI](console.md)'s database.
 
 ```python
 from deepgym.console.db import DEFAULT_DB_PATH
@@ -38,10 +37,22 @@ queues.submit(queue.id, view.item.id, 'ana', [
 ])
 ```
 
+To queue traces, store each one with `record_episode`:
+
+```python
+from deepgym.console import record_episode
+
+for t in traces:
+    record_episode(t)   # stores the trace, so the queue can show it to reviewers
+queues.add_items(queue.id, [
+    ItemCreate(target=LabelTarget(kind='trace', id=t.trace_id)) for t in traces
+])
+```
+
 ## Settings
 
 - `name`, and optional `description` and `instructions` (what reviewers are asked to do,
-  for the UI to show with every item).
+  for a review UI to show with every item).
 - `label_names`: names every review must give a label on the item's target, such as
   `passed` and the rubric's check ids. A review may give other labels too, such as a
   `mark` on a step or a span. A queue that asks for a verdict (`passed` or a check id)
@@ -53,7 +64,7 @@ queues.submit(queue.id, view.item.id, 'ana', [
 - `reservation_seconds` (default 3600): how long a reviewer holds an item they were
   handed before it is free again.
 - `reviewers`: who may ask for, view and review items; empty (the default) lets anyone
-  with console access.
+  who can reach the server.
 - `id`: optional client id. Creating the same id with the same settings again returns the
   stored queue; other settings are refused.
 
@@ -161,7 +172,7 @@ A reviewer may read an item's content and screenshots once they have reviewed it
 while they could submit a review of it: a live reservation, or one that expired or was
 released while the item has a free slot in an open queue (see above). Anyone else is
 refused (409 over REST), and a reviewer the queue doesn't list gets 403. An item whose
-run, episode or trace the console doesn't hold (a trace kept only in a traces directory,
+run, episode or trace the database doesn't hold (a trace kept only in a traces directory,
 say) gets 404, and so does a frame with no screenshot or an item that isn't an episode. A
 trace whose copies don't read as one trace gets 409 (above). A stored recording that
 doesn't parse, or a file its content needs that can't be read, gets 500 with a fixed
@@ -169,11 +180,11 @@ message that quotes nothing stored.
 
 ## Blind review
 
-Blind review works per recording: a run, a console episode or a trace, by its kind and id,
-every step and span included. A console episode recorded from a trace
+Blind review works per recording: a run, an episode or a trace, by its kind and id,
+every step and span included. An episode recorded from a trace
 (`record_episode(tr.trace)`) is on that trace's recording, so an item on the episode and one
 on the trace are treated as one recording below. The link is read from the episode when the
-item is added; an episode the console doesn't hold yet is its own recording.
+item is added; an episode the database doesn't hold yet is its own recording.
 
 In a blind queue, a reviewer sees no label on the item's kind and id until they have
 submitted their review of it. Then they see only their review's own labels while they may
@@ -187,7 +198,7 @@ Close a blind queue that won't be finished: while its items stay open to a revie
 reviews of the same recordings in other blind queues show them only their own labels.
 
 Whenever a queue response (`next_item`, `view` or `submit`) returns a label that isn't the
-reviewer's own (a judge's, a verifier's or another expert's), the console records that
+reviewer's own (a judge's, a verifier's or another expert's), the queue store records that
 they have seen labels on that recording, and when they first did. A review's labels are
 `blind: true` only in a blind queue, and only if no such exposure is recorded for the
 reviewer on the item's recording and they had no turn at an item on it in a queue that isn't
@@ -231,7 +242,7 @@ recording are then marked not blind:
 ## What blind review doesn't cover
 
 Blind mode, the reveal policy and the content route cover what the queue routes return, and
-nothing else. The local console has no login: any client can pass another reviewer's name,
+nothing else. The DeepGym UI has no login: any client can pass another reviewer's name,
 and a client that calls any of the general routes can still see grades. For example:
 
 - `GET /api/traces/{trace_id}` returns a whole trace with its verdict, step rewards, step
@@ -264,7 +275,7 @@ and `reserved` counts, and the total; `limit=None` (the default) returns every o
 
 ## REST
 
-The console serves the same under `/api/queues`:
+`deepgym console` serves the same under `/api/queues`:
 
 - `POST /api/queues` creates a queue (201); `GET /api/queues` lists every queue;
   `GET /api/queues/{id}` returns one; `PATCH /api/queues/{id}` takes the `QueueUpdate`
@@ -279,7 +290,7 @@ The console serves the same under `/api/queues`:
   recording an exposure when it shows her someone else's label.
 - `GET /api/queues/{id}/items/{item_id}/content?reviewer=ana` returns the item's content
   while ana could submit a review of it or once she has (see
-  [Item content](#item-content)), 404 when the console doesn't hold its run, episode or
+  [Item content](#item-content)), 404 when the database doesn't hold its run, episode or
   trace, 409 when a trace's copies don't read as one trace, and 500 when the stored
   recording can't be read.
   `GET /api/queues/{id}/items/{item_id}/frames/{frame}/screenshot?reviewer=ana` returns

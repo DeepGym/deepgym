@@ -47,6 +47,34 @@ share of cases passed is in `metrics['pass_fraction']` and each case is in `case
 trainers that shape rewards. The cyber tasks also keep their weighted rubric in
 `reward_components`.
 
+`coin_change` shows why. It has 25 cases, and an answer that always returns -1 passes 3 of
+them, so partial credit would pay it 0.12. After `pip install deepgym`, this runs locally
+with no account or API key (Linux needs `bubblewrap` installed):
+
+```python
+from deepgym import DeepGym, load_environment
+
+dg = DeepGym(mode='local')
+env = load_environment('coin_change')
+
+solution = '''
+def coin_change(coins, amount):
+    dp = [float('inf')] * (amount + 1)
+    dp[0] = 0
+    for coin in coins:
+        for x in range(coin, amount + 1):
+            dp[x] = min(dp[x], dp[x - coin] + 1)
+    return dp[amount] if dp[amount] != float('inf') else -1
+'''
+wrong = 'def coin_change(coins, amount):\n    return -1\n'
+
+batch = dg.run_batch(env, [solution, wrong])
+for r in batch.results:
+    print(r.score, r.passed, r.has_verdict, r.metrics)
+# 1.0 True True {'pass_fraction': 1.0}
+# 0.0 False True {'pass_fraction': 0.12}
+```
+
 ## Suites
 
 `load_suite(name)` and `deepgym eval --suite NAME` take a difficulty (`easy`, `medium`,

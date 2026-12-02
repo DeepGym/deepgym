@@ -15,7 +15,8 @@ rewards = [r.score if r.has_verdict else None for r in batch.results]   # None: 
 
 A run has no verdict when its `error_type` is anything but a model fault, or the verifier
 exited 2 (verifier error). Its score means nothing about the answer, so training on it
-would punish the policy for an outage.
+would punish the policy for an outage, and in GRPO the 0 would also shift the baseline
+for every other answer in its group.
 
 `dg.run` returns such a result when the verifier reports its own failure. It raises
 instead (`SandboxError`, `TimeoutError`, `VerifierError`) when the provider fails, when
@@ -82,11 +83,13 @@ Details are on each trainer's page: [verl](verl.md), [TRL](trl.md),
 [OpenRLHF](openrlhf.md), [lm-eval](lm-eval.md) and [Axolotl](axolotl.md).
 
 A policy that learns to trigger failures that get masked escapes their penalty. The verl
-agent loops, the OpenRLHF endpoint, `RewardFunction`, `AsyncRewardFunction` and the TRL,
+agent loops, the OpenRLHF endpoint, `RewardFunction`, `AsyncRewardFunction`,
+[`RubricReward`](rubric-judge.md) and the TRL,
 Axolotl and DAPO reward functions log a warning when more than 5 samples in a block of 100
 got no verdict (`deepgym.integrations.reward.MaskedRate`); the OpenRLHF endpoint counts
 only the samples it gave `infra_failure_score`, and the TRL, Axolotl and DAPO reward
-functions share one count. The warning changes no reward. A rate that climbs means a
+functions share one count. verl's `compute_score` and the lm-eval task don't log this
+warning. The warning changes no reward. A rate that climbs means a
 provider outage, or a policy that found such a failure.
 
 ## Totals
@@ -108,9 +111,9 @@ Beside them sit the judged-only numbers:
 `EvalResult.env_names` names the environment of each result, in suite order.
 
 The CLI prints both, for example `Pass Rate: 63.00% (judged 70.00%, 10.00% no verdict)`,
-and shows a run without a verdict as `ERROR (<error_type>)` with its cause. The console
-keeps no score for such a run and shows a "No verdict" count with the judged pass rate
-and score beside the headline ones.
+and shows a run without a verdict as `ERROR (<error_type>)` with its cause. The
+[DeepGym UI](../console.md) keeps no score for such a run and shows a "No verdict" count
+with the judged pass rate and score beside the headline ones.
 
 ## Your own training loop
 

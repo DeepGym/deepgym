@@ -149,7 +149,7 @@ The command exits 0 when the checked environments pass (skipped ones alongside a
 `--json` prints the reports as JSON.
 
 It writes one report per environment to `~/.deepgym/qa/<env>.json` (set `DEEPGYM_QA_DIR`
-to change it); the [console](../console.md) shows them.
+to change it); the [DeepGym UI](../console.md) shows them.
 
 ```json
 {

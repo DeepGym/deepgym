@@ -33,7 +33,7 @@ matches the pinned release in `SUPPORTED_CLIS`; its `codex --version` agrees.
 `codex exec --json --help` documents JSONL output but does not define error/retry fields.
 Exact pinned-release retry emission is **not confirmed**; no model call was made.
 
-Local source `/Users/abhishek/Desktop/typesafe/research/codex-jev` imports upstream
+A local checkout of the Codex source at upstream
 `7498521d288b9b3b96ffba4eedf089d8d6e06a84` (an older snapshot, not release proof):
 
 - `codex-rs/app-server/src/bespoke_event_handling.rs:1054-1070` emits intermediate

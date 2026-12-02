@@ -742,7 +742,9 @@ def test_openai_failed_response_is_no_verdict_with_or_without_usage(app, monkeyp
         result = OpenAIToolAgent('test').run(session, initial, task='T', budget=UNLIMITED)
         grade = session.score()
 
-    assert result.termination_reason == 'provider_error'
+    failed = 'Response did not complete: failed (server_error: The server had an error)'
+    assert (result.termination_reason, result.error) == ('provider_error', failed)
     assert not grade.has_verdict and grade.error_type == 'provider_error'
+    assert grade.output == f'Not graded: {failed}'
     assert app.requests == [] and not result.trajectory.steps  # the failed call never ran
     assert 'billing unresolved' in result.cost.provenance

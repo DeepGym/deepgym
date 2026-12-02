@@ -243,14 +243,21 @@ def openai_incomplete(response: dict[str, Any]) -> tuple[TerminationReason, str]
     Never act on, or blindly continue, a partial response; keep its reason. One
     ``incomplete`` stopped at the model's own output limit or a content filter: the
     policy's (``error``). Any other status (failed, cancelled) is the provider's
-    (``provider_error``).
+    (``provider_error``). A response that carries an ``error`` has its code and message
+    in the reason: they tell an outage, which is worth a retry, from a content block.
     """
     if response.get('status') == 'completed':
         return None
     details = response.get('incomplete_details') or {}
     reason = details.get('reason') or response.get('status')
     policy = response.get('status') == 'incomplete'
-    return 'error' if policy else 'provider_error', f'Response did not complete: {reason}'
+    failure = response.get('error')
+    parts = (
+        (failure.get('code'), failure.get('message')) if isinstance(failure, dict) else (failure,)
+    )
+    named = ': '.join(str(part) for part in parts if part)
+    why = f'Response did not complete: {reason}' + (f' ({named})' if named else '')
+    return 'error' if policy else 'provider_error', why
 
 
 def account(

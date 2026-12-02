@@ -108,6 +108,18 @@ def test_openai_reply_that_did_not_complete_says_why(monkeypatch, status, reason
     assert not stream_cut(reply.response)  # OpenAI ended it: the response finished
 
 
+def test_openai_reply_the_provider_failed_names_its_error(monkeypatch):
+    error = {'code': 'cyber_policy', 'message': 'This content was flagged.'}
+    install(monkeypatch, 'openai', 200, openai_sse('def solve(', 'failed', error=error))
+
+    reply = openai_reply('gpt-test', 'Write solve().')
+
+    failed = 'Response did not complete: failed (cyber_policy: This content was flagged.)'
+    assert (reply.termination, reply.error) == ('provider_error', failed)
+    assert reply.response['error'] == error
+    assert unanswered_result(reply).output == f'Not graded: {failed}'
+
+
 def test_openai_stream_cut_on_the_way_keeps_what_arrived(monkeypatch):
     install(monkeypatch, 'openai', 200, openai_sse('def so', finished=False))
 

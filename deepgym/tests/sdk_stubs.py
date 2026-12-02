@@ -49,10 +49,15 @@ def _anthropic(block: dict, delta: dict, stop: str, finished: bool) -> bytes:
 
 
 def openai_sse(
-    text: str, status: str = 'completed', reason: str | None = None, *, finished: bool = True
+    text: str,
+    status: str = 'completed',
+    reason: str | None = None,
+    *,
+    finished: bool = True,
+    error: dict[str, str] | None = None,
 ) -> bytes:
     """A Responses stream of one message, ending with the response in *status* when
-    *finished*; *reason* is an incomplete response's."""
+    *finished*; *reason* is an incomplete response's and *error* a failed one's."""
     message = {
         'type': 'message',
         'id': 'msg-1',
@@ -67,6 +72,7 @@ def openai_sse(
         'output': [message],
         'usage': {'input_tokens': 10, 'output_tokens': 5, 'total_tokens': 15},
         **({'incomplete_details': {'reason': reason}} if reason else {}),
+        **({'error': error} if error else {}),
     }
     events = [
         {'type': 'response.created', 'response': {**base, 'status': 'in_progress', 'output': []}},

@@ -603,7 +603,23 @@ def test_missing_provider_usage_never_reports_zero_cost(sdk, agent, provider, re
     assert 'billing unknown' in result.cost.provenance
 
 
-def test_failed_openai_response_cannot_execute_actions(sdk):
+@pytest.mark.parametrize(
+    ('error', 'named'),
+    [
+        (None, ''),
+        (
+            {'code': 'cyber_policy', 'message': 'This content was flagged.'},
+            ' (cyber_policy: This content was flagged.)',
+        ),
+        ({'code': 'server_error', 'message': ''}, ' (server_error)'),
+        # Shapes another endpoint behind the same API may send.
+        ({'code': 500, 'message': 'boom'}, ' (500: boom)'),
+        ('boom', ' (boom)'),
+    ],
+    ids=['no_error', 'code_and_message', 'code_only', 'numeric_code', 'text_only'],
+)
+def test_failed_openai_response_cannot_execute_actions(sdk, error, named):
+    """The provider's own error is kept: an outage is worth a retry, a content block is not."""
     sdk(
         'openai',
         [
@@ -616,6 +632,7 @@ def test_failed_openai_response_cannot_execute_actions(sdk):
                     }
                 ],
                 status='failed',
+                error=error,
             )
         ],
     )
@@ -623,8 +640,9 @@ def test_failed_openai_response_cannot_execute_actions(sdk):
     result = OpenAIComputerAgent('test').run(
         session, session.observation, task='Task', budget=Budget()
     )
-    assert result.termination_reason == 'provider_error'
-    assert session.abandoned == [('provider_error', 'Response did not complete: failed')]
+    failed = f'Response did not complete: failed{named}'
+    assert (result.termination_reason, result.error) == ('provider_error', failed)
+    assert session.abandoned == [('provider_error', failed)]
     assert not result.trajectory.steps
 
 

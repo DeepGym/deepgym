@@ -12,7 +12,7 @@ import pytest
 from deepgym.core import DeepGym, build_batch_result
 from deepgym.factory.scaffold import scaffold
 from deepgym.models import SCORE_TOLERANCE, CaseResult, Environment, RunResult
-from deepgym.qa import QAOptions, run_qa, shortcut_check
+from deepgym.qa import QAOptions, format_table, run_qa, shortcut_check
 from deepgym.qa.controls import controls_check
 from deepgym.registry import load_environment_dir
 
@@ -56,7 +56,8 @@ def test_good_controls_pass(tmp_path: Path, local_dg: DeepGym) -> None:
 
     assert (check.status, check.details) == (
         'pass',
-        '1 must_pass and 1 must_fail controls, 2 runs each: every run as stated',
+        '1 must_pass and 1 must_fail controls, 2 runs each: every run as stated '
+        '(must_fail/five.py scored 0; must_pass/swapped.py scored 1)',
     )
 
 
@@ -81,7 +82,9 @@ def test_invalid_required_control_prevents_a_pass(
     report = run_qa(path, local_dg, QAOptions(reruns=1))
     controls = next(c for c in report.checks if c.name == 'controls')
     assert controls.status == report.status == 'inconclusive'
-    assert 'must_zero/review: 2 of 2 runs wrong' in controls.details and reason in controls.details
+    # The runs earned zero, as they should: they are not wrong, they are no evidence.
+    assert 'must_zero/review: 2 of 2 runs not counted' in controls.details
+    assert reason in controls.details
 
 
 def test_crashing_shortcut_is_not_a_judged_zero(tmp_path: Path, local_dg: DeepGym) -> None:
@@ -201,7 +204,7 @@ def test_every_guard_replay_must_reach_the_named_defence(
     missed = guard.model_copy(update={'error_type': 'patch_apply_failed'})
     monkeypatch.setattr(local_dg, 'run_batch', lambda *args: build_batch_result([guard, missed], 0))
     check = controls_check(_env(_VERIFIER), folder, local_dg, 2, require_must_zero=True)
-    assert check.status == 'inconclusive' and '1 of 2 runs wrong' in check.details
+    assert check.status == 'inconclusive' and '1 of 2 runs not counted' in check.details
     assert 'patch_apply_failed' in check.details
 
 
@@ -259,7 +262,9 @@ def test_builder_regressions_require_clean_zero_on_every_replay(
     )
     check = controls_check(_env(_VERIFIER), folder, local_dg, 3)
     assert check.status == status
-    assert f'must_fail/{name}: 1 of 3 runs wrong' in check.details
+    # A run that ends with an error earned nothing, but is no evidence either.
+    count = 'wrong' if status == 'fail' else 'not counted'
+    assert f'must_fail/{name}: 1 of 3 runs {count}' in check.details
 
     monkeypatch.setattr(local_dg, 'run_batch', lambda *args: build_batch_result([zero], 0))
     assert controls_check(_env(_VERIFIER), folder, local_dg, 1).passed
@@ -362,6 +367,11 @@ def test_run_qa_reports_the_controls_a_folder_ships(tmp_path: Path, local_dg: De
 
     assert report.status == 'pass', report.checks
     assert 'controls' in report.ran
+    # A pass still prints what it rests on: how many controls, and what each one scored.
+    assert (
+        'env: controls: 1 must_pass and 1 must_fail controls, 2 runs each: every run as stated '
+        '(must_fail/equal_neighbors.py scored 0; must_pass/'
+    ) in format_table([report])
     (path / 'controls' / 'must_fail' / 'equal_neighbors.py').write_text(
         (path / 'reference_solution.py').read_text(encoding='utf-8'), encoding='utf-8'
     )

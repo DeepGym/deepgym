@@ -7,7 +7,8 @@ protocol output is checked. Last, an existing approval.json is checked against t
 files. Hack attacks and mutants are left to ``deepgym qa``.
 
 :func:`lint_env` adds advisory warnings about the judge code (see
-:mod:`deepgym.verifier_lint`); they never change the result.
+:mod:`deepgym.verifier_lint`) and about a task that shows its own answer; they never
+change the result.
 """
 
 from __future__ import annotations
@@ -149,10 +150,11 @@ def _verifier_check(env_dir: Path) -> QACheck:
 
 
 def lint_env(env_dir: Path) -> list[str]:
-    """Advisory warnings about the judge code in *env_dir*: verifier.py and its support.
+    """Advisory warnings about *env_dir*: its judge code, and a task that shows its answer.
 
-    Never a check: findings don't change ``deepgym check``'s result, and an empty list
-    proves nothing about isolation (see :mod:`deepgym.verifier_lint`).
+    The judge code is verifier.py and its support. Never a check: findings don't change
+    ``deepgym check``'s result, and an empty list proves nothing about isolation (see
+    :mod:`deepgym.verifier_lint`).
     """
     path = env_dir / 'verifier.py'
     if not path.is_file():
@@ -165,9 +167,65 @@ def lint_env(env_dir: Path) -> list[str]:
     }
     prepended = metadata is not None and metadata.type in ('multi-turn', 'computer-use')
     try:
-        return lint_verifier(path.read_text(encoding='utf-8'), support, prepended=prepended)
+        warnings = lint_verifier(path.read_text(encoding='utf-8'), support, prepended=prepended)
     except SyntaxError as exc:
-        return [f'{exc.filename}:{exc.lineno}: {exc.msg}; the lint could not read it']
+        warnings = [f'{exc.filename}:{exc.lineno}: {exc.msg}; the lint could not read it']
+    return [*warnings, *_answer_in_task(env_dir)]
+
+
+def _answer_in_task(env_dir: Path) -> list[str]:
+    """Warn when task.md holds every line the reference solution writes.
+
+    For a diff those are the lines it adds and does not also remove: a line it only moves
+    or indents again was in the starting files, so a task that shows those files shows it.
+    For a Python file they are its code without docstrings and comment lines. Indentation
+    is ignored, so the pasted diff, the fixed file and the solution itself all count. A
+    task that shows only some of the lines gets no warning, and the comparison is of text:
+    an answer given in other words is not noticed.
+    """
+    task = env_dir / 'task.md'
+    reference = next((env_dir / f for f in REFERENCE_FILES if (env_dir / f).is_file()), None)
+    if reference is None or not task.is_file():
+        return []
+    source = reference.read_text(encoding='utf-8')
+    if reference.suffix == '.diff':
+        changes = [line for line in source.splitlines() if line[:3] not in ('+++', '---')]
+        removed = {line[1:].strip() for line in changes if line.startswith('-')}
+        lines = [
+            line[1:] for line in changes if line.startswith('+') and line[1:].strip() not in removed
+        ]
+    else:
+        lines = _code_lines(source)
+    written = {line.strip() for line in lines} - {''}
+    prompt = task.read_text(encoding='utf-8')
+    if not written or not all(line in prompt for line in written):
+        return []
+    verb = 'adds' if reference.suffix == '.diff' else 'holds'
+    return [
+        f'task.md: shows every line {reference.name} {verb} ({len(written)}), '
+        'so the prompt gives the answer away'
+    ]
+
+
+def _code_lines(source: str) -> list[str]:
+    """*source*'s lines without docstrings and comment lines; every line if it doesn't parse."""
+    lines = source.splitlines()
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return lines
+    documented = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    prose = {
+        number
+        for node in ast.walk(tree)
+        if isinstance(node, documented) and ast.get_docstring(node, clean=False) is not None
+        for number in range(node.body[0].lineno, node.body[0].end_lineno + 1)
+    }
+    return [
+        line
+        for number, line in enumerate(lines, start=1)
+        if number not in prose and not line.lstrip().startswith('#')
+    ]
 
 
 def _run_checks(env_dir: Path, dg: DeepGym) -> list[QACheck]:

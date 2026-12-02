@@ -92,6 +92,14 @@ itself (`exec`, `eval`, `importlib`, `runpy`, `pickle`, `timeit`, subprocesses,
 check can always be dodged. The isolation is the judge reaching the solution only through
 those helpers.
 
+One more warning is about the task, not the judge: `task.md` shows every line the
+reference solution writes, so the prompt gives the answer away. For a diff those are the
+lines it adds, apart from a line it also removes: one that is only moved or indented
+again was in the starting files already. For a Python file they are its code, without
+docstrings and comment lines.
+A task that shows only part of the answer gets no warning, and neither does one that
+gives the answer in other words.
+
 Once the folder is approved, `deepgym check` also checks the files and the QA evidence
 used for approval. Re-run QA and approve again if the approval predates the required
 shortcut checks. See [approvals](approvals.md).

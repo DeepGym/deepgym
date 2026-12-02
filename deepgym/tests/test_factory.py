@@ -378,6 +378,58 @@ def test_lint_env_covers_support_modules_the_verifier_imports(
     assert {c.name: c for c in check_env(path, local_dg)}['verifier_source'].status == 'pass'
 
 
+@pytest.mark.parametrize(
+    ('kind', 'reference', 'warning'),
+    [
+        ('repo-patch', 'reference_solution.diff', 'reference_solution.diff adds (3)'),
+        ('function', 'reference_solution.py', 'reference_solution.py holds'),
+    ],
+)
+def test_the_lint_warns_when_the_task_shows_its_own_answer(
+    tmp_path: Path, kind: str, reference: str, warning: str
+) -> None:
+    path = scaffold('env', kind, tmp_path)
+    task = path / 'task.md'
+    answer = (path / reference).read_text(encoding='utf-8')
+    lines = answer.splitlines(keepends=True)
+    written = '+ ' if kind == 'repo-patch' else ''  # a diff writes the lines it adds
+    last = max(i for i, line in enumerate(lines) if line.strip() and line.startswith(written))
+    most = ''.join(lines[:last] + lines[last + 1 :])
+    task.write_text(task.read_text(encoding='utf-8') + f'\n```\n{most}```\n', encoding='utf-8')
+    assert lint_env(path) == []  # all but one line is a strong hint, not the answer
+
+    # A pasted solution rarely brings the file's own docstring along: it still counts.
+    shown = answer if kind == 'repo-patch' else answer.split('\n', 1)[1]
+    task.write_text(task.read_text(encoding='utf-8') + f'\n```\n{shown}```\n', encoding='utf-8')
+
+    (leak,) = lint_env(path)
+    assert leak.startswith(f'task.md: shows every line {warning}')
+    assert leak.endswith('so the prompt gives the answer away')
+
+
+def test_the_lint_does_not_count_a_line_the_diff_only_moves(tmp_path: Path) -> None:
+    path = scaffold('env', 'repo-patch', tmp_path)
+    moved = (
+        '--- a/runs.py\n+++ b/runs.py\n@@ -8,5 +8,5 @@\n'
+        '         if value >= previous:\n             current += 1\n'
+        '-            best = max(best, current)\n'
+        '         else:\n             current = 1\n'
+        '+        best = max(best, current)\n'
+    )
+    reference = path / 'reference_solution.diff'
+    reference.write_text(moved, encoding='utf-8')
+    # task.md shows the starting file, so it shows the moved line: that gives nothing away.
+    assert lint_env(path) == []
+
+    # A line the diff writes anew still counts, next to one it only moves.
+    task = path / 'task.md'
+    task.write_text(task.read_text(encoding='utf-8') + '\nEnd with `del current`.\n')
+    reference.write_text(moved + '+        del current\n', encoding='utf-8')
+
+    (leak,) = lint_env(path)
+    assert leak.startswith('task.md: shows every line reference_solution.diff adds (1)')
+
+
 @pytest.mark.parametrize('kind', ['function', 'repo-patch'])
 def test_a_solution_whose_entry_cannot_load_scores_zero(
     kind: str, tmp_path: Path, local_dg: DeepGym

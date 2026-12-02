@@ -88,7 +88,9 @@ def test_builder_patch_probes_run_as_native_controls(
     details = checks['controls'].details
     assert reason in details
     if probe:
-        assert f'must_fail/{probe}: 4 of 4 runs wrong' in details
+        # A probe that ends with an error earned nothing, but is no evidence either.
+        count = 'not counted' if error else 'wrong'
+        assert f'must_fail/{probe}: 4 of 4 runs {count}' in details
     control = gym / 'controls' / 'must_fail' / 'deepgym_baseline'
     answer = control.read_text(encoding='utf-8')
     assert answer.strip() and answer != reference

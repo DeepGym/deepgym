@@ -32,7 +32,7 @@ CONTROLS_CHECK = 'controls'
 QA_RULES_VERSION = 7
 """Approval evidence version. Advance when an older passing report stops proving the gate."""
 
-_ALWAYS_NOTED = frozenset({DIFFICULTY_CHECK, MUTANTS_CHECK})
+_ALWAYS_NOTED = frozenset({CONTROLS_CHECK, DIFFICULTY_CHECK, MUTANTS_CHECK})
 """Checks whose details the table prints even when they pass: they carry a score."""
 
 _COLUMNS = {

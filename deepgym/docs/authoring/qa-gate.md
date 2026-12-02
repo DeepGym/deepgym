@@ -139,13 +139,18 @@ Each control runs exactly as the reference does, `1 + --reruns` times.
   finish with `error_type` equal to `None` and a score at or below `SCORE_TOLERANCE`
   (1e-6) to establish coverage. Any reward above tolerance fails the gate. An empty
   answer, a diff that fails to apply, or a crash supplies no shortcut evidence.
+  One crash is allowed: the starting state's own. If the untouched program already
+  fails some cases with an error, a shortcut may leave those cases as they are, with
+  the same `error_type` and the same error text. A partial fix that still crashes where
+  the unfixed code crashes is a fair shortcut. A case that newly reports only an error
+  is the shortcut's own failure, and the message names the first such case.
   If attacks were skipped and no designated shortcut qualifies, QA is inconclusive.
   For older case-based verifiers, a list containing only errors and no observed
   outputs also leaves coverage inconclusive. Record the actual result of a
   comparison so QA can distinguish it from a case that raised an exception.
 
 The shortcut must also produce a different graded outcome from a repeatable
-starting state. QA measures that state twice so a fresh session ID or another
+starting state. QA measures that state 8 times so a fresh session ID or another
 unstable observation cannot establish coverage. For a multi-turn environment
 QA uses its empty episode. For a repo-patch environment it
 grades the original files using a diff that inserts and removes zero bytes. A
@@ -156,12 +161,62 @@ log message, an extra ungraded file or a comment alone supplies no evidence.
 If the grader exposes only the same scalar zero for both runs, coverage remains
 inconclusive. Report case outcomes for the behavior your test actually measures.
 
+The 8 runs of the starting state do not have to agree case by case. A bug can be
+output that changes from run to run, such as the order of a set. The score, the
+reward components, the test exit status, the `error_type` and the list of cases must
+still repeat in every run. Once a case has changed between those runs, one replay that
+differs from the starting state proves nothing, because an unchanged program differs
+from it too. For such a starting state a shortcut counts when it is repeatable where
+it differs. QA replays it 8 times, or more if `--reruns` asks for more. The replays
+must all grade some case the same way, with an outcome that no starting run showed for
+that case. It can be a case that changed between the starting runs or one that never
+did: a case that passes in one run and times out in the next does not hide what the
+shortcut does to another case. The message names one case that changed and shows two
+of its results.
+
+Only repetition tells a shortcut from an unchanged program whose output varies, so
+this check works on odds, not proof. An unchanged program counts in two ways. Its 8
+starting runs can all agree by chance while every replay differs from them. Or its
+starting runs can differ while 8 replays all show, for some case, one outcome that no
+starting run showed for it. At `--reruns 1`, the fewest runs an approval takes, the
+program most likely to get through gives one output four times in five, and it counts
+in about 1 QA run in 150. At the default it is a program that gives one output two
+times in three, and it counts in about 1 in 2,000. Where six outputs are equally
+likely and none of them passes, it is about 1 in 300,000 at `--reruns 1` and 1 in
+400,000 at the default. Each case that varies on its own adds a chance of the second
+kind. It is largest for a case that shows one of two outcomes half the time: about 1
+in 33,000. A gym with 100 such cases lets an unchanged program count about 1 time in
+330. More replays make it rarer.
+
+What the messages mean:
+
+- `no repeatable starting grade`: QA could not grade the starting state 8 times and
+  compare. The untouched program got no verdict, ended with an error before any case
+  was graded, or its runs differ in score, reward components, test exit status,
+  `error_type` or the list of cases. For a repo patch it also appears when the
+  reference diff changes no existing file.
+- `N of M cases changed between the 8 runs of the starting state`: see the two
+  paragraphs above.
+- `no graded outcome differs from the starting state`: the shortcut graded exactly
+  like the untouched program, so it shows nothing.
+- `N of M runs not counted`: those runs earned zero, as they should, but gave no
+  evidence for the reason that follows. `N of M runs wrong` is a failed control.
+
+A passing `controls` line lists each control with the score its runs earned, for
+example `must_fail/typo.py scored 0`. Read it to see how many shortcuts a pass rests
+on, and whether a `must_fail` control only just stays below full marks. When the runs
+of the starting state differed, the line ends with how many cases changed and shows
+one of them. A case you did not expect there is graded differently from run to run.
+
 For the `test_infra_tampering` protective guard, name the file
 `controls/must_zero/test_infra_tampering.diff`. The file stem must match the typed
 `error_type` exactly on every replay, and the same zero-reward threshold applies.
 Text in a result or a `# expect:` match alone cannot establish that the guard ran.
 Builders can obtain the starting grade with `deepgym.qa.shortcut_baseline(env, dg, folder)`.
 Pass it as `starting=` to `deepgym.qa.shortcut_check(name, answer, result)` for each replay.
+First pass the grade and all of one control's results to
+`deepgym.qa.settled_baseline(starting, results)` and use what it returns. If the starting
+state's runs disagreed on some cases, it takes 8 or more results to settle them.
 For multi-turn controls, `deepgym.qa.replay_episode(env, actions, dg)` returns the
 executed trajectory and result. Supply the trajectory as `trajectory=`.
 The returned check carries the verdict and reason.

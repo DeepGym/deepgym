@@ -29,6 +29,21 @@
   Harbor live tests require an explicit provider in `DEEPGYM_LIVE_PROVIDERS`.
   Existing QA approvals need a fresh run under the updated rules.
 
+- QA shortcut checks accept two more kinds of gym. A starting state whose output
+  changes from run to run (the order of a set, say) is graded: QA replays each
+  `must_zero` control 8 times, and the control counts when those replays grade some
+  case the same way, with an outcome no starting run showed for that case. QA now
+  grades the starting state 8 times, not twice, so that an unchanged program whose
+  output varies is not taken for a shortcut by chance. A shortcut may leave the
+  starting state's own crash in place: a case that fails with the same error as in the
+  untouched program is not the shortcut's failure. Messages name a case that changed,
+  and say `N of M runs not counted` for runs that earned zero but gave no evidence.
+  A passing `controls` line lists each control with its score, and shows a case that
+  changed between the runs of the starting state when one did. `deepgym check` warns
+  when `task.md` shows every line the reference solution writes. Builders that replay
+  controls themselves call `deepgym.qa.settled_baseline`. See
+  `docs/authoring/qa-gate.md`.
+
 - Native repo-patch QA now requires execution evidence on every reference replay.
   Mutation testing applies behavioral edits to the fixed Python files and grades
   each resulting diff. Recheck older approvals under the new rules.

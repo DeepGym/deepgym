@@ -367,6 +367,7 @@ class RecordingSession:
         self.requests: list[CliRequest] = []
         self.finalizations = 0
         self.abandoned: list[tuple[str, str]] = []
+        self.replies: list[str] = []
 
     def abandon(self, error_type: str, detail: str) -> None:
         self.abandoned.append((error_type, detail))
@@ -374,6 +375,9 @@ class RecordingSession:
 
     def cut_short(self) -> None:
         self.truncated = True
+
+    def reply(self, text: str) -> None:
+        self.replies.append(text)
 
     def finalize_cli(self) -> None:
         self.finalizations += 1
@@ -435,6 +439,8 @@ def test_run_once_records_nested_events_without_replay(agent_type: type, name: s
     assert not any('secret-fixture' in arg for arg in session.requests[0].argv)
     assert session.finalizations == 1
     assert result.trajectory.final_observation.done
+    # What the CLI said last is the reply the final verifier reads.
+    assert result.final_text and session.replies == [result.final_text]
 
 
 @pytest.mark.parametrize('agent_type', [ClaudeCodeAgent, CodexAgent])
@@ -657,6 +663,9 @@ class SetupWriterBackend(SandboxBackend):
         self.events.append('verify')
         assert not self.writer_alive, 'grading ran while setup writer was alive'
         return VerifierOutput(0, '{"score":1.0,"passed":true}', '')
+
+    def write_reply(self, content: bytes) -> str:
+        return 'final_reply.txt'
 
     def run_cli(
         self,

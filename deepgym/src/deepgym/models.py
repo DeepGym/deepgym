@@ -515,7 +515,7 @@ class Action(BaseModel):
 
     content: str = ''
     """Code, shell command, file contents, text to type, key chord ('ctrl+s'),
-    or scroll direction (up/down/left/right)."""
+    scroll direction (up/down/left/right), or with ``done`` the agent's final reply."""
 
     events: tuple[dict[str, JsonValue], ...] = ()
     """Nested CLI stdout events, recorded once after execution; never replayed as actions."""

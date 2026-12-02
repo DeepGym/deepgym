@@ -114,9 +114,17 @@ in the trace depends on the agent:
   total is null.
 - **Every result of `score()`:** the last is the verdict, with `has_verdict`, and earlier
   ones stay in `prior_results`.
+- **The final reply:** `trace.final_reply` is the agent's
+  [final reply](environments/sessions.md#grading-the-agents-reply) as the final verifier
+  was given it at the last `score()`, so a task graded on the reply can be graded again
+  from its trace. It is the whole text, never cut; only tool credentials in it are
+  redacted, as they are in tool results. It is recorded before the grade, so a grade that
+  fails still leaves it. It is empty when the agent gave no reply, and null when none was
+  recorded: an episode never scored, or a single-turn attempt.
 
-Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.2); schema 1.0
-and 1.1 traces still load and export, without usage. Docker and Apple container report
+Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.3); schema 1.0
+to 1.2 traces still load and export, without the final reply, and 1.0 and 1.1 traces
+also without usage. Docker and Apple container report
 the image digest from the container, and Daytona from its snapshot; images Daytona
 builds, Modal, E2B and the local backend give a `digest_unavailable` reason instead.
 

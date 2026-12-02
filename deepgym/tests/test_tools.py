@@ -15,7 +15,7 @@ from deepgym.models import Action, MultiTurnEnvironment, RunResult
 from deepgym.qa.agents import do_everything, random_agent
 from deepgym.sandboxes import ExecResult
 from deepgym.session import LocalBackend, SandboxBackend, Session
-from deepgym.tools import REDACTED, HttpRoute, HttpTool, run_command
+from deepgym.tools import REDACTED, HttpRoute, HttpTool, redact, run_command
 from tests.http_app import API_KEY, BIG, ROUTES, App, app_env, app_session, tool
 
 
@@ -437,6 +437,15 @@ def test_redaction_keeps_the_record_json_and_its_protocol_types(app: App) -> Non
     assert response['status'] == 200 and isinstance(result['elapsed_ms'], float)
     assert dict(response['headers'])['X-Seen'] == REDACTED
     assert json.loads(response['body'])['raw']['X-API-KEY'] == REDACTED
+
+
+def test_plain_text_is_redacted_without_being_read_as_a_record() -> None:
+    """An agent's reply may be JSON of its own: it is never parsed, rewritten or refused."""
+    reply = f'{{"response": {{"headers": 5}},  "key": "{API_KEY}", "key": 1e3}}'
+
+    hidden = redact(reply, [tool('http://127.0.0.1')], plain=True)
+
+    assert hidden == reply.replace(API_KEY, REDACTED)
 
 
 def test_every_tools_credentials_are_redacted_from_every_record(app: App) -> None:

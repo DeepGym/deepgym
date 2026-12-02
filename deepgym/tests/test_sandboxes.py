@@ -725,6 +725,24 @@ def test_session_verifier_has_its_own_home_and_the_agents_by_name() -> None:
     assert 'DEEPGYM_AGENT_HOME=/home/dgagent' in variables
 
 
+def test_the_final_reply_reaches_the_verifiers_folder_before_the_verifier_runs() -> None:
+    """Root puts it where the verifier reads and the agent can't enter, and names it."""
+    box = FakeSandbox(network_blocked=True, answers=[_USERS])
+    uploads: list[tuple[str, bytes]] = []
+    box.upload = lambda content, path: uploads.append((path, content))  # type: ignore[method-assign]
+    env = MultiTurnEnvironment(task='t', final_verifier_code='print(1.0)')
+    session = Session(env, SandboxBackend(box))
+    session.start()
+    session.reply('Schmidt')
+    with contextlib.suppress(VerifierError):
+        session.score()
+
+    (reply, text), (script, _) = uploads[-2:]
+    assert (reply, text) == ('/opt/deepgym-verifier/final_reply.txt', b'Schmidt')
+    assert script.startswith('/opt/deepgym-verifier/') and script.endswith('.py')
+    assert f'DEEPGYM_FINAL_REPLY={reply}' in shlex.split(box.commands[-1])
+
+
 def test_session_write_file_is_staged_then_written_as_agent() -> None:
     box = FakeSandbox(network_blocked=True, answers=[_USERS])
     SandboxBackend(box).write_file('a/b.py', b'x')

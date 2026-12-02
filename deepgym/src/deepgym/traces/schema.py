@@ -8,8 +8,9 @@ verifier output) and every grade, the last of them the verdict.
 
 Schema 1.1 added the deepgym commit, the image digest the provider resolved (or why
 there is none) and every grade but the last. Schema 1.2 added each step's provider token
-usage and its cost, and the usage of model calls that led to no action. Traces written as
-1.0 or 1.1 still load, with those fields empty.
+usage and its cost, and the usage of model calls that led to no action. Schema 1.3 added
+the agent's final reply. Traces written under an earlier schema still load, with the
+later fields empty.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ from deepgym.models import (
 )
 from deepgym.sandboxes import SandboxImage
 
-TRACE_SCHEMA_VERSION = '1.2'
+TRACE_SCHEMA_VERSION = '1.3'
 
 NOT_RESOLVED = 'not resolved: no sandbox reported which image it booted'
 
@@ -366,7 +367,7 @@ class Trace(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    schema_version: Literal['1.0', '1.1', '1.2'] = TRACE_SCHEMA_VERSION
+    schema_version: Literal['1.0', '1.1', '1.2', '1.3'] = TRACE_SCHEMA_VERSION
     trace_id: str = Field(pattern=TRACE_ID_PATTERN)
     task: str
     provenance: Provenance
@@ -378,6 +379,13 @@ class Trace(BaseModel):
     prior_results: tuple[RunResult, ...] = ()
     """Earlier results of the final verifier, oldest first, each replaced by a later grade
     of the same final state: the episode's grades are ``(*prior_results, result)``."""
+
+    final_reply: str | None = None
+    """The agent's final reply as the final verifier was given it at the last ``score()``
+    (see ``Session.reply``), whole; only tool credentials in it are redacted, as in tool
+    results. A task graded on the reply can be graded again from it. Empty when the agent
+    gave no reply; None when none was recorded: an episode never scored, a single-turn
+    attempt (and in traces before schema 1.3)."""
 
     error: str | None = None
     """What ended the episode early, if anything did."""

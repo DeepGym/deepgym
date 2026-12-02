@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from deepgym import AsyncDeepGym, ComputerUseEnvironment, DeepGym
 from deepgym import session as session_module
+from deepgym.agents.base import AgentResult, Budget, BudgetTracker, play_episode
 from deepgym.cli_runtime import CliRequest
 from deepgym.exceptions import (
     ActionError,
@@ -26,6 +27,7 @@ from deepgym.exceptions import (
 from deepgym.models import Action, MultiTurnEnvironment, Observation, Trajectory
 from deepgym.sandboxes import SandboxDiedError, SandboxTimeoutError
 from deepgym.session import Session, _signals_done, failure_result, run_episode
+from deepgym.traces import AgentMeta
 
 PASS_VERIFIER = (
     'import json\n'
@@ -983,6 +985,231 @@ class TestDebugFixEnvironment:
         source = (DEBUG_FIX / 'verifier.py').read_text()
         assert 'load_solution' in source
         assert 'import buggy' not in source and 'from buggy' not in source
+
+
+# A task graded on the answer the agent gives: who placed the largest order. Its verifier also
+# wants the database as setup left it, which an agent that does nothing satisfies.
+SHOP_SETUP = (
+    'import sqlite3\n'
+    'db = sqlite3.connect("shop.db")\n'
+    'db.execute("create table orders (customer text, total real)")\n'
+    'db.executemany("insert into orders values (?, ?)", [("Meyer", 40.0), ("Schmidt", 90.0)])\n'
+    'db.commit()\n'
+)
+NAME_SCHMIDT = (
+    'import json, os, pathlib, sqlite3\n'
+    'orders = sqlite3.connect("shop.db").execute("select * from orders order by total")\n'
+    'unchanged = orders.fetchall() == [("Meyer", 40.0), ("Schmidt", 90.0)]\n'
+    'reply = pathlib.Path(os.environ["DEEPGYM_FINAL_REPLY"]).read_text(encoding="utf-8")\n'
+    'ok = unchanged and "Schmidt" in reply\n'
+    'print(json.dumps({"schema_version": "1.0", "score": float(ok), "passed": ok}))\n'
+)
+ANSWER_TASK = MultiTurnEnvironment(
+    task='Who placed the largest order? Reply with the customer name.',
+    setup_code=SHOP_SETUP,
+    final_verifier_code=NAME_SCHMIDT,
+)
+
+
+class ReplyingAgent:
+    """Do nothing in the sandbox and stop with *final_text*: through the shared tracker, as
+    the built-in agents do, or with a result the agent built itself."""
+
+    def __init__(self, final_text: str, *, tracked: bool = True) -> None:
+        self.final_text = final_text
+        self.tracked = tracked
+
+    def run(
+        self, session: Session, initial: Observation, *, task: str, budget: Budget
+    ) -> AgentResult:
+        if self.tracked:
+            return BudgetTracker(budget).result(session, 'completed', self.final_text)
+        return AgentResult(
+            trajectory=session.trajectory,
+            termination_reason='completed',
+            final_text=self.final_text,
+        )
+
+
+class TestFinalReply:
+    """The final verifier reads the agent's final reply, so a task can grade the answer."""
+
+    @pytest.mark.parametrize('tracked', [True, False])
+    def test_an_idle_agent_fails_a_task_graded_on_the_answer(
+        self, dg: DeepGym, tracked: bool
+    ) -> None:
+        """The database is as setup left it and no answer came: a verdict, and a fail."""
+        agent = ReplyingAgent('', tracked=tracked)
+
+        _, grade = dg.run_episode(ANSWER_TASK, agent, budget=Budget())
+
+        assert (grade.has_verdict, grade.passed, grade.score) == (True, False, 0.0)
+
+    @pytest.mark.parametrize('tracked', [True, False])
+    def test_an_agent_that_names_the_answer_passes(self, dg: DeepGym, tracked: bool) -> None:
+        agent = ReplyingAgent('The largest order is from Schmidt.', tracked=tracked)
+
+        _, grade = dg.run_episode(ANSWER_TASK, agent, budget=Budget())
+
+        assert (grade.passed, grade.score) == (True, 1.0)
+
+    def test_a_traced_episode_hands_the_reply_to_the_verifier(
+        self, dg: DeepGym, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
+
+        with dg.trace(ANSWER_TASK, AgentMeta(name='replying')) as traced:
+            _, grade = play_episode(
+                traced, ReplyingAgent('Schmidt'), task=ANSWER_TASK.task, budget=Budget()
+            )
+
+        assert grade.passed
+
+    def test_a_done_actions_content_is_the_reply(self, dg: DeepGym) -> None:
+        """For an episode driven through step(), as QA replays and the sessions API are."""
+        _, idle = dg.run_episode(ANSWER_TASK, _scripted(Action(action_type='done')))
+        _, named = dg.run_episode(
+            ANSWER_TASK, _scripted(Action(action_type='done', content='Schmidt'))
+        )
+
+        assert (idle.has_verdict, idle.passed, idle.score) == (True, False, 0.0)
+        assert named.passed
+
+    def test_the_reply_file_is_kept_out_of_the_work_directory(self, dg: DeepGym) -> None:
+        """A verifier that compares the agent's files with what it expects finds no extra one."""
+        code = (
+            'import json, os\n'
+            'reply = os.path.realpath(os.environ["DEEPGYM_FINAL_REPLY"])\n'
+            'ok = os.listdir(".") == [] and not reply.startswith(os.path.realpath(".") + os.sep)\n'
+            'print(json.dumps({"score": float(ok), "passed": ok}))\n'
+        )
+        env = MultiTurnEnvironment(task='t', final_verifier_code=code)
+
+        _, result = dg.run_episode(env, _scripted(Action(action_type='done', content='hi')))
+
+        assert result.passed
+
+    def test_a_verifier_that_crashes_on_the_reply_is_the_agents_zero(self, dg: DeepGym) -> None:
+        """Reading the reply is reading the agent's output: a reply can't break its way out."""
+        parse = (
+            'import json, os\n'
+            'json.loads(open(os.environ["DEEPGYM_FINAL_REPLY"]).read())\n' + PASS_VERIFIER
+        )
+        env = MultiTurnEnvironment(task='t', final_verifier_code=parse)
+
+        _, result = dg.run_episode(env, _scripted(Action(action_type='done', content='oops')))
+
+        assert (result.has_verdict, result.score, result.error_type) == (
+            True,
+            0.0,
+            'solution_error',
+        )
+
+    def test_a_reply_counts_as_output_from_an_agent_that_never_acted(self, dg: DeepGym) -> None:
+        """Its work directory is untouched, but what the verifier printed came from its reply."""
+        echo = 'import os\nprint(open(os.environ["DEEPGYM_FINAL_REPLY"]).read())\n'
+        env = MultiTurnEnvironment(task='t', final_verifier_code=echo)
+        with dg.session(env) as session:
+            session.start()
+            session.reply('not a verdict')
+            result = session.score()
+
+        assert (result.has_verdict, result.score, result.error_type) == (
+            True,
+            0.0,
+            'solution_error',
+        )
+
+    @pytest.mark.parametrize(
+        ('ends', 'error_type'),
+        [
+            ('import time\ntime.sleep(30)\n', 'solution_timeout'),
+            ('import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n', 'solution_error'),
+        ],
+        ids=['hangs', 'killed'],
+    )
+    @pytest.mark.parametrize('reads', [True, False], ids=['after_reading', 'before'])
+    def test_a_verifier_that_breaks_on_the_reply_alone_is_the_agents_zero(
+        self,
+        dg: DeepGym,
+        monkeypatch: pytest.MonkeyPatch,
+        ends: str,
+        error_type: str,
+        reads: bool,
+    ) -> None:
+        """A reply the verifier read can be why it hung or was killed, also from an agent that
+        never acted. Before it read the reply, nothing of the agent's was in play: ours."""
+        monkeypatch.setattr('deepgym.session.DEADLINE_GRACE_S', 0)
+        read = 'import os\nopen(os.environ["DEEPGYM_FINAL_REPLY"]).read()\n' if reads else ''
+        env = MultiTurnEnvironment(task='t', timeout_per_step=1, final_verifier_code=read + ends)
+        with dg.session(env) as session:
+            session.start()
+            session.reply('Schmidt')
+            if not reads:
+                with pytest.raises(VerifierError):
+                    session.score()
+                return
+            result = session.score()
+
+        assert (result.score, result.has_verdict, result.error_type) == (0.0, True, error_type)
+
+    @pytest.mark.parametrize(
+        ('failure', 'raised'),
+        [
+            (SandboxTimeoutError('command exceeded 30s'), VerifierError),
+            (SandboxDiedError('the sandbox ran out of memory'), None),
+            (SandboxExpiredError('the sandbox reached its provider lifetime'), SandboxExpiredError),
+            (session_module.VerifierUploadError('the disk is full'), VerifierError),
+        ],
+        ids=['lost_timeout', 'sandbox_died', 'lifetime_ran_out', 'upload_failed'],
+    )
+    @pytest.mark.parametrize('reply', ['', 'Schmidt'], ids=['idle', 'replied'])
+    def test_a_reply_is_not_an_action_in_the_sandbox(
+        self,
+        dg: DeepGym,
+        monkeypatch: pytest.MonkeyPatch,
+        failure: Exception,
+        raised: type[Exception] | None,
+        reply: str,
+    ) -> None:
+        """A failure that shows nothing of what the verifier read (a timeout whose output the
+        provider lost, a sandbox that died, a lifetime that ran out, an upload it refused) is
+        the agent's doing only once it acted in the sandbox. A reply alone never touched it,
+        so none of these is the agent's zero: no verdict."""
+        env = MultiTurnEnvironment(task='t', final_verifier_code=PASS_VERIFIER)
+
+        def fails(*args: object, **kwargs: object) -> None:
+            raise failure
+
+        with dg.session(env) as session:
+            session.start()
+            session.reply(reply)
+            monkeypatch.setattr(session._backend, 'verify', fails)
+            if raised is not None:
+                with pytest.raises(raised):
+                    session.score()
+                return
+            result = session.score()
+
+        assert (result.has_verdict, result.error_type) == (False, 'sandbox_error')
+
+    def test_a_done_action_is_an_action_also_when_it_carries_the_reply(
+        self, dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A ``done`` step is on the trajectory like any other, so an agent that gave its
+        reply with one has acted: a timeout whose output was lost is then its judged 0."""
+        env = MultiTurnEnvironment(task='t', final_verifier_code=PASS_VERIFIER)
+
+        def lost(*args: object, **kwargs: object) -> None:
+            raise SandboxTimeoutError('command exceeded 30s')
+
+        with dg.session(env) as session:
+            session.start()
+            session.step(Action(action_type='done', content='Schmidt'))
+            monkeypatch.setattr(session._backend, 'verify', lost)
+            result = session.score()
+
+        assert (result.has_verdict, result.error_type) == (True, 'policy_sandbox_failure')
 
 
 class TestSessionGuards:

@@ -10,6 +10,11 @@ drive the Claude Code and Codex CLIs inside the sandbox; there is no Claude Agen
 integration. The computer agents and the API tool agents run on the host and drive the
 sandbox through the Session.
 
+Every agent hands its `final_text`, the last thing the model said, to the session as the
+reply the final verifier can read, so a task can be graded on the answer the agent gave.
+An agent that gives no reply leaves that file empty. See
+[grading the agent's reply](environments/sessions.md#grading-the-agents-reply).
+
 An episode that stops through nothing the policy did gets no verdict, never a 0:
 `termination_reason` is `provider_error` when the model provider or the network failed (a
 dropped or cut stream, a 5xx, 429 or overloaded error, our credentials refused) and

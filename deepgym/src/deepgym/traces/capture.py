@@ -2,10 +2,11 @@
 
 Each trace is an append-only JSONL file of events: ``start`` (provenance and task),
 ``reset`` (the first observation), one ``step`` per action, ``usage`` for usage on no
-step and ``usage_incomplete`` once a model call reported none, one ``result`` per grade
-(the last is the verdict) and ``end``. Every event is flushed when it happens, so a crash
-loses at most the record being written. :func:`load_trace` rebuilds a :class:`Trace` from
-whatever reached the disk; a trace that was never scored is incomplete.
+step and ``usage_incomplete`` once a model call reported none, the agent's ``final_reply``
+before each grade, one ``result`` per grade (the last is the verdict) and ``end``. Every
+event is flushed when it happens, so a crash loses at most the record being written.
+:func:`load_trace` rebuilds a :class:`Trace` from whatever reached the disk; a trace that
+was never scored is incomplete.
 """
 
 from __future__ import annotations
@@ -115,6 +116,7 @@ class TracedSession:
         self._initial: Observation | None = None
         self._steps: list[TraceStep] = []
         self._results: list[RunResult] = []
+        self._final_reply: str | None = None
         self._unattached: list[tuple[Usage, float | None]] = []
         self._usage_complete = True
         self._error: str | None = None
@@ -158,6 +160,7 @@ class TracedSession:
                 steps=tuple(self._steps),
                 result=self._results[-1] if self._results else None,
                 prior_results=tuple(self._results[:-1]),
+                final_reply=self._final_reply,
                 error=self._error,
                 unattached_usage=usage,
                 unattached_cost_usd=cost_usd,
@@ -296,6 +299,12 @@ class TracedSession:
             self._check_open()
             self._session.cut_short()
 
+    def reply(self, text: str) -> None:
+        """Keep the agent's final reply for the final verifier, as :meth:`Session.reply`;
+        :meth:`score` records it."""
+        with self._lock:
+            self._session.reply(text)
+
     def finalize_cli(self) -> None:
         """Finalize CLI containment without inventing an action in the trace.
 
@@ -389,7 +398,9 @@ class TracedSession:
         """Run the final verifier and record its result.
 
         Calling it again grades the same final state again. Every result is kept: the
-        last is the trace's verdict, the others its ``prior_results``.
+        last is the trace's verdict, the others its ``prior_results``. The agent's final
+        reply is recorded before each grade (see :attr:`Trace.final_reply`), so the trace
+        has it even when the grade fails.
 
         Raises:
             DeepGymError: If the trace is closed or the episode never started.
@@ -399,6 +410,8 @@ class TracedSession:
             self._check_open()
             if self._initial is None:
                 raise DeepGymError('The episode never started; call start() first')
+            self._final_reply = self._session.final_reply
+            self._write({'event': 'final_reply', 'text': self._final_reply})
             result = self._recorded(self._session.score)
             self._results.append(result.model_copy(deep=True))
             self._write({'event': 'result', 'result': self._results[-1]})
@@ -531,6 +544,8 @@ def load_trace(path: Path) -> Trace:
                 fields['provenance']['agent']['version'] = event['version']
             case 'result':
                 results.append(event['result'])
+            case 'final_reply':
+                fields['final_reply'] = event['text']
             case 'usage':
                 record = _UsageEvent.model_validate(event)
                 unattached.append((record.usage, record.cost_usd))
@@ -583,7 +598,7 @@ def read_summary(path: Path) -> TraceSummary:
                 steps += 1
             case 'reset':
                 started = True
-            case 'usage' | 'usage_incomplete':
+            case 'usage' | 'usage_incomplete' | 'final_reply':
                 pass
             case 'agent_version':
                 provenance['agent']['version'] = event['version']
@@ -650,6 +665,7 @@ def write_trace(trace: Trace, path: Path | None = None) -> Path:
     path = path or traces_dir() / f'{trace.trace_id}.jsonl'
     head = trace.model_dump(include={'schema_version', 'trace_id', 'task', 'provenance'})
     reset = () if trace.initial_observation is None else (trace.initial_observation,)
+    final_reply = () if trace.final_reply is None else (trace.final_reply,)
     grades = () if trace.result is None else (*trace.prior_results, trace.result)
     usage = trace.unattached_usage
     unattached = (
@@ -661,6 +677,7 @@ def write_trace(trace: Trace, path: Path | None = None) -> Path:
         *({'event': 'step', 'step': step} for step in trace.steps),
         *({'event': 'usage', **record.model_dump()} for record in unattached),
         *(() if trace.usage_complete else ({'event': 'usage_incomplete'},)),
+        *({'event': 'final_reply', 'text': reply} for reply in final_reply),
         *({'event': 'result', 'result': result} for result in grades),
         {'event': 'end', 'error': trace.error, 'finished_at': trace.finished_at},
     ]

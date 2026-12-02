@@ -90,6 +90,42 @@ cleared, no-new-privs and an empty capability bounding set. Images without sudo,
 the default `python:3.12-slim`, have no `deepgym_solution` in sessions, and neither do
 Docker sessions: Docker runs them with no-new-privileges, which blocks sudo.
 
+## Grading the agent's reply
+
+A final verifier finds the agent's final reply in the file named by `DEEPGYM_FINAL_REPLY`:
+what the agent said when it finished, apart from anything it did in the sandbox. Use it for
+a task whose answer is the reply itself.
+
+```python
+import json, os, pathlib
+
+reply = pathlib.Path(os.environ['DEEPGYM_FINAL_REPLY']).read_text(encoding='utf-8')
+ok = 'Schmidt' in reply
+print(json.dumps({'score': float(ok), 'passed': ok}))
+```
+
+- The agent harnesses hand over their `final_text` (see
+  [agents](../agent-harnesses.md)): the last message of a Claude Code or Codex run, or the
+  closing text of an API agent. An episode driven through `step()` gives its reply as the
+  `content` of its `done` action, which also works in `reference_actions.json` and over
+  HTTP. `session.reply(text)` sets it directly. The last reply given counts.
+- The file is always there, and empty when the agent gave no reply. So an agent that does
+  nothing fails a task that needs an answer, as long as the verifier grades the reply: a
+  check that only compares the sandbox with how setup left it passes an agent that did
+  nothing.
+- The file is UTF-8 text, kept out of the agent's work directory. In a sandbox it is in the
+  verifier's folder, which the agent can't enter.
+- Reading it counts as reading the agent's output, also when the agent replied without
+  acting: a verifier that then crashes, hangs or prints no verdict scores 0, as in the next
+  section.
+- A reply is not an action in the sandbox. When the agent replied and took no action, a
+  sandbox that dies under the final verifier, or a verifier timeout whose output was lost,
+  has no verdict: the agent never touched the sandbox, so neither is its doing. A `done`
+  action counts as an action, also when it carries the reply.
+- A [trace](../traces.md#what-a-trace-holds) keeps the reply as `trace.final_reply`, with
+  tool credentials redacted, so the task can be graded again from the trace.
+- A step verifier does not get it.
+
 ## Step rewards and verdicts
 
 - A step verifier gets the step's output in the file named by `STEP_OUTPUT_PATH` and the

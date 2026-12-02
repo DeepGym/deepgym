@@ -21,6 +21,7 @@ from deepgym.exceptions import ActionError, DeepGymError, SandboxError, Verifier
 from deepgym.models import Action, Environment, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.sandboxes import SandboxImage
 from deepgym.session import LOCAL_IMAGE, LocalBackend, Session
+from deepgym.tools import REDACTED
 from deepgym.traces import (
     AgentMeta,
     EnvFingerprint,
@@ -47,6 +48,7 @@ from deepgym.traces.schema import (
     sha256_text,
     sum_usage,
 )
+from tests.http_app import API_KEY, BIG, app_env
 from tests.trace_samples import (
     ENV,
     crashed_trace,
@@ -75,6 +77,16 @@ WRITE_ENV = MultiTurnEnvironment(
     step_verifier_code=STEP_VERIFIER,
     final_verifier_code=FINAL_VERIFIER,
     max_steps=4,
+)
+# Final verifier: passes any reply and says which bytes it read, as their SHA-256.
+REPLY_VERIFIER = (
+    'import hashlib, json, os, pathlib\n'
+    'reply = pathlib.Path(os.environ["DEEPGYM_FINAL_REPLY"]).read_bytes()\n'
+    'print(json.dumps({"score": 1.0, "passed": True,'
+    ' "details": hashlib.sha256(reply).hexdigest()}))\n'
+)
+ANSWER_ENV = MultiTurnEnvironment(
+    name='answer', task='Who placed the largest order?', final_verifier_code=REPLY_VERIFIER
 )
 AGENT = AgentMeta(name='scripted', version='1', model='none', sampling={'temperature': 0.0})
 
@@ -197,6 +209,14 @@ class TestSchema:
     def test_unknown_schema_version_rejected(self) -> None:
         with pytest.raises(ValidationError):
             Trace.model_validate({**graded_trace().model_dump(), 'schema_version': '2.0'})
+
+    @pytest.mark.parametrize('version', ['1.0', '1.1', '1.2'])
+    def test_a_trace_from_before_the_final_reply_loads_without_one(self, version: str) -> None:
+        older = graded_trace().model_dump(exclude={'final_reply'})
+
+        trace = Trace.model_validate({**older, 'schema_version': version})
+
+        assert trace.final_reply is None
 
     def test_non_finite_case_timing_survives_a_round_trip(self) -> None:
         result = RunResult.model_validate_json(
@@ -486,7 +506,7 @@ class TestProvenance:
 
         provenance = trace.provenance
         head = subprocess.run(['git', '-C', str(SRC), 'rev-parse', 'HEAD'], capture_output=True)
-        assert trace.schema_version == '1.2'
+        assert trace.schema_version == '1.3'
         assert provenance.deepgym_version == deepgym.__version__
         assert provenance.deepgym_commit == (head.stdout.decode().strip() or None)
         assert (provenance.deepgym_commit, provenance.deepgym_dirty) == deepgym_checkout()
@@ -498,7 +518,7 @@ class TestProvenance:
         (parquet,) = pq.read_table(tmp_path / 'traces.parquet').to_pylist()
         atif = json.loads((tmp_path / 'atif' / f'{trace.trace_id}.json').read_text())
         for exported in (jsonl, json.loads(parquet['trace']), atif['extra']['deepgym']):
-            assert exported['schema_version'] == '1.2'
+            assert exported['schema_version'] == '1.3'
             assert Provenance.model_validate(exported['provenance']) == provenance
 
     def test_git_checkout(self, tmp_path: Path) -> None:
@@ -787,6 +807,57 @@ class TestCapture:
 
         trace = load_trace(tr.path)
         assert trace.result is None and trace.error.startswith('VerifierError')
+
+    @pytest.mark.parametrize(
+        'reply',
+        ['', 'Schmidt', '{"a":1,  "response": {"headers": 5}, "a": 2}', BIG + ' é', 'a\ud800b'],
+        ids=['none', 'text', 'json', 'long', 'lone_surrogate'],
+    )
+    def test_the_final_reply_is_recorded_as_the_verifier_read_it(
+        self, dg: DeepGym, reply: str
+    ) -> None:
+        """Whole, and never read as JSON; what UTF-8 can't hold is the '?' it is in the file."""
+        recorded = reply.replace('\ud800', '?')
+
+        with dg.trace(ANSWER_ENV, AGENT) as tr:
+            tr.start()
+            unscored = tr.trace.final_reply
+            tr.reply(reply)
+            result = tr.score()
+
+        trace = load_trace(tr.path)
+        assert trace == tr.trace
+        assert (unscored, trace.final_reply) == (None, recorded)
+        assert result.output == sha256_text(recorded)  # the bytes the verifier read
+        assert read_summary(tr.path) == TraceSummary.of(trace)
+
+    def test_tool_credentials_are_redacted_from_the_recorded_final_reply(self, dg: DeepGym) -> None:
+        """As in a tool's result; the verifier still reads the reply as the agent gave it."""
+        reply = f'{{"key":  "{API_KEY}"}}'
+        env = app_env('http://127.0.0.1', final_verifier_code=REPLY_VERIFIER)
+
+        with dg.trace(env, AGENT) as tr:
+            tr.start()
+            tr.reply(reply)
+            result = tr.score()
+
+        assert result.output == sha256_text(reply)
+        assert load_trace(tr.path).final_reply == f'{{"key":  "{REDACTED}"}}'
+        assert API_KEY not in tr.path.read_text()
+
+    def test_the_final_reply_is_recorded_before_a_grade_that_raises(self, dg: DeepGym) -> None:
+        """Given as a done action's content here, which the session takes through step()."""
+        env = WRITE_ENV.model_copy(update={'final_verifier_code': 'print("garbage")'})
+
+        with dg.trace(env, AGENT) as tr:
+            tr.start()
+            tr.step(Action(action_type='done', content='Schmidt'))
+            with pytest.raises(VerifierError):
+                tr.score()
+
+        trace = load_trace(tr.path)
+        assert trace == tr.trace
+        assert (trace.result, trace.final_reply) == (None, 'Schmidt')
 
     def test_no_final_verifier_is_no_verdict(self, dg: DeepGym) -> None:
         env = WRITE_ENV.model_copy(update={'final_verifier_code': ''})
@@ -1189,6 +1260,13 @@ class TestReadSummary:
     def test_written_trace_with_unattached_and_incomplete_usage(self, tmp_path: Path) -> None:
         trace = graded_trace().model_copy(update={'usage_complete': False})
         path = write_trace(trace, tmp_path / 'usage.jsonl')
+
+        assert load_trace(path) == trace
+        assert read_summary(path) == TraceSummary.of(trace)
+
+    def test_written_trace_with_a_final_reply(self, tmp_path: Path) -> None:
+        trace = graded_trace().model_copy(update={'final_reply': 'Schmidt'})
+        path = write_trace(trace, tmp_path / 'reply.jsonl')
 
         assert load_trace(path) == trace
         assert read_summary(path) == TraceSummary.of(trace)

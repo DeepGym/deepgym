@@ -40,7 +40,8 @@ Mapping, one ATIF document per trace:
 * Screenshots are PNG files under ``images/<trace_id>/`` next to the document, referenced
   from ``image`` content parts, as the spec's storage convention says.
 * Root ``extra.deepgym`` holds the trace schema version, provenance, final result and
-  any ``prior_results``, status, ``has_verdict``, error and finish time.
+  any ``prior_results``, the agent's ``final_reply``, status, ``has_verdict``, error and
+  finish time.
 """
 
 from __future__ import annotations

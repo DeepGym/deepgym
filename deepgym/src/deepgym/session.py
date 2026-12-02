@@ -130,6 +130,10 @@ _MAX_ARCHIVE_BYTES = 256 << 20
 _AGENT_KEEP = ('LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TZ')
 _DISPLAY = ':0'
 _STEP_OUTPUT = '_step_output.txt'
+# Names, for a final verifier, the file with the agent's final reply (see Session.reply):
+# always there, empty when the agent gave none, and never in the agent's work directory.
+_FINAL_REPLY_ENV = 'DEEPGYM_FINAL_REPLY'
+_FINAL_REPLY_FILE = 'final_reply.txt'
 # errno names for a write the agent's own files block (a folder where the file goes, a file
 # where a folder goes, a link or mode it set, a name too long, a FIFO with no reader), raised
 # before any byte is written. Any other write failure is the sandbox's. Names, as the
@@ -156,7 +160,8 @@ with os.fdopen(fd, 'wb') as out:
 
 
 class VerifierUploadError(SandboxError):
-    """Raise when the provider fails to take a session verifier's code.
+    """Raise when the provider fails to take a session verifier's code, or its copy of the
+    agent's final reply.
 
     It goes to the verifier's own folder, but on the disk the agent shares, so once the
     agent has acted it may be why (it filled the disk or its inodes): as for any write
@@ -211,6 +216,11 @@ class SessionBackend(Protocol):
         for the code it loads; the verifier gets ``DEADLINE_GRACE_S`` more to report. Its
         stdout and stderr come back apart, so only stdout can carry a verdict.
         """
+        ...
+
+    def write_reply(self, content: bytes) -> str:
+        """Write the agent's final reply where a verifier can read it and the agent can't
+        write, and return the file's path."""
         ...
 
     def start_desktop(self) -> None:
@@ -341,6 +351,12 @@ class LocalBackend:
         }
         command = _inline_python(self.python, code)
         return self._run(command, timeout + DEADLINE_GRACE_S, {**runtime, **(env or {})})
+
+    def write_reply(self, content: bytes) -> str:
+        """Write *content* beside the runtime, outside the work directory; return its path."""
+        path = self._runtime.with_name(_FINAL_REPLY_FILE)
+        path.write_bytes(content)
+        return str(path)
 
     def start_desktop(self) -> None:
         """Refuse: the local backend has no display."""
@@ -913,12 +929,7 @@ class SandboxBackend:
         )
         # The deadline is set by the sandbox's own clock, as the judge's is.
         deadline = f'export DEEPGYM_DEADLINE=$(( $(date +%s) + {timeout} ))'
-        try:
-            self._sandbox.upload(code.encode('utf-8'), script)
-        except (SandboxDiedError, SandboxExpiredError):
-            raise
-        except Exception as exc:
-            raise VerifierUploadError(f'Could not upload the verifier: {exc}') from exc
+        self._upload_for_verifier('the verifier', code.encode('utf-8'), script)
         done = self._sandbox.exec(
             trusted(
                 f'{deadline}; {command}; status=$?; rm -f {script}; exit $status',
@@ -935,6 +946,32 @@ class SandboxBackend:
             timeout=timeout + DEADLINE_GRACE_S,
         )
         return VerifierOutput(done.exit_code, *split_wrapped_output(done.output, marker))
+
+    def write_reply(self, content: bytes) -> str:
+        """Upload *content* to the verifier's folder, which the agent can't enter, and
+        return its path.
+
+        Raises:
+            SandboxError: If the sandbox stopped (see :class:`~deepgym.sandboxes.Sandbox`).
+            VerifierUploadError: If the provider fails to take it.
+        """
+        path = f'{_VERIFIER_DIR}/{_FINAL_REPLY_FILE}'
+        self._upload_for_verifier("the verifier's copy of the agent's reply", content, path)
+        return path
+
+    def _upload_for_verifier(self, what: str, content: bytes, path: str) -> None:
+        """Upload *content* to *path* in the verifier's folder.
+
+        Raises:
+            SandboxError: If the sandbox stopped (see :class:`~deepgym.sandboxes.Sandbox`).
+            VerifierUploadError: If the provider fails to take it.
+        """
+        try:
+            self._sandbox.upload(content, path)
+        except (SandboxDiedError, SandboxExpiredError):
+            raise
+        except Exception as exc:
+            raise VerifierUploadError(f'Could not upload {what}: {exc}') from exc
 
     def start_desktop(self) -> None:
         """Start the desktop with its session and apps running as the agent, offline.
@@ -1105,6 +1142,8 @@ class Session:
         # The episode's result, once a failed step fixed it (see step()).
         self._failed_result: RunResult | None = None
         self._cut_short = False
+        # The agent's final reply, for the final verifier (see reply()).
+        self._reply = ''
         # The session's start, and the seconds spent applying the agent's actions since.
         self._opened = time.monotonic()
         self._acting_s = 0.0
@@ -1144,6 +1183,15 @@ class Session:
     def failed_result(self) -> RunResult | None:
         """The result a failed step fixed (see :meth:`step`); None while no step failed."""
         return self._failed_result
+
+    @property
+    def final_reply(self) -> str:
+        """The agent's final reply (see :meth:`reply`) as a record keeps it: the whole text of
+        the file the final verifier reads, with every tool credential redacted as in a tool's
+        result (see :func:`~deepgym.tools.redact`). Empty while the agent gave none."""
+        # As score() writes the file: a lone surrogate in the model's text is a '?'.
+        text = self._reply.encode('utf-8', 'replace').decode('utf-8')
+        return redact(text, self._env.tools, plain=True)
 
     @property
     def sandbox_id(self) -> str:
@@ -1272,8 +1320,22 @@ class Session:
                 # Here an ActionError means the agent's own files blocked the step's output.
                 self._end(action, observation, exc)
                 raise
+            if action.action_type == 'done' and action.content:
+                self._reply = action.content
             self._record(action, observation, reward=reward, done=done)
             return StepResult(observation, reward, done)
+
+    def reply(self, text: str) -> None:
+        """Keep *text* as the agent's final reply: what it said when it finished, apart from
+        anything it did in the sandbox.
+
+        :meth:`score` hands it to the final verifier in the file ``DEEPGYM_FINAL_REPLY``
+        names, so a task can be graded on the answer the agent gave. The agent harnesses
+        call this with their ``final_text``; a ``done`` action's content counts the same
+        way, for an episode driven through :meth:`step`. The last reply given is kept.
+        """
+        with self._lock:
+            self._reply = text
 
     def run_cli(self, request: CliRequest, on_event: EventObserver) -> CliExecution:
         """Record one real CLI action with nested events, without replaying its commands.
@@ -1417,6 +1479,14 @@ class Session:
         after reading the agent's output (``solution_timeout``), and a provider lifetime the
         agent's own actions ran out (see :meth:`_ran_out_the_clock`).
 
+        The verifier finds the agent's final reply (see :meth:`reply`) in the file that
+        ``DEEPGYM_FINAL_REPLY`` names: always there, empty when the agent gave none, and where
+        the agent can't write. Reading it is reading the agent's output, as reading its
+        work directory is, also when the agent replied without acting in the sandbox. A reply
+        is not an action there, though: for an agent that replied and took no action, a
+        sandbox that dies and a timeout whose output was lost have no verdict, as before any
+        action. A ``done`` action is an action, also when it carries the reply.
+
         Every tool write sent may still change the app after its response (a queued job, a
         write whose runner was stopped), so the environment's ``root_tool_settle`` settles
         them first. If it can't (none declared, or it fails), the episode gets no verdict
@@ -1456,7 +1526,12 @@ class Session:
         mark = uuid4().hex
         try:
             code = self._env.final_verifier_code
-            (exit_code, stdout, stderr), consulted = self._verify(code, mark, acted=acted)
+            # Always valid UTF-8: a lone surrogate in the model's text is written as '?'.
+            reply = self._backend.write_reply(self._reply.encode('utf-8', 'replace'))
+            # A reply is output the verifier can read, but never an action in the sandbox.
+            (exit_code, stdout, stderr), consulted = self._verify(
+                code, mark, {_FINAL_REPLY_ENV: reply}, acted=acted, replied=bool(self._reply)
+            )
         except SandboxDiedError as exc:
             if not acted:
                 return error_result(exc, self.sandbox_id)
@@ -1763,49 +1838,61 @@ class Session:
         return score
 
     def _verify(
-        self, code: str, mark: str, env: dict[str, str] | None = None, *, acted: bool = True
+        self,
+        code: str,
+        mark: str,
+        env: dict[str, str] | None = None,
+        *,
+        acted: bool = True,
+        replied: bool = False,
     ) -> tuple[VerifierOutput, bool]:
         """Run session verifier *code* against the sandbox as it stands.
 
         It gets a fresh ``DEEPGYM_CONSULTED`` mark in its code (see :func:`_guarded`). It
         prints the mark plus ``:start`` before any of its code runs, and the mark itself once
-        the agent's output is in play (it read the agent's work directory, ran a program there
-        or on the agent's files, or started the agent's code, see
+        the agent's output is in play (it read the agent's work directory or final reply, ran
+        a program in that directory or on the agent's files, or started the agent's code, see
         :func:`~deepgym.verifier_template.guard_crashes`). Both come as ``\\n<line>\\n`` and
         are cut from its stdout exactly, so what it printed reads as if they weren't there.
         After the mark, a timeout is the agent's judged 0 (``solution_timeout``, as in a single
         run, see :func:`~deepgym.sandbox.solution_timeout`), and so is the verifier being
-        killed (``solution_error``). So is a timeout whose output the backend lost (no start
-        line), since nothing then shows the verifier hadn't read the agent's output. A judged
-        0 comes back as if the verifier had printed it. All of that needs an agent that has
-        *acted*: before any action, its work directory holds only what the environment put
-        there, so none of these failures is its doing (a :class:`VerifierError`).
+        killed (``solution_error``). A judged 0 comes back as if the verifier had printed it.
+        The mark counts only when there is output of the agent's to read: it *acted*, or it
+        *replied* (a final verifier is handed the reply). Before either, the work directory
+        holds only what the environment put there, so neither failure is the agent's doing
+        (a :class:`VerifierError`).
+
+        A timeout whose output the backend lost (no start line) shows nothing of what the
+        verifier read. Once the agent *acted* in the sandbox it may be why, so that is its
+        judged 0 too (``policy_sandbox_failure``). A reply alone is no action there: then
+        the lost output is the provider's failure, and there is no verdict.
 
         Returns:
             What the verifier printed, and whether it read the agent's output.
 
         Raises:
-            VerifierError: If the verifier timed out before the mark, or failed in any of
-                these ways before the agent acted.
+            VerifierError: If the verifier timed out before the mark, failed in any of these
+                ways before the agent acted or replied, or timed out with its output lost
+                before the agent acted.
         """
         consulted, started = f'\n{mark}\n', f'\n{mark}:start\n'
         timeout = self._env.timeout_per_step
         try:
             exit_code, stdout, stderr = self._backend.verify(_guarded(code, mark), timeout, env)
         except SandboxTimeoutError as exc:
+            if (acted or replied) and consulted in exc.output:
+                return _reported(solution_timeout(timeout)), True
             if not acted:
                 raise VerifierError(
                     f'The verifier timed out before the agent acted: {exc}'
                 ) from exc
-            if consulted in exc.output:
-                return _reported(solution_timeout(timeout)), True
             if started not in exc.output:
                 details = f'The verifier timed out and nothing it printed came back: {exc}'
                 return _reported(_judged_zero(details, 'policy_sandbox_failure')), True
             raise VerifierError(
                 f"The verifier timed out before it read the agent's output: {exc}"
             ) from exc
-        read = acted and consulted in stdout
+        read = (acted or replied) and consulted in stdout
         if read and not 0 <= exit_code < 128:
             details = f"The verifier was killed (exit {exit_code}) handling the agent's output"
             return _reported(_judged_zero(details, 'solution_error')), True

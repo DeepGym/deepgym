@@ -408,7 +408,7 @@ class HttpTool(BaseModel):
         }
 
 
-def redact(text: str, tools: Iterable[HttpTool]) -> str:
+def redact(text: str, tools: Iterable[HttpTool], *, plain: bool = False) -> str:
     """Return a runner's record (or any text) with the credentials an app may echo
     redacted, where the session records it: every credential of every one of *tools*,
     whichever tool's call the record is of.
@@ -421,6 +421,9 @@ def redact(text: str, tools: Iterable[HttpTool]) -> str:
     searched, so it stays JSON with its numbers and booleans (a credential ``200`` leaves
     status 200 alone); its keys are the runner's or the model's, never the app's. A body
     that isn't UTF-8 is searched in its bytes, then base64-encoded again.
+
+    With *plain*, the text is never read as a record: it comes back character for character
+    but for the credentials replaced. An agent's reply may be JSON of its own.
     """
     headers = [
         (name, secret.get_secret_value()) for tool in tools for name, secret in tool.headers.items()
@@ -442,7 +445,7 @@ def redact(text: str, tools: Iterable[HttpTool]) -> str:
         return value
 
     try:
-        record = json.loads(text)
+        record = None if plain else json.loads(text)
     except ValueError:
         record = None
     if not isinstance(record, dict):

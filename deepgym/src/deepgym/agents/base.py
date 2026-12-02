@@ -151,7 +151,8 @@ def play_episode(
 
     An agent that stopped through nothing the policy did (``provider_error``,
     ``setup_error``) gets no verdict, whichever agent it is; one the harness cut short
-    (:data:`CUT_SHORT`) is graded with ``truncated`` set. The caller closes *session*.
+    (:data:`CUT_SHORT`) is graded with ``truncated`` set. Its ``final_text`` is the reply the
+    final verifier reads (see :meth:`Session.reply`). The caller closes *session*.
 
     Args:
         session: An unstarted session, or a traced one to record the episode.
@@ -165,6 +166,8 @@ def play_episode(
     initial = session.start()
     result = agent.run(session, initial, task=task, budget=budget)
     reason = result.termination_reason
+    if result.final_text:  # any Agent, not only ours
+        session.reply(result.final_text)
     if reason in ('provider_error', 'setup_error'):  # any Agent, not only ours
         session.abandon(reason, result.error or reason)
     elif reason in CUT_SHORT:
@@ -320,9 +323,12 @@ class BudgetTracker:
         A reason that is nothing the policy did (``provider_error``, ``setup_error``)
         also abandons the session, so whoever scores it gets no verdict, not a 0. Under a
         TracedSession, usage no step took is recorded first (see :meth:`record_unattached`),
-        so the trace's totals are the episode's.
+        so the trace's totals are the episode's. A *final_text* goes to the session as the
+        agent's reply, for the final verifier to read (see :meth:`Session.reply`).
         """
         self.record_unattached(session)
+        if final_text:
+            session.reply(final_text)
         if reason in ('provider_error', 'setup_error'):
             session.abandon(reason, error or reason)
         elif reason in CUT_SHORT:

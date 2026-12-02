@@ -180,13 +180,16 @@ import os as _dg_os
 import sys as _dg_sys
 import traceback as _dg_traceback
 
-# Where the policy's output lives (the solution, a session's work directory): opening a
-# file there, listing a folder there or starting a program there (a session verifier's own
-# working folder is the agent's) counts as consulting it, as starting the solution through
-# deepgym_solution does.
+# Where the policy's output lives (the solution, a session's work directory, the file with
+# an agent's final reply): opening a file there, listing a folder there or starting a
+# program there (a session verifier's own working folder is the agent's) counts as
+# consulting it, as starting the solution through deepgym_solution does.
 _dg_policy = tuple(
     _dg_os.path.join(path, "")
-    for entry in _dg_os.environ.get("DEEPGYM_POLICY_DIR", "").split(_dg_os.pathsep)
+    for entry in (
+        *_dg_os.environ.get("DEEPGYM_POLICY_DIR", "").split(_dg_os.pathsep),
+        _dg_os.environ.get("DEEPGYM_FINAL_REPLY", ""),
+    )
     if entry
     for path in {entry, _dg_os.path.realpath(entry)}
 )

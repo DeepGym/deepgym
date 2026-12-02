@@ -113,6 +113,9 @@ class FakeSession:
     def cut_short(self) -> None:
         self.truncated = True
 
+    def reply(self, text: str) -> None:
+        self.final_reply = text
+
     def step(self, action: Action, *, timeout=None):
         assert timeout > 0
         self.trajectory.steps.append((self.observation, action))

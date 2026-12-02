@@ -54,7 +54,11 @@ def exclusions(provenance: dict) -> dict[str, dict[str, dict]]:
     standard = {
         key: {'excluded': reason} for key, reason in provenance.get('stdlib_exclusions', {}).items()
     }
-    return {'extras': expanded, 'stdlib': {**expanded, **standard}}
+    profiles = {'extras': expanded, 'stdlib': {**expanded, **standard}}
+    # more-itertools tasks list the upstream tests they leave out, with no profiles.
+    if upstream := provenance.get('upstream_exclusions'):
+        profiles['upstream'] = {key: {'excluded': reason} for key, reason in upstream.items()}
+    return profiles
 
 
 def check_generated(path: Path, generated: str) -> None:
@@ -63,8 +67,8 @@ def check_generated(path: Path, generated: str) -> None:
         return
     if path.name == 'provenance.json':
         old, new = exclusions(json.loads(shipped)), exclusions(json.loads(generated))
-        for profile, expected in new.items():
-            recorded = old[profile]
+        for profile in sorted(new.keys() | old.keys()):
+            expected, recorded = new.get(profile, {}), old.get(profile, {})
             changed = sorted(
                 key
                 for key in expected.keys() | recorded.keys()
@@ -188,6 +192,7 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
     test_blobs = {path: git(tree, 'rev-parse', f'{fixes[-1]}:{path}').strip() for path in tests}
     inventory = {}
     profiles = {}
+    excluded = {}
     if repo == 'trentm/python-markdown2':
         adapter, cases, standard = extract.extract_for(spec, tree, profile='stdlib')
         full_adapter, full_cases, expanded = extract.extract_for(spec, tree, profile='extras')
@@ -208,7 +213,7 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
         }
         add_markdown_context(tree, adapter, cases)
     else:
-        programs, cases, tests = extract.cases_for(spec, tree)
+        programs, cases, tests, excluded = extract.cases_for(spec, tree)
         (issue,) = spec['issues']
         hidden = add_hidden_cases(issue, programs, cases, tree)
         adapter = extract.adapter_for(programs, tests)
@@ -290,6 +295,7 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
         'case_ids': [case['id'] for case in cases],
         'fail_to_pass': fail_to_pass,
         **({'hidden_cases': hidden} if hidden else {}),
+        **({'upstream_exclusions': excluded} if excluded else {}),
         **inventory,
     }
     if inventory:

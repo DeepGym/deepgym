@@ -39,7 +39,14 @@ isolated process. It checks returned values, ordering and exceptions. Cases come
 the upstream tests at the fix revision, plus hidden cases. The selected regression
 tests are checked row by row. Every test in the upstream `tests/test_more.py`, the
 selected ones included, also runs whole as one required case, so a repair that breaks
-another function fails. All of them pass at each fix revision, so none is excluded.
+another function fails. All of them pass at each fix revision. Each starts from
+`random.seed(0)`, so the statistical `SampleTests` tests draw the same numbers on every
+run. Three tests are left out because they pass or fail with machine load:
+`DiscreteFourierTransformTests.test_roundtrip` takes up to about 2 s of CPU on Python
+3.10 and 3.11, against the 10 s case limit, and `CallbackIterTests.test_abort` and
+`TimeLimitedTests.test_basic` depend on 0.1 to 0.2 s of wall time. Each task's
+`provenance.json` lists the ones its suite has, with the reason, under
+`upstream_exclusions`.
 
 Hidden cases: generated inputs, expected outputs from the upstream fix. The build draws
 random calls from a seeded generator that varies every parameter of the function,

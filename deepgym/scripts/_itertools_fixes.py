@@ -126,6 +126,12 @@ def _endless_count() -> Iterator[int]:
 
 
 def _upstream_test(case: type, name: str) -> str:
+    # Statistical upstream tests (SampleTests.test_invariance_*) fail for some draws of the
+    # global random module. Seeding it per test gives every run, process and case order the
+    # same draws. Imported here: the upstream test module imports a function named random.
+    import random
+
+    random.seed(0)
     try:
         case(name).debug()
     except unittest.SkipTest:
@@ -733,6 +739,26 @@ REPAIR_VARIANTS = {
 }
 
 
+# Upstream tests that do not run as required cases: each passes or fails with machine load,
+# so it would score a correct answer 0 at random. Provenance records the reason for each.
+UPSTREAM_EXCLUSIONS = {
+    'DiscreteFourierTransformTests.test_roundtrip': (
+        '1000 random round trips take up to about 2 s of CPU on Python 3.10 and 3.11, where '
+        'dft and idft fall back to a pure-Python sumprod, so under load the reference ran '
+        'past the 10 s case limit and scored 0; test_basic still checks dft and idft'
+    ),
+    'CallbackIterTests.test_abort': (
+        'passes only if the test sets the abort flag within about 0.2 s of wall time after '
+        'reading the first item, which a loaded machine missed; test_partial_consumption '
+        'still checks leaving callback_iter early'
+    ),
+    'TimeLimitedTests.test_basic': (
+        'passes only if two items arrive within 0.1 s of wall time, which a loaded machine '
+        'can miss; test_complete, test_zero_limit and test_invalid_limit still check '
+        'time_limited'
+    ),
+}
+
 _LIST_TESTS = """
 import json, sys, unittest
 sys.path.insert(0, '.')
@@ -767,12 +793,14 @@ def upstream_tests(tree: Path) -> tuple[str, list[list[str]]]:
     return code, json.loads(listed)
 
 
-def cases_for(spec: dict, tree: Path) -> tuple[list[str], list[dict], str]:
-    """Return the upstream test programs, their cases and the test code the programs use.
+def cases_for(spec: dict, tree: Path) -> tuple[list[str], list[dict], str, dict[str, str]]:
+    """Return the upstream test programs, their cases, the test code the programs use and
+    the upstream tests left out, with the reason for each.
 
     The selected tests are checked row by row. Every test in tests/test_more.py, the
     selected ones included, also runs whole as a required case, so a repair cannot break
-    other functions unnoticed. The build stops if any of them fails at the fix revision.
+    other functions unnoticed; only UPSTREAM_EXCLUSIONS are left out. The build stops if
+    any of them fails at the fix revision.
     """
     funcs = _methods(
         (tree / 'tests/test_more.py').read_text(encoding='utf-8'),
@@ -904,7 +932,12 @@ def cases_for(spec: dict, tree: Path) -> tuple[list[str], list[dict], str]:
     else:
         raise ValueError(f'Unknown more-itertools issue {issue}')
     code, tests = upstream_tests(tree)
+    excluded = {}
     for cls, method in tests:
-        add(f'{cls}.{method}', f'_upstream_test({cls}, {method!r})', 'passed')
+        key = f'{cls}.{method}'
+        if key in UPSTREAM_EXCLUSIONS:
+            excluded[key] = UPSTREAM_EXCLUSIONS[key]
+            continue
+        add(key, f'_upstream_test({cls}, {method!r})', 'passed')
         cases[-1]['required'] = True
-    return programs, cases, code
+    return programs, cases, code, excluded

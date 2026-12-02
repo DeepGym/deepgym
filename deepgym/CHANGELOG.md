@@ -7,6 +7,7 @@
   one that left its session included, by a signal that reaches only that sandbox.
   Before, the mutation check was inconclusive on macOS unless you passed `--mode docker`,
   `modal` or `e2b`. A local macOS solution still may start no processes.
+- The `oss_python_fixes` tasks no longer score a correct answer 0 at random. Each upstream more-itertools test that runs as a required case now starts from `random.seed(0)`, so the statistical `SampleTests.test_invariance_*` tests, which fail for about 1 in 10,000 draws, give the same result every run. Three upstream tests that pass or fail with machine load are no longer required cases: `DiscreteFourierTransformTests.test_roundtrip` (up to about 2 s of CPU on Python 3.10 and 3.11, against the 10 s case limit), `CallbackIterTests.test_abort` and `TimeLimitedTests.test_basic` (0.1 to 0.2 s wall-clock windows). Each task's `provenance.json` lists them with the reason under `upstream_exclusions`. Case IDs after a removed case shift down by one per removed case.
 
 - `deepgym run ENV --solution FILE` scores a solution against an environment folder or a registered environment, with the support files, timeouts and verifier mode its `metadata.json` names. Use it for a folder from `deepgym new`: `--task` and `--verifier` alone leave out `variants.py`, so that run ends in `ERROR (import_error)`. The two flags still work without `ENV`, and `--timeout` replaces the environment's own only when passed.
 

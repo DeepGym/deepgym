@@ -1,13 +1,15 @@
 """Regression gates for the reward that reaches a trainer."""
 
+import hashlib
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from deepgym import DeepGym, load_environment, solution_runtime
+from deepgym import DeepGym, Environment, load_environment, solution_runtime
 from deepgym.benchmark_ops import load_environments_from_dir
 from deepgym.registry import environment_dir, load_environment_dir, load_suite
 
@@ -70,22 +72,87 @@ def test_score_is_the_hidden_share_unless_a_required_case_fails(
     assert scores == [0.0, 0.0, 1.0]
 
 
+_DRAWS_AFTER_CASE = """
+import random, runpy, sys
+sys.path.insert(0, '.')
+observe = runpy.run_path('adapter.py')['observe']
+states = []
+for seed in (1, 2):
+    random.seed(seed)
+    assert observe(int(sys.argv[1])) == 'passed'
+    states.append(random.getstate())
+print(states[0] == states[1])
+"""
+
+
+@pytest.mark.parametrize('env', load_suite('oss_python_fixes'), ids=lambda env: env.name)
+def test_upstream_tests_draw_the_same_numbers_every_run(env: Environment, tmp_path: Path) -> None:
+    # A statistical upstream test fails for some draws (about 1 in 10,000), so its draws
+    # must not depend on the grading process or on the cases run before it.
+    fixture = json.loads(env.support_files['fixture.json'])
+    files = {path: env.support_files[name] for path, name in fixture['source_files'].items()}
+    files.update(solution_runtime.apply_patch(env.reference_solution, files))
+    files['adapter.py'] = fixture['adapter']
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text, encoding='utf-8')
+    name = 'SampleTests.test_invariance_under_permutations_unweighted-'
+    (case,) = [case for case in fixture['cases'] if case['id'].startswith(name)]
+    argv = [sys.executable, '-I', '-c', _DRAWS_AFTER_CASE, str(case['input'])]
+    result = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == 'True'
+
+
+def test_load_dependent_upstream_tests_are_left_out_with_a_reason() -> None:
+    # Each passes or fails with machine load: about 2 s of CPU on Python 3.10 and 3.11
+    # against the 10 s case limit, or a 0.1-0.2 s wall-clock window. Required, they scored
+    # a correct answer 0 at random. Each maps to a test of its class that still runs.
+    left_out = {
+        'DiscreteFourierTransformTests.test_roundtrip': 'DiscreteFourierTransformTests.test_basic',
+        'CallbackIterTests.test_abort': 'CallbackIterTests.test_partial_consumption',
+        'TimeLimitedTests.test_basic': 'TimeLimitedTests.test_complete',
+    }
+    for env in load_suite('oss_python_fixes'):
+        folder = environment_dir(f'oss_python_fixes/{env.name}')
+        assert folder is not None
+        provenance = json.loads((folder / 'provenance.json').read_text(encoding='utf-8'))
+        graded = {case_id.rsplit('-', 1)[0] for case_id in provenance['case_ids']}
+        for test, kept in left_out.items():
+            if kept in graded:
+                assert test not in graded and provenance['upstream_exclusions'][test]
+
+
+def test_build_log_describes_the_shipped_fixtures() -> None:
+    scripts = Path(__file__).resolve().parents[1] / 'scripts'
+    log = json.loads((scripts / 'oss_python_fixes_build_log.json').read_text(encoding='utf-8'))
+    for row in log['results']:
+        folder = environment_dir(row['task'])
+        assert folder is not None
+        fixture = (folder / 'fixture.json').read_bytes()
+        assert hashlib.sha256(fixture).hexdigest() == row['fixture_sha256'], row['task']
+        assert len(json.loads(fixture)['cases']) == row['cases'], row['task']
+
+
+def _provenance(shape: str, reasons: dict[str, str]) -> dict:
+    if shape == 'upstream_exclusions':  # more-itertools: only the tests left out
+        return {'upstream_exclusions': reasons}
+    # markdown2: the whole upstream suite, graded tests included
+    tests = {'graded': {'case_id': 'graded'}}
+    tests.update({key: {'excluded': reason} for key, reason in reasons.items()})
+    return {'upstream_suite': {'tests': tests}}
+
+
+@pytest.mark.parametrize('shape', ['upstream_suite', 'upstream_exclusions'])
 @pytest.mark.parametrize('drift', ['remove_id', 'change_reason'])
 def test_build_check_rejects_exclusion_drift(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, drift: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str, drift: str
 ) -> None:
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'scripts'))
     from build_oss_python_fixes import check_generated
 
-    tests = {'graded': {'case_id': 'graded'}, 'skipped': {'excluded': 'upstream knownfailure'}}
-    expected = json.dumps({'upstream_suite': {'tests': tests}})
-    edited = json.loads(expected)
-    tests = edited['upstream_suite']['tests']
     key = 'skipped'
-    if drift == 'remove_id':
-        del tests[key]
-    else:
-        tests[key]['excluded'] = 'changed reason'
+    expected = json.dumps(_provenance(shape, {key: 'upstream knownfailure'}))
+    edited = _provenance(shape, {} if drift == 'remove_id' else {key: 'changed reason'})
     path = tmp_path / 'provenance.json'
     path.write_text(json.dumps(edited), encoding='utf-8')
     with pytest.raises(ValueError, match='exclusion IDs or reasons changed') as error:

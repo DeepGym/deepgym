@@ -180,7 +180,7 @@ def main() -> None:
     parser.add_argument(
         '--model',
         type=str,
-        default='claude-sonnet-4-6',
+        default='claude-opus-5-5',
         help='Anthropic model for candidate generation.',
     )
     parser.add_argument(

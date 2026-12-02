@@ -117,10 +117,10 @@ def test_supervisor_rejects_wrong_version_before_egress_or_inference(monkeypatch
     ('command', 'banner', 'tested', 'found', 'accepted'),
     [
         # A later release below 1.0 is a new line: later than tested, and still refused.
-        ('codex', 'codex-cli 0.173.2', '0.172.0', 'codex 0.173.2', 'below 0.173.0'),
-        ('codex', 'codex-cli 0.162.1', '0.172.0', 'codex 0.162.1', 'below 0.173.0'),
-        ('claude', '3.0.1 (Claude Code)', '2.1.302', 'claude 3.0.1', 'below 3.0.0'),
-        ('codex', 'codex-cli 0.172.0-alpha.3', '0.172.0', "'codex-cli 0.172.0-alpha.3'", '0.173.0'),
+        ('codex', 'codex-cli 0.174.2', '0.173.0', 'codex 0.174.2', 'below 0.174.0'),
+        ('codex', 'codex-cli 0.172.0', '0.173.0', 'codex 0.172.0', 'below 0.174.0'),
+        ('claude', '3.0.1 (Claude Code)', '2.1.334', 'claude 3.0.1', 'below 3.0.0'),
+        ('codex', 'codex-cli 0.173.0-alpha.3', '0.173.0', "'codex-cli 0.173.0-alpha.3'", '0.174.0'),
     ],
 )
 def test_a_refused_version_names_what_it_found_and_what_is_accepted(
@@ -244,15 +244,15 @@ def test_version_probe_deadline_preserves_budget_reason() -> None:
 @pytest.mark.parametrize(
     ('version', 'tested', 'supported'),
     [
-        ('2.1.302', '2.1.302', True),
-        ('2.1.309', '2.1.302', True),  # a later release in the major line
-        ('2.4.0', '2.1.302', True),
-        ('2.1.301', '2.1.302', False),  # older than tested
-        ('3.0.0', '2.1.302', False),  # a new major may change flags and events
-        ('0.172.4', '0.172.0', True),
-        ('0.173.0', '0.172.0', False),  # below 1.0 a minor release may break them
-        ('0.162.1', '0.172.0', False),
-        (None, '2.1.302', False),
+        ('2.1.334', '2.1.334', True),
+        ('2.1.341', '2.1.334', True),  # a later release in the major line
+        ('2.4.0', '2.1.334', True),
+        ('2.1.302', '2.1.334', False),  # older than tested
+        ('3.0.0', '2.1.334', False),  # a new major may change flags and events
+        ('0.173.4', '0.173.0', True),
+        ('0.174.0', '0.173.0', False),  # below 1.0 a minor release may break them
+        ('0.172.0', '0.173.0', False),
+        (None, '2.1.334', False),
     ],
 )
 def test_supported_cli_versions(version, tested, supported) -> None:

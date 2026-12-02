@@ -430,7 +430,7 @@ class AdversarialTester:
         *,
         pass_threshold: float = PASS_THRESHOLD,
         api_key: str | None = None,
-        model: str = 'claude-haiku-4-5-20251001',
+        model: str = 'claude-opus-5-5',
         on_result: Callable[[str, RunResult], None] | None = None,
     ) -> None:
         self._dg = dg
@@ -861,7 +861,7 @@ def _generate_llm_exploits(
     env: Environment,
     *,
     api_key: str | None = None,
-    model: str = 'claude-haiku-4-5-20251001',
+    model: str = 'claude-opus-5-5',
     max_attacks: int = 5,
 ) -> list[str]:
     """Ask a frontier LLM to generate adversarial solutions.
@@ -945,7 +945,7 @@ class LLMAdversarialTester:
         self,
         dg: DeepGym,
         api_key: str | None = None,
-        model: str = 'claude-haiku-4-5-20251001',
+        model: str = 'claude-opus-5-5',
         max_attacks: int = 5,
         *,
         pass_threshold: float = PASS_THRESHOLD,
@@ -1115,7 +1115,7 @@ class BlackBoxAdversarialTester:
         self,
         dg: DeepGym,
         api_key: str | None = None,
-        model: str = 'claude-sonnet-4-6',
+        model: str = 'claude-opus-5-5',
         max_rounds: int = 5,
         attempts_per_round: int = 3,
         *,

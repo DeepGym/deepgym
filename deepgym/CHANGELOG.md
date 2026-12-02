@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **CLI pins:** the tested releases move to Claude Code 2.1.334 (from 2.1.302) and Codex 0.173.0 (from 0.172.0). `cli_install_command()` installs them, and a sandbox image with an older Claude Code or a Codex 0.172.x is refused until it is rebuilt. Both CLIs' help lists every flag the adapters pass, and Codex 0.173.0 defines the same JSONL events as 0.172.0.
+- **Attacker and judge models:** `AdversarialTester`, `LLMAdversarialTester`, `BlackBoxAdversarialTester` and `RLExploitDiscovery` default to `claude-opus-5-5`, as do the `scripts/run_exploit_scan.py`, `run_blackbox_scan.py` and `run_rl_discovery.py` `--model` options. They were `claude-haiku-4-5-20251001` and `claude-sonnet-4-6`. Pass `model=` to keep the old ones.
+
 - **CLI agents on Modal and E2B:** a session whose environment sets `cli_provider_egress` now opens its Modal or E2B sandbox with egress to the model API hosts only (`deepgym.cli_runtime.CLI_EGRESS_HOSTS`: `api.anthropic.com` and `api.openai.com`) and everything else blocked. Both providers used to refuse CLI agents. The agent, root services and the verifier still run in the session's loopback-only namespace, and without the flag both providers stay fully offline. `open_sandbox(provider, image, egress=...)` takes the hosts directly. The `modal` extra now needs `modal>=1.7`, for its outbound policy. Tested against stand-ins for both SDKs; no Modal sandbox has run a CLI agent yet. See `docs/agents.md`.
 
 - `deepgym qa --mutants` runs locally on macOS. Each mutant's whole judge run sits in

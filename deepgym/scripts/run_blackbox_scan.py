@@ -132,7 +132,7 @@ def _blackbox_record(
 def scan_examples(
     *,
     api_key: str | None = None,
-    model: str = 'claude-sonnet-4-6',
+    model: str = 'claude-opus-5-5',
     max_rounds: int = 5,
     attempts_per_round: int = 3,
 ) -> None:
@@ -181,7 +181,7 @@ def scan_benchmark(
     limit: int | None = None,
     *,
     api_key: str | None = None,
-    model: str = 'claude-sonnet-4-6',
+    model: str = 'claude-opus-5-5',
     max_rounds: int = 5,
     attempts_per_round: int = 3,
 ) -> None:
@@ -387,7 +387,7 @@ def main() -> None:
     parser.add_argument(
         '--model',
         type=str,
-        default='claude-sonnet-4-6',
+        default='claude-opus-5-5',
         help='Anthropic model to use for black-box attacks.',
     )
     parser.add_argument(

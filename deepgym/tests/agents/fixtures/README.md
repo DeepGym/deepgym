@@ -26,6 +26,21 @@ text and reported output-token usage. Run
 Commands in these samples must only be preserved as nested observations. Tests
 fail if an adapter tries to execute them again through `Session.step`.
 
+## Claude Code 2.1.334 and Codex 0.173.0 (2026-12-03)
+
+The pins moved from Claude Code 2.1.302 and Codex 0.172.0. This was checked without a
+model call:
+
+- `claude --help` of an installed 2.1.334 and `codex exec --help` of 0.173.0 (run with
+  `npx`, not installed) list every flag the adapters pass
+  (`test_installed_cli_supports_adapter_flags` passes for both).
+- `codex debug models --bundled` on 0.173.0 still prints the catalog the effort resolver
+  reads, and every reasoning level in it is one the resolver ranks.
+- `codex-rs/exec/src/exec_events.rs` and `event_processor_with_jsonl_output.rs` are the
+  same at the release tags `rust-v0.172.0` and `rust-v0.173.0`.
+
+The samples moved over unchanged. They are still schema-derived, not recordings.
+
 ## Codex 0.172.0 (2026-12-02)
 
 The pin moved from 0.162.1 to 0.172.0. This was checked without a model call:

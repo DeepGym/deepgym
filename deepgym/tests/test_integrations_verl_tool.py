@@ -8,6 +8,7 @@ State must still carry across calls within one rollout. Sessions are real (local
 
 import asyncio
 import importlib
+import json
 import logging
 import re
 import sys
@@ -62,7 +63,7 @@ class _BaseTool:
 class _ToolAgentLoop:
     """Mimic verl's ToolAgentLoop: per-call tool lifecycle, scripted tool calls."""
 
-    def __init__(self, tools: list, calls: list[dict], use_v1: bool = True) -> None:
+    def __init__(self, tools: list, calls: list, use_v1: bool = True) -> None:
         self.tools = {tool.name: tool for tool in tools}
         self.calls = calls
         self.responses: list[str | None] = []
@@ -70,23 +71,47 @@ class _ToolAgentLoop:
 
     async def run(self, sampling_params: dict, **kwargs: object) -> types.SimpleNamespace:
         tools_kwargs = kwargs.get('tools_kwargs') or {}
-        for args in self.calls:
-            self.responses.append((await self._call_tool(args, tools_kwargs)).text)
-        return types.SimpleNamespace(reward_score=None, response_mask=[1, 1, 1], extra_fields={})
+        data = types.SimpleNamespace(tools_kwargs=tools_kwargs)
+        turns = 1
+        for turn in self.calls:
+            calls = turn if isinstance(turn, list) else [turn]
+            data.tool_calls = [
+                types.SimpleNamespace(name='computer', arguments=json.dumps(args))
+                if isinstance(args, dict)
+                else args
+                for args in calls
+            ]
+            turns += 2
+            if await self._handle_processing_tools_state(data) == 'terminated':
+                break
+        return types.SimpleNamespace(
+            reward_score=None,
+            response_mask=[1, 1, 1],
+            extra_fields={},
+            num_turns=turns,
+            prompt_ids=kwargs.get('prompt_ids', [13, 32]),
+        )
 
-    async def _call_tool(self, args: dict, tools_kwargs: dict) -> _ToolResponse:
+    async def _handle_processing_tools_state(self, data: types.SimpleNamespace) -> str:
+        """Like verl, gather parallel calls and ignore the tool's metadata."""
+        responses = await asyncio.gather(
+            *(self._call_tool(call, data.tools_kwargs, data) for call in data.tool_calls)
+        )
+        self.responses.extend(response.text for response, _, _ in responses)
+        return 'generating'
+
+    async def _call_tool(self, call: Any, tools_kwargs: dict, data: Any) -> tuple:
         """As verl's _call_tool: a tool exception becomes text for the model."""
-        tool, instance_id = self.tools['computer'], None
+        tool, instance_id = self.tools[call.name], None
         try:
             create_kwargs = tools_kwargs.get('computer', {}).get('create_kwargs', {})
             instance_id, _ = await tool.create(create_kwargs=create_kwargs)
-            response, _, _ = await tool.execute(instance_id, args, agent_data=None)
+            return await tool.execute(instance_id, json.loads(call.arguments), agent_data=data)
         except Exception as exc:
-            return _ToolResponse(text=f"Error executing tool 'computer': {exc}")
+            return _ToolResponse(text=f"Error executing tool 'computer': {exc}"), 0.0, {}
         finally:
             if instance_id:
                 await tool.release(instance_id)
-        return response
 
 
 @pytest.fixture()
@@ -101,7 +126,12 @@ def verl(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
             'AgentLoopOutput': types.SimpleNamespace,
             'register': lambda name: lambda cls: cls,
         },
-        'verl.experimental.agent_loop.tool_agent_loop': {'ToolAgentLoop': _ToolAgentLoop},
+        'verl.experimental.agent_loop.tool_agent_loop': {
+            'ToolAgentLoop': _ToolAgentLoop,
+            'AgentData': types.SimpleNamespace,
+            'AgentState': types.SimpleNamespace(TERMINATED='terminated'),
+        },
+        'verl.experimental.agent_loop.tool_parser': {'FunctionCall': types.SimpleNamespace},
         'verl.experimental.agent_loop.single_turn_agent_loop': {'SingleTurnAgentLoop': object},
         'verl.trainer.ppo.reward': {'get_custom_reward_fn': lambda config: None},
     }
@@ -133,10 +163,10 @@ def _tool(verl: types.ModuleType) -> Any:
 
 
 def _rollout(
-    verl: types.ModuleType, calls: list[dict], use_v1: bool = True
+    verl: types.ModuleType, calls: list, use_v1: bool = True, end_on_invalid_action: bool = False
 ) -> tuple[Any, Any, list]:
     tool = _tool(verl)
-    loop = verl.DeepGymAgentLoop([tool], calls, use_v1)
+    loop = verl.DeepGymAgentLoop([tool], calls, use_v1, end_on_invalid_action=end_on_invalid_action)
     output = asyncio.run(loop.run({}, tools_kwargs={}))
     return tool, output, loop.responses
 
@@ -147,7 +177,12 @@ def test_state_carries_across_calls_and_reward_is_set(verl: types.ModuleType) ->
     assert responses[0] == '(no output)'
     assert responses[1].strip() == 'wrote'
     assert output.reward_score == 1.0
-    assert output.extra_fields['reward_extra_info'] == {'score': 1.0, 'passed': 1.0, 'error': 0.0}
+    assert output.extra_fields['reward_extra_info'] == {
+        'score': 1.0,
+        'passed': 1.0,
+        'error': 0.0,
+        'invalid_actions': 0.0,
+    }
     assert output.response_mask == [1, 1, 1]
     assert not tool._sessions
 
@@ -161,12 +196,35 @@ def test_first_call_starts_episode_without_applying_action(verl: types.ModuleTyp
     assert output.extra_fields['reward_extra_info']['error'] == 0.0
 
 
+def test_lenient_bootstrap_and_default_code_action(
+    verl: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = ENV.model_copy(update={'allowed_actions': frozenset({'code', 'done'})})
+    monkeypatch.setattr(verl, 'load_environment', lambda name, variant=0: env)
+    _, output, responses = _rollout(
+        verl,
+        [
+            {'action_type': 'click'},
+            {'content': 'from pathlib import Path; Path("out.txt").write_text("hello")'},
+            {'action_type': 'done'},
+        ],
+    )
+    assert responses[0].startswith('Episode started')
+    assert output.reward_score == 1.0
+    assert output.extra_fields['reward_extra_info']['invalid_actions'] == 1.0
+
+
 def test_a_rollout_without_tool_calls_scores_zero(verl: types.ModuleType) -> None:
     """The model never acted, so the task isn't done: a real 0, trained on."""
     _, output, _ = _rollout(verl, [])
 
     assert output.reward_score == 0.0
-    assert output.extra_fields['reward_extra_info'] == {'score': 0.0, 'passed': 0.0, 'error': 0.0}
+    assert output.extra_fields['reward_extra_info'] == {
+        'score': 0.0,
+        'passed': 0.0,
+        'error': 0.0,
+        'invalid_actions': 0.0,
+    }
     assert output.response_mask == [1, 1, 1]
 
 
@@ -255,7 +313,7 @@ def test_a_step_verifier_failure_is_not_a_zero(
 def masked(verl: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """What the loop reports to the masked-rate warning, one entry per rollout."""
     reports: list[bool] = []
-    recorder = types.SimpleNamespace(record=lambda *, masked: reports.append(masked))
+    recorder = types.SimpleNamespace(record=lambda *, masked, length: reports.append(masked))
     monkeypatch.setattr(verl, '_MASKED', recorder)
     return reports
 
@@ -415,11 +473,121 @@ def test_bad_calls_come_back_as_text(verl: types.ModuleType) -> None:
             {'action_type': 'screenshot'},
             {'action_type': 'click'},
             {'action_type': 'code', 'content': 'print(1)'},
+            *WRITE_AND_FINISH[1:],
         ],
     )
     assert responses[1].startswith('Invalid action')
     assert 'not allowed' in responses[2]
-    assert output.extra_fields['reward_extra_info']['error'] == 0.0
+    assert output.reward_score == 1.0
+    assert output.extra_fields['reward_extra_info']['invalid_actions'] == 2
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        {},
+        {'action_type': 'click'},
+        {'action_type': 'code', 'content': 'pass'},  # well formed, disallowed in ENV
+        {'action_type': 'screenshot'},  # the text-only environment has no desktop
+        types.SimpleNamespace(name='computer', arguments='['),
+        types.SimpleNamespace(name='missing', arguments='{}'),
+    ],
+)
+def test_strict_rejection_on_the_first_turn(
+    verl: types.ModuleType, bad: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        verl.DeepGymSessionTool, '_open', lambda *args: pytest.fail('rejection opened a sandbox')
+    )
+    tool, output, responses = _rollout(verl, [bad, *WRITE_AND_FINISH], end_on_invalid_action=True)
+    assert len(responses) == 1
+    assert output.reward_score == 0.0
+    assert output.extra_fields['reward_extra_info'] == {
+        'score': 0.0,
+        'passed': 0.0,
+        'error': 0.0,
+        'invalid_actions': 1.0,
+    }
+    assert output.response_mask == [1, 1, 1]
+    assert not tool._sessions and not tool._locks and not tool._episode_of
+
+
+@pytest.mark.parametrize('use_v1', [False, True])
+@pytest.mark.parametrize('outage_first', [False, True])
+def test_strict_invalid_action_and_provider_outage_in_one_turn(
+    verl: types.ModuleType, monkeypatch: pytest.MonkeyPatch, use_v1: bool, outage_first: bool
+) -> None:
+    _fail_writing_out_txt(monkeypatch, ConnectionError('provider unavailable'))
+    monkeypatch.setattr(Session, 'score', lambda self: pytest.fail('strict rejection was regraded'))
+    invalid = {'action_type': 'code', 'content': 'pass'}
+    valid = WRITE_AND_FINISH[1]
+    turn = [valid, invalid] if outage_first else [invalid, valid]
+    tool, output, responses = _rollout(
+        verl,
+        [{'action_type': 'bash', 'content': 'pwd'}, turn, WRITE_AND_FINISH[-1]],
+        use_v1,
+        end_on_invalid_action=True,
+    )
+    assert len(responses) == 3
+    assert 'not allowed' in responses[2 if outage_first else 1]
+    if outage_first:
+        assert 'provider unavailable' in responses[1]
+    else:
+        assert responses[2] == 'The episode is over.'
+    assert output.reward_score == 0.0 and output.response_mask == [1, 1, 1]
+    assert output.extra_fields['reward_extra_info'] == {
+        'score': 0.0,
+        'passed': 0.0,
+        'error': 0.0,
+        'invalid_actions': 1.0,
+    }
+    assert not tool._sessions and not tool._failed and not tool._envs
+
+
+def test_length_warning_uses_original_prompt_on_outage(
+    verl: types.ModuleType, monkeypatch: pytest.MonkeyPatch, failing_start: list[str]
+) -> None:
+    observations = []
+    monkeypatch.setattr(verl._MASKED, 'record', lambda **kwargs: observations.append(kwargs))
+    loop = verl.DeepGymAgentLoop([_tool(verl)], WRITE_AND_FINISH, False)
+    output = asyncio.run(loop.run({}, prompt_ids=[11, 17, 21, 25]))
+    assert failing_start and output.num_turns != 4
+    assert observations == [{'masked': True, 'length': 4}]
+
+
+def test_later_turn_cannot_turn_an_outage_into_a_judged_zero(
+    verl: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fail_writing_out_txt(monkeypatch, ConnectionError('provider unavailable'))
+    calls = [
+        {'action_type': 'bash', 'content': 'pwd'},
+        WRITE_AND_FINISH[1],
+        types.SimpleNamespace(name='missing', arguments='{}'),
+    ]
+    _, output, _ = _rollout(verl, calls, use_v1=False, end_on_invalid_action=True)
+    assert output.extra_fields['reward_extra_info']['error'] == 1.0
+    assert output.response_mask == [0, 0, 0]
+
+
+def test_strict_rejection_after_success_stops_parallel_and_future_actions(
+    verl: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Session, 'score', lambda self: pytest.fail('strict rejection was regraded'))
+    tool, output, responses = _rollout(
+        verl,
+        [
+            {'action_type': 'bash', 'content': 'pwd'},
+            WRITE_AND_FINISH[1],
+            [{'action_type': 'code'}, {'action_type': 'done'}],
+            {'action_type': 'bash', 'content': 'echo later'},
+        ],
+        end_on_invalid_action=True,
+    )
+    assert len(responses) == 4
+    assert 'not allowed' in responses[2] and responses[3] == 'The episode is over.'
+    assert output.reward_score == 0.0
+    assert output.extra_fields['reward_extra_info']['invalid_actions'] == 1
+    assert not tool._sessions and not tool._locks and not tool._episode_of
 
 
 def test_failed_rollout_still_deletes_sandbox(
@@ -438,6 +606,18 @@ def test_failed_rollout_still_deletes_sandbox(
     with pytest.raises(RuntimeError, match='rollout crashed'):
         asyncio.run(loop.run({}, tools_kwargs={}))
     assert not tool._sessions
+
+
+async def test_overlapping_rollouts_keep_their_own_rejections(verl: types.ModuleType) -> None:
+    tool = _tool(verl)
+    calls = [{'action_type': 'click'}, *WRITE_AND_FINISH[1:]]
+    strict = verl.DeepGymAgentLoop([tool], calls, end_on_invalid_action=True)
+    lenient = verl.DeepGymAgentLoop([tool], calls)
+    stopped, recovered = await asyncio.gather(strict.run({}), lenient.run({}))
+    assert stopped.reward_score == 0.0 and recovered.reward_score == 1.0
+    for output in (stopped, recovered):
+        assert output.extra_fields['reward_extra_info']['invalid_actions'] == 1.0
+    assert not tool._sessions and not tool._locks and not tool._episode_of
 
 
 def test_plain_tool_agent_loop_is_rejected(verl: types.ModuleType) -> None:

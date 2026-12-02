@@ -302,7 +302,11 @@ def create_openrlhf_router(
             judged = isinstance(outcome, RunResult) and outcome.has_verdict
             # A run still going at the deadline scores 0: the model's code may be the cause.
             unfinished = isinstance(outcome, RunResult) and error_type == DEADLINE_EXCEEDED
-            masked.record(masked=not (judged or unfinished))
+            response = responses[i]
+            masked.record(
+                masked=not (judged or unfinished),
+                length=len(response) if response is not None else None,
+            )
             reward = outcome.score if judged else 0.0 if unfinished else fallback
             if not judged:
                 logger.warning('OpenRLHF: no verdict (%s); rewarded %s', error_type, reward)

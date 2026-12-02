@@ -92,6 +92,23 @@ functions share one count. verl's `compute_score` and the lm-eval task don't log
 warning. The warning changes no reward. A rate that climbs means a
 provider outage, or a policy that found such a failure.
 
+Every completed block reports the masked share among the
+longest quarter, including ties. Unknown lengths count toward the overall rate and
+are reported separately. Enable INFO logging for `deepgym.integrations.reward` to see
+blocks that raise no warning.
+
+The length warning fires when the longest quarter has a higher masked share than the
+whole block and a one-sided exact test gives `p <= 0.05`. Given the number of masked
+samples with known lengths, the test asks how often random placement would put at least
+this many in the longest quarter. With two masked samples out of 100, both among the
+25 longest, the probability is about 6%. The logger reports that block at INFO.
+The separate warning for an overall masked share above 5% still applies.
+
+Length is measured in answer characters before code extraction, response tokens for
+single-turn verl, or input prompt tokens for multi-turn verl. Prompt length is available
+even if an outage cuts the episode short. It measures the input and can miss tasks with
+a short prompt that need many actions.
+
 ## Totals
 
 `BatchResult` (from `run_batch`) and `EvalResult` (from `eval`) keep their headline numbers
@@ -132,16 +149,25 @@ per_test = reward_fn.per_test_rewards(completions)  # {'test_0': 1.0, ..., 'over
 
 `AsyncRewardFunction` is the same with an `AsyncDeepGym` client.
 
-For GRPO, compute each group's baseline from the judged samples only:
+For a GRPO group sampled for one prompt, the leave-one-out baseline for each judged
+answer is the mean reward of its judged siblings. Including the answer in its own baseline
+scales its advantage by `1 - 1/G`, where `G` is the judged count, so groups that
+lose more samples shrink more. Excluding outages leaves an unbiased sample only when
+the failure is independent of the answer within that prompt. For example, if longer
+answers lose their sandbox more often, leave-one-out cannot recover the missing answers.
 
 ```python
 batch = dg.run_batch(env, solutions, max_parallel=8)
 judged = [r.score for r in batch.results if r.has_verdict]
-if judged:
-    mean = sum(judged) / len(judged)
-    std = (sum((s - mean) ** 2 for s in judged) / len(judged)) ** 0.5
-    advantages = [
-        (r.score - mean) / (std + 1e-8) if r.has_verdict else None   # None: leave it out
-        for r in batch.results
-    ]
+total = sum(judged)
+advantages = [
+    r.score - (total - r.score) / (len(judged) - 1)
+    if r.has_verdict and len(judged) >= 2 else None
+    for r in batch.results
+]
 ```
+
+Skip `None` entries in both the loss and its token denominator. A group with fewer
+than two judged answers contributes neither. The example omits division by the group
+standard deviation. If your trainer keeps that normalization, compute the standard
+deviation over the judged answers to the same prompt only.

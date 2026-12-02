@@ -19,6 +19,7 @@ The reward functions here and in the TRL, Axolotl and DAPO adapters share two ru
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from collections.abc import Mapping, Sequence
 
@@ -26,6 +27,7 @@ from deepgym.async_core import AsyncDeepGym
 from deepgym.core import DeepGym
 from deepgym.integrations.verl import extract_code
 from deepgym.models import BatchResult, Environment, RunResult
+from deepgym.passk import hypergeometric_pmf
 
 logger = logging.getLogger(__name__)
 
@@ -38,48 +40,78 @@ MASKED_WARN_RATE = 0.05
 MASKED_BATCH = 100
 """Samples in a batch for that warning: trainers hand samples over one at a time."""
 
+_LENGTH_ALPHA = 0.05
+"""Per-block significance level for the one-sided test of concentration among long samples."""
+
 
 class MaskedRate:
-    """Count samples kept out of training for lack of a verdict, and warn above 5% of a batch.
+    """Warn about missing verdicts across a block and among its longest answers.
 
     Only failures that aren't the policy's doing are masked (see
     :func:`~deepgym.exceptions.is_infrastructure_failure`), so a masked rate that climbs
     means a provider outage, or a policy that found a way to get its failures masked and
-    escape their penalty. A batch is the last ``MASKED_BATCH`` samples recorded.
+    escape their penalty. Each block holds ``MASKED_BATCH`` consecutive samples.
     """
 
     def __init__(self, source: str) -> None:
         self._source = source
         self._lock = threading.Lock()
-        self._masked = self._total = self._batch_masked = self._batch_total = 0
+        self._masked = self._total = 0
+        self._block: list[tuple[int | None, bool]] = []
 
-    def record(self, *, masked: bool) -> None:
-        """Count one sample; warn when the batch it completes had more than 5% masked."""
+    def record(self, *, masked: bool, length: int | None = None) -> None:
+        """Report each block, warning on a high overall rate or excess masking in its long tail."""
         with self._lock:
             self._masked += masked
             self._total += 1
-            self._batch_masked += masked
-            self._batch_total += 1
-            if self._batch_total < MASKED_BATCH:
+            self._block.append((length, masked))
+            if len(self._block) < MASKED_BATCH:
                 return
-            batch_masked, run_masked, run_total = self._batch_masked, self._masked, self._total
-            self._batch_masked = self._batch_total = 0
-        if batch_masked > MASKED_WARN_RATE * MASKED_BATCH:
-            logger.warning(
-                '%s: %d of the last %d samples got no verdict and were kept out of training '
-                '(%d of %d this run). Check the sandbox provider, and whether the policy found '
-                'a way to get its failures masked.',
-                self._source,
-                batch_masked,
-                MASKED_BATCH,
-                run_masked,
-                run_total,
+            block, self._block = self._block, []
+            run_masked, run_total = self._masked, self._total
+        batch_masked = sum(mask for _, mask in block)
+        known = sorted((size, mask) for size, mask in block if size is not None)
+        tail = 'longest quarter unavailable'
+        enriched = False
+        if known:
+            cutoff = known[3 * len(known) // 4][0]
+            longest = [mask for size, mask in known if size >= cutoff]
+            tail_masked = sum(longest)
+            # Condition on the observed number of outages among samples we can rank.
+            low, pmf = hypergeometric_pmf(len(known), sum(mask for _, mask in known), len(longest))
+            p_value = math.fsum(pmf[tail_masked - low :])
+            enriched = (
+                tail_masked / len(longest) > batch_masked / len(block) and p_value <= _LENGTH_ALPHA
             )
+            tail = (
+                f'{tail_masked} of {len(longest)} in the longest quarter '
+                f'({tail_masked / len(longest):.1%}, including ties, one-sided p={p_value:.3g})'
+            )
+        high_overall = batch_masked > MASKED_WARN_RATE * len(block)
+        logger.log(
+            logging.WARNING if high_overall or enriched else logging.INFO,
+            '%s: %d of the last %d samples got no verdict and were kept out of training '
+            '(%d of %d this run). %s, %d lengths unknown.%s%s',
+            self._source,
+            batch_masked,
+            len(block),
+            run_masked,
+            run_total,
+            tail,
+            len(block) - len(known),
+            ' Overall masked rate exceeds 5%.' if high_overall else '',
+            ' Masked runs concentrate among longer samples.' if enriched else '',
+        )
 
-    def record_batch(self, batch: BatchResult) -> None:
+    def record_batch(
+        self, batch: BatchResult, completions: Sequence[Completion] | None = None
+    ) -> None:
         """Count every run in *batch*, masked if it got no verdict."""
-        for result in batch.results:
-            self.record(masked=not result.has_verdict)
+        if completions is not None and len(completions) != len(batch.results):
+            raise ValueError('Expected one completion per batch result')
+        for i, result in enumerate(batch.results):
+            length = len(_answer_text(completions[i])) if completions is not None else None
+            self.record(masked=not result.has_verdict, length=length)
 
 
 def _answer_text(completion: Completion) -> str:
@@ -154,7 +186,7 @@ class RewardFunction:
             max_parallel=self._max_parallel,
             **kwargs,
         )
-        self._masked.record_batch(batch)
+        self._masked.record_batch(batch, outputs)
         return batch
 
     def shaped_rewards(
@@ -212,7 +244,7 @@ class AsyncRewardFunction:
         batch = await self._dg.run_batch(
             self._env, solutions(outputs), max_parallel=self._max_parallel
         )
-        self._masked.record_batch(batch)
+        self._masked.record_batch(batch, outputs)
         return batch
 
     async def shaped_rewards(self, outputs: Sequence[Completion]) -> list[dict[str, float] | None]:

@@ -101,7 +101,7 @@ async def test_verls_reward_manager_gets_no_reward_for_a_run_without_a_verdict(
 
     assert judged == {
         'reward_score': 0.0,
-        'reward_extra_info': {'score': 0.0, 'passed': 0.0, 'error': 0.0},
+        'reward_extra_info': {'score': 0.0, 'passed': 0.0, 'error': 0.0, 'invalid_actions': 0.0},
     }
     with pytest.raises(NoVerdictError, match='runtime_error'):
         await manager.run_single(_sample('boom'))
@@ -151,4 +151,5 @@ def test_a_reward_module_file_runs_once_for_every_loop(
         'score': 1.0,
         'passed': 1.0,
         'error': 0.0,
+        'invalid_actions': 0.0,
     }

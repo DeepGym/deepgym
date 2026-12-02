@@ -111,7 +111,12 @@ def test_scored_sample_keeps_its_mask(verl: types.ModuleType, use_v1: bool) -> N
     output = _rollout(verl, f'```python\n{reference.read_text()}```', use_v1)
 
     assert output.reward_score == 1.0
-    assert output.extra_fields['reward_extra_info'] == {'score': 1.0, 'passed': 1.0, 'error': 0.0}
+    assert output.extra_fields['reward_extra_info'] == {
+        'score': 1.0,
+        'passed': 1.0,
+        'error': 0.0,
+        'invalid_actions': 0.0,
+    }
     assert set(output.response_mask) == {1}
 
 
@@ -166,8 +171,10 @@ def test_the_loop_scores_with_the_configured_reward_function(
     The loop scores with it, as verl's reward step would, keeps its failures out too, and
     reports each sample to the masked-rate warning.
     """
-    reports: list[bool] = []
-    recorder = types.SimpleNamespace(record=lambda *, masked: reports.append(masked))
+    reports: list[tuple[bool, int]] = []
+    recorder = types.SimpleNamespace(
+        record=lambda *, masked, length: reports.append((masked, length))
+    )
     monkeypatch.setattr(verl, '_MASKED', recorder)
     local = DeepGym(mode='local')
     always = Environment(task='t', verifier_code='return 1.0')
@@ -178,12 +185,22 @@ def test_the_loop_scores_with_the_configured_reward_function(
     scored = _rollout(verl, 'anything', reward_fn=passes)
     masked = _rollout(verl, 'anything', use_v1=False, reward_fn=fails)
 
-    assert scored.extra_fields['reward_extra_info'] == {'score': 1.0, 'passed': 1.0, 'error': 0.0}
-    assert masked.extra_fields['reward_extra_info'] == {'score': 0.0, 'passed': 0.0, 'error': 1.0}
+    assert scored.extra_fields['reward_extra_info'] == {
+        'score': 1.0,
+        'passed': 1.0,
+        'error': 0.0,
+        'invalid_actions': 0.0,
+    }
+    assert masked.extra_fields['reward_extra_info'] == {
+        'score': 0.0,
+        'passed': 0.0,
+        'error': 1.0,
+        'invalid_actions': 0.0,
+    }
     assert masked.response_mask == [0] * len('anything')
     with pytest.raises(DeepGymError, match='No verdict'):
         _rollout(verl, 'anything', use_v1=True, reward_fn=fails)
-    assert reports == [False, True, True]
+    assert reports == [(False, 8), (True, 8), (True, 8)]
 
 
 async def _async_reward(**kwargs: object) -> dict:
@@ -210,7 +227,7 @@ def test_every_reward_function_verl_allows_gives_one_schema(
     output = _rollout(verl, 'anything', reward_fn=reward_fn)
 
     assert output.reward_score == expected['score']
-    assert output.extra_fields['reward_extra_info'] == expected
+    assert output.extra_fields['reward_extra_info'] == {**expected, 'invalid_actions': 0.0}
 
 
 def test_generated_dapo_config_scores_with_this_loop(verl: types.ModuleType) -> None:

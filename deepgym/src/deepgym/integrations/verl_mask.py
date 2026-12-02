@@ -60,7 +60,7 @@ from verl.trainer.ppo.reward import get_custom_reward_fn
 
 from deepgym.exceptions import DeepGymError, NoVerdictError
 from deepgym.integrations.reward import MaskedRate
-from deepgym.integrations.verl import compute_score
+from deepgym.integrations.verl import compute_score, reward_metrics
 from deepgym.sandboxes import Provider
 
 if TYPE_CHECKING:
@@ -120,12 +120,12 @@ class DeepGymSingleTurnAgentLoop(SingleTurnAgentLoop):
         try:
             result = await self._score(output.response_ids, kwargs)
         except NoVerdictError as exc:
-            _MASKED.record(masked=True)
+            _MASKED.record(masked=True, length=len(output.response_ids))
             output.reward_score = 0.0
-            output.extra_fields['reward_extra_info'] = {'score': 0.0, 'passed': 0.0, 'error': 1.0}
+            output.extra_fields['reward_extra_info'] = reward_metrics(0.0, False, error=True)
             exclude_unscored(output, self.config, f'scoring {kwargs["data_source"]}: {exc.reason}')
             return output
-        _MASKED.record(masked=False)
+        _MASKED.record(masked=False, length=len(output.response_ids))
         output.reward_score = result['score']
         output.extra_fields['reward_extra_info'] = result
         return output
@@ -136,7 +136,8 @@ class DeepGymSingleTurnAgentLoop(SingleTurnAgentLoop):
         Returns:
             The same keys for every sample, kept out or not, since verl batches
             ``reward_extra_info`` by the first sample's keys: ``score``, ``passed`` (the
-            result's own, else whether the score is full) and ``error`` 0.0. A reward function
+            result's own, else whether the score is full), ``error`` 0.0 and
+            ``invalid_actions`` 0.0. A reward function
             may return a float or a dict and may be async, as verl allows; other keys it
             returns are dropped.
         """
@@ -155,4 +156,4 @@ class DeepGymSingleTurnAgentLoop(SingleTurnAgentLoop):
         if not isinstance(result, Mapping):
             result = {'score': result}
         value = float(result['score'])
-        return {'score': value, 'passed': float(result.get('passed', value == 1.0)), 'error': 0.0}
+        return reward_metrics(value, result.get('passed', value == 1.0))

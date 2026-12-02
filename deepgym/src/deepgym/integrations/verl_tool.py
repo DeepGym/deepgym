@@ -22,7 +22,8 @@ couldn't run or timed out before it read the policy's output), unless the policy
 the sandbox up (filled its disk, or stalled until its lifetime ran out).
 
 Everything else is scored. An invalid or disallowed action comes back to the model as
-text. Any other failed action, or failed step (a sandbox the policy killed, a write that
+text. With ``end_on_invalid_action``, the first rejection ends the rollout with zero reward.
+Any other failed action, or failed step (a sandbox the policy killed, a write that
 failed in it), comes back as tool-error text and ends the episode (see
 :meth:`deepgym.session.Session.step`) with a 0, ``error_type`` ``policy_sandbox_failure``,
 as does a sandbox that dies under the final verifier; a verifier that times out after
@@ -60,19 +61,24 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import json
 import logging
 import threading
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
 from pydantic import ValidationError
 from verl.experimental.agent_loop.agent_loop import AgentLoopOutput, register
-from verl.experimental.agent_loop.tool_agent_loop import ToolAgentLoop
+from verl.experimental.agent_loop.tool_agent_loop import AgentData, AgentState, ToolAgentLoop
+from verl.experimental.agent_loop.tool_parser import FunctionCall
 from verl.tools.base_tool import BaseTool, OpenAIFunctionToolSchema, ToolResponse
 
 from deepgym.core import DeepGym
 from deepgym.exceptions import ActionError, DeepGymError, SandboxError
 from deepgym.integrations.reward import MaskedRate
+from deepgym.integrations.verl import reward_metrics
 from deepgym.integrations.verl_mask import exclude_unscored
 from deepgym.models import Action, ActionType, MultiTurnEnvironment, Observation, RunResult
 from deepgym.registry import load_environment
@@ -88,6 +94,32 @@ _STARTED_NOTE = (
     'Repeat the action if it is still needed.'
 )
 _FAILED_NOTE = 'The environment failed, so this episode will not be scored.'
+_OVER_NOTE = 'The episode is over.'
+
+
+@dataclass
+class _Rejections:
+    """Shared by this rollout's parallel tool calls, private to its asyncio context."""
+
+    end_on_invalid_action: bool
+    count: int = 0
+    outage: bool = False
+
+    @property
+    def stopped(self) -> bool:
+        return self.end_on_invalid_action and self.count > 0
+
+
+_REJECTIONS: ContextVar[_Rejections | None] = ContextVar('deepgym_rejections', default=None)
+
+
+def _reject(reason: str) -> tuple[ToolResponse, float, dict]:
+    """Count one rejected tool call and show its reason to the model."""
+    rejections = _REJECTIONS.get()
+    if rejections is not None:
+        rejections.count += 1
+    return ToolResponse(text=reason), 0.0, {}
+
 
 _COORD = {'type': 'integer', 'description': 'Screenshot pixel coordinate.'}
 
@@ -133,6 +165,7 @@ class DeepGymSessionTool(BaseTool):
         self._dg = DeepGym(mode=config.get('mode', 'daytona'))
         self._episode_of: dict[str, str] = {}
         self._specs: dict[str, tuple[str, int]] = {}
+        self._envs: dict[str, MultiTurnEnvironment] = {}
         self._sessions: dict[str, Session] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._failed: dict[str, RunResult] = {}
@@ -178,27 +211,70 @@ class DeepGymSessionTool(BaseTool):
                 scores 0.
         """
         episode = self._episode_of[instance_id]
+        rejections = _REJECTIONS.get()
+        strict = rejections is not None and rejections.end_on_invalid_action
+        if rejections and rejections.stopped:
+            return ToolResponse(text=_OVER_NOTE), 0.0, {}
+        if episode in self._failed and not strict:
+            return ToolResponse(text=_FAILED_NOTE), 0.0, {}
+        session = self._sessions.get(episode)
+        if session and session.done and not (strict and session.failed_result is not None):
+            return ToolResponse(text=_OVER_NOTE), 0.0, {}
+        try:
+            action = Action.model_validate(parameters)
+        except ValidationError as exc:
+            rejected = _reject(f'Invalid action: {exc.errors()[0]["msg"]}')
+            if strict or session is not None:
+                return rejected
+            action = None  # The lenient bootstrap still returns the starting screen.
+        else:
+            if strict and 'action_type' not in action.model_fields_set:
+                return _reject('Invalid action: action_type is required')
+        try:
+            if episode not in self._envs:
+                name, variant = self._specs[episode]
+                self._envs[episode] = load_environment(name, variant=variant)
+            env = self._envs[episode]
+        except Exception as exc:
+            self._failed[episode] = _no_verdict(exc)
+            raise
+        first = action.action_type if action is not None else None
+        bootstrap_screenshot = not strict and session is None and first == 'screenshot'
+        if (
+            first
+            and not bootstrap_screenshot
+            and (first not in env.allowed_actions or first == 'cli')
+        ):
+            rejected = _reject(
+                f'Action {first!r} not allowed here. Allowed: {sorted(env.allowed_actions)}'
+            )
+            if strict or session is not None:
+                return rejected
+            action = None
+        # All calls in this turn can validate while their sibling waits on a provider.
+        # Serialize only sandbox operations and recheck what earlier calls settled.
         async with self._locks.setdefault(episode, asyncio.Lock()):
+            session = self._sessions.get(episode)
+            if rejections and rejections.stopped:
+                return ToolResponse(text=_OVER_NOTE), 0.0, {}
             if episode in self._failed:
                 return ToolResponse(text=_FAILED_NOTE), 0.0, {}
-            session = self._sessions.get(episode)
+            if session and session.done:
+                return ToolResponse(text=_OVER_NOTE), 0.0, {}
             if session is None:
                 try:
-                    obs = await self._open(episode)
+                    obs = await self._open(episode, env)
                 except Exception as exc:
                     self._failed[episode] = _no_verdict(exc)
                     raise
-                note = '' if parameters.get('action_type') == 'screenshot' else _STARTED_NOTE
+                note = '' if first == 'screenshot' else _STARTED_NOTE
                 return _to_response(obs, note), 0.0, {}
-            if session.done:
-                return ToolResponse(text='The episode is over.'), 0.0, {}
+            if action is None:
+                return rejected
             try:
-                action = Action.model_validate(parameters)
                 obs, reward, done = await asyncio.to_thread(session.step, action)
-            except ValidationError as exc:
-                return ToolResponse(text=f'Invalid action: {exc.errors()[0]["msg"]}'), 0.0, {}
             except ActionError as exc:
-                return ToolResponse(text=str(exc)), 0.0, {}
+                return _reject(str(exc))
             except Exception as exc:
                 # A failed step ends the episode and fixes its result (see Session.step).
                 fixed = session.failed_result
@@ -222,15 +298,28 @@ class DeepGymSessionTool(BaseTool):
             if the episode never started (the model made no tool call) or *score* is False.
         """
         self._specs.pop(episode, None)
+        self._envs.pop(episode, None)
         self._locks.pop(episode, None)
         failed = self._failed.pop(episode, None)
         session = self._sessions.pop(episode, None)
         try:
             if not score:
                 return None
-            if failed is not None or session is None:
-                # A failure decides the episode, whatever state it left behind.
+            rejections = _REJECTIONS.get()
+            if rejections and rejections.stopped:
+                return RunResult(
+                    score=0.0,
+                    passed=False,
+                    output='Rejected action ended the rollout.',
+                    stderr='',
+                    exit_code=0,
+                    execution_time_ms=0.0,
+                    sandbox_id=session.sandbox_id if session else '',
+                )
+            if failed is not None:
                 return failed
+            if session is None:
+                return None
             return await asyncio.to_thread(session.score)
         except Exception as exc:
             result = failure_result(exc, session.sandbox_id)
@@ -243,12 +332,9 @@ class DeepGymSessionTool(BaseTool):
                     # The episode was judged; keep its result and leave the leak visible.
                     logger.warning('Could not delete sandbox %s: %s', session.sandbox_id, exc)
 
-    async def _open(self, episode: str) -> Observation:
+    async def _open(self, episode: str, env: MultiTurnEnvironment) -> Observation:
         """Create and start the episode's session; never lose it if we're cancelled meanwhile."""
-        name, variant = self._specs[episode]
-        task = asyncio.ensure_future(
-            asyncio.to_thread(self._start, load_environment(name, variant=variant))
-        )
+        task = asyncio.ensure_future(asyncio.to_thread(self._start, env))
         try:
             session, obs = await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -270,6 +356,40 @@ class DeepGymSessionTool(BaseTool):
 class DeepGymAgentLoop(ToolAgentLoop):
     """ToolAgentLoop where each rollout keeps one DeepGym sandbox and is scored by its verifier."""
 
+    def __init__(self, *args: Any, end_on_invalid_action: bool = False, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if not isinstance(end_on_invalid_action, bool):
+            raise ValueError('end_on_invalid_action must be a boolean')
+        self.end_on_invalid_action = end_on_invalid_action
+
+    async def _call_tool(
+        self, tool_call: FunctionCall, tools_kwargs: dict[str, Any], agent_data: AgentData
+    ) -> tuple[ToolResponse, float, dict]:
+        """Count calls verl rejects before the session tool receives an action."""
+        rejections = _REJECTIONS.get()
+        if rejections is not None:
+            if rejections.stopped:
+                return ToolResponse(text=_OVER_NOTE), 0.0, {}
+            active = getattr(agent_data, '_active_tools', self.tools)
+            if tool_call.name not in active:
+                return _reject(
+                    f'Unknown function {tool_call.name!r}. Available tools: {list(active)}'
+                )
+            try:
+                json.loads(tool_call.arguments)
+            except (ValueError, TypeError) as exc:
+                return _reject(f'Invalid JSON in arguments for {tool_call.name!r}: {exc}')
+        return await super()._call_tool(tool_call, tools_kwargs, agent_data)
+
+    async def _handle_processing_tools_state(self, agent_data: AgentData) -> AgentState:
+        """End generation after recording the rejected turn in verl's normal token mask."""
+        rejections = _REJECTIONS.get()
+        if rejections and rejections.outage:
+            # A later turn cannot give an episode that already lost its verdict a judged 0.
+            rejections.end_on_invalid_action = False
+        state = await super()._handle_processing_tools_state(agent_data)
+        return AgentState.TERMINATED if rejections and rejections.stopped else state
+
     async def run(self, sampling_params: dict[str, Any], **kwargs: Any) -> AgentLoopOutput:
         """Run the rollout with a fresh episode, then score and delete its sandbox.
 
@@ -286,22 +406,31 @@ class DeepGymAgentLoop(ToolAgentLoop):
             entry = dict(tools_kwargs.get(tool.name) or {})
             entry['create_kwargs'] = {**(entry.get('create_kwargs') or {}), 'episode': episode}
             tools_kwargs[tool.name] = entry
+        rejections = _Rejections(self.end_on_invalid_action)
+        token = _REJECTIONS.set(rejections)
         try:
-            output = await super().run(sampling_params, **{**kwargs, 'tools_kwargs': tools_kwargs})
-        except BaseException:
-            for tool in tools:
-                await tool.finish(episode, score=False)
-            raise
-        finished = [await tool.finish(episode, score=True) for tool in tools]
+            try:
+                output = await super().run(
+                    sampling_params, **{**kwargs, 'tools_kwargs': tools_kwargs}
+                )
+            except BaseException:
+                for tool in tools:
+                    await tool.finish(episode, score=False)
+                raise
+            finished = [await tool.finish(episode, score=True) for tool in tools]
+        finally:
+            _REJECTIONS.reset(token)
         results = [result for result in finished if result is not None]
         failed = [result for result in results if not result.has_verdict]
-        _MASKED.record(masked=bool(failed))
+        # verl returns the original prompt IDs even if an outage cut the episode short.
+        _MASKED.record(masked=bool(failed), length=len(output.prompt_ids))
         output.reward_score = sum((result.score for result in results), 0.0)
-        output.extra_fields['reward_extra_info'] = {
-            'score': output.reward_score,
-            'passed': float(bool(results) and all(result.passed for result in results)),
-            'error': float(bool(failed)),
-        }
+        output.extra_fields['reward_extra_info'] = reward_metrics(
+            output.reward_score,
+            bool(results) and all(result.passed for result in results),
+            error=bool(failed),
+            invalid_actions=rejections.count,
+        )
         if failed:
             exclude_unscored(output, self.config, f'{failed[0].error_type}: {failed[0].output}')
         return output
@@ -309,6 +438,9 @@ class DeepGymAgentLoop(ToolAgentLoop):
 
 def _no_verdict(exc: Exception) -> RunResult:
     """Log *exc*, raised while starting, acting in or scoring an episode, as its lack of verdict."""
+    rejections = _REJECTIONS.get()
+    if rejections is not None:
+        rejections.outage = True
     logger.warning('DeepGym episode got no verdict: %s: %s', type(exc).__name__, exc)
     return error_result(exc)
 

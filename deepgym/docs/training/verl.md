@@ -27,7 +27,10 @@ reward:
 - `verl_rows` writes verl's standard fields (`data_source`, `prompt`, `ability`,
   `reward_model`, `extra_info`); repeat rows to train on an environment more often.
 - `compute_score` runs the last fenced code block of each response (end-of-turn tokens
-  such as `<|im_end|>` are dropped first) and logs `score`, `passed` and `error`.
+  such as `<|im_end|>` are dropped first) and logs `score`, `passed`, `error` and
+  `invalid_actions`. Single-turn scores report `invalid_actions: 0.0`. When mixing
+  custom reward dictionaries with DeepGym scores in one batch, give every row all
+  four keys. verl uses the first row's keys to batch the rest.
 - For one fixed environment in your own module, use `make_verl_compute_score(env)`. For a
   custom training loop, `make_verl_reward_fn(env)` scores a batch and returns `None` for
   a run without a verdict.
@@ -78,18 +81,30 @@ the sandbox. Screenshots come back as images.
 
 ```yaml
 # agent_loop_config_path
-- name: deepgym_agent
+- name: deepgym_train
   _target_: deepgym.integrations.verl_tool.DeepGymAgentLoop
+  end_on_invalid_action: true
+- name: deepgym_validation
+  _target_: deepgym.integrations.verl_tool.DeepGymAgentLoop
+  end_on_invalid_action: false
+```
 
+```yaml
 # multi_turn.tool_config_path
 tools:
   - class_name: deepgym.integrations.verl_tool.DeepGymSessionTool
     config: {type: native, environment: signup_form, mode: daytona}
 ```
 
-- Dataset rows set `agent_name: deepgym_agent`.
-- The first tool call starts the episode and returns the starting screen, so prompt the
-  model to begin with a screenshot.
+- The loop setting applies to validation too. For the configuration above, set
+  `agent_name: deepgym_train` on training rows and `agent_name: deepgym_validation`
+  on validation rows. The validation loop lets the model recover and still records
+  invalid actions. The built-in `deepgym_agent` entry is lenient by default.
+- The first call opens the session and returns its initial observation. For a desktop
+  environment, prompt the model to begin with a screenshot. For a shell environment,
+  use an allowed shell action and repeat it after the session opens. A lenient loop
+  can open the session even when the first action is invalid and counts it in
+  `invalid_actions`. Strict mode requires an explicit `action_type` on every call.
 - Pick the environment and variant per row with
   `extra_info.tools_kwargs.computer.create_kwargs: {environment: todo_list, variant: 3}`.
 - verl cuts tool output to 256 characters by default; raise
@@ -106,8 +121,18 @@ run or timed out before it read the agent's output (`deepgym.session.failure_res
 an expiry only if the policy's own actions didn't take most of the time. Everything else
 is scored:
 
-- An invalid or disallowed action comes back to the model as text, and the rollout goes
-  on.
+- By default the model can correct a rejected action. Set `end_on_invalid_action: true`
+  in the agent loop config to stop generating after the first rejection and train on
+  a judged 0. This skips the final verifier even when earlier actions solved the task.
+  A disallowed opening action earns zero before sandbox startup. If one parallel
+  call is rejected and another hits a provider error in the same turn, the rejection
+  still gives the episode a judged zero.
+- `reward_extra_info.invalid_actions` counts invalid calls delivered to the loop,
+  including unknown tool names, malformed actions and disallowed actions. In
+  verl 0.9.1 the `gpt-oss` parser forwards invalid JSON arguments, so the loop
+  counts them. The Hermes and Qwen parsers can discard malformed calls before
+  dispatch. If every call in a turn is discarded, verl treats the turn as a final
+  answer. Even in strict mode it adds no invalid action and gets no rejection penalty.
 - Any other failed action (a failed write, a sandbox the policy killed) comes back as an
   error and ends the episode with a 0, `error_type` `policy_sandbox_failure`, as does a
   final verifier that can't run in a sandbox the policy killed or hung.
@@ -115,7 +140,11 @@ is scored:
   `solution_timeout`.
 - A rollout where the model never calls the tool scores 0.
 
-This loop also warns when more than 5 samples in a block of 100 are kept out.
+For every block of 100 episodes, the loop reports missing verdicts by initial prompt
+length in tokens. An outage can make a long episode look short if length is measured
+in completed turns. The prompt is available before the outage, although a short
+prompt can still require a long trajectory. The overall and length warnings follow
+[the reward contract](reward-contract.md).
 
 ## DAPO
 

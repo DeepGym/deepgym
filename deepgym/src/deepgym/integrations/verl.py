@@ -111,8 +111,20 @@ def _score_one(dg: DeepGym, env: Environment, response: str) -> RunResult:
     return dg.run_batch(env, [extract_code(response)], max_parallel=1).results[0]
 
 
+def reward_metrics(
+    score: float, passed: bool | float, *, error: bool = False, invalid_actions: int = 0
+) -> dict[str, float]:
+    """Build the common metric fields verl batches across single-turn and multi-turn rows."""
+    return {
+        'score': score,
+        'passed': float(passed),
+        'error': float(error),
+        'invalid_actions': float(invalid_actions),
+    }
+
+
 def _reward(result: RunResult) -> dict[str, float]:
-    """Return what verl records for *result*: ``score``, ``passed`` and ``error`` (0.0).
+    """Return the common verl metrics. Single-turn answers have zero invalid tool actions.
 
     Raises:
         NoVerdictError: If *result* got no verdict, so it has no reward to give.
@@ -120,7 +132,7 @@ def _reward(result: RunResult) -> dict[str, float]:
     if not result.has_verdict:
         reason = f'No verdict ({result.error_type}): {result.output}'
         raise NoVerdictError(reason, _NO_VERDICT_ADVICE)
-    return {'score': result.score, 'passed': float(result.passed), 'error': 0.0}
+    return reward_metrics(result.score, result.passed)
 
 
 def compute_score(
@@ -149,7 +161,8 @@ def compute_score(
     Returns:
         The same keys for every row, as verl requires to batch them: ``score``,
         ``passed`` (1.0 or 0.0), and ``error``: 0.0 here, and 1.0 where DeepGym's agent
-        loops keep a sample without a verdict out of training. A patch that is malformed,
+        loops keep a sample without a verdict out of training. ``invalid_actions`` is zero
+        for single-turn answers. A patch that is malformed,
         doesn't apply or touches test infrastructure is the model's fault
         (``MODEL_FAULT_ERRORS``), so it scores 0.0 and is trained on.
 

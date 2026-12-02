@@ -93,7 +93,7 @@ def make_trl_reward_fn(
             max_parallel=min(len(completions), max_parallel),
             **kwargs,
         )
-        _MASKED.record_batch(batch)
+        _MASKED.record_batch(batch, completions)
         return [reward(result, component) for result in batch.results]
 
     return reward_fn

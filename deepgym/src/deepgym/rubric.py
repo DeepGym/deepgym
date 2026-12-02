@@ -320,7 +320,7 @@ class RubricReward:
         with ThreadPoolExecutor(max_workers=self.max_parallel) as pool:
             results = list(pool.map(self.grade, map(_answer_text, outputs)))
         batch = build_batch_result(results, (time.perf_counter() - start) * 1000)
-        self._masked.record_batch(batch)
+        self._masked.record_batch(batch, outputs)
         return batch
 
     def grade(self, answer: str) -> RunResult:

@@ -24,7 +24,7 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from deepgym.passk import PassKSummary, default_ks, summarize
+from deepgym.passk import PassKSummary, default_ks, hypergeometric_pmf, summarize
 from deepgym.traces.schema import EnvFingerprint, Trace, check_unique_ids
 
 Flip = Literal['improved', 'regressed', 'both_solved', 'both_failed', 'mixed']
@@ -361,7 +361,7 @@ def _summary(
 def _significance(pairs: Sequence[tuple[TaskSide, TaskSide]]) -> Significance:
     lowest, null = 0, [1.0]  # P(B's total solves = lowest + i) is null[i]
     for a, b in pairs:
-        low, task = _null_pmf(a, b)
+        low, task = hypergeometric_pmf(a.attempts + b.attempts, a.solved + b.solved, b.attempts)
         lowest += low
         if len(task) > 1:  # one possible count shifts the total without spreading it
             null, dropped = _trim(_convolve(null, task))
@@ -385,20 +385,6 @@ def _significance(pairs: Sequence[tuple[TaskSide, TaskSide]]) -> Significance:
         ties=signs[0],
         p_value=min(1.0, 2 * tail),
     )
-
-
-def _null_pmf(a: TaskSide, b: TaskSide) -> tuple[int, list[float]]:
-    """B's solves at one task if A and B are the same model: the fewest possible, and the
-    hypergeometric probability ``C(K, x) * C(N - K, n_b - x) / C(N, n_b)`` of each count x
-    from there, for N judged attempts on both sides with K solved and n_b on B."""
-    total, solved = a.attempts + b.attempts, a.solved + b.solved
-    low, high = max(0, b.attempts - (total - solved)), min(b.attempts, solved)
-    ways = math.comb(total, b.attempts)
-    pmf = [
-        math.comb(solved, x) * math.comb(total - solved, b.attempts - x) / ways
-        for x in range(low, high + 1)
-    ]
-    return low, pmf
 
 
 _NEGLIGIBLE = 1e-300

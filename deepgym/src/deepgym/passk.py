@@ -178,6 +178,16 @@ def summarize(
     )
 
 
+def hypergeometric_pmf(total: int, successes: int, draws: int) -> tuple[int, list[float]]:
+    """Return the lowest possible count and its successive probabilities without replacement."""
+    low, high = max(0, draws - (total - successes)), min(draws, successes)
+    ways = math.comb(total, draws)
+    return low, [
+        math.comb(successes, x) * math.comb(total - successes, draws - x) / ways
+        for x in range(low, high + 1)
+    ]
+
+
 def _choose_ratio(m: int, n: int, k: int) -> float:
     """``C(m, k) / C(n, k)`` for ``0 <= m <= n``, as a product of k ratios."""
     if m < k:

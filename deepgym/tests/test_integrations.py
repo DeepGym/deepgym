@@ -158,7 +158,12 @@ class TestVerlIntegration:
         self, env: Environment, local_dg: DeepGym
     ) -> None:
         fn = make_verl_compute_score(env=env, dg=local_dg)
-        assert fn('dataset', GOOD_SOLUTION, '') == {'score': 1.0, 'passed': 1.0, 'error': 0.0}
+        assert fn('dataset', GOOD_SOLUTION, '') == {
+            'score': 1.0,
+            'passed': 1.0,
+            'error': 0.0,
+            'invalid_actions': 0.0,
+        }
 
     def test_no_verdict_never_reaches_verl_as_a_reward(
         self, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
@@ -171,7 +176,7 @@ class TestVerlIntegration:
         monkeypatch.setattr(verl_module, '_client', lambda mode: local_dg)
         fixed = make_verl_compute_score(MIXED, local_dg)
 
-        judged_zero = {'score': 0.0, 'passed': 0.0, 'error': 0.0}
+        judged_zero = {'score': 0.0, 'passed': 0.0, 'error': 0.0, 'invalid_actions': 0.0}
         assert fixed('ds', 'wrong') == compute_score('ds', 'wrong') == judged_zero
         for score in (fixed, compute_score):
             with pytest.raises(NoVerdictError, match='runtime_error') as raised:
@@ -205,7 +210,7 @@ class TestVerlIntegration:
         monkeypatch.setattr(verl_module, '_environment', lambda name, variant: hangs)
         monkeypatch.setattr(verl_module, '_client', lambda mode: local_dg)
         solution = 'def solve():\n    while True:\n        pass\n'
-        judged_zero = {'score': 0.0, 'passed': 0.0, 'error': 0.0}
+        judged_zero = {'score': 0.0, 'passed': 0.0, 'error': 0.0, 'invalid_actions': 0.0}
 
         assert compute_score('ds', solution) == judged_zero
         assert make_verl_compute_score(hangs, local_dg)('ds', solution) == judged_zero
@@ -297,7 +302,7 @@ class TestVerlIntegration:
         }
         good = compute_score(solution_str=f'```python\n{reference}```', **kwargs)
         bad = compute_score(solution_str='nothing useful', **kwargs)
-        assert good == {'score': 1.0, 'passed': 1.0, 'error': 0.0}
+        assert good == {'score': 1.0, 'passed': 1.0, 'error': 0.0, 'invalid_actions': 0.0}
         assert bad.keys() == good.keys()
         assert bad['score'] < 1.0
 
@@ -411,15 +416,76 @@ def test_masked_rate_warns_when_a_batch_passes_five_percent(
     """A policy that finds a way to get masked must show up, not escape quietly."""
     rate = MaskedRate('test trainer')
 
-    with caplog.at_level(logging.WARNING, logger='deepgym.integrations.reward'):
+    with caplog.at_level(logging.INFO, logger='deepgym.integrations.reward'):
         for i in range(MASKED_BATCH):
             rate.record(masked=i < 5)  # 5%: fine
-        assert not caplog.records
         for i in range(MASKED_BATCH):
             rate.record(masked=i < 6)
 
+    assert [record.levelno for record in caplog.records] == [logging.INFO, logging.WARNING]
     assert f'test trainer: 6 of the last {MASKED_BATCH} samples got no verdict' in caplog.text
     assert f'(11 of {2 * MASKED_BATCH} this run)' in caplog.text
+    assert 'longest quarter unavailable' in caplog.text
+
+
+def test_longest_quarter_includes_cutoff_ties_and_excludes_unknown_lengths(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rate = MaskedRate('test trainer')
+    caplog.set_level(logging.INFO, logger='deepgym.integrations.reward')
+    lengths = [None] * 20 + [1] * 50 + [2] * 30
+    for i, length in enumerate(lengths):
+        rate.record(masked=i in (0, 70, 99), length=length)
+
+    assert '3 of the last 100' in caplog.text
+    assert '2 of 30 in the longest quarter' in caplog.text
+    assert '20 lengths unknown' in caplog.text
+    assert [record.levelno for record in caplog.records] == [logging.INFO]
+
+    caplog.clear()
+    for i in range(MASKED_BATCH):
+        rate.record(masked=i < 2, length=i)
+    assert [record.levelno for record in caplog.records] == [logging.INFO]
+    assert '0 of 25 in the longest quarter' in caplog.text
+    assert '0 lengths unknown' in caplog.text
+    assert '(5 of 200 this run)' in caplog.text
+
+
+@pytest.mark.parametrize(
+    ('lengths', 'masked_count', 'tail_size', 'level'),
+    [
+        # With two outages anywhere in a block, both fall in its top 25 about 6% of the time.
+        (list(range(100)), 2, 25, logging.INFO),
+        (list(range(100)), 3, 25, logging.WARNING),
+        ([None] * 81 + list(range(19)), 1, 5, logging.INFO),
+        ([1] * 100, 5, 100, logging.INFO),
+        ([1] * 100, 6, 100, logging.WARNING),
+    ],
+)
+def test_masked_rate_distinguishes_enrichment_from_chance(
+    lengths: list[int | None],
+    masked_count: int,
+    tail_size: int,
+    level: int,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rate = MaskedRate('test trainer')
+    caplog.set_level(logging.INFO, logger='deepgym.integrations.reward')
+    for i, length in enumerate(lengths):
+        rate.record(masked=i >= len(lengths) - masked_count, length=length)
+    assert [record.levelno for record in caplog.records] == [level]
+    assert f'{masked_count} of {tail_size} in the longest quarter' in caplog.text
+    assert f'{lengths.count(None)} lengths unknown' in caplog.text
+
+
+def test_same_long_tail_depends_on_the_block_masked_rate(caplog: pytest.LogCaptureFixture) -> None:
+    rate = MaskedRate('test trainer')
+    caplog.set_level(logging.INFO, logger='deepgym.integrations.reward')
+    for masked in ({97, 98, 99}, {0, 1, 97, 98, 99}):
+        for i in range(100):
+            rate.record(masked=i in masked, length=i)
+    assert [record.levelno for record in caplog.records] == [logging.WARNING, logging.INFO]
+    assert all('3 of 25 in the longest quarter' in record.message for record in caplog.records)
 
 
 class _OutageClient:
@@ -470,6 +536,32 @@ _MASKING_REWARD_FNS = {
         lambda outs: axolotl.row_reward_fn(outs, data_source=['coin_change'] * len(outs)),
     ),
 }
+
+
+@pytest.mark.parametrize('name', ['RewardFunction', 'AsyncRewardFunction', 'trl'])
+def test_length_report_uses_the_assistant_answer_before_code_extraction(
+    name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    source, score = _MASKING_REWARD_FNS[name]
+    monkeypatch.setattr('deepgym.integrations.trl._MASKED', MaskedRate(_TRL))
+    caplog.set_level(logging.INFO, logger='deepgym.integrations.reward')
+    codes = ['right'] * 98 + ['down'] * 2
+    outputs = [
+        [
+            {'role': 'user', 'content': 'context ' * 100 if i < 75 else 'question'},
+            {
+                'role': 'assistant',
+                'content': code if i < 75 else f'Explanation.\n```python\n{code}```',
+            },
+        ]
+        for i, code in enumerate(codes)
+    ]
+    assert score(outputs) == [1.0] * 98 + [None] * 2
+    assert [record.levelno for record in caplog.records] == [logging.INFO]
+    assert f'{source}: 2 of the last 100' in caplog.text
+    assert '2 of 25 in the longest quarter' in caplog.text
 
 
 @pytest.mark.parametrize('name', sorted(_MASKING_REWARD_FNS))

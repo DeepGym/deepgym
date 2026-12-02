@@ -18,7 +18,7 @@ pytestmark = pytest.mark.live_agents
 
 @pytest.mark.skipif(
     os.getenv('DEEPGYM_LIVE_AGENTS') != '1' or not all(os.getenv(key) for key in _GUI_REQUIRED),
-    reason='set DEEPGYM_LIVE_AGENTS=1, Daytona/Anthropic keys, iTop password, model and GUI snapshot',
+    reason='set DEEPGYM_LIVE_AGENTS=1, Daytona/Anthropic keys, iTop password, model, snapshot',
 )
 def test_anthropic_itop_snapshot() -> None:
     """Create a unique organization through the GUI and verify the live iTop database."""

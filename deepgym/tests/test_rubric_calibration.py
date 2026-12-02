@@ -184,9 +184,10 @@ def test_runs_without_a_verdict_are_counted_by_type_and_never_a_fail() -> None:
     assert report.no_verdict_by_type == {'provider_error': 1, 'judge_error': 1}
     assert report.overall == Confusion(tp=2, fn=0, tn=8, fp=0)  # fn stays 0
     good, _, wrong, stale = report.answers
-    assert good.runs[0] == JudgeRun(score=None, verdicts=None, error_type='provider_error')
-    assert wrong.runs[0].error_type == 'judge_error'
-    assert stale.runs[0] == JudgeRun(score=0.0, verdicts=None, error_type='solution_error')
+    # Calls run in parallel, so an answer's first call can land in any of its runs.
+    assert good.runs.count(JudgeRun(score=None, verdicts=None, error_type='provider_error')) == 1
+    assert wrong.runs.count(JudgeRun(score=None, verdicts=None, error_type='judge_error')) == 1
+    assert stale.runs.count(JudgeRun(score=0.0, verdicts=None, error_type='solution_error')) == 1
     assert report.self_consistency == Consistency(same=4, answers=4)
     assert report.check_consistency['c3'] == Consistency(same=4, answers=4)
     assert not report.meets(0.9, 0.9).passed  # 2 of 12 runs without a verdict

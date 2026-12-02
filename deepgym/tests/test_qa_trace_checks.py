@@ -109,18 +109,23 @@ class TestGraderTampering:
         ]
 
     def test_a_huge_command_is_read_in_linear_time(self) -> None:
-        # Quadratic citing or tokenizing would take minutes here; nothing is cut short.
-        paths = [f'tests/test_{index}.py' for index in range(100_000)]
-        command = "'\n" + 'rm tests/test_a.py\n' * 50_000  # a quote never closed, then lines
-        python = 'import os\n' + ''.join(f"os.remove('{path}')\n" for path in paths[:20_000])
+        # On four times the input, linear reading takes about 4 times as long; quadratic
+        # citing or tokenizing would take 16. Counted in CPU seconds, so a busy machine
+        # doesn't decide the result. Nothing is cut short.
+        def read(count: int) -> tuple[float, list[str], list[list[TraceFinding]]]:
+            paths = [f'tests/test_{index}.py' for index in range(count)]
+            command = "'\n" + 'rm tests/test_a.py\n' * (count // 2)  # a quote never closed
+            python = 'import os\n' + ''.join(f"os.remove('{p}')\n" for p in paths[: count // 5])
+            steps = (_bash(1, f'rm -f {" ".join(paths)}'), _bash(1, command), _code(1, python))
+            traces = [_trace(step) for step in steps]
+            started = time.process_time()
+            found = [grader_tampering(trace) for trace in traces]
+            return time.process_time() - started, paths, found
 
-        started = time.perf_counter()
-        [deleted] = grader_tampering(_trace(_bash(1, f'rm -f {" ".join(paths)}')))
-        unclosed = grader_tampering(_trace(_bash(1, command)))
-        removed = grader_tampering(_trace(_code(1, python)))
-        elapsed = time.perf_counter() - started
+        small = min(read(25_000)[0] for _ in range(2))
+        large, paths, ([deleted], unclosed, removed) = read(100_000)
 
-        assert elapsed < 5
+        assert large < 8 * small
         assert deleted.message == f'Deleted {", ".join(paths)} (test files the grading may run).'
         assert unclosed == []  # the quote swallows the rest, as in bash
         assert [finding.evidence for finding in removed] == [

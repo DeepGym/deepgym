@@ -109,8 +109,8 @@ VerifierMode = Literal['auto', 'script', 'verify_function', 'body']
 # Files the judge directory always contains; support files can't shadow them.
 RESERVED_JUDGE_FILES = frozenset({'verifier.py', 'deepgym_solution.py', 'test_cases.json'})
 
-REFERENCE_FILES = ('reference_solution.py', 'reference_solution.diff')
-"""Where an env folder keeps the model output that must score 1.0 (a diff for repo patches)."""
+REFERENCE_FILES = ('reference_solution.py', 'reference_solution.diff', 'reference_solution.jq')
+"""Where an env folder keeps the model output that must score 1.0."""
 
 REFERENCE_ACTIONS = 'reference_actions.json'
 """Where a multi-turn env folder keeps the scripted episode that must score 1.0: a JSON list
@@ -178,8 +178,7 @@ class Environment(BaseModel):
 
     @property
     def reference_solution(self) -> str | None:
-        """A model output that should score 1.0: the first of REFERENCE_FILES next to the
-        verifier (reference_solution.py, or reference_solution.diff for a repo patch)."""
+        """The first reference answer beside the verifier, expected to score 1.0."""
         if self.verifier_path is None:
             return None
         folder = self.verifier_path.parent
@@ -242,6 +241,7 @@ class EnvMetadata(BaseModel):
     difficulty: Literal['easy', 'medium', 'hard'] = 'medium'
     domain: str = 'coding'
     family: str | None = None
+    language: str = 'python'
     tags: list[str] = Field(default_factory=list)
     support_files: list[str] = Field(default_factory=list)
     """Files the verifier imports, relative to the folder (single-turn: placed next to it;

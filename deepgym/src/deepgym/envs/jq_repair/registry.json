@@ -1,0 +1,14 @@
+[
+  {
+    "id": "jq_784",
+    "name": "Can't work out how to sort_by",
+    "path": "jq_repair/jq_784",
+    "difficulty": "easy",
+    "family": "jq-repair",
+    "domain": "cli",
+    "tags": [
+      "jq",
+      "L2"
+    ]
+  }
+]

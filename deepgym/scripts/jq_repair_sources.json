@@ -1,0 +1,269 @@
+{
+  "jq_version": "1.7.1",
+  "jq_commit": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297",
+  "tasks": [
+    {
+      "issue": 596,
+      "comment": 58369374,
+      "level": "L2",
+      "goal": "(What would be a query to get a SnapshotId with max\\(StartTime\\)\\?)",
+      "input": "json from aws describe-snapshots\\s*```\\n([\\s\\S]*?)\\n```",
+      "wrong": "\\| jq  -r '([^']+)'",
+      "fix": "```\\n(\\.Snapshots[^\\n]+)\\n```",
+      "issue_sha256": "c7609ab23be76913e8a84887cc13b40405f5e4d958fe99467097ee5bfa56ede6",
+      "reply_sha256": "c46871d669746ac7a9e7315e1c8b265204b2d15e2305aad52a06509abd6f1cdd",
+      "repo_commit_at_report": "3411167c03fba129d44a0e7c9699767c9e8fd5cd",
+      "records": "path(.Snapshots[])",
+      "drop": "Only two snapshots; a visible example leaves too few snapshots to test maximum selection."
+    },
+    {
+      "issue": 781,
+      "comment": 99721779,
+      "level": "L1",
+      "goal": "^(I am trying to retrieve the first element from the following json:)",
+      "input": "following json:\\n(\\[[\\s\\S]+?\\n\\])",
+      "wrong": "When I use jq '([^']+)'",
+      "fix": "very first element, then (\\S+) will produce it",
+      "expected": "I need to extract (\"[^\"]+\")",
+      "issue_sha256": "5a8afd2dfe8e699ad0cb925eafd7fec96536e94072c4da1c737ee756e0297483",
+      "reply_sha256": "985214ec828a345ffd662e00c57d52a64e7ff1566cd218c58c6d31e5cc211440",
+      "repo_commit_at_report": "ef12efbf8c67e79e21bcbdc2dad516f902da53da",
+      "records": "path(.[])",
+      "must_zero": {
+        "last_category.jq": "last(.[].category)",
+        "all_categories.jq": ".[].category",
+        "maximum_category.jq": "max_by(.category) | .category"
+      },
+      "mutation_rejection": {
+        "witnesses": [
+          "must_zero/maximum_category.jq",
+          "generated/truncate_before_selector@0"
+        ],
+        "reorder": true,
+        "reason": "A singleton cannot distinguish maximum from first. On every longer array, dropping the last input before selecting the first leaves the answer unchanged. This holds in every record order."
+      },
+      "designated_mutations": [
+        "truncate_before_selector@0"
+      ]
+    },
+    {
+      "issue": 784,
+      "comment": 101477565,
+      "level": "L2",
+      "goal": "(Ideally I want to sort in place[^\\n]+)",
+      "input": "curl -s (http://[^ ]+) \\|",
+      "wrong": "\\| jq '([^']+)'",
+      "fix": "```\\n([\\s\\S]*?)\\n```",
+      "attachment_sha256": "c31d3d84b3473028056754a9e829e87315f7f00d9497469e980b21500553bea8",
+      "issue_sha256": "47ca3378902bc45690ac45d5bda1183ae4dd930acc261b0832875d9122201f49",
+      "reply_sha256": "077bed33032e2c107bd9f69213cd750f6ae1814a9d02f1b3c506d12e67f970af",
+      "repo_commit_at_report": "7675f7434a8ecc92bc9c95f12bf0baedada3c76e",
+      "records": "path(.Services[])",
+      "permutation_seed": 4,
+      "partition": [
+        [
+          0,
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ]
+      ],
+      "must_zero": {
+        "subsequent_bus.jq": ".Services |= sort_by(.SubsequentBus.EstimatedArrival)",
+        "load_first.jq": ".Services |= sort_by(.NextBus.Load, .NextBus.EstimatedArrival)"
+      }
+    },
+    {
+      "issue": 949,
+      "comment": 140775021,
+      "level": "L3",
+      "goal": "(Given JSON document below, I would like to keep only those objects, containing \"arn:aws\" as their value\\.)[ ]*",
+      "input": "```\\n(\\{[\\s\\S]*?\\n\\})\\n```",
+      "wrong": "cat doc\\.json\\| jq \"(\\.\\[\\] \\| [^\\n]+)\"\\n",
+      "fix": "```\\n([^\\n]+)\\n```",
+      "goal2": "(How can I get entire document back, containing only the fields that match the desired string\\?)",
+      "wrong_quoting": true,
+      "issue_sha256": "b669e7975df305c495fe29cd0299baa63ba37f1e3c5d4104adbc34afd89f2189",
+      "reply_sha256": "72e51269612fe319839f987f3b4df963d26c8b076871f7e7bfa3ea6a2eb71e4a",
+      "repo_commit_at_report": "1758c1ba742bec8e83a0097e8e267cc7ffd765d9",
+      "records": "path(.Statement[])",
+      "must_zero": {
+        "drop_last_statement.jq": ".Statement |= (if length > 1 then .[:-1] else . end)",
+        "account_text.jq": ".Statement |= map(select(.Principal.AWS | contains(\"AWS_ACCOUNT\")))",
+        "exclude_opaque_ids.jq": ".Statement |= map(select(.Principal.AWS | startswith(\"AROA\") | not))",
+        "user_or_root.jq": ".Statement |= map(select(.Principal.AWS | test(\":root$|:user/\")))"
+      },
+      "mutation_rejection": {
+        "witnesses": [
+          "must_zero/account_text.jq"
+        ],
+        "reason": "Every original ARN principal contains AWS_ACCOUNT and every other principal lacks it. The two predicates select the same statements in any grouping or order."
+      }
+    },
+    {
+      "issue": 1449,
+      "comment": 315483823,
+      "level": "L4",
+      "goal": "(I want to collapse the nested keys \"properties\" and \"type\"\\.)",
+      "input": "Here's the input data from an Elasticsearch \\.kibana mapping :\\s*```json\\n([\\s\\S]*?)\\n```",
+      "wrong": "Closest I've gotten:\\s*```shell\\n([\\s\\S]*?)\\n```",
+      "fix": "Here is a solution:\\s*```\\s*(def compact:[\\s\\S]*?)\\s*```",
+      "expected": "desired output:\\s*```json\\n([\\s\\S]*?)\\n```",
+      "wrong_stages": "jq '([^']+)'",
+      "issue_sha256": "6305f05a5bbf927c8dd314218316ab4972ec4b97760e98bc25a9750e7252fc16",
+      "reply_sha256": "8e3610db9c8fce71d60b97d302220bb51e35dd6bb8e6e0730d3652b9c6dadc1c",
+      "repo_commit_at_report": "7b81a836c31500e685d043729259affa8b670a87",
+      "records": "paths(objects | has(\"type\"))",
+      "designated_mutations": [
+        "top_down_walk@77"
+      ],
+      "must_zero": {
+        "trim_sample.jq": ".dashboard.properties as $p | {\"dashboard\": {\"description\": \"text\", \"hits\": \"integer\", \"kibanaSavedObjectMeta\": {\"searchSourceJSON\": \"text\"}, \"refreshInterval\": {\"display\": \"keyword\"}, \"timeFrom\": \"keyword\"}} | .dashboard |= with_entries(select(.key as $k | $p | has($k)))",
+        "trim_old_full_sample.jq": ".dashboard.properties as $p | {\"dashboard\": {\"description\": \"text\", \"hits\": \"integer\", \"kibanaSavedObjectMeta\": {\"searchSourceJSON\": \"text\"}, \"optionsJSON\": \"text\", \"panelsJSON\": \"text\", \"refreshInterval\": {\"display\": \"keyword\", \"pause\": \"boolean\", \"section\": \"integer\", \"value\": \"integer\"}, \"timeFrom\": \"keyword\", \"timeRestore\": \"boolean\", \"timeTo\": \"keyword\", \"title\": \"text\", \"uiStateJSON\": \"text\", \"version\": \"integer\"}} | .dashboard |= with_entries(select(.key as $k | $p | has($k)))"
+      },
+      "mutation_rejection": {
+        "witnesses": [
+          "generated/top_down_walk@77"
+        ],
+        "reason": "No field has both an explicit type and nested properties. Top-down compaction matches bottom-up traversal on every projection; it would discard the children of an explicitly typed nested field."
+      }
+    },
+    {
+      "issue": 1559,
+      "comment": 352310711,
+      "level": "L3",
+      "goal": "(My problem is that I want[^\\n]+)",
+      "input": "```\\n(\\{[\\s\\S]*?\\})\\n```",
+      "wrong": "What I have tried so far:\\s*```\\njq '([^']+)'",
+      "fix": "```\\n(\\.nomineesWidgetModel[\\s\\S]*?)\\n```",
+      "expected": "produces:\\s*```\\n([\\s\\S]*?)\\n\\s*```",
+      "expected_from": "reply",
+      "expected_format": "lines",
+      "issue_sha256": "5767b49cba041796bd2859b97a6a2e2983f3e330b6cb981670ff41063d4fd95f",
+      "reply_sha256": "389ec4acaace1410651581513675fb5e70f39a9cedf2347bd0b0e688afd3c561",
+      "repo_commit_at_report": "61edf3fa93f6177ef099b1b0cb2b49813a35c546",
+      "records": "path(.nomineesWidgetModel.eventEditionSummary.awards[].categories[].nominations[])",
+      "must_zero": {
+        "primary_only.jq": ".nomineesWidgetModel.eventEditionSummary.awards[].categories[].nominations[] | .primaryNominees[] | [.const, .name] | @tsv",
+        "secondary_only.jq": ".nomineesWidgetModel.eventEditionSummary.awards[].categories[].nominations[] | .secondaryNominees[] | [.const, .name] | @tsv",
+        "first_nomination.jq": ".nomineesWidgetModel.eventEditionSummary.awards[].categories[].nominations[0]\n| if (.secondaryNominees | length > 0)\n  then .secondaryNominees[] | [.const, .name]\n  else .primaryNominees[] | [.const, .name]\n  end\n| @tsv",
+        "category_proxy.jq": ".nomineesWidgetModel.eventEditionSummary.awards[].categories[].nominations[]\n| if (.categoryName | contains(\"Actor\"))\n  then .secondaryNominees[] | [.const, .name]\n  else .primaryNominees[] | [.const, .name]\n  end\n| @tsv"
+      },
+      "designated_mutations": [
+        "first@0"
+      ],
+      "mutation_rejection": {
+        "witnesses": [
+          "generated/first@0"
+        ],
+        "reason": "The report contains only one award. First-award selection always matches iteration, regardless of which nominations are held out or their order."
+      }
+    },
+    {
+      "issue": 1578,
+      "comment": 355655382,
+      "level": "L3",
+      "goal": "(I expected to have two items listed[^\\n]+)",
+      "input": "```\\n(\\{[\\s\\S]*?\\})\\n```",
+      "wrong": "I  run : ([^\\n]+?) and got",
+      "fix": "jq '([^']+)'",
+      "goal2": "(but I can not use the sort_by createdAt anymore\\.)",
+      "issue_sha256": "11be3e6e705e30bb204ef091a8a871fcf9ae07350f13d4defffbd52e270730ae",
+      "reply_sha256": "73f29e52820c8f9d1b03aa9eedd627066f74f188da7151ef4f4fbc0022962fe8",
+      "repo_commit_at_report": "bd34b8dd2e441440928bfd51bfbfa5facb424557",
+      "records": "path(.instanceSnapshots[])",
+      "drop": "Only two matching warehouse snapshots and one nonmatch; there are too few for disjoint examples and held-out sorting and filtering checks."
+    },
+    {
+      "issue": 2323,
+      "comment": 854743314,
+      "level": "L3",
+      "goal": "(I mean that I'm expecting[^\\n]+?within the same string\\.)",
+      "input": "\\[ec2\\.json\\.gz\\]\\(([^)]+)\\)",
+      "wrong": "\\$ jq -r '\\n([\\s\\S]*?)'\\n'",
+      "fix": "jq -r '\\n([\\s\\S]*?)' /tmp/ec2.json",
+      "goal_comment": 854734808,
+      "attachment_sha256": "aafce7c5d6b00f0c4137477185ec68e460416a65d3aca13d5bb148b24ce84841",
+      "issue_sha256": "7421602a2f731b02f9f671f1a2fd4b8cf07d538cce9bc19806307beeb5334872",
+      "reply_sha256": "1dd9374e622661cc7aed002cc147ac5488afd30e1fae1a4abd707927c1c9250f",
+      "repo_commit_at_report": "d18b2d078c2383d9472d0a0a226e07009025574f",
+      "goal_sha256": "38f0aaec510a4ab08c6fd941551895155118211e3373fb7adbc0cd926262b0fe",
+      "records": "path(.Reservations[].Instances[].Tags[])",
+      "must_zero": {
+        "always_null.jq": ".Reservations[].Instances[].Tags[] | \"clustername: null - tags: \\(.)\"",
+        "loose_cluster_key.jq": ".Reservations[].Instances[] |\n    .Tags[] as $tags |\n      \"clustername: \\(($tags | select(.Key | contains(\"cluster\")) | .Value) // null) - tags: \\($tags)\""
+      },
+      "designated_mutations": [
+        "first@0"
+      ],
+      "mutation_rejection": {
+        "witnesses": [
+          "generated/first@0"
+        ],
+        "reason": "Every tag comes from the same instance in the same reservation. First-reservation selection always matches iteration, even when tags are reordered."
+      }
+    },
+    {
+      "issue": 2497,
+      "comment": 1302550467,
+      "level": "L1",
+      "goal": "(\\*\\*What doesn't work:\\*\\*[\\s\\S]*?`jq \\.inverters\\[0\\]\\.0\\.Power\\.v`)",
+      "input": "```\\n(\\{[\\s\\S]*?\\})\\n```",
+      "wrong": "`jq (\\.inverters\\[0\\]\\.0\\.Power\\.v)`",
+      "fix": "try `([^`]+)`",
+      "drop": "A constant zero matches the only inverter reading.",
+      "issue_sha256": "cfdb6d5126efd00ec993c494949c91284fcf0c59be777b7906e960810090933b",
+      "reply_sha256": "bede602629615a0c782de3abe64df69f1b2f7438e2f3498cc22ac8aea1f8aecd",
+      "repo_commit_at_report": "cff5336ec71b6fee396a95bb0e4bea365e0cd1e8",
+      "records": "path(.inverters[])"
+    },
+    {
+      "issue": 2830,
+      "comment": 1668238749,
+      "level": "L3",
+      "goal": "Using the sample file with the first filter, (I expect that objects[^\\n]+?):",
+      "input": "\\[GitHub-sample\\.json\\.zip\\]\\(([^)]+)\\)",
+      "wrong": "`jq -c '([^']+)'`",
+      "fix": "filter condition of `(\\([^`]+\\))`",
+      "expected": "\\*\\*Expected behavior\\*\\*.*?appear:\\s*```\\s*(.*?)\\s*```",
+      "fixed_replaces": ".protocolProfileBehavior.followRedirects",
+      "maintainer_comment": 1668072475,
+      "attachment_sha256": "f85d923791c4b835a84144fa5c214103d07efc39fedf2a440a2b5b4b8e5f7745",
+      "zip_member": "GitHub-sample.json",
+      "issue_sha256": "1294d79530edf821666ff9f4320edadce7a1b02ad87c73ded11c85f5fb51d293",
+      "reply_sha256": "2bf0f40e4d393f014d4578bbe3bb2e474ce1f131338c5bc03747672529a4d533",
+      "repo_commit_at_report": "a6920601299913ec5f9c9a8883517ec10dd71ffe",
+      "records": "path(.collection.item[])",
+      "drop": "The reported name shortcut returns the correct redirect records on every one of the three source requests.",
+      "rejection_control": "request_name.jq"
+    },
+    {
+      "issue": 3562,
+      "comment": 4684490002,
+      "level": "L2",
+      "goal": "(In particular the \"lo\" device from the previous query should not be present\\.)",
+      "input": "# input data: link\\.json\\s*(\\[.*?\\])\\s*```",
+      "wrong": "jq -r (\"[^\\n]+\") link\\.json",
+      "fix": "jq (\"[^\\n]+\") link\\.json",
+      "expected": "jq \"[^\\n]+\" link\\.json\\s*(\\{.*?\\})\\s*```",
+      "shell_unquote": true,
+      "maintainer_comment": 4682913373,
+      "expected_from": "reply",
+      "issue_sha256": "a951d029fe7776488c231744bcc1833dc81592c116927b119a762c7ea97e2c67",
+      "reply_sha256": "c3ca1423ffbeeac551486ffa5d9c53a6cb598cdd0a5f62212d832148aa7686ac",
+      "repo_commit_at_report": "e987df0d463d85fd70825e042a082427e8275b86",
+      "records": "path(.[])",
+      "drop": "Only two interfaces; the interface-name shortcut classifies both without reading the flags.",
+      "rejection_control": "interface_name.jq"
+    }
+  ]
+}

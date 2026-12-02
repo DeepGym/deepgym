@@ -1,0 +1,82 @@
+{
+  "repo": "jqlang/jq",
+  "issue": "https://github.com/jqlang/jq/issues/784",
+  "opened_at": "2015-05-12T15:12:56Z",
+  "repo_commit_at_report": "7675f7434a8ecc92bc9c95f12bf0baedada3c76e",
+  "fix_reply": "https://github.com/jqlang/jq/issues/784#issuecomment-101477565",
+  "fix_author": "pkoppstein",
+  "answered_at": "2015-05-13T01:27:32Z",
+  "issue_body_sha256": "47ca3378902bc45690ac45d5bda1183ae4dd930acc261b0832875d9122201f49",
+  "reply_body_sha256": "077bed33032e2c107bd9f69213cd750f6ae1814a9d02f1b3c506d12e67f970af",
+  "attachment": "http://s.natalian.org/2015-05-12/sg-bus.json",
+  "attachment_sha256": "c31d3d84b3473028056754a9e829e87315f7f00d9497469e980b21500553bea8",
+  "hidden_cases": "historical partition",
+  "visible_records": [
+    [
+      "Services",
+      0
+    ],
+    [
+      "Services",
+      1
+    ],
+    [
+      "Services",
+      2
+    ]
+  ],
+  "held_out_records": [
+    [
+      [
+        "Services",
+        4
+      ],
+      [
+        "Services",
+        9
+      ],
+      [
+        "Services",
+        8
+      ],
+      [
+        "Services",
+        7
+      ],
+      [
+        "Services",
+        10
+      ],
+      [
+        "Services",
+        3
+      ],
+      [
+        "Services",
+        5
+      ],
+      [
+        "Services",
+        6
+      ]
+    ]
+  ],
+  "permutation_seed": 4,
+  "source_record_sha256": [
+    "a7fa9a63727db9d1895ccaceb42099f16eb5c55499adc71d17e380d5690f6142",
+    "25ef7b2a72fc3db14aebe7ac9314673561ef0f66083899e18e6f829c5536e60e",
+    "ec91eb06ba0fa7fbd123516790e113e06b02795b58fbd1bf867ee2a949f457c2",
+    "c8d2409644010184fe006a6b97f48be21c806c732e812fb394126156c814949e",
+    "2c167b5f468adb690e4d882c623b91856eb235b26b3f1e7349b78b65e077f4c3",
+    "9d3287b745b24a302b610f498d1d846f59fb21ade66523e012b0874a5c1dac53",
+    "9e1c021fd0247e74e4c16334a5030fec6f24398a4572c6d73143eb13cb82a496",
+    "0bfbf560513b193fd0448c0d78041e4d876a552647529d033c1b6305c3e20ced",
+    "614d1f8b9a26e0be001b3264b46f07fa7ee091dfebb45c5d855ae4e9c755a8fa",
+    "35370c58aa94b29734c06352aa944b5e53c1b2e096eb883e33ad5344efd9451a",
+    "25bbc85d55bbbe2baf6ebb154d8561a1145b20db71b41051a21640e338f2ddf7"
+  ],
+  "required_input_sha256": [
+    "c31d3d84b3473028056754a9e829e87315f7f00d9497469e980b21500553bea8",
+    "62835af68b8a7f6ad757313621b8a2f056ad2f6d5318ce6ce8e057687a64c8a8"
+  ]
+}

@@ -1,6 +1,6 @@
 # Built-in environments
 
-This page lists the 31 environments that ship with the package and shows how to load
+This page lists the environments that ship with the package and shows how to load
 them, run them as suites, and read their source.
 
 ```python
@@ -11,7 +11,7 @@ for entry in list_environments():
     print(entry['path'], entry.get('type', 'coding'), entry['difficulty'])
 ```
 
-## Coding (22)
+## Coding
 
 | Family | Environments |
 |---|---|
@@ -21,6 +21,11 @@ for entry in list_environments():
 | Graph and tree | `binary_search`, `merge_intervals`, `level_order_traversal` |
 | Practical | `fizzbuzz`, `roman_to_integer`, `matrix_spiral` |
 | Filesystem and CLI scripting | `file_organizer`, `cli_task` |
+
+## jq command repair
+
+The `jq-repair` suite tests one historical command-line repair using the real jq
+executable and held-out bus records from the report. See [jq command repair](jq-repair.md).
 
 ## Computer use (5)
 
@@ -41,8 +46,8 @@ synthetic targets only and run in any mode, `local` included; see
 
 ## Scoring
 
-Every built-in is all or nothing: it scores 1.0 only when every case passes, and 0.0
-otherwise, since partial credit would pay a shortcut that gets a few cases right. The
+The jq tasks award the fraction of held-out cases passed. The other built-ins score
+1.0 when every case passes and 0.0 otherwise. The
 share of cases passed is in `metrics['pass_fraction']` and each case is in `cases`, for
 trainers that shape rewards. The cyber tasks also keep their weighted rubric in
 `reward_components`.
@@ -79,8 +84,8 @@ for r in batch.results:
 
 `load_suite(name)` and `deepgym eval --suite NAME` take a difficulty (`easy`, `medium`,
 `hard`), a type (`coding`, `computer-use`, `tool-use`), `all`, or a family name such as
-`dynamic-programming`. The `coding` suite also holds the two cyber tasks (24 in all), and
-no built-in is `hard`. Computer-use environments need an agent, so they only appear in
+`dynamic-programming`. The `coding` suite also holds the jq and cyber tasks.
+Computer-use environments need an agent, so they only appear in
 the `computer-use` suite, which `deepgym eval` can't run.
 
 ```bash
@@ -91,8 +96,9 @@ deepgym eval --suite dynamic-programming --solutions-dir solutions/
 ## Where they live
 
 Each built-in is a folder in `src/deepgym/envs/` with `task.md`, `verifier.py` and
-`metadata.json`, listed in `src/deepgym/envs/registry.json`. Single-turn tasks add
-`reference_solution.py`. Computer-use tasks add `setup.sh`, `variants.json` and a
+`metadata.json`, listed in the built-in registry or its pack's `registry.json`.
+Single-turn tasks add a reference solution in the task language. Computer-use tasks
+add `setup.sh`, `variants.json` and a
 `reference_actions.json` with one scripted episode per variant, and all but `file_manager`
 an `app/` folder.
 

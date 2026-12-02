@@ -1,0 +1,1 @@
+.[] | select(.ifname != "lo")

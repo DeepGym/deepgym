@@ -1,0 +1,1 @@
+.dashboard.properties as $p | {"dashboard": {"description": "text", "hits": "integer", "kibanaSavedObjectMeta": {"searchSourceJSON": "text"}, "refreshInterval": {"display": "keyword"}, "timeFrom": "keyword"}} | .dashboard |= with_entries(select(.key as $k | $p | has($k)))

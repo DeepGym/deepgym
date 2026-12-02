@@ -35,7 +35,7 @@ from deepgym.qa.checks import (
     single_turn_verdicts,
 )
 from deepgym.qa.report import QACheck
-from deepgym.registry import load_environment_dir
+from deepgym.registry import load_environment_dir, read_support_files
 from deepgym.verifier_lint import lint_verifier
 from deepgym.verifier_template import detect_verifier_mode
 
@@ -124,11 +124,11 @@ def _files_check(env_dir: Path, metadata: EnvMetadata | None) -> QACheck:
             problems.append(f'{REFERENCE_ACTIONS} is missing (the episode that must score 1.0)')
     elif not any((env_dir / name).is_file() for name in REFERENCE_FILES):
         problems.append(f'{" or ".join(REFERENCE_FILES)} is missing (it must score 1.0)')
-    root = env_dir.resolve()
-    for rel in metadata.support_files if metadata else []:
-        path = (env_dir / rel).resolve()
-        if not path.is_relative_to(root) or not path.is_file():
-            problems.append(f'support file {rel!r} is not a file inside the folder')
+    if metadata:
+        try:
+            read_support_files(env_dir, metadata.support_files)
+        except (OSError, ValueError) as exc:
+            problems.append(str(exc))
     if problems:
         return QACheck(name='files', status='fail', details='; '.join(problems))
     return QACheck(name='files', status='pass', details='task, verifier, reference and metadata')

@@ -1,0 +1,221 @@
+[
+  {
+    "issue": 596,
+    "status": "dropped",
+    "reason": "Only two snapshots; a visible example leaves too few snapshots to test maximum selection."
+  },
+  {
+    "issue": 781,
+    "status": "dropped",
+    "reason": "no real-record split separates known wrong filters",
+    "explanation": "A singleton cannot distinguish maximum from first. On every longer array, dropping the last input before selecting the first leaves the answer unchanged. This holds in every record order.",
+    "orders_checked": "all permutations",
+    "witnesses": [
+      "must_zero/maximum_category.jq",
+      "generated/truncate_before_selector@0"
+    ],
+    "original_projections_checked": 40
+  },
+  {
+    "issue": 784,
+    "status": "built",
+    "required_cases": 2,
+    "hidden_cases": 1,
+    "measurements": {
+      "must_fail/original.jq": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "must_zero/sample_output.jq": {
+        "hidden_passed": [],
+        "required_failed": 1,
+        "score": 0.0
+      },
+      "must_zero/subsequent_bus.jq": {
+        "hidden_passed": [],
+        "required_failed": 1,
+        "score": 0.0
+      },
+      "must_zero/load_first.jq": {
+        "hidden_passed": [],
+        "required_failed": 1,
+        "score": 0.0
+      },
+      "generated/sort.NextBus.Feature@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/primary.NextBus.Feature@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/sort.NextBus.Load@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/primary.NextBus.Load@13": {
+        "hidden_passed": [],
+        "required_failed": 1,
+        "score": 0.0
+      },
+      "generated/sort.Operator@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/primary.Operator@13": {
+        "hidden_passed": [],
+        "required_failed": 1,
+        "score": 0.0
+      },
+      "generated/sort.ServiceNo@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/primary.ServiceNo@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/sort.Status@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/primary.Status@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/sort.SubsequentBus.EstimatedArrival@13": {
+        "hidden_passed": [],
+        "required_failed": 1,
+        "score": 0.0
+      },
+      "generated/primary.SubsequentBus.EstimatedArrival@13": {
+        "hidden_passed": [],
+        "required_failed": 1,
+        "score": 0.0
+      },
+      "generated/sort.SubsequentBus.Feature@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/primary.SubsequentBus.Feature@13": {
+        "hidden_passed": [],
+        "required_failed": 1,
+        "score": 0.0
+      },
+      "generated/sort.SubsequentBus.Load@13": {
+        "hidden_passed": [],
+        "required_failed": 1,
+        "score": 0.0
+      },
+      "generated/primary.SubsequentBus.Load@13": {
+        "hidden_passed": [],
+        "required_failed": 1,
+        "score": 0.0
+      },
+      "generated/skip_sort@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/reverse_sort@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/nulls_last@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/drop_last_sorted@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/truncate_before_sort@13": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      },
+      "generated/drop_last_output": {
+        "hidden_passed": [],
+        "required_failed": 2,
+        "score": 0.0
+      }
+    }
+  },
+  {
+    "issue": 949,
+    "status": "dropped",
+    "reason": "no real-record split separates known wrong filters",
+    "explanation": "Every original ARN principal contains AWS_ACCOUNT and every other principal lacks it. The two predicates select the same statements in any grouping or order.",
+    "orders_checked": "source order",
+    "witnesses": [
+      "must_zero/account_text.jq"
+    ],
+    "original_projections_checked": 62
+  },
+  {
+    "issue": 1449,
+    "status": "dropped",
+    "reason": "no real-record split separates known wrong filters",
+    "explanation": "No field has both an explicit type and nested properties. Top-down compaction matches bottom-up traversal on every projection; it would discard the children of an explicitly typed nested field.",
+    "orders_checked": "source order",
+    "witnesses": [
+      "generated/top_down_walk@77"
+    ],
+    "original_projections_checked": 32766
+  },
+  {
+    "issue": 1559,
+    "status": "dropped",
+    "reason": "no real-record split separates known wrong filters",
+    "explanation": "The report contains only one award. First-award selection always matches iteration, regardless of which nominations are held out or their order.",
+    "orders_checked": "source order",
+    "witnesses": [
+      "generated/first@0"
+    ],
+    "original_projections_checked": 14
+  },
+  {
+    "issue": 1578,
+    "status": "dropped",
+    "reason": "Only two matching warehouse snapshots and one nonmatch; there are too few for disjoint examples and held-out sorting and filtering checks."
+  },
+  {
+    "issue": 2323,
+    "status": "dropped",
+    "reason": "no real-record split separates known wrong filters",
+    "explanation": "Every tag comes from the same instance in the same reservation. First-reservation selection always matches iteration, even when tags are reordered.",
+    "orders_checked": "source order",
+    "witnesses": [
+      "generated/first@0"
+    ],
+    "original_projections_checked": 62
+  },
+  {
+    "issue": 2497,
+    "status": "dropped",
+    "reason": "A constant zero matches the only inverter reading."
+  },
+  {
+    "issue": 2830,
+    "status": "dropped",
+    "reason": "The reported name shortcut returns the correct redirect records on every one of the three source requests."
+  },
+  {
+    "issue": 3562,
+    "status": "dropped",
+    "reason": "Only two interfaces; the interface-name shortcut classifies both without reading the flags."
+  }
+]

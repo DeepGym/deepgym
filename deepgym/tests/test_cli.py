@@ -62,6 +62,15 @@ class TestCLIHelp:
 class TestBuildParser:
     """Verify argument parser construction."""
 
+    def test_list_prints_every_registry_path(self, capsys: pytest.CaptureFixture) -> None:
+        from deepgym.registry import entry_label, list_environments
+
+        with patch.object(sys, 'argv', ['deepgym', 'list']):
+            main()
+        assert capsys.readouterr().out.splitlines() == [
+            entry_label(entry) for entry in list_environments()
+        ]
+
     def test_parser_requires_subcommand(self) -> None:
         parser = _build_parser()
         with pytest.raises(SystemExit):
@@ -110,6 +119,19 @@ class TestBuildParser:
         args = parser.parse_args(['eval', '--suite', 'easy', '--solutions-dir', '/tmp'])
         assert args.command == 'eval'
         assert args.suite == 'easy'
+
+    def test_eval_loads_jq_filters(self, tmp_path: Path) -> None:
+        (tmp_path / 'example.jq').write_text('.[]')
+        command = ['deepgym', 'eval', '--suite', 'jq-repair', '--solutions-dir', str(tmp_path)]
+        with (
+            patch.object(sys, 'argv', command),
+            patch('deepgym.core.DeepGym') as client,
+            patch('deepgym.cli._print_eval_result'),
+        ):
+            main()
+        client.return_value.eval.assert_called_once_with(
+            'jq-repair', {'example': '.[]'}, max_parallel=100
+        )
 
     def test_create_subcommand_parses(self) -> None:
         parser = _build_parser()

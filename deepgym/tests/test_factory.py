@@ -220,7 +220,10 @@ def test_check_reports_missing_files_and_bad_metadata(tmp_path: Path, local_dg: 
     checks = {check.name: check for check in check_env(path, local_dg)}
 
     assert checks['files'].status == 'fail'
-    assert 'reference_solution.py or reference_solution.diff is missing' in checks['files'].details
+    expected = (
+        'reference_solution.py or reference_solution.diff or reference_solution.jq is missing'
+    )
+    assert expected in checks['files'].details
     assert checks['metadata'].status == 'fail'
     assert 'dificulty: Extra inputs are not permitted' in checks['metadata'].details
     assert 'known keys: id, name, type, difficulty' in checks['metadata'].details

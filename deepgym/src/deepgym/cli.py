@@ -32,6 +32,7 @@ def _build_parser() -> argparse.ArgumentParser:
         description='DeepGym — managed RL training and evaluation infrastructure',
     )
     sub = parser.add_subparsers(dest='command', required=True)
+    sub.add_parser('list', help='List registered environment names')
 
     # ── run ────────────────────────────────────────────────────────────
     run_p = sub.add_parser('run', help='Run a single episode')
@@ -412,6 +413,14 @@ def _read_file_or_string(value: str) -> str:
     return value
 
 
+def _cmd_list(_args: argparse.Namespace) -> None:
+    """Print the registered names accepted by deepgym qa."""
+    from deepgym.registry import entry_label, list_environments
+
+    for entry in list_environments():
+        print(entry_label(entry))
+
+
 def _cmd_run(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
     from deepgym.models import Environment
@@ -481,11 +490,15 @@ def _cmd_eval(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     model_outputs: dict[str, str] = {}
-    for f in sorted(solutions_dir.glob('*.py')):
+    for f in sorted(solutions_dir.iterdir()):
+        if not f.is_file() or f.suffix not in {'.py', '.jq'}:
+            continue
+        if f.stem in model_outputs:
+            raise ValueError(f'Multiple solutions for {f.stem!r} in {solutions_dir}')
         model_outputs[f.stem] = f.read_text(encoding='utf-8')
 
     if not model_outputs:
-        print(f'Error: no .py files found in {solutions_dir}', file=sys.stderr)
+        print(f'Error: no .py or .jq files found in {solutions_dir}', file=sys.stderr)
         sys.exit(1)
 
     dg = DeepGym()
@@ -1249,6 +1262,7 @@ _COMMANDS = {
     'benchmark-audit': _cmd_benchmark_audit,
     'check': _cmd_check,
     'harbor': _cmd_harbor,
+    'list': _cmd_list,
     'new': _cmd_new,
     'qa': _cmd_qa,
     'run': _cmd_run,

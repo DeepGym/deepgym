@@ -1,0 +1,15 @@
+{
+  "name": "jq_784",
+  "difficulty": "easy",
+  "domain": "cli",
+  "tags": [
+    "jq",
+    "L2"
+  ],
+  "language": "jq",
+  "support_files": [
+    "../grade.py",
+    "../run_jq.py",
+    "cases.json"
+  ]
+}

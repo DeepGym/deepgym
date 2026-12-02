@@ -63,7 +63,11 @@ def _iter_registry_json_paths() -> list[Path]:
     """
     builtin = _get_builtin_envs_path() / 'registry.json'
     cache_root = _get_cache_dir()
-    candidates = [builtin, cache_root / 'registry.json']
+    candidates = [
+        builtin,
+        *sorted(builtin.parent.glob('*/registry.json')),
+        cache_root / 'registry.json',
+    ]
     candidates.extend(
         sorted(
             path
@@ -410,7 +414,7 @@ def _load_multi_turn_env(env_dir: Path, settings: dict) -> MultiTurnEnvironment:
     where the agent could rewrite anything it imported, so support files are prepended to
     it instead, with every part's ``from __future__`` imports hoisted to the top.
     """
-    support = _read_support_files(env_dir, settings.get('support_files', []))
+    support = read_support_files(env_dir, settings.get('support_files', []))
     verifier = (env_dir / 'verifier.py').read_text(encoding='utf-8')
     parts = [split_future_imports(source) for source in [*support.values(), verifier]]
     support_paths = {(env_dir / rel).resolve() for rel in settings.get('support_files', [])}
@@ -501,7 +505,8 @@ def _load_env_from_dir(
     if not verifier_path.exists():
         raise ValueError(f'verifier.py not found in {env_dir}')
 
-    task = task_path.read_text(encoding='utf-8')
+    # Prompts can include byte-exact source records with their original line endings.
+    task = task_path.read_bytes().decode('utf-8')
 
     # Merge metadata from file if no registry metadata provided.
     if metadata is None and metadata_path.exists():
@@ -538,10 +543,10 @@ def _load_env_from_dir(
         difficulty=difficulty,
         domain=domain,
         tags=tags,
-        support_files=_read_support_files(env_dir, settings.get('support_files', [])),
+        support_files=read_support_files(env_dir, settings.get('support_files', [])),
         **{
             key: settings[key]
-            for key in ('verifier_mode', 'timeout', 'case_timeout', 'image')
+            for key in ('language', 'verifier_mode', 'timeout', 'case_timeout', 'image')
             if key in settings
         },
     )
@@ -571,7 +576,7 @@ def _load_repo_patch_env(
     )
 
 
-def _read_support_files(env_dir: Path, paths: list[str]) -> dict[str, str]:
+def read_support_files(env_dir: Path, paths: list[str]) -> dict[str, str]:
     """Load helper modules listed in metadata, keyed by file name.
 
     Paths are relative to the env directory and may point at shared code

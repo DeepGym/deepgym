@@ -12,6 +12,8 @@ from deepgym.qa import QAOptions, run_qa
 ENVS_DIR = Path(__file__).resolve().parent.parent / 'src' / 'deepgym' / 'envs'
 
 _BUILTIN = json.loads((ENVS_DIR / 'registry.json').read_text(encoding='utf-8'))['environments']
+for pack in sorted(ENVS_DIR.glob('*/registry.json')):
+    _BUILTIN.extend(json.loads(pack.read_text(encoding='utf-8')))
 # cli_task's verifier runs the solution with subprocesses (git), which macOS refuses.
 _NEEDS_SUBPROCESSES = pytest.mark.skipif(
     local_isolation_kind() == 'macos', reason='allow_subprocess needs bwrap or a sandbox provider'

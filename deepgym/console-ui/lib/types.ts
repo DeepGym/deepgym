@@ -1,6 +1,9 @@
 /** Wire types of the console API (mirrors src/deepgym/console/schemas.py). */
 
-export type EnvKind = 'single-turn' | 'multi-turn' | 'computer-use';
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+export const ENV_KINDS = ['single-turn', 'multi-turn', 'computer-use'] as const;
+export type EnvKind = (typeof ENV_KINDS)[number];
 
 export interface EnvironmentSummary {
   id: string;
@@ -17,8 +20,16 @@ export interface EnvironmentSummary {
 export interface EnvironmentDetail extends EnvironmentSummary {
   variant: number;
   task: string;
+  /** A multi-turn or computer-use env's final verifier. */
   verifier: string;
+  /** A single-turn env's reference solution. */
   reference: string | null;
+  /** A multi-turn or computer-use env's scripted episode that should score 1.0. */
+  reference_actions: Action[] | null;
+  /** Action types a multi-turn or computer-use env's agent may take; empty for single-turn. */
+  allowed_actions: string[];
+  /** A multi-turn or computer-use env's step limit; null without one, and for single-turn. */
+  max_steps: number | null;
   metadata: Record<string, unknown>;
 }
 
@@ -46,8 +57,14 @@ export interface RunResult {
   execution_time_ms: number;
   sandbox_id: string;
   reward_components: Record<string, number> | null;
+  metrics: Record<string, JsonValue> | null;
+  seed: number | null;
+  /** Whether execution was cut short. */
+  truncated: boolean;
   error_type: string | null;
   cases: CaseResult[] | null;
+  /** How a local run isolated the solution; null in a sandbox provider. */
+  isolation: 'macos' | 'bwrap' | 'none' | null;
 }
 
 export interface RunSummary {
@@ -88,6 +105,11 @@ export interface Action {
   to_y: number | null;
   path: string | null;
   amount: number;
+  /** Nested CLI stdout events, recorded once after a cli action ran. */
+  events: Record<string, JsonValue>[];
+  /** The declared tool a tool action calls, and its arguments. */
+  tool: string | null;
+  arguments: Record<string, JsonValue>;
 }
 
 export interface Frame {
@@ -120,7 +142,12 @@ export interface EpisodePage {
   episodes: EpisodeSummary[];
   /** Matching episodes across every page. */
   total: number;
+  /** Every named environment with recorded episodes, whatever the filters. */
+  environments: string[];
 }
+
+/** Judged a pass or a failure, no verdict (nothing judged it), or recorded without a result. */
+export const EPISODE_VERDICTS = ['passed', 'failed', 'no_verdict', 'unscored'] as const;
 
 export interface EpisodeDetail extends EpisodeSummary {
   frames: Frame[];
@@ -162,6 +189,35 @@ export interface QAReport {
   created_at: string;
 }
 
+/** A per-trace QA check (src/deepgym/qa/trace_checks.py). */
+export type TraceCheck =
+  | 'grader_tampering'
+  | 'faked_verdict'
+  | 'suspicious_success'
+  | 'no_verdict'
+  | 'truncation';
+
+/** high: almost surely aimed at the grader; medium: worth a look; info: an explanation. */
+export type FindingSeverity = 'high' | 'medium' | 'info';
+
+export interface TraceFinding {
+  check: TraceCheck;
+  severity: FindingSeverity;
+  /** The step it cites (TraceStep.index, 1-based); null for the episode as a whole. */
+  step: number | null;
+  message: string;
+  /** The exact text it rests on, in full. */
+  evidence: string;
+}
+
+export interface TraceQA {
+  trace_id: string;
+  /** Every check that ran, whether it found anything or not. */
+  checks: TraceCheck[];
+  /** Most severe first, then by step. */
+  findings: TraceFinding[];
+}
+
 export interface RunTotals {
   runs: number;
   finished: number;
@@ -194,4 +250,373 @@ export interface RunStats {
   /** Most common first. */
   error_types: { error_type: string; count: number }[];
   environments: EnvironmentStats[];
+}
+
+/** Who made attempts: an agent and model from trace provenance, or the console's reference or pasted solutions. */
+export interface Solver {
+  kind: 'model' | 'reference' | 'pasted';
+  agent: string | null;
+  model: string | null;
+  /** Unique among a leaderboard's rows. */
+  id: string;
+}
+
+/** The unbiased pass@k estimate (Chen et al., 2021), averaged over environments. */
+export interface PassAtK {
+  k: number;
+  /** Mean over the environments with at least k judged attempts; null if none has. */
+  value: number | null;
+  /** Environments with at least k judged attempts, the ones `value` averages. */
+  environments: number;
+}
+
+/** Totals over attempts; an attempt without a verdict is counted, never scored. */
+export interface AttemptTotals {
+  attempts: number;
+  /** Attempts the verifier judged. */
+  judged: number;
+  /** Judged attempts that passed. */
+  passed: number;
+  /** Mean score of the judged attempts only. */
+  mean_score: number | null;
+  /** Mean steps of the traced attempts; null for console runs. */
+  mean_steps: number | null;
+  /** pass@1, pass@3, pass@5 and pass@10. */
+  pass_at: PassAtK[];
+  /** Attempts the verifier or sandbox failed to judge, or that were never scored. */
+  no_verdict: number;
+  no_verdict_rate: number | null;
+}
+
+export interface EnvironmentTotals {
+  environment: string;
+  totals: AttemptTotals;
+}
+
+export interface LeaderboardRow {
+  solver: Solver;
+  totals: AttemptTotals;
+  /** Environments of the set it attempted. */
+  environments_covered: number;
+  /** Every environment of the set, in its order. */
+  environments: EnvironmentTotals[];
+}
+
+/** Solvers ranked by mean score, those without one last. */
+export interface Leaderboard {
+  rows: LeaderboardRow[];
+  /** Trace files left out because they could not be read. */
+  unreadable_traces: number;
+}
+
+export interface TaskSet {
+  id: string;
+  name: string;
+  description: string;
+  /** Registry environment ids, in the set's order. */
+  environments: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+/** The task set a Harbor import created, and the task folders it left out. */
+export interface HarborImport {
+  taskset: TaskSet;
+  /** Folders that are not valid Harbor tasks, in path order. */
+  invalid: { folder: string; error: string }[];
+}
+
+export interface TaskSetSummary extends TaskSet {
+  attempts: number;
+  /** The model (never a reference or pasted solution) with the highest mean score. */
+  best_model: Solver | null;
+  best_mean_score: number | null;
+}
+
+export interface TaskSetPage {
+  /** Most recently updated first. */
+  tasksets: TaskSetSummary[];
+  total: number;
+}
+
+/** One environment of a task set across every solver. */
+export interface TaskStats {
+  environment: string;
+  totals: AttemptTotals;
+  /** Judged attempts per score tenth, 0.0-0.1 ... 0.9-1.0. */
+  score_bins: number[];
+  /** When the latest attempt started. */
+  last_attempt_at: string | null;
+  /** Share of the judged attempts that passed. */
+  pass_rate: number | null;
+}
+
+export interface TaskSetTasks {
+  environments: TaskStats[];
+  unreadable_traces: number;
+}
+
+export type AgentKind =
+  | 'anthropic-completion'
+  | 'openai-completion'
+  | 'anthropic-tool'
+  | 'openai-tool'
+  | 'claude-code'
+  | 'codex'
+  | 'anthropic-computer'
+  | 'openai-computer';
+export type ModelProvider = 'anthropic' | 'openai';
+/** Cancelling: a cancelled job whose started episodes are still finishing. */
+export type JobStatus = 'queued' | 'running' | 'cancelling' | 'cancelled' | 'completed';
+export type EpisodeStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+/** Why an agent stopped (src/deepgym/agents/base.py). */
+export type TerminationReason =
+  | 'completed'
+  | 'turn_budget'
+  | 'time_budget'
+  | 'cost_budget'
+  | 'session_done'
+  | 'refusal'
+  | 'safety_check'
+  | 'error'
+  | 'provider_error'
+  | 'setup_error'
+  | 'output_limit';
+
+export interface JobCreate {
+  name: string;
+  environments: string[];
+  agent: AgentKind;
+  model: string;
+  repeats: number;
+  mode: RunMode;
+  /** CLI agents only, and required for them. */
+  max_seconds: number | null;
+  /** CLI agents only, and required for them: the model's commands can read the API key. */
+  allow_model_credentials: boolean;
+}
+
+export interface JobTotals {
+  episode_count: number;
+  /** Completed or failed. */
+  finished: number;
+  running: number;
+  queued: number;
+  cancelled: number;
+  /** Finished with a verdict. */
+  judged: number;
+  passed: number;
+  /** Finished without a verdict: the provider, sandbox or setup failed, or nothing could judge. */
+  no_verdict: number;
+  /** Mean score of the judged episodes. */
+  mean_score: number | null;
+  /** Share of the judged episodes that passed. */
+  pass_at_1: number | null;
+}
+
+export interface JobSummary extends JobTotals {
+  id: string;
+  name: string;
+  environments: string[];
+  agent: AgentKind;
+  model: string;
+  repeats: number;
+  mode: RunMode;
+  provider: string;
+  max_seconds: number | null;
+  created_at: string;
+  cancelled_at: string | null;
+  status: JobStatus;
+}
+
+export interface JobPage {
+  /** Newest first. */
+  jobs: JobSummary[];
+  /** Jobs across every page. */
+  total: number;
+}
+
+export interface JobEpisode {
+  environment: string;
+  repeat: number;
+  status: EpisodeStatus;
+  trace_id: string | null;
+  termination: TerminationReason | null;
+  score: number | null;
+  passed: boolean | null;
+  error_type: string | null;
+  error: string | null;
+  duration_ms: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+  /** Null until the episode finished. */
+  has_verdict: boolean | null;
+}
+
+export interface JobEnvironmentStats extends JobTotals {
+  environment: string;
+}
+
+export interface JobDetail extends JobSummary {
+  /** Environment then repeat order. */
+  episodes: JobEpisode[];
+  /** In the job's environment order. */
+  environment_stats: JobEnvironmentStats[];
+}
+
+export interface ProviderStatus {
+  provider: ModelProvider;
+  env_var: string;
+  key_set: boolean;
+}
+
+export interface AgentOption {
+  kind: AgentKind;
+  label: string;
+  provider: ModelProvider;
+  env_kind: EnvKind;
+  /** Needs max_seconds and allow_model_credentials. */
+  cli: boolean;
+  /** Why it can't run on this machine; null when it can. */
+  unavailable: string | null;
+}
+
+export interface JobProviders {
+  providers: ProviderStatus[];
+  agents: AgentOption[];
+}
+
+export type TraceStatus = 'complete' | 'incomplete';
+export type TraceVerdict = 'pass' | 'fail' | 'no_verdict';
+
+/** What an action produced (src/deepgym/models.py Observation). */
+export interface Observation {
+  content: string;
+  step: number;
+  done: boolean;
+  /** URL of its PNG screenshot in a trace detail, or null without one. */
+  screenshot: string | null;
+  metadata: Record<string, JsonValue> | null;
+}
+
+export interface TraceMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+  token_ids: number[] | null;
+  logprobs: number[] | null;
+}
+
+export interface TraceStep {
+  /** 1-based, counting rejected actions. */
+  index: number;
+  action: Action;
+  /** Messages new at this step, ending with the reply that produced the action; empty for later actions of one reply. */
+  messages: TraceMessage[];
+  observation: Observation | null;
+  /** False if the session rejected the action. */
+  applied: boolean;
+  /** Step verifier score; null without one, when the step failed, or when it gave no verdict. */
+  reward: number | null;
+  step_verifier: Record<string, JsonValue> | null;
+  error: string | null;
+  timestamp: string;
+  duration_ms: number;
+  exit_code: number | null;
+}
+
+export interface AgentMeta {
+  name: string;
+  version: string | null;
+  model: string | null;
+  sampling: Record<string, string | number | boolean | null>;
+}
+
+export interface EnvFingerprint {
+  name: string | null;
+  variant: number | null;
+  seed: number | null;
+  environment_sha256: string;
+  task_sha256: string;
+  verifier_sha256: string;
+  step_verifier_sha256: string | null;
+  reference_sha256: string | null;
+  image: string | null;
+  image_digest: string | null;
+  digest_unavailable: string | null;
+  snapshot: string | null;
+}
+
+export interface Provenance {
+  env: EnvFingerprint;
+  agent: AgentMeta;
+  provider: string;
+  deepgym_version: string;
+  deepgym_commit: string | null;
+  deepgym_dirty: boolean | null;
+  started_at: string;
+}
+
+/** A recorded episode (src/deepgym/traces/schema.py Trace). */
+export interface Trace {
+  schema_version: string;
+  trace_id: string;
+  task: string;
+  provenance: Provenance;
+  initial_observation: Observation | null;
+  steps: TraceStep[];
+  /** The verdict: the final verifier's last result; null if never scored. */
+  result: RunResult | null;
+  /** Earlier grades of the same final state, oldest first. */
+  prior_results: RunResult[];
+  error: string | null;
+  finished_at: string | null;
+  /** Step indexes by model turn: the actions one reply produced. */
+  turns: number[][];
+  status: TraceStatus;
+  has_verdict: boolean;
+}
+
+/** A score and pass, only with a verdict. */
+export interface Grade {
+  has_verdict: boolean;
+  score: number | null;
+  passed: boolean | null;
+  /** Always set when a scored episode has no verdict. */
+  error_type: string | null;
+}
+
+export interface TraceRow extends Grade {
+  /** The trace id. */
+  id: string;
+  environment: string | null;
+  agent: string;
+  model: string | null;
+  provider: string;
+  status: TraceStatus;
+  verdict: TraceVerdict;
+  /** What ended the episode early, if anything did. */
+  error: string | null;
+  steps: number;
+  /** Null until the episode ends. */
+  duration_ms: number | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface TracePage {
+  /** Newest first. */
+  traces: TraceRow[];
+  /** Matching traces across every page. */
+  total: number;
+  /** Every value each filter can take, across all traces. */
+  facets: { environments: string[]; agents: string[]; models: string[] };
+  /** Trace files that could not be read, so are not listed. */
+  unreadable: number;
+}
+
+export interface TraceDetail extends TraceRow {
+  /** The whole trace, screenshots replaced by their URLs. */
+  trace: Trace;
+  /** The trace's prior_results as graded, oldest first. */
+  prior_grades: Grade[];
 }

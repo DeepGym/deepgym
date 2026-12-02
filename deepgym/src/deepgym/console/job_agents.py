@@ -1,0 +1,145 @@
+"""The agent kinds a job can run: what each fits, whether it can run here, how to start it.
+
+Every harness runs at its defaults, which never cap the model: maximum output and effort,
+no turn, time or spend limit. CLI agents alone get a deadline, the job's ``max_seconds``.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+
+from pydantic import BaseModel, ConfigDict
+
+from deepgym.agents import (
+    Agent,
+    AnthropicComputerAgent,
+    AnthropicToolAgent,
+    ClaudeCodeAgent,
+    CodexAgent,
+    OpenAIComputerAgent,
+    OpenAIToolAgent,
+)
+from deepgym.agents.completion import Reply, anthropic_reply, openai_reply
+from deepgym.console.schemas import (
+    CLI_AGENTS,
+    AgentKind,
+    AgentOption,
+    EnvKind,
+    JobCreate,
+    ModelProvider,
+    ProviderStatus,
+)
+from deepgym.models import Environment, MultiTurnEnvironment
+
+
+class AgentSpec(BaseModel):
+    """What an agent kind is: its name, model provider and the environments it drives."""
+
+    model_config = ConfigDict(frozen=True)
+
+    label: str
+    provider: ModelProvider
+    env_kind: EnvKind
+
+
+AGENTS: dict[AgentKind, AgentSpec] = {
+    'anthropic-completion': AgentSpec(
+        label='Anthropic reply', provider='anthropic', env_kind='single-turn'
+    ),
+    'openai-completion': AgentSpec(label='OpenAI reply', provider='openai', env_kind='single-turn'),
+    'anthropic-tool': AgentSpec(
+        label='Anthropic API tools', provider='anthropic', env_kind='multi-turn'
+    ),
+    'openai-tool': AgentSpec(label='OpenAI API tools', provider='openai', env_kind='multi-turn'),
+    'claude-code': AgentSpec(label='Claude Code CLI', provider='anthropic', env_kind='multi-turn'),
+    'codex': AgentSpec(label='Codex CLI', provider='openai', env_kind='multi-turn'),
+    'anthropic-computer': AgentSpec(
+        label='Anthropic computer use', provider='anthropic', env_kind='computer-use'
+    ),
+    'openai-computer': AgentSpec(
+        label='OpenAI computer use', provider='openai', env_kind='computer-use'
+    ),
+}
+API_KEYS: dict[ModelProvider, str] = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'OPENAI_API_KEY'}
+_TOOL_AGENTS = frozenset({'anthropic-tool', 'openai-tool'})
+
+
+def provider_statuses() -> list[ProviderStatus]:
+    """Whether each provider's API key is set in this process's environment."""
+    return [
+        ProviderStatus(provider=provider, env_var=var, key_set=bool(os.environ.get(var)))
+        for provider, var in API_KEYS.items()
+    ]
+
+
+def agent_options() -> list[AgentOption]:
+    """Every agent kind, the environments it fits and whether it can run here."""
+    return [
+        AgentOption(
+            kind=kind, **spec.model_dump(), cli=kind in CLI_AGENTS, unavailable=unavailable(kind)
+        )
+        for kind, spec in AGENTS.items()
+    ]
+
+
+def unavailable(kind: AgentKind) -> str | None:
+    """Why *kind* can't run here: its provider's key is unset, or the SDK an API harness
+    imports is missing (a CLI agent brings its own); None when it can."""
+    provider = AGENTS[kind].provider
+    if not os.environ.get(API_KEYS[provider]):
+        return f'{API_KEYS[provider]} is not set'
+    if kind not in CLI_AGENTS and importlib.util.find_spec(provider) is None:
+        return f'the {provider} SDK is not installed: pip install "deepgym[{provider}]"'
+    return None
+
+
+def env_kind(env: Environment | MultiTurnEnvironment) -> EnvKind:
+    """How an agent interacts with *env*: one reply, a session, or a session with a desktop."""
+    if isinstance(env, Environment):
+        return 'single-turn'
+    return 'computer-use' if env.desktop else 'multi-turn'
+
+
+def misfit(name: str, env: Environment | MultiTurnEnvironment, kind: AgentKind) -> str | None:
+    """Why *kind* can't drive environment *name*; None when it can."""
+    spec = AGENTS[kind]
+    actual = env_kind(env)
+    if actual != spec.env_kind:
+        return f'{name} is {actual}; {spec.label} runs {spec.env_kind} environments'
+    if not isinstance(env, MultiTurnEnvironment):
+        return None
+    if kind in _TOOL_AGENTS and not env.tools:
+        return f'{name} declares no API tools for {spec.label}'
+    if kind in CLI_AGENTS and not env.cli_provider_egress:
+        return f'{name} does not allow CLI provider egress, which {spec.label} needs'
+    return None
+
+
+def build_agent(spec: JobCreate) -> Agent:
+    """The harness that drives one session of a job running a session agent.
+
+    Raises:
+        ValueError: If the job's agent replies once instead of driving a session.
+    """
+    model, exposed = spec.model, spec.allow_model_credentials
+    match spec.agent:
+        case 'anthropic-tool':
+            return AnthropicToolAgent(model)
+        case 'openai-tool':
+            return OpenAIToolAgent(model)
+        case 'anthropic-computer':
+            return AnthropicComputerAgent(model)
+        case 'openai-computer':
+            return OpenAIComputerAgent(model)
+        case 'claude-code':
+            return ClaudeCodeAgent(model=model, allow_model_credentials=exposed)
+        case 'codex':
+            return CodexAgent(model=model, allow_model_credentials=exposed)
+    raise ValueError(f'{spec.agent} replies once; it drives no session')
+
+
+def reply(spec: JobCreate, prompt: str) -> Reply:
+    """Ask the job's model for one reply to *prompt*, through its provider's SDK."""
+    ask = anthropic_reply if AGENTS[spec.agent].provider == 'anthropic' else openai_reply
+    return ask(spec.model, prompt)

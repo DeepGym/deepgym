@@ -10,7 +10,7 @@ import {
 } from '@/components/base/segmented-control/segmented-control';
 import { Select, SelectItem } from '@/components/base/select/select';
 import { Textarea } from '@/components/base/textarea/textarea';
-import { ActionError } from '@/components/ui/action-error';
+import { Notice } from '@/components/ui/notice';
 import { Modal } from '@/components/ui/overlay';
 import { api, errorText, useApi } from '@/lib/api';
 import { formatDuration } from '@/lib/format';
@@ -106,13 +106,13 @@ function NewRunForm({ initialEnv, onClose, onCreated }: Omit<NewRunDialogProps, 
         />
       )}
       {localBlocked && (mode === 'local' || mode === 'auto') && (
-        <p className="rounded-2lg bg-status-yellow-background px-3 py-2 text-body-2-medium text-status-yellow-text">
+        <Notice tone="warning">
           Local runs of custom code are disabled. Pick docker, apple, daytona, modal or e2b, or restart the
           console with <code className="font-mono">--allow-local-exec</code>.
           {mode === 'auto' && ' Auto runs locally unless DAYTONA_API_KEY is set.'}
-        </p>
+        </Notice>
       )}
-      {error && <ActionError>{error}</ActionError>}
+      {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-separator-border pt-4">
         <p className="me-auto min-w-0 flex-1 basis-60 text-caption-1-medium text-text-tertiary">
           {KEEPS_GOING}

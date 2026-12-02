@@ -1,6 +1,8 @@
 """Deterministic traces for the trace schema and exporter tests."""
 
 import base64
+import struct
+import zlib
 from datetime import datetime, timezone
 
 from deepgym.models import Action, MultiTurnEnvironment, Observation, RunResult
@@ -16,6 +18,25 @@ from deepgym.traces import (
 
 PNG = b'\x89PNG\r\n\x1a\n sample screenshot'
 STARTED = datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def png(width: int = 64, height: int = 40) -> bytes:
+    """Return a real RGB PNG (a gradient), built at test time so no image sits in the repo."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack('>I', len(data)) + body + struct.pack('>I', zlib.crc32(body))
+
+    row = bytes(channel for x in range(width) for channel in (x * 255 // width, 110, 200))
+    pixels = b''.join(b'\x00' + row for _ in range(height))  # filter type 0 per row
+    header = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)  # 8-bit RGB
+    return (
+        b'\x89PNG\r\n\x1a\n'
+        + chunk(b'IHDR', header)
+        + chunk(b'IDAT', zlib.compress(pixels))
+        + chunk(b'IEND', b'')
+    )
+
 
 ENV = MultiTurnEnvironment(
     name='write_notes',

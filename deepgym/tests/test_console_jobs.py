@@ -1,0 +1,382 @@
+"""Console jobs: validation, real local sessions and grading, traces, cancel and paging.
+
+No provider is called: the SDKs answer from in-memory transports, or a fake agent drives
+the session. Keys are fakes set for the test.
+"""
+
+import json
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from deepgym.agents.base import AgentResult, Budget
+from deepgym.console import job_runner
+from deepgym.console.job_store import JobStore
+from deepgym.console.schemas import JobCreate
+from deepgym.models import Action, MultiTurnEnvironment, Observation
+from deepgym.registry import load_environment
+from deepgym.session import Session
+from deepgym.traces import AgentMeta, load_trace, traces_dir
+from tests.console_client import make_client
+from tests.http_app import App, app_env
+from tests.sdk_stubs import FAKE_KEY, anthropic_sse, anthropic_tool_sse, install
+
+PASSES = 'import json\nprint(json.dumps({"score": 1.0, "passed": True}))'
+SORTING = load_environment('python_sorting').reference_solution
+CLI_JOB = {'agent': 'claude-code', 'model': 'claude-test', 'max_seconds': 60,
+           'allow_model_credentials': True}  # fmt: skip
+
+
+@pytest.fixture()
+def keys(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Fake provider keys, and traces written under the test's directory."""
+    monkeypatch.setenv('ANTHROPIC_API_KEY', FAKE_KEY)
+    monkeypatch.setenv('OPENAI_API_KEY', FAKE_KEY)
+    monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))
+
+
+@pytest.fixture()
+def client(tmp_path: Path, keys: None) -> TestClient:
+    """Console allowed to run model output locally."""
+    with make_client(tmp_path, allow_local_exec=True) as test_client:
+        yield test_client
+
+
+def _wait(client: TestClient, job_id: str, until: str = 'completed', timeout_s: float = 60) -> dict:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        job = client.get(f'/api/jobs/{job_id}').json()
+        if job['status'] == until:
+            return job
+        time.sleep(0.05)
+    raise AssertionError(f'job {job_id} did not reach {until} in {timeout_s}s')
+
+
+def _start(client: TestClient, **body: object) -> dict:
+    response = client.post('/api/jobs', json=body)
+    assert response.status_code == 202, response.text
+    return response.json()
+
+
+def _env(monkeypatch: pytest.MonkeyPatch, env: MultiTurnEnvironment) -> None:
+    """Serve *env* under any name the job asks for."""
+    monkeypatch.setattr('deepgym.console.jobs.load_or_404', lambda name: env)
+
+
+class TestProviders:
+    def test_keys_present_are_reported_but_never_sent(self, client: TestClient) -> None:
+        response = client.get('/api/jobs/providers')
+
+        assert FAKE_KEY not in response.text
+        body = response.json()
+        assert {p['provider']: p['key_set'] for p in body['providers']} == {
+            'anthropic': True,
+            'openai': True,
+        }
+        agents = {agent['kind']: agent for agent in body['agents']}
+        assert agents['anthropic-completion']['env_kind'] == 'single-turn'
+        assert agents['openai-computer']['env_kind'] == 'computer-use'
+        assert agents['codex'] == agents['codex'] | {'cli': True, 'unavailable': None}
+        assert all(agent['unavailable'] is None for agent in agents.values())
+
+    def test_missing_key_makes_its_agents_unavailable(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv('OPENAI_API_KEY')
+
+        agents = client.get('/api/jobs/providers').json()['agents']
+
+        missing = {agent['kind'] for agent in agents if agent['unavailable']}
+        assert missing == {'openai-completion', 'openai-tool', 'codex', 'openai-computer'}
+        reasons = {agent['unavailable'] for agent in agents} - {None}
+        assert reasons == {'OPENAI_API_KEY is not set'}
+
+
+class TestValidation:
+    @pytest.mark.parametrize(
+        'body',
+        [{'environments': ['two_sum'], 'agent': 'nope', 'model': 'm'},
+         {'environments': ['two_sum'], 'agent': 'anthropic-completion', 'model': 'a model'},
+         {'environments': [], 'agent': 'anthropic-completion', 'model': 'm'},
+         {'environments': ['two_sum', 'two_sum'], 'agent': 'anthropic-completion', 'model': 'm'},
+         {'environments': ['two_sum'], 'agent': 'anthropic-completion', 'model': 'm',
+          'repeats': 0},
+         {'environments': ['two_sum'], 'agent': 'anthropic-completion', 'model': 'm',
+          'max_seconds': 30},
+         {'environments': ['x'], **CLI_JOB, 'max_seconds': None},
+         {'environments': ['x'], **CLI_JOB, 'allow_model_credentials': False}],
+    )  # fmt: skip
+    def test_invalid_requests_are_refused(self, client: TestClient, body: dict) -> None:
+        assert client.post('/api/jobs', json=body).status_code == 422
+        assert client.get('/api/jobs').json() == {'jobs': [], 'total': 0}
+
+    @pytest.mark.parametrize(
+        ('body', 'code', 'detail'),
+        [({'environments': ['no_such_env'], 'agent': 'anthropic-completion'}, 404, 'no_such_env'),
+         ({'environments': ['two_sum'], 'agent': 'anthropic-computer'}, 400,
+          'two_sum is single-turn; Anthropic computer use runs computer-use environments'),
+         ({'environments': ['signup_form'], 'agent': 'openai-completion'}, 400,
+          'signup_form is computer-use')],
+    )  # fmt: skip
+    def test_unknown_or_unfit_environments_are_refused(
+        self, client: TestClient, body: dict, code: int, detail: str
+    ) -> None:
+        response = client.post('/api/jobs', json={**body, 'model': 'm'})
+
+        assert response.status_code == code
+        assert detail in response.json()['detail']
+        assert client.get('/api/jobs').json()['total'] == 0
+
+    def test_session_agents_need_what_they_drive(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _env(monkeypatch, MultiTurnEnvironment(task='t'))
+
+        tools = client.post(
+            '/api/jobs', json={'environments': ['shell'], 'agent': 'openai-tool', 'model': 'm'}
+        )
+        cli = client.post('/api/jobs', json={'environments': ['shell'], **CLI_JOB})
+
+        assert tools.json()['detail'] == 'shell declares no API tools for OpenAI API tools'
+        assert cli.json()['detail'] == (
+            'shell does not allow CLI provider egress, which Claude Code CLI needs'
+        )
+
+    def test_unset_key_is_refused(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv('ANTHROPIC_API_KEY')
+        body = {'environments': ['two_sum'], 'agent': 'anthropic-completion', 'model': 'm'}
+
+        response = client.post('/api/jobs', json=body)
+
+        assert response.status_code == 400
+        assert response.json()['detail'] == 'ANTHROPIC_API_KEY is not set'
+
+    def test_local_model_output_needs_allow_local_exec(self, tmp_path: Path, keys: None) -> None:
+        body = {'environments': ['two_sum'], 'agent': 'anthropic-completion', 'model': 'm'}
+        with make_client(tmp_path) as client:
+            response = client.post('/api/jobs', json=body)
+
+        assert response.status_code == 400
+        assert '--allow-local-exec' in response.json()['detail']
+
+    def test_unknown_job_is_404(self, client: TestClient) -> None:
+        assert client.get('/api/jobs/nope').status_code == 404
+        assert client.post('/api/jobs/nope/cancel', json={}).status_code == 404
+
+
+class TestSingleTurn:
+    def test_whole_replies_are_graded_and_traced(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reply = f'Here it is:\n```python\n{SORTING}```\n'
+        sent = install(monkeypatch, 'anthropic', 200, anthropic_sse(reply))
+
+        job = _start(
+            client,
+            environments=['python_sorting'],
+            agent='anthropic-completion',
+            model='claude-test',
+            repeats=2,
+        )
+        done = _wait(client, job['id'])
+
+        assert len(sent) == 2
+        assert done | {'judged': 2, 'passed': 2, 'no_verdict': 0, 'pass_at_1': 1.0} == done
+        assert done['mean_score'] == 1.0
+        assert [(e['repeat'], e['status'], e['passed']) for e in done['episodes']] == [
+            (0, 'completed', True),
+            (1, 'completed', True),
+        ]
+        trace_ids = {episode['trace_id'] for episode in done['episodes']}
+        assert len(trace_ids) == 2
+        trace = load_trace(traces_dir() / f'{trace_ids.pop()}.jsonl')
+        assert trace.provenance.agent == AgentMeta(name='anthropic-completion', model='claude-test')
+        assert trace.provenance.env.name == 'python_sorting'
+        (step,) = trace.steps
+        task = load_environment('python_sorting').task
+        assert [m.role for m in step.messages] == ['user', 'assistant']
+        assert step.messages[0].content == task
+        assert json.loads(step.messages[1].content)['content'][0]['text'] == reply
+        assert step.action.content == SORTING and step.applied
+        assert trace.has_verdict and trace.result.passed
+
+    def test_a_cut_off_reply_is_recorded_as_such_and_never_graded(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        install(monkeypatch, 'anthropic', 200, anthropic_sse(f'```python\n{SORTING}', 'max_tokens'))
+
+        job = _start(
+            client, environments=['python_sorting'], agent='anthropic-completion', model='m'
+        )
+        (episode,) = _wait(client, job['id'])['episodes']
+
+        assert episode | {'termination': 'output_limit', 'has_verdict': True, 'passed': False} == (
+            episode
+        )
+        assert episode['score'] == 0.0
+        trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+        (step,) = trace.steps
+        assert not step.applied and step.error == 'Reply stopped: max_tokens'
+        assert SORTING in json.loads(step.messages[1].content)['content'][0]['text']
+        assert trace.result.truncated
+        assert trace.result.output == 'Not graded: Reply stopped: max_tokens'
+
+    def test_a_provider_failure_is_no_verdict(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        error = {'type': 'error', 'error': {'type': 'overloaded_error', 'message': 'busy'}}
+        install(monkeypatch, 'anthropic', 529, json.dumps(error).encode())
+
+        job = _start(client, environments=['two_sum'], agent='anthropic-completion', model='m')
+        done = _wait(client, job['id'])
+
+        (episode,) = done['episodes']
+        no_verdict = {'termination': 'provider_error', 'error_type': 'provider_error'}
+        assert episode | no_verdict == episode
+        assert episode['has_verdict'] is False and episode['score'] is None
+        assert done | {'judged': 0, 'no_verdict': 1, 'pass_at_1': None, 'mean_score': None} == done
+        trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+        assert trace.steps == () and not trace.has_verdict
+
+
+class TestSessions:
+    def test_tool_harness_runs_a_traced_local_session(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, app: App
+    ) -> None:
+        _env(monkeypatch, app_env(app.url, name='triage', final_verifier_code=PASSES))
+        install(monkeypatch, 'anthropic', 200, anthropic_tool_sse('done', {}))
+
+        job = _start(client, environments=['triage'], agent='anthropic-tool', model='claude-test')
+        (episode,) = _wait(client, job['id'])['episodes']
+
+        assert episode | {'termination': 'completed', 'passed': True, 'score': 1.0} == episode
+        trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+        assert trace.provenance.agent == AgentMeta(name='anthropic-tool', model='claude-test')
+        assert [step.action.action_type for step in trace.steps] == ['done']
+        assert trace.has_verdict and trace.result.passed
+
+    def test_concurrency_is_bounded_and_cancel_skips_queued_episodes(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent = BlockingAgent()
+        monkeypatch.setattr(job_runner, 'build_agent', lambda spec: agent)
+        _env(monkeypatch, _cli_env())
+
+        job = _start(client, environments=['shell'], **CLI_JOB, repeats=6)
+        _wait_until(lambda: agent.started == 4)
+        time.sleep(0.2)  # a fifth episode would start now if the pool allowed it
+        cancelled = client.post(f'/api/jobs/{job["id"]}/cancel', json={}).json()
+        agent.release.set()
+        done = _wait(client, job['id'], until='cancelled')
+
+        assert agent.started == 4 and agent.most_at_once == 4
+        assert cancelled | {'status': 'cancelling', 'running': 4, 'cancelled': 2} == cancelled
+        statuses = [episode['status'] for episode in done['episodes']]
+        assert sorted(statuses) == ['cancelled'] * 2 + ['completed'] * 4
+        assert done | {'judged': 4, 'passed': 4, 'pass_at_1': 1.0} == done
+        assert agent.budgets == [Budget(max_turns=None, max_seconds=60)] * 4
+        for episode in done['episodes']:
+            if episode['status'] == 'completed':
+                trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+                assert trace.provenance.agent == AgentMeta(name='claude-code', model='claude-test')
+
+    def test_session_agents_get_no_limits(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, app: App
+    ) -> None:
+        agent = BlockingAgent()
+        agent.release.set()
+        monkeypatch.setattr(job_runner, 'build_agent', lambda spec: agent)
+        _env(monkeypatch, app_env(app.url, final_verifier_code=PASSES))
+
+        job = _start(client, environments=['triage'], agent='openai-tool', model='gpt-test')
+        _wait(client, job['id'])
+
+        assert agent.budgets == [Budget(max_turns=None, max_seconds=None)]
+
+    def test_a_failed_setup_fails_the_episode_with_no_verdict(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _env(monkeypatch, _cli_env(setup_script='exit 3'))
+
+        job = _start(client, environments=['shell'], **CLI_JOB)
+        done = _wait(client, job['id'])
+
+        (episode,) = done['episodes']
+        assert episode['status'] == 'failed' and episode['has_verdict'] is False
+        assert 'Setup script' in episode['error']
+        assert done['no_verdict'] == 1
+        trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+        assert 'Setup script' in trace.error
+
+
+class TestStore:
+    def test_every_job_is_reachable_a_page_at_a_time(self, tmp_path: Path, keys: None) -> None:
+        store = JobStore(tmp_path / 'console.db')
+        spec = JobCreate(environments=['two_sum'], agent='anthropic-completion', model='m')
+        ids = [store.create(spec, 'local').id for _ in range(30)]
+        with make_client(tmp_path) as client:
+            first = client.get('/api/jobs?limit=25').json()
+            rest = client.get('/api/jobs?offset=25&limit=25').json()
+            every = client.get('/api/jobs').json()
+
+        assert first['total'] == rest['total'] == 30
+        assert [job['id'] for job in first['jobs'] + rest['jobs']] == ids[::-1]
+        assert len(every['jobs']) == 30
+
+    def test_a_restart_fails_episodes_left_unfinished(self, tmp_path: Path, keys: None) -> None:
+        store = JobStore(tmp_path / 'console.db')
+        spec = JobCreate(environments=['two_sum'], agent='anthropic-completion', model='m')
+        job = store.create(spec.model_copy(update={'repeats': 2}), 'local')
+        with make_client(tmp_path) as client:
+            done = client.get(f'/api/jobs/{job.id}').json()
+
+        assert done['status'] == 'completed' and done['no_verdict'] == 2
+        assert {e['error_type'] for e in done['episodes']} == {'interrupted'}
+
+
+class BlockingAgent:
+    """Ends each episode with done once released, counting how many run at once."""
+
+    def __init__(self) -> None:
+        self.release = threading.Event()
+        self.started = 0
+        self.running = 0
+        self.most_at_once = 0
+        self.budgets: list[Budget] = []
+        self._lock = threading.Lock()
+
+    def run(
+        self, session: Session, initial: Observation, *, task: str, budget: Budget
+    ) -> AgentResult:
+        with self._lock:
+            self.started += 1
+            self.running += 1
+            self.most_at_once = max(self.most_at_once, self.running)
+            self.budgets.append(budget)
+        self.release.wait(30)
+        session.step(Action(action_type='done'))
+        with self._lock:
+            self.running -= 1
+        return AgentResult(trajectory=session.trajectory, termination_reason='completed')
+
+
+def _cli_env(**settings: object) -> MultiTurnEnvironment:
+    return MultiTurnEnvironment(
+        task='finish',
+        cli_provider_egress=True,
+        allowed_actions=frozenset({'bash', 'done'}),
+        final_verifier_code=PASSES,
+        **settings,
+    )
+
+
+def _wait_until(condition, timeout_s: float = 30) -> None:
+    deadline = time.monotonic() + timeout_s
+    while not condition():
+        assert time.monotonic() < deadline, 'condition never held'
+        time.sleep(0.02)

@@ -2,6 +2,8 @@
 
 import type { ReactNode } from 'react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { Card } from '@/components/ui/card';
+import { Loading } from '@/components/ui/loading';
 import { Stat } from '@/components/ui/stat';
 import { formatPercent, formatScore } from '@/lib/format';
 import {
@@ -89,7 +91,7 @@ interface KpiTilesProps {
 /** Runs, pass rate, avg score, runs with no verdict and errors, each with its change vs the previous window. */
 export function KpiTiles({ stats, range, children }: KpiTilesProps) {
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
+    <div className="grid grid-cols-2 gap-4 md:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
       {KPIS.map((kpi) => {
         if (!stats) return <Stat key={kpi.label} label={kpi.label} value="-" />;
         const { current, previous } = stats;
@@ -110,16 +112,6 @@ export function KpiTiles({ stats, range, children }: KpiTilesProps) {
   );
 }
 
-/** Small translucent panel with a mono label, sized to sit next to another. */
-function Panel({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <section className="flex min-w-0 flex-col rounded-2xl border border-border-button-default bg-background-secondary-default/70 px-4 pt-3 pb-1 shadow-card">
-      <h2 className="text-mono-label text-text-tertiary">{label}</h2>
-      {children}
-    </section>
-  );
-}
-
 /** Finished runs per score tenth (0.0-0.1 ... 0.9-1.0). */
 export function ScoreDistribution({ bins }: { bins: number[] | undefined }) {
   const data = (bins ?? Array<number>(10).fill(0)).map((runs, index) => ({
@@ -127,7 +119,7 @@ export function ScoreDistribution({ bins }: { bins: number[] | undefined }) {
     runs,
   }));
   return (
-    <Panel label="Score distribution">
+    <Card title="Score distribution">
       <div className="h-32">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
@@ -152,7 +144,7 @@ export function ScoreDistribution({ bins }: { bins: number[] | undefined }) {
           </BarChart>
         </ResponsiveContainer>
       </div>
-    </Panel>
+    </Card>
   );
 }
 
@@ -163,13 +155,15 @@ export function FailureModes({ errorTypes }: { errorTypes: RunStats['error_types
   const all = errorTypes ?? [];
   const total = all.reduce((sum, item) => sum + item.count, 0);
   return (
-    <Panel label="Failure modes">
-      {total === 0 ? (
-        <p className="flex flex-1 items-center justify-center py-6 text-body-2-regular text-text-tertiary">
-          {errorTypes ? 'No errors in this window' : 'Loading'}
+    <Card title="Failure modes">
+      {!errorTypes ? (
+        <Loading label="Loading failure modes" />
+      ) : total === 0 ? (
+        <p className="flex h-32 items-center justify-center text-body-2-regular text-text-tertiary">
+          No errors in this window
         </p>
       ) : (
-        <ul aria-label="Error types" className="flex flex-col gap-2.5 pt-3 pb-3">
+        <ul aria-label="Error types" className="flex flex-col gap-3">
           {all.slice(0, TOP_ERROR_TYPES).map((item) => {
             const share = item.count / total;
             return (
@@ -202,6 +196,6 @@ export function FailureModes({ errorTypes }: { errorTypes: RunStats['error_types
           )}
         </ul>
       )}
-    </Panel>
+    </Card>
   );
 }

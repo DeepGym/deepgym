@@ -50,6 +50,9 @@ TRACE_SCHEMA_VERSION = '1.2'
 
 NOT_RESOLVED = 'not resolved: no sandbox reported which image it booted'
 
+TRACE_ID_PATTERN = r'^[A-Za-z0-9_-]{1,64}$'
+"""What a trace id may be: safe as a file name, which ATIF exports and trace files use."""
+
 SamplingValue = str | int | FiniteFloat | bool | None
 
 Usd = Annotated[FiniteFloat, Field(ge=0)]
@@ -152,7 +155,7 @@ class EnvFingerprint(BaseModel):
     @classmethod
     def of(
         cls,
-        env: MultiTurnEnvironment,
+        env: Environment | MultiTurnEnvironment,
         *,
         variant: int | None = None,
         seed: int | None = None,
@@ -172,16 +175,18 @@ class EnvFingerprint(BaseModel):
         """
         image = env.image
         digest = image.rpartition('@')[2] if image and '@' in image else None
+        multi_turn = isinstance(env, MultiTurnEnvironment)
+        step_verifier = env.step_verifier_code if multi_turn else ''
         return cls(
             name=env.name,
             variant=variant,
             seed=seed,
             environment_sha256=environment_sha256(env),
             task_sha256=sha256_text(env.task),
-            verifier_sha256=sha256_text(env.final_verifier_code),
-            step_verifier_sha256=sha256_text(env.step_verifier_code)
-            if env.step_verifier_code
-            else None,
+            verifier_sha256=sha256_text(
+                env.final_verifier_code if multi_turn else env.verifier_source
+            ),
+            step_verifier_sha256=sha256_text(step_verifier) if step_verifier else None,
             reference_sha256=None if reference is None else sha256_text(reference),
             image=image,
             image_digest=digest,
@@ -362,7 +367,7 @@ class Trace(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     schema_version: Literal['1.0', '1.1', '1.2'] = TRACE_SCHEMA_VERSION
-    trace_id: str = Field(pattern=r'^[A-Za-z0-9_-]{1,64}$')
+    trace_id: str = Field(pattern=TRACE_ID_PATTERN)
     task: str
     provenance: Provenance
     initial_observation: Observation | None = None
@@ -509,6 +514,34 @@ class Trace(BaseModel):
             total_reward=functools.reduce(operator.add, rewards, 0.0),
             step_rewards=rewards,
         )
+
+
+class TraceSummary(BaseModel):
+    """A trace without its steps: who ran what, how many steps it took and its verdict.
+
+    :func:`deepgym.traces.read_summary` reads one from a trace file without parsing the
+    steps, which hold the screenshots, token ids and logprobs.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    trace_id: str = Field(pattern=TRACE_ID_PATTERN)
+    provenance: Provenance
+    steps: int = Field(ge=0)
+    """Every action taken, rejected ones included (``len(Trace.steps)``)."""
+
+    result: RunResult | None = None
+    """The verdict, the final verifier's last result; None if the episode was never scored."""
+
+    error: str | None = None
+    """What ended the episode early, if anything did."""
+
+    finished_at: AwareDatetime | None = None
+
+    @property
+    def has_verdict(self) -> bool:
+        """Whether the final verifier judged the episode (see ``RunResult.has_verdict``)."""
+        return self.result is not None and self.result.has_verdict
 
 
 def check_unique_ids(traces: Sequence[Trace]) -> None:

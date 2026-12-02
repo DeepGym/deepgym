@@ -243,18 +243,11 @@ class DeepGym:
         Raises:
             ValueError: If a budget is supplied to a legacy callable.
         """
-        from deepgym.agents.base import CUT_SHORT, Agent, Budget
+        from deepgym.agents.base import Agent, Budget, play_episode
 
         if isinstance(agent, Agent):
             with self.session(env) as session:
-                initial = session.start()
-                result = agent.run(session, initial, task=env.task, budget=budget or Budget())
-                reason = result.termination_reason
-                if reason in ('provider_error', 'setup_error'):  # any Agent, not only ours
-                    session.abandon(reason, result.error or reason)
-                elif reason in CUT_SHORT:
-                    session.cut_short()
-                return result, session.score()
+                return play_episode(session, agent, task=env.task, budget=budget or Budget())
         if budget is not None:
             raise ValueError('budget requires an Agent harness with a run method')
         return run_episode(self.session(env), agent)
@@ -296,8 +289,34 @@ class DeepGym:
         """
         # Run the environment that was fingerprinted, even if the caller changes theirs.
         env = env.model_copy(deep=True)
+        provenance = self.provenance(env, agent, variant=variant, seed=seed, reference=reference)
+        session = self.session(env)
+        booted = provenance.env.booted(session.booted_image())
+        return TracedSession(session, env, provenance.model_copy(update={'env': booted}))
+
+    def provenance(
+        self,
+        env: Environment | MultiTurnEnvironment,
+        agent: AgentMeta,
+        *,
+        variant: int | None = None,
+        seed: int | None = None,
+        reference: str | None = None,
+    ) -> Provenance:
+        """Describe an episode of *env* by *agent* starting now on this client's backend.
+
+        Args:
+            env: The environment the episode runs.
+            agent: The agent, model and sampling config acting in it.
+            variant: Registry variant *env* was loaded with.
+            seed: Episode seed, if the caller uses one.
+            reference: Reference solution source; its hash goes in the fingerprint.
+
+        Returns:
+            The provenance a trace of the episode starts with.
+        """
         commit, dirty = deepgym_checkout()
-        provenance = Provenance(
+        return Provenance(
             env=EnvFingerprint.of(env, variant=variant, seed=seed, reference=reference),
             agent=agent,
             provider=self.backend,
@@ -306,9 +325,6 @@ class DeepGym:
             deepgym_dirty=dirty,
             started_at=datetime.now(timezone.utc),
         )
-        session = self.session(env)
-        booted = provenance.env.booted(session.booted_image())
-        return TracedSession(session, env, provenance.model_copy(update={'env': booted}))
 
     # ------------------------------------------------------------------
     # Batch run

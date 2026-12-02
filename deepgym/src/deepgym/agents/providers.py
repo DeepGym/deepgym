@@ -28,6 +28,19 @@ ANTHROPIC_MAX_TOKENS = (
     128_000  # Opus 5.5's maximum output (the API states it); streamed, as the SDK requires
 )
 
+AnthropicEffort = Literal['low', 'medium', 'high', 'xhigh', 'max']
+OpenAIEffort = Literal['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+
+def anthropic_thinking(effort: AnthropicEffort | None) -> dict[str, Any]:
+    """Request settings for adaptive thinking at *effort*; none at all when it is None."""
+    if effort is None:
+        return {}
+    return {
+        'thinking': {'type': 'adaptive', 'display': 'summarized'},
+        'output_config': {'effort': effort},
+    }
+
 
 def _snapshot(stream: Any) -> Any:
     """The accumulated message, or None when no message_start arrived (the SDK asserts then)."""

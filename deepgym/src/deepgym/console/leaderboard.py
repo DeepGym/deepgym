@@ -1,0 +1,220 @@
+"""Score a task set: its attempts from traces and console runs, per solver and per environment.
+
+An attempt without a verdict (the verifier or sandbox failed to judge it, or it was never
+scored) is counted in ``attempts`` and ``no_verdict`` but never in a score or pass rate.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Hashable, Sequence
+from datetime import datetime
+from math import comb
+from statistics import fmean
+from typing import TypeVar
+
+from pydantic import BaseModel, ConfigDict
+
+from deepgym.console.schemas import (
+    AttemptTotals,
+    EnvironmentTotals,
+    LeaderboardRow,
+    PassAtK,
+    RunSummary,
+    Solver,
+    TaskStats,
+)
+from deepgym.traces import TraceSummary
+
+PASS_AT_K = (1, 3, 5, 10)
+_FINISHED = frozenset({'completed', 'failed'})
+_K = TypeVar('_K', bound=Hashable)
+
+
+class Attempt(BaseModel):
+    """One try at an environment of a task set."""
+
+    model_config = ConfigDict(frozen=True)
+
+    environment: str
+    """The task set's id for the environment."""
+
+    solver: Solver
+    score: float | None
+    """None without a verdict."""
+
+    passed: bool | None
+    """None without a verdict."""
+
+    steps: int | None
+    """Actions taken; None for console runs."""
+
+    started_at: datetime
+
+
+def pass_at_k(n: int, c: int, k: int) -> float | None:
+    """Return the unbiased pass@k estimate for one environment (Chen et al., 2021).
+
+    ``1 - C(n - c, k) / C(n, k)``: the chance that k attempts drawn without replacement
+    from the n judged ones include at least one of the c that passed.
+
+    Args:
+        n: Judged attempts.
+        c: Judged attempts that passed.
+        k: Attempts drawn.
+
+    Returns:
+        The estimate, or None when fewer than k attempts were judged.
+
+    Example:
+        >>> pass_at_k(5, 1, 3)
+        0.6
+    """
+    return None if n < k else 1.0 - comb(n - c, k) / comb(n, k)
+
+
+def collect_attempts(
+    environments: Sequence[str], traces: Sequence[TraceSummary], runs: Sequence[RunSummary]
+) -> list[Attempt]:
+    """Return every trace of *environments* and every finished console run of one.
+
+    A trace names its environment as ``load_environment`` named it: the registry id, or
+    the id's last part (its folder); a run, as it was started. A folder name two of the
+    environments share is ambiguous, so its traces count for neither.
+
+    Args:
+        environments: The task set's registry environment ids.
+        traces: Trace summaries; each counts for its agent and model.
+        runs: Console runs; each counts for the reference or pasted solution.
+
+    Returns:
+        The attempts at the task set's environments.
+    """
+    folders = Counter(_folder(env_id) for env_id in environments)
+    ids = {_folder(env_id): env_id for env_id in environments if folders[_folder(env_id)] == 1}
+    ids.update((env_id, env_id) for env_id in environments)
+    attempts: list[Attempt] = []
+    for trace in traces:
+        environment = ids.get(trace.provenance.env.name or '')
+        if environment is None:
+            continue
+        verdict = trace.result if trace.has_verdict else None
+        agent = trace.provenance.agent
+        attempts.append(
+            Attempt(
+                environment=environment,
+                solver=Solver(kind='model', agent=agent.name, model=agent.model),
+                score=None if verdict is None else verdict.score,
+                passed=None if verdict is None else verdict.passed,
+                steps=trace.steps,
+                started_at=trace.provenance.started_at,
+            )
+        )
+    for run in runs:
+        environment = ids.get(run.environment)
+        if environment is None or run.status not in _FINISHED:
+            continue
+        attempts.append(
+            Attempt(
+                environment=environment,
+                solver=Solver(kind='reference' if run.reference else 'pasted'),
+                score=run.score,
+                passed=run.passed,
+                steps=None,
+                started_at=datetime.fromisoformat(run.created_at),
+            )
+        )
+    return attempts
+
+
+def tally(attempts: Sequence[Attempt]) -> AttemptTotals:
+    """Total *attempts*: means over the judged ones, pass@k per environment then averaged."""
+    judged = [attempt for attempt in attempts if attempt.score is not None]
+    steps = [attempt.steps for attempt in attempts if attempt.steps is not None]
+    passes = _group(judged, lambda attempt: attempt.environment)
+    pass_at: list[PassAtK] = []
+    for k in PASS_AT_K:
+        estimates = [
+            estimate
+            for group in passes.values()
+            if (estimate := pass_at_k(len(group), sum(bool(a.passed) for a in group), k))
+            is not None
+        ]
+        pass_at.append(
+            PassAtK(k=k, value=fmean(estimates) if estimates else None, environments=len(estimates))
+        )
+    return AttemptTotals(
+        attempts=len(attempts),
+        judged=len(judged),
+        passed=sum(bool(attempt.passed) for attempt in judged),
+        mean_score=fmean(attempt.score for attempt in judged) if judged else None,
+        mean_steps=fmean(steps) if steps else None,
+        pass_at=pass_at,
+    )
+
+
+def leaderboard(environments: Sequence[str], attempts: Sequence[Attempt]) -> list[LeaderboardRow]:
+    """Rank the solvers of *attempts*: best mean score first, those without one last.
+
+    Args:
+        environments: The task set's environment ids, in its order.
+        attempts: Its attempts (see :func:`collect_attempts`).
+
+    Returns:
+        One row per solver, each with every environment's totals in the set's order.
+    """
+    rows: list[LeaderboardRow] = []
+    for solver, mine in _group(attempts, lambda attempt: attempt.solver).items():
+        by_environment = _group(mine, lambda attempt: attempt.environment)
+        rows.append(
+            LeaderboardRow(
+                solver=solver,
+                totals=tally(mine),
+                environments_covered=len(by_environment),
+                environments=[
+                    EnvironmentTotals(environment=env, totals=tally(by_environment.get(env, [])))
+                    for env in environments
+                ],
+            )
+        )
+    return sorted(rows, key=_rank)
+
+
+def task_stats(environments: Sequence[str], attempts: Sequence[Attempt]) -> list[TaskStats]:
+    """Total each environment's attempts across every solver, in the set's order."""
+    by_environment = _group(attempts, lambda attempt: attempt.environment)
+    stats: list[TaskStats] = []
+    for env in environments:
+        mine = by_environment.get(env, [])
+        bins = [0] * 10
+        for attempt in mine:
+            if attempt.score is not None:
+                bins[min(int(attempt.score * 10), 9)] += 1
+        stats.append(
+            TaskStats(
+                environment=env,
+                totals=tally(mine),
+                score_bins=bins,
+                last_attempt_at=max((attempt.started_at for attempt in mine), default=None),
+            )
+        )
+    return stats
+
+
+def _folder(env_id: str) -> str:
+    """The last part of a registry id: the folder ``load_environment`` names it after."""
+    return env_id.rsplit('/', 1)[-1]
+
+
+def _group(attempts: Sequence[Attempt], key: Callable[[Attempt], _K]) -> dict[_K, list[Attempt]]:
+    """Group *attempts* by *key*, in order of first appearance."""
+    groups: dict[_K, list[Attempt]] = {}
+    for attempt in attempts:
+        groups.setdefault(key(attempt), []).append(attempt)
+    return groups
+
+
+def _rank(row: LeaderboardRow) -> tuple[bool, float, str]:
+    """Sort key: rows with a mean score first, highest first; ties by solver id."""
+    score = row.totals.mean_score
+    return score is None, -(score or 0.0), row.solver.id

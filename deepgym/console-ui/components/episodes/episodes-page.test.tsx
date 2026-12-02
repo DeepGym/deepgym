@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
 import type { EpisodeDetail, EpisodePage, EpisodeSummary } from '@/lib/types';
-import { cleanup, fakeFetch, render, settle } from '@/test/dom';
+import { button, cleanup, click, fakeFetch, render, settle } from '@/test/dom';
 import { navigation } from '@/test/navigation';
 
-// After the navigation mock, so the page reads ?id= from it.
+// After the navigation mock, so the page reads ?id=, ?environment= and ?verdict= from it.
 const { EpisodesPage } = await import('./episodes-page');
+
+const options = () => [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
 
 afterEach(cleanup);
 beforeEach(() => navigation.reset('/episodes/'));
@@ -33,8 +35,8 @@ const crashed = episode('crashed', {
 /** Judged and failed: a real 0. */
 const zero = episode('zero', { score: 0, passed: false });
 
-const page = (episodes: EpisodeSummary[], total: number) =>
-  Response.json({ episodes, total } satisfies EpisodePage);
+const page = (episodes: EpisodeSummary[], total: number, environments = ['env-a', 'env-b']) =>
+  Response.json({ episodes, total, environments } satisfies EpisodePage);
 
 const rowText = (text: string) =>
   [...document.querySelectorAll('[role="row"]')].find((row) => row.textContent?.includes(text))?.textContent;
@@ -136,4 +138,36 @@ test('a poll that leaves the page shown past the last one moves back to the last
   ]);
   expect(document.querySelectorAll('[role="row"]')).toHaveLength(26);
   expect(rowText('env-e0')).toContain('env-e0');
+});
+
+test('filters by environment and verdict go to the server, and an empty match says so', async () => {
+  navigation.reset('/episodes/', 'environment=env-a&verdict=no_verdict');
+  const requested: string[] = [];
+  fakeFetch((url) => {
+    requested.push(url);
+    return page([], 0);
+  });
+  await render(<EpisodesPage />);
+  await settle();
+
+  expect(requested).toEqual(['/api/episodes?environment=env-a&verdict=no_verdict&offset=0&limit=25']);
+  expect(document.body.textContent).toContain('No episodes match');
+  expect(document.body.textContent).not.toContain('No episodes recorded yet');
+});
+
+test('the filters offer every recorded environment and every verdict', async () => {
+  fakeFetch(() => page([zero], 1));
+  await render(<EpisodesPage />);
+  await settle();
+
+  await click(button('All environments'));
+  expect(options()).toEqual(['All environments', 'env-a', 'env-b']);
+  await click(document.querySelector('[role="option"][data-key="env-b"]'));
+  expect(navigation.router.replace.mock.calls.at(-1)).toEqual([
+    '/episodes/?environment=env-b',
+    { scroll: false },
+  ]);
+
+  await click(button('All verdicts'));
+  expect(options()).toEqual(['All verdicts', 'passed', 'failed', 'no verdict', 'unscored']);
 });

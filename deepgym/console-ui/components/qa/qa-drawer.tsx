@@ -2,13 +2,23 @@
 
 import { useState } from 'react';
 import { TaskRows } from '@/components/primitives/task-rows';
+import { Card } from '@/components/ui/card';
+import { Notice, type NoticeTone } from '@/components/ui/notice';
 import { Drawer } from '@/components/ui/overlay';
-import { VerdictBanner } from '@/components/ui/verdict-banner';
+import { QAStatusBadge } from '@/components/ui/status-badge';
 import { timeAgo } from '@/lib/format';
 import type { QAReport } from '@/lib/types';
 import { failuresFirst, QA_TASK_STATUS, verdictLine } from '@/lib/verdict';
 
-/** The banner's headline: skipped and inconclusive reports are neither passed nor failed. */
+/** Skipped and inconclusive reports are neither passed nor failed, so their notice is neutral. */
+const NOTICE_TONE: Record<QAReport['status'], NoticeTone> = {
+  pass: 'success',
+  fail: 'error',
+  inconclusive: 'neutral',
+  skip: 'neutral',
+};
+
+/** The notice's headline: skipped and inconclusive reports are neither passed nor failed. */
 function headline(report: QAReport): string {
   const count = (status: QAReport['status']) =>
     report.checks.filter((check) => check.status === status).length;
@@ -37,22 +47,22 @@ export function QADrawer({ report, onClose }: { report: QAReport | null; onClose
     >
       {shown && (
         <div className="flex flex-col gap-4">
-          <VerdictBanner
-            passed={shown.status === 'pass' ? true : shown.status === 'fail' ? false : null}
-            meta={timeAgo(shown.created_at)}
-          >
+          <Notice tone={NOTICE_TONE[shown.status]} meta={timeAgo(shown.created_at)}>
             {headline(shown)}
-          </VerdictBanner>
-          <TaskRows
-            rows={failuresFirst(
-              shown.checks.map((check) => ({
-                key: check.name,
-                label: check.name,
-                subline: check.details || undefined,
-                status: QA_TASK_STATUS[check.status],
-              })),
-            )}
-          />
+          </Notice>
+          <Card flush>
+            <TaskRows
+              rows={failuresFirst(
+                shown.checks.map((check) => ({
+                  key: check.name,
+                  label: <span className="font-mono">{check.name}</span>,
+                  subline: check.details || undefined,
+                  status: QA_TASK_STATUS[check.status],
+                  badge: <QAStatusBadge status={check.status} />,
+                })),
+              )}
+            />
+          </Card>
         </div>
       )}
     </Drawer>

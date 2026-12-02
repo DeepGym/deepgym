@@ -42,6 +42,7 @@ from deepgym.traces.schema import (
     Trace,
     TraceMessage,
     TraceStep,
+    TraceSummary,
     Usage,
     Usd,
     json_text,
@@ -53,6 +54,14 @@ _T = TypeVar('_T')
 logger = logging.getLogger(__name__)
 
 UNFINISHED = 'trace ended before the episode was closed (process crashed or was killed?)'
+TRACE_READ_ERRORS = (OSError, ValueError, KeyError, TypeError, DeepGymError)
+"""What :func:`load_trace` and :func:`read_summary` raise for a file they can't read: an
+I/O error, a file that isn't a trace or has a corrupt record (DeepGymError), or a record
+that doesn't match the schema (ValidationError, a ValueError; KeyError or TypeError for
+missing or mistyped fields they read themselves)."""
+# How TracedSession begins step and reset records: json_text keeps the event key first.
+_STEP_RECORD = b'{"event":"step"'
+_RESET_RECORD = b'{"event":"reset"'
 
 
 class _UsageEvent(BaseModel):
@@ -505,15 +514,8 @@ def load_trace(path: Path) -> Trace:
         DeepGymError: If the file isn't a trace or a complete record is corrupt.
         pydantic.ValidationError: If a record doesn't match the trace schema.
     """
-    # Split bytes, not text: a crash can cut the last record inside a UTF-8 character.
-    *lines, _partial = path.read_bytes().split(b'\n')
-    try:
-        events = [json.loads(line) for line in lines]
-    except ValueError as exc:  # JSONDecodeError or UnicodeDecodeError
-        raise DeepGymError(f'{path}: corrupt trace record: {exc}') from exc
-    if not events or not _is_start(events[0]):
-        raise DeepGymError(f'{path} is not a deepgym trace file')
-    head, *rest = events
+    head, records = _read_records(path)
+    rest = [_parse(path, line) for line in records]
     fields = {key: head[key] for key in ('schema_version', 'trace_id', 'task', 'provenance')}
     fields['error'] = UNFINISHED
     steps = []
@@ -543,6 +545,121 @@ def load_trace(path: Path) -> Trace:
         fields['result'], fields['prior_results'] = results[-1], results[:-1]
     fields['unattached_usage'], fields['unattached_cost_usd'] = sum_usage(unattached)
     return Trace.model_validate({**fields, 'steps': steps})
+
+
+def read_summary(path: Path) -> TraceSummary:
+    """Read a trace's provenance, step count and verdict without parsing its steps.
+
+    Step and reset records hold the screenshots, token ids and logprobs, so they are
+    told apart by their first bytes (as :class:`TracedSession` writes them) and only
+    counted; every other record is read as :func:`load_trace` reads it.
+
+    Args:
+        path: A file written by :class:`TracedSession`.
+
+    Returns:
+        The trace's summary, without a result if it was never scored.
+
+    Raises:
+        DeepGymError: If the file isn't a trace or a record it parses is corrupt.
+        pydantic.ValidationError: If a record doesn't match the trace schema.
+    """
+    head, records = _read_records(path)
+    provenance = head['provenance']
+    steps = 0
+    result = None
+    end = {'error': UNFINISHED, 'finished_at': None}
+    for line in records:
+        if line.startswith(_STEP_RECORD):
+            steps += 1
+            continue
+        if line.startswith(_RESET_RECORD):
+            continue
+        event = _parse(path, line)
+        match event.get('event') if isinstance(event, dict) else None:
+            case 'step':
+                steps += 1
+            case 'reset' | 'usage' | 'usage_incomplete':
+                pass
+            case 'agent_version':
+                provenance['agent']['version'] = event['version']
+            case 'result':
+                result = event['result']
+            case 'end':
+                end = event
+            case other:
+                raise DeepGymError(f'{path}: unknown trace event {other!r}')
+    return TraceSummary.model_validate({
+        'trace_id': head['trace_id'],
+        'provenance': provenance,
+        'steps': steps,
+        'result': result,
+        'error': end['error'],
+        'finished_at': end['finished_at'],
+    })  # fmt: skip
+
+
+def _read_records(path: Path) -> tuple[dict, list[bytes]]:
+    """Return a trace file's start event and its other complete records, unparsed.
+
+    A record cut short by a crash (bytes after the last newline) is dropped.
+
+    Raises:
+        DeepGymError: If the file isn't a trace or its start record is corrupt.
+    """
+    # Split bytes, not text: a crash can cut the last record inside a UTF-8 character.
+    *lines, _partial = path.read_bytes().split(b'\n')
+    head = _parse(path, lines[0]) if lines else None
+    if not _is_start(head):
+        raise DeepGymError(f'{path} is not a deepgym trace file')
+    return head, lines[1:]
+
+
+def _parse(path: Path, record: bytes) -> object:
+    """Parse one complete record of the trace file at *path*."""
+    try:
+        return json.loads(record)
+    except ValueError as exc:  # JSONDecodeError or UnicodeDecodeError
+        raise DeepGymError(f'{path}: corrupt trace record: {exc}') from exc
+
+
+def write_trace(trace: Trace, path: Path | None = None) -> Path:
+    """Write an episode recorded some other way as a trace file, the inverse of load_trace.
+
+    For an attempt with no live session to capture, such as one single-turn reply;
+    :class:`TracedSession` writes a session's trace as it runs.
+
+    Args:
+        trace: The finished trace.
+        path: Where to write it; default ``traces_dir() / '<trace_id>.jsonl'``.
+
+    Returns:
+        The path written.
+
+    Raises:
+        FileExistsError: If the file already exists; a trace never overwrites another.
+    """
+    path = path or traces_dir() / f'{trace.trace_id}.jsonl'
+    head = trace.model_dump(include={'schema_version', 'trace_id', 'task', 'provenance'})
+    reset = () if trace.initial_observation is None else (trace.initial_observation,)
+    grades = () if trace.result is None else (*trace.prior_results, trace.result)
+    usage = trace.unattached_usage
+    unattached = (
+        () if usage is None else (_UsageEvent(usage=usage, cost_usd=trace.unattached_cost_usd),)
+    )
+    events = [
+        {'event': 'start', **head},
+        *({'event': 'reset', 'observation': observation} for observation in reset),
+        *({'event': 'step', 'step': step} for step in trace.steps),
+        *({'event': 'usage', **record.model_dump()} for record in unattached),
+        *(() if trace.usage_complete else ({'event': 'usage_incomplete'},)),
+        *({'event': 'result', 'result': result} for result in grades),
+        {'event': 'end', 'error': trace.error, 'finished_at': trace.finished_at},
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('x', encoding='utf-8') as file:
+        file.writelines(json_text(event) + '\n' for event in events)
+    return path
 
 
 def is_trace_file(path: Path) -> bool:

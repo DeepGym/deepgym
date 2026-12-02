@@ -9,10 +9,18 @@ interface FilterSelectProps {
   value: string | null;
   options: string[];
   onChange: (value: string | null) => void;
+  /** How an option reads; the option itself by default. */
+  format?: (option: string) => string;
 }
 
 /** Compact dropdown filter whose first option clears it ("All ..."). */
-export function FilterSelect({ label, value, options, onChange }: FilterSelectProps) {
+export function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+  format = (option) => option,
+}: FilterSelectProps) {
   return (
     <Select
       aria-label={label}
@@ -24,7 +32,7 @@ export function FilterSelect({ label, value, options, onChange }: FilterSelectPr
       <SelectItem id={ALL}>{`All ${label}`}</SelectItem>
       {options.map((option) => (
         <SelectItem key={option} id={option}>
-          {option}
+          {format(option)}
         </SelectItem>
       ))}
     </Select>

@@ -1,88 +1,48 @@
 'use client';
 
-import { RiArrowLeftSLine, RiArrowRightSLine, RiPauseLine, RiPlayLine } from '@remixicon/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Checkbox } from 'react-aria-components';
 import { Chip } from '@/components/base/badges/chip';
-import { Button } from '@/components/base/buttons/button';
 import { CheckboxGlyph } from '@/components/base/checkbox/checkbox-glyph';
 import { Kbd } from '@/components/base/kbd/kbd';
 import { CodeBlock } from '@/components/primitives/code-block';
 import { ThinkingTrace } from '@/components/primitives/thinking-trace';
+import { actionPoint, describeAction } from '@/components/replay/describe-action';
+import { PlayControls } from '@/components/replay/play-controls';
+import { ScreenshotViewer } from '@/components/replay/screenshot-viewer';
+import { StepTimeline } from '@/components/replay/step-timeline';
 import { Card } from '@/components/ui/card';
-import { VerdictBadge } from '@/components/ui/status-badge';
+import { ScoreChip, VerdictBadge } from '@/components/ui/status-badge';
 import { formatScore } from '@/lib/format';
+import { stepTone } from '@/lib/timeline';
 import type { EpisodeDetail } from '@/lib/types';
-import { useHotkey } from '@/lib/use-hotkey';
-import { describeAction } from './describe-action';
-import { ScreenshotViewer } from './screenshot-viewer';
-import { StepTimeline } from './step-timeline';
-
-const PLAY_INTERVAL_MS = 900;
+import { useStepper } from '@/lib/use-stepper';
 
 /** Step-by-step replay: a timeline of steps, then the screenshot, observation text, action taken and its reward. */
 export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
-  const [index, setIndex] = useState(0);
-  const [playing, setPlaying] = useState(false);
+  const stepper = useStepper(episode.frames.length);
+  const { index, last, select } = stepper;
   const [follow, setFollow] = useState(true);
-  const last = episode.frames.length - 1;
   const frame = episode.frames[index];
-  const step = (delta: number) => setIndex((current) => Math.min(last, Math.max(0, current + delta)));
-
-  useHotkey('ArrowRight', () => step(1));
-  useHotkey('ArrowLeft', () => step(-1));
-  useHotkey('l', () => step(1));
-  useHotkey('h', () => step(-1));
-  useHotkey(' ', () => setPlaying((value) => !value));
-
-  useEffect(() => {
-    if (!playing) return;
-    if (index >= last) {
-      setPlaying(false);
-      return;
-    }
-    const timer = setTimeout(() => setIndex((current) => current + 1), PLAY_INTERVAL_MS);
-    return () => clearTimeout(timer);
-  }, [playing, index, last]);
+  const marks = episode.frames.map((item, step) => ({
+    key: String(item.index),
+    label: String(step),
+    title: `Step ${step}: ${describeAction(item.action)}${item.reward === null ? '' : `, reward ${formatScore(item.reward)}`}`,
+    tone: stepTone(episode.frames, step, episode.passed),
+  }));
 
   if (!frame) return <p className="text-body-regular text-text-tertiary">This episode has no frames.</p>;
+  // Episodes without a desktop have no screenshots; their observation takes the screenshot's place.
+  const screenshots = episode.frames.some((item) => item.has_screenshot);
+  const observation = (
+    <CodeBlock code={frame.content || '(no output)'} filename={`observation ${index}`} wrap plain />
+  );
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="small"
-          variant="secondary"
-          iconOnly
-          leadingIcon={RiArrowLeftSLine}
-          aria-label="Previous step"
-          disabled={index === 0}
-          onClick={() => step(-1)}
-        />
-        <Button
-          size="small"
-          variant="secondary"
-          iconOnly
-          leadingIcon={playing ? RiPauseLine : RiPlayLine}
-          aria-label={playing ? 'Pause' : 'Play'}
-          onClick={() => setPlaying((value) => !value)}
-        />
-        <Button
-          size="small"
-          variant="secondary"
-          iconOnly
-          leadingIcon={RiArrowRightSLine}
-          aria-label="Next step"
-          disabled={index === last}
-          onClick={() => step(1)}
-        />
-        <StepTimeline
-          frames={episode.frames}
-          passed={episode.passed}
-          index={index}
-          onSelect={setIndex}
-          follow={follow}
-        />
+        <PlayControls stepper={stepper} />
+        <StepTimeline marks={marks} index={index} onSelect={select} follow={follow} />
         <span className="font-mono text-caption-1-medium text-text-secondary tabular-nums">
           {index}/{last}
         </span>
@@ -106,17 +66,25 @@ export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
         </span>
       </div>
       <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <ScreenshotViewer episodeId={episode.id} frame={frame} />
+        {screenshots ? (
+          <ScreenshotViewer
+            path={frame.has_screenshot ? `/episodes/${episode.id}/frames/${frame.index}/screenshot` : null}
+            alt={`Screen at step ${frame.index}`}
+            point={actionPoint(frame.action)}
+          />
+        ) : (
+          observation
+        )}
         <div className="flex min-w-0 flex-col gap-3">
           <Card title="Action">
             <p className="font-mono text-body-2-medium break-words text-text-primary">
               {describeAction(frame.action)}
             </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-caption-1-medium text-text-tertiary">
               {frame.reward !== null && (
-                <Chip variant="caption" color="blue">
-                  reward {formatScore(frame.reward)}
-                </Chip>
+                <>
+                  reward <ScoreChip score={frame.reward} />
+                </>
               )}
               {frame.done && (
                 <Chip variant="caption" color="neutral">
@@ -133,7 +101,7 @@ export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
               secondary: item.reward === null ? undefined : formatScore(item.reward),
             }))}
             selected={index}
-            onSelect={setIndex}
+            onSelect={select}
             follow={follow}
           />
           {episode.result && (
@@ -151,7 +119,7 @@ export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
           )}
         </div>
       </div>
-      <CodeBlock code={frame.content || '(no output)'} filename={`observation ${index}`} wrap plain />
+      {screenshots && observation}
     </div>
   );
 }

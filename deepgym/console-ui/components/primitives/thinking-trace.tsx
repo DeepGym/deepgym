@@ -70,7 +70,7 @@ export function ThinkingTrace({ label, rows, selected, onSelect, follow }: Think
                   aria-current={active ? 'step' : undefined}
                   onClick={() => onSelect(index)}
                   className={cx(
-                    'flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-border-focus-ring',
+                    'flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-lg px-1.5 py-0.5 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-border-focus-ring',
                     active ? 'bg-background-tertiary-default' : 'hover:bg-background-secondary-hover',
                   )}
                 >
@@ -86,6 +86,7 @@ export function ThinkingTrace({ label, rows, selected, onSelect, follow }: Think
                     />
                   )}
                   <span
+                    title={row.primary}
                     className={cx(
                       'min-w-0 flex-1 truncate font-mono text-caption-1-medium',
                       active ? 'text-text-primary' : 'text-text-secondary',

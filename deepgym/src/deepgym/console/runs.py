@@ -9,7 +9,7 @@ from pydantic_core import PydanticSerializationError
 
 from deepgym.compare import Attempt, CompareReport, compare
 from deepgym.console.deps import RunnerDep, RunStoreDep, strict_query
-from deepgym.console.environments import reference_solution
+from deepgym.console.environments import load_or_404, reference_solution
 from deepgym.console.run_store import RunStore, run_attempt
 from deepgym.console.schemas import (
     RunConfig,
@@ -23,7 +23,6 @@ from deepgym.console.schemas import (
 )
 from deepgym.exceptions import DeepGymError
 from deepgym.models import Environment
-from deepgym.registry import load_environment
 from deepgym.traces.schema import environment_sha256
 
 router = APIRouter(prefix='/runs', tags=['runs'])
@@ -48,10 +47,7 @@ def _plan(name: str, solution: str | None) -> tuple[RunSpec, Environment]:
         HTTPException: 404 for an unknown environment, 400 if it can't be run this way or
             its definition can't be hashed (a file it names is unreadable, say).
     """
-    try:
-        env = load_environment(name)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    env = load_or_404(name)
     if not isinstance(env, Environment):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

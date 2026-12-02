@@ -32,6 +32,18 @@ def summarize(entry: dict) -> EnvironmentSummary:
     )
 
 
+def load_or_404(name: str, variant: int = 0) -> Environment | MultiTurnEnvironment:
+    """Load registry environment *name*.
+
+    Raises:
+        HTTPException: 404 if there is none by that name.
+    """
+    try:
+        return load_environment(name, variant=variant)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 def reference_solution(env: Environment | MultiTurnEnvironment) -> str | None:
     """Return *env*'s reference solution, if it is single-turn and has one."""
     return env.reference_solution if isinstance(env, Environment) else None
@@ -56,16 +68,23 @@ def list_envs(
 
 @router.get('/{name:path}', response_model=EnvironmentDetail)
 def get_env(name: str, variant: int = Query(0, ge=0)) -> EnvironmentDetail:
-    """Return an environment's task, verifier source, reference solution and metadata."""
-    try:
-        env = load_environment(name, variant=variant)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    """Return an environment's task, verifier source, reference and metadata.
+
+    A single-turn env's reference is a solution; a multi-turn or computer-use env's is a
+    scripted episode, shown with the actions its agent may take and its step limit.
+    """
+    env = load_or_404(name, variant)
     entry = next((e for e in list_environments() if entry_label(e) == name), None)
     summary = summarize(entry or {'path': name, **env.model_dump(include=_ENTRY_FIELDS)})
-    verifier = (
-        env.final_verifier_code if isinstance(env, MultiTurnEnvironment) else env.verifier_source
-    )
+    if isinstance(env, Environment):
+        verifier, session = env.verifier_source, {}
+    else:
+        verifier = env.final_verifier_code
+        session = {
+            'reference_actions': env.reference_actions,
+            'allowed_actions': sorted(env.allowed_actions),
+            'max_steps': env.max_steps,
+        }
     return EnvironmentDetail(
         **summary.model_dump(),
         variant=variant,
@@ -73,4 +92,5 @@ def get_env(name: str, variant: int = Query(0, ge=0)) -> EnvironmentDetail:
         verifier=verifier,
         reference=reference_solution(env),
         metadata=entry or {},
+        **session,
     )

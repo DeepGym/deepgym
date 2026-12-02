@@ -11,7 +11,7 @@ TracedSession, the first action of each reply carries that reply's usage (see
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from deepgym.agents.actions import anthropic_actions, openai_actions
 from deepgym.agents.base import (
@@ -26,9 +26,12 @@ from deepgym.agents.base import (
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
     SDK_RETRIES,
+    AnthropicEffort,
+    OpenAIEffort,
     account,
     anthropic_incomplete,
     anthropic_message,
+    anthropic_thinking,
     anthropic_unfinished_calls,
     api_error,
     openai_incomplete,
@@ -77,7 +80,7 @@ class AnthropicComputerAgent:
         self,
         model: str,
         prices: TokenPrices | None = None,
-        effort: Literal['low', 'medium', 'high', 'xhigh', 'max'] | None = 'max',
+        effort: AnthropicEffort | None = 'max',
         max_tokens: int = ANTHROPIC_MAX_TOKENS,
     ) -> None:
         self.model = model
@@ -119,14 +122,6 @@ class AnthropicComputerAgent:
                 tracker.before_turn()
                 # Cache the growing prefix: without it every turn re-bills all earlier
                 # screenshots.
-                thinking = (
-                    {
-                        'thinking': {'type': 'adaptive', 'display': 'summarized'},
-                        'output_config': {'effort': self.effort},
-                    }
-                    if self.effort
-                    else {}
-                )
                 response = anthropic_message(
                     client,
                     tracker,
@@ -134,7 +129,7 @@ class AnthropicComputerAgent:
                     model=self.model,
                     max_tokens=self.max_tokens,
                     cache_control={'type': 'ephemeral'},
-                    **thinking,
+                    **anthropic_thinking(self.effort),
                     system=_SYSTEM,
                     tools=[
                         {
@@ -237,7 +232,7 @@ class OpenAIComputerAgent:
         self,
         model: str,
         prices: TokenPrices | None = None,
-        effort: Literal['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] | None = 'max',
+        effort: OpenAIEffort | None = 'max',
     ) -> None:
         self.model = model
         self.prices = prices

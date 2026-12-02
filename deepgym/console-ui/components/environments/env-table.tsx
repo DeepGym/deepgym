@@ -4,6 +4,7 @@ import { RiStackLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Loading } from '@/components/ui/loading';
 import { KindBadge } from '@/components/ui/status-badge';
 import type { EnvironmentSummary } from '@/lib/types';
 
@@ -14,8 +15,18 @@ const columns: ColumnDef<EnvironmentSummary>[] = [
     header: 'Environment',
     cell: ({ row }) => (
       <div className="flex min-w-0 flex-col">
-        <span className="truncate text-body-2-medium text-text-primary">{row.original.name}</span>
-        <span className="truncate font-mono text-caption-2-medium text-text-tertiary">{row.original.id}</span>
+        <span
+          title={row.original.name}
+          className="block max-w-96 truncate text-body-2-medium text-text-primary"
+        >
+          {row.original.name}
+        </span>
+        <span
+          title={row.original.id}
+          className="block max-w-96 truncate font-mono text-caption-2-medium text-text-tertiary"
+        >
+          {row.original.id}
+        </span>
       </div>
     ),
     meta: { className: 'min-w-56' },
@@ -45,7 +56,10 @@ const columns: ColumnDef<EnvironmentSummary>[] = [
     header: 'Tags',
     enableSorting: false,
     cell: ({ row }) => (
-      <span className="block max-w-56 truncate text-caption-1-medium text-text-tertiary">
+      <span
+        title={row.original.tags.join(', ')}
+        className="block max-w-56 truncate text-caption-1-medium text-text-tertiary"
+      >
         {row.original.tags.join(', ')}
       </span>
     ),
@@ -74,9 +88,13 @@ export function EnvTable({ rows, loading, onOpen }: EnvTableProps) {
       onRowAction={onOpen}
       pageSize={50}
       empty={
-        <EmptyState icon={RiStackLine} title={loading ? 'Loading environments' : 'No environments match'}>
-          {loading ? null : 'Clear the search or filters to see every environment.'}
-        </EmptyState>
+        loading ? (
+          <Loading label="Loading environments" />
+        ) : (
+          <EmptyState icon={RiStackLine} title="No environments match">
+            Clear the search or filters to see every environment.
+          </EmptyState>
+        )
       }
     />
   );

@@ -6,20 +6,16 @@ import { usePathname } from 'next/navigation';
 import { Kbd } from '@/components/base/kbd/kbd';
 import { isActive, NAV } from '@/lib/nav';
 import { cx } from '@/utils/cx';
+import { SearchButton } from './search-button';
+import { ThemeToggle } from './theme-toggle';
 
-/** Floating left navigation panel (md and up), in BoardUI's sidebar recipe. */
-export function Sidebar() {
+/** Left navigation on the window background (md and up): wordmark, search, pages, docs and theme. */
+export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const pathname = usePathname();
   return (
-    <aside
-      aria-label="Console navigation"
-      className="flex h-full w-full flex-col rounded-3xl border border-border-button-default bg-background-secondary-default p-3 shadow-sidebar"
-    >
-      <div className="px-1.5 pt-1 pb-5 leading-tight">
-        <p className="font-wordmark text-2xl font-bold tracking-tight text-text-primary">DeepGym</p>
-        <p className="text-mono-label text-text-tertiary">Console</p>
-      </div>
-      <p className="text-mono-label px-2 pb-1.5 text-text-tertiary">Workspace</p>
+    <aside aria-label="Console navigation" className="flex h-full w-full flex-col gap-4 px-3 py-4">
+      <p className="px-2 font-wordmark text-xl font-bold tracking-tight text-text-primary">DeepGym</p>
+      <SearchButton onPress={onSearch} />
       <nav className="flex flex-col gap-0.5">
         {NAV.map((item) => {
           const active = isActive(item.href, pathname);
@@ -29,21 +25,22 @@ export function Sidebar() {
               href={item.href}
               aria-current={active ? 'page' : undefined}
               className={cx(
-                'group flex items-center gap-2 rounded-2lg p-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-border-focus-ring',
-                active
-                  ? 'bg-linear-to-b from-accent-500 to-accent-600 shadow-nav-selected'
-                  : 'hover:bg-background-secondary-hover',
+                'group flex h-9 items-center gap-2.5 rounded-lg px-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-border-focus-ring',
+                active ? 'bg-background-secondary-hover' : 'hover:bg-background-secondary-hover',
               )}
             >
               <item.icon
                 aria-hidden
                 className={cx(
-                  'size-5 shrink-0',
-                  active ? 'text-text-white' : 'text-foreground-icon-secondary',
+                  'size-4.5 shrink-0',
+                  active ? 'text-text-primary' : 'text-foreground-icon-secondary',
                 )}
               />
               <span
-                className={cx('flex-1 text-body-medium', active ? 'text-text-white' : 'text-text-secondary')}
+                className={cx(
+                  'flex-1 text-body-medium',
+                  active ? 'text-text-primary' : 'text-text-secondary',
+                )}
               >
                 {item.label}
               </span>
@@ -52,13 +49,16 @@ export function Sidebar() {
           );
         })}
       </nav>
-      <a
-        href="/docs"
-        className="mt-auto flex items-center gap-2 rounded-2lg p-2 text-body-2-medium text-text-secondary outline-none hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-      >
-        <RiBookOpenLine aria-hidden className="size-4 text-foreground-icon-secondary" />
-        API reference
-      </a>
+      <div className="mt-auto flex items-center gap-2">
+        <a
+          href="/docs"
+          className="flex flex-1 items-center gap-2 rounded-lg p-2 text-body-2-medium text-text-secondary outline-none hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+        >
+          <RiBookOpenLine aria-hidden className="size-4 text-foreground-icon-secondary" />
+          API reference
+        </a>
+        <ThemeToggle />
+      </div>
     </aside>
   );
 }

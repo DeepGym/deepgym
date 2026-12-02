@@ -2,15 +2,28 @@
 
 from __future__ import annotations
 
+import json
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    computed_field,
+    model_validator,
+)
 
+from deepgym.agents.base import TerminationReason
 from deepgym.dataset import DatasetCounts, DatasetManifest, DatasetSpec
 from deepgym.dataset.manifest import MAX_FOLDER_BYTES
 from deepgym.labels import SQLITE_MAX_INT, Label, LabelSource, LabelType, Name, TargetKind
-from deepgym.models import Action, RunResult, Trajectory
+from deepgym.models import Action, ActionType, RunResult, Trajectory
+from deepgym.qa.trace_checks import TraceCheck, TraceFinding
 from deepgym.review_queues import ReviewLabel
 from deepgym.sandboxes.cli import RunningSandbox
 from deepgym.scanners import RuleScanner, ScanReport
@@ -20,7 +33,30 @@ from deepgym.traces.export import ExportFormat
 RunMode = Literal['local', 'daytona', 'auto', 'apple', 'docker', 'modal', 'e2b']
 RunStatus = Literal['queued', 'running', 'completed', 'failed']
 EnvKind = Literal['single-turn', 'multi-turn', 'computer-use']
+EpisodeVerdict = Literal['passed', 'failed', 'no_verdict', 'unscored']
+"""An episode's verdict: judged a pass or a failure, no verdict (the verifier or sandbox
+failed instead of judging), or unscored (recorded without a result)."""
 LocalProvider = Literal['apple', 'docker']
+SolverKind = Literal['model', 'reference', 'pasted']
+AgentKind = Literal[
+    'anthropic-completion',
+    'openai-completion',
+    'anthropic-tool',
+    'openai-tool',
+    'claude-code',
+    'codex',
+    'anthropic-computer',
+    'openai-computer',
+]
+ModelProvider = Literal['anthropic', 'openai']
+JobStatus = Literal['queued', 'running', 'cancelling', 'cancelled', 'completed']
+EpisodeStatus = Literal['queued', 'running', 'completed', 'failed', 'cancelled']
+
+CLI_AGENTS: frozenset[AgentKind] = frozenset({'claude-code', 'codex'})
+"""Agents that run a CLI in the sandbox: each episode needs an explicit wall-clock deadline,
+and the model's commands can read the provider key."""
+TraceStatus = Literal['complete', 'incomplete']
+TraceVerdict = Literal['pass', 'fail', 'no_verdict']
 
 
 class EnvironmentSummary(BaseModel):
@@ -45,7 +81,20 @@ class EnvironmentDetail(EnvironmentSummary):
     variant: int = 0
     task: str
     verifier: str
+    """The verifier source; a multi-turn or computer-use env's final verifier."""
+
     reference: str | None = None
+    """A single-turn env's reference solution."""
+
+    reference_actions: list[Action] | None = None
+    """A multi-turn or computer-use env's scripted episode that should score 1.0."""
+
+    allowed_actions: list[ActionType] = Field(default_factory=list)
+    """Action types a multi-turn or computer-use env's agent may take; empty for single-turn."""
+
+    max_steps: int | None = None
+    """A multi-turn or computer-use env's step limit; None without one, and for single-turn."""
+
     metadata: dict[str, object] = Field(default_factory=dict)
 
 
@@ -213,6 +262,9 @@ class EpisodePage(BaseModel):
     total: int
     """Matching episodes across every page."""
 
+    environments: list[str] = Field(default_factory=list)
+    """Every named environment with recorded episodes, whatever the filters, for filtering."""
+
 
 class Frame(BaseModel):
     """One replay frame: an observation and the action taken from it (none for the last)."""
@@ -240,6 +292,485 @@ class ProviderSandboxes(BaseModel):
     available: bool
     error: str | None = None
     sandboxes: list[RunningSandbox] = Field(default_factory=list)
+
+
+def _distinct(environments: list[str]) -> list[str]:
+    """Reject an environment listed twice in one task set."""
+    repeated = sorted(env for env, count in Counter(environments).items() if count > 1)
+    if repeated:
+        raise ValueError(f'Environments listed more than once: {repeated}')
+    return environments
+
+
+TaskSetName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+TaskSetEnvironments = Annotated[
+    list[Annotated[str, StringConstraints(min_length=1)]],
+    Field(min_length=1),
+    AfterValidator(_distinct),
+]
+"""Registry environment ids, in the set's order, each once."""
+
+
+class TaskSetCreate(BaseModel):
+    """A new task set: a name and the registry environments it groups, in order."""
+
+    name: TaskSetName
+    description: str = ''
+    environments: TaskSetEnvironments
+
+
+class TaskSetUpdate(BaseModel):
+    """What to change in a task set; fields left out or null stay as they are."""
+
+    name: TaskSetName | None = None
+    description: str | None = None
+    environments: TaskSetEnvironments | None = None
+
+
+class HarborImportCreate(BaseModel):
+    """Import the Harbor tasks in a local folder as a new task set."""
+
+    path: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    """A Harbor task folder, or a dataset folder of them, on this machine."""
+
+    name: TaskSetName
+    """The task set's name; its tasks are registered as ``<name>/<task folder>``."""
+
+    description: str = ''
+
+
+class InvalidTask(BaseModel):
+    """A task folder left out of an import, and why."""
+
+    folder: str
+    error: str
+
+
+class TaskSet(BaseModel):
+    """A named, ordered group of environments to compare solvers on."""
+
+    id: str
+    name: str
+    description: str
+    environments: list[str]
+    """Registry environment ids, in the set's order."""
+
+    created_at: str
+    updated_at: str
+
+
+class Solver(BaseModel):
+    """Who made attempts: an agent and model from trace provenance, or the console's runs
+    of reference or pasted solutions (never a model)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: SolverKind
+    agent: str | None = None
+    model: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def id(self) -> str:
+        """Key of this solver, unique among a leaderboard's rows."""
+        return json.dumps([self.kind, self.agent, self.model])
+
+
+class HarborImport(BaseModel):
+    """The task set an import created, and the folders it left out."""
+
+    taskset: TaskSet
+    invalid: list[InvalidTask]
+    """Task folders that are not valid Harbor tasks, in path order."""
+
+
+class TaskSetSummary(TaskSet):
+    """A task set as listed, with its attempts and the model scoring best on it."""
+
+    attempts: int
+    best_model: Solver | None = None
+    """The model (never a reference or pasted solution) with the highest mean score."""
+
+    best_mean_score: float | None = None
+
+
+class TaskSetPage(BaseModel):
+    """One page of task sets, most recently updated first."""
+
+    tasksets: list[TaskSetSummary]
+    total: int
+    """Task sets across every page."""
+
+
+class PassAtK(BaseModel):
+    """The unbiased pass@k estimate (Chen et al., 2021), averaged over environments."""
+
+    k: int
+    value: float | None = None
+    """Mean over the environments with at least k judged attempts; None if none has."""
+
+    environments: int
+    """Environments with at least k judged attempts, the ones ``value`` averages."""
+
+
+class AttemptTotals(BaseModel):
+    """Totals over attempts; an attempt without a verdict is counted, never scored."""
+
+    attempts: int
+    judged: int
+    """Attempts the verifier judged."""
+
+    passed: int
+    """Judged attempts that passed."""
+
+    mean_score: float | None = None
+    """Mean score of the judged attempts only."""
+
+    mean_steps: float | None = None
+    """Mean steps of the traced attempts; None for console runs, which take no steps."""
+
+    pass_at: list[PassAtK]
+    """pass@1, pass@3, pass@5 and pass@10 over the judged attempts."""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def no_verdict(self) -> int:
+        """Attempts the verifier or sandbox failed to judge, or that were never scored."""
+        return self.attempts - self.judged
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def no_verdict_rate(self) -> float | None:
+        """Share of the attempts without a verdict; None without attempts."""
+        return self.no_verdict / self.attempts if self.attempts else None
+
+
+class EnvironmentTotals(BaseModel):
+    """One environment's totals within a leaderboard row."""
+
+    environment: str
+    totals: AttemptTotals
+
+
+class LeaderboardRow(BaseModel):
+    """One solver's results on a task set."""
+
+    solver: Solver
+    totals: AttemptTotals
+    environments_covered: int
+    """Environments of the set it attempted."""
+
+    environments: list[EnvironmentTotals]
+    """Every environment of the set, in its order, attempted or not."""
+
+
+class Leaderboard(BaseModel):
+    """A task set's solvers, best mean score first (those without one last)."""
+
+    rows: list[LeaderboardRow]
+    unreadable_traces: int
+    """Trace files left out because they could not be read."""
+
+
+class TaskStats(BaseModel):
+    """One environment of a task set across every solver."""
+
+    environment: str
+    totals: AttemptTotals
+    score_bins: list[int]
+    """Judged attempts per score tenth: [0.0, 0.1), [0.1, 0.2), ..., [0.9, 1.0]."""
+
+    last_attempt_at: datetime | None = None
+    """When the latest attempt started."""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def pass_rate(self) -> float | None:
+        """Share of the judged attempts that passed; None before any was judged."""
+        return self.totals.passed / self.totals.judged if self.totals.judged else None
+
+
+class TaskSetTasks(BaseModel):
+    """A task set's environments, in its order."""
+
+    environments: list[TaskStats]
+    unreadable_traces: int
+    """Trace files left out because they could not be read."""
+
+
+class JobCreate(BaseModel):
+    """Run one agent and model over environments, each environment *repeats* times."""
+
+    name: str = ''
+    environments: list[str] = Field(min_length=1)
+    agent: AgentKind
+    model: str = Field(pattern=r'^\S+$')
+    """Provider model id, passed as is."""
+
+    repeats: int = Field(default=1, ge=1)
+    mode: RunMode = 'local'
+    max_seconds: float | None = Field(default=None, gt=0)
+    """Wall-clock deadline of each CLI agent episode; required for CLI agents and refused for
+    the others, which run with no time, turn or spend limit."""
+
+    allow_model_credentials: bool = False
+    """CLI agents only, and required for them: the model's commands can read the API key."""
+
+    @model_validator(mode='after')
+    def check_agent_options(self) -> JobCreate:
+        """Require the CLI options exactly for CLI agents, and each environment once."""
+        if self.agent in CLI_AGENTS:
+            if self.max_seconds is None:
+                raise ValueError('CLI agents need max_seconds: the sandbox enforces a deadline')
+            if not self.allow_model_credentials:
+                raise ValueError(
+                    'CLI agents expose the provider API key to the commands the model runs; '
+                    'set allow_model_credentials to accept that'
+                )
+        elif self.max_seconds is not None or self.allow_model_credentials:
+            raise ValueError('max_seconds and allow_model_credentials are for CLI agents only')
+        if len(set(self.environments)) != len(self.environments):
+            raise ValueError('environments must be distinct; use repeats to run one again')
+        return self
+
+
+class JobTotals(BaseModel):
+    """Counts and means over a job's episodes, or one environment's."""
+
+    episode_count: int
+    finished: int
+    """Episodes that completed or failed."""
+
+    running: int
+    queued: int
+    cancelled: int
+    judged: int
+    """Finished episodes with a verdict."""
+
+    passed: int
+    no_verdict: int
+    """Finished episodes without a verdict: the provider or sandbox failed, setup failed, or
+    nothing could judge them."""
+
+    mean_score: float | None = None
+    """Mean score of the judged episodes."""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def pass_at_1(self) -> float | None:
+        """Share of the judged episodes that passed; None before any is judged."""
+        return self.passed / self.judged if self.judged else None
+
+
+class JobSummary(JobTotals):
+    """A job as listed in the jobs table."""
+
+    id: str
+    name: str
+    environments: list[str]
+    agent: AgentKind
+    model: str
+    repeats: int
+    mode: RunMode
+    provider: str
+    """Where the episodes run: 'local', 'daytona' or a sandbox provider."""
+
+    max_seconds: float | None = None
+    created_at: str
+    cancelled_at: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def status(self) -> JobStatus:
+        """Queued until an episode starts; cancelling while a cancelled job's started
+        episodes finish; then cancelled if any episode was, else completed."""
+        if self.running or self.queued:
+            if self.cancelled_at:
+                return 'cancelling'
+            return 'queued' if self.queued == self.episode_count else 'running'
+        return 'cancelled' if self.cancelled else 'completed'
+
+
+class JobPage(BaseModel):
+    """One page of the jobs table, newest first."""
+
+    jobs: list[JobSummary]
+    total: int
+    """Jobs across every page."""
+
+
+class JobEpisode(BaseModel):
+    """One environment x repeat of a job: its state, trace and verdict."""
+
+    environment: str
+    repeat: int
+    status: EpisodeStatus
+    trace_id: str | None = None
+    termination: TerminationReason | None = None
+    """Why the agent stopped; None until it did, or when the episode failed before."""
+
+    score: float | None = None
+    """None until judged, and when there is no verdict."""
+
+    passed: bool | None = None
+    error_type: str | None = None
+    error: str | None = None
+    duration_ms: float | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def has_verdict(self) -> bool | None:
+        """Whether the episode was judged; None until it finished."""
+        if self.status not in ('completed', 'failed'):
+            return None
+        return self.score is not None
+
+
+class JobEnvironmentStats(JobTotals):
+    """Totals of one environment's episodes in a job."""
+
+    environment: str
+
+
+class JobDetail(JobSummary):
+    """A job with every episode, in environment then repeat order, and per-environment totals."""
+
+    episodes: list[JobEpisode]
+    environment_stats: list[JobEnvironmentStats]
+
+
+class ProviderStatus(BaseModel):
+    """Whether a model provider's API key is set; the key itself is never sent."""
+
+    provider: ModelProvider
+    env_var: str
+    key_set: bool
+
+
+class AgentOption(BaseModel):
+    """An agent kind a job can run, the environments it fits, and whether it can run here."""
+
+    kind: AgentKind
+    label: str
+    provider: ModelProvider
+    env_kind: EnvKind
+    cli: bool
+    """Needs max_seconds and allow_model_credentials (see :class:`JobCreate`)."""
+
+    unavailable: str | None = None
+    """Why it can't run here (a missing key or SDK); None when it can."""
+
+
+class JobProviders(BaseModel):
+    """Usable providers and the agent kinds jobs can run."""
+
+    providers: list[ProviderStatus]
+    agents: list[AgentOption]
+
+
+class Grade(BaseModel):
+    """A grade as the console shows it: a score and pass only with a verdict."""
+
+    has_verdict: bool
+    """Whether the verifier judged the episode; False while it is unscored."""
+
+    score: float | None = None
+    passed: bool | None = None
+    error_type: str | None = None
+    """The result's error type; always set when a result has no verdict."""
+
+
+class TraceRow(Grade):
+    """A trace as listed in the traces table."""
+
+    id: str
+    """The trace id."""
+
+    environment: str | None = None
+    agent: str
+    model: str | None = None
+    provider: str
+    status: TraceStatus
+    """'complete' once the final verifier scored the episode, else 'incomplete'."""
+
+    verdict: TraceVerdict
+    """'no_verdict' while unscored, or when the verifier or sandbox failed to judge it."""
+
+    error: str | None = None
+    """What ended the episode early, if anything did."""
+
+    steps: int
+    duration_ms: float | None = None
+    """From the start of the episode to its end; None until it ends."""
+
+    started_at: AwareDatetime
+    finished_at: AwareDatetime | None = None
+
+
+class TraceFilters(BaseModel):
+    """Which traces to list: each filter keeps the traces with any of its values."""
+
+    model_config = ConfigDict(frozen=True)
+
+    environment: list[str] | None = None
+    agent: list[str] | None = None
+    model: list[str] | None = None
+    verdict: list[TraceVerdict] | None = None
+    status: list[TraceStatus] | None = None
+
+    def matches(self, row: TraceRow) -> bool:
+        """Whether *row* passes every filter that is set."""
+        return all(
+            wanted is None or value in wanted
+            for wanted, value in (
+                (self.environment, row.environment),
+                (self.agent, row.agent),
+                (self.model, row.model),
+                (self.verdict, row.verdict),
+                (self.status, row.status),
+            )
+        )
+
+
+class TraceFacets(BaseModel):
+    """Every value the environment, agent and model filters can take, across all traces."""
+
+    environments: list[str]
+    agents: list[str]
+    models: list[str]
+
+
+class TraceFilePage(BaseModel):
+    """One page of the trace files table, newest first."""
+
+    traces: list[TraceRow]
+    total: int
+    """Matching traces across every page."""
+
+    facets: TraceFacets
+    unreadable: int
+    """Trace files in the directory that could not be read, so are not listed."""
+
+
+class TraceFileDetail(TraceRow):
+    """A trace file in full, each screenshot replaced by the URL that serves it."""
+
+    trace: Trace
+    prior_grades: list[Grade]
+    """The trace's ``prior_results`` as graded, oldest first."""
+
+
+class TraceQA(BaseModel):
+    """The per-trace QA checks run on one trace, and what they found."""
+
+    trace_id: str
+    checks: list[TraceCheck]
+    """Every check that ran, whether it found anything or not."""
+
+    findings: list[TraceFinding]
+    """Most severe first, then by step."""
 
 
 def _in_utc(moment: datetime) -> datetime:

@@ -11,7 +11,7 @@ interface EmptyStateProps {
 export function EmptyState({ icon: Icon, title, children }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
-      <div className="mb-1 flex size-10 items-center justify-center rounded-2lg border border-border-button-default bg-background-primary-default shadow-xs">
+      <div className="mb-1 flex size-10 items-center justify-center rounded-xl border border-separator-border bg-background-primary-default">
         <Icon aria-hidden className="size-5 text-foreground-icon-secondary" />
       </div>
       <p className="text-body-medium text-text-primary">{title}</p>

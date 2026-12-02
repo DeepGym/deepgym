@@ -5,10 +5,12 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Chip } from '@/components/base/badges/chip';
 import { DataTable, type Paging } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Loading } from '@/components/ui/loading';
 import { ScoreBar } from '@/components/ui/score-bar';
-import { PassBadge, RunStatusBadge } from '@/components/ui/status-badge';
+import { StatusBadge, VerdictBadge } from '@/components/ui/status-badge';
 import { formatDuration, timeAgo } from '@/lib/format';
 import type { RunSummary } from '@/lib/types';
+import { runVerdict } from '@/lib/verdict';
 
 const columns: ColumnDef<RunSummary>[] = [
   {
@@ -23,7 +25,7 @@ const columns: ColumnDef<RunSummary>[] = [
     id: 'status',
     accessorKey: 'status',
     header: 'Status',
-    cell: ({ row }) => <RunStatusBadge status={row.original.status} />,
+    cell: ({ row }) => <StatusBadge status={row.original.status} />,
   },
   {
     id: 'score',
@@ -32,20 +34,10 @@ const columns: ColumnDef<RunSummary>[] = [
     cell: ({ row }) => <ScoreBar score={row.original.score} />,
   },
   {
-    id: 'passed',
+    id: 'verdict',
     accessorKey: 'passed',
-    header: 'Result',
-    cell: ({ row }) => <PassBadge passed={row.original.passed} />,
-  },
-  {
-    id: 'error_type',
-    accessorKey: 'error_type',
-    header: 'Error',
-    cell: ({ row }) => (
-      <span className="font-mono text-caption-1-medium text-text-error-primary">
-        {row.original.error_type ?? ''}
-      </span>
-    ),
+    header: 'Verdict',
+    cell: ({ row }) => <VerdictBadge verdict={runVerdict(row.original)} />,
   },
   {
     id: 'provider',
@@ -97,13 +89,13 @@ export function RunsTable({ runs, paging, loading, error, onOpen }: RunsTablePro
       onRowAction={onOpen}
       serverPaging={paging}
       empty={
-        <EmptyState
-          icon={RiPlayCircleLine}
-          title={error ? 'Could not load runs' : loading ? 'Loading runs' : 'No runs yet'}
-        >
-          {error ??
-            (loading ? null : 'Start one with New run (press N), or run a reference from an environment.')}
-        </EmptyState>
+        loading ? (
+          <Loading label="Loading runs" />
+        ) : (
+          <EmptyState icon={RiPlayCircleLine} title={error ? 'Could not load runs' : 'No runs yet'}>
+            {error ?? 'Start one with New run (press N), or run a reference from an environment.'}
+          </EmptyState>
+        )
       }
     />
   );

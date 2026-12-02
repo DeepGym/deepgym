@@ -11,13 +11,28 @@ import re
 import subprocess
 import tempfile
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
 
 from deepgym.exceptions import DeepGymError
 from deepgym.harbor.task import HarborTask
 
 _CLONE_TIMEOUT_S = 1800
 _HF_DATASET = re.compile(r'\w[\w.-]*/[\w.-]+')
+# Registry metadata of a registered Harbor task: a bash script, run in a terminal.
+_REGISTRY_METADATA = {'type': 'tool-use', 'domain': 'terminal', 'tags': ['harbor']}
+
+
+class TaskCheck(BaseModel):
+    """One task folder: the task it holds, or why it isn't a valid task."""
+
+    model_config = ConfigDict(frozen=True)
+
+    folder: Path
+    task: HarborTask | None = None
+    error: str | None = None
 
 
 def dataset_root(source: str | Path) -> Path:
@@ -73,6 +88,31 @@ def load_tasks(source: str | Path, limit: int | None = None) -> list[HarborTask]
     if not dirs:
         raise DeepGymError(f'No Harbor tasks (folders with a task.toml) in {source}')
     return [HarborTask.from_dir(task_dir) for task_dir in dirs]
+
+
+def check_tasks(dirs: Sequence[Path]) -> list[TaskCheck]:
+    """Validate each of *dirs* as a Harbor task, in order, keeping why each invalid one fails."""
+    checks: list[TaskCheck] = []
+    for task_dir in dirs:
+        try:
+            checks.append(TaskCheck(folder=task_dir, task=HarborTask.from_dir(task_dir)))
+        except ValueError as exc:
+            checks.append(TaskCheck(folder=task_dir, error=str(exc)))
+    return checks
+
+
+def register_tasks(name: str, dirs: Sequence[Path]) -> Path:
+    """Make the Harbor task folders *dirs* loadable as ``<name>/<folder name>``.
+
+    Returns:
+        The registry.json path (see :func:`deepgym.registry.register_benchmark`).
+
+    Raises:
+        ValueError: If *name* isn't a plain folder name, or names another benchmark.
+    """
+    from deepgym.registry import register_benchmark
+
+    return register_benchmark(name, dirs, _REGISTRY_METADATA)
 
 
 def _cache_dir() -> Path:

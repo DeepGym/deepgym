@@ -3,30 +3,29 @@
 import { RiZoomInLine, RiZoomOutLine } from '@remixicon/react';
 import { type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/base/buttons/button';
-import { formatScore } from '@/lib/format';
 import {
   GAP_PX,
   type StepTone,
   scrollToShow,
-  stepTone,
   stepZoom,
+  type TimelineMark,
   timelineLayout,
   ZOOM_LEVELS,
 } from '@/lib/timeline';
-import type { Frame } from '@/lib/types';
 import { cx } from '@/utils/cx';
-import { describeAction } from './describe-action';
 
-const TONE: Record<StepTone, string> = {
+/** Block colour per tone; also used by legends. */
+export const TONE: Record<StepTone, string> = {
   good: 'bg-status-lime-background text-status-lime-text',
+  warn: 'bg-status-orange-background text-status-orange-text',
   bad: 'bg-status-rose-background text-status-rose-text',
+  error: 'bg-status-rose-text text-text-white',
+  unscored: 'bg-status-yellow-background text-status-yellow-text',
   neutral: 'bg-background-tertiary-default text-text-tertiary',
 };
 
 interface StepTimelineProps {
-  frames: Frame[];
-  /** Episode verdict, which colours the final observation. */
-  passed: boolean | null;
+  marks: TimelineMark[];
   index: number;
   onSelect: (index: number) => void;
   /** Keep the current step scrolled into view. */
@@ -34,14 +33,15 @@ interface StepTimelineProps {
 }
 
 /**
- * Scrubber of numbered step blocks coloured by reward, with a playhead on the current step.
+ * Scrubber of labelled step blocks coloured by tone, with a playhead on the current step.
  * Click a block to jump; Home/End/PageUp/PageDown move when it has focus (arrows step globally).
  */
-export function StepTimeline({ frames, passed, index, onSelect, follow }: StepTimelineProps) {
+export function StepTimeline({ marks, index, onSelect, follow }: StepTimelineProps) {
   const [zoom, setZoom] = useState(1);
   const track = useRef<HTMLDivElement>(null);
-  const layout = timelineLayout(frames.length, zoom);
-  const last = frames.length - 1;
+  const labelChars = Math.max(1, ...marks.map((mark) => mark.label.length));
+  const layout = timelineLayout(marks.length, zoom, labelChars);
+  const last = marks.length - 1;
 
   useEffect(() => {
     const box = track.current;
@@ -73,35 +73,35 @@ export function StepTimeline({ frames, passed, index, onSelect, follow }: StepTi
         aria-valuemin={0}
         aria-valuemax={last}
         aria-valuenow={index}
-        aria-valuetext={`Step ${index} of ${last}: ${describeAction(frames[index]?.action ?? null)}`}
+        aria-valuetext={marks[index]?.title}
         onKeyDown={onKeyDown}
         onClick={onClick}
         className="scrollbar-thin min-w-0 flex-1 cursor-pointer overflow-x-auto rounded-lg py-2 outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
       >
         <div className="relative flex h-7" style={{ width: layout.width, gap: GAP_PX }}>
-          {frames.map((frame, step) => (
+          {marks.map((mark, step) => (
             <span
-              key={frame.index}
+              key={mark.key}
               data-step={step}
-              title={`Step ${step}: ${describeAction(frame.action)}${frame.reward === null ? '' : `, reward ${formatScore(frame.reward)}`}`}
+              title={mark.title}
               className={cx(
-                'flex h-full shrink-0 items-center justify-center rounded-sm font-mono text-caption-2-medium tabular-nums transition-colors hover:brightness-125',
-                TONE[stepTone(frames, step, passed)],
-                step === index && 'text-text-primary ring-2 ring-accent-400 ring-inset',
+                'flex h-full shrink-0 items-center justify-center rounded-lg font-mono text-caption-2-medium tabular-nums transition-colors hover:brightness-125',
+                TONE[mark.tone],
+                step === index && mark.tone !== 'error' && 'text-text-primary',
               )}
               style={{ width: layout.block }}
             >
-              {layout.labels && step}
+              {layout.labels && mark.label}
             </span>
           ))}
-          {/* Playhead: ticks above and below the current block, so its number stays readable. */}
+          {/* Playhead: neutral ticks above and below the current block, so its number stays readable. */}
           <span
             aria-hidden
             className="pointer-events-none absolute inset-y-0 left-0 w-0.5 transition-transform duration-150"
             style={{ transform: `translateX(${index * layout.stride + layout.block / 2 - 1}px)` }}
           >
-            <span className="absolute -top-2 h-1.5 w-0.5 rounded-full bg-accent-400" />
-            <span className="absolute -bottom-2 h-1.5 w-0.5 rounded-full bg-accent-400" />
+            <span className="absolute -top-2 h-1.5 w-0.5 rounded-full bg-text-primary" />
+            <span className="absolute -bottom-2 h-1.5 w-0.5 rounded-full bg-text-primary" />
           </span>
         </div>
       </div>

@@ -103,7 +103,7 @@ def test_bad_screenshot_is_rejected(client: TestClient) -> None:
     response = client.post('/api/episodes', json={'trajectory': trajectory})
 
     assert response.status_code == 422
-    assert client.get('/api/episodes').json() == {'episodes': [], 'total': 0}
+    assert client.get('/api/episodes').json() == {'episodes': [], 'total': 0, 'environments': []}
 
 
 def test_record_episode_helper(client: TestClient, db: Path) -> None:
@@ -113,7 +113,37 @@ def test_record_episode_helper(client: TestClient, db: Path) -> None:
 
     assert [e['id'] for e in listed['episodes']] == [episode_id]
     assert (listed['total'], listed['episodes'][0]['score']) == (1, 1.0)
-    assert client.get('/api/episodes?environment=other').json() == {'episodes': [], 'total': 0}
+    assert client.get('/api/episodes?environment=other').json() == {
+        'episodes': [],
+        'total': 0,
+        'environments': ['todo_list'],
+    }
+
+
+def test_filter_by_environment_and_verdict(client: TestClient, db: Path) -> None:
+    recorded = {
+        'passed': ('todo_list', _result()),
+        'failed': ('todo_list', SCORED_ZERO),
+        'model_fault': ('signup_form', MODEL_FAULT),
+        'no_verdict': ('signup_form', PROVIDER_ERROR),
+        'unscored': ('', None),
+    }
+    ids = {
+        name: record_episode(_trajectory(), result, environment=env, db_path=db)
+        for name, (env, result) in recorded.items()
+    }
+
+    def listed(query: str) -> tuple[list[str], int]:
+        page = client.get(f'/api/episodes?{query}').json()
+        assert page['environments'] == ['signup_form', 'todo_list']
+        return sorted(e['id'] for e in page['episodes']), page['total']
+
+    assert listed('verdict=passed') == ([ids['passed']], 1)
+    assert listed('verdict=failed') == (sorted([ids['failed'], ids['model_fault']]), 2)
+    assert listed('verdict=no_verdict') == ([ids['no_verdict']], 1)
+    assert listed('verdict=unscored') == ([ids['unscored']], 1)
+    assert listed('environment=signup_form&verdict=failed') == ([ids['model_fault']], 1)
+    assert client.get('/api/episodes?verdict=nope').status_code == 422
 
 
 @pytest.mark.parametrize(

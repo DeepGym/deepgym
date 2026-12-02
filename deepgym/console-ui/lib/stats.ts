@@ -1,7 +1,7 @@
-/** Pure helpers for the stats views: time ranges, pass rates, deltas, environment health and ETAs. */
+/** Pure helpers for the stats views: time ranges, pass rates, pass@k, deltas, environment health and ETAs. */
 
 import { formatDuration } from './format';
-import type { RunSummary, RunTotals } from './types';
+import type { AttemptTotals, PassAtK, RunSummary, RunTotals } from './types';
 
 /** Time ranges the stats can cover, in hours. */
 export const RANGES = { '24h': 24, '7d': 168, '30d': 720 } as const;
@@ -23,6 +23,10 @@ export const judgedPassRate = (totals: RunTotals): number | null =>
 /** Share of finished runs that got no verdict, or null before any finished. */
 export const noVerdictShare = (totals: RunTotals): number | null =>
   totals.finished ? totals.no_verdict_count / totals.finished : null;
+
+/** The pass@k estimate of `totals` for one k, if the API sent it. */
+export const passAtK = (totals: AttemptTotals, k: number): PassAtK | undefined =>
+  totals.pass_at.find((estimate) => estimate.k === k);
 
 export interface Delta {
   /** Signed change, e.g. "+12%", "-5 pts", "+0.04", or "no change". */

@@ -685,8 +685,7 @@ def _cmd_harbor(args: argparse.Namespace) -> None:
 
 def _harbor_import(args: argparse.Namespace) -> None:
     """Print one line per task folder; register the valid ones if asked; exit 1 if any fail."""
-    from deepgym.harbor import HarborTask, dataset_root, task_dirs
-    from deepgym.registry import register_benchmark
+    from deepgym.harbor import check_tasks, dataset_root, register_tasks, task_dirs
 
     if args.limit is not None and args.limit < 1:
         print('Error: --limit must be >= 1', file=sys.stderr)
@@ -697,20 +696,18 @@ def _harbor_import(args: argparse.Namespace) -> None:
         sys.exit(1)
     width = max(len(task_dir.name) for task_dir in dirs)
     valid: list[Path] = []
-    for task_dir in dirs:
-        try:
-            task = HarborTask.from_dir(task_dir)
-        except ValueError as exc:
-            print(f'  FAIL  {task_dir.name:{width}}  {exc}')
+    for check in check_tasks(dirs):
+        task = check.task
+        if task is None:
+            print(f'  FAIL  {check.folder.name:{width}}  {check.error}')
             continue
-        valid.append(task_dir)
+        valid.append(check.folder)
         image = task.docker_image or ('environment/Dockerfile' if task.dockerfile else 'none')
         solution = 'yes' if task.solution else 'no'
         print(f'  ok    {task.name:{width}}  image={image}  solution={solution}')
     print(f'\n{len(valid)} of {len(dirs)} tasks valid')
     if args.register and valid:
-        metadata = {'type': 'tool-use', 'domain': 'terminal', 'tags': ['harbor']}
-        registry = register_benchmark(args.register, valid, metadata)
+        registry = register_tasks(args.register, valid)
         print(f'Registered in {registry}: load_environment("{args.register}/{valid[0].name}")')
     if len(valid) < len(dirs):
         sys.exit(1)

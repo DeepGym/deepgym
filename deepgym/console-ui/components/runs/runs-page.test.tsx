@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
 import type { EnvironmentSummary, RunPage, RunSummary } from '@/lib/types';
-import { cleanup, fakeFetch, render, settle } from '@/test/dom';
+import { button, cleanup, click, fakeFetch, render, settle } from '@/test/dom';
 import { navigation } from '@/test/navigation';
 
 // After the navigation mock, so the page gets the recording router.
@@ -55,15 +55,6 @@ function serve() {
     return page([], 0);
   });
   return posts;
-}
-
-const button = (text: string) =>
-  [...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === text);
-
-async function click(target: Element | null | undefined) {
-  if (!(target instanceof HTMLElement)) throw new Error('nothing to click');
-  await act(async () => target.click());
-  await settle();
 }
 
 test('starting one run opens it, and nothing navigates after', async () => {

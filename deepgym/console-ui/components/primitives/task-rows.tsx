@@ -1,8 +1,9 @@
 'use client';
 // Adapted from Beautiful UI "Task Rows" (https://beautifului.dev), MIT. See ./LICENSE.
-// Changes: driven by real statuses instead of a demo timeline, links per row, inline detail sublines, BoardUI tokens.
+// Changes: driven by real statuses instead of a demo timeline, links per row, inline detail sublines,
+// BoardUI tokens, the console's status chips instead of a status icon and pill, and hairline rows
+// that sit inside a card rather than a box of their own.
 
-import { RiCheckLine, RiCloseLine, RiQuestionMark } from '@remixicon/react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { TaskStatus } from '@/lib/verdict';
@@ -15,77 +16,29 @@ export interface TaskRow {
   subline?: string;
   /** Right-aligned mono value, e.g. a score. */
   meta?: string;
+  /** How much the row needs attention; failed and inconclusive rows show their subline in full. */
   status: TaskStatus;
+  /** The row's verdict or lifecycle chip (VerdictBadge, StatusBadge, QAStatusBadge). */
+  badge: ReactNode;
   href?: string;
+  /** The row the page is about, shown selected. */
+  current?: boolean;
 }
-
-function Ring({ active }: { active: boolean }) {
-  return (
-    <span className="relative inline-flex size-5 shrink-0">
-      <svg aria-hidden viewBox="0 0 20 20" className={cx('size-5', active && 'animate-spin')}>
-        <circle cx="10" cy="10" r="8" fill="none" stroke="var(--color-separator-border)" strokeWidth="2" />
-        {active && (
-          <circle
-            cx="10"
-            cy="10"
-            r="8"
-            fill="none"
-            stroke="var(--color-accent-400)"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeDasharray="14 36"
-          />
-        )}
-      </svg>
-    </span>
-  );
-}
-
-const MARK = {
-  done: { Icon: RiCheckLine, className: 'bg-status-lime-text' },
-  failed: { Icon: RiCloseLine, className: 'bg-status-rose-text' },
-  inconclusive: { Icon: RiQuestionMark, className: 'bg-status-yellow-text' },
-};
-
-function StatusMark({ status }: { status: TaskStatus }) {
-  if (status === 'running' || status === 'queued' || status === 'skipped') {
-    return <Ring active={status === 'running'} />;
-  }
-  const { Icon, className } = MARK[status];
-  return (
-    <span
-      className={cx(
-        'flex size-5 shrink-0 items-center justify-center rounded-full text-text-white',
-        className,
-      )}
-    >
-      <Icon aria-hidden className="size-3.5" />
-    </span>
-  );
-}
-
-const PILL: Record<TaskStatus, { text: string; className: string }> = {
-  done: { text: 'Passed', className: 'bg-status-lime-background text-status-lime-text' },
-  failed: { text: 'Failed', className: 'bg-status-rose-background text-status-rose-text' },
-  inconclusive: { text: 'Inconclusive', className: 'bg-status-yellow-background text-status-yellow-text' },
-  running: { text: 'Running', className: 'bg-status-blue-background text-status-blue-text' },
-  queued: { text: 'Queued', className: 'bg-background-tertiary-default text-text-secondary' },
-  skipped: { text: 'Skipped', className: 'bg-background-tertiary-default text-text-secondary' },
-};
 
 function RowBody({ row }: { row: TaskRow }) {
+  const full = row.status === 'failed' || row.status === 'inconclusive';
   return (
     <>
-      <StatusMark status={row.status} />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-px">
-        <span className="truncate text-body-2-medium text-text-primary">{row.label}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="break-words text-body-2-medium text-text-primary">{row.label}</span>
         {row.subline && (
           <span
+            title={full ? undefined : row.subline}
             className={cx(
               'text-caption-1-medium',
-              row.status === 'failed' && 'break-words whitespace-pre-wrap text-text-error-primary',
-              row.status === 'inconclusive' && 'break-words whitespace-pre-wrap text-text-secondary',
-              row.status !== 'failed' && row.status !== 'inconclusive' && 'truncate text-text-tertiary',
+              full ? 'break-words whitespace-pre-wrap' : 'truncate text-text-tertiary',
+              row.status === 'failed' && 'text-text-error-primary',
+              row.status === 'inconclusive' && 'text-text-secondary',
             )}
           >
             {row.subline}
@@ -93,53 +46,44 @@ function RowBody({ row }: { row: TaskRow }) {
         )}
       </span>
       {row.meta && (
-        <span className="font-mono text-caption-1-medium leading-5 text-text-secondary tabular-nums">
+        <span className="shrink-0 font-mono text-caption-1-medium leading-5 text-text-secondary tabular-nums">
           {row.meta}
         </span>
       )}
-      <span
-        className={cx(
-          'inline-flex h-5 shrink-0 items-center rounded-full px-2 text-caption-1-medium',
-          PILL[row.status].className,
-        )}
-      >
-        {PILL[row.status].text}
-      </span>
+      <span className="flex shrink-0 justify-end">{row.badge}</span>
     </>
   );
 }
 
-/** Compact status list: one row per task, with its verdict on the right and any detail inline. */
-export function TaskRows({ rows, className }: { rows: TaskRow[]; className?: string }) {
-  const rowClass =
-    'flex min-h-10 w-full items-start gap-2.5 px-3 py-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus-ring';
+const ROW =
+  'flex min-h-10 w-full items-start gap-3 px-4 py-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus-ring';
 
+/** Compact status list for inside a card or drawer: one hairline row per task, its chip on the right. */
+export function TaskRows({ rows }: { rows: TaskRow[] }) {
   return (
-    <div
-      className={cx(
-        'flex w-full flex-col overflow-hidden rounded-2xl border border-border-button-default bg-background-primary-default shadow-card',
-        className,
-      )}
-    >
+    <ul className="flex flex-col divide-y divide-separator-border">
       {rows.map((row, index) => (
-        <div
+        <li
           key={row.key}
-          className="border-b border-separator-border transition-colors last:border-0 hover:bg-background-secondary-hover"
+          className={cx(
+            'transition-colors hover:bg-background-secondary-hover',
+            row.current && 'bg-background-secondary-hover',
+          )}
           style={{
             animation: `fade-up 400ms cubic-bezier(0.23,1,0.32,1) ${Math.min(index, 10) * 40}ms both`,
           }}
         >
           {row.href ? (
-            <Link href={row.href} className={rowClass}>
+            <Link href={row.href} aria-current={row.current ? 'page' : undefined} className={ROW}>
               <RowBody row={row} />
             </Link>
           ) : (
-            <div className={rowClass}>
+            <div className={ROW}>
               <RowBody row={row} />
             </div>
           )}
-        </div>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }

@@ -11,7 +11,7 @@ from typing import Literal, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field
 
 from deepgym.exceptions import DeepGymError, SessionClosedError, is_infrastructure_failure
-from deepgym.models import Action, Observation, Trajectory
+from deepgym.models import Action, Observation, RunResult, Trajectory
 from deepgym.session import Session, StepResult
 from deepgym.traces.capture import TracedSession
 from deepgym.traces.schema import TraceMessage, Usage, sum_usage
@@ -138,6 +138,34 @@ class Agent(Protocol):
     ) -> AgentResult:
         """Execute the task within budget and return observed work."""
         ...
+
+
+def play_episode(
+    session: Session | TracedSession, agent: Agent, *, task: str, budget: Budget
+) -> tuple[AgentResult, RunResult]:
+    """Start *session*, let *agent* work on *task*, then grade the state it left.
+
+    An agent that stopped through nothing the policy did (``provider_error``,
+    ``setup_error``) gets no verdict, whichever agent it is; one the harness cut short
+    (:data:`CUT_SHORT`) is graded with ``truncated`` set. The caller closes *session*.
+
+    Args:
+        session: An unstarted session, or a traced one to record the episode.
+        agent: The agent harness.
+        task: The task given to the agent.
+        budget: The agent's limits.
+
+    Returns:
+        The agent's result and the final grade.
+    """
+    initial = session.start()
+    result = agent.run(session, initial, task=task, budget=budget)
+    reason = result.termination_reason
+    if reason in ('provider_error', 'setup_error'):  # any Agent, not only ours
+        session.abandon(reason, result.error or reason)
+    elif reason in CUT_SHORT:
+        session.cut_short()
+    return result, session.score()
 
 
 class BudgetExceeded(DeepGymError):  # noqa: N818 - control-flow signal, like StopIteration

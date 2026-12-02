@@ -1,5 +1,5 @@
-"""FastAPI dependencies: the stores and runner that create_app puts on app.state, and a
-strict query-parameter check."""
+"""FastAPI dependencies: the stores, runners and trace index that create_app puts on app.state,
+and a strict query-parameter check."""
 
 from __future__ import annotations
 
@@ -11,10 +11,15 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request
 
 from deepgym.console.episode_store import EpisodeStore
+from deepgym.console.job_runner import JobRunner
+from deepgym.console.job_store import JobStore
 from deepgym.console.label_store import LabelStore
 from deepgym.console.queue_store import QueueStore
 from deepgym.console.run_store import RunStore
 from deepgym.console.runner import Runner
+from deepgym.console.taskset_store import TaskSetStore
+from deepgym.console.trace_index import TraceIndex
+from deepgym.console.trace_views import TraceFiles
 
 
 def strict_query(*names: str) -> Callable[[Request], None]:
@@ -64,6 +69,31 @@ def get_runner(request: Request) -> Runner:
     return request.app.state.runner
 
 
+def get_taskset_store(request: Request) -> TaskSetStore:
+    """Return the app's task set store."""
+    return request.app.state.tasksets
+
+
+def get_trace_index(request: Request) -> TraceIndex:
+    """Return the app's index of trace files."""
+    return request.app.state.traces
+
+
+def get_job_store(request: Request) -> JobStore:
+    """Return the app's job store."""
+    return request.app.state.jobs
+
+
+def get_job_runner(request: Request) -> JobRunner:
+    """Return the app's background job runner."""
+    return request.app.state.job_runner
+
+
+def get_trace_files(request: Request) -> TraceFiles:
+    """Return the app's loader of whole trace files."""
+    return request.app.state.trace_files
+
+
 def get_qa_dir(request: Request) -> Path:
     """Return the directory QA reports are read from."""
     return request.app.state.qa_dir
@@ -79,5 +109,10 @@ EpisodeStoreDep = Annotated[EpisodeStore, Depends(get_episode_store)]
 LabelStoreDep = Annotated[LabelStore, Depends(get_label_store)]
 QueueStoreDep = Annotated[QueueStore, Depends(get_queue_store)]
 RunnerDep = Annotated[Runner, Depends(get_runner)]
+TaskSetStoreDep = Annotated[TaskSetStore, Depends(get_taskset_store)]
+TraceIndexDep = Annotated[TraceIndex, Depends(get_trace_index)]
+JobStoreDep = Annotated[JobStore, Depends(get_job_store)]
+JobRunnerDep = Annotated[JobRunner, Depends(get_job_runner)]
+TraceFilesDep = Annotated[TraceFiles, Depends(get_trace_files)]
 QADirDep = Annotated[Path, Depends(get_qa_dir)]
 DatasetsDirDep = Annotated[Path, Depends(get_datasets_dir)]

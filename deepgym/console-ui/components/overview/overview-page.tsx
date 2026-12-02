@@ -1,15 +1,16 @@
 'use client';
 
 import { RiAddLine, RiPulseLine } from '@remixicon/react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Button } from '@/components/base/buttons/button';
+import { Button, ButtonLink } from '@/components/base/buttons/button';
 import { TaskRows } from '@/components/primitives/task-rows';
 import { KpiTiles } from '@/components/runs/run-stats';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Loading } from '@/components/ui/loading';
 import { PageHeader } from '@/components/ui/page-header';
 import { RangeControl, useRange } from '@/components/ui/range-control';
+import { QAStatusBadge, RunVerdictBadge } from '@/components/ui/status-badge';
 import { useApi } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
 import { RANGES } from '@/lib/stats';
@@ -41,26 +42,32 @@ export function OverviewPage() {
         }
       />
       <KpiTiles stats={stats} range={range} />
-      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="mt-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
         <EnvHealth environments={stats?.environments} error={error} />
         <Card
           title="Recent activity"
-          className="self-start"
+          flush
           actions={
-            <Link
-              href="/runs/"
-              className="rounded-sm text-caption-1-medium text-accent-400 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-            >
+            <ButtonLink size="small" variant="secondary" href="/runs/">
               All runs
-            </Link>
+            </ButtonLink>
           }
         >
           {activity.length ? (
-            <TaskRows rows={activity.map((item) => ({ ...item, meta: timeAgo(item.at) }))} />
-          ) : (
-            <EmptyState icon={RiPulseLine} title={latest && reports ? 'No activity yet' : 'Loading activity'}>
-              {latest && reports ? 'Runs and QA verdicts show up here as they happen.' : null}
+            <TaskRows
+              rows={activity.map((item) => ({
+                ...item,
+                meta: timeAgo(item.at),
+                badge:
+                  'run' in item ? <RunVerdictBadge run={item.run} /> : <QAStatusBadge status={item.qa} />,
+              }))}
+            />
+          ) : latest && reports ? (
+            <EmptyState icon={RiPulseLine} title="No activity yet">
+              Runs and QA verdicts show up here as they happen.
             </EmptyState>
+          ) : (
+            <Loading label="Loading activity" />
           )}
         </Card>
       </div>

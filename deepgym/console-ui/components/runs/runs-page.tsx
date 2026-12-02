@@ -1,14 +1,14 @@
 'use client';
 
-import { RiAddLine, RiCloseLine } from '@remixicon/react';
+import { RiAddLine } from '@remixicon/react';
 import { useRouter } from 'next/navigation';
-import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@/components/base/segmented-control/segmented-control';
 import { Card } from '@/components/ui/card';
+import { FilterChip } from '@/components/ui/filter-chip';
 import { FilterSelect } from '@/components/ui/filter-select';
 import { PageHeader } from '@/components/ui/page-header';
 import { RangeControl, useRange } from '@/components/ui/range-control';
@@ -25,22 +25,6 @@ import { RunsTable } from './runs-table';
 
 const STATUSES = ['all', 'queued', 'running', 'completed', 'failed'] as const;
 const PROVIDERS = RUN_MODES.filter((mode) => mode !== 'auto');
-
-function FilterChip({ label, onClear }: { label: string; onClear: () => void }) {
-  return (
-    <Chip variant="caption" color="blue" className="gap-1 ps-2 pe-1">
-      <span className="font-mono">{label}</span>
-      <button
-        type="button"
-        aria-label={`Clear ${label}`}
-        onClick={onClear}
-        className="flex cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-      >
-        <RiCloseLine aria-hidden className="size-3.5" />
-      </button>
-    </Chip>
-  );
-}
 
 /**
  * Stats for the chosen window (?range=) with deltas, and the runs table, a server page at a time,
@@ -90,7 +74,7 @@ export function RunsPage() {
           hint="queued or running"
         />
       </KpiTiles>
-      <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ScoreDistribution bins={stats?.score_bins} />
         <FailureModes errorTypes={stats?.error_types} />
       </div>

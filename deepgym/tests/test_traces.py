@@ -29,15 +29,24 @@ from deepgym.traces import (
     TracedSession,
     TraceMessage,
     TraceStep,
+    TraceSummary,
     Usage,
     export_traces,
     load_trace,
     merge_copies,
+    read_summary,
     rl_row,
+    write_trace,
 )
 from deepgym.traces.capture import UNFINISHED
 from deepgym.traces.checkout import deepgym_checkout, git_checkout
-from deepgym.traces.schema import NOT_RESOLVED, environment_sha256, json_text, sum_usage
+from deepgym.traces.schema import (
+    NOT_RESOLVED,
+    environment_sha256,
+    json_text,
+    sha256_text,
+    sum_usage,
+)
 from tests.trace_samples import ENV, crashed_trace, graded_trace, unjudged_trace
 
 SRC = Path(__file__).resolve().parent.parent / 'src'
@@ -425,6 +434,25 @@ class TestProvenance:
         assert environment_sha256(ENV.model_copy(update={'max_steps': 10})) == base
         assert environment_sha256(ENV.model_copy(update={'setup_script': 'true'})) != base
         assert environment_sha256(ENV.model_copy(update={'final_verifier_code': 'x'})) != base
+
+    def test_single_turn_fingerprint_tracks_verifier_content_not_its_path(
+        self, tmp_path: Path
+    ) -> None:
+        verifier = tmp_path / 'verifier.py'
+        verifier.write_text('print(1.0)\n')
+        moved = tmp_path / 'moved.py'
+        moved.write_text('print(1.0)\n')
+        on_disk = Environment(task='t', verifier_path=verifier)
+
+        fingerprint = EnvFingerprint.of(on_disk)
+
+        assert fingerprint.verifier_sha256 == sha256_text('print(1.0)\n')
+        assert fingerprint.step_verifier_sha256 is None
+        assert environment_sha256(Environment(task='t', verifier_path=moved)) == (
+            fingerprint.environment_sha256
+        )
+        verifier.write_text('print(0.0)\n')
+        assert environment_sha256(on_disk) != fingerprint.environment_sha256
 
     def test_subclass_defaults_change_the_hash(self) -> None:
         shell = MultiTurnEnvironment(task='t')
@@ -1052,6 +1080,17 @@ class TestCapture:
         with pytest.raises(DeepGymError, match='not a deepgym trace'):
             load_trace(path)
 
+    @pytest.mark.parametrize('make', [graded_trace, crashed_trace, unjudged_trace])
+    def test_written_trace_loads_back_unchanged(self, make, tmp_path: Path) -> None:
+        trace = make()
+        path = write_trace(trace, tmp_path / 'trace.jsonl')
+
+        restored = load_trace(path)
+
+        assert restored == trace
+        with pytest.raises(FileExistsError):
+            write_trace(trace, path)
+
     def test_traces_never_overwrite(self, dg: DeepGym, tmp_path: Path) -> None:
         first = dg.trace(WRITE_ENV, AGENT)
         first.path = tmp_path / 'same.jsonl'
@@ -1062,6 +1101,74 @@ class TestCapture:
         first.close()
 
         assert first.path.read_text() == 'taken\n'
+
+
+def _summary_of(trace: Trace) -> TraceSummary:
+    """What read_summary should find in *trace*'s file."""
+    return TraceSummary(
+        trace_id=trace.trace_id,
+        provenance=trace.provenance,
+        steps=len(trace.steps),
+        result=trace.result,
+        error=trace.error,
+        finished_at=trace.finished_at,
+    )
+
+
+class TestReadSummary:
+    """read_summary agrees with load_trace without parsing the steps."""
+
+    def test_scored_trace(self, dg: DeepGym) -> None:
+        with dg.trace(WRITE_ENV, AGENT) as tr:
+            tr.start()
+            tr.step(Action(action_type='bash', content='echo hello > out.txt'))
+            tr.step(Action(action_type='done'))
+            tr.score()
+
+        summary = read_summary(tr.path)
+
+        assert summary == _summary_of(load_trace(tr.path))
+        assert summary.steps == 2 and summary.has_verdict and summary.result.passed
+
+    def test_unscored_and_cut_traces(self, dg: DeepGym) -> None:
+        with pytest.raises(RuntimeError), dg.trace(WRITE_ENV, AGENT) as crashed:
+            crashed.start()
+            crashed.step(Action(action_type='bash', content='echo hello > out.txt'))
+            raise RuntimeError('policy crashed')
+        with dg.trace(WRITE_ENV, AGENT) as cut:
+            cut.start()
+            cut.step(Action(action_type='bash', content='echo hello > out.txt'))
+        lines = cut.path.read_text().splitlines()
+        cut.path.write_text('\n'.join(lines[:3]) + '\n' + lines[3][:20])
+
+        for path in (crashed.path, cut.path):
+            summary = read_summary(path)
+            assert summary == _summary_of(load_trace(path))
+            assert summary.result is None and not summary.has_verdict
+        assert read_summary(cut.path).error == UNFINISHED
+
+    def test_desktop_trace_with_screenshots(self, tmp_path: Path) -> None:
+        tr = _desktop_trace(WRITE_ENV, screenshots=3, path=tmp_path / 't.jsonl')
+        with tr:
+            tr.start()
+            tr.step(Action(action_type='bash', content='echo hello > out.txt'))
+            tr.score()
+
+        assert read_summary(tr.path) == _summary_of(load_trace(tr.path))
+
+    def test_written_trace_with_unattached_and_incomplete_usage(self, tmp_path: Path) -> None:
+        trace = graded_trace().model_copy(update={'usage_complete': False})
+        path = write_trace(trace, tmp_path / 'usage.jsonl')
+
+        assert load_trace(path) == trace
+        assert read_summary(path) == _summary_of(trace)
+
+    def test_not_a_trace(self, tmp_path: Path) -> None:
+        export = tmp_path / 'export.jsonl'
+        export.write_text('{"trace_id": "t1"}\n')
+
+        with pytest.raises(DeepGymError, match='not a deepgym trace file'):
+            read_summary(export)
 
 
 class TestConsoleStorage:

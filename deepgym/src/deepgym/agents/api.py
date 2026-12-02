@@ -36,9 +36,12 @@ from deepgym.agents.base import (
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
     SDK_RETRIES,
+    AnthropicEffort,
+    OpenAIEffort,
     account,
     anthropic_incomplete,
     anthropic_message,
+    anthropic_thinking,
     anthropic_unfinished_calls,
     api_error,
     openai_incomplete,
@@ -171,7 +174,7 @@ class AnthropicToolAgent:
         self,
         model: str,
         prices: TokenPrices | None = None,
-        effort: Literal['low', 'medium', 'high', 'xhigh', 'max'] | None = 'max',
+        effort: AnthropicEffort | None = 'max',
         max_tokens: int = ANTHROPIC_MAX_TOKENS,
     ) -> None:
         self.model = model
@@ -199,14 +202,6 @@ class AnthropicToolAgent:
         episode = _Episode(session, budget, prompt)
         tracker = episode.tracker
         messages: list[dict[str, Any]] = [{'role': 'user', 'content': prompt}]
-        thinking = (
-            {
-                'thinking': {'type': 'adaptive', 'display': 'summarized'},
-                'output_config': {'effort': self.effort},
-            }
-            if self.effort
-            else {}
-        )
         client = anthropic.Anthropic(max_retries=SDK_RETRIES)
         try:
             while True:
@@ -220,7 +215,7 @@ class AnthropicToolAgent:
                     model=self.model,
                     max_tokens=self.max_tokens,
                     cache_control={'type': 'ephemeral'},
-                    **thinking,
+                    **anthropic_thinking(self.effort),
                     system=_SYSTEM,
                     tools=tools,
                     messages=messages,
@@ -303,7 +298,7 @@ class OpenAIToolAgent:
         self,
         model: str,
         prices: TokenPrices | None = None,
-        effort: Literal['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] | None = 'max',
+        effort: OpenAIEffort | None = 'max',
     ) -> None:
         self.model = model
         self.prices = prices

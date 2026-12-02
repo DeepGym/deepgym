@@ -6,26 +6,27 @@ interface CardProps {
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
-  /** Drop the body padding, e.g. for an edge-to-edge table. */
+  /** Drop the body padding, e.g. for an edge-to-edge table or rows. */
   flush?: boolean;
 }
 
-/** Translucent panel (BoardUI card recipe) with an optional mono title row. */
+/** The one card surface: hairline, rounded-2xl, an optional title row and actions, 16px padding. */
 export function Card({ title, actions, children, className, flush }: CardProps) {
+  const header = Boolean(title || actions);
   return (
     <section
       className={cx(
-        'min-w-0 overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default/70 shadow-card backdrop-blur-sm',
+        'min-w-0 overflow-hidden rounded-2xl border border-separator-border bg-background-primary-default',
         className,
       )}
     >
-      {(title || actions) && (
+      {header && (
         <header className="flex min-h-11 items-center justify-between gap-3 px-4 py-2">
-          <h2 className="text-mono-label text-text-tertiary">{title}</h2>
+          <h2 className="min-w-0 break-words text-body-medium text-text-primary">{title}</h2>
           {actions}
         </header>
       )}
-      <div className={flush ? undefined : 'p-4 pt-0'}>{children}</div>
+      <div className={flush ? undefined : header ? 'px-4 pb-4' : 'p-4'}>{children}</div>
     </section>
   );
 }

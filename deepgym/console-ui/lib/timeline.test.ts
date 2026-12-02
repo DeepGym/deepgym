@@ -23,11 +23,11 @@ const click = {
 };
 
 test('layout scales blocks with zoom and drops numbers once they no longer fit', () => {
-  expect(timelineLayout(10, 1)).toEqual({ block: 28, stride: 30, width: 298, labels: true });
-  expect(timelineLayout(10, 0.25)).toEqual({ block: 7, stride: 9, width: 88, labels: false });
-  expect(timelineLayout(1000, 1).labels).toBe(true);
-  expect(timelineLayout(1001, 1).labels).toBe(false);
-  expect(timelineLayout(0, 1).width).toBe(0);
+  expect(timelineLayout(10, 1, 1)).toEqual({ block: 28, stride: 30, width: 298, labels: true });
+  expect(timelineLayout(10, 0.25, 1)).toEqual({ block: 7, stride: 9, width: 88, labels: false });
+  expect(timelineLayout(1000, 1, 3).labels).toBe(true);
+  expect(timelineLayout(1001, 1, 4).labels).toBe(false);
+  expect(timelineLayout(0, 1, 1).width).toBe(0);
 });
 
 test('zoom steps through the levels and stops at either end', () => {

@@ -25,13 +25,11 @@
   --font-wordmark: var(--font-geist-sans), var(--font-inter), ui-sans-serif, sans-serif;
 }
 
-@utility text-mono-label {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 14px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+@utility text-section-label {
+  font-size: var(--text-caption-1-medium);
+  line-height: var(--text-caption-1-medium--line-height);
+  letter-spacing: var(--text-caption-1-medium--letter-spacing);
+  font-weight: var(--text-caption-1-medium--font-weight);
 }
 
 @utility scrollbar-thin {
@@ -148,6 +146,16 @@ body {
 }
 
 /* ----- Console additions ----- */
+
+/*
+ * In dark the vendored hover surface and hairline both equal the card surface (neutral-800), so a
+ * hovered or selected row, or a divider, inside a card would not show. Lift both to a translucent
+ * neutral-700 that reads on the card and on the page panel alike.
+ */
+.dark {
+  --color-background-secondary-hover: color-mix(in srgb, var(--color-neutral-700) 60%, transparent);
+  --color-separator-border: color-mix(in srgb, var(--color-neutral-700) 60%, transparent);
+}
 
 /* React Aria marks rows hoverable only when the table has a row action. */
 .bui-table tbody tr[data-hovered] {

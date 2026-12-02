@@ -1,4 +1,4 @@
-/** Pure helpers for the episode step timeline and the lists that follow the current step. */
+/** Pure helpers for the step timeline and the lists that follow the current step. */
 
 import type { Frame } from './types';
 
@@ -18,12 +18,11 @@ export interface TimelineLayout {
   labels: boolean;
 }
 
-/** Pixel layout of `count` step blocks at `zoom`. */
-export function timelineLayout(count: number, zoom: number): TimelineLayout {
+/** Pixel layout of `count` step blocks at `zoom`, whose longest label is `labelChars` long. */
+export function timelineLayout(count: number, zoom: number, labelChars: number): TimelineLayout {
   const block = Math.max(4, Math.round(BLOCK_PX * zoom));
   const stride = block + GAP_PX;
-  const digits = String(Math.max(0, count - 1)).length;
-  return { block, stride, width: Math.max(0, count * stride - GAP_PX), labels: block >= digits * 7 + 6 };
+  return { block, stride, width: Math.max(0, count * stride - GAP_PX), labels: block >= labelChars * 7 + 6 };
 }
 
 /** The next zoom level in `direction`, clamped to the ends of ZOOM_LEVELS. */
@@ -32,7 +31,18 @@ export function stepZoom(zoom: number, direction: 1 | -1): number {
   return ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, Math.max(0, at + direction))];
 }
 
-export type StepTone = 'good' | 'bad' | 'neutral';
+/** A step's colour: its reward band, an error, a step verifier that gave no verdict, or nothing to say. */
+export type StepTone = 'good' | 'warn' | 'bad' | 'error' | 'unscored' | 'neutral';
+
+/** One block of the step timeline. */
+export interface TimelineMark {
+  key: string;
+  /** Shown inside the block when it fits, e.g. the step number. */
+  label: string;
+  /** Tooltip and screen-reader text, e.g. "Step 3: click (10, 20), reward 0.50". */
+  title: string;
+  tone: StepTone;
+}
 
 /**
  * Colour of step `index`: bad if its action's command exited non-zero, else the sign of its

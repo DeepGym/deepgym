@@ -7,7 +7,13 @@ import binascii
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from deepgym.console.deps import EpisodeStoreDep
-from deepgym.console.schemas import EpisodeCreate, EpisodeDetail, EpisodePage, EpisodeSummary
+from deepgym.console.schemas import (
+    EpisodeCreate,
+    EpisodeDetail,
+    EpisodePage,
+    EpisodeSummary,
+    EpisodeVerdict,
+)
 
 router = APIRouter(prefix='/episodes', tags=['episodes'])
 
@@ -28,11 +34,13 @@ def create_episode(body: EpisodeCreate, episodes: EpisodeStoreDep) -> EpisodeSum
 def list_episodes(
     episodes: EpisodeStoreDep,
     environment: str | None = None,
+    verdict: EpisodeVerdict | None = None,
     offset: int = Query(0, ge=0),
     limit: int | None = Query(None, ge=1),
 ) -> EpisodePage:
-    """List the newest episodes a page at a time (every one without *limit*), with the total."""
-    return episodes.page(environment, offset, limit)
+    """List the newest matching episodes a page at a time (every one without *limit*), with
+    the total and every environment that has episodes."""
+    return episodes.page(environment, verdict, offset, limit)
 
 
 @router.get('/{episode_id}', response_model=EpisodeDetail)

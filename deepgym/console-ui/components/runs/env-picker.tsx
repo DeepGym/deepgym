@@ -30,7 +30,7 @@ export function EnvPicker({ envs, selected, onChange }: EnvPickerProps) {
             <button
               type="button"
               onClick={() => onChange(new Set())}
-              className="cursor-pointer text-accent-400 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+              className="cursor-pointer rounded-lg text-text-secondary underline-offset-2 outline-none hover:text-text-primary hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
             >
               Clear
             </button>
@@ -54,9 +54,9 @@ export function EnvPicker({ envs, selected, onChange }: EnvPickerProps) {
           onChange(new Set(keys === 'all' ? shown.map((env) => env.id) : [...keys].map(String)))
         }
         renderEmptyState={() => (
-          <p className="p-3 text-body-2-regular text-text-tertiary">No single-turn match</p>
+          <p className="p-3 text-body-2-regular text-text-tertiary">No environment matches</p>
         )}
-        className="scrollbar-thin flex max-h-52 flex-col gap-0.5 overflow-y-auto rounded-2lg border border-border-button-default bg-background-primary-default p-1 outline-none"
+        className="scrollbar-thin flex max-h-52 flex-col gap-0.5 overflow-y-auto rounded-xl border border-separator-border bg-background-primary-default p-1 outline-none"
       >
         {(env) => (
           <ListBoxItem
@@ -75,10 +75,15 @@ export function EnvPicker({ envs, selected, onChange }: EnvPickerProps) {
                   size="sm"
                   state={{ isSelected, isIndeterminate: false, isFocusVisible, isHovered, isDisabled }}
                 />
-                <span className="min-w-0 flex-1 truncate text-body-2-medium text-text-primary">
+                <span
+                  title={env.name}
+                  className="min-w-0 flex-1 truncate text-body-2-medium text-text-primary"
+                >
                   {env.name}
                 </span>
-                <span className="truncate font-mono text-caption-2-medium text-text-tertiary">{env.id}</span>
+                <span title={env.id} className="truncate font-mono text-caption-2-medium text-text-tertiary">
+                  {env.id}
+                </span>
               </>
             )}
           </ListBoxItem>

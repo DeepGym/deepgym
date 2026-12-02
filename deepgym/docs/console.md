@@ -44,6 +44,14 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
 
   `record_episode(tr.trace)` stores a [trace](traces.md) the same way, and keeps it for
   `deepgym traces export`.
+- **Jobs:** run an agent and model over environments in the background; each episode is
+  recorded as a trace file (`/api/jobs`).
+- **Task sets:** group environments, or import a local Harbor task folder as one, and rank
+  the agents, models and console runs that attempted them (`/api/tasksets`).
+- **Traces:** the trace files `dg.trace` wrote to the traces directory (`~/.deepgym/traces`
+  or `$DEEPGYM_TRACES_DIR`), with filters, a step by step inspector and per-trace QA checks
+  (`/api/trace-files`). The traces recorded into the console database are the `/api/traces`
+  routes below.
 - **Sandboxes:** live `deepgym-*` containers from Docker and Apple `container`, with kill.
   Cloud sandboxes are not listed.
 - **QA:** the reports `deepgym qa` writes to `~/.deepgym/qa/` (or `$DEEPGYM_QA_DIR`).

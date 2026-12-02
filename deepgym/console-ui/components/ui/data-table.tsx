@@ -2,8 +2,10 @@
 
 import {
   type ColumnDef,
+  type ExpandedState,
   flexRender,
   getCoreRowModel,
+  getExpandedRowModel,
   getPaginationRowModel,
   getSortedRowModel,
   type RowData,
@@ -42,8 +44,10 @@ interface DataTableProps<T extends { id: string }> {
   label: string;
   data: T[];
   columns: ColumnDef<T>[];
-  /** Enter or click on a row. */
+  /** Enter or click on a row that has no sub-rows. */
   onRowAction?: (row: T) => void;
+  /** Rows nested under a row, shown while it is expanded; Enter or click toggles it. */
+  getSubRows?: (row: T) => T[] | undefined;
   initialSort?: SortingState;
   /** Rows per page; omit to show every row. */
   pageSize?: number;
@@ -56,29 +60,34 @@ interface DataTableProps<T extends { id: string }> {
 }
 
 /**
- * A TanStack table model (sorting, paging) rendered with BoardUI's React Aria table:
- * arrow keys move between rows, Enter runs the row action, headers sort.
+ * A TanStack table model (sorting, paging, expanding) rendered with BoardUI's React Aria table:
+ * arrow keys move between rows, Enter runs the row action or toggles a row's sub-rows, headers sort.
  */
 export function DataTable<T extends { id: string }>({
   label,
   data,
   columns,
   onRowAction,
+  getSubRows,
   initialSort = [],
   pageSize,
   serverPaging,
   empty,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSort);
+  const [expanded, setExpanded] = useState<ExpandedState>({});
   const table = useReactTable({
     data,
     columns,
-    state: { sorting },
+    state: { sorting, expanded },
     onSortingChange: setSorting,
+    onExpandedChange: setExpanded,
     enableSorting: !serverPaging,
     getRowId: (row) => row.id,
+    getSubRows,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
+    getExpandedRowModel: getExpandedRowModel(),
     ...(pageSize
       ? { getPaginationRowModel: getPaginationRowModel(), initialState: { pagination: { pageSize } } }
       : {}),
@@ -102,7 +111,15 @@ export function DataTable<T extends { id: string }>({
         onSortChange={(next) =>
           setSorting([{ id: String(next.column), desc: next.direction === 'descending' }])
         }
-        onRowAction={onRowAction ? (key) => onRowAction(table.getRow(String(key)).original) : undefined}
+        onRowAction={
+          onRowAction || getSubRows
+            ? (key) => {
+                const row = table.getRow(String(key));
+                if (row.getCanExpand()) row.toggleExpanded();
+                else onRowAction?.(row.original);
+              }
+            : undefined
+        }
       >
         <TableHeader>
           {table.getFlatHeaders().map((header) => {
@@ -116,9 +133,8 @@ export function DataTable<T extends { id: string }>({
                 className={cx('group', align === 'end' && 'text-end')}
               >
                 {({ allowsSorting, sortDirection }) => (
-                  <span
-                    className={cx('inline-flex items-center gap-0.5', align === 'end' && 'flex-row-reverse')}
-                  >
+                  // A block flex row, so end-aligned headers sit on the same line as the others.
+                  <span className={cx('flex items-center gap-0.5', align === 'end' && 'flex-row-reverse')}>
                     {flexRender(header.column.columnDef.header, header.getContext())}
                     {allowsSorting && (
                       <ChevronSortDown

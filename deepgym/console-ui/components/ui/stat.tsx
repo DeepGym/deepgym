@@ -1,5 +1,6 @@
 import type { Delta } from '@/lib/stats';
 import { cx } from '@/utils/cx';
+import { Card } from './card';
 
 const TONE: Record<Delta['tone'], string> = {
   good: 'text-status-lime-text',
@@ -18,20 +19,22 @@ interface StatProps {
   note?: string | null;
 }
 
-/** Headline number tile with an optional delta. */
+/** Headline number on the card surface, with an optional delta; every line wraps rather than cuts. */
 export function Stat({ label, value, delta, hint, note }: StatProps) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-2xl border border-border-button-default bg-background-secondary-default/70 px-4 py-3 shadow-card">
-      <span className="text-mono-label text-text-tertiary">{label}</span>
-      <span className="font-mono text-title-2-semibold text-text-primary tabular-nums">{value}</span>
-      {(delta || hint) && (
-        <span className="truncate text-caption-1-medium text-text-secondary">
-          {delta && <span className={cx('font-mono tabular-nums', TONE[delta.tone])}>{delta.change}</span>}
-          {delta && hint && ' '}
-          {hint}
-        </span>
-      )}
-      {note && <span className="truncate text-caption-1-medium text-text-tertiary">{note}</span>}
-    </div>
+    <Card>
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="text-section-label text-text-tertiary">{label}</span>
+        <span className="font-mono text-title-2-semibold text-text-primary tabular-nums">{value}</span>
+        {(delta || hint) && (
+          <span className="text-caption-1-medium text-text-secondary">
+            {delta && <span className={cx('font-mono tabular-nums', TONE[delta.tone])}>{delta.change}</span>}
+            {delta && hint && ' '}
+            {hint}
+          </span>
+        )}
+        {note && <span className="text-caption-1-medium text-text-tertiary">{note}</span>}
+      </div>
+    </Card>
   );
 }

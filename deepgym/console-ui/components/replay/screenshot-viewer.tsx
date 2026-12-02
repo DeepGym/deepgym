@@ -3,24 +3,23 @@
 import { RiImageLine } from '@remixicon/react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
+import { ShimmerText } from '@/components/affect/shimmer-loader';
 import { apiFetch, errorText } from '@/lib/api';
-import type { Frame } from '@/lib/types';
 import { cx } from '@/utils/cx';
-import { actionPoint } from './describe-action';
 
 interface Screenshot {
-  /** The API path it came from, which names its episode and frame. */
+  /** The API path it came from, which names its episode or trace and frame. */
   path: string;
   url?: string;
   error?: string;
 }
 
 /**
- * Object URL of the screenshot at `path`, fetched with the console token (an <img src> can't send
- * it), or why that failed. Neither is returned for another path, so a frame never gets the
+ * Object URL of the screenshot at API `path`, fetched with the console token (an <img src> can't
+ * send it), or why that failed. Neither is returned for another path, so a frame never gets the
  * previous frame's image, whose URL is revoked once it is left.
  */
-function useScreenshot(path: string | null): Omit<Screenshot, 'path'> {
+export function useScreenshot(path: string | null): Omit<Screenshot, 'path'> {
   const [shot, setShot] = useState<Screenshot>();
   useEffect(() => {
     if (path === null) return;
@@ -44,16 +43,22 @@ function useScreenshot(path: string | null): Omit<Screenshot, 'path'> {
   return shot?.path === path ? shot : {};
 }
 
-/** The frame's screenshot, cross-faded between steps, with a marker where the next action points. */
-export function ScreenshotViewer({ episodeId, frame }: { episodeId: string; frame: Frame }) {
+interface ScreenshotViewerProps {
+  /** API path of the screenshot (without /api); null when this frame has none. */
+  path: string | null;
+  /** Accessible name of the image, e.g. "Screen at step 3". */
+  alt: string;
+  /** Screen point to mark, e.g. where the action taken from this screen clicked. */
+  point?: { x: number; y: number } | null;
+}
+
+/** A frame's screenshot, cross-faded between frames, with a marker on `point`. */
+export function ScreenshotViewer({ path, alt, point }: ScreenshotViewerProps) {
   // Natural size of the image that last loaded, by object URL: the marker needs this frame's.
   const [size, setSize] = useState<{ url: string; w: number; h: number } | null>(null);
-  const { url, error } = useScreenshot(
-    frame.has_screenshot ? `/episodes/${episodeId}/frames/${frame.index}/screenshot` : null,
-  );
-  const point = actionPoint(frame.action);
+  const { url, error } = useScreenshot(path);
 
-  if (!frame.has_screenshot) {
+  if (path === null) {
     return (
       <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border-button-default text-body-2-regular text-text-tertiary">
         <RiImageLine aria-hidden className="size-5" />
@@ -73,7 +78,7 @@ export function ScreenshotViewer({ episodeId, frame }: { episodeId: string; fram
           <motion.img
             key={url}
             src={url}
-            alt={`Screen at step ${frame.index}`}
+            alt={alt}
             onLoad={(event) =>
               setSize({ url, w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })
             }
@@ -96,7 +101,7 @@ export function ScreenshotViewer({ episodeId, frame }: { episodeId: string; fram
             error ? 'text-text-error-primary' : 'text-text-tertiary',
           )}
         >
-          {error ? `Could not load the screenshot: ${error}` : 'Loading screenshot'}
+          {error ? `Could not load the screenshot: ${error}` : <ShimmerText>Loading screenshot</ShimmerText>}
         </motion.p>
       )}
       {point && url && size?.url === url && (

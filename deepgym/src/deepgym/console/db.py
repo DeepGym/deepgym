@@ -1,5 +1,5 @@
-"""SQLite file behind the console: runs, recorded episodes, their screenshots, labels and
-review queues."""
+"""SQLite file behind the console: runs, jobs, recorded episodes, their screenshots, task
+sets, labels and review queues."""
 
 from __future__ import annotations
 
@@ -64,6 +64,45 @@ CREATE TABLE IF NOT EXISTS screenshots (
     frame INTEGER NOT NULL,
     png BLOB NOT NULL,
     PRIMARY KEY (episode_id, frame)
+);
+CREATE TABLE IF NOT EXISTS tasksets (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    environments TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tasksets_updated_at ON tasksets (updated_at);
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    environments TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    model TEXT NOT NULL,
+    repeats INTEGER NOT NULL,
+    mode TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    max_seconds REAL,
+    created_at TEXT NOT NULL,
+    cancelled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS jobs_created_at ON jobs (created_at);
+CREATE TABLE IF NOT EXISTS job_episodes (
+    job_id TEXT NOT NULL,
+    environment TEXT NOT NULL,
+    repeat INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    trace_id TEXT,
+    termination TEXT,
+    score REAL,
+    passed INTEGER,
+    error_type TEXT,
+    error TEXT,
+    duration_ms REAL,
+    started_at TEXT,
+    finished_at TEXT,
+    PRIMARY KEY (job_id, environment, repeat)
 );
 CREATE TABLE IF NOT EXISTS labels (
     seq INTEGER PRIMARY KEY,

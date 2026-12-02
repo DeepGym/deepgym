@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.compare import Attempt
-from deepgym.console import runs as runs_module
+from deepgym.console import environments as environments_module
 from deepgym.console.run_store import RunStore, run_attempt
 from deepgym.console.runner import Runner
 from deepgym.console.schemas import RunSpec, RunSummary
@@ -181,7 +181,7 @@ def test_harbor_task_with_a_binary_test_file_is_queued(
     task_dir = shutil.copytree(HARBOR_HELLO, tmp_path / 'hello')
     (task_dir / 'tests' / 'blob.bin').write_bytes(b'\xff\xfe\x00\x80')
     env = HarborEnvironment.from_dir(task_dir)
-    monkeypatch.setattr(runs_module, 'load_environment', lambda name: env)
+    monkeypatch.setattr(environments_module, 'load_environment', lambda name, variant=0: env)
 
     with make_client(tmp_path) as client:
         response = client.post('/api/runs', json={'environments': ['hello']})
@@ -197,7 +197,7 @@ def test_an_environment_that_cannot_be_hashed_is_a_400(
     verifier.write_text('def verify(output):\n    return 1.0\n')
     env = Environment(name='gone', task='t', verifier_path=verifier)
     verifier.unlink()  # the hash reads the verifier's source
-    monkeypatch.setattr(runs_module, 'load_environment', lambda name: env)
+    monkeypatch.setattr(environments_module, 'load_environment', lambda name, variant=0: env)
 
     with make_client(tmp_path, allow_local_exec=True) as client:
         response = client.post('/api/runs', json={'environments': ['gone'], 'solution': 'x'})

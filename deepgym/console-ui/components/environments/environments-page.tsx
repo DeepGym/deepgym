@@ -10,13 +10,13 @@ import { FilterSelect } from '@/components/ui/filter-select';
 import { PageHeader } from '@/components/ui/page-header';
 import { useApi } from '@/lib/api';
 import { matches } from '@/lib/format';
-import type { EnvironmentSummary } from '@/lib/types';
+import { ENV_KINDS, type EnvironmentSummary } from '@/lib/types';
 import { useHotkey } from '@/lib/use-hotkey';
 import { useQueryParam } from '@/lib/use-query-param';
 import { EnvDrawer } from './env-drawer';
 import { EnvTable } from './env-table';
 
-const distinct = (envs: EnvironmentSummary[], key: 'kind' | 'difficulty' | 'domain') =>
+const distinct = (envs: EnvironmentSummary[], key: 'difficulty' | 'domain') =>
   [...new Set(envs.map((env) => env[key]))].toSorted();
 
 /** Searchable, filterable registry table; the selected environment opens in a drawer (?env=). */
@@ -65,7 +65,8 @@ export function EnvironmentsPage() {
               /
             </Kbd>
           </div>
-          <FilterSelect label="kinds" value={kind} options={distinct(envs, 'kind')} onChange={setKind} />
+          {/* Every kind, even one with no environment yet: filtering to it says so. */}
+          <FilterSelect label="kinds" value={kind} options={[...ENV_KINDS]} onChange={setKind} />
           <FilterSelect
             label="difficulties"
             value={difficulty}

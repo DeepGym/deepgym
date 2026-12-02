@@ -94,11 +94,11 @@ class Runner:
             result = dg.run(env, solution)
         except Exception as exc:  # Recorded on the run; the pool would otherwise drop it.
             logger.warning('Console run %s failed: %s', run_id, exc)
-            self._runs.fail(run_id, error_type_for(exc), str(exc), _elapsed_ms(start))
+            self._runs.fail(run_id, error_type_for(exc), str(exc), elapsed_ms(start))
             return
         if _hash_or_none(env) != fingerprint:  # changed while it ran: which one ran is unknown
             self._runs.forget_hash(run_id)
-        self._runs.complete(run_id, result, _elapsed_ms(start))
+        self._runs.complete(run_id, result, elapsed_ms(start))
 
 
 def _hash_or_none(env: Environment) -> str | None:
@@ -109,5 +109,6 @@ def _hash_or_none(env: Environment) -> str | None:
         return None
 
 
-def _elapsed_ms(start: float) -> float:
+def elapsed_ms(start: float) -> float:
+    """Milliseconds since *start*, a ``time.perf_counter()`` reading."""
     return (time.perf_counter() - start) * 1000

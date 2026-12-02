@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test';
 import type { CaseResult, QAReport, QAStatus, RunSummary } from './types';
-import { caseReason, failuresFirst, recentActivity, scoreTone, verdictLine } from './verdict';
+import {
+  caseReason,
+  failuresFirst,
+  recentActivity,
+  runTaskStatus,
+  runVerdict,
+  scoreTone,
+  verdictLine,
+} from './verdict';
 
 const run = (id: string, created_at: string, extra: Partial<RunSummary> = {}): RunSummary => ({
   id,
@@ -94,4 +102,21 @@ test('case reason prefers the error, then expected vs actual for failures', () =
   expect(caseReason({ ...base, actual_summary: '' })).toBe('expected 3, got nothing');
   expect(caseReason({ ...base, passed: true, actual_summary: '3' })).toBe('3');
   expect(caseReason({ ...base, expected_summary: '' })).toBe('4');
+});
+
+test('a run that finished without a verdict is inconclusive with its error, never a failure', () => {
+  const unjudged = run('u', '2026-10-13T10:00:00Z', {
+    score: null,
+    passed: null,
+    error_type: 'verifier_error',
+  });
+  expect(runVerdict(unjudged)).toEqual({ passed: null, has_verdict: false, error_type: 'verifier_error' });
+  expect(runTaskStatus(unjudged)).toBe('inconclusive');
+  const raised = { ...unjudged, status: 'failed' as const, error_type: 'sandbox_error' };
+  expect(runTaskStatus(raised)).toBe('inconclusive');
+  const cancelled = { ...unjudged, status: 'cancelled' as const, error_type: null };
+  expect(runVerdict(cancelled).has_verdict).toBeNull();
+  expect(runTaskStatus(cancelled)).toBe('skipped');
+  expect(runTaskStatus(run('f', '2026-10-13T10:00:00Z', { passed: false, score: 0 }))).toBe('failed');
+  expect(runVerdict(run('p', '2026-10-13T10:00:00Z')).has_verdict).toBe(true);
 });

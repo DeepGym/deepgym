@@ -1,16 +1,16 @@
 'use client';
 
-import { RiArrowLeftLine, RiPlayCircleLine, RiRestartLine, RiStackLine } from '@remixicon/react';
-import Link from 'next/link';
+import { RiPlayCircleLine, RiRestartLine, RiStackLine } from '@remixicon/react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Button } from '@/components/base/buttons/button';
+import { Button, ButtonLink } from '@/components/base/buttons/button';
 import { type TaskRow, TaskRows } from '@/components/primitives/task-rows';
-import { ActionError } from '@/components/ui/action-error';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Loading } from '@/components/ui/loading';
+import { Notice, verdictTone } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
-import { VerdictBanner } from '@/components/ui/verdict-banner';
+import { RunVerdictBadge } from '@/components/ui/status-badge';
 import { api, errorText, useApi } from '@/lib/api';
 import { formatScore, timeAgo } from '@/lib/format';
 import type { RunDetail, RunPage, RunSummary } from '@/lib/types';
@@ -28,23 +28,31 @@ function GroupRuns({ run }: { run: RunDetail }) {
   const data = page?.runs;
   if (!data || data.length < 2) return null;
   const running = data.filter(isActive).length;
-  const failed = data.filter((item) => !isActive(item) && !item.passed).length;
+  const failed = data.filter((item) => item.passed === false).length;
+  const unjudged = data.filter((item) => !isActive(item) && item.passed === null).length;
   const rows: TaskRow[] = data.map((item) => ({
     key: item.id,
-    label: <span className={item.id === run.id ? 'text-accent-400' : undefined}>{item.environment}</span>,
-    subline: item.error_type ?? undefined,
+    label: item.environment,
     meta: formatScore(item.score),
     status: runTaskStatus(item),
+    badge: <RunVerdictBadge run={item} />,
     href: `/runs/detail/?id=${item.id}`,
+    current: item.id === run.id,
   }));
+  // Runs without a verdict are neither passes nor failures, so they hold the eval's verdict back.
+  const passed = running || (failed === 0 && unjudged > 0) ? null : failed === 0;
   return (
-    <Card title={`Eval ${run.group_id} - ${data.length} runs`}>
-      <div className="flex flex-col gap-3">
-        <VerdictBanner passed={running ? null : failed === 0}>
+    <Card title={`Eval ${run.group_id}, ${data.length} runs`} flush>
+      <div className="px-4 pb-3">
+        <Notice tone={verdictTone(passed)}>
           {running
             ? `Eval running: ${data.length - running} of ${data.length} runs done`
-            : verdictLine('Eval', failed === 0, failed, data.length, 'run')}
-        </VerdictBanner>
+            : passed === null
+              ? `No eval verdict: ${unjudged} of ${data.length} runs have no verdict`
+              : verdictLine('Eval', passed, failed, data.length, 'run')}
+        </Notice>
+      </div>
+      <div className="border-t border-separator-border">
         <TaskRows rows={failuresFirst(rows)} />
       </div>
     </Card>
@@ -63,11 +71,14 @@ export function RunDetailPage() {
   if (!id || error) {
     return (
       <EmptyState icon={RiPlayCircleLine} title={id ? 'Run not found' : 'No run selected'}>
-        {error ?? <Link href="/runs/">Back to runs</Link>}
+        {error && <p className="mb-3">{error}</p>}
+        <ButtonLink size="small" variant="secondary" href="/runs/">
+          Back to runs
+        </ButtonLink>
       </EmptyState>
     );
   }
-  if (!run) return <p className="py-10 text-body-regular text-text-tertiary">Loading run {id}</p>;
+  if (!run) return <Loading label={`Loading run ${id}`} />;
 
   const rerun = async () => {
     setRerunning(true);
@@ -90,43 +101,40 @@ export function RunDetailPage() {
   return (
     <>
       <PageHeader
-        eyebrow={
-          <Link href="/runs/" className="inline-flex items-center gap-1 hover:text-text-primary">
-            <RiArrowLeftLine aria-hidden className="size-3" /> Runs / {run.id}
-          </Link>
-        }
+        breadcrumb={[
+          { label: 'Runs', href: '/runs/' },
+          { label: <span className="font-mono">{run.id}</span> },
+        ]}
         title={run.environment}
         description={`${run.reference ? 'Reference' : 'Custom'} solution, started ${timeAgo(run.created_at)}`}
         actions={
           <>
             <Button
-              size="small"
               variant="secondary"
               leadingIcon={RiStackLine}
               onClick={() => router.push(`/environments/?env=${encodeURIComponent(run.environment)}`)}
             >
               Environment
             </Button>
-            <Button
-              size="small"
-              leadingIcon={RiRestartLine}
-              disabled={rerunning || isActive(run)}
-              onClick={rerun}
-            >
+            <Button leadingIcon={RiRestartLine} disabled={rerunning || isActive(run)} onClick={rerun}>
               Run again
             </Button>
           </>
         }
       />
       {rerunError?.id === run.id && (
-        <ActionError className="mb-4">Could not run again: {rerunError.message}</ActionError>
+        <Notice tone="error" className="mb-4">
+          Could not run again: {rerunError.message}
+        </Notice>
       )}
       <RunSummaryStrip run={run} />
       {isActive(run) && <RunProgress run={run} />}
       {run.error && (
-        <pre className="mt-4 overflow-x-auto rounded-2xl bg-background-tertiary-error px-4 py-3 font-mono text-body-2-regular whitespace-pre-wrap text-text-error-primary">
-          {run.error}
-        </pre>
+        <Card title="Error" className="mt-4">
+          <pre className="scrollbar-thin max-h-80 overflow-auto rounded-xl bg-background-secondary-default px-3 py-2 font-mono text-body-2-regular break-words whitespace-pre-wrap text-text-error-primary">
+            {run.error}
+          </pre>
+        </Card>
       )}
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-4">
@@ -136,13 +144,13 @@ export function RunDetailPage() {
         <div className="flex min-w-0 flex-col gap-4">
           <GroupRuns run={run} />
           <Card title="Identifiers">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 font-mono text-caption-1-medium">
-              <dt className="text-text-tertiary">run</dt>
-              <dd className="truncate text-text-primary">{run.id}</dd>
-              <dt className="text-text-tertiary">eval</dt>
-              <dd className="truncate text-text-primary">{run.group_id}</dd>
-              <dt className="text-text-tertiary">sandbox</dt>
-              <dd className="truncate text-text-primary">{run.result?.sandbox_id ?? '-'}</dd>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-caption-1-medium">
+              <dt className="text-text-tertiary">Run</dt>
+              <dd className="font-mono break-all text-text-primary">{run.id}</dd>
+              <dt className="text-text-tertiary">Eval</dt>
+              <dd className="font-mono break-all text-text-primary">{run.group_id}</dd>
+              <dt className="text-text-tertiary">Sandbox</dt>
+              <dd className="font-mono break-all text-text-primary">{run.result?.sandbox_id ?? '-'}</dd>
             </dl>
           </Card>
         </div>

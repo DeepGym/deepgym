@@ -30,6 +30,17 @@ export function cleanup() {
  */
 export const settle = () => act(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
+/** The button whose whole text is `text`, if one is on the page. */
+export const button = (text: string) =>
+  [...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === text);
+
+/** Click `target`, then settle. */
+export async function click(target: Element | null | undefined) {
+  if (!(target instanceof HTMLElement)) throw new Error('nothing to click');
+  await act(async () => target.click());
+  await settle();
+}
+
 /** A request the code under test is still waiting on. */
 export interface HeldFetch {
   url: string;

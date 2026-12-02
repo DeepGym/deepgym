@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from deepgym import registry
 from deepgym.console.db import connect
 from deepgym.console.run_store import RunStore
 from deepgym.console.schemas import RunSpec, RunSummary
@@ -79,6 +80,41 @@ class TestEnvironments:
         assert env['variants'] == 8
         assert env['variant'] == 3
         assert env['reference'] is None
+        assert env['max_steps'] == 20
+        assert {'click', 'type', 'done'} <= set(env['allowed_actions'])
+        assert env['reference_actions'][-1]['action_type'] == 'done'
+
+    def test_single_turn_detail_has_no_session(self, client: TestClient) -> None:
+        env = client.get('/api/environments/coin_change').json()
+        session = (env['reference_actions'], env['allowed_actions'], env['max_steps'])
+        assert session == (None, [], None)
+
+    def test_registered_multi_turn_env_is_listed_with_its_session(
+        self, client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        env_dir = tmp_path / 'fix_runs'
+        env_dir.mkdir()
+        (env_dir / 'task.md').write_text('Fix runs.py.\n', encoding='utf-8')
+        (env_dir / 'verifier.py').write_text('print(\'{"score": 1, "passed": true}\')\n')
+        (env_dir / 'metadata.json').write_text(
+            '{"type": "multi-turn", "max_steps": 5, "allowed_actions": ["bash", "done"]}'
+        )
+        (env_dir / 'reference_actions.json').write_text('[{"action_type": "done"}]')
+        monkeypatch.setattr(registry, '_get_cache_dir', lambda: tmp_path / 'cache')
+        (tmp_path / 'cache').mkdir()
+        registry.register_benchmark('mt', [env_dir], {'type': 'multi-turn', 'name': 'Fix runs'})
+
+        listed = client.get('/api/environments?kind=multi-turn').json()
+        env = client.get('/api/environments/mt/fix_runs').json()
+
+        assert [(row['id'], row['name']) for row in listed] == [('mt/fix_runs', 'Fix runs')]
+        assert (env['kind'], env['max_steps'], env['allowed_actions']) == (
+            'multi-turn',
+            5,
+            ['bash', 'done'],
+        )
+        assert [action['action_type'] for action in env['reference_actions']] == ['done']
+        assert env['verifier'].startswith('print(')
 
     def test_unknown_env_is_404(self, client: TestClient) -> None:
         assert client.get('/api/environments/no_such_env_xyz').status_code == 404

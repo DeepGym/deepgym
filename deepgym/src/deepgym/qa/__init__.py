@@ -12,16 +12,23 @@ Modules:
     difficulty: pass@k / pass^k from an OpenAI-compatible model endpoint.
     report: QAReport model, per-environment JSON files, CLI table.
     gate: run_qa, which runs every check on one environment.
+    trace_checks: check_trace, deterministic checks over one recorded episode (grader
+        tampering, faked verdicts, suspicious success, no verdict, truncation).
+    file_changes: which files an agent action changes, read from its text.
+    forgeries: verdict forgeries in what an agent wrote.
 """
 
 from deepgym.qa.difficulty import client_from_env
 from deepgym.qa.gate import QAOptions, run_qa
 from deepgym.qa.report import QACheck, QAReport, format_checks, format_table, write_report
+from deepgym.qa.trace_checks import TraceFinding, check_trace
 
 __all__ = [
     'QACheck',
     'QAOptions',
     'QAReport',
+    'TraceFinding',
+    'check_trace',
     'client_from_env',
     'format_checks',
     'format_table',

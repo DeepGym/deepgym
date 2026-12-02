@@ -30,6 +30,7 @@ from deepgym.console.schemas import (
     EpisodeDetail,
     EpisodePage,
     EpisodeSummary,
+    EpisodeVerdict,
     Frame,
     TraceConflict,
 )
@@ -39,6 +40,12 @@ from deepgym.traces import Trace, merge_copies
 _SUMMARY_COLUMNS = (
     'id, environment, steps, total_reward, score, passed, has_verdict, error_type, created_at'
 )
+_VERDICT_WHERE: dict[EpisodeVerdict, str] = {
+    'passed': 'has_verdict = 1 AND passed = 1',
+    'failed': 'has_verdict = 1 AND passed = 0',
+    'no_verdict': 'has_verdict = 0',
+    'unscored': 'has_verdict IS NULL',
+}
 # The rows whose stored trace's id is the one given ignoring case, so a case collision
 # shows. TRACE_KEY keeps json_extract off rows that aren't JSON, which would fail the
 # query, and is what the episodes_trace_id index holds, so this is an index search.
@@ -123,18 +130,31 @@ class EpisodeStore:
             )
         return summary
 
-    def page(self, environment: str | None, offset: int, limit: int | None) -> EpisodePage:
+    def page(
+        self,
+        environment: str | None,
+        verdict: EpisodeVerdict | None,
+        offset: int,
+        limit: int | None,
+    ) -> EpisodePage:
         """Return one page of the episodes, newest first, and how many there are in all.
 
         Args:
             environment: Only this environment's episodes, if given.
+            verdict: Only episodes with this verdict, if given.
             offset: How many of the newest episodes to skip.
             limit: Most episodes to return; None returns every one after *offset*.
 
         Returns:
-            The page, with the total count of matching episodes.
+            The page, with the total count of matching episodes and every environment
+            that has episodes.
         """
-        where, params = ('WHERE environment = ?', (environment,)) if environment else ('', ())
+        clauses = [_VERDICT_WHERE[verdict]] if verdict else []
+        params: tuple[str, ...] = ()
+        if environment:
+            clauses.append('environment = ?')
+            params = (environment,)
+        where = f'WHERE {" AND ".join(clauses)}' if clauses else ''
         with connect(self._path) as conn:
             total = conn.execute(f'SELECT COUNT(*) FROM episodes {where}', params).fetchone()[0]
             rows = conn.execute(
@@ -142,8 +162,15 @@ class EpisodeStore:
                 'ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?',
                 (*params, -1 if limit is None else limit, offset),  # SQLite: LIMIT -1 is none
             ).fetchall()
-        episodes = [EpisodeSummary.model_validate(dict(row)) for row in rows]
-        return EpisodePage(episodes=episodes, total=total)
+            environments = conn.execute(
+                "SELECT DISTINCT environment FROM episodes WHERE environment != '' "
+                'ORDER BY environment'
+            ).fetchall()
+        return EpisodePage(
+            episodes=[EpisodeSummary.model_validate(dict(row)) for row in rows],
+            total=total,
+            environments=[row['environment'] for row in environments],
+        )
 
     def traces(self) -> tuple[list[Trace], int]:
         """Return the stored traces, and how many episodes were recorded without one."""

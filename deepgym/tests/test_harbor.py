@@ -19,7 +19,15 @@ from deepgym.benchmark_envs import TerminalBenchEnvironment
 from deepgym.cli import main
 from deepgym.core import DeepGym
 from deepgym.exceptions import DeepGymError, InvalidScoreError, SandboxError, VerifierError
-from deepgym.harbor import HarborEnvironment, HarborTask, dataset_root, load_tasks, task_dirs
+from deepgym.harbor import (
+    HarborEnvironment,
+    HarborTask,
+    check_tasks,
+    dataset_root,
+    load_tasks,
+    register_tasks,
+    task_dirs,
+)
 from deepgym.harbor.grading import reward_result
 from deepgym.harbor.task import HARNESS_PATHS
 from deepgym.qa import QACheck, run_qa
@@ -465,6 +473,22 @@ def test_registered_tasks_load_by_name(cache: Path) -> None:
     register_benchmark('fixtures', [HELLO], metadata)
     with pytest.raises(ValueError, match='not found'):
         load_environment('fixtures/hello-built')
+
+
+def test_check_and_register_tasks(cache: Path) -> None:
+    checks = check_tasks(task_dirs(FIXTURES))
+
+    assert [(check.folder.name, check.task is not None) for check in checks] == [
+        ('bad-timeout', False),
+        ('bad-toml', False),
+        ('hello', True),
+        ('hello-built', True),
+    ]
+    assert all(check.error for check in checks if check.task is None)
+    register_tasks('fx', [check.folder for check in checks if check.task])
+    entries = {entry['path']: entry for entry in list_environments()}
+    assert entries['fx/hello']['type'] == 'tool-use' and entries['fx/hello']['tags'] == ['harbor']
+    assert isinstance(load_environment('fx/hello-built'), HarborEnvironment)
 
 
 def test_a_registry_json_inside_a_linked_task_is_not_read(cache: Path, tmp_path: Path) -> None:

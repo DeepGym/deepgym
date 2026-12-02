@@ -25,23 +25,33 @@ from deepgym.console import (
     datasets,
     environments,
     episodes,
+    jobs,
     labels,
     qa,
     queues,
     runs,
     sandboxes,
     scans,
+    tasksets,
+    trace_files,
+    trace_qa,
     traces,
 )
 from deepgym.console.datasets import DEFAULT_DATASETS_DIR
 from deepgym.console.db import DEFAULT_DB_PATH
 from deepgym.console.episode_store import EpisodeStore
+from deepgym.console.job_runner import JobRunner
+from deepgym.console.job_store import JobStore
 from deepgym.console.label_store import LabelStore
 from deepgym.console.queue_store import QueueStore
 from deepgym.console.run_store import RunStore
 from deepgym.console.runner import Runner
 from deepgym.console.security import TokenedStaticFiles, require_console_access
+from deepgym.console.taskset_store import TaskSetStore
+from deepgym.console.trace_index import TraceIndex
+from deepgym.console.trace_views import TraceFiles
 from deepgym.qa.report import report_dir
+from deepgym.traces import traces_dir
 
 STATIC_DIR = Path(__file__).parent / 'static'
 MISSING_UI_MESSAGE = (
@@ -66,11 +76,12 @@ def create_app(
     token: str | None = None,
     static_dir: Path | None = None,
     datasets_dir: Path | None = None,
+    trace_dir: Path | None = None,
 ) -> FastAPI:
     """Create the console application.
 
     Args:
-        db_path: SQLite file for runs, episodes, labels and review queues.
+        db_path: SQLite file for runs, jobs, episodes, task sets, labels and review queues.
         qa_dir: Directory of QA report JSON files; defaults to ``deepgym qa``'s.
         allow_local_exec: Allow custom solutions to run on this machine (mode 'local',
             or 'auto' without Daytona). Reference solutions may run locally regardless.
@@ -83,9 +94,12 @@ def create_app(
         datasets_dir: Directory /api/datasets builds datasets into and verifies them in;
             defaults to ``~/.deepgym/datasets``. Clients name a folder in it, never a path.
             ``~`` is expanded and the path resolved once, here.
+        trace_dir: Directory of ``dg.trace`` files the ``/trace-files`` routes read;
+            defaults to ``traces_dir()``.
 
     Returns:
-        The FastAPI app. Runs left unfinished by a previous process are marked failed.
+        The FastAPI app. Runs and job episodes left unfinished by a previous process are
+        marked failed.
 
     Raises:
         FileNotFoundError: *static_dir* doesn't exist or has no index.html of its own.
@@ -95,19 +109,29 @@ def create_app(
     run_store = RunStore(db_path)
     run_store.fail_unfinished()
     runner = Runner(run_store, allow_local_exec=allow_local_exec)
+    job_store = JobStore(db_path)
+    job_store.fail_unfinished()
+    job_runner = JobRunner(job_store)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
         runner.shutdown()
+        job_runner.shutdown()
 
     app = FastAPI(title='DeepGym Console', lifespan=lifespan)
     app.state.runs = run_store
     app.state.episodes = EpisodeStore(db_path)
+    app.state.tasksets = TaskSetStore(db_path)
     app.state.labels = LabelStore(db_path)
     app.state.queues = QueueStore(db_path)
     app.state.runner = runner
+    app.state.jobs = job_store
+    app.state.job_runner = job_runner
     app.state.qa_dir = qa_dir or report_dir()
+    app.state.trace_dir = trace_dir or traces_dir()
+    app.state.traces = TraceIndex(app.state.trace_dir)
+    app.state.trace_files = TraceFiles()
     app.state.datasets_dir = (datasets_dir or DEFAULT_DATASETS_DIR).expanduser().resolve()
     app.state.token = token or os.environ.get('DEEPGYM_CONSOLE_TOKEN') or secrets.token_urlsafe(32)
     app.add_exception_handler(RequestValidationError, _validation_error)
@@ -118,8 +142,11 @@ def create_app(
     for module in (
         environments,
         runs,
+        jobs,
         episodes,
         traces,
+        trace_files,
+        trace_qa,
         labels,
         queues,
         scans,
@@ -127,6 +154,7 @@ def create_app(
         calibration,
         sandboxes,
         qa,
+        tasksets,
     ):
         api.include_router(module.router)
     app.include_router(api)

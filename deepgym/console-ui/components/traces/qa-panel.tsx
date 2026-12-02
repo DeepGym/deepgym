@@ -52,7 +52,7 @@ function FindingItem({
           </Button>
         )}
       </div>
-      <pre className="scrollbar-thin max-h-60 overflow-auto rounded-xl bg-background-secondary-default px-3 py-2 font-mono text-caption-1-medium break-words whitespace-pre-wrap text-text-secondary">
+      <pre className="scrollbar-thin max-h-60 overflow-auto rounded-md bg-background-secondary-default px-3 py-2 font-mono text-caption-1-medium break-words whitespace-pre-wrap text-text-secondary">
         {finding.evidence}
       </pre>
     </li>
@@ -106,7 +106,7 @@ export function QAPanel({ traceId, onSelectStep }: QAPanelProps) {
       </div>
       {own?.error && <Notice tone="error">{own.error}</Notice>}
       {result?.findings.length === 0 && (
-        <EmptyState icon={RiShieldCheckLine} title="No findings">
+        <EmptyState title="No findings">
           None of the checks ({result.checks.map((check) => CHECK_LABELS[check]).join(', ')}) flagged
           anything. They are heuristics over what the trace recorded, so this is not proof the episode is
           clean.

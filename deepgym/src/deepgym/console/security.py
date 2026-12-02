@@ -13,8 +13,10 @@ import os
 import re
 from html import escape
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import HTTPException, Request, Response, status
+from fastapi import Depends, HTTPException, Request, Response, status
+from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import FileResponse
 from starlette.types import Scope
@@ -23,17 +25,32 @@ TOKEN_HEADER = 'X-DeepGym-Token'
 TOKEN_META = 'deepgym-token'
 _WRITES = frozenset({'POST', 'PUT', 'PATCH', 'DELETE'})
 _BODY_WRITES = frozenset({'POST', 'PUT', 'PATCH'})
+# Names the header in the OpenAPI schema. It refuses nothing: require_console_access does.
+_launch_token = APIKeyHeader(
+    name=TOKEN_HEADER,
+    scheme_name='LaunchToken',
+    auto_error=False,
+    description=(
+        'The launch token: the value of DEEPGYM_CONSOLE_TOKEN when `deepgym console` '
+        'started, else a random one written into each page it serves.'
+    ),
+)
 
 
-def require_console_access(request: Request) -> None:
+def require_console_access(
+    request: Request, sent: Annotated[str | None, Depends(_launch_token)] = None
+) -> None:
     """Reject API calls without the launch token, cross-origin writes and non-JSON bodies.
+
+    Args:
+        request: The call.
+        sent: The token in its X-DeepGym-Token header, if it has one.
 
     Raises:
         HTTPException: 403 for a missing or wrong token or a foreign Origin,
             415 for a write whose body isn't JSON.
     """
-    sent = request.headers.get(TOKEN_HEADER, '').encode()
-    if not hmac.compare_digest(sent, request.app.state.token.encode()):
+    if not hmac.compare_digest((sent or '').encode(), request.app.state.token.encode()):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f'Missing or wrong {TOKEN_HEADER}; reload the console page.',
@@ -54,12 +71,18 @@ def require_console_access(request: Request) -> None:
         )
 
 
+def with_token(page: bytes, token: str) -> bytes:
+    """Return the HTML *page* with the launch token in a meta tag before its first </head>."""
+    meta = f'<meta name="{TOKEN_META}" content="{escape(token)}"/>'.encode()
+    return re.sub(rb'</head>', lambda end: meta + end[0], page, count=1, flags=re.IGNORECASE)
+
+
 class TokenedStaticFiles(StaticFiles):
     """The UI's static export, with the launch token written into every HTML page."""
 
     def __init__(self, directory: Path, token: str) -> None:
         super().__init__(directory=directory, html=True)
-        self._meta = f'<meta name="{TOKEN_META}" content="{escape(token)}"/>'.encode()
+        self._token = token
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         """Serve as StaticFiles does, with its 404.html fallback going through file_response."""
@@ -78,15 +101,8 @@ class TokenedStaticFiles(StaticFiles):
         """Serve HTML with the token meta tag before its first </head>, never cached."""
         if not str(full_path).lower().endswith(('.html', '.htm')):
             return super().file_response(full_path, stat_result, scope, status_code)
-        page = re.sub(
-            rb'</head>',
-            lambda end: self._meta + end[0],
-            Path(full_path).read_bytes(),
-            count=1,
-            flags=re.IGNORECASE,
-        )
         return Response(
-            page,
+            with_token(Path(full_path).read_bytes(), self._token),
             status_code=status_code,
             media_type='text/html',
             headers={'Cache-Control': 'no-store'},

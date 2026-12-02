@@ -24,6 +24,9 @@ export const TONE: Record<StepTone, string> = {
   neutral: 'bg-background-tertiary-default text-text-tertiary',
 };
 
+/** The narrowest track a page lays out: a phone's, with the steps on a row of their own. */
+const MIN_TRACK_PX = 320;
+
 interface StepTimelineProps {
   marks: TimelineMark[];
   index: number;
@@ -35,6 +38,7 @@ interface StepTimelineProps {
 /**
  * Scrubber of labelled step blocks coloured by tone, with a playhead on the current step.
  * Click a block to jump; Home/End/PageUp/PageDown move when it has focus (arrows step globally).
+ * The zoom buttons size the blocks, and show only once there are more steps than a track holds.
  */
 export function StepTimeline({ marks, index, onSelect, follow }: StepTimelineProps) {
   const [zoom, setZoom] = useState(1);
@@ -42,6 +46,8 @@ export function StepTimeline({ marks, index, onSelect, follow }: StepTimelinePro
   const labelChars = Math.max(1, ...marks.map((mark) => mark.label.length));
   const layout = timelineLayout(marks.length, zoom, labelChars);
   const last = marks.length - 1;
+  // Steps that fit the narrowest track at full size have nothing to zoom.
+  const zoomable = timelineLayout(marks.length, 1, labelChars).width > MIN_TRACK_PX;
 
   useEffect(() => {
     const box = track.current;
@@ -105,33 +111,37 @@ export function StepTimeline({ marks, index, onSelect, follow }: StepTimelinePro
           </span>
         </div>
       </div>
-      <Button
-        size="small"
-        variant="secondary"
-        iconOnly
-        leadingIcon={RiZoomOutLine}
-        aria-label="Zoom out"
-        disabled={zoom === ZOOM_LEVELS[0]}
-        onClick={() => setZoom(stepZoom(zoom, -1))}
-      />
-      <Button
-        size="small"
-        variant="secondary"
-        aria-label={`Zoom ${zoom}x, reset to 1x`}
-        onClick={() => setZoom(1)}
-        className="min-w-11 font-mono tabular-nums"
-      >
-        {zoom}x
-      </Button>
-      <Button
-        size="small"
-        variant="secondary"
-        iconOnly
-        leadingIcon={RiZoomInLine}
-        aria-label="Zoom in"
-        disabled={zoom === ZOOM_LEVELS.at(-1)}
-        onClick={() => setZoom(stepZoom(zoom, 1))}
-      />
+      {zoomable && (
+        <>
+          <Button
+            size="small"
+            variant="secondary"
+            iconOnly
+            leadingIcon={RiZoomOutLine}
+            aria-label="Zoom out"
+            disabled={zoom === ZOOM_LEVELS[0]}
+            onClick={() => setZoom(stepZoom(zoom, -1))}
+          />
+          <Button
+            size="small"
+            variant="secondary"
+            aria-label={`Zoom ${zoom}x, reset to 1x`}
+            onClick={() => setZoom(1)}
+            className="min-w-11 font-mono tabular-nums"
+          >
+            {zoom}x
+          </Button>
+          <Button
+            size="small"
+            variant="secondary"
+            iconOnly
+            leadingIcon={RiZoomInLine}
+            aria-label="Zoom in"
+            disabled={zoom === ZOOM_LEVELS.at(-1)}
+            onClick={() => setZoom(stepZoom(zoom, 1))}
+          />
+        </>
+      )}
     </div>
   );
 }

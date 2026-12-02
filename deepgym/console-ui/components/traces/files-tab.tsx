@@ -1,6 +1,5 @@
 'use client';
 
-import { RiFileEditLine } from '@remixicon/react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { TreeView, TreeViewCollection, TreeViewItem } from '@/components/base/tree-view/tree-view';
 import { CodeBlock } from '@/components/primitives/code-block';
@@ -100,7 +99,7 @@ export function FilesTab({ steps, selected, onSelect }: FilesTabProps) {
   const [choice, setChoice] = useState<{ step: number; path: string }>();
   if (!files.length) {
     return (
-      <EmptyState icon={RiFileEditLine} title="No files written">
+      <EmptyState title="No files written">
         This agent made no write_file actions. Files its commands changed show in their output.
       </EmptyState>
     );

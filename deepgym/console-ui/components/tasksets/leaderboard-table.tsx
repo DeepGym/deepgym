@@ -1,6 +1,6 @@
 'use client';
 
-import { RiArrowRightSLine, RiTrophyLine } from '@remixicon/react';
+import { RiArrowRightSLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -187,7 +187,6 @@ export function LeaderboardTable({ board, error }: LeaderboardTableProps) {
       getSubRows={(row) => (row.kind === 'solver' ? row.environments : undefined)}
       empty={
         <EmptyState
-          icon={RiTrophyLine}
           title={error ? 'Could not load the leaderboard' : board ? 'No attempts yet' : 'Loading leaderboard'}
         >
           {error ??

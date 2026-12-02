@@ -1,7 +1,6 @@
 'use client';
 
-import { RiScales3Line } from '@remixicon/react';
-import { Chip } from '@/components/base/badges/chip';
+import { Badge } from '@/components/affect/badge-clean';
 import { CasesTable } from '@/components/runs/cases-table';
 import { RewardComponents } from '@/components/runs/score-breakdown';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -11,7 +10,7 @@ import type { TraceDetail } from '@/lib/types';
 import { ExpandableText } from './expandable-text';
 
 const heading = 'mb-2 text-section-label text-text-tertiary';
-const inset = 'rounded-xl bg-background-secondary-default px-3 py-2';
+const inset = 'rounded-lg bg-background-secondary-default px-3 py-2';
 
 /**
  * How the episode was graded, beyond the verdict and score the header shows: whether the verifier
@@ -25,7 +24,7 @@ export function GradeTab({ detail }: { detail: TraceDetail }) {
     result?.truncated || result?.output || Object.keys(components).length > 0 || result?.cases?.length;
   if (!details && prior.length === 0) {
     return (
-      <EmptyState icon={RiScales3Line} title={result ? 'No grading details' : 'No grade recorded'}>
+      <EmptyState title={result ? 'No grading details' : 'No grade recorded'}>
         {result
           ? 'The verifier reported no output, reward components or cases for this grade.'
           : "The final verifier's output, reward components and cases show here once the episode is graded."}
@@ -35,9 +34,9 @@ export function GradeTab({ detail }: { detail: TraceDetail }) {
   return (
     <div className="flex flex-col gap-5">
       {result?.truncated && (
-        <Chip variant="caption" color="orange" className="self-start">
+        <Badge tone="warning" className="self-start">
           truncated: the verifier's run was cut short
-        </Chip>
+        </Badge>
       )}
       {result?.output && (
         <section>

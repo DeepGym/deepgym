@@ -29,7 +29,7 @@ function Header({ title, description, onClose }: Pick<OverlayProps, 'title' | 'd
   return (
     <header className="flex items-start gap-3 border-b border-separator-border px-5 py-4">
       <div className="min-w-0 flex-1">
-        <Heading slot="title" className="font-display text-title-3-semibold text-text-primary">
+        <Heading slot="title" className="text-page-title text-text-primary">
           {title}
         </Heading>
         {description && <div className="mt-0.5 text-body-regular text-text-secondary">{description}</div>}
@@ -60,7 +60,7 @@ export function Modal({
       <AriaModal
         className={(state) =>
           cx(
-            'flex max-h-[calc(100dvh-24px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border-button-default bg-background-secondary-default shadow-xl transition duration-200 ease-out',
+            'flex max-h-[calc(100dvh-24px)] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-border-button-default bg-background-secondary-default shadow-xl transition duration-200 ease-out',
             (state.isEntering || state.isExiting) && 'translate-y-2 scale-[0.98] opacity-0',
             className,
           )
@@ -92,7 +92,7 @@ export function Drawer({ isOpen, onClose, title, description, children, classNam
       <AriaModal
         className={(state) =>
           cx(
-            'flex h-full w-full max-w-180 flex-col border-s border-border-button-default bg-background-secondary-default shadow-xl transition-transform duration-250 ease-out sm:m-2 sm:h-[calc(100%-16px)] sm:rounded-2xl sm:border',
+            'flex h-full w-full max-w-180 flex-col border-s border-border-button-default bg-background-secondary-default shadow-xl transition-transform duration-250 ease-out sm:m-2 sm:h-[calc(100%-16px)] sm:rounded-lg sm:border',
             (state.isEntering || state.isExiting) && 'translate-x-full rtl:-translate-x-full',
             className,
           )

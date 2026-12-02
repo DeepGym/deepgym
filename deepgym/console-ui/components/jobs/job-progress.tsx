@@ -16,7 +16,7 @@ export function JobProgress({ totals, className }: { totals: JobTotals; classNam
         className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-background-tertiary-default"
       >
         <div
-          className="h-full rounded-full bg-accent-400 transition-[width] duration-500"
+          className="h-full rounded-full bg-accent transition-[width] duration-500"
           style={{ width: `${(done / totals.episode_count) * 100}%` }}
         />
       </div>

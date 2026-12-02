@@ -1,7 +1,6 @@
 'use client';
 
-import { RiRouteLine } from '@remixicon/react';
-import { ButtonLink } from '@/components/base/buttons/button';
+import Link from 'next/link';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
 import { Notice } from '@/components/ui/notice';
@@ -63,11 +62,11 @@ export function TraceInspector() {
 
   if (!id || (error && !data)) {
     return (
-      <EmptyState icon={RiRouteLine} title={id ? 'Could not load this trace' : 'No trace selected'}>
-        {error && <p className="mb-3">{error}</p>}
-        <ButtonLink size="small" variant="secondary" href="/traces/">
+      <EmptyState title={id ? 'Could not load this trace' : 'No trace selected'}>
+        {error && <span>{error}</span>}
+        <Link href="/traces/" className="text-body-2-medium text-accent hover:underline">
           Back to traces
-        </ButtonLink>
+        </Link>
       </EmptyState>
     );
   }

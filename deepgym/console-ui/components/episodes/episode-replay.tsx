@@ -1,24 +1,27 @@
 'use client';
 
 import { useState } from 'react';
-import { Checkbox } from 'react-aria-components';
-import { Chip } from '@/components/base/badges/chip';
-import { CheckboxGlyph } from '@/components/base/checkbox/checkbox-glyph';
-import { Kbd } from '@/components/base/kbd/kbd';
-import { CodeBlock } from '@/components/primitives/code-block';
+import { Badge } from '@/components/affect/badge-clean';
+import { Checkbox } from '@/components/affect/checkbox-clean';
+import { CodeBlock } from '@/components/affect/code-block-clean';
 import { ThinkingTrace } from '@/components/primitives/thinking-trace';
 import { actionPoint, describeAction } from '@/components/replay/describe-action';
 import { PlayControls } from '@/components/replay/play-controls';
 import { ScreenshotViewer } from '@/components/replay/screenshot-viewer';
 import { StepTimeline } from '@/components/replay/step-timeline';
 import { Card } from '@/components/ui/card';
-import { ScoreChip, VerdictBadge } from '@/components/ui/status-badge';
-import { formatScore } from '@/lib/format';
+import { VerdictBadge } from '@/components/ui/status-badge';
+import { formatScore, plural } from '@/lib/format';
 import { stepTone } from '@/lib/timeline';
 import type { EpisodeDetail } from '@/lib/types';
 import { useStepper } from '@/lib/use-stepper';
 
-/** Step-by-step replay: a timeline of steps, then the screenshot, observation text, action taken and its reward. */
+/**
+ * Step-by-step replay: the controls and a timeline of steps, then the step that is shown. With a
+ * desktop that is the screen, with the action, the steps and the final score beside it and the
+ * observation text under it. Without one the observation takes the screen's place and the action
+ * follows it.
+ */
 export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
   const stepper = useStepper(episode.frames.length);
   const { index, last, select } = stepper;
@@ -35,37 +38,54 @@ export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
   // Episodes without a desktop have no screenshots; their observation takes the screenshot's place.
   const screenshots = episode.frames.some((item) => item.has_screenshot);
   const observation = (
-    <CodeBlock code={frame.content || '(no output)'} filename={`observation ${index}`} wrap plain />
+    <CodeBlock code={frame.content || '(no output)'} filename={`observation ${index}`} wrap showLineNumbers />
+  );
+
+  const action = (
+    <Card title="Action">
+      <p className="font-mono text-body-2-medium break-words text-text-primary">
+        {describeAction(frame.action)}
+      </p>
+      {/* A step that no step verifier graded has no reward: nothing stands in for it, never a 0. */}
+      {(frame.reward !== null || frame.done) && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-caption-1-medium text-text-tertiary">
+          {/* A step's reward is a number to read: most steps of a passing episode earn 0. */}
+          {frame.reward !== null && (
+            <>
+              reward <span className="text-text-primary tabular-nums">{formatScore(frame.reward)}</span>
+            </>
+          )}
+          {frame.done && <Badge>done</Badge>}
+        </div>
+      )}
+    </Card>
   );
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="@container flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
         <PlayControls stepper={stepper} />
-        <StepTimeline marks={marks} index={index} onSelect={select} follow={follow} />
-        <span className="font-mono text-caption-1-medium text-text-secondary tabular-nums">
+        {/*
+          A narrow replay gives the steps a row of their own: beside the buttons two would fit.
+          `min-w-0` keeps a long episode in its row: the steps scroll inside their track.
+        */}
+        <div className="order-last flex min-w-0 basis-full @min-[36rem]:order-none @min-[36rem]:flex-1 @min-[36rem]:basis-0">
+          <StepTimeline marks={marks} index={index} onSelect={select} follow={follow} />
+        </div>
+        <span className="ms-auto text-caption-1-medium text-text-secondary tabular-nums @min-[36rem]:ms-0">
           {index}/{last}
         </span>
-      </div>
-      <div className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Checkbox
-          isSelected={follow}
-          onChange={setFollow}
-          className="flex cursor-pointer items-center gap-1.5 text-caption-1-medium text-text-secondary outline-none"
-        >
-          {(state) => (
-            <>
-              <CheckboxGlyph size="sm" state={state} />
-              Auto-scroll
-            </>
-          )}
-        </Checkbox>
-        <span className="hidden items-center gap-1 text-caption-1-medium text-text-tertiary md:flex">
-          <Kbd>←</Kbd>
-          <Kbd>→</Kbd> step <Kbd>space</Kbd> play
-        </span>
+          label="Auto-scroll"
+          checked={follow}
+          onChange={(event) => setFollow(event.target.checked)}
+        />
       </div>
-      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_20rem]">
+      {/*
+        The steps sit beside the screen once the replay itself is wide enough, whatever the window
+        is. Each side is as tall as what it holds: a short observation is not stretched to the steps.
+      */}
+      <div className="grid items-start gap-4 @min-[52rem]:grid-cols-[minmax(0,1fr)_20rem]">
         {screenshots ? (
           <ScreenshotViewer
             path={frame.has_screenshot ? `/episodes/${episode.id}/frames/${frame.index}/screenshot` : null}
@@ -73,28 +93,16 @@ export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
             point={actionPoint(frame.action)}
           />
         ) : (
-          observation
+          // Without a screen the step reads top to bottom: what the agent saw, then what it did.
+          <div className="flex min-w-0 flex-col gap-3">
+            {observation}
+            {action}
+          </div>
         )}
         <div className="flex min-w-0 flex-col gap-3">
-          <Card title="Action">
-            <p className="font-mono text-body-2-medium break-words text-text-primary">
-              {describeAction(frame.action)}
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-caption-1-medium text-text-tertiary">
-              {frame.reward !== null && (
-                <>
-                  reward <ScoreChip score={frame.reward} />
-                </>
-              )}
-              {frame.done && (
-                <Chip variant="caption" color="neutral">
-                  done
-                </Chip>
-              )}
-            </div>
-          </Card>
+          {screenshots && action}
           <ThinkingTrace
-            label={`Ran ${episode.steps} steps`}
+            label={`Ran ${plural(episode.steps, 'step')}`}
             rows={episode.frames.map((item) => ({
               key: String(item.index),
               primary: describeAction(item.action),
@@ -107,9 +115,7 @@ export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
           {episode.result && (
             <Card title="Final score">
               <div className="flex items-center gap-3">
-                <span className="font-mono text-title-2-semibold text-text-primary">
-                  {formatScore(episode.score)}
-                </span>
+                <span className="text-stat-value text-text-primary">{formatScore(episode.score)}</span>
                 <VerdictBadge verdict={episode} />
               </div>
               {episode.result.output && (

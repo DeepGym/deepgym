@@ -2,7 +2,7 @@
 // Adapted from Beautiful UI "Thinking" (https://beautifului.dev), MIT. See ./LICENSE.
 // Changes: rows come from a recorded trajectory and are selectable; BoardUI tokens.
 
-import { RiArrowDownSLine, RiCheckLine, RiSparkling2Fill } from '@remixicon/react';
+import { RiArrowDownSLine, RiCheckLine } from '@remixicon/react';
 import { useEffect, useRef, useState } from 'react';
 import { Collapse } from '@/components/ui/collapse';
 import { scrollToShow } from '@/lib/timeline';
@@ -46,7 +46,6 @@ export function ThinkingTrace({ label, rows, selected, onSelect, follow }: Think
         onClick={() => setOpen((value) => !value)}
         className="-mx-1.5 flex w-fit cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
       >
-        <RiSparkling2Fill aria-hidden className="size-4 text-accent-400" />
         <span className="text-body-2-medium text-text-secondary">{label}</span>
         <RiArrowDownSLine
           aria-hidden
@@ -57,8 +56,9 @@ export function ThinkingTrace({ label, rows, selected, onSelect, follow }: Think
         />
       </button>
       <Collapse open={open}>
-        <div ref={list} className="scrollbar-thin relative ms-[7px] mt-1 max-h-80 overflow-y-auto ps-4">
-          <span aria-hidden className="absolute inset-y-1 start-[3px] w-px bg-separator-border" />
+        {/* The rail starts under the label's first letter; the rows hang from it. */}
+        <div ref={list} className="scrollbar-thin relative mt-1 max-h-80 overflow-y-auto ps-3">
+          <span aria-hidden className="absolute inset-y-1 start-0 w-px bg-border-button-default" />
           <div className="flex flex-col gap-0.5 py-1">
             {rows.map((row, index) => {
               const active = index === selected;
@@ -81,7 +81,8 @@ export function ThinkingTrace({ label, rows, selected, onSelect, follow }: Think
                       aria-hidden
                       className={cx(
                         'mx-[3px] size-2 shrink-0 rounded-full',
-                        active ? 'bg-accent-400' : 'border border-separator-border',
+                        // A step still to come is drawn as strongly as the check of one that is done.
+                        active ? 'bg-accent' : 'border border-foreground-icon-secondary',
                       )}
                     />
                   )}

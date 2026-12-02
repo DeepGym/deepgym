@@ -7,22 +7,173 @@
 @custom-variant rtl (&:dir(rtl));
 @custom-variant ltr (&:dir(ltr));
 
-/* Console tokens: one accent ramp (#7aa2f7 at 400), Inter Tight for display headings, Geist for the wordmark. */
-@theme {
-  --color-accent-50: #f1f5fe;
-  --color-accent-100: #e2eafd;
-  --color-accent-200: #c6d6fb;
-  --color-accent-300: #a3bdf9;
-  --color-accent-400: #7aa2f7;
-  --color-accent-500: #5f88ea;
-  --color-accent-600: #4a70d4;
-  --color-accent-700: #3d5cb0;
-  --color-accent-800: #344d8e;
-  --color-accent-900: #2d4173;
-  --color-accent-950: #1b2747;
+/* ----- Design tokens (DESIGN.md section 2) ----- */
 
-  --font-display: var(--font-inter-tight), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-wordmark: var(--font-geist-sans), var(--font-inter), ui-sans-serif, sans-serif;
+@theme {
+  --font-sans:
+    var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-pixel: var(--font-geist-pixel-square);
+
+  /* Chips and keys, controls, cards and menus, the content panel. */
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+}
+
+/* Names for the values set per theme below, so `text-accent` or `bg-verdict-pass-soft` exist as classes. */
+@theme inline {
+  --color-accent: var(--color-accent);
+  --color-verdict-pass: var(--color-verdict-pass);
+  --color-verdict-pass-solid: var(--color-verdict-pass-solid);
+  --color-verdict-pass-soft: var(--color-verdict-pass-soft);
+  --color-verdict-partial: var(--color-verdict-partial);
+  --color-verdict-partial-solid: var(--color-verdict-partial-solid);
+  --color-verdict-partial-soft: var(--color-verdict-partial-soft);
+  --color-verdict-fail: var(--color-verdict-fail);
+  --color-verdict-fail-solid: var(--color-verdict-fail-solid);
+  --color-verdict-fail-soft: var(--color-verdict-fail-soft);
+  --color-verdict-running: var(--color-verdict-running);
+  --color-verdict-running-solid: var(--color-verdict-running-solid);
+  --color-verdict-running-soft: var(--color-verdict-running-soft);
+  --color-verdict-none: var(--color-verdict-none);
+  --shadow-popover: var(--shadow-popover);
+}
+
+/*
+ * One palette, light and dark. The vendored parts in components/affect keep their own tuned colors
+ * (these values are the same family); only their fonts are set here. Our own layout reads the classes
+ * built from the variables below.
+ */
+:root {
+  --aui-font: var(--font-sans);
+  --aui-font-mono: var(--font-mono);
+
+  /* Surfaces: page behind the panel, the panel, a card, then three strengths of gray wash. */
+  --color-background-shell: #f8f8f8;
+  --color-background-full: #ffffff;
+  --color-background-primary-default: #ffffff;
+  --color-background-primary-hover: #f7f7f7;
+  --color-background-secondary-default: rgba(0, 0, 0, 0.03);
+  --color-background-secondary-hover: rgba(0, 0, 0, 0.05);
+  --color-background-tertiary-default: rgba(0, 0, 0, 0.06);
+  --color-background-tertiary-hover: rgba(0, 0, 0, 0.09);
+
+  --color-text-primary: rgba(0, 0, 0, 0.88);
+  --color-text-secondary: rgba(0, 0, 0, 0.61);
+  --color-text-tertiary: rgba(0, 0, 0, 0.45);
+  --color-text-placeholder: rgba(0, 0, 0, 0.3);
+  --color-text-disabled: rgba(0, 0, 0, 0.3);
+  --color-text-error-primary: #c4320a;
+  --color-foreground-icon-primary: rgba(0, 0, 0, 0.88);
+  --color-foreground-icon-secondary: rgba(0, 0, 0, 0.45);
+  --color-foreground-icon-tertiary: rgba(0, 0, 0, 0.3);
+
+  --color-separator-border: rgba(0, 0, 0, 0.08);
+  --color-border-button-default: rgba(0, 0, 0, 0.13);
+  --color-border-focus-ring: rgba(0, 96, 226, 0.7);
+
+  --color-accent: #0070d6;
+  --color-chart-1: #0190fe;
+
+  /* Verdicts: text shade, solid for bars and strips, soft for fills. */
+  --color-verdict-pass: #1e8a4f;
+  --color-verdict-pass-solid: #5fc88a;
+  --color-verdict-pass-soft: rgba(95, 200, 138, 0.14);
+  --color-verdict-partial: #b25e00;
+  --color-verdict-partial-solid: #f28a2e;
+  --color-verdict-partial-soft: rgba(242, 138, 46, 0.12);
+  --color-verdict-fail: #c4320a;
+  --color-verdict-fail-solid: #f04438;
+  --color-verdict-fail-soft: rgba(240, 68, 56, 0.1);
+  --color-verdict-running: #0070d6;
+  --color-verdict-running-solid: #0190fe;
+  --color-verdict-running-soft: rgba(1, 144, 254, 0.1);
+  --color-verdict-none: rgba(0, 0, 0, 0.61);
+  --color-verdict-none-fill: rgba(0, 0, 0, 0.1);
+  --color-verdict-none-line: rgba(0, 0, 0, 0.42);
+
+  /* Older status names used across the app; same palette. New code uses the verdict names. */
+  --color-status-lime-text: var(--color-verdict-pass);
+  --color-status-lime-background: var(--color-verdict-pass-soft);
+  --color-status-rose-text: var(--color-verdict-fail);
+  --color-status-rose-background: var(--color-verdict-fail-soft);
+  --color-status-orange-text: var(--color-verdict-partial);
+  --color-status-orange-background: var(--color-verdict-partial-soft);
+  --color-status-yellow-text: #8f6b00;
+  --color-status-yellow-background: rgba(232, 176, 0, 0.14);
+
+  --shadow-card:
+    0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --shadow-popover:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 24px -6px rgba(0, 0, 0, 0.14), 0 2px 6px -2px rgba(0, 0, 0, 0.06);
+}
+
+.dark {
+  --color-background-shell: #0e0e10;
+  --color-background-full: #141416;
+  --color-background-primary-default: #1c1c1e;
+  --color-background-primary-hover: #222225;
+  --color-background-secondary-default: rgba(255, 255, 255, 0.04);
+  --color-background-secondary-hover: rgba(255, 255, 255, 0.06);
+  --color-background-tertiary-default: rgba(255, 255, 255, 0.08);
+  --color-background-tertiary-hover: rgba(255, 255, 255, 0.11);
+
+  --color-text-primary: rgba(255, 255, 255, 0.9);
+  --color-text-secondary: rgba(255, 255, 255, 0.62);
+  --color-text-tertiary: rgba(255, 255, 255, 0.46);
+  --color-text-placeholder: rgba(255, 255, 255, 0.3);
+  --color-text-disabled: rgba(255, 255, 255, 0.3);
+  --color-text-error-primary: #ff8a7a;
+  --color-foreground-icon-primary: rgba(255, 255, 255, 0.9);
+  --color-foreground-icon-secondary: rgba(255, 255, 255, 0.46);
+  --color-foreground-icon-tertiary: rgba(255, 255, 255, 0.3);
+
+  --color-separator-border: rgba(255, 255, 255, 0.09);
+  --color-border-button-default: rgba(255, 255, 255, 0.2);
+  --color-border-focus-ring: rgba(77, 141, 255, 0.8);
+
+  --color-accent: #4fb0fe;
+  --color-chart-1: #4fb0fe;
+
+  --color-verdict-pass: #7dcf9f;
+  --color-verdict-pass-solid: #7dcf9f;
+  --color-verdict-pass-soft: rgba(125, 207, 159, 0.14);
+  --color-verdict-partial: #ffb35c;
+  --color-verdict-partial-solid: #f2a15c;
+  --color-verdict-partial-soft: rgba(242, 161, 92, 0.14);
+  --color-verdict-fail: #ff8a7a;
+  --color-verdict-fail-solid: #ff6b5f;
+  --color-verdict-fail-soft: rgba(255, 107, 95, 0.14);
+  --color-verdict-running: #4fb0fe;
+  --color-verdict-running-solid: #4fb0fe;
+  --color-verdict-running-soft: rgba(79, 176, 254, 0.14);
+  --color-verdict-none: rgba(255, 255, 255, 0.62);
+  --color-verdict-none-fill: rgba(255, 255, 255, 0.14);
+  --color-verdict-none-line: rgba(255, 255, 255, 0.5);
+
+  --color-status-yellow-text: #e6c24d;
+  --color-status-yellow-background: rgba(230, 194, 77, 0.14);
+
+  --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+  --shadow-popover: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 32px -8px rgba(0, 0, 0, 0.6);
+}
+
+/* ----- Type (DESIGN.md section 3). New text utilities also go in utils/cx.ts. ----- */
+
+@utility text-page-title {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+@utility text-section-title {
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 @utility text-section-label {
@@ -32,12 +183,38 @@
   font-weight: var(--text-caption-1-medium--font-weight);
 }
 
+@utility text-stat-value {
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The fill of a run with no verdict: gray hatch, never a color and never empty. The gray under the
+ * lines keeps the shape readable where it is only a few pixels tall.
+ */
+@utility bg-hatch {
+  background-color: var(--color-verdict-none-fill);
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--color-verdict-none-line) 0 1px,
+    transparent 1px 4px
+  );
+}
+
 @utility scrollbar-thin {
   scrollbar-width: thin;
   scrollbar-color: var(--color-separator-border) transparent;
 }
 
-/* ----- From BoardUI styles/globals.css (MIT): base, dark elevation, table, checkbox tick ----- */
+/* The wordmark face, the same rule deepgym.io uses. */
+.font-pixel {
+  font-family: var(--font-geist-pixel-square), var(--font-geist-mono), monospace;
+}
+
+/* ----- Base ----- */
 html,
 body {
   -webkit-font-smoothing: antialiased;
@@ -47,13 +224,13 @@ body {
 }
 html {
   color-scheme: light;
-  background-color: var(--color-background-full);
+  background-color: var(--color-background-shell);
 }
 html.dark {
   color-scheme: dark;
 }
 body {
-  background-color: var(--color-background-full);
+  background-color: var(--color-background-shell);
   color: var(--color-text-primary);
 }
 .dark .shadow-2xs {
@@ -92,19 +269,27 @@ body {
   }
 }
 
-/* In the components layer (BoardUI ships it unlayered) so cell utilities like text colours win. */
+/*
+ * The data table (DESIGN.md section 4): 36px rows, 32px in a compact table, column heads in small
+ * tertiary text on the plain surface. In the components layer so cell utilities like text colors win.
+ */
 @layer components {
   .bui-table {
     @apply w-full border-collapse text-start;
   }
   .bui-table th {
-    @apply px-3 py-2.5 text-start align-middle text-body-medium text-text-tertiary whitespace-nowrap outline-none;
-    background-color: var(--color-background-secondary-default);
-    border-top: 1px solid var(--color-separator-border);
+    @apply h-8 px-3 py-0 text-start align-middle text-caption-1-medium text-text-tertiary whitespace-nowrap outline-none;
     border-bottom: 1px solid var(--color-separator-border);
   }
   .bui-table td {
-    @apply px-3 py-2.5 align-middle text-body-medium text-text-primary outline-none;
+    @apply h-9 px-3 py-0 align-middle text-body-2-regular text-text-primary outline-none;
+  }
+  /* The outer cells line up with the 16px padding of the card the table sits in. */
+  .bui-table :is(th, td):first-child {
+    @apply ps-4;
+  }
+  .bui-table :is(th, td):last-child {
+    @apply pe-4;
   }
   .bui-table tbody tr:not(:last-child) {
     border-bottom: 1px solid var(--color-separator-border);
@@ -117,8 +302,70 @@ body {
   }
   .bui-table.bui-table-sm th,
   .bui-table.bui-table-sm td {
-    @apply px-2.5 py-1.5 text-body-2-medium;
+    @apply h-8 px-2.5;
   }
+}
+
+/*
+ * A strip of headline cards (components/ui/metric-strip.tsx), measured against its own width. Up to
+ * four cards wrap in even rows, so none is left alone beside a gap: four are one row or two rows
+ * of two, three are one row or a stack. Past four a card is at least 9rem wide and wraps as it fits.
+ */
+@layer components {
+  .metric-strip {
+    @apply grid gap-3;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  }
+  .metric-strip:has(> :nth-child(3):last-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .metric-strip:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  @container (width >= 30rem) {
+    .metric-strip:has(> :nth-child(3):last-child) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @container (width >= 44rem) {
+    .metric-strip:has(> :nth-child(4):last-child) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+}
+
+/* React Aria marks rows hoverable only when the table has a row action. */
+.bui-table tbody tr[data-hovered] {
+  cursor: pointer;
+  background-color: var(--color-background-secondary-hover);
+}
+/*
+ * The row whose detail is open beside the table (DataTable's `currentId`): the selected fill and
+ * the accent mark. After the hover rule, so the row keeps its fill under the pointer.
+ */
+.bui-table tbody tr[data-current] {
+  background-color: var(--color-background-tertiary-default);
+}
+.bui-table tbody tr[data-current] > :first-child {
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
+/*
+ * A ghost icon button stands alone (a row's menu, the theme switch). On the dark surfaces its glyph
+ * takes the strength of secondary text: the part's own muted tone is too faint there.
+ */
+.dark .ui-icbc {
+  --ui-icbc-icon: var(--color-text-secondary);
+}
+
+.recharts-wrapper {
+  direction: ltr;
+}
+.recharts-wrapper:focus,
+.recharts-wrapper:focus-visible,
+.recharts-wrapper :focus,
+.recharts-wrapper :focus-visible {
+  outline: none;
 }
 
 @keyframes check-draw {
@@ -133,40 +380,6 @@ body {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   animation: check-draw 200ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
-}
-
-.recharts-wrapper {
-  direction: ltr;
-}
-.recharts-wrapper:focus,
-.recharts-wrapper:focus-visible,
-.recharts-wrapper :focus,
-.recharts-wrapper :focus-visible {
-  outline: none;
-}
-
-/* ----- Console additions ----- */
-
-/*
- * In dark the vendored hover surface and hairline both equal the card surface (neutral-800), so a
- * hovered or selected row, or a divider, inside a card would not show. Lift both to a translucent
- * neutral-700 that reads on the card and on the page panel alike.
- */
-.dark {
-  --color-background-secondary-hover: color-mix(in srgb, var(--color-neutral-700) 60%, transparent);
-  --color-separator-border: color-mix(in srgb, var(--color-neutral-700) 60%, transparent);
-}
-
-/* React Aria marks rows hoverable only when the table has a row action. */
-.bui-table tbody tr[data-hovered] {
-  cursor: pointer;
-  background-color: var(--color-background-secondary-hover);
-}
-
-/* Charts use the console accent first. */
-:root,
-.dark {
-  --color-chart-1: var(--color-accent-400);
 }
 
 @keyframes fade-up {

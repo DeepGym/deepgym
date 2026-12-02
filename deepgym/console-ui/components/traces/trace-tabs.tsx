@@ -1,9 +1,8 @@
 'use client';
 
-import { useMemo } from 'react';
-import { Tab, TabPanel, Tabs } from '@/components/base/tabs/tabs';
+import { useId, useMemo, useState } from 'react';
+import { SegmentedControl } from '@/components/affect/segmented-control-clean';
 import { Card } from '@/components/ui/card';
-import { TabStrip } from '@/components/ui/tab-strip';
 import { fileHistory, screenFrames } from '@/lib/trace';
 import type { TraceDetail } from '@/lib/types';
 import { cx } from '@/utils/cx';
@@ -15,12 +14,14 @@ import { QAPanel } from './qa-panel';
 import { ScreenTab } from './screen-tab';
 import { TimingTab } from './timing-tab';
 
+type TabId = 'screen' | 'files' | 'logs' | 'timing' | 'grade' | 'qa' | 'info';
+
 interface TraceTabsProps {
   detail: TraceDetail;
   /** 0-based position of the selected step. */
   selected: number;
   onSelect: (index: number) => void;
-  /** Height classes for the scrolling panels. */
+  /** Height classes for the scrolling panel. */
   panelClassName?: string;
 }
 
@@ -29,48 +30,49 @@ export function TraceTabs({ detail, selected, onSelect, panelClassName }: TraceT
   const { trace } = detail;
   const hasScreens = useMemo(() => screenFrames(trace).length > 0, [trace]);
   const files = useMemo(() => fileHistory(trace.steps).length, [trace.steps]);
-  const panel = cx('scrollbar-thin overflow-y-auto p-4', panelClassName);
+  const [tab, setTab] = useState<TabId>(hasScreens ? 'screen' : 'grade');
+  const panelId = useId();
+  const tabs: { value: TabId; label: string; count?: number }[] = [
+    ...(hasScreens ? [{ value: 'screen' as const, label: 'Screen' }] : []),
+    { value: 'files', label: 'Files', count: files },
+    { value: 'logs', label: 'Logs' },
+    { value: 'timing', label: 'Timing' },
+    { value: 'grade', label: 'Grade' },
+    { value: 'qa', label: 'QA' },
+    { value: 'info', label: 'Info' },
+  ];
   return (
     <Card flush>
-      <Tabs defaultSelectedKey={hasScreens ? 'screen' : 'grade'} className="gap-0">
-        <TabStrip aria-label="Trace details" className="px-3">
-          {hasScreens && <Tab id="screen">Screen</Tab>}
-          <Tab id="files" count={files}>
-            Files
-          </Tab>
-          <Tab id="logs">Logs</Tab>
-          <Tab id="timing">Timing</Tab>
-          <Tab id="grade">Grade</Tab>
-          <Tab id="qa">QA</Tab>
-          <Tab id="info">Info</Tab>
-        </TabStrip>
-        {hasScreens && (
-          <TabPanel id="screen" className={panel}>
-            <ScreenTab trace={trace} selected={selected} onSelect={onSelect} />
-          </TabPanel>
-        )}
-        <TabPanel id="files" className={panel}>
-          <FilesTab steps={trace.steps} selected={selected} onSelect={onSelect} />
-        </TabPanel>
-        <TabPanel id="logs" className={panel}>
-          <LogsTab trace={trace} />
-        </TabPanel>
-        <TabPanel id="timing" className={panel}>
-          <TimingTab trace={trace} selected={selected} onSelect={onSelect} />
-        </TabPanel>
-        <TabPanel id="grade" className={panel}>
-          <GradeTab detail={detail} />
-        </TabPanel>
-        <TabPanel id="qa" className={panel}>
+      <div className="px-4">
+        <SegmentedControl
+          variant="underline"
+          kind="tabs"
+          className="w-full"
+          aria-label="Trace details"
+          options={tabs.map((option) => ({ ...option, controls: panelId }))}
+          value={tab}
+          onChange={setTab}
+        />
+      </div>
+      <div
+        role="tabpanel"
+        id={panelId}
+        aria-label={tabs.find((option) => option.value === tab)?.label}
+        className={cx('scrollbar-thin overflow-y-auto p-4', panelClassName)}
+      >
+        {tab === 'screen' && <ScreenTab trace={trace} selected={selected} onSelect={onSelect} />}
+        {tab === 'files' && <FilesTab steps={trace.steps} selected={selected} onSelect={onSelect} />}
+        {tab === 'logs' && <LogsTab trace={trace} />}
+        {tab === 'timing' && <TimingTab trace={trace} selected={selected} onSelect={onSelect} />}
+        {tab === 'grade' && <GradeTab detail={detail} />}
+        {tab === 'qa' && (
           <QAPanel
             traceId={detail.id}
             onSelectStep={(step) => onSelect(trace.steps.findIndex((item) => item.index === step))}
           />
-        </TabPanel>
-        <TabPanel id="info" className={panel}>
-          <InfoTab detail={detail} />
-        </TabPanel>
-      </Tabs>
+        )}
+        {tab === 'info' && <InfoTab detail={detail} />}
+      </div>
     </Card>
   );
 }

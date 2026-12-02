@@ -1,6 +1,6 @@
 'use client';
 
-import { RiPlayCircleLine, RiRestartLine, RiStackLine } from '@remixicon/react';
+import { RiRestartLine, RiStackLine } from '@remixicon/react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/base/buttons/button';
@@ -70,7 +70,7 @@ export function RunDetailPage() {
 
   if (!id || error) {
     return (
-      <EmptyState icon={RiPlayCircleLine} title={id ? 'Run not found' : 'No run selected'}>
+      <EmptyState title={id ? 'Run not found' : 'No run selected'}>
         {error && <p className="mb-3">{error}</p>}
         <ButtonLink size="small" variant="secondary" href="/runs/">
           Back to runs
@@ -131,7 +131,7 @@ export function RunDetailPage() {
       {isActive(run) && <RunProgress run={run} />}
       {run.error && (
         <Card title="Error" className="mt-4">
-          <pre className="scrollbar-thin max-h-80 overflow-auto rounded-xl bg-background-secondary-default px-3 py-2 font-mono text-body-2-regular break-words whitespace-pre-wrap text-text-error-primary">
+          <pre className="scrollbar-thin max-h-80 overflow-auto rounded-md bg-background-secondary-default px-3 py-2 font-mono text-body-2-regular break-words whitespace-pre-wrap text-text-error-primary">
             {run.error}
           </pre>
         </Card>

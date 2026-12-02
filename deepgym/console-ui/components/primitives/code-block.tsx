@@ -27,7 +27,7 @@ function highlight(text: string): ReactNode[] {
     let className: string | undefined;
     if (token.startsWith('#')) className = 'text-text-tertiary italic';
     else if (/^["'\d]/.test(token)) className = 'text-status-orange-text';
-    else if (KEYWORDS.has(token)) className = 'text-accent-400';
+    else if (KEYWORDS.has(token)) className = 'text-accent';
     else if (
       text
         .slice(index + token.length)
@@ -74,7 +74,7 @@ export function CodeBlock({ code, filename, diff, wrap, plain, className }: Code
   return (
     <div
       className={cx(
-        'overflow-hidden rounded-2xl border border-border-button-default bg-background-primary-default shadow-card',
+        'overflow-hidden rounded-lg border border-border-button-default bg-background-primary-default shadow-card',
         className,
       )}
     >

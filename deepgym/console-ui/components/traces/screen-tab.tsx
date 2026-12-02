@@ -35,7 +35,7 @@ function Thumb({ frame, path, label, selected, onClick }: ThumbProps) {
       aria-pressed={selected}
       onClick={onClick}
       className={cx(
-        'flex w-28 shrink-0 cursor-pointer flex-col gap-1 rounded-xl p-1 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-border-focus-ring',
+        'flex w-28 shrink-0 cursor-pointer flex-col gap-1 rounded-md p-1 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-border-focus-ring',
         selected ? 'bg-background-secondary-hover' : 'hover:bg-background-secondary-hover',
       )}
     >

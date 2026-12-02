@@ -56,7 +56,7 @@ export function EnvPicker({ envs, selected, onChange }: EnvPickerProps) {
         renderEmptyState={() => (
           <p className="p-3 text-body-2-regular text-text-tertiary">No environment matches</p>
         )}
-        className="scrollbar-thin flex max-h-52 flex-col gap-0.5 overflow-y-auto rounded-xl border border-separator-border bg-background-primary-default p-1 outline-none"
+        className="scrollbar-thin flex max-h-52 flex-col gap-0.5 overflow-y-auto rounded-md border border-separator-border bg-background-primary-default p-1 outline-none"
       >
         {(env) => (
           <ListBoxItem

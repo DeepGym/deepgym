@@ -1,6 +1,5 @@
 'use client';
 
-import { RiRobot2Line } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable, type Paging } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -90,10 +89,7 @@ export function JobsTable({ jobs, paging, loading, error, onOpen }: JobsTablePro
       onRowAction={onOpen}
       serverPaging={paging}
       empty={
-        <EmptyState
-          icon={RiRobot2Line}
-          title={error ? 'Could not load jobs' : loading ? 'Loading jobs' : 'No jobs yet'}
-        >
+        <EmptyState title={error ? 'Could not load jobs' : loading ? 'Loading jobs' : 'No jobs yet'}>
           {error ?? (loading ? null : 'Run a model or agent over environments with New job (press N).')}
         </EmptyState>
       }

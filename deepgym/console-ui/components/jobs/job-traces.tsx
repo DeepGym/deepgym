@@ -1,6 +1,6 @@
 'use client';
 
-import { RiSearchLine, RiTimelineView } from '@remixicon/react';
+import { RiSearchLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -130,11 +130,7 @@ export function JobTraces({ job }: { job: JobDetail }) {
         data={shown}
         columns={columns}
         onRowAction={(row) => row.trace_id && router.push(traceHref(row.trace_id))}
-        empty={
-          <EmptyState icon={RiTimelineView} title="No runs match">
-            Change the verdict filter or the search.
-          </EmptyState>
-        }
+        empty={<EmptyState title="No runs match">Change the verdict filter or the search.</EmptyState>}
       />
     </Card>
   );

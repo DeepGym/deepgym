@@ -1,6 +1,6 @@
 'use client';
 
-import { RiAddLine, RiCompass3Line, RiFolderDownloadLine, RiListCheck3 } from '@remixicon/react';
+import { RiAddLine, RiCompass3Line, RiFolderDownloadLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useRouter } from 'next/navigation';
 import { Button, ButtonLink } from '@/components/base/buttons/button';
@@ -138,7 +138,7 @@ export function TaskSetsPage() {
             !data && !error ? (
               <Loading label="Loading task sets" />
             ) : (
-              <EmptyState icon={RiListCheck3} title={error ? 'Could not load task sets' : 'No task sets yet'}>
+              <EmptyState title={error ? 'Could not load task sets' : 'No task sets yet'}>
                 {error ?? <GetStarted onImport={() => setImporting('harbor')} />}
               </EmptyState>
             )

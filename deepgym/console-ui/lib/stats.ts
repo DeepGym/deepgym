@@ -12,10 +12,6 @@ export const DEFAULT_RANGE: Range = '7d';
 export const parseRange = (value: string | null): Range =>
   value !== null && Object.hasOwn(RANGES, value) ? (value as Range) : DEFAULT_RANGE;
 
-/** Share of finished runs that passed, a run without a verdict counting as failed; null before any finished. */
-export const passRate = (totals: RunTotals): number | null =>
-  totals.finished ? totals.passed / totals.finished : null;
-
 /** Share of the judged runs that passed, or null before any was judged. */
 export const judgedPassRate = (totals: RunTotals): number | null =>
   totals.judged_count ? totals.passed / totals.judged_count : null;
@@ -91,8 +87,8 @@ export function etaNote(elapsedMs: number, typicalMs: number | null): string {
     : `Taking longer than usual (typically ${formatDuration(typicalMs)})`;
 }
 
-/** Environments needing attention first: lowest pass rate, those with no finished run last; then most runs. */
+/** Environments needing attention first: lowest judged pass rate, those with no judged run last; then most runs. */
 export function worstFirst<T extends RunTotals>(rows: T[]): T[] {
-  const rank = (row: T) => passRate(row) ?? Number.POSITIVE_INFINITY;
+  const rank = (row: T) => judgedPassRate(row) ?? Number.POSITIVE_INFINITY;
   return rows.toSorted((a, b) => rank(a) - rank(b) || b.runs - a.runs);
 }

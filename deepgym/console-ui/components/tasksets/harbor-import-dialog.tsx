@@ -35,7 +35,7 @@ function LeftOut({ result, onOpen }: { result: HarborImport; onOpen: () => void 
         <span className="text-text-primary">{taskset.name}</span>. These {invalid.length} folders are not
         valid Harbor tasks and were left out:
       </p>
-      <ul className="flex flex-col gap-2 rounded-xl bg-background-secondary-default p-3">
+      <ul className="flex flex-col gap-2 rounded-md bg-background-secondary-default p-3">
         {invalid.map((task) => (
           <li key={task.folder} className="flex flex-col gap-0.5">
             <span className="font-mono text-body-2-medium text-text-primary">{task.folder}</span>

@@ -20,6 +20,7 @@ except ImportError as _exc:
         'FastAPI is required for the DeepGym UI. Install with: pip install "deepgym[server]"'
     ) from _exc
 
+from deepgym import __version__
 from deepgym.console import (
     calibration,
     datasets,
@@ -37,6 +38,7 @@ from deepgym.console import (
     trace_qa,
     traces,
 )
+from deepgym.console.api_reference import api_reference
 from deepgym.console.datasets import DEFAULT_DATASETS_DIR
 from deepgym.console.db import DEFAULT_DB_PATH
 from deepgym.console.episode_store import EpisodeStore
@@ -46,7 +48,7 @@ from deepgym.console.label_store import LabelStore
 from deepgym.console.queue_store import QueueStore
 from deepgym.console.run_store import RunStore
 from deepgym.console.runner import Runner
-from deepgym.console.security import TokenedStaticFiles, require_console_access
+from deepgym.console.security import TOKEN_HEADER, TokenedStaticFiles, require_console_access
 from deepgym.console.taskset_store import TaskSetStore
 from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_views import TraceFiles
@@ -60,6 +62,12 @@ MISSING_UI_MESSAGE = (
     'install bun first (a separate tool that pip does not install), then run:\n'
     '  cd deepgym/console-ui && bun install && bun run build\n'
     'bun install downloads packages from the npm registry, so it needs network access.'
+)
+API_DESCRIPTION = (
+    f'Every call under `/api` needs the launch token in the `{TOKEN_HEADER}` header. '
+    'Calls tried from this page send it. From a script, start `deepgym console` with '
+    '`DEEPGYM_CONSOLE_TOKEN` set to a secret of your own and send that value. '
+    'A POST, PUT or PATCH also needs `Content-Type: application/json`, with or without a body.'
 )
 
 
@@ -120,7 +128,16 @@ def create_app(
         runner.shutdown()
         job_runner.shutdown()
 
-    app = FastAPI(title='DeepGym UI', lifespan=lifespan)
+    # FastAPI's own reference pages run whatever a CDN serves, unpinned, in this origin, where a
+    # script can read the launch token: /docs is replaced by api_reference and /redoc is off.
+    app = FastAPI(
+        title='DeepGym UI',
+        description=API_DESCRIPTION,
+        version=__version__,
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
+    )
     app.state.runs = run_store
     app.state.episodes = EpisodeStore(db_path)
     app.state.tasksets = TaskSetStore(db_path)
@@ -159,6 +176,7 @@ def create_app(
     ):
         api.include_router(module.router)
     app.include_router(api)
+    app.add_api_route('/docs', api_reference, include_in_schema=False)
 
     if static_dir is not None or ui_built():
         app.mount('/', TokenedStaticFiles(static_dir or STATIC_DIR, app.state.token), name='ui')

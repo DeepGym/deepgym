@@ -1,76 +1,108 @@
 'use client';
 
-import { RiAddLine, RiPulseLine } from '@remixicon/react';
 import { useRouter } from 'next/navigation';
-import { Button, ButtonLink } from '@/components/base/buttons/button';
-import { TaskRows } from '@/components/primitives/task-rows';
-import { KpiTiles } from '@/components/runs/run-stats';
+import { useState } from 'react';
+import { Button } from '@/components/affect/button-clean';
 import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { Notice } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
-import { RangeControl, useRange } from '@/components/ui/range-control';
-import { QAStatusBadge, RunVerdictBadge } from '@/components/ui/status-badge';
+import { RangeControl, type StatsWindow } from '@/components/ui/range-control';
 import { useApi } from '@/lib/api';
-import { timeAgo } from '@/lib/format';
-import { RANGES } from '@/lib/stats';
-import type { QAReport, RunPage, RunStats } from '@/lib/types';
-import { recentActivity } from '@/lib/verdict';
+import { DEFAULT_RANGE, parseRange, RANGES, type Range } from '@/lib/stats';
+import type { EnvironmentSummary, QAReport, RunStats, TracePage } from '@/lib/types';
+import { usePhone } from '@/lib/use-phone';
+import { useQueryParam } from '@/lib/use-query-param';
 import { EnvHealth } from './env-health';
+import { EnvironmentList } from './environment-list';
+import { FirstGym } from './first-gym';
+import { OverviewStats } from './overview-stats';
+import { QAGateCard } from './qa-gate-card';
+import { COUNTED_TRACES, RecentTraces } from './recent-traces';
 
-/** Home: KPIs for the chosen window (?range=) vs the one before, environment health, and recent activity. */
+const PERIODS: readonly StatsWindow[] = [...(Object.keys(RANGES) as Range[]), 'all'];
+
+const statsPath = (period: StatsWindow) =>
+  period === 'all' ? '/runs/stats' : `/runs/stats?hours=${RANGES[period]}`;
+
+/** The last value that was not undefined, so a refetch for another period keeps the page filled. */
+function useLast<T>(value: T | undefined): T | undefined {
+  const [last, setLast] = useState(value);
+  if (value !== undefined && value !== last) setLast(value);
+  return value ?? last;
+}
+
+/**
+ * Home: four headline facts, the newest traces with the QA gate beside them, then each
+ * environment's runs for a period (?range=). With no period in the URL it shows the last 7 days,
+ * or every run when those 7 days are empty, so the page opens on data whenever there is any. A
+ * period picked by hand is always written to the URL, the 7 days too: left to the default, an empty
+ * week could never be picked. Until the first run there is no period to pick, and the environments
+ * stand where their runs will be. A new install gets the way to a first gym instead.
+ *
+ * The sections are laid out by the room the page has, not the window: the QA gate stands beside
+ * the traces only where both fit without cutting a name, and goes under them otherwise.
+ */
 export function OverviewPage() {
   const router = useRouter();
-  const [range, setRange] = useRange();
-  const { data: stats, error } = useApi<RunStats>(`/runs/stats?hours=${RANGES[range]}`, 5000);
-  const { data: latest } = useApi<RunPage>('/runs?limit=10', 5000);
-  const { data: reports } = useApi<QAReport[]>('/qa', 15_000);
-  const activity = recentActivity(latest?.runs ?? [], reports ?? [], 10);
+  const [param, setParam] = useQueryParam('range');
+  const chosen: StatsWindow | null = param === null ? null : param === 'all' ? 'all' : parseRange(param);
+  const ever = useApi<RunStats>('/runs/stats', 5000);
+  const recent = useApi<RunStats>(chosen === 'all' ? null : statsPath(chosen ?? DEFAULT_RANGE), 5000);
+  const qa = useApi<QAReport[]>('/qa', 15_000);
+  const traces = useApi<TracePage>(`/trace-files?limit=${COUNTED_TRACES}`, 5000);
+
+  const emptyDefault = chosen === null && recent.data?.current.runs === 0;
+  const period: StatsWindow = chosen ?? (emptyDefault && ever.data?.current.runs ? 'all' : DEFAULT_RANGE);
+  const stats = useLast(period === 'all' ? ever.data : recent.data);
+  const statsError = ever.error ?? recent.error;
+  const loaded = Boolean(stats && ever.data && qa.data && traces.data);
+  const failed = Boolean(statsError ?? qa.error ?? traces.error);
+  const noRuns = ever.data?.current.runs === 0;
+  const isNew = loaded && noRuns && qa.data?.length === 0 && traces.data?.total === 0;
+  const environments = useApi<EnvironmentSummary[]>(noRuns ? '/environments' : null);
+  const environmentList = <EnvironmentList environments={environments.data} error={environments.error} />;
+  // A phone's top bar has room for the one button, so there the period is the first row of the page.
+  const phone = usePhone();
+  const range = !noRuns && (
+    <RangeControl value={period} options={PERIODS} onChange={setParam} fullWidth={phone} />
+  );
 
   return (
     <>
       <PageHeader
         title="Overview"
-        description="Runs, pass rates and errors across environments, compared with the window before."
         actions={
           <>
-            <RangeControl value={range} onChange={setRange} />
-            <Button leadingIcon={RiAddLine} onClick={() => router.push('/runs/?new=1')}>
+            {!phone && range}
+            {/* Top bar actions are small (DESIGN.md, section 4): the content leads, not its button. */}
+            <Button variant="primary" size="sm" onClick={() => router.push('/runs/?new=1')}>
               New run
             </Button>
           </>
         }
       />
-      <KpiTiles stats={stats} range={range} />
-      <div className="mt-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
-        <EnvHealth environments={stats?.environments} error={error} />
-        <Card
-          title="Recent activity"
-          flush
-          actions={
-            <ButtonLink size="small" variant="secondary" href="/runs/">
-              All runs
-            </ButtonLink>
-          }
-        >
-          {activity.length ? (
-            <TaskRows
-              rows={activity.map((item) => ({
-                ...item,
-                meta: timeAgo(item.at),
-                badge:
-                  'run' in item ? <RunVerdictBadge run={item.run} /> : <QAStatusBadge status={item.qa} />,
-              }))}
-            />
-          ) : latest && reports ? (
-            <EmptyState icon={RiPulseLine} title="No activity yet">
-              Runs and QA verdicts show up here as they happen.
-            </EmptyState>
-          ) : (
-            <Loading label="Loading activity" />
-          )}
+      {isNew ? (
+        <div className="@container flex flex-col gap-3">
+          <FirstGym />
+          {environmentList}
+        </div>
+      ) : !loaded && !failed ? (
+        <Card>
+          <Loading label="Loading overview" />
         </Card>
-      </div>
+      ) : (
+        <div className="@container flex flex-col gap-3">
+          {phone && range}
+          {statsError && <Notice tone="error">Could not load run totals: {statsError}</Notice>}
+          <OverviewStats stats={stats} reports={qa.data} />
+          <div className="grid grid-cols-1 gap-3 @min-[66rem]:grid-cols-[minmax(0,1fr)_24rem]">
+            <RecentTraces page={traces.data} error={traces.error} />
+            <QAGateCard reports={qa.data} error={qa.error} />
+          </div>
+          {noRuns ? environmentList : <EnvHealth environments={stats?.environments} error={statsError} />}
+        </div>
+      )}
     </>
   );
 }

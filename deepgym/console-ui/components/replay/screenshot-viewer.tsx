@@ -60,7 +60,7 @@ export function ScreenshotViewer({ path, alt, point }: ScreenshotViewerProps) {
 
   if (path === null) {
     return (
-      <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border-button-default text-body-2-regular text-text-tertiary">
+      <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-button-default text-body-2-regular text-text-tertiary">
         <RiImageLine aria-hidden className="size-5" />
         No screenshot at this step
       </div>
@@ -69,7 +69,7 @@ export function ScreenshotViewer({ path, alt, point }: ScreenshotViewerProps) {
 
   return (
     <div
-      className="relative w-full overflow-hidden rounded-2xl border border-border-button-default bg-background-secondary-default"
+      className="relative w-full overflow-hidden rounded-lg border border-border-button-default bg-background-secondary-default"
       style={{ aspectRatio: size ? `${size.w} / ${size.h}` : '4 / 3' }}
     >
       <AnimatePresence initial={false} mode="popLayout">
@@ -107,7 +107,7 @@ export function ScreenshotViewer({ path, alt, point }: ScreenshotViewerProps) {
       {point && url && size?.url === url && (
         <span
           aria-hidden
-          className="pointer-events-none absolute size-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-accent-400 bg-accent-400/20 shadow-[0_0_0_4px_color-mix(in_srgb,var(--color-accent-400)_25%,transparent)]"
+          className="pointer-events-none absolute size-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-accent bg-accent/20 shadow-[0_0_0_4px_color-mix(in_srgb,var(--color-accent)_25%,transparent)]"
           style={{ left: `${(point.x / size.w) * 100}%`, top: `${(point.y / size.h) * 100}%` }}
         />
       )}

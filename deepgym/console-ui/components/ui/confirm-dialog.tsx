@@ -1,9 +1,7 @@
 'use client';
 
-import { RiDeleteBinLine } from '@remixicon/react';
 import { type ReactNode, useState } from 'react';
-import { Button } from '@/components/base/buttons/button';
-import { Modal } from '@/components/ui/overlay';
+import { AlertDialog } from '@/components/affect/dialog-clean';
 import { errorText } from '@/lib/api';
 
 interface ConfirmDialogProps {
@@ -28,44 +26,32 @@ export function ConfirmDialog({
   onConfirm,
 }: ConfirmDialogProps) {
   const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
   const close = () => {
     setError(undefined);
     onClose();
   };
-
+  // The dialog stays open while the promise is pending and when it rejects, so rethrow after noting why.
   const confirm = async () => {
-    setBusy(true);
     setError(undefined);
     try {
       await onConfirm();
-      close();
     } catch (caught) {
       setError(errorText(caught));
-    } finally {
-      setBusy(false);
+      throw caught;
     }
   };
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={close}
+    <AlertDialog
+      open={isOpen}
+      onOpenChange={(open) => !open && close()}
       title={title}
-      className="max-w-md"
-      footer={
-        <>
-          <Button variant="secondary" onClick={close}>
-            Cancel
-          </Button>
-          <Button variant="danger" leadingIcon={RiDeleteBinLine} disabled={busy} onClick={confirm}>
-            {confirmLabel}
-          </Button>
-        </>
-      }
+      confirmLabel={confirmLabel}
+      danger
+      onConfirm={confirm}
     >
       <div className="text-body-regular text-text-secondary">{children}</div>
       {error && <p className="mt-3 text-body-2-medium text-text-error-primary">{error}</p>}
-    </Modal>
+    </AlertDialog>
   );
 }

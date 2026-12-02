@@ -6,7 +6,6 @@ import {
   medianDuration,
   noVerdictShare,
   parseRange,
-  passRate,
   worstFirst,
 } from './stats';
 import type { RunSummary, RunTotals } from './types';
@@ -47,24 +46,22 @@ test('range from the URL falls back to 7d', () => {
   expect(parseRange('toString')).toBe('7d');
 });
 
-test('pass rate counts finished runs only', () => {
-  expect(passRate(totals(5, 4, 3))).toBe(0.75);
-  expect(passRate(totals(2, 0, 0))).toBeNull();
-});
-
-test('runs without a verdict lower the pass rate and only the judged rate leaves them out', () => {
-  // Two more runs that broke their verifier: the headline drops from 75% to 60%, never rises.
-  expect(passRate(totals(8, 8, 6))).toBe(0.75);
-  expect(passRate(totals(10, 10, 6, 2))).toBe(0.6);
+test('the pass rate is of the judged runs: one without a verdict is left out, never counted as failed', () => {
+  expect(judgedPassRate(totals(5, 4, 3))).toBe(0.75);
+  // Two more runs that broke their verifier leave the rate where it was.
+  expect(judgedPassRate(totals(8, 8, 6))).toBe(0.75);
   expect(judgedPassRate(totals(10, 10, 6, 2))).toBe(0.75);
   expect(noVerdictShare(totals(10, 10, 6, 2))).toBe(0.2);
+  // Before any run was judged there is no rate.
+  expect(judgedPassRate(totals(2, 0, 0))).toBeNull();
   expect(judgedPassRate(totals(2, 2, 0, 2))).toBeNull();
 });
 
-test('worst pass rate first, unfinished last, ties by most runs', () => {
+test('worst judged pass rate first, nothing judged last, ties by most runs', () => {
   const rows = [
     { ...totals(4, 4, 4), environment: 'healthy' },
     { ...totals(2, 0, 0), environment: 'pending' },
+    { ...totals(6, 6, 0, 6), environment: 'no-verdict-only' },
     { ...totals(3, 2, 1), environment: 'half-small' },
     { ...totals(9, 4, 2), environment: 'half-big' },
     { ...totals(5, 5, 0), environment: 'broken' },
@@ -74,6 +71,7 @@ test('worst pass rate first, unfinished last, ties by most runs', () => {
     'half-big',
     'half-small',
     'healthy',
+    'no-verdict-only',
     'pending',
   ]);
 });

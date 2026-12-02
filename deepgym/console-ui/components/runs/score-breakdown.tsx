@@ -1,6 +1,6 @@
 'use client';
 
-import { RiArrowDownSLine, RiListCheck3 } from '@remixicon/react';
+import { RiArrowDownSLine } from '@remixicon/react';
 import { useId, useState } from 'react';
 import { Chip } from '@/components/base/badges/chip';
 import { Card } from '@/components/ui/card';
@@ -51,7 +51,7 @@ export function ScoreBreakdown({ result }: { result: RunResult }) {
         </Notice>
       </div>
       {Object.keys(components).length === 0 && cases.length === 0 && (
-        <EmptyState icon={RiListCheck3} title="This verifier reports no reward components or cases" />
+        <EmptyState title="This verifier reports no reward components or cases" />
       )}
       <RewardComponents components={components} />
       {cases.length > 0 && (

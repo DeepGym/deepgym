@@ -1,6 +1,5 @@
 'use client';
 
-import { RiRouteLine } from '@remixicon/react';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { ToolCallGroup } from '@/components/affect/tool-call-card';
 import { Card } from '@/components/ui/card';
@@ -114,7 +113,7 @@ export function Transcript({ detail, selected, onSelect, className }: Transcript
         />
       ))}
       {trace.steps.length === 0 && (
-        <EmptyState icon={RiRouteLine} title="No actions recorded">
+        <EmptyState title="No actions recorded">
           {detail.finished_at === null
             ? 'The episode has not acted yet.'
             : 'The episode ended before acting.'}

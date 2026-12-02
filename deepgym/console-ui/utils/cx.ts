@@ -34,10 +34,13 @@ const TEXT_STYLE_SUFFIXES = TEXT_FAMILIES.flatMap((family) =>
   TEXT_WEIGHTS.map((weight) => `${family}-${weight}`),
 );
 
+/** Text utilities defined with @utility in app/globals.css (DESIGN.md section 3). */
+const SEMANTIC_TEXT_STYLES = ["page-title", "section-title", "section-label", "stat-value"] as const;
+
 const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
-      "font-size": [{ text: TEXT_STYLE_SUFFIXES }],
+      "font-size": [{ text: [...TEXT_STYLE_SUFFIXES, ...SEMANTIC_TEXT_STYLES] }],
     },
   },
 });

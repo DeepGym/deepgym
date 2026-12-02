@@ -1,17 +1,17 @@
 import { RiSearchLine } from '@remixicon/react';
-import { Kbd } from '@/components/base/kbd/kbd';
+import { Kbd } from '@/components/affect/kbd-clean';
 
-/** Opens the command palette; shows its ⌘K shortcut. */
+/** Opens the command palette; shows its shortcut. */
 export function SearchButton({ onPress }: { onPress: () => void }) {
   return (
     <button
       type="button"
       onClick={onPress}
-      className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg bg-background-tertiary-default ps-2.5 pe-1.5 text-body-regular text-text-tertiary outline-none transition-colors hover:bg-background-tertiary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+      className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md border border-separator-border bg-background-primary-default ps-2 pe-1.5 text-body-2-regular text-text-tertiary outline-none transition-colors hover:border-border-button-default focus-visible:ring-2 focus-visible:ring-border-focus-ring"
     >
-      <RiSearchLine aria-hidden className="size-4 text-foreground-icon-secondary" />
+      <RiSearchLine aria-hidden className="size-3.5 shrink-0" />
       <span className="flex-1 text-start">Search</span>
-      <Kbd>⌘K</Kbd>
+      <Kbd keys={['mod', 'K']} />
     </button>
   );
 }

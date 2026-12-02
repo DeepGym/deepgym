@@ -2,7 +2,11 @@
 
 import { useEffect, useRef } from 'react';
 
-function isTyping(target: EventTarget | null): boolean {
+/** How long after the first key of a two-key shortcut the second key still counts. */
+export const CHORD_WINDOW_MS = 1000;
+
+/** True when the key press went to a text field, so shortcuts stay out of the way. */
+export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 }
@@ -29,7 +33,7 @@ export function useHotkey(key: string, handler: () => void, enabled = true): voi
       }
       if (event.key === first) {
         armedAt = Date.now();
-      } else if (event.key === second && Date.now() - armedAt < 1000) {
+      } else if (event.key === second && Date.now() - armedAt < CHORD_WINDOW_MS) {
         armedAt = 0;
         event.preventDefault();
         latest.current();

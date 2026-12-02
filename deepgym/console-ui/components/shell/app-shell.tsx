@@ -1,13 +1,16 @@
 'use client';
 
-import Link from 'next/link';
+import { RiArrowDownSLine, RiSearchLine } from '@remixicon/react';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useState } from 'react';
-import { isActive, NAV, type NavItem } from '@/lib/nav';
+import { Button } from '@/components/affect/button-clean';
+import { DropdownMenu } from '@/components/affect/dropdown-menu-clean';
+import { IconButton } from '@/components/affect/icon-button-clean';
+import { PhoneBarActions } from '@/components/ui/page-header';
+import { isActive, NAV, NAV_GROUPS, type NavItem } from '@/lib/nav';
 import { useHotkey } from '@/lib/use-hotkey';
-import { cx } from '@/utils/cx';
 import { CommandPalette } from './command-palette';
-import { SearchButton } from './search-button';
+import { Logo } from './logo';
 import { Sidebar } from './sidebar';
 import { ThemeToggle } from './theme-toggle';
 
@@ -17,10 +20,57 @@ function NavChord({ item }: { item: NavItem }) {
   return null;
 }
 
-/** Page frame: sidebar on the window background, pages in an inset panel; a top bar on phones. */
-export function AppShell({ children }: { children: ReactNode }) {
+interface MobileBarProps {
+  onSearch: () => void;
+  /** Takes the element a top-level page's actions are put in. */
+  actionsRef: (element: HTMLElement | null) => void;
+}
+
+/**
+ * The bar that stands in for the sidebar on a phone: the wordmark, the pages in a menu, the page's
+ * actions, search, theme. Actions too wide for the line take a second one.
+ */
+function MobileBar({ onSearch, actionsRef }: MobileBarProps) {
   const pathname = usePathname();
+  const router = useRouter();
+  const current = NAV.find((item) => isActive(item.href, pathname));
+  return (
+    <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-separator-border px-3 py-1.5 md:hidden">
+      <Logo className="text-lg" />
+      <DropdownMenu
+        aria-label="Pages"
+        items={NAV_GROUPS.flatMap((group, groupIndex) =>
+          group.items.map((item, index) => ({
+            label: item.label,
+            icon: <item.icon />,
+            checked: item === current,
+            divider: groupIndex > 0 && index === 0,
+            onSelect: () => router.push(item.href),
+          })),
+        )}
+        trigger={({ triggerProps }) => (
+          <Button variant="ghost" size="sm" iconRight={<RiArrowDownSLine />} {...triggerProps}>
+            {current?.label ?? 'Pages'}
+          </Button>
+        )}
+      />
+      <div ref={actionsRef} className="ms-auto flex items-center gap-2" />
+      <div className="flex items-center gap-1">
+        <IconButton size="sm" icon={<RiSearchLine />} label="Search" onClick={onSearch} />
+        <ThemeToggle />
+      </div>
+    </header>
+  );
+}
+
+/**
+ * Page frame: the sidebar on the window background and the pages in one inset panel that uses the
+ * whole width. A page's own top bar (PageHeader) sticks to the top of the panel; on a phone its
+ * actions go into the bar that stands in for the sidebar.
+ */
+export function AppShell({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [phoneBarActions, setPhoneBarActions] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -41,38 +91,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="hidden w-60 shrink-0 md:block">
         <Sidebar onSearch={() => setPaletteOpen(true)} />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col md:py-2 md:pe-2">
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background-full md:rounded-2xl md:border md:border-separator-border">
-          <header className="flex h-14 shrink-0 items-center gap-3 border-b border-separator-border px-4 md:hidden">
-            <SearchButton onPress={() => setPaletteOpen(true)} />
-            <ThemeToggle />
-          </header>
-          <nav
-            aria-label="Pages"
-            className="scrollbar-thin flex shrink-0 gap-1 overflow-x-auto border-b border-separator-border px-4 py-2 md:hidden"
-          >
-            {NAV.map((item) => {
-              const active = isActive(item.href, pathname);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? 'page' : undefined}
-                  className={cx(
-                    'flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-body-2-medium',
-                    active
-                      ? 'bg-background-secondary-hover text-text-primary'
-                      : 'text-text-secondary hover:bg-background-secondary-hover',
-                  )}
-                >
-                  <item.icon aria-hidden className="size-4" />
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
+      <div className="flex min-w-0 flex-1 flex-col md:py-1.5 md:pe-1.5">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background-full md:rounded-xl md:border md:border-separator-border">
+          <MobileBar onSearch={() => setPaletteOpen(true)} actionsRef={setPhoneBarActions} />
           <main className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto w-full max-w-[1440px] px-4 pt-4 pb-12 md:px-8 md:pt-6">{children}</div>
+            <PhoneBarActions value={phoneBarActions}>
+              <div className="p-4">{children}</div>
+            </PhoneBarActions>
           </main>
         </div>
       </div>

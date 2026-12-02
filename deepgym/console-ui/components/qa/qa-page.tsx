@@ -1,6 +1,5 @@
 'use client';
 
-import { RiShieldCheckLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { CodeBlock } from '@/components/primitives/code-block';
 import { Card } from '@/components/ui/card';
@@ -61,7 +60,7 @@ const QA_COMMAND = 'deepgym qa --all';
 function NoReports() {
   return (
     <>
-      <EmptyState icon={RiShieldCheckLine} title="No QA reports yet">
+      <EmptyState title="No QA reports yet">
         QA checks that an environment is fit to train on before you spend compute on it: its reference
         solution scores 1.0 on every rerun, empty and stub solutions earn nothing, and heuristic reward hacks
         fail. Multi-turn environments replay their reference episode and an agent that quits at once. Check
@@ -102,9 +101,7 @@ export function QAPage() {
       ) : (
         <Card>
           {error ? (
-            <EmptyState icon={RiShieldCheckLine} title="Could not load QA reports">
-              {error}
-            </EmptyState>
+            <EmptyState title="Could not load QA reports">{error}</EmptyState>
           ) : data ? (
             <NoReports />
           ) : (

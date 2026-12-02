@@ -1,6 +1,6 @@
 'use client';
 
-import { RiDeleteBinLine, RiEditLine, RiListCheck3 } from '@remixicon/react';
+import { RiDeleteBinLine, RiEditLine } from '@remixicon/react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/base/buttons/button';
@@ -52,7 +52,7 @@ function LeaderboardTab({ id }: { id: string }) {
     <>
       <UnreadableNote count={data?.unreadable_traces} />
       <LeaderboardKpis board={data} />
-      <Card flush>
+      <Card flush className="mt-4">
         <LeaderboardTable board={data} error={error} />
       </Card>
     </>
@@ -94,7 +94,7 @@ export function TaskSetDetailPage() {
 
   if (!id || error) {
     return (
-      <EmptyState icon={RiListCheck3} title={id ? 'Task set not found' : 'No task set selected'}>
+      <EmptyState title={id ? 'Task set not found' : 'No task set selected'}>
         {error && <p className="mb-3">{error}</p>}
         <ButtonLink size="small" variant="secondary" href="/tasksets/">
           Back to task sets

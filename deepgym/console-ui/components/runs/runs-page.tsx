@@ -15,7 +15,7 @@ import { RangeControl, useRange } from '@/components/ui/range-control';
 import { Stat } from '@/components/ui/stat';
 import { useApi } from '@/lib/api';
 import { RANGES } from '@/lib/stats';
-import { RUN_MODES, type RunPage, type RunStats } from '@/lib/types';
+import { RUN_PROVIDERS, type RunPage, type RunStats } from '@/lib/types';
 import { useHotkey } from '@/lib/use-hotkey';
 import { usePagedApi } from '@/lib/use-paged-api';
 import { useQueryParam } from '@/lib/use-query-param';
@@ -24,7 +24,6 @@ import { FailureModes, KpiTiles, ScoreDistribution } from './run-stats';
 import { RunsTable } from './runs-table';
 
 const STATUSES = ['all', 'queued', 'running', 'completed', 'failed'] as const;
-const PROVIDERS = RUN_MODES.filter((mode) => mode !== 'auto');
 
 /**
  * Stats for the chosen window (?range=) with deltas, and the runs table, a server page at a time,
@@ -96,7 +95,7 @@ export function RunsPage() {
               ))}
             </SegmentedControl>
           </div>
-          <FilterSelect label="providers" value={provider} options={[...PROVIDERS]} onChange={setProvider} />
+          <FilterSelect label="providers" value={provider} options={RUN_PROVIDERS} onChange={setProvider} />
           {environment && <FilterChip label={environment} onClear={() => setEnvironment(null)} />}
           {group && <FilterChip label={`eval ${group}`} onClear={() => setGroup(null)} />}
           <span className="ms-auto font-mono text-caption-1-medium text-text-tertiary">

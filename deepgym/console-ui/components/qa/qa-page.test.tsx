@@ -60,6 +60,8 @@ test('shows a loading state, never "no reports", until the reports arrive', asyn
   fakeFetch();
   await render(<QAPage />);
 
-  expect(document.querySelector('[role="status"]')?.textContent).toContain('Loading QA reports');
+  expect(document.querySelector('[role="status"]')?.getAttribute('aria-label')).toContain(
+    'Loading QA reports',
+  );
   expect(document.body.textContent).not.toContain('No QA reports yet');
 });

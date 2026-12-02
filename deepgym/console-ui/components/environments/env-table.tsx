@@ -1,6 +1,5 @@
 'use client';
 
-import { RiStackLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -91,7 +90,7 @@ export function EnvTable({ rows, loading, onOpen }: EnvTableProps) {
         loading ? (
           <Loading label="Loading environments" />
         ) : (
-          <EmptyState icon={RiStackLine} title="No environments match">
+          <EmptyState title="No environments match">
             Clear the search or filters to see every environment.
           </EmptyState>
         )

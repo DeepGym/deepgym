@@ -1,3 +1,4 @@
+import { MetricStrip } from '@/components/ui/metric-strip';
 import { Stat } from '@/components/ui/stat';
 import { formatPercent, formatScore } from '@/lib/format';
 import { passAtK } from '@/lib/stats';
@@ -40,7 +41,7 @@ export function LeaderboardKpis({ board }: { board: Leaderboard | undefined }) {
   const value = (text: string) => (board ? text : '-');
 
   return (
-    <div className="mb-4 grid grid-cols-2 gap-4 md:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+    <MetricStrip>
       <Stat label="Best mean score" value={value(formatScore(mean?.value))} hint={modelName(mean)} />
       <Stat label="Best pass@1" value={value(formatPercent(first?.value ?? null))} hint={modelName(first)} />
       <Stat
@@ -58,6 +59,6 @@ export function LeaderboardKpis({ board }: { board: Leaderboard | undefined }) {
         value={value(String(noVerdict))}
         hint={attempts ? `${formatPercent(noVerdict / attempts)} of attempts, never scored` : 'never scored'}
       />
-    </div>
+    </MetricStrip>
   );
 }

@@ -3,9 +3,9 @@ import { scoreTone, type Tone } from '@/lib/verdict';
 import { cx } from '@/utils/cx';
 
 const FILL: Record<Tone, string> = {
-  good: 'bg-status-lime-text',
-  warn: 'bg-status-yellow-text',
-  bad: 'bg-status-rose-text',
+  good: 'bg-verdict-pass-solid',
+  warn: 'bg-verdict-partial-solid',
+  bad: 'bg-verdict-fail-solid',
 };
 
 /** Score in [0, 1] as a thin bar in the ScoreChip bands plus its value; a dash while unknown. */

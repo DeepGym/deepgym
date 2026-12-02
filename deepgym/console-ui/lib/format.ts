@@ -35,6 +35,9 @@ export function formatPercent(fraction: number | null): string {
   return fraction === null ? '-' : `${Math.round(fraction * 100)}%`;
 }
 
+/** A count with its noun, in the singular for exactly one: "1 run", "0 runs", "12 runs". */
+export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
 /** Case-insensitive match of `query` against any of `fields`. */
 export function matches(query: string, ...fields: (string | undefined)[]): boolean {
   const needle = query.trim().toLowerCase();

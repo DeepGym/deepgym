@@ -2,7 +2,7 @@
 
 import { RiMoonLine, RiSunLine } from '@remixicon/react';
 import { useTheme } from 'next-themes';
-import { IconButton } from '@/components/base/buttons/icon-button';
+import { IconButton } from '@/components/affect/icon-button-clean';
 
 /** Switch between the dark (default) and light themes. */
 export function ThemeToggle() {
@@ -10,10 +10,9 @@ export function ThemeToggle() {
   const dark = resolvedTheme !== 'light';
   return (
     <IconButton
-      size="small"
-      icon={dark ? RiSunLine : RiMoonLine}
-      aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
-      title={dark ? 'Light theme' : 'Dark theme'}
+      size="sm"
+      icon={dark ? <RiSunLine /> : <RiMoonLine />}
+      label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
       onClick={() => setTheme(dark ? 'light' : 'dark')}
     />
   );

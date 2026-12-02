@@ -1,0 +1,361 @@
+# DeepGym UI design
+
+The rules every screen follows. `test/ui-rules.test.ts` checks the ones a machine can check.
+`AGENTS.md` is the short version for coding agents; when the two disagree, this file wins.
+
+The product is called **DeepGym** in every string a user reads: page titles, the sidebar, empty
+states and docs. The folder `console-ui` and the command `deepgym console` keep their names. The
+browser tab reads the page name, then the product (`Traces · DeepGym`): a route file sets only
+`title: 'Traces'` and `app/layout.tsx` adds the rest. The Overview tab reads `DeepGym`.
+
+## 1. Where each part comes from
+
+One source per component type. If the vendored MIT parts in `components/affect` cover it, use
+theirs, in the **clean** variant. Icons come from Remix Icon. BoardUI fills the gaps those parts do
+not cover, and only where a screen needs them.
+
+- **The vendored MIT parts** in `components/affect`: one file per part, kept as its upstream ships
+  it, with the upstream `LICENSE` in the folder. `components.json` points the shadcn CLI at that
+  folder, so a part added with it lands there.
+- **BoardUI** (MIT, https://github.com/BoardUI/boardui): vendored in `components/base`. Only the
+  table is still in use.
+- **Remix Icon** (`@remixicon/react`): the icon set the BoardUI kit is built on. The only icon set.
+
+| Component type | Source file | Notes |
+| --- | --- | --- |
+| Button | `components/affect/button-clean.tsx` | `variant` primary, secondary, ghost, destructive; `size` sm 24, md 28, lg 32 |
+| Icon button, close button | `components/affect/icon-button-clean.tsx` | `label` is required and is the tooltip |
+| Badge, chip, count | `components/affect/badge-clean.tsx` | one colored badge per row |
+| Card | `components/affect/card-clean.tsx` | the one card style, see section 4 |
+| Breadcrumb | `components/affect/breadcrumb-clean.tsx` | lives in the top bar; last crumb is the page title |
+| Tabs | `components/affect/segmented-control-clean.tsx` | `variant="underline" kind="tabs"`; each tab is a URL |
+| Segmented filter, view toggle | `components/affect/segmented-control-clean.tsx` | `variant="buttons"`, with `count` per option |
+| Select | `components/affect/select-clean.tsx` | |
+| Checkbox | `components/affect/checkbox-clean.tsx` | |
+| Menu | `components/affect/dropdown-menu-clean.tsx` | |
+| Filter menu | `components/affect/filter-menu.tsx` | the plain variant; its clean variant takes this file's place, never a place beside it |
+| Tooltip | `components/affect/tooltip-clean.tsx` | text only; `shortcut` shows a key hint |
+| Dialog, confirm | `components/affect/dialog-clean.tsx` | for a decision, never for a detail view |
+| Keyboard key | `components/affect/kbd-clean.tsx` | only in the command palette and tooltips |
+| Pagination | `components/affect/pagination-clean.tsx` | |
+| Skeleton | `components/affect/skeleton-clean.tsx` | same height as the row it stands for |
+| Loading text | `components/affect/shimmer-loader.tsx` | at most one per screen |
+| Code block | `components/affect/code-block-clean.tsx` | |
+| Tool call | `components/affect/tool-call-card.tsx` | the plain variant, as for the filter menu |
+| Data table | `components/ui/data-table.tsx` on `components/base/table/table.tsx` | gap: BoardUI table with `@tanstack/react-table` |
+| Charts | `recharts`, colors from the tokens | gap |
+| Stat strip | `components/ui/metric-strip.tsx`, `components/ui/stat.tsx` | gap: ours, built on the card |
+| App shell, sidebar, top bar | `components/shell/*` | gap: ours |
+| Command palette | `components/shell/command-palette.tsx` on `cmdk` | gap: ours |
+| Anything else | `react-aria-components`, styled with the tokens | ask before adding a new kind |
+| Icons | `@remixicon/react`, line variants | section 6 |
+
+A part is in the repo only while a screen imports it: the rules test fails on a part that nothing
+imports. The types below have no part in the repo yet. The first screen that needs one adds the
+part named here in the same change, and no other part for that type:
+
+| Component type | Part to add | Notes |
+| --- | --- | --- |
+| Text input, search field | `text-field-clean` | has its own `label`, `hint`, `error` |
+| Textarea | `text-area-clean` | |
+| Label, hint and error around a custom control | `form-field-clean` | |
+| Popover | `popover-clean` | small facts: a hash, a reason |
+| Hover card | `hover-card-clean` | |
+| Tree | `tree-view-clean` | |
+| Empty state (whole page) | `empty-state-clean` | no icon; one sentence and one action |
+| Spinner | `spinner-clean` | inline only, never centered in a section |
+| Separator | `separator-clean` | |
+| Scroll area | `scroll-area-clean` | |
+| Split panes | `resizable-clean` | trace page: steps left, inspector right |
+| Avatar | `avatar-clean` | author on a trace card |
+| Thinking | `thinking-loader-clean` | |
+| Diff summary | `change-summary-clean` | |
+| Approval list | `decision-inbox-clean` | |
+
+Shared pieces in `components/ui` wrap the parts for the cases every page has. Use them before the
+part itself:
+
+| Piece | Built on | Use |
+| --- | --- | --- |
+| `Card` | `card-clean` | a section of a page: `title`, `actions`, `flush` for an edge-to-edge table or list |
+| `PageHeader` | `breadcrumb-clean` | the top bar: `title`, `breadcrumb`, `description`, `actions`, `tabs` |
+| `DataTable`, `RowControl` | BoardUI table, `pagination-clean` | every table: sorting, paging, row actions, which columns a narrow table keeps (section 4), and `currentId` for the row that is open beside it; `RowControl` goes around a button inside a row that has an action, so pressing the button does not also open the row |
+| `AllLink` | tokens | a summary card's link to the page with every row, with how many of how many the card lists |
+| `MetricStrip`, `Metric`, `Stat` | `card-clean` | headline facts as a row of small cards; a `Stat` is a label, the value with its change at the end of the line, and one line under it |
+| `HealthTable` | `Card`, `DataTable` | how the runs of each environment, or of each provider, went: runs, pass rate and mean score of the judged runs, no verdict count, mean time, errors; a row opens its runs |
+| `VerdictBar`, `VerdictSwatch` | tokens | how a set of results went: one slim bar and the count of each verdict in words next to its key; the swatch is that key on its own, beside a count |
+| `EmptyState` | tokens | the one-line empty section: `title` and the next action |
+| `Loading` | `skeleton-clean` | placeholder rows; `label` is read to screen readers |
+| `Notice` | tokens | an inset verdict line, warning or error. One in a status color has its status mark; a neutral one is plain text |
+| `FilterSelect`, `FilterChip`, `RangeControl` | `select-clean`, `button-clean`, `segmented-control-clean` | the filter row; `RangeControl` takes `options` when a page also offers all time, and `fullWidth` where it is a row of a phone's page |
+| `InfoTip`, `CopyButton`, `CommandLine` | `tooltip-clean`, `icon-button-clean` | a short explanation; copy an id; one shell command on a quiet line with its copy button |
+| `ConfirmDialog` | `dialog-clean` | ask before a destructive action |
+
+Rules for the vendored parts:
+
+- Use only the props in the part's file. Do not edit a vendored file and do not restyle a part from
+  outside with classes. A look that needs changing changes in the tokens (section 2).
+- Do not import `components/base/*` for anything in the tables above.
+- One file per type. A part comes in with its first importer and goes with its last, and a clean
+  variant that comes in for a type with a plain file takes that file out in the same change.
+- No drawer, no side sheet, no notification stack and no checklist with a progress bar exists in
+  this list on purpose (section 5). Do not vendor one.
+- Set `flush` on a `Card` only while its body is a table or a list (`flush={rows.length > 0}`). A
+  flush body has no padding, so an empty or loading line would touch the card edge.
+- A menu inside a `DataTable` cell has to switch the table's arrow keys off while it is open, or
+  the table moves the row focus instead of the menu's. `components/sandboxes/sandbox-table.tsx`
+  shows how (`setKeyboardNavigationDisabled` from `TableStateContext`).
+- A part's own styles are outside the CSS layers, so a utility class cannot change a property the
+  part sets: `hidden` on a `Card` does nothing. To hide or place a part, put the class on a wrapper.
+
+## 2. Tokens
+
+All color, radius, shadow and font values live in `app/globals.css`, in one block, with a light and
+a dark value each. The vendored parts keep their own tuned colors and take only the two fonts from
+us (`--aui-font`, `--aui-font-mono`), with one exception: on the dark surfaces a ghost icon button
+draws its glyph in secondary text, set there through the part's own color variable
+(`--ui-icbc-icon`), because a lone `...` or theme switch in the part's muted tone is too faint to
+find. Our own layout reads the Tailwind classes below, whose values mirror those parts, so a
+first-party surface and a vendored one sit side by side without a seam. Never write a hex value,
+an arbitrary `text-[..]` or a `dark:` class in a component.
+
+| Role | Class | Light | Dark |
+| --- | --- | --- | --- |
+| Page behind the panel, sidebar | `bg-background-shell` | `#f8f8f8` | `#0e0e10` |
+| Content panel | `bg-background-full` | `#ffffff` | `#141416` |
+| Card, field | `bg-background-primary-default` | `#ffffff` | `#1c1c1e` |
+| Quiet fill: table head, code, chip | `bg-background-secondary-default` | black 3% | white 4% |
+| Row hover | `bg-background-secondary-hover` | black 5% | white 6% |
+| Selected row, selected nav item | `bg-background-tertiary-default` | black 6% | white 8% |
+| Text | `text-text-primary` | black 88% | white 90% |
+| Second line, label of a value | `text-text-secondary` | black 61% | white 62% |
+| Column head, unit, meta | `text-text-tertiary` | black 45% | white 46% |
+| Hairline | `border-separator-border` | black 8% | white 9% |
+| Control edge | `border-border-button-default` | black 13% | white 20% |
+| Accent: links, focus, selection mark | `text-accent`, `bg-accent` | `#0070d6` | `#4fb0fe` |
+
+One accent. It marks a link, keyboard focus and the selected thing. It is never a fill behind
+text, never a gradient and never a decoration. Primary buttons are ink, not accent. The row that
+is open beside its table has the selected-row fill and a 2px accent mark at its start, and keeps
+both under the pointer.
+
+Radius: 5px (`rounded-sm`: chips, keys, menu rows), 7px (`rounded-md`: buttons, fields), 10px
+(`rounded-lg`: cards, menus, dialogs), 12px (`rounded-xl`: the content panel only), `rounded-full`
+for dots and avatars. One border weight: 1px, in the hairline color. Cards carry the hairline as a
+shadow, so a card never also gets a border class. No border in a status color.
+
+### Verdict colors
+
+| Verdict | Badge | Text class | Fill class | In bars and strips |
+| --- | --- | --- | --- | --- |
+| Pass | `<Badge tone="success">` | `text-verdict-pass` | `bg-verdict-pass-soft` | solid green |
+| Partial | `<Badge tone="warning">` | `text-verdict-partial` | `bg-verdict-partial-soft` | solid orange |
+| Fail | `<Badge tone="danger">` | `text-verdict-fail` | `bg-verdict-fail-soft` | solid red |
+| No verdict | `<Badge>` (neutral) | `text-verdict-none` | `bg-hatch` | gray hatch |
+| Running | `<Badge tone="info" live>` | `text-verdict-running` | `bg-verdict-running-soft` | blue, pulsing dot |
+
+No verdict means the run was not graded (the infrastructure failed before or around the verifier).
+It is never drawn as 0, never red, never counted as a fail, and never left out of a total. A pass
+rate is "passed of judged", and the no verdict count stands next to it. If every run has no
+verdict, the rate shows a dash and the count, not 0%. The hatch (`bg-hatch`) is diagonal lines on
+a quiet gray fill, so the mark reads in both themes without a color of its own.
+
+A verdict's reason (`patch_apply_failed`, `timeout`) follows its badge on the same line, in mono.
+It never wraps and never breaks inside a word: a table row keeps its height. Where it does not fit
+it is cut with an ellipsis, and hovering it shows the whole of it.
+
+A QA pass stands only if a check tried a shortcut. A report stored as a pass whose shortcut checks
+were all skipped is shown as inconclusive, never as a pass, and counted that way (`gateVerdict` in
+`components/qa/gate.ts`). Its row names the skipped checks (`Skipped: stub_fails, hack_resistant`)
+as the reason. Where the badge ends the row, as on the QA gate card, the reason stands before it,
+so the badges stay in one column.
+
+## 3. Type
+
+Geist Sans for everything, Geist Mono for ids, hashes, code and paths. Numbers in tables and stats
+use tabular figures and stay in the sans face. Sentence case everywhere; no uppercase labels and
+no wide letter spacing.
+
+| Level | Class | Size / line | Weight | Use |
+| --- | --- | --- | --- | --- |
+| Page title | `text-page-title` | 14 / 20 | 600 | the one `h1`: the last crumb in the top bar |
+| Section title | `text-section-title` | 13 / 20 | 500 | `h2`: section head, the same as a card title |
+| Body | `text-body-regular`, `text-body-medium` | 14 / 20 | 400, 500 | nav, controls, prose |
+| Row | `text-body-2-regular`, `text-body-2-medium` | 13 / 18 | 400, 500 | table rows, lists, card body |
+| Label | `text-caption-1-regular`, `text-caption-1-medium` | 12 / 16 | 400, 500 | field labels, column heads, meta |
+| Group label | `text-section-label` | 12 / 16 | 500 | sidebar groups, in tertiary text |
+| Micro | `text-caption-2-medium` | 11 / 15 | 500 | counts and keys; never a sentence |
+| Stat value | `text-stat-value` | 20 / 24 | 500 | the number in a stat: the largest text in the app |
+
+One size per level. `text-title-*`, `text-headline-*`, `text-display-*` and `font-display` are not
+used in the app. Hierarchy comes from weight and color before size.
+
+## 4. Density and layout
+
+- **Full width.** App pages use the whole panel. No `max-w-*` on a page and no centered column.
+  Page padding is 16px.
+- **Frame.** Sidebar 240px on the shell color. Content is one inset panel with a 12px radius and a
+  hairline. Top bar 44px: breadcrumbs on the left, the page's actions on the right. Actions in the
+  top bar are small (`size="sm"`, 24px, the height of the range control), the primary one
+  included: the page's content leads, not its button. A page with sub-views has one tab row (36px)
+  under the top bar. There is no title block. A page's one-line description sits in the top bar
+  after the crumbs, in quiet text, and gives way first when the bar is narrow. `PageHeader` in
+  `components/ui/page-header.tsx` is that bar.
+- **Rows.** Table rows 36px (32px in a compact table), 13px text, hairline between rows, no zebra.
+  The first and the last cell of a row are inset 16px, so a table in a card lines up with the card
+  title. Nav rows 28px with a 16px icon. Controls 28px (24px small, 32px large).
+- **Cards.** One style: the vendored card, 16px padding, 10px radius. No card inside a card; inside
+  a card use hairlines.
+- **Stats.** Headline numbers are a row of small cards (`MetricStrip`), four at most on an
+  overview. Each is a label, a 20px value and one quiet line. The row breaks evenly: four cards
+  are one row or two rows of two, three are one row or a stack, never three and one. Past four a
+  card is at least 9rem wide and the row wraps as it fits.
+- **Summary cards.** A card that sums up another page names a few rows and links to all of them
+  with `AllLink` (`components/ui/all-link.tsx`): where it lists only some, the link says how many
+  of how many beside it (`10 of 31`, then `All reports`). It has no pager. A count beside a bar or
+  a list says what it counts (`latest 40`), and two cards side by side end on the same line.
+- **Gaps.** 8px inside a group, 12px between cards, 16px between sections. The gap between groups
+  is always at least twice the gap inside one.
+- **Empty.** An empty section is one line that says what is missing and offers the next action.
+  It never holds half a screen. The whole-page empty state is only for a new install.
+- **Loading.** Skeleton rows where the rows will be. Nothing jumps when data arrives.
+- **No idle controls.** A control that can change nothing on the screen is left out, not shown
+  disabled: the step timeline offers its zoom only once the steps outgrow a track.
+- **Columns as tall as their content.** Two columns side by side start level and end where their
+  content ends (`items-start`): a short block is never stretched to match a tall neighbour.
+- **Check.** At 1440x900 the first screen shows useful data in at least 80% of the panel.
+- **Small screens.** At 390 the sidebar becomes a top bar: the wordmark, the page's name on the
+  menu that holds the nav, then the page's actions, search and the theme switch. That bar names a
+  top-level page and takes its actions (`PageHeader` puts them there), so the page's own row is
+  given up and no second bar stands under the first. The bar has room for one short button. A
+  control that filters the page, like the range control, is the first row of the page on a phone
+  instead (`usePhone`, `fullWidth`). A detail page keeps its row: its trail and its actions. A
+  split view stacks: steps first, inspector below them.
+- **Narrow tables.** A table measures its own width, not the window's, so the same rules hold on a
+  phone, in a split view and in a card beside another card. It keeps the name and the verdict in
+  view and never scrolls sideways to them: give the name column `NAME_CELL` (it takes the spare
+  room and a long name is cut with an ellipsis, the full name in its tooltip), and mark the
+  columns that can go with `meta.hideBelow` (`'40rem'` or `'56rem'`). The other columns then need
+  a least width (`min-w-*`) or text that cannot wrap. Never hide a verdict or a no verdict count.
+  A table that sets neither still scrolls inside its own box. Only a table given `pageSize` or
+  `serverPaging` has a pager.
+
+## 5. Structure
+
+- **Sidebar.** Plain groups with a sentence-case label; a row is an icon and a word, nothing else.
+  Overview first, then Build (Environments, Task sets, and Builds once its pages land), Evaluate
+  (Jobs, Traces, Runs, Episodes), Resources (QA, Sandboxes). A group is never named after a page
+  in it (`lib/nav.test.ts`). Keyboard hints are not shown on rows:
+  a row's shortcut is in its tooltip, and the rows show their second key for a second after `g`
+  is pressed. In the command palette only the highlighted row shows its shortcut.
+- **Sidebar header.** The layout is fixed. From the top: the "DeepGym" wordmark in the pixel
+  face, the search field with its key hint, then Overview, then the Build group label. Nothing
+  else goes in the header.
+- **No announcements.** No announcement or changelog card, no stack of notices and no
+  getting-started progress widget, in the sidebar or anywhere else. A new install gets its first
+  steps as the Overview page itself (three commands), and they give way to data as soon as there
+  is any.
+- **Every detail is a page.** A run, trace, job, environment, QA report, build or sandbox opens as
+  its own page with its own URL. Back, forward, refresh and a pasted link all work. No drawers and
+  no side sheets, on any screen size. A popover is fine for a small fact.
+- **A list that opens its pick in place** (Episodes). The pick is part of the URL and has the
+  page: the top bar names it, and its first crumb leads back to the list with the filters kept.
+  The list stays beside it only where the page is at least 88rem wide, as a 22rem rail with the
+  open row marked (`currentId`). Narrower than that the list would squeeze the pick, so it goes.
+  On a desktop such a page opens on its newest item, once: a list of one row would leave the
+  page empty. A phone, and a list with a filter in the URL, open on the list. A pick made in the
+  list adds a history entry (`'push'` on the setter of `useQueryParam`), so Back leads to the
+  list; the item the page opens by itself stays in the page's own entry.
+- **A list of what is live is followed by what has been** (Sandboxes). A sandbox lives for one
+  run, so the list of live ones is often empty. Under it the page counts every run so far by the
+  provider it ran on (`HealthTable`), from real runs only: a provider with no run has no row.
+  Then it lists the newest eight runs with their provider and links to the rest. Before the first
+  run the count says so in one line and the list is left out: two empty cards would say it twice.
+- **Breadcrumbs and tabs.** Breadcrumbs name the path (`Task sets / Web research / Batch run`).
+  Tabs across the top switch the sub-view and are part of the URL.
+- **Lists.** One filter row above the list: a status filter with counts, then selects, then search,
+  with the grid or list toggle at the end. Filters are part of the URL.
+- **Trace lists** can be a card grid: screenshot or first step, step count, verdict badge, model,
+  author and age.
+- **Computer-use trace.** Transcript on the left; on the right the frame with an `N / M` counter,
+  filmstrip and scrubber. Tabs: Screen, Grade, Logs, Timing, Info.
+- **Names, not ids.** A row shows the name a person gave the thing. With no name it shows the
+  first 8 characters of the id in mono; the full id sits in the tooltip and on the copy button
+  beside it (`CopyButton` in a `RowControl`), which is how a touch screen reaches it.
+- **Always shown where it applies:** per-check results, the QA gate (reference passes; empty and
+  shortcut answers earn nothing), step rewards, provenance hashes.
+
+## 6. Icons
+
+- Icons are allowed in three places: sidebar rows, a few action buttons (copy, play, download,
+  open, close, more), and status marks.
+- No icon on a heading, stat, card title, empty state, list row or label. No decorative icon.
+- A status mark stands beside a status color. A neutral note or hint is plain text: no info icon.
+- One set (Remix Icon, line variant), 16px in the nav, 14px inline, in `text-text-tertiary` or the
+  color of the text next to it. An icon is colored only when it is a status mark.
+- An icon-only button uses the icon button part, so it always has a label.
+
+## 7. Brand
+
+The one brand mark is the wordmark "DeepGym" set in Geist Pixel Square
+(`components/shell/logo.tsx`, class `font-pixel`), the same as on deepgym.io. It sits in the
+sidebar header, and in the top bar a phone gets in place of the sidebar: every screen size shows
+the same mark. Nothing else on a page uses the pixel face.
+
+The browser tab is the one place with a short form: `app/favicon.ico` is "DG" in the same face,
+white on a dark tile, at 48, 32 and 16px. It is a picture, drawn from the same font file as the
+wordmark. Do not rebuild it in markup, and do not use "DG" anywhere on a page.
+
+## 8. Do and do not
+
+| Do | Do not |
+| --- | --- |
+| `<Badge tone="success">Pass</Badge>` | a green border, a green row, or a second colored badge on the same row |
+| `<Badge>No verdict</Badge>` and a hatched bar | `0%`, `0.00` or a red mark for an ungraded run |
+| `3 of 4 judged passed, 2 no verdict` | `Pass rate 50%` over all six |
+| `web-research / reference` then `a1b2c3d4` in mono | `0b9f6c1e-52f4-4a8e-9d57-1f3c6a2b7e90` as the row label |
+| `<h2 className="text-section-title">Recent traces</h2>` | an icon before the heading, or `text-title-2-semibold` |
+| a 36px row with the name, verdict, model and age | a 64px row with one fact in it |
+| `No runs yet. Run the QA gate` on one line | a 300px panel with an icon and "No data" |
+| a link to `/traces/detail/?id=...` | a drawer that opens over the list |
+| `<Tooltip content="Overview" shortcut="G O">` on the row | `g o` printed on every sidebar row |
+| `<IconButton icon={<RiFileCopyLine />} label="Copy id" />` | a bare icon inside a `div` with `onClick` |
+| `className="grid gap-3"` between cards | `mx-auto max-w-[1440px] px-8` around the page |
+| three first commands on a new install's Overview | a "Getting started, 13% done" card, a changelog card or a stack of notices |
+| four stat cards in an even row | six numbers squeezed into one strip, or three cards and one alone under them |
+| ten rows, `10 of 31` and `All reports` on a summary card | a pager inside a card that sums up another page, or a short list that passes for the whole |
+| on a phone, the name cut with an ellipsis and its verdict beside it | a table that scrolls sideways to reach the verdict |
+| `<Button size="sm">New run</Button>` in the top bar, level with the range control | a taller button there, which outweighs the page under it |
+| `text-text-secondary` for a label | `text-neutral-500`, `text-[13px]`, `dark:text-white` |
+
+## 9. Demo data
+
+`python scripts/console_demo.py` (run in `deepgym/`) fills `~/.deepgym/demo`, or the folder given
+with `--out`, with real local runs: the QA gate on every built-in gym, then each gym's control
+answers (reference, empty, shortcut) scored through the same runner the UI starts runs with. No
+model, Docker or network call; about a minute. It prints the command that opens DeepGym on that
+folder. A gym the gate cannot judge on the machine is skipped with its reason. One drill gym with a
+stalling verifier gives a run with no verdict. The one computer-use sample is a fixture and is
+labelled "demo fixture" in the data. `--trace LOG NAME` replays an episode that was recorded for
+real in its place: the event log `dg.trace` wrote is copied as it is and listed under `NAME`.
+
+For screenshots, start the seed and the server with an empty folder as `HOME`, so only the
+built-in gyms and the demo data show.
+
+## 10. Review checklist
+
+Check every screen against these before it ships. Each has its rule in the section named.
+
+1. No keyboard hint is printed on a sidebar row. Hints show in the command palette, in a row's
+   tooltip, and for a moment after `g` is pressed; the shortcuts themselves keep working
+   (section 5).
+2. No drawer or side sheet: every detail is a page with a URL (section 5).
+3. No wasted space: full width, 36px rows, 16px page padding, one-line empty sections, and the
+   80% check at 1440x900 (section 4).
+4. Icons only on sidebar rows, a few actions and status marks (section 6).
+5. No announcement or changelog card, no notification stack and no getting-started progress
+   widget; the parts for them are not vendored (section 5).
+6. The sidebar header keeps its fixed layout (section 5).
+7. At 390 every table shows its name and its verdict without scrolling sideways, nothing is cut
+   off without an ellipsis, and the one top bar carries the wordmark and a top-level page's
+   actions, with no second bar under it (sections 4 and 7).

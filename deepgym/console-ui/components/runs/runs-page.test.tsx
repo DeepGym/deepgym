@@ -109,7 +109,7 @@ test('every run is reachable: the pager fetches the next page, and a new filter 
   await settle();
   expect(rowText('oldest')).toBeUndefined();
 
-  await click(document.querySelector('button[aria-label="Go to page 2"]'));
+  await click(document.querySelector('button[aria-label="Page 2"]'));
   expect(rowText('oldest')).toContain('oldest');
   expect(rowText('new0')).toBeUndefined();
 
@@ -137,7 +137,7 @@ test('a poll that leaves the page shown past the last one moves back to the last
   });
   await render(<RunsPage />);
   await settle();
-  await click(document.querySelector('button[aria-label="Go to page 2"]'));
+  await click(document.querySelector('button[aria-label="Page 2"]'));
   expect(rowText('env25')).toContain('env25');
 
   // One run finishes, so the next poll of page 2 finds it empty, with one page left.

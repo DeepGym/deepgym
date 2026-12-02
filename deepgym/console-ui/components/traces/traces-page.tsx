@@ -1,6 +1,5 @@
 'use client';
 
-import { RiRouteLine } from '@remixicon/react';
 import { useRouter } from 'next/navigation';
 import { CodeBlock } from '@/components/primitives/code-block';
 import { Card } from '@/components/ui/card';
@@ -45,7 +44,7 @@ export function TracesPage() {
       />
       {empty ? (
         <Card>
-          <EmptyState icon={RiRouteLine} title="No traces recorded yet">
+          <EmptyState title="No traces recorded yet">
             Record an episode with dg.trace and it shows up here (from ~/.deepgym/traces, or
             $DEEPGYM_TRACES_DIR):
           </EmptyState>

@@ -1,43 +1,39 @@
 'use client';
 
-import {
-  type RemixiconComponentType,
-  RiAddLine,
-  RiFilmLine,
-  RiListCheck3,
-  RiPlayCircleLine,
-  RiRobot2Line,
-  RiRouteLine,
-  RiSearchLine,
-  RiStackLine,
-} from '@remixicon/react';
+import { RiSearchLine } from '@remixicon/react';
 import { Command } from 'cmdk';
 import { useRouter } from 'next/navigation';
-import { Kbd } from '@/components/base/kbd/kbd';
+import { Kbd } from '@/components/affect/kbd-clean';
 import { useApi } from '@/lib/api';
-import { timeAgo } from '@/lib/format';
+import { plural, timeAgo } from '@/lib/format';
 import { NAV } from '@/lib/nav';
 import type { EnvironmentSummary, EpisodePage, JobPage, RunPage, TaskSetPage, TracePage } from '@/lib/types';
 
 interface PaletteItemProps {
   value: string;
-  icon: RemixiconComponentType;
   label: string;
+  /** A fact about the item (its id, its age), always shown. */
   hint?: string;
+  /** The item's keyboard shortcut, shown only on the highlighted row. */
+  shortcut?: string;
   onSelect: () => void;
 }
 
-const PaletteItem = ({ value, icon: Icon, label, hint, onSelect }: PaletteItemProps) => (
+const PaletteItem = ({ value, label, hint, shortcut, onSelect }: PaletteItemProps) => (
   <Command.Item
     value={value}
     onSelect={onSelect}
-    className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-body-regular text-text-secondary data-[selected=true]:bg-dropdown-item-hover-background data-[selected=true]:text-text-primary"
+    className="group flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-body-2-regular text-text-secondary data-[selected=true]:bg-background-tertiary-default data-[selected=true]:text-text-primary"
   >
-    <Icon aria-hidden className="size-4 shrink-0 text-foreground-icon-secondary" />
     <span title={label} className="min-w-0 flex-1 truncate">
       {label}
     </span>
-    {hint && <span className="shrink-0 font-mono text-caption-1-medium text-text-tertiary">{hint}</span>}
+    {hint && <span className="shrink-0 font-mono text-caption-1-regular text-text-tertiary">{hint}</span>}
+    {shortcut && (
+      <span className="hidden shrink-0 group-data-[selected=true]:inline-flex">
+        <Kbd keys={shortcut.split(' ')} />
+      </span>
+    )}
   </Command.Item>
 );
 
@@ -82,37 +78,33 @@ export function CommandPalette({
       onOpenChange={onOpenChange}
       label="Command palette"
       filter={byWords}
-      overlayClassName="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px]"
-      contentClassName="fixed top-[12vh] left-1/2 z-50 w-[min(640px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-border-button-default bg-background-primary-default shadow-xl"
+      overlayClassName="fixed inset-0 z-50 bg-black/40"
+      contentClassName="fixed top-[12vh] left-1/2 z-50 w-[min(600px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-lg bg-background-primary-default shadow-popover"
     >
-      <div className="flex items-center gap-2 border-b border-separator-border px-3.5">
-        <RiSearchLine aria-hidden className="size-4.5 text-foreground-icon-secondary" />
+      <div className="flex items-center gap-2 border-b border-separator-border px-3">
+        <RiSearchLine aria-hidden className="size-4 shrink-0 text-foreground-icon-secondary" />
         <Command.Input
           placeholder="Jump to a page, environment, trace, job, task set or run"
-          className="h-12 w-full bg-transparent text-body-regular text-text-primary outline-none placeholder:text-text-tertiary"
+          className="h-11 w-full bg-transparent text-body-regular text-text-primary outline-none placeholder:text-text-tertiary"
         />
-        <Kbd>esc</Kbd>
+        <Kbd keys="esc" />
       </div>
       <Command.List className="scrollbar-thin max-h-[60vh] overflow-y-auto p-1.5">
-        <Command.Empty className="px-3 py-8 text-center text-body-regular text-text-tertiary">
-          No matches
-        </Command.Empty>
+        <Command.Empty className="px-2 py-3 text-body-2-regular text-text-tertiary">No matches</Command.Empty>
         <Command.Group heading="Pages" className={groupClass}>
           {NAV.map((item) => (
             <PaletteItem
               key={item.href}
               value={`page ${item.label}`}
-              icon={item.icon}
               label={item.label}
-              hint={item.chord}
+              shortcut={item.chord}
               onSelect={() => go(item.href)}
             />
           ))}
           <PaletteItem
             value="page new run"
-            icon={RiAddLine}
             label="New run"
-            hint="n"
+            shortcut="n"
             onSelect={() => go('/runs/?new=1')}
           />
         </Command.Group>
@@ -121,7 +113,6 @@ export function CommandPalette({
             <PaletteItem
               key={env.id}
               value={`env ${env.id} ${env.name}`}
-              icon={RiStackLine}
               label={env.name}
               hint={env.id}
               onSelect={() => go(`/environments/?env=${encodeURIComponent(env.id)}`)}
@@ -133,9 +124,8 @@ export function CommandPalette({
             <PaletteItem
               key={taskset.id}
               value={`taskset ${taskset.id} ${taskset.name}`}
-              icon={RiListCheck3}
               label={taskset.name}
-              hint={`${taskset.environments.length} tasks`}
+              hint={plural(taskset.environments.length, 'task')}
               onSelect={() => go(`/tasksets/detail/?id=${taskset.id}`)}
             />
           ))}
@@ -145,8 +135,7 @@ export function CommandPalette({
             <PaletteItem
               key={trace.id}
               value={`trace ${trace.id} ${trace.environment ?? ''} ${trace.agent} ${trace.verdict}`}
-              icon={RiRouteLine}
-              label={`${trace.environment ?? 'unnamed environment'} - ${trace.verdict.replace('_', ' ')}, ${trace.steps} ${trace.steps === 1 ? 'step' : 'steps'}`}
+              label={`${trace.environment ?? 'unnamed environment'} - ${trace.verdict.replace('_', ' ')}, ${plural(trace.steps, 'step')}`}
               hint={timeAgo(trace.started_at)}
               onSelect={() => go(`/traces/detail/?id=${trace.id}`)}
             />
@@ -157,7 +146,6 @@ export function CommandPalette({
             <PaletteItem
               key={job.id}
               value={`job ${job.id} ${job.name} ${job.model} ${job.status}`}
-              icon={RiRobot2Line}
               label={`${job.name} - ${job.status}`}
               hint={timeAgo(job.created_at)}
               onSelect={() => go(`/jobs/detail/?id=${job.id}`)}
@@ -169,7 +157,6 @@ export function CommandPalette({
             <PaletteItem
               key={run.id}
               value={`run ${run.id} ${run.environment} ${run.status}`}
-              icon={RiPlayCircleLine}
               label={`${run.environment} - ${run.status}`}
               hint={timeAgo(run.created_at)}
               onSelect={() => go(`/runs/detail/?id=${run.id}`)}
@@ -181,8 +168,7 @@ export function CommandPalette({
             <PaletteItem
               key={episode.id}
               value={`episode ${episode.id} ${episode.environment}`}
-              icon={RiFilmLine}
-              label={`${episode.environment || 'episode'} - ${episode.steps} steps`}
+              label={`${episode.environment || 'episode'} - ${plural(episode.steps, 'step')}`}
               hint={timeAgo(episode.created_at)}
               onSelect={() => go(`/episodes/?id=${episode.id}`)}
             />

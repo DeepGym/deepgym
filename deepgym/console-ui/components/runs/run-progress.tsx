@@ -47,7 +47,7 @@ export function RunProgress({ run }: { run: RunDetail }) {
         >
           <div
             className={cx(
-              'h-full rounded-full bg-accent-400 transition-[width] duration-500',
+              'h-full rounded-full bg-accent transition-[width] duration-500',
               fraction === null && 'w-1/4 animate-pulse',
             )}
             style={fraction === null ? undefined : { width: `${fraction * 100}%` }}

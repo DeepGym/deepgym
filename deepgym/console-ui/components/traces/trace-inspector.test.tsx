@@ -77,7 +77,7 @@ test('the transcript shows the task, every message and each action as a tool car
   expect(cards).toEqual(['bash', 'write_file', 'write_file', 'done']);
   // No screenshots: no Screen tab.
   expect(tabs()).toEqual(['Files1', 'Logs', 'Timing', 'Grade', 'QA', 'Info']);
-  expect(text('nav[aria-label="Breadcrumb"]')).toBe('Traceswrite_notesgraded');
+  expect(text('nav[aria-label="Breadcrumb"]')).toBe('Traces/write_notes/graded');
   // The environment crumb lists that environment's traces (Next drops the trailing slash outside a build).
   expect(
     document.querySelector('nav[aria-label="Breadcrumb"] a[href$="?environment=write_notes"]'),

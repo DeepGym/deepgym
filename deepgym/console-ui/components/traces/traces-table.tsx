@@ -1,6 +1,5 @@
 'use client';
 
-import { RiRouteLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable, type Paging } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -91,7 +90,7 @@ export function TracesTable({ traces, paging, loading, error, filtered, onOpen }
         loading ? (
           <Loading label="Loading traces" />
         ) : (
-          <EmptyState icon={RiRouteLine} title={title}>
+          <EmptyState title={title}>
             {error ?? (filtered ? 'Clear a filter to see more traces.' : null)}
           </EmptyState>
         )

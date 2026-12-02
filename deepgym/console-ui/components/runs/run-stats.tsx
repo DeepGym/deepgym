@@ -4,17 +4,10 @@ import type { ReactNode } from 'react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { Card } from '@/components/ui/card';
 import { Loading } from '@/components/ui/loading';
+import { MetricStrip } from '@/components/ui/metric-strip';
 import { Stat } from '@/components/ui/stat';
-import { formatPercent, formatScore } from '@/lib/format';
-import {
-  type Better,
-  type DeltaUnit,
-  delta,
-  judgedPassRate,
-  noVerdictShare,
-  passRate,
-  type Range,
-} from '@/lib/stats';
+import { formatPercent, formatScore, plural } from '@/lib/format';
+import { type Better, type DeltaUnit, delta, judgedPassRate, noVerdictShare, type Range } from '@/lib/stats';
 import type { RunStats, RunTotals } from '@/lib/types';
 
 interface Kpi {
@@ -22,18 +15,20 @@ interface Kpi {
   value: (totals: RunTotals) => number | null;
   format: (value: number | null) => string;
   unit: DeltaUnit;
+  /** No verdict has no better direction: it is never good or bad, only counted. */
   better: Better;
-  /** Hint when there is no delta to show. */
-  hint: (totals: RunTotals) => string;
-  /** Breakdown shown even next to a delta, such as the judged figure; null for none. */
+  /** A few words after the value when there is no delta to show. */
+  hint?: (totals: RunTotals) => string;
+  /** What the figure counts, shown even next to a delta; null for none. */
   note?: (totals: RunTotals) => string | null;
 }
 
 const count = (value: number | null) => String(value ?? 0);
 
-/** Runs without a verdict count as 0 in the headline; when there are any, show the judged figure too. */
-const judged = (totals: RunTotals, value: string) => (totals.no_verdict_count ? `judged ${value}` : null);
-
+/**
+ * The pass rate and the mean score are of the judged runs only, as on the Overview. A run without a
+ * verdict has neither, so it is counted in its own tile and never as a failed run or a score of 0.
+ */
 const KPIS: Kpi[] = [
   {
     label: 'Runs',
@@ -45,29 +40,27 @@ const KPIS: Kpi[] = [
   },
   {
     label: 'Pass rate',
-    value: passRate,
+    value: judgedPassRate,
     format: formatPercent,
     unit: 'rate',
     better: 'higher',
-    hint: (t) => `${t.passed} passed`,
-    note: (t) => judged(t, formatPercent(judgedPassRate(t))),
+    note: (t) => `${t.passed} of ${plural(t.judged_count, 'judged run')}`,
   },
   {
-    label: 'Avg score',
-    value: (t) => t.mean_score,
+    label: 'Mean score',
+    value: (t) => t.judged_mean_score,
     format: formatScore,
     unit: 'score',
     better: 'higher',
-    hint: () => 'finished runs',
-    note: (t) => judged(t, formatScore(t.judged_mean_score)),
+    note: () => 'judged runs only',
   },
   {
     label: 'No verdict',
     value: (t) => t.no_verdict_count,
     format: count,
     unit: 'count',
-    better: 'lower',
-    hint: () => 'counted as 0 above',
+    better: 'neither',
+    hint: () => 'not scored',
     note: (t) => (t.no_verdict_count ? `${formatPercent(noVerdictShare(t))} of finished` : null),
   },
   {
@@ -88,10 +81,10 @@ interface KpiTilesProps {
   children?: ReactNode;
 }
 
-/** Runs, pass rate, avg score, runs with no verdict and errors, each with its change vs the previous window. */
+/** Runs, pass rate, mean score, runs with no verdict and errors, each with its change vs the previous window. */
 export function KpiTiles({ stats, range, children }: KpiTilesProps) {
   return (
-    <div className="grid grid-cols-2 gap-4 md:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+    <MetricStrip>
       {KPIS.map((kpi) => {
         if (!stats) return <Stat key={kpi.label} label={kpi.label} value="-" />;
         const { current, previous } = stats;
@@ -102,13 +95,13 @@ export function KpiTiles({ stats, range, children }: KpiTilesProps) {
             label={kpi.label}
             value={kpi.format(kpi.value(current))}
             delta={change}
-            hint={change ? `vs prev ${range}` : kpi.hint(current)}
+            hint={change ? `vs prev ${range}` : kpi.hint?.(current)}
             note={kpi.note?.(current)}
           />
         );
       })}
       {children}
-    </div>
+    </MetricStrip>
   );
 }
 

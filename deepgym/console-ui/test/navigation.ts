@@ -6,7 +6,7 @@ import { mock } from 'bun:test';
  */
 export const navigation = {
   router: {
-    push: mock((_href: string) => {}),
+    push: mock((_href: string, _options?: { scroll: boolean }) => {}),
     replace: mock((_href: string, _options?: { scroll: boolean }) => {}),
   },
   pathname: '/',

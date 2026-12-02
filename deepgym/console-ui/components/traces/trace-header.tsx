@@ -39,9 +39,8 @@ export function TraceHeader({ detail }: { detail: TraceDetail }) {
           environment
             ? { label: environment, href: `/traces/?environment=${encodeURIComponent(environment)}` }
             : { label: 'unnamed environment' },
-          { label: <span className="font-mono">{detail.id}</span> },
         ]}
-        title={environment ?? 'Unnamed environment'}
+        title={detail.id}
         description={
           <>
             <span className="font-mono">

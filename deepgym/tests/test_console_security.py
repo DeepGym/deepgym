@@ -1,5 +1,7 @@
 """Tests that other websites can't drive the console: token, same-origin writes, JSON, hosts."""
 
+import base64
+import hashlib
 import re
 from pathlib import Path
 
@@ -73,6 +75,62 @@ def test_html_carries_the_token(tmp_path: Path, built_ui: Path) -> None:
     assert 'runs' in page.text and TOKEN in page.text
     assert index.headers['cache-control'] == 'no-store'
     assert client.get('/app.js').text == 'console.log(1)'
+
+
+def test_api_reference_sends_the_token_with_the_calls_tried_from_it(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / 'c.db', tmp_path / 'qa', token=TOKEN))
+
+    page = client.get('/docs')
+
+    # The page's script reads the tag: without either one, every call tried from it is a 403.
+    assert f'<meta name="deepgym-token" content="{TOKEN}"/></head>' in page.text
+    assert f"headers['{TOKEN_HEADER}'] = document.querySelector('meta[name=" in page.text
+    # The curl box shows a call as it was before the token went on: a copied command holds none.
+    assert 'showMutatedRequest: false' in page.text
+    assert page.headers['cache-control'] == 'no-store'
+
+
+def test_api_reference_runs_only_its_own_script_and_files_pinned_by_hash(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / 'c.db', tmp_path / 'qa', token=TOKEN))
+    release = r'https://cdn\.jsdelivr\.net/npm/swagger-ui-dist@\d+\.\d+\.\d+'
+    pin = r'" integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous">'
+    link = '<link rel="stylesheet"'
+
+    page = client.get('/docs')
+    rules = page.headers['content-security-policy'].split('; ')
+
+    # The page holds the token, so a file a CDN changed must not load and no other script may.
+    [script] = re.findall(rf'<script src="({release}/swagger-ui-bundle\.js){pin}', page.text)
+    [style] = re.findall(rf'{link} href="({release}/swagger-ui\.css){pin}', page.text)
+    [setup] = re.findall(r'<script>(.*?)</script>', page.text, re.DOTALL)
+    assert (page.text.count('<script'), page.text.count(link)) == (2, 1)
+    setup_hash = base64.b64encode(hashlib.sha256(setup.encode()).digest()).decode()
+    assert dict(rule.split(' ', 1) for rule in rules) == {
+        'default-src': "'none'",
+        'script-src': f"{script} 'sha256-{setup_hash}'",
+        'style-src': style,
+        'img-src': "'self' data:",
+        'connect-src': "'self'",
+        'base-uri': "'none'",
+        'form-action': "'none'",
+        'frame-ancestors': "'none'",
+    }
+    # FastAPI's ReDoc page loads an unpinned script into this origin, so it is not served.
+    assert client.get('/redoc').status_code == 404
+
+
+def test_openapi_names_the_token_header_on_every_api_route(tmp_path: Path) -> None:
+    schema = TestClient(create_app(tmp_path / 'c.db', tmp_path / 'qa')).get('/openapi.json').json()
+
+    scheme = schema['components']['securitySchemes']['LaunchToken']
+    assert (scheme['type'], scheme['in'], scheme['name']) == ('apiKey', 'header', TOKEN_HEADER)
+    unmarked = [
+        f'{method} {path}'
+        for path, operations in schema['paths'].items()
+        for method, operation in operations.items()
+        if operation.get('security') != [{'LaunchToken': []}]
+    ]
+    assert unmarked == []
 
 
 def test_serves_a_ui_dir_in_place_of_the_bundled_ui(tmp_path: Path, built_ui: Path) -> None:

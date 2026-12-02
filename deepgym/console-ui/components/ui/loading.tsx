@@ -1,15 +1,16 @@
-import { ShimmerText, Skeleton } from '@/components/affect/shimmer-loader';
+import { Loading as LoadingRegion, Skeleton } from '@/components/affect/skeleton-clean';
 
-const ROW_WIDTHS = ['92%', '74%', '56%'];
+const ROW_WIDTHS = ['62%', '48%', '55%'];
 
-/** Placeholder while a page or panel loads its data: the label shimmering over skeleton rows. */
+/** Placeholder rows while a section loads, as tall as the table rows they stand for. */
 export function Loading({ label }: { label: string }) {
   return (
-    <div role="status" className="flex flex-col gap-2.5 px-4 py-6">
-      <ShimmerText className="text-body-2-medium">{label}</ShimmerText>
+    <LoadingRegion label={label}>
       {ROW_WIDTHS.map((width) => (
-        <Skeleton key={width} width={width} height={10} />
+        <div key={width} className="flex h-9 items-center">
+          <Skeleton width={width} height={10} />
+        </div>
       ))}
-    </div>
+    </LoadingRegion>
   );
 }

@@ -1,4 +1,5 @@
 import { Card } from '@/components/ui/card';
+import { MetricStrip } from '@/components/ui/metric-strip';
 import { Stat } from '@/components/ui/stat';
 import { formatPercent, formatScore } from '@/lib/format';
 import { type Coverage, coverage, episodesDone, rewardBins } from '@/lib/job-stats';
@@ -82,7 +83,7 @@ function RewardHistogram({ job }: { job: JobDetail }) {
 export function JobOverview({ job }: { job: JobDetail }) {
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+      <MetricStrip>
         <Stat
           label="Runs"
           value={`${episodesDone(job)}/${job.episode_count}`}
@@ -99,7 +100,7 @@ export function JobOverview({ job }: { job: JobDetail }) {
           hint={`${job.passed} of ${job.judged} scored`}
         />
         <Stat label="No verdict" value={String(job.no_verdict)} hint="provider, sandbox or setup failures" />
-      </div>
+      </MetricStrip>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card title={`Task coverage, ${job.environments.length} environments`}>
           <CoverageSquares job={job} />

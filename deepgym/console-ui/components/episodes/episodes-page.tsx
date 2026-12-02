@@ -1,76 +1,161 @@
 'use client';
 
-import { RiFilmLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { CodeBlock } from '@/components/primitives/code-block';
+import { useEffect, useState } from 'react';
+import { CodeBlock } from '@/components/affect/code-block-clean';
 import { Card } from '@/components/ui/card';
-import { DataTable } from '@/components/ui/data-table';
+import { CommandLine } from '@/components/ui/command-line';
+import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FilterSelect } from '@/components/ui/filter-select';
 import { Loading } from '@/components/ui/loading';
 import { PageHeader } from '@/components/ui/page-header';
 import { VerdictBadge } from '@/components/ui/status-badge';
 import { useApi } from '@/lib/api';
-import { formatScore, timeAgo } from '@/lib/format';
+import { formatScore, plural, timeAgo } from '@/lib/format';
 import { EPISODE_VERDICTS, type EpisodeDetail, type EpisodePage, type EpisodeSummary } from '@/lib/types';
 import { usePagedApi } from '@/lib/use-paged-api';
+import { usePhone } from '@/lib/use-phone';
 import { useQueryParam } from '@/lib/use-query-param';
+import { cx } from '@/utils/cx';
 import { EpisodeReplay } from './episode-replay';
 
-const RECORD_SNIPPET = `from deepgym import DeepGym, load_environment
+/**
+ * Runs as pasted on a machine with nothing but DeepGym installed: its environment and its agent are
+ * in the script. It records through a trace, so a step that no step verifier graded has no reward
+ * in the replay, and the episode is listed under Traces too. `tests/test_console_ui_snippet.py`
+ * runs this text, so keep it free of escapes.
+ */
+const RECORD_SNIPPET = `from deepgym import Action, DeepGym, MultiTurnEnvironment
 from deepgym.console import record_episode
+from deepgym.traces import AgentMeta
 
-dg = DeepGym(mode='daytona')
-trajectory, result = dg.run_episode(load_environment('todo_list'), agent)
-record_episode(trajectory, result, environment='todo_list')`;
+env = MultiTurnEnvironment(
+    name='hello_notes',
+    task='Write the word hello into notes.txt, then send done.',
+    final_verifier_code='''
+import json, pathlib
+note = pathlib.Path('notes.txt')
+ok = note.is_file() and note.read_text().strip() == 'hello'
+print(json.dumps({'score': float(ok), 'passed': ok}))
+''',
+)
+script = iter([
+    Action(action_type='bash', content='echo hello > notes.txt'),
+    Action(action_type='done'),
+])
 
+# Your agent goes here: an observation in, the next action out.
+def agent(observation):
+    return next(script)
+
+# mode='local' runs the actions on this machine with no sandbox.
+# For an agent you do not trust, use a sandbox: mode='docker'.
+dg = DeepGym(mode='local')
+with dg.trace(env, AgentMeta(name='scripted')) as tr:
+    observation = tr.start()
+    while not tr.done:
+        observation = tr.step(agent(observation)).observation
+    tr.score()
+record_episode(tr.trace)`;
+
+/**
+ * The name has the room the numbers leave. Beside a replay or on a phone the list keeps the name,
+ * the score and the verdict; the steps and the date come back with room.
+ */
 const columns: ColumnDef<EpisodeSummary>[] = [
   {
     id: 'environment',
     accessorKey: 'environment',
     header: 'Environment',
     cell: ({ row }) => (
-      <div className="flex min-w-0 flex-col">
-        <span
-          title={row.original.environment || undefined}
-          className="truncate font-mono text-body-2-medium text-text-primary"
-        >
-          {row.original.environment || 'unnamed'}
-        </span>
-        <span className="text-caption-2-medium text-text-tertiary">{timeAgo(row.original.created_at)}</span>
-      </div>
+      <span title={row.original.environment || undefined}>{row.original.environment || 'unnamed'}</span>
     ),
+    meta: { className: `${NAME_CELL} font-mono text-text-primary` },
   },
-  { id: 'steps', accessorKey: 'steps', header: 'Steps', meta: { align: 'end', className: 'font-mono' } },
+  {
+    id: 'steps',
+    accessorKey: 'steps',
+    header: 'Steps',
+    meta: { align: 'end', className: 'min-w-24 tabular-nums', hideBelow: '40rem' },
+  },
   {
     id: 'score',
     accessorKey: 'score',
     header: 'Score',
     cell: ({ row }) => formatScore(row.original.score),
-    meta: { align: 'end', className: 'font-mono' },
+    meta: { align: 'end', className: 'min-w-20 tabular-nums @min-[40rem]:min-w-24' },
   },
   {
     id: 'verdict',
-    header: '',
+    header: 'Verdict',
     cell: ({ row }) => <VerdictBadge verdict={row.original} />,
+    meta: { className: 'whitespace-nowrap @min-[40rem]:min-w-28' },
+  },
+  {
+    id: 'recorded',
+    accessorKey: 'created_at',
+    header: 'Recorded',
+    cell: ({ row }) => timeAgo(row.original.created_at),
+    meta: {
+      align: 'end',
+      className: 'min-w-28 whitespace-nowrap text-text-secondary',
+      hideBelow: '40rem',
+    },
   },
 ];
 
-function Replay({ id }: { id: string }) {
-  const { data, error } = useApi<EpisodeDetail>(`/episodes/${id}`);
-  if (error)
-    return (
-      <EmptyState icon={RiFilmLine} title="Could not load episode">
-        {error}
-      </EmptyState>
-    );
-  if (!data) return <Loading label={`Loading episode ${id}`} />;
-  return <EpisodeReplay key={id} episode={data} />;
+/** What the script leaves on this page, for a reader who has not seen a replay yet. */
+const REPLAY_HOLDS = [
+  'Each step: what the agent saw and what it did next.',
+  'The screen at each step, on a desktop environment.',
+  'A reward on a step, only where a step verifier graded it.',
+  'The final score and the verdict.',
+];
+
+/** A new install: the script that records a first episode, how to run it and what it leaves here. */
+function FirstEpisode() {
+  return (
+    <div className="@container">
+      <Card>
+        <EmptyState title="No episodes recorded yet">
+          Run this script to record one, then put your own environment and agent in its place.
+        </EmptyState>
+        <div className="grid items-start gap-4 @min-[56rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <CodeBlock code={RECORD_SNIPPET} filename="record.py" language="python" showLineNumbers wrap />
+          <div className="flex min-w-0 flex-col gap-4">
+            <section className="flex flex-col gap-1.5">
+              <h2 className="text-section-title text-text-primary">Run it</h2>
+              <CommandLine text="python record.py" />
+              <p className="text-body-2-regular text-text-secondary">
+                The episode shows up on this page within 10 seconds, and under Traces.
+              </p>
+            </section>
+            <section className="flex flex-col gap-1.5">
+              <h2 className="text-section-title text-text-primary">What the replay holds</h2>
+              <ul className="divide-y divide-separator-border text-body-2-regular text-text-secondary">
+                {REPLAY_HOLDS.map((line) => (
+                  <li key={line} className="py-1.5">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
 }
 
 /**
- * Recorded episodes on the left, a server page at a time, filtered by environment and verdict
- * (?environment=, ?verdict=); the selected one (?id=) replays on the right.
+ * Recorded episodes, a server page at a time, filtered by environment and verdict (?environment=,
+ * ?verdict=), and the replay of the one that is open (?id=). A desktop opens on the newest episode,
+ * since a list alone leaves most of the page empty; a phone opens on the list.
+ *
+ * The replay has the page, and the first crumb leads back to the list. Only where the page is wide
+ * enough for the replay's screen and steps beside a list does the list stay, as a rail with the
+ * open episode marked.
  */
 export function EpisodesPage() {
   const [environment, setEnvironment] = useQueryParam('environment');
@@ -82,68 +167,100 @@ export function EpisodesPage() {
   const { data, error, paging } = usePagedApi<EpisodePage>('/episodes', 10_000, filters.toString());
   const filtered = filters.size > 0;
 
+  // The newest episode opens by itself once: the first one there is, so also the first recorded
+  // while the page is open. A phone and a filtered list stay a list. Once the URL names an episode
+  // the URL decides, so the way back to the list stays on the list. It opens in the page's own
+  // history entry, while an episode picked in the list gets a new one: Back leads to the list.
+  const phone = usePhone();
+  const [opening, setOpening] = useState(true);
+  const newest = opening && !filtered && !phone ? data?.episodes[0]?.id : undefined;
+  const shown = selected ?? newest ?? null;
+  useEffect(() => {
+    if (!opening) return;
+    if (selected || filtered || phone) setOpening(false);
+    else if (newest) setSelected(newest);
+  }, [opening, selected, filtered, phone, newest, setSelected]);
+
+  const episode = useApi<EpisodeDetail>(shown ? `/episodes/${shown}` : null);
+  // The list has the name before the episode itself has loaded.
+  const open = episode.data ?? data?.episodes.find((row) => row.id === shown);
+
   return (
     <>
-      <PageHeader
-        title="Episodes"
-        description="Recorded multi-turn and computer-use trajectories, replayed step by step."
-      />
-      {data?.total === 0 && !filtered ? (
-        <Card>
-          <EmptyState icon={RiFilmLine} title="No episodes recorded yet">
-            Store a finished episode from your agent loop and it shows up here:
-          </EmptyState>
-          <CodeBlock code={RECORD_SNIPPET} filename="record.py" className="mx-auto max-w-2xl" />
-        </Card>
+      {shown ? (
+        <PageHeader
+          breadcrumb={[
+            { label: 'Episodes', href: `/episodes/${filtered ? `?${filters}` : ''}` },
+            { label: <span className="font-mono">{shown}</span> },
+          ]}
+          title={open ? open.environment || 'unnamed' : 'Episode'}
+          description={open && `${plural(open.steps, 'step')}, recorded ${timeAgo(open.created_at)}`}
+        />
       ) : (
-        <div className="grid items-start gap-4 xl:grid-cols-[28rem_minmax(0,1fr)] 2xl:grid-cols-[34rem_minmax(0,1fr)]">
-          <Card title="Recorded" flush className="self-start">
-            <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
-              <FilterSelect
-                label="environments"
-                value={environment}
-                options={data?.environments ?? []}
-                onChange={setEnvironment}
-              />
-              <FilterSelect
-                label="verdicts"
-                value={verdict}
-                options={[...EPISODE_VERDICTS]}
-                onChange={setVerdict}
-                format={(option) => option.replace('_', ' ')}
-              />
-              <span className="ms-auto font-mono text-caption-1-medium text-text-tertiary">
-                {data?.total ?? 0} episodes
-              </span>
+        <PageHeader
+          title="Episodes"
+          description="Recorded multi-turn and computer-use trajectories, replayed step by step."
+        />
+      )}
+      {data?.total === 0 && !filtered && !shown ? (
+        <FirstEpisode />
+      ) : (
+        // By the room the page has, not by the window: the replay lays its screen beside its steps
+        // from 52rem, and keeps that beside a 22rem list.
+        <div className="@container">
+          <div
+            className={cx('grid items-start gap-3', shown && '@min-[88rem]:grid-cols-[22rem_minmax(0,1fr)]')}
+          >
+            {/* The wrapper is what hides: the card sets its own display, which a class on it cannot change. */}
+            <div className={cx('@container min-w-0', shown && '@max-[88rem]:hidden')}>
+              <Card title="Recorded" flush>
+                <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
+                  <FilterSelect
+                    label="environments"
+                    value={environment}
+                    options={data?.environments ?? []}
+                    onChange={setEnvironment}
+                  />
+                  <FilterSelect
+                    label="verdicts"
+                    value={verdict}
+                    options={[...EPISODE_VERDICTS]}
+                    onChange={setVerdict}
+                    format={(option) => option.replace('_', ' ')}
+                  />
+                  <span className="ms-auto text-caption-1-regular text-text-tertiary tabular-nums">
+                    {plural(data?.total ?? 0, 'episode')}
+                  </span>
+                </div>
+                <DataTable
+                  label="Episodes"
+                  data={data?.episodes ?? []}
+                  columns={columns}
+                  onRowAction={(row) => setSelected(row.id, 'push')}
+                  currentId={shown ?? undefined}
+                  serverPaging={paging}
+                  empty={
+                    error ? (
+                      <EmptyState title="Could not load episodes">{error}</EmptyState>
+                    ) : data ? (
+                      <EmptyState title="No episodes match">Clear a filter to see more episodes.</EmptyState>
+                    ) : (
+                      <Loading label="Loading episodes" />
+                    )
+                  }
+                />
+              </Card>
             </div>
-            <DataTable
-              label="Episodes"
-              data={data?.episodes ?? []}
-              columns={columns}
-              onRowAction={(episode) => setSelected(episode.id)}
-              serverPaging={paging}
-              empty={
-                error ? (
-                  <EmptyState icon={RiFilmLine} title="Could not load episodes">
-                    {error}
-                  </EmptyState>
-                ) : data ? (
-                  <EmptyState icon={RiFilmLine} title="No episodes match">
-                    Clear a filter to see more episodes.
-                  </EmptyState>
+            {shown && (
+              <div className="min-w-0">
+                {episode.error ? (
+                  <EmptyState title="Could not load episode">{episode.error}</EmptyState>
+                ) : episode.data ? (
+                  <EpisodeReplay key={shown} episode={episode.data} />
                 ) : (
-                  <Loading label="Loading episodes" />
-                )
-              }
-            />
-          </Card>
-          <div className="min-w-0">
-            {selected ? (
-              <Replay id={selected} />
-            ) : (
-              <EmptyState icon={RiFilmLine} title="Pick an episode to replay">
-                Arrow keys step through it once it is open.
-              </EmptyState>
+                  <Loading label={`Loading episode ${shown}`} />
+                )}
+              </div>
             )}
           </div>
         </div>

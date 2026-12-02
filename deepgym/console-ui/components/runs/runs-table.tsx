@@ -1,6 +1,5 @@
 'use client';
 
-import { RiPlayCircleLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Chip } from '@/components/base/badges/chip';
 import { DataTable, type Paging } from '@/components/ui/data-table';
@@ -92,7 +91,7 @@ export function RunsTable({ runs, paging, loading, error, onOpen }: RunsTablePro
         loading ? (
           <Loading label="Loading runs" />
         ) : (
-          <EmptyState icon={RiPlayCircleLine} title={error ? 'Could not load runs' : 'No runs yet'}>
+          <EmptyState title={error ? 'Could not load runs' : 'No runs yet'}>
             {error ?? 'Start one with New run (press N), or run a reference from an environment.'}
           </EmptyState>
         )

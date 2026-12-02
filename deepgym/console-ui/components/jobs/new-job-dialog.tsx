@@ -176,7 +176,7 @@ function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
         </Notice>
       )}
       {agent?.cli && (
-        <div className="flex flex-col gap-3 rounded-xl bg-background-secondary-default p-3">
+        <div className="flex flex-col gap-3 rounded-md bg-background-secondary-default p-3">
           <Input
             label="Deadline per episode (seconds)"
             hint="Required: the sandbox stops the CLI at this deadline."

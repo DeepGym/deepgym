@@ -1,6 +1,6 @@
 'use client';
 
-import { Select, SelectItem } from '@/components/base/select/select';
+import { Select } from '@/components/affect/select-clean';
 
 const ALL = '__all__';
 
@@ -25,16 +25,13 @@ export function FilterSelect({
     <Select
       aria-label={label}
       size="sm"
-      selectedKey={value ?? ALL}
-      onSelectionChange={(key) => onChange(key === ALL ? null : String(key))}
-      triggerClassName="min-w-36"
-    >
-      <SelectItem id={ALL}>{`All ${label}`}</SelectItem>
-      {options.map((option) => (
-        <SelectItem key={option} id={option}>
-          {format(option)}
-        </SelectItem>
-      ))}
-    </Select>
+      className="min-w-36"
+      options={[
+        { value: ALL, label: `All ${label}` },
+        ...options.map((option) => ({ value: option, label: format(option) })),
+      ]}
+      value={value ?? ALL}
+      onChange={(next) => onChange(next === ALL ? null : next)}
+    />
   );
 }

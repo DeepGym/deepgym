@@ -121,5 +121,5 @@ test('the eval list never counts a run without a verdict as failed, and source t
   expect(document.querySelector('a[aria-current="page"]')?.getAttribute('href')).toContain('id=r1');
   // A reference run with no verifier output has only its solution to show.
   expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Solution']);
-  expect(document.querySelector('nav[aria-label="Breadcrumb"]')?.textContent).toBe('Runsr1');
+  expect(document.querySelector('nav[aria-label="Breadcrumb"]')?.textContent).toBe('Runs/echo');
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { RiSearchLine, RiStackLine } from '@remixicon/react';
+import { RiSearchLine } from '@remixicon/react';
 import { useMemo, useRef, useState } from 'react';
 import { Input } from '@/components/base/input/input';
 import { Kbd } from '@/components/base/kbd/kbd';
@@ -84,9 +84,7 @@ export function EnvironmentsPage() {
           </span>
         </div>
         {error ? (
-          <EmptyState icon={RiStackLine} title="Could not load environments">
-            {error}
-          </EmptyState>
+          <EmptyState title="Could not load environments">{error}</EmptyState>
         ) : (
           <EnvTable rows={rows} loading={!data} onOpen={(env) => setSelected(env.id)} />
         )}

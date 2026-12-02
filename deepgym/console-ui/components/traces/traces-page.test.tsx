@@ -57,7 +57,7 @@ test('filters from the URL go to the API, and the pager fetches the next server 
   expect(document.body.textContent).toContain('environment: write_notes');
   expect(document.body.textContent).toContain('verdict: no verdict');
 
-  const next = document.querySelector<HTMLButtonElement>('button[aria-label="Go to page 2"]');
+  const next = document.querySelector<HTMLButtonElement>('button[aria-label="Page 2"]');
   if (!next) throw new Error('no pager');
   await act(async () => next.click());
   await settle();

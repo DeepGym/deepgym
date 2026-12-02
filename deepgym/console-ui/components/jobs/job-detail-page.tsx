@@ -1,6 +1,6 @@
 'use client';
 
-import { RiRobot2Line, RiStopCircleLine } from '@remixicon/react';
+import { RiStopCircleLine } from '@remixicon/react';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/base/buttons/button';
 import { Tab, TabPanel, Tabs } from '@/components/base/tabs/tabs';
@@ -57,7 +57,7 @@ export function JobDetailPage() {
 
   if (!id || error) {
     return (
-      <EmptyState icon={RiRobot2Line} title={id ? 'Job not found' : 'No job selected'}>
+      <EmptyState title={id ? 'Job not found' : 'No job selected'}>
         {error && <p className="mb-3">{error}</p>}
         <ButtonLink size="small" variant="secondary" href="/jobs/">
           Back to jobs

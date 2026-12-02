@@ -44,7 +44,7 @@ export function TimingTab({ trace, selected, onSelect }: TimingTabProps) {
   const timing = useMemo(() => traceTiming(trace), [trace]);
   if (timing.steps.length === 0) {
     return (
-      <EmptyState icon={RiTimerLine} title="No actions to time">
+      <EmptyState title="No actions to time">
         Each action's time and the agent's time before it show here once the episode acts.
       </EmptyState>
     );

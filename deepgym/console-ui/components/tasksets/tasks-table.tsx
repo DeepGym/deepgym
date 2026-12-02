@@ -1,6 +1,5 @@
 'use client';
 
-import { RiStackLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import Link from 'next/link';
 import { DataTable } from '@/components/ui/data-table';
@@ -139,7 +138,7 @@ export function TasksTable({ tasks, error }: TasksTableProps) {
       data={(tasks ?? []).map((task) => ({ ...task, id: task.environment }))}
       columns={columns}
       empty={
-        <EmptyState icon={RiStackLine} title={error ? 'Could not load environments' : 'Loading environments'}>
+        <EmptyState title={error ? 'Could not load environments' : 'Loading environments'}>
           {error}
         </EmptyState>
       }

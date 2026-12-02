@@ -71,7 +71,7 @@ function FailedSteps({ steps, stepper }: { steps: TraceStep[]; stepper: Stepper 
 /** The bottom scrubber: play controls, one block per step coloured by reward, error or no verdict, a jump to failed steps, and a legend. */
 export function TraceTimeline({ steps, stepper }: { steps: TraceStep[]; stepper: Stepper }) {
   return (
-    <div className="sticky bottom-0 z-10 mt-4 flex flex-col gap-1 rounded-2xl border border-separator-border bg-background-primary-default px-3 py-2">
+    <div className="sticky bottom-0 z-10 mt-4 flex flex-col gap-1 rounded-lg border border-separator-border bg-background-primary-default px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <PlayControls stepper={stepper} />
         <StepTimeline marks={steps.map(mark)} index={stepper.index} onSelect={stepper.select} follow />

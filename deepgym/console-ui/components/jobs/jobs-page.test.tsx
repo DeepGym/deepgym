@@ -218,7 +218,7 @@ test('the list shows each job a page at a time with scored-only metrics and no-v
   expect(rowText('job 0')).toContain('75%');
   expect(rowText('job 0')).toContain('0.80');
   expect(rowText('job 0')).toContain('6/6');
-  await click(document.querySelector('button[aria-label="Go to page 2"]'));
+  await click(document.querySelector('button[aria-label="Page 2"]'));
 
   expect(rowText('only_env')).toContain('only_env');
   expect(requested.filter((url) => url.startsWith('/api/jobs?'))).toEqual([

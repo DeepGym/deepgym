@@ -31,8 +31,7 @@ from deepgym.models import (
 from deepgym.qa.checks import (
     episode_results,
     run_verdicts,
-    single_turn_results,
-    single_turn_verdicts,
+    single_turn_checks_with_results,
 )
 from deepgym.qa.report import QACheck
 from deepgym.registry import load_environment_dir, read_support_files
@@ -193,11 +192,12 @@ def _run_checks(env_dir: Path, dg: DeepGym) -> list[QACheck]:
             return [QACheck(name='reference_passes', status='inconclusive', details=details)]
         results = episode_results(env, env.reference_actions or [], dg, _RERUNS)
         return [*run_verdicts(results, runs), protocol_check(results)]
-    results = single_turn_results(env, env.reference_solution or '', dg, _RERUNS)
-    return [*single_turn_verdicts(results, _RERUNS), protocol_check(results)]
+    checks, results = single_turn_checks_with_results(env, env.reference_solution, dg, _RERUNS)
+    witnessed = any(c.name == 'reference_execution' and c.passed for c in checks)
+    return [*checks, protocol_check(results, witnessed_reference=witnessed)]
 
 
-def protocol_check(results: Sequence[RunResult]) -> QACheck:
+def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = False) -> QACheck:
     """Check the verifier's output: valid protocol, per-case results, reasons on failures.
 
     *results* starts with a reference run. Every run must parse as protocol JSON
@@ -208,7 +208,7 @@ def protocol_check(results: Sequence[RunResult]) -> QACheck:
     if broken:
         details = f'verifier output breaks the protocol: {broken[0].output.strip()}'
         return QACheck(name='protocol', status='fail', details=details)
-    if not results[0].cases:
+    if not results[0].cases and not witnessed_reference:
         details = (
             "the reference run reports no per-case results; return a 'cases' list "
             '(id, passed, error) so every failure says why'
@@ -226,5 +226,9 @@ def protocol_check(results: Sequence[RunResult]) -> QACheck:
             "set 'error' (or 'actual_summary') on every failed case"
         )
         return QACheck(name='protocol', status='fail', details=details)
-    details = f'{len(results[0].cases)} cases per run; every failed case says why'
+    details = (
+        f'{len(results[0].cases)} cases per run; every failed case says why'
+        if results[0].cases
+        else 'the reference test driver executed patched code and exited successfully'
+    )
     return QACheck(name='protocol', status='pass', details=details)

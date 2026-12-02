@@ -69,6 +69,14 @@ def local_dg() -> DeepGym:
     return DeepGym(mode='local')
 
 
+@pytest.fixture
+def confined_patch_grading(monkeypatch: pytest.MonkeyPatch) -> DeepGym:
+    """Use the same confined judge for ordinary grading and the gate's trusted patch fixtures."""
+    client = DeepGym(mode='local', confine_local_judge=True)
+    monkeypatch.setattr('deepgym.factory.builder_gate.DeepGym', lambda *, mode: client)
+    return client
+
+
 @pytest.fixture()
 def sorting_env() -> Environment:
     """Return the python_sorting example environment."""

@@ -115,6 +115,8 @@ class JudgeJob(BaseModel):
     timeout: int = Field(default=30, ge=1)
     case_timeout: int = Field(default=10, ge=1)
     env_vars: dict[str, str] | None = None
+    patch_driver: bool = False
+    """The environment accepts a native patch, so its staged test drivers need call receipts."""
     consulted_mark: str = Field(default_factory=lambda: uuid4().hex)
     """A token the judge prints on stdout once the solution's output is in play (it read
     the solution or started it), so a run that then times out or loses its sandbox is
@@ -123,6 +125,7 @@ class JudgeJob(BaseModel):
     @classmethod
     def for_environment(cls, env: Environment, model_output: str) -> JudgeJob:
         """Build the job for running *model_output* against *env*'s verifier."""
+        reference = env.reference_solution_path
         return cls(
             verifier=prepare_verifier(env.verifier_source, env.verifier_mode),
             solution=model_output,
@@ -131,6 +134,7 @@ class JudgeJob(BaseModel):
             timeout=env.timeout,
             case_timeout=env.case_timeout,
             env_vars=env.env_vars,
+            patch_driver=reference is not None and reference.suffix == '.diff',
         )
 
     def judge_files(self) -> dict[str, str]:
@@ -153,6 +157,7 @@ class JudgeJob(BaseModel):
             'DEEPGYM_CASE_TIMEOUT': str(self.case_timeout),
             'DEEPGYM_POLICY_DIR': solution_dir,
             'DEEPGYM_CONSULTED': self.consulted_mark,
+            'DEEPGYM_PATCH_DRIVER': '1' if self.patch_driver else '0',
         }
 
     def verifier_args(self, judge_dir: str, solution_path: str) -> list[str]:

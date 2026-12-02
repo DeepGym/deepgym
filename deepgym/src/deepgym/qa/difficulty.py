@@ -18,7 +18,7 @@ from deepgym.integrations.verl import extract_code
 from deepgym.integrations.zai import Completion, ZaiChatClient
 from deepgym.models import SCORE_TOLERANCE, Environment
 from deepgym.passk import default_ks, pass_at_k, pass_hat_k, task_difficulty
-from deepgym.qa.checks import solved
+from deepgym.qa.checks import case_score_check, solved
 from deepgym.qa.report import DIFFICULTY_CHECK, QACheck
 
 if TYPE_CHECKING:
@@ -92,6 +92,8 @@ def difficulty_check(env: Environment, dg: DeepGym, client: ZaiChatClient, sampl
         )
         return QACheck(name=DIFFICULTY_CHECK, status='inconclusive', details=details)
     results = dg.run_batch(env, [extract_code(answer.text) for answer in answers]).results
+    if inconsistent := case_score_check(DIFFICULTY_CHECK, results):
+        return inconsistent
     if errored := sum(not result.has_verdict for result in results):
         details = f'{errored}/{samples} samples got no verdict (the verifier errored)'
         return QACheck(name=DIFFICULTY_CHECK, status='inconclusive', details=details)

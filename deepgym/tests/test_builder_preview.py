@@ -1,0 +1,93 @@
+"""Check the headless preview channel with an in-process QA backend stand-in."""
+
+import os
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from deepgym.factory.builder_preview import preview_channel, request_preview
+from deepgym.qa import QACheck, QAReport
+
+pytestmark = pytest.mark.skipif(os.name != 'posix', reason='QA preview uses POSIX directory fds')
+
+
+@pytest.fixture
+def gym(tmp_path: Path) -> Path:
+    gym = tmp_path / 'envs' / 'task'
+    gym.mkdir(parents=True)
+    (gym / 'task.md').write_text('the task')
+    (tmp_path / 'SOURCE.md').write_text('historical evidence')
+    return gym
+
+
+def test_preview_uses_pinned_backend_and_private_input(
+    tmp_path: Path, gym: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def grade(copy: Path, mode: str, evidence: Path) -> QAReport:
+        assert copy.name == gym.name and not copy.is_relative_to(tmp_path)
+        assert (copy / 'task.md').read_text() == 'the task'
+        assert evidence.read_text() == 'historical evidence'
+        assert mode == 'docker'
+        return QAReport(
+            environment=gym.name,
+            checks=[QACheck(name='reference_passes', status='pass', details='1.0')],
+        )
+
+    monkeypatch.setattr('deepgym.factory.builder_preview.gate_build', grade)
+    with preview_channel(tmp_path, 'docker') as location:
+        channel = Path(location)
+        with ThreadPoolExecutor(2) as pool:
+            requests = [pool.submit(request_preview, channel, gym, 'docker') for _ in range(2)]
+            reports = [f.result() for f in requests]
+        assert all(r.environment == 'task' and r.passed for r in reports)
+        with pytest.raises(ValueError, match='build backend'):
+            request_preview(channel, gym, 'local')
+        with pytest.raises(ValueError, match='direct child'):
+            request_preview(channel, tmp_path, 'docker')
+        with pytest.raises(ValueError, match='direct child'):
+            request_preview(channel, gym / '..' / 'task', 'docker')
+    with pytest.raises(ValueError, match='session has ended'):
+        request_preview(channel, gym, 'docker')
+
+
+@pytest.mark.parametrize(
+    ('mode', 'error'),
+    [
+        ('local', '--unsafe-local-qa'),
+        ('auto', 'explicit QA backend'),
+        ('typo', 'explicit QA backend'),
+    ],
+)
+def test_preview_python_api_refuses_implicit_host_execution(
+    tmp_path: Path, mode: str, error: str
+) -> None:
+    with pytest.raises(ValueError, match=error), preview_channel(tmp_path, mode):
+        pytest.fail('Preview opened without consent')
+    assert not (tmp_path / '.deepgym-preview').exists()
+
+
+def test_preview_rejects_linked_inputs_and_replaced_parent(tmp_path: Path, gym: Path) -> None:
+    target = tmp_path / 'outside'
+    target.write_text('private')
+    with preview_channel(tmp_path, 'docker') as location:
+        channel = Path(location)
+        (gym / 'linked').symlink_to(target)
+        with pytest.raises(ValueError):
+            request_preview(channel, gym, 'docker')
+        gym.parent.rename(tmp_path / 'original')
+        gym.mkdir(parents=True)
+        with pytest.raises(ValueError, match='replaced'):
+            request_preview(channel, gym, 'docker')
+
+
+def test_preview_never_writes_a_replaced_reply(tmp_path: Path, gym: Path) -> None:
+    outside = tmp_path / 'outside'
+    outside.write_text('keep me')
+    with preview_channel(tmp_path, 'docker') as location:
+        channel = Path(location)
+        (channel / 'reply').unlink()
+        (channel / 'reply').symlink_to(outside)
+        with pytest.raises(ValueError, match='session has ended'):
+            request_preview(channel, gym, 'docker')
+    assert outside.read_text() == 'keep me'

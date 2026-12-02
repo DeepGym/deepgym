@@ -467,7 +467,9 @@ def test_codex_finite_usd_budget_rejected_before_launch(cap: float) -> None:
 
 def test_claude_native_dollar_budget() -> None:
     session = RecordingSession('claude')
-    agent = ClaudeCodeAgent(model='m', api_key='k', allow_model_credentials=True, prices=PRICES)
+    agent = ClaudeCodeAgent(
+        model='m', api_key='secret-fixture', allow_model_credentials=True, prices=PRICES
+    )
     agent.run(
         cast(Session, session),
         Observation(content='', step=0),

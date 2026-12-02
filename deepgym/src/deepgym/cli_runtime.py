@@ -22,6 +22,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from deepgym.exceptions import SandboxError
+from deepgym.redaction import Scrub, redact_json, redact_output, redact_text, redactor
 
 if TYPE_CHECKING:
     from deepgym.session import SandboxBackend
@@ -56,6 +57,9 @@ class CliRequest(BaseModel):
             raise ValueError(f'CLI env must contain only a non-empty {name}')
         if any('\x00' in arg for arg in self.argv):
             raise ValueError('CLI argv cannot contain NUL')
+        # Sessions record argv as the action, so the key cannot appear there in any form.
+        if redactor(self.env.values(), detect=False)(self.argv) != list(self.argv):
+            raise ValueError(f'CLI argv cannot contain {name}')
         return self
 
 
@@ -130,6 +134,9 @@ def execute_cli(
     if request.provider == 'anthropic' and request.anthropic_output_tokens is not None:
         config['env']['CLAUDE_CODE_MAX_OUTPUT_TOKENS'] = str(request.anthropic_output_tokens)
     events: list[dict[str, JsonValue]] = []
+    raw_events: list[JsonValue] = []
+    secrets = tuple(request.env.values())
+    scrub = redactor(secrets)
     chunks: list[str] = []
     pending = ''
     decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
@@ -171,9 +178,10 @@ def execute_cli(
                 except ValueError:
                     continue
                 if isinstance(event, dict):
-                    event = _redact_event(event, request)
-                    events.append(event)
-                    observed_reason = on_event(event)
+                    (clean,) = redact_json([event], scrub)
+                    raw_events.append(event)
+                    events.append(clean)
+                    observed_reason = on_event(clean)
                     if reason is None and observed_reason:
                         reason = observed_reason
                         cleanup_deadline = min(cleanup_deadline, time.monotonic() + 20)
@@ -184,17 +192,22 @@ def execute_cli(
                 time.sleep(0.1)
         if status.get('error'):
             raise CliExecutionError(
-                f'CLI supervision failed: {status["error"]}', status.get('cli_version')
+                f'CLI supervision failed: {redact_text(status["error"], secrets)}',
+                status.get('cli_version'),
             )
+        _redact_across(events, raw_events, scrub)
         return CliExecution(
             events=tuple(events),
-            output=_redact_text(''.join(chunks), request),
+            output=redact_output(''.join(chunks), scrub),
             exit_code=status['exit_code'],
             stop_reason=reason or status['stop_reason'],
             cli_version=status.get('cli_version'),
             version_error=status.get('version_error'),
             reasoning_effort=status.get('reasoning_effort'),
         )
+    except BaseException:
+        _redact_across(events, raw_events, scrub)  # A failed session stores what it observed.
+        raise
     finally:
         failures = []
         try:
@@ -228,23 +241,15 @@ def _checked(backend: SandboxBackend, command: str) -> str:
     return result.output
 
 
-def _redact_text(text: str, request: CliRequest) -> str:
-    for value in request.env.values():
-        text = text.replace(value, '[REDACTED]')
-    return text
-
-
-def _redact_event(event: JsonValue, request: CliRequest) -> JsonValue:
-    if isinstance(event, str):
-        return _redact_text(event, request)
-    if isinstance(event, list):
-        return [_redact_event(item, request) for item in event]
-    if isinstance(event, dict):
-        return {
-            _redact_text(key, request): _redact_event(value, request)
-            for key, value in event.items()
-        }
-    return event
+def _redact_across(
+    events: list[dict[str, JsonValue]], raw_events: list[JsonValue], scrub: Scrub
+) -> None:
+    """Redact *events* again from their raw text read as one stream, so a value found in one
+    event is hidden in all of them. In place: observers keep these same dicts."""
+    for event, clean in zip(events, redact_json(raw_events, scrub), strict=True):
+        if clean != event:
+            event.clear()
+            event.update(clean)
 
 
 def _request_stop(backend: SandboxBackend, directory: str, reason: str) -> None:

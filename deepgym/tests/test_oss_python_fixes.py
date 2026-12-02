@@ -29,6 +29,7 @@ def test_prompt_and_grader_share_the_checkout() -> None:
             assert env.support_files[name] == source
             assert source not in task
             if path in fixture['editable']:
+                assert env.patch_files[path] == source
                 assert f'[{path}]({rel})' in task and env.task.count(source) == 1
             else:
                 assert rel not in task and source not in env.task

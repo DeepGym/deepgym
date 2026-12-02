@@ -1,0 +1,81 @@
+"""Run the authoring CLI in its own process group and end every process it left behind."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import signal
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from pathlib import Path
+
+# Once the CLI's group is dead, its output pipe closes at once. Only a process that left
+# the group can hold it open; the builder stops reading after this long and says so.
+_DRAIN_SECONDS = 10.0
+
+
+def _ignoring_ttou(action: Callable[[], None]) -> None:
+    """Run *action*, which may move the terminal's foreground group, without being stopped."""
+    previous = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    try:
+        action()
+    finally:
+        signal.signal(signal.SIGTTOU, previous)
+
+
+def run_cli(
+    argv: list[str], cwd: Path, env: dict[str, str], *, headless: bool
+) -> subprocess.CompletedProcess[str]:
+    """Run *argv* as a new process group and kill that group once the CLI itself exits.
+
+    A headless CLI gets its own session and its stdout is captured. An interactive one keeps
+    the terminal: its group becomes the foreground group, as a shell would make it, and the
+    builder takes the terminal back afterwards. A process the CLI left running, which could
+    still write to the workspace, is killed before QA starts.
+    """
+    if os.name != 'posix':
+        raise ValueError('Building needs POSIX process groups to stop the CLI it starts')
+    terminal = None
+    if not headless and os.isatty(0) and os.tcgetpgrp(0) == os.getpgrp():
+        terminal = 0
+
+    def own_group() -> None:  # Runs in the child before exec.
+        os.setpgrp()
+        if terminal is not None:
+            _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
+
+    process = subprocess.Popen(
+        argv,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL if headless else None,
+        stdout=subprocess.PIPE if headless else None,
+        encoding='utf-8',
+        errors='replace',
+        start_new_session=headless,
+        preexec_fn=None if headless else own_group,
+    )
+    output: list[str] = []
+    reader = threading.Thread(target=lambda: output.extend(process.stdout or ()), daemon=True)
+    reader.start()
+    try:
+        process.wait()
+    finally:
+        # The kernel keeps a group's id from new processes while any member lives, and gives
+        # out ids in sequence, so the kill reaches only processes the CLI left behind.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+        code = process.wait()  # Reaps the CLI if an interrupt cut the first wait short.
+        if terminal is not None:
+            _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
+    # Killing the group closes every copy of stdout but one a process outside it holds.
+    reader.join(_DRAIN_SECONDS)
+    if reader.is_alive():
+        print(
+            f'A process outside the CLI still held its output {_DRAIN_SECONDS:g} s after the CLI '
+            'exited. The trace ends there.',
+            file=sys.stderr,
+        )
+    return subprocess.CompletedProcess(argv, code, ''.join(output) if headless else None)

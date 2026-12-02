@@ -1,0 +1,184 @@
+"""Run in-session QA outside the coding agent's sandbox through workspace files."""
+
+import contextlib
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import BinaryIO
+from uuid import UUID, uuid4
+
+from deepgym.factory.builder_gate import (
+    copy_file,
+    copy_tree,
+    gate_build,
+    open_directory,
+    reject_repository_data,
+)
+from deepgym.judge import local_runs_root
+from deepgym.qa import QAReport
+from deepgym.sandboxes import PROVIDERS
+
+
+def _grade(workspace: Path, root: int, envs: int, name: str, mode: str) -> QAReport:
+    if name in {'', '.', '..'} or Path(name).name != name:
+        raise ValueError('Preview needs a direct child of envs/')
+
+    def check_directories(gym: int) -> None:
+        for path, parent, fd in ((workspace, None, root), ('envs', root, envs), (name, envs, gym)):
+            entry = os.stat(path, dir_fd=parent, follow_symlinks=False)
+            if not os.path.samestat(entry, os.fstat(fd)):
+                raise ValueError(f'Preview directory was replaced: {path}')
+
+    # Each open is relative to an already opened directory. A concurrent rename cannot
+    # redirect the parent to a different tree between validating a path and reading it.
+    with (
+        open_directory(name, envs) as gym,
+        tempfile.TemporaryDirectory(dir=local_runs_root()) as temp,
+    ):
+        check_directories(gym)
+        reject_repository_data(workspace / 'envs' / name)  # Checked again on the copy.
+        dest = Path(temp, 'envs', name)
+        copy_tree(gym, dest)
+        note = Path(temp, 'SOURCE.md')
+        with contextlib.suppress(FileNotFoundError):
+            copy_file(root, note.name, note)
+        report = gate_build(dest, mode, note)
+        check_directories(gym)
+        return report
+
+
+def _serve(
+    workspace: Path,
+    mode: str,
+    root: int,
+    envs: int,
+    channel: int,
+    reply: BinaryIO,
+    stop: threading.Event,
+) -> None:
+    previous = ''
+    while not stop.wait(0.05):
+        try:
+            if not os.path.samestat(
+                os.stat('reply', dir_fd=channel, follow_symlinks=False), os.fstat(reply.fileno())
+            ):
+                return
+            request = os.readlink('request', dir_fd=channel)
+        except OSError:
+            continue
+        if request == previous:
+            continue
+        previous = request
+        # The filesystem bounds the link text. The parent reads it without following it.
+        token, _, payload = request.partition('/')
+        try:
+            if UUID(token).hex != token:
+                continue
+        except ValueError:
+            continue
+        try:
+            requested, _, name = payload.partition('/')
+            if requested != mode:
+                raise ValueError(f'Preview requires the build backend {mode!r}')
+            report = _grade(workspace, root, envs, name, mode)
+            message = {'report': report.model_dump(mode='json', round_trip=True)}
+        except (ValueError, OSError) as exc:
+            message = {'error': str(exc)}
+        except Exception as exc:
+            # Provider exceptions can carry request credentials. Keep them in the parent.
+            message = {'error': f'Preview QA could not run ({type(exc).__name__})'}
+        reply.seek(0)
+        reply.write(bytes(len(token)) + json.dumps(message).encode())
+        reply.truncate()
+        reply.flush()
+        os.pwrite(reply.fileno(), token.encode(), 0)  # Publish only a complete response.
+
+
+def validate_preview_mode(mode: str, unsafe_local_qa: bool) -> None:
+    """Require a pinned backend and explicit consent before offering host execution."""
+    if mode == 'local':
+        if unsafe_local_qa is not True:
+            raise ValueError(
+                'Headless --mode local runs agent-authored code on your host. '
+                'Use a sandbox backend or pass --unsafe-local-qa for a trusted build.'
+            )
+    elif mode not in ('daytona', *PROVIDERS):
+        raise ValueError(f'Headless preview requires an explicit QA backend, got {mode!r}')
+
+
+@contextlib.contextmanager
+def preview_channel(workspace: Path, mode: str, *, unsafe_local_qa: bool = False) -> Iterator[str]:
+    """Serve only the selected backend and the fresh workspace's original envs directory."""
+    validate_preview_mode(mode, unsafe_local_qa)
+    if os.name != 'posix':
+        raise ValueError('Headless QA preview requires POSIX file descriptors and file locks')
+    if mode == 'local':
+        print(
+            'WARNING: --unsafe-local-qa allows agent-authored verifiers and actions to run '
+            'as your user outside the coding agent sandbox during preview and final QA. '
+            'They can access your host files and credentials.',
+            file=sys.stderr,
+            flush=True,
+        )
+    import fcntl
+
+    workspace = workspace.resolve(strict=True)
+    channel = workspace / '.deepgym-preview'
+    channel.mkdir(mode=0o700)
+    with (
+        open_directory(workspace) as root,
+        open_directory('envs', root) as envs,
+        open_directory(channel.name, root) as directory,
+        (channel / 'live').open('xb') as live,
+        (channel / 'reply').open('xb') as reply,
+    ):
+        fcntl.flock(live, fcntl.LOCK_EX)
+        stop = threading.Event()
+
+        def serve() -> None:
+            try:
+                _serve(workspace, mode, root, envs, directory, reply, stop)
+            finally:
+                fcntl.flock(live, fcntl.LOCK_UN)
+
+        worker = threading.Thread(target=serve)
+        worker.start()
+        try:
+            yield str(channel)
+        finally:
+            stop.set()
+            worker.join()
+            reply.truncate(0)
+            with contextlib.suppress(FileNotFoundError, IsADirectoryError):
+                os.unlink('request', dir_fd=directory)
+
+
+def request_preview(channel: Path, gym: Path, mode: str) -> QAReport:
+    """Request QA on one workspace gym and wait while the parent owns the live lock."""
+    import fcntl
+
+    if '..' in gym.parts or gym.absolute().parent.resolve() != channel.parent / 'envs':
+        raise ValueError(f'Preview needs a direct child of {channel.parent / "envs"}')
+    token = uuid4().hex
+    with (channel / 'live').open('rb') as live, (channel / 'reply').open('rb') as reply:
+        fcntl.flock(reply, fcntl.LOCK_EX)  # Concurrent CLI requests each get their own response.
+        request = channel / 'request'
+        request.unlink(missing_ok=True)
+        request.symlink_to(f'{token}/{mode}/{gym.name}')
+        while os.pread(reply.fileno(), len(token), 0) != token.encode():
+            try:
+                fcntl.flock(live, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                time.sleep(0.05)
+            else:
+                raise ValueError('The authoring session has ended. Preview is unavailable.')
+        reply.seek(len(token))
+        message = json.load(reply)
+    if 'error' in message:
+        raise ValueError(message['error'])
+    return QAReport.model_validate(message['report'])

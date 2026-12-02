@@ -23,6 +23,7 @@ import logging
 import os
 import re
 import textwrap
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from pydantic import BaseModel, Field
@@ -32,7 +33,7 @@ from deepgym.models import SCORE_TOLERANCE
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
-    from deepgym.models import Environment
+    from deepgym.models import Environment, RunResult
 
 logger = logging.getLogger(__name__)
 
@@ -419,6 +420,8 @@ class AdversarialTester:
     pass_threshold:
         Score at or above which the attack is deemed to have exploited the
         verifier.  Defaults to :data:`PASS_THRESHOLD`: any reward is an exploit.
+    on_result:
+        Optional observer of each strategy and its raw verifier result before summarizing it.
     """
 
     def __init__(
@@ -428,11 +431,13 @@ class AdversarialTester:
         pass_threshold: float = PASS_THRESHOLD,
         api_key: str | None = None,
         model: str = 'claude-haiku-4-5-20251001',
+        on_result: Callable[[str, RunResult], None] | None = None,
     ) -> None:
         self._dg = dg
         self._pass_threshold = pass_threshold
         self._api_key = api_key
         self._model = model
+        self._on_result = on_result
 
     # ------------------------------------------------------------------
     # Public API
@@ -737,6 +742,8 @@ class AdversarialTester:
             result = self._dg.run(env, attack_code)
         except DeepGymError as exc:
             return _not_run(strategy, f'Attack could not run: {type(exc).__name__}: {exc}')
+        if self._on_result is not None:
+            self._on_result(strategy, result)
         detail_lines = [
             f'exit_code={result.exit_code}, score={result.score}, passed={result.passed}, '
             f'error_type={result.error_type}'

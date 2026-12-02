@@ -202,6 +202,8 @@ def test_every_scaffold_passes_check(kind: str, tmp_path: Path, local_dg: DeepGy
 
     assert statuses.pop('approval') == 'skip'
     single_turn = {'stub_fails': 'skip' if kind == 'repo-patch' else 'pass'}
+    if kind == 'repo-patch':
+        single_turn['reference_execution'] = 'pass'
     assert statuses == {
         'files': 'pass',
         'metadata': 'pass',
@@ -636,11 +638,15 @@ def test_qa_approves_nothing_when_a_requested_check_did_not_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
-    path = scaffold('env', 'multi-turn', tmp_path)  # a list of actions has no mutants
+    path = scaffold('env', 'multi-turn', tmp_path)
+    # A multi-turn episode has no single-turn model difficulty probe.
+    client = ZaiChatClient('unused', base_url='http://127.0.0.1:9', model='unused')
+    monkeypatch.setattr('deepgym.qa.client_from_env', lambda model: client)
 
-    assert _cli('qa', str(path), '--reruns', '1', '--mutants', '--approve', '--by', 'J') == 1
+    probe = ('--model', 'unused', '--allow-local-exec')
+    assert _cli('qa', str(path), '--reruns', '1', *probe, '--approve', '--by', 'J') == 1
 
-    assert 'Not approved: needed checks did not run: mutants_killed' in capsys.readouterr().err
+    assert 'Not approved: needed checks did not run: difficulty' in capsys.readouterr().err
     assert not (path / APPROVAL_FILE).exists()
 
 
@@ -726,6 +732,7 @@ def test_an_approval_holding_a_failed_report_never_passes(tmp_path: Path) -> Non
         (2, 'was made under QA rules version 2'),
         (3, 'was made under QA rules version 3'),
         (4, 'was made under QA rules version 4'),
+        (5, 'was made under QA rules version 5'),
     ],
 )
 def test_old_qa_evidence_cannot_approve_unchanged_files(
@@ -1047,8 +1054,10 @@ def test_multi_turn_reports_name_every_check_that_did_not_run(
 
     report = run_qa(path, local_dg, QAOptions(reruns=1, client=client, mutants=True))
 
-    assert report.status == 'pass'
-    assert report.not_run == ['stub_fails', 'hack_resistant', 'mutants_killed', 'difficulty']
+    assert report.status == 'inconclusive'
+    assert report.not_run == ['stub_fails', 'hack_resistant', 'difficulty']
+    mutants = next(check for check in report.checks if check.name == 'mutants_killed')
+    assert mutants.status == 'inconclusive' and 'offline disposable sandbox' in mutants.details
     assert missing_evidence(report) == ['mutants_killed', 'difficulty']
 
 

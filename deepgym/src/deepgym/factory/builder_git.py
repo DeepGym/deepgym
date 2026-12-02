@@ -1,0 +1,101 @@
+"""Let the authoring agent read Git history without running programs a source repo names.
+
+A repository's config can name programs that ``git log`` and ``git show`` start:
+fsmonitor, diff and textconv drivers, a submodule's own diff, signature checks and a
+partial clone's fetch command. The agent never reads a local source's own ``.git``: it
+reads a fresh clone, which writes its own config and leaves submodules out. Command-line
+settings and deny rules also cover what a clone the agent makes itself could add.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+# Git reads config only from the repository and never fetches a missing object.
+ENV = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_NO_LAZY_FETCH': '1'}
+_PINS = (
+    'core.fsmonitor=false',
+    'core.hooksPath=/dev/null',
+    'diff.submodule=short',
+    'log.showSignature=false',
+    *(f'gpg.{kind}program=false' for kind in ('', 'openpgp.', 'ssh.', 'x509.')),
+)
+COMMANDS = (
+    'log --no-ext-diff --no-textconv',
+    'show --no-ext-diff --no-textconv',
+    'ls-tree',
+    'rev-parse',
+)
+# Options that turn a pinned program back on, %G placeholders, which check signatures, and
+# --output, which writes a file. Git rejects abbreviations of these options.
+DENIED = ('--ext-diff', '--textconv', '--show-signature', '--submodule', '--output', '%G')
+
+
+def git_prefix(history: Path | None) -> str:
+    """The fixed start of each git command the agent may run; *history* pins the repo."""
+    where = (
+        [f'--git-dir={history / ".git"}', f'--work-tree={history}'] if history is not None else []
+    )
+    return shlex.join(['git', '--no-pager', *where, *(arg for pin in _PINS for arg in ('-c', pin))])
+
+
+@contextmanager
+def source_history(source: str, remote: bool) -> Iterator[Path | None]:
+    """Clone the Git repository around a local source; None for a remote or untracked one.
+
+    The clone has no checkout, so no filter runs and no submodule repository exists.
+    """
+    path = Path(source)
+    folders = () if remote else (path, *path.parents)
+    repo = next((folder for folder in folders if (folder / '.git').exists()), None)
+    if repo is None:
+        yield None
+        return
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    with tempfile.TemporaryDirectory(prefix='deepgym-history-') as copy:
+        clone = ['clone', '--quiet', '--no-local', '--no-hardlinks', '--no-recurse-submodules']
+        try:
+            done = subprocess.run(
+                ['git', *clone, '--no-checkout', '--', str(repo), copy],
+                env={**env, **ENV},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError as exc:
+            raise ValueError(f'Could not run git to copy the history of {repo}: {exc}') from exc
+        if done.returncode:
+            raise ValueError(f'Could not copy the Git history of {repo}: {done.stderr.strip()}')
+        yield Path(copy)
+
+
+def allowed_git(history: Path | None, remote: bool) -> list[str]:
+    """Claude Code Bash rules: git on the history copy, or cd and git in a remote's clone."""
+    if history is None and not remote:
+        return []
+    prefix = git_prefix(history)
+    rules = [f'Bash({prefix} {command} *)' for command in COMMANDS]
+    # Without a copy the agent clones the remote itself and works inside it. A local
+    # source gets no cd, so git never starts inside its working tree and submodules.
+    return [*rules, 'Bash(cd *)'] if history is None else rules
+
+
+def git_prompt(history: Path | None, remote: bool) -> str:
+    """How the launch prompt tells the agent to read history."""
+    if history is not None:
+        where = f' The source Git history is a fresh copy at {history}. From any directory, run'
+    elif remote:
+        where = ' For Git history, clone the source repository, cd into the clone and run'
+    else:
+        return ''
+    commands = ', '.join(f'`{command}`' for command in COMMANDS)
+    return (
+        f'{where} `{git_prefix(history)} COMMAND ...`, where COMMAND is {commands}. Use log -p '
+        'or show to see changes. git diff, ' + ', '.join(DENIED) + ' are not available.'
+    )

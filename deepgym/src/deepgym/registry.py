@@ -553,7 +553,7 @@ def _load_env_from_dir(
     settings = {**file_metadata, **(metadata or {})}
     if env_type == 'multi-turn':
         return _load_multi_turn_env(env_dir, settings)
-    return Environment(
+    env = Environment(
         name=env_dir.name,
         task=read_task_prompt(env_dir, file_metadata),
         type=env_type,
@@ -568,6 +568,13 @@ def _load_env_from_dir(
             if key in settings
         },
     )
+    # read_task_prompt validates that these snapshots are plain, declared support files
+    # under repo/. The verifier stages them by basename and loads the original Python paths.
+    for rel in file_metadata.get('prompt_files', []):
+        if rel.endswith('.py.txt') and Path(rel).name in env.support_files:
+            logical = Path(rel).relative_to('repo').with_suffix('').as_posix()
+            env._patch_sources[logical] = Path(rel).name
+    return env
 
 
 _REPO_PATCH_KEYS = ('repo_dir', 'test_command', 'timeout', 'image', 'difficulty', 'domain', 'tags')

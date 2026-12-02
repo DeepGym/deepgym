@@ -1,0 +1,50 @@
+# Build one DeepGym environment
+
+1. Read the supplied source as evidence. Leave it intact. Find a real request and
+   a later human action that settled it. In a repository, pair an issue or change
+   request with its merged fix and parent revision. In a dataset, pair a dated
+   record with its later resolution. For an app, use a recorded workflow and its
+   outcome, with the docs in force at the time. If there is no such pair, explain
+   what evidence is missing and stop. Never invent tasks, records or outcomes.
+2. Write the source identifiers, dates, before-state and later answer key in
+   `SOURCE.md` at the workspace root. Give the solver the original request and
+   only the inputs and tools available at the time. Keep later records, the
+   reference and hidden checks out of the solver's files.
+3. Run `deepgym new NAME --kind KIND --dir envs`. Choose function, script,
+   repo-patch or multi-turn. Replace the example task, data, variants, controls
+   and metadata. Keep everything the gym needs inside `envs/NAME/`. Use
+   `task.md` for the request and list verifier support files in `metadata.json`.
+4. Write the historical solution as `reference_solution.py`, a unified diff in
+   `reference_solution.diff`, or an episode in `reference_actions.json`. In
+   `verifier.py`, check the resulting values, files or app state independently.
+   Accept other solutions with the same outcome. Run submitted code through the
+   scaffold's `deepgym_solution` helper. Report a reason for each failed case.
+5. Put a plausible shortcut in `controls/must_zero/` in the reference's format.
+   For example, return the same answer on every input. Choose a shortcut that
+   changes a measured outcome from the starting state. Record the actual outputs
+   or case results so QA can verify the change. Every run must return a verdict
+   with zero reward and no `error_type`. Use a first line of `# expect: TEXT` to check the specific
+   failure reason when possible.
+6. Run `deepgym qa envs/NAME --mode MODE`, using the mode in your launch prompt.
+   For Python functions, scripts and native repo patches, add `--mutants`.
+   Each mutation should lose full credit. For repo patches, execute the fixed
+   code and report its graded cases or observed test-driver exit on every
+   reference replay. Include the pre-fix files in
+   `support_files`. The builder independently grades two valid diffs: one leaves
+   the pre-fix files unchanged and one adds a comment or blank line to a file
+   the reference fixes. For a Python function or script it generates a
+   stub with fixed script output, and for a multi-turn task it replays an agent
+   that stays busy without solving the task. The builder installs its regression controls
+   under `controls/must_fail/` before QA. Leave the names `deepgym_baseline` and
+   `deepgym_unrelated_edit` to the builder. Each replay must earn zero, including
+   these probes that intentionally leave the task unsolved.
+   Partial reference hunks are checked separately and must score below full marks.
+   Compatible packaged wrong answers run as zero-reward controls even if their
+   workspace copies are replaced. Reserve the `deepgym_hunk_` and `deepgym_scaffold_`
+   prefixes for these controls. A full score requires every reported case to pass.
+   Read the checks. Fix the gym and rerun until the reference earns 1 on every
+   run and the empty answer and shortcut each earn 0 with a verdict. Keep
+   failures and unavailable checks visible. Report completion only after QA
+   passes. If blocked, leave the workspace and explain why. Never create
+   `approval.json` or run `qa --approve`. A reviewer owns approval. Passing
+   these controls checks the verifier. Task difficulty needs separate evidence.

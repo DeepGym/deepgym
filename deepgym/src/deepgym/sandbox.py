@@ -146,7 +146,7 @@ def build_run_result(
         VerifierError: If *exit_code* doesn't back the result (see :func:`check_exit`).
     """
     check_exit(exit_code, verifier_result.score, verifier_result.passed)
-    return RunResult(
+    result = RunResult(
         score=verifier_result.score,
         passed=verifier_result.passed,
         output=verifier_result.details or '',
@@ -161,6 +161,8 @@ def build_run_result(
         error_type=verifier_result.error_type,
         cases=verifier_result.cases,
     )
+    result._execution_nonce = verifier_result._execution_nonce
+    return result
 
 
 def error_result(exc: BaseException, sandbox_id: str = 'error') -> RunResult:
@@ -266,6 +268,7 @@ def judge_verdict(
             raise
         details = f'The judge ended without a verdict after the solution ran: {exc}'
         return _judged_zero(details, 'solution_error')
+    verdict._execution_nonce = consulted_mark
     return ExecutionResult(verdict, stderr=stderr, exit_code=exit_code)
 
 

@@ -63,6 +63,8 @@ class CliContainer:
     def __init__(self, image: str | None = None) -> None:
         self.id = f'{_NAME_PREFIX}{uuid4().hex[:12]}'
         self.image = image or DEFAULT_IMAGE
+        if self.image.startswith('-'):
+            raise SandboxError('Container image names cannot start with a dash')
         try:
             started = self._cli(
                 'run', '--detach', '--rm', '--name', self.id, '--label', 'deepgym=1',

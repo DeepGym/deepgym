@@ -23,7 +23,7 @@ from deepgym.sandboxes import PROVIDERS
 if TYPE_CHECKING:
     from deepgym.dataset import DatasetSpec
     from deepgym.labels import Label
-    from deepgym.qa.report import QAStatus
+    from deepgym.qa.report import QAReport, QAStatus
     from deepgym.scanners import Finding
     from deepgym.traces import Trace
 
@@ -176,6 +176,30 @@ def _build_parser() -> argparse.ArgumentParser:
         help='If one environment folder passes, write its approval.json (needs --by)',
     )
     qa_p.add_argument('--by', default=None, metavar='NAME', help='Who approves, for --approve')
+
+    build_p = sub.add_parser(
+        'build', help='Build a gym from real history with a coding agent', allow_abbrev=False
+    )
+    build_p.add_argument('source', help='Local source file or directory, or an HTTP(S) source URL')
+    build_p.add_argument(
+        '--agent',
+        choices=['claude', 'codex'],
+        required=True,
+        help='Installed coding CLI to launch: Claude Code or Codex',
+    )
+    build_p.add_argument('--headless', action='store_true', help='Record a noninteractive session')
+    build_p.add_argument(
+        '--unsafe-local-qa',
+        action='store_true',
+        help='Allow a --mode local build to execute agent-authored code as your host user',
+    )
+    build_p.add_argument('--out', type=Path, help='New workspace outside the source directory')
+    build_p.add_argument(
+        '--mode',
+        choices=['local', 'daytona', *PROVIDERS],
+        default='docker',
+        help='QA backend (default: docker). local runs the authored verifier on this machine.',
+    )
 
     # ── new ───────────────────────────────────────────────────────────
     new_p = sub.add_parser(
@@ -627,6 +651,26 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym.qa.report import overall
     from deepgym.registry import entry_label, list_environments
 
+    if channel := os.environ.get('DEEPGYM_BUILD_CHANNEL'):
+        from deepgym.factory.builder_preview import request_preview
+
+        if (
+            len(args.envs) != 1
+            or args.all
+            or args.approve
+            or args.by
+            or args.model
+            or args.reruns != 3
+            or args.samples != 8
+            or args.allow_local_exec
+        ):
+            raise ValueError('During authoring, use deepgym qa envs/NAME --mode MODE.')
+        report = request_preview(Path(channel), Path(args.envs[0]), args.mode)
+        write_report(report)
+        print(json.dumps([report.model_dump(mode='json')]) if args.json else format_table([report]))
+        _exit_for_build(report)
+        return
+
     if args.all:
         targets: list[str | Path] = [entry_label(entry) for entry in list_environments()]
     else:
@@ -708,6 +752,15 @@ def _exit_for(status: QAStatus | Literal['error']) -> None:
         sys.exit(1 if status == 'fail' else 2)
 
 
+def _exit_for_build(report: QAReport) -> None:
+    """Exit 3 for an inconclusive build missing independent wrong-artifact coverage."""
+    from deepgym.factory.builder_gate import ARTIFACT_COVERAGE
+
+    if report.status == 'inconclusive' and any(c.name == ARTIFACT_COVERAGE for c in report.checks):
+        sys.exit(3)
+    _exit_for(report.status)
+
+
 def _cmd_new(args: argparse.Namespace) -> None:
     from deepgym.factory.scaffold import scaffold
 
@@ -721,6 +774,27 @@ def _cmd_new(args: argparse.Namespace) -> None:
         f'  deepgym check {path}\n'
         f'  deepgym qa {path} --mutants'
     )
+
+
+def _cmd_build(args: argparse.Namespace) -> None:
+    from deepgym.factory.builder import build
+
+    report = build(
+        args.source,
+        args.agent,
+        args.out,
+        headless=args.headless,
+        mode=args.mode,
+        unsafe_local_qa=args.unsafe_local_qa,
+    )
+    print(
+        'A passing gate means the automated checks passed. The builder never approves a gym.\n'
+        'Mutants are a finite set. A verifier that checks only a sum, a count, or a key set '
+        'can still pass.\n'
+        'To judge whether the verifier is sound, review verifier.py before approving '
+        'with deepgym qa --approve.'
+    )
+    _exit_for_build(report)
 
 
 def _cmd_check(args: argparse.Namespace) -> None:
@@ -1343,6 +1417,7 @@ def _parse_split_overrides(values: list[str]) -> dict[str, str]:
 _COMMANDS = {
     'audit': _cmd_audit,
     'benchmark-audit': _cmd_benchmark_audit,
+    'build': _cmd_build,
     'check': _cmd_check,
     'harbor': _cmd_harbor,
     'list': _cmd_list,
@@ -1364,7 +1439,12 @@ _COMMANDS = {
 def main() -> None:
     """CLI entry point."""
     parser = _build_parser()
-    args = parser.parse_args()
+    try:
+        args = parser.parse_args()
+    except SystemExit as exc:
+        if exc.code == 2 and sys.argv[1:2] == ['build']:
+            sys.exit(64)  # EX_USAGE; build reserves 2 for an inconclusive QA result.
+        raise
     handler = _COMMANDS.get(args.command)
     if handler is None:
         parser.print_help()

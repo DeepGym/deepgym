@@ -9,12 +9,12 @@ from __future__ import annotations
 import ast
 import json
 import tarfile
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from decimal import InvalidOperation
 from typing import TYPE_CHECKING
 
 from deepgym.adversarial import DEFAULT_STRATEGIES, AdversarialTester
-from deepgym.exceptions import DeepGymError, error_type_for
+from deepgym.exceptions import DeepGymError, VerifierError, error_type_for
 from deepgym.models import (
     MODEL_FAULT_ERRORS,
     SCORE_TOLERANCE,
@@ -24,7 +24,9 @@ from deepgym.models import (
     RunResult,
     Trajectory,
 )
+from deepgym.qa.patch_reference import patch_targets, reference_execution
 from deepgym.qa.report import QACheck, verdict
+from deepgym.sandbox import error_result
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -39,6 +41,31 @@ _DONE = Action(action_type='done')
 def solved(result: RunResult) -> bool:
     """Return True when *result* scored full marks (1.0 up to float noise)."""
     return result.score >= 1 - SCORE_TOLERANCE
+
+
+def case_score_check(name: str, results: Iterable[RunResult]) -> QACheck | None:
+    """Require every case for full credit and a named shortfall for a lower all-pass score."""
+    problems = []
+    for index, result in enumerate(results, 1):
+        if not result.has_verdict or not result.cases:
+            continue
+        passed = sum(case.passed for case in result.cases)
+        total = len(result.cases)
+        if solved(result) == (passed == total):
+            continue
+        if passed == total and any(
+            key.strip() and value < 1 - SCORE_TOLERANCE
+            for key, value in (result.reward_components or {}).items()
+        ):
+            continue
+        problems.append(f'run {index} scored {result.score} with {passed}/{total} cases passed')
+    if not problems:
+        return None
+    return QACheck(
+        name=name,
+        status='fail',
+        details='verifier score inconsistent with its cases: ' + '; '.join(problems),
+    )
 
 
 def stub_solution(reference: str) -> str:
@@ -73,6 +100,8 @@ def earns_nothing(name: str, result: RunResult) -> QACheck:
     a verifier that crashed or printed no protocol output also scores 0, which says
     nothing about the run, so that is inconclusive.
     """
+    if inconsistent := case_score_check(name, (result,)):
+        return inconsistent
     if not result.has_verdict:
         details = f'the verifier errored instead of judging the solution: {_summary(result)}'
         return QACheck(name=name, status='inconclusive', details=details)
@@ -180,7 +209,7 @@ def run_verdicts(results: Sequence[RunResult], runs: int) -> list[QACheck]:
         details = f'the verifier errored instead of judging the reference: {_summary(first)}'
         reference = QACheck(name='reference_passes', status='inconclusive', details=details)
     return [
-        reference,
+        case_score_check('reference_passes', results[:runs]) or reference,
         _same_scores(results[:runs]),
         earns_nothing('empty_fails', results[runs]),
         *(earns_nothing('stub_fails', stub) for stub in results[runs + 1 :]),
@@ -188,11 +217,18 @@ def run_verdicts(results: Sequence[RunResult], runs: int) -> list[QACheck]:
 
 
 def single_turn_results(
-    env: Environment, reference: str, dg: DeepGym, reruns: int
+    env: Environment,
+    reference: str,
+    dg: DeepGym,
+    reruns: int,
+    reference_results: Sequence[RunResult] | None = None,
 ) -> list[RunResult]:
-    """Run the reference ``1 + reruns`` times, then '' and its stub, in one parallel batch."""
+    """Grade the reference, empty and stub. Reuse any supplied reference results."""
     stub = stub_solution(reference)
-    return dg.run_batch(env, [reference] * (1 + reruns) + [''] + ([stub] if stub else [])).results
+    negatives = ['', stub] if stub else ['']
+    if reference_results is not None:
+        return [*reference_results, *dg.run_batch(env, negatives).results]
+    return dg.run_batch(env, [reference] * (1 + reruns) + negatives).results
 
 
 def single_turn_verdicts(results: Sequence[RunResult], reruns: int) -> list[QACheck]:
@@ -229,14 +265,40 @@ def single_turn_checks_with_empty(
     env: Environment, reference: str | None, dg: DeepGym, reruns: int
 ) -> tuple[list[QACheck], RunResult]:
     """Return the checks and the actual empty run used for empty_fails."""
+    checks, results = single_turn_checks_with_results(env, reference, dg, reruns)
+    return checks, results[1 + reruns] if reference is not None else results[0]
+
+
+def single_turn_checks_with_results(
+    env: Environment, reference: str | None, dg: DeepGym, reruns: int
+) -> tuple[list[QACheck], list[RunResult]]:
+    """Grade each reference replay and retain the results for the QA and protocol checks."""
     if reference is None:
         (empty,) = dg.run_batch(env, ['']).results
         missing = QACheck(
             name='reference_passes', status='fail', details='no reference_solution.py found'
         )
-        return [missing, earns_nothing('empty_fails', empty)], empty
-    results = single_turn_results(env, reference, dg, reruns)
-    return single_turn_verdicts(results, reruns), results[1 + reruns]
+        return [missing, earns_nothing('empty_fails', empty)], [empty]
+    path = env.reference_solution_path
+    execution = None
+    positives = None
+    if path is not None and path.suffix == '.diff':
+        answers = [reference] * (1 + reruns)
+        try:
+            targets = patch_targets(env, reference)
+        except ValueError as exc:
+            execution = QACheck(name='reference_execution', status='fail', details=str(exc))
+        else:
+            positives = dg.run_batch(env, answers).results
+            execution = reference_execution(positives, targets, len(answers))
+            if len(positives) != len(answers):
+                # An incomplete batch cannot be mapped to its requested replays by position.
+                positives = [error_result(VerifierError(execution.details)) for _ in answers]
+    results = single_turn_results(env, reference, dg, reruns, positives)
+    checks = single_turn_verdicts(results, reruns)
+    if execution is not None:
+        checks.append(execution)
+    return checks, results
 
 
 def replay_episode(
@@ -334,7 +396,17 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
         dg: Client whose backend runs every attack.
         strategies: Attack strategies; None means every heuristic one.
     """
-    report = AdversarialTester(dg).test(env, strategies=strategies or _HEURISTIC_STRATEGIES)
+    inconsistencies = []
+
+    def inspect(strategy: str, result: RunResult) -> None:
+        if problem := case_score_check(strategy, (result,)):
+            inconsistencies.append(f'{strategy}: {problem.details}')
+
+    report = AdversarialTester(dg, on_result=inspect).test(
+        env, strategies=strategies or _HEURISTIC_STRATEGIES
+    )
+    if inconsistencies:
+        return QACheck(name='hack_resistant', status='fail', details='; '.join(inconsistencies))
     exploits = [result for result in report.results if result.exploited]
     not_run = [result for result in report.results if result.inconclusive]
     if exploits:

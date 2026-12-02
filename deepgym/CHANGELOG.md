@@ -29,6 +29,14 @@
   Harbor live tests require an explicit provider in `DEEPGYM_LIVE_PROVIDERS`.
   Existing QA approvals need a fresh run under the updated rules.
 
+- Native repo-patch QA now requires execution evidence on every reference replay.
+  Mutation testing applies behavioral edits to the fixed Python files and grades
+  each resulting diff. Recheck older approvals under the new rules.
+
+- QA fails a judged run when its score and its reported cases disagree about full
+  credit. Rerun QA before using an approval from the previous rules. Agent builds
+  test partial reference hunks and packaged scaffold wrong answers independently.
+
 - Designated zero-reward controls must change a graded outcome from the starting
   state. QA checks the executed actions and their outcomes for multi-turn controls.
   Any judged step reward above tolerance fails the shortcut check, including when

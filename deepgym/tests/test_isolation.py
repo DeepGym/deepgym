@@ -73,6 +73,7 @@ def test_a_server_exits_with_its_pipe_even_if_the_solution_left_threads(tmp_path
 
 
 _PARTIAL = (
+    'import os, time\n'
     'from deepgym_solution import LaunchError, load_solution\n\n'
     'def verify(solution_path, test_cases_path=None):\n'
     '    solution = load_solution(solution_path)\n'
@@ -80,6 +81,8 @@ _PARTIAL = (
     '    for values in ([], [1], [2]):\n'
     '        try:\n'
     '            passed += solution.f(values) == len(values)\n'
+    '            if not values:\n'
+    '                os.environ["DEEPGYM_DEADLINE"] = str(time.time() + 1)\n'
     '        except LaunchError:\n'
     '            raise\n'
     '        except Exception:\n'
@@ -94,7 +97,8 @@ def test_a_restart_with_the_run_out_of_time_keeps_the_partial_score() -> None:
     solution = (
         'import time\n\ndef f(values):\n    if values:\n        time.sleep(60)\n    return 0\n'
     )
-    env = Environment(task='t', verifier_code=_PARTIAL, timeout=1, case_timeout=1)
+    # Start the one-second deadline after the first verdict, so sandbox startup cannot consume it.
+    env = Environment(task='t', verifier_code=_PARTIAL, case_timeout=1)
 
     result = DeepGym(mode='local').run(env, solution)
 

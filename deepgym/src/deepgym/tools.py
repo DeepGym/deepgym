@@ -27,6 +27,8 @@ from urllib.parse import quote, quote_plus, unquote, urlencode, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr, field_validator
 
+from deepgym.redaction import base64_forms
+
 HttpMethod = Literal['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
 QueryScalar = str | int | float | bool
 
@@ -58,9 +60,6 @@ _RESERVED_HEADERS = _METHOD_OVERRIDES | {
 # Response headers carrying credentials the app issues (a session cookie, say).
 _ISSUED_CREDENTIALS = frozenset({'set-cookie', 'set-cookie2'})
 _AUTHORIZATION = frozenset({'authorization', 'proxy-authorization'})
-_URL_SAFE = str.maketrans('+/', '-_')
-# A base64 run shorter than one 4-character group also turns up in unrelated text.
-_MIN_BASE64 = 4
 _PORTS = {'http': 80, 'https': 443}
 
 
@@ -142,19 +141,6 @@ def _forms(needle: str) -> set[str]:
         quote(needle, safe=''),
         quote_plus(needle, safe=''),
     }
-
-
-def _base64_forms(needle: str) -> set[str]:
-    """The base64 characters *needle*'s bytes alone determine, at each of the three byte
-    alignments it can have inside a longer encoding, in the standard and URL-safe alphabets.
-    Matched as they are: base64 is case-sensitive."""
-    raw = needle.encode('utf-8')
-    forms = set()
-    for shift in range(3):
-        encoded = base64.b64encode(bytes(shift) + raw).decode('ascii')
-        inner = encoded[(8 * shift + 5) // 6 : 8 * (shift + len(raw)) // 6]
-        forms |= {inner, inner.translate(_URL_SAFE)}
-    return {form for form in forms if len(form) >= _MIN_BASE64}
 
 
 def _replaced(text: AnyStr, forms: set[str], flags: int) -> AnyStr:
@@ -431,7 +417,7 @@ def redact(text: str, tools: Iterable[HttpTool]) -> str:
     (Set-Cookie), loses its whole value. Then every form of every header value and of its
     echoable parts (see :func:`_needles`) is replaced wherever it appears (body, headers, a
     redirect's Location, an error): escaped or encoded in any letter case (:func:`_forms`),
-    and in base64 (:func:`_base64_forms`). In a JSON record only its string values are
+    and in base64 (:func:`base64_forms`). In a JSON record only its string values are
     searched, so it stays JSON with its numbers and booleans (a credential ``200`` leaves
     status 200 alone); its keys are the runner's or the model's, never the app's. A body
     that isn't UTF-8 is searched in its bytes, then base64-encoded again.
@@ -441,7 +427,7 @@ def redact(text: str, tools: Iterable[HttpTool]) -> str:
     ]
     needles = {needle for name, value in headers for needle in _needles(name, value)}
     forms = {form for needle in needles for form in _forms(needle)}
-    encoded = {form for needle in needles for form in _base64_forms(needle)}
+    encoded = {form for needle in needles for form in base64_forms(needle)}
 
     def hide(data: AnyStr) -> AnyStr:
         return _replaced(_replaced(data, forms, re.IGNORECASE), encoded, 0)

@@ -74,6 +74,9 @@ def test_exported_scripts_are_valid_bash_and_quote_the_judge_environment(
         assert subprocess.run(['bash', '-n', str(folder / script)]).returncode == 0
     test_sh = (folder / 'tests' / 'test.sh').read_text()
     assert "'SEED=1'\"'\"'; touch /tmp/pwned; echo '\"'\"'$(id)'" in test_sh
+    assert 'read -r run_uuid < /proc/sys/kernel/random/uuid || exit 1' in test_sh
+    assert test_sh.count('DEEPGYM_CONSULTED=') == 1
+    assert 'DEEPGYM_CONSULTED="${run_uuid//-/}"' in test_sh
     assert 'setpriv' in test_sh and '--reuid=dgsolver' in test_sh
     assert test_sh.index('rm -f /logs/verifier/reward.json') < test_sh.index('verifier.py')
     assert test_sh.index("sh -c 'kill -9 -1'") < test_sh.index('python3 -I - ')

@@ -8,6 +8,7 @@ import math
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
+from functools import cached_property
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, get_args
 
@@ -119,8 +120,7 @@ REFERENCE_ACTIONS = 'reference_actions.json'
 of actions, or for a computer-use env one such list per variant, in variants.json order."""
 
 CONTROLS_DIR = 'controls'
-"""Where an env folder keeps its own QA controls: must_pass/ and must_fail/ hold answers in
-the reference's form that must score 1.0, and below it, on every run."""
+"""Where an env folder keeps answers that must pass, fail or earn zero in QA."""
 
 
 def is_control(rel: str) -> bool:
@@ -179,13 +179,37 @@ class Environment(BaseModel):
         return self.verifier_code
 
     @property
-    def reference_solution(self) -> str | None:
-        """The first reference answer beside the verifier, expected to score 1.0."""
+    def reference_solution_path(self) -> Path | None:
+        """The first native reference file next to the verifier, in load order."""
         if self.verifier_path is None:
             return None
         folder = self.verifier_path.parent
-        path = next((folder / name for name in REFERENCE_FILES if (folder / name).is_file()), None)
+        return next((folder / name for name in REFERENCE_FILES if (folder / name).is_file()), None)
+
+    @property
+    def reference_solution(self) -> str | None:
+        """The first reference answer beside the verifier, expected to score 1.0."""
+        path = self.reference_solution_path
         return path.read_text(encoding='utf-8') if path else None
+
+    @cached_property
+    def _patch_sources(self) -> dict[str, str]:
+        """Folder-loader aliases for native reference patches; the judge stages support_files."""
+        return {}
+
+    @property
+    def patch_files(self) -> dict[str, str]:
+        """Pristine files under the names a native diff and its executed code use."""
+        if not self._patch_sources:
+            return self.support_files
+        files = dict(self.support_files)
+        for path, staged in self._patch_sources.items():
+            if staged not in self.support_files:
+                raise ValueError(f'Missing staged patch source {staged!r}')
+            if path in files and files[path] != self.support_files[staged]:
+                raise ValueError(f'Ambiguous patch source {path!r}')
+            files[path] = self.support_files[staged]
+        return files
 
     language: str = 'python'
     """Programming language for the solution."""
@@ -322,7 +346,13 @@ class CaseResult(BaseModel):
         return self
 
 
-class VerifierResult(BaseModel):
+class _GradingRun:
+    """The host nonce follows in-memory copies, outside the grade's schema and equality."""
+
+    _execution_nonce: str | None = None
+
+
+class VerifierResult(_GradingRun, BaseModel):
     """Represent structured output from a verifier script.
 
     Verifiers must print a JSON object to stdout conforming to this schema.
@@ -365,7 +395,7 @@ class VerifierResult(BaseModel):
     """Per-test-case breakdown. Enable fine-grained reward shaping for GRPO training."""
 
 
-class RunResult(BaseModel):
+class RunResult(_GradingRun, BaseModel):
     """Represent the result of a single environment run."""
 
     score: float = Field(ge=0, le=1)

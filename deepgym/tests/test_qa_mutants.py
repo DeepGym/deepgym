@@ -1,6 +1,5 @@
 """Tests for deepgym.qa.mutants: AST mutants of the reference expose weak verifiers."""
 
-import ast
 import os
 import random
 import signal
@@ -78,9 +77,8 @@ def test_mutants_cover_every_operator_and_compile() -> None:
     assert 'line 19: swapped the branches of `x`' in described  # a if c else b
     assert 'line 14: dropped `current = 1`' in described
     assert 'line 19: return x >= 0 if x else False -> True' in described
-    original = ast.unparse(ast.parse(_REFERENCE))
     sources = [mutant.source for mutant in found]
-    assert len(set(sources)) == len(sources) and original not in sources
+    assert len(set(sources)) == len(sources) and _REFERENCE not in sources
     for source in sources:
         compile(source, '<mutant>', 'exec')
 
@@ -178,6 +176,20 @@ def test_mutants_the_verifier_errors_on_are_inconclusive(local_dg: DeepGym) -> N
 
 
 @needs_sandbox
+def test_killed_mutants_need_consistent_case_verdicts(local_dg: DeepGym) -> None:
+    env = Environment(
+        task='t',
+        verifier_code=(
+            'from deepgym_solution import load_solution\n'
+            'correct = load_solution(solution_path).f(1) == 2\n'
+            "return {'score': float(correct), 'cases': [{'passed': True}]}\n"
+        ),
+    )
+    check = mutation_check(env, 'def f(x):\n    return x + 1\n', local_dg)
+    assert check.status == 'fail' and 'verifier score inconsistent with its cases' in check.details
+
+
+@needs_sandbox
 def test_a_mutant_without_a_verdict_never_counts_as_surviving(local_dg: DeepGym) -> None:
     verifier = (
         'from deepgym_solution import load_solution\n\n'
@@ -195,7 +207,7 @@ def test_a_mutant_without_a_verdict_never_counts_as_surviving(local_dg: DeepGym)
 
 
 @needs_sandbox
-def test_a_verifier_that_reads_formatting_cannot_be_judged(local_dg: DeepGym) -> None:
+def test_a_verifier_that_grades_only_a_comment_fails_the_gate(local_dg: DeepGym) -> None:
     verifier = (
         'from deepgym_solution import solution_source\n\n'
         'def verify(solution_path, test_cases_path=None):\n'
@@ -205,8 +217,8 @@ def test_a_verifier_that_reads_formatting_cannot_be_judged(local_dg: DeepGym) ->
 
     check = mutation_check(env, 'def f(x):  # fast\n    return x + 1\n', local_dg)
 
-    assert check.status == 'inconclusive'
-    assert 'depends on formatting' in check.details
+    assert check.status == 'fail'
+    assert 'survived:' in check.details
 
 
 def test_mutants_never_run_without_local_isolation(

@@ -3,6 +3,8 @@
 import asyncio
 import errno
 import os
+import shlex
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -179,6 +181,93 @@ class TestLocalEpisodes:
         )
         _, result = dg.run_episode(env, agent)
         assert result.passed is True
+
+    @pytest.mark.parametrize('grade', ['call', 'import-only', 'script'])
+    def test_final_score_witnesses_the_file_and_bytes_executed(
+        self, dg: DeepGym, grade: str
+    ) -> None:
+        from deepgym.qa.patch_reference import patch_execution_problem
+        from deepgym.solution_runtime import file_witness_id
+
+        path = 'pkg/answer.py'
+        source = 'def answer(): return 42\nif __name__ == "__main__": print(answer())\n'
+        script = f'p = run_solution({path!r})\nassert (p.returncode, p.stdout) == (0, "42\\n")'
+        program = {
+            'call': f'assert load_solution({path!r}).answer() == 42',
+            'import-only': f'load_solution({path!r})',
+            'script': script,
+        }[grade]
+        report = (
+            {'cases': [{'passed': True}]}
+            if grade != 'script'
+            else {'metrics': {'tests_exit_code': 0}}
+        )
+        env = MultiTurnEnvironment(
+            task='implement answer',
+            final_verifier_code=(
+                'import json\nfrom deepgym_solution import load_solution, run_solution\n'
+                f'{program}\nprint(json.dumps({{"score": 1, "passed": True, **{report!r}}}))'
+            ),
+        )
+        with dg.session(env) as session:
+            session.start()
+            session.step(Action(action_type='write_file', path=path, content=source))
+            first, second = session.score(), session.score()
+        target = {file_witness_id(path, source.encode())}
+        assert first.passed and second.passed
+        assert first._execution_nonce != second._execution_nonce
+        for result in (first, second):
+            assert (patch_execution_problem(result, target) is None) == (grade != 'import-only')
+            assert patch_execution_problem(result, {file_witness_id(path, b'old')})
+            assert patch_execution_problem(result, {file_witness_id('answer.py', source.encode())})
+        stale = second.model_copy(update={'stderr': first.stderr})
+        assert patch_execution_problem(stale, target)
+
+    @pytest.mark.parametrize('script', [False, True], ids=['lazy-import', 'replaced-before-import'])
+    def test_calls_identify_the_helper_source_actually_imported(
+        self, dg: DeepGym, script: bool
+    ) -> None:
+        from deepgym.qa.patch_reference import patch_execution_problem
+        from deepgym.solution_runtime import file_witness_id
+
+        path = 'pkg/helper.py'
+        old, current = 'def answer(): return 1\n', 'def answer(): return 2\n'
+        driver = (
+            f'open("helper.py", "w").write({current!r})\n'
+            'from helper import answer\nassert answer() == 2\n'
+            if script
+            else 'def grade():\n    from helper import answer\n    return answer()\n'
+        )
+        check = (
+            "assert run_solution('pkg/driver.py', cwd='pkg').returncode == 0"
+            if script
+            else "assert load_solution('pkg/driver.py').grade() == 2"
+        )
+        env = MultiTurnEnvironment(
+            task='fix helper.py',
+            files={path: old, 'pkg/driver.py': driver},
+            setup_script=shlex.join(
+                [
+                    sys.executable,
+                    '-I',
+                    '-c',
+                    f'import py_compile as p; p.compile({path!r}, '
+                    'invalidation_mode=p.PycInvalidationMode.UNCHECKED_HASH)',
+                ]
+            ),
+            final_verifier_code=(
+                f'from deepgym_solution import load_solution, run_solution\n{check}\n'
+                """print('{"score":1,"passed":true,"cases":[{"passed":true}]}')"""
+            ),
+        )
+        with dg.session(env) as session:
+            session.start()
+            if not script:
+                session.step(Action(action_type='write_file', path=path, content=current))
+            result = session.score()
+        assert result.passed, result
+        assert patch_execution_problem(result, {file_witness_id(path, current.encode())}) is None
+        assert patch_execution_problem(result, {file_witness_id(path, old.encode())})
 
     def test_files_and_setup_run_before_first_observation(self, dg: DeepGym) -> None:
         env = MultiTurnEnvironment(

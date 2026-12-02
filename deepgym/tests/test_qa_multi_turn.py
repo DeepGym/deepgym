@@ -33,6 +33,7 @@ def test_a_multi_turn_folder_runs_the_reference_and_three_idle_agents(
         'empty_fails',
         'busy_fails',
         'random_fails',
+        'reference_execution',
         'controls',
     ]
     assert report.not_run == ['stub_fails', 'hack_resistant']

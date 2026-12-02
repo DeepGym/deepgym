@@ -46,7 +46,9 @@ mkdir -p /logs/verifier
 cp -r /tests/deepgym/. {root}/
 cp -P {solution} {root}/solution/solution.py 2>/dev/null
 chmod -R a+rX {root}/runtime {root}/solution
-/usr/bin/env -i PATH={path} {env} {command} > {verdict}
+# The exported task is reusable. Each grade needs a fresh judge nonce.
+read -r run_uuid < /proc/sys/kernel/random/uuid || exit 1
+/usr/bin/env -i PATH={path} {env} DEEPGYM_CONSULTED="${{run_uuid//-/}}" {command} > {verdict}
 status=$?
 {kill_solver} 2>/dev/null
 cp {verdict} /logs/verifier/verifier.out
@@ -168,6 +170,7 @@ def _test_files(env: Environment) -> dict[str, str]:
         for content, path in sandbox_uploads(job)
     }
     files['tests/judge_setup.sh'] = SANDBOX_SETUP
+    del judge_env['DEEPGYM_CONSULTED']  # test.sh generates this at grading time
     solver = json.loads(judge_env['DEEPGYM_ISOLATION'])['prefix']
     files['tests/test.sh'] = _TEST_SCRIPT.format(
         solution=shlex.quote(SOLUTION_PATH),

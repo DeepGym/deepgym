@@ -1453,9 +1453,10 @@ class Session:
             return _unsettled_result(unsettled, self._unsettled, self.sandbox_id)
         start = time.perf_counter()
         acted = bool(self._trajectory.steps)
+        mark = uuid4().hex
         try:
             code = self._env.final_verifier_code
-            (exit_code, stdout, stderr), consulted = self._verify(code, acted=acted)
+            (exit_code, stdout, stderr), consulted = self._verify(code, mark, acted=acted)
         except SandboxDiedError as exc:
             if not acted:
                 return error_result(exc, self.sandbox_id)
@@ -1482,6 +1483,7 @@ class Session:
         if consulted and not result.has_verdict and result.error_type != 'sandbox_error':
             detail = VerifierError(f'{result.error_type}: {result.output}')
             return _failed_after_reading(detail, elapsed_ms, self.sandbox_id, stderr)
+        result._execution_nonce = mark
         return result
 
     def _stamped(self, result: RunResult) -> RunResult:
@@ -1724,6 +1726,7 @@ class Session:
         try:
             (exit_code, stdout, _), consulted = self._verify(
                 self._env.step_verifier_code,
+                uuid4().hex,
                 {'STEP_OUTPUT_PATH': _STEP_OUTPUT, 'STEP_NUMBER': str(self._step)},
             )
         except TimeoutError as exc:
@@ -1760,7 +1763,7 @@ class Session:
         return score
 
     def _verify(
-        self, code: str, env: dict[str, str] | None = None, *, acted: bool = True
+        self, code: str, mark: str, env: dict[str, str] | None = None, *, acted: bool = True
     ) -> tuple[VerifierOutput, bool]:
         """Run session verifier *code* against the sandbox as it stands.
 
@@ -1785,7 +1788,6 @@ class Session:
             VerifierError: If the verifier timed out before the mark, or failed in any of
                 these ways before the agent acted.
         """
-        mark = uuid4().hex
         consulted, started = f'\n{mark}\n', f'\n{mark}:start\n'
         timeout = self._env.timeout_per_step
         try:

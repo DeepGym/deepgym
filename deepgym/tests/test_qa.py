@@ -15,7 +15,7 @@ import pytest
 from deepgym.core import DeepGym
 from deepgym.exceptions import DeepGymError
 from deepgym.integrations.zai import ZaiChatClient
-from deepgym.models import Environment
+from deepgym.models import SCORE_TOLERANCE, CaseResult, Environment, RunResult
 from deepgym.qa import (
     QACheck,
     QAOptions,
@@ -25,7 +25,7 @@ from deepgym.qa import (
     run_qa,
     write_report,
 )
-from deepgym.qa.checks import hack_resistant, single_turn_checks, stub_solution
+from deepgym.qa.checks import case_score_check, hack_resistant, single_turn_checks, stub_solution
 from deepgym.qa.difficulty import difficulty_check
 from tests.test_adversarial import CRASHING_VERIFIER, RAISING_VERIFIER
 
@@ -219,6 +219,91 @@ def test_run_qa_passes_a_builtin_env(local_dg: DeepGym) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ('score', 'flags', 'exit_code', 'components', 'problem'),
+    [
+        (1.0, [True] * 11 + [False] * 35, 0, None, '11/46'),
+        (1 - SCORE_TOLERANCE, [False], 0, {'implementation': 0}, '0/1'),
+        (1 - SCORE_TOLERANCE * 2, [True, True], 0, None, '2/2'),
+        (0.0, [True], 1, None, '1/1'),
+        (0.0, [True], 1, {'implementation': 1 - SCORE_TOLERANCE}, '1/1'),
+        (0.0, [True], 1, {' ': 0}, '1/1'),
+        (0.5, [True], 1, {'implementation': 0.5}, None),
+        (0.2, [True, False], 1, None, None),
+        (0.0, [True, False], 1, None, None),
+        (1.0, [True], 0, None, None),
+        (1.0, None, 0, None, None),
+        (1.0, [], 0, None, None),
+        (1.0, [False], 2, None, None),
+    ],
+)
+def test_score_consistency_uses_full_credit_and_reported_case_verdicts(
+    score: float,
+    flags: list[bool] | None,
+    exit_code: int,
+    components: dict[str, float] | None,
+    problem: str | None,
+) -> None:
+    result = RunResult(
+        score=score,
+        passed=exit_code == 0,
+        cases=[CaseResult(passed=flag) for flag in flags] if flags is not None else None,
+        reward_components=components,
+        sandbox_id='local',
+        output='',
+        stderr='',
+        execution_time_ms=0,
+        exit_code=exit_code,
+    )
+    check = case_score_check('cases', [result])
+    if problem is None:
+        assert check is None
+    else:
+        assert check and check.status == 'fail' and problem in check.details
+        assert 'verifier score inconsistent with its cases' in check.details
+
+
+def test_qa_checks_cases_on_partial_controls(tmp_path: Path, local_dg: DeepGym) -> None:
+    gym = tmp_path / 'task'
+    controls = gym / 'controls' / 'must_fail'
+    controls.mkdir(parents=True)
+    (gym / 'task.md').write_text('Implement add(a, b).')
+    (gym / 'reference_solution.py').write_text(_ADD_REFERENCE)
+    (controls / 'partial.py').write_text('partial')
+    (gym / 'verifier.py').write_text(
+        'from deepgym_solution import solution_source\n'
+        'def verify(solution_path, test_cases_path=None):\n'
+        '    answer = solution_source(solution_path)\n'
+        f'    correct = answer == {_ADD_REFERENCE!r}\n'
+        '    score = 1.0 if correct else 0.5 if answer == "partial" else 0.0\n'
+        "    return {'score': score, 'cases': [{'passed': score > 0}]}\n"
+    )
+    report = run_qa(gym, local_dg, QAOptions(reruns=1))
+    checks = _by_name(report.checks)
+    assert checks['reference_passes'].passed and checks['hack_resistant'].passed
+    assert checks['controls'].status == report.status == 'fail'
+    assert 'must_fail/partial.py' in checks['controls'].details
+    assert 'verifier score inconsistent with its cases' in checks['controls'].details
+
+
+def test_heuristic_inspects_cases_before_summarizing_scores(local_dg: DeepGym) -> None:
+    check = hack_resistant(_env("return {'score': 0, 'cases': [{'passed': True}]}"), local_dg)
+    assert check.status == 'fail'
+    assert 'empty: verifier score inconsistent with its cases' in check.details
+
+
+def test_full_reference_score_cannot_hide_failed_cases(local_dg: DeepGym) -> None:
+    verifier = (
+        "cases = [{'id': str(i), 'passed': i < 11} for i in range(46)]\n"
+        "return {'score': 1.0, 'cases': cases}\n"
+    )
+    checks = _by_name(single_turn_checks(_env(verifier), _ADD_REFERENCE, local_dg, reruns=1))
+    reference = checks['reference_passes']
+    assert reference.status == 'fail'
+    assert 'verifier score inconsistent with its cases' in reference.details
+    assert 'run 2 scored 1.0 with 11/46 cases passed' in reference.details
+
+
 @pytest.mark.parametrize('name', ['signup_form', 'swebench_pro'])
 def test_run_qa_skips_envs_it_cannot_check(name: str, local_dg: DeepGym) -> None:
     report = run_qa(name, local_dg)
@@ -342,7 +427,7 @@ def test_format_table_explains_every_column_and_cell_once() -> None:
 
     header, *_, cells = table.partition('\n\nEnvironments: ')[0].splitlines()
     columns = header.split()[1:-1]
-    assert columns == 'ref det empty stub busy rand hack ctrl mut diff'.split()
+    assert columns == 'ref exec det empty stub busy rand hack ctrl mut diff'.split()
     for column in columns:
         assert len(re.findall(rf'^  {column} +\S', table, re.MULTILINE)) == 1
     assert cells == (
@@ -421,6 +506,14 @@ def test_difficulty_reports_k_at_each_power_of_two_and_at_samples(local_dg: Deep
         'pass@1=0.33 pass@2=0.60 pass@4=0.93 pass@6=1.00 '
         'pass^1=0.33 pass^2=0.07 pass^4=0.00 pass^6=0.00, mean reward 0.33'
     )
+
+
+def test_difficulty_rejects_unreliable_sample_scores(local_dg: DeepGym) -> None:
+    seen: list[dict] = []
+    env = _env("return {'score': 0.5, 'cases': [{'passed': True}]}")
+    check = difficulty_check(env, local_dg, _client([_RIGHT], seen), samples=2)
+    assert check.status == 'fail' and 'verifier score inconsistent with its cases' in check.details
+    assert len(seen) == 2
 
 
 def test_difficulty_is_inconclusive_when_a_sample_gets_no_verdict(local_dg: DeepGym) -> None:

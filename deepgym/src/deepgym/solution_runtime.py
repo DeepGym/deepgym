@@ -75,6 +75,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
+from types import CodeType, FrameType
 from typing import Any
 
 _PATH = '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin'
@@ -678,6 +679,109 @@ def _call_timeout() -> float:
     return min(float(os.environ.get('DEEPGYM_CASE_TIMEOUT', '10')), _remaining())
 
 
+def _session_workspace() -> str | None:
+    """A session verifier works inside the agent's directory; a single-turn judge does not."""
+    workspace = os.environ.get('DEEPGYM_POLICY_DIR', '').partition(os.pathsep)[0]
+    if workspace:
+        root = os.path.realpath(workspace)
+        if os.path.commonpath((os.getcwd(), root)) == root:
+            return workspace
+    return None
+
+
+def file_witness_id(name: str, source: bytes) -> str:
+    """Identify the submitted bytes at a particular relative path."""
+    import hashlib
+
+    digest = hashlib.sha256(name.encode('utf-8') + b'\0')
+    digest.update(source)
+    return digest.hexdigest()
+
+
+class _FileCalls:
+    """Bind calls to the bytes the isolated Python process actually compiled."""
+
+    def __init__(self, root: str, main_script: str | None = None) -> None:
+        from importlib.machinery import SourceFileLoader
+
+        self._code: dict[int, tuple[CodeType, str]] = {}
+        roots = (root, os.path.realpath(root))
+        original = SourceFileLoader.get_code
+
+        def get_code(loader: SourceFileLoader, fullname: str) -> CodeType:
+            path = os.path.abspath(loader.path)
+            name = next(
+                (os.path.relpath(path, base) for base in roots if path.startswith(base + os.sep)),
+                None,
+            )
+            if name is None and path != main_script:
+                return original(loader, fullname)
+            source = loader.get_data(path)
+            code = loader.source_to_code(source, path)
+            if name is None:
+                return code
+            identity = file_witness_id(name, source)
+            pending = [code]
+            while pending:
+                obj = pending.pop()
+                # Distinct sources can compile to equal code. Keep the object alive for its ID.
+                self._code[id(obj)] = (obj, identity)
+                pending.extend(c for c in obj.co_consts if isinstance(c, CodeType))
+            return code
+
+        # This process only serves one solution. Lazy imports must use the same loader as entry.
+        SourceFileLoader.get_code = get_code
+
+    @contextlib.contextmanager
+    def observe(self, main_script: str | None = None) -> Iterator[set[str]]:
+        seen: set[str] = set()
+
+        def observe(frame: FrameType, event: str, arg: Any) -> None:
+            code = frame.f_code
+            if event != 'call' or (record := self._code.get(id(code))) is None:
+                return
+            if code.co_name != '<module>' or (
+                code.co_filename == main_script and frame.f_globals.get('__name__') == '__main__'
+            ):
+                seen.add(record[1])
+
+        previous = sys.getprofile()
+        sys.setprofile(observe)
+        try:
+            yield seen
+        finally:
+            sys.setprofile(previous)
+
+
+def _witness_script(root: str, mark: str, argv: list[str]) -> None:
+    """Run the ordinary script entry and report only tracked source code that executed."""
+    import runpy
+    from importlib.machinery import SourceFileLoader
+    from types import ModuleType
+
+    path = argv[0]
+    if not os.path.exists(path):
+        # Preserve Python's normal missing-script diagnostic and exit code.
+        os.execv(sys.executable, [sys.executable, '-B', *argv])
+    calls = _FileCalls(root, main_script=path)
+    sys.argv = argv
+    sys.path[0] = os.path.dirname(path)
+    with calls.observe(main_script=path) as seen:
+        try:
+            if path.endswith('.py'):
+                loader = SourceFileLoader('__main__', path)
+                main = ModuleType('__main__')
+                main.__file__, main.__loader__, main.__cached__ = path, loader, None
+                sys.modules['__main__'] = main
+                # The regular Python script entry reads source directly, ignoring cached bytecode.
+                loader.exec_module(main)
+            else:
+                runpy.run_path(path, run_name='__main__')
+        finally:
+            for identity in sorted(seen):
+                os.write(2, f'\n{mark} {identity}\n'.encode())
+
+
 def run_solution(
     solution_path: str,
     args: Sequence[str] = (),
@@ -715,7 +819,28 @@ def run_solution(
             'in a sandbox provider (docker, apple, daytona, modal, e2b)'
         )
     path = os.path.abspath(solution_path)
+    nonce = os.environ.get('DEEPGYM_CONSULTED')
+    root = _session_workspace()
+    if root is None and cwd and (_applied_files or os.environ.get('DEEPGYM_PATCH_DRIVER') == '1'):
+        policy = os.environ.get('DEEPGYM_POLICY_DIR', '')
+        # The standard answer is executed directly. A patch driver runs from its staged tree.
+        if path not in {os.path.join(p, 'solution.py') for p in (policy, os.path.realpath(policy))}:
+            root = os.path.abspath(cwd)
     command = [_python(), '-B', path, *args]
+    script = command
+    mark = ''
+    if nonce and root:
+        mark = os.urandom(16).hex()
+        script = [
+            _python(),
+            '-B',
+            _runtime(),
+            '--witness-script',
+            root,
+            mark,
+            path,
+            *args,
+        ]
     limit = _call_timeout() if timeout is None else min(timeout, _remaining())
     with contextlib.ExitStack() as stack:
         with _launching():
@@ -728,7 +853,7 @@ def run_solution(
             err = stack.enter_context(tempfile.TemporaryFile())
             forwarder = stack.enter_context(_loopback(loopback_port))
             prefix, signal_fds, started, release = stack.enter_context(_start_signal())
-            launch = [*prefix, *forwarder, *command]
+            launch = [*prefix, *forwarder, *script]
             argv = _launch_argv(launch, workdir, env, allow_subprocess, loopback_port)
             proc = subprocess.Popen(
                 argv,
@@ -767,6 +892,11 @@ def run_solution(
         out.seek(0)
         err.seek(0)
         stdout, stderr = _captured(out, 'stdout'), _captured(err, 'stderr')
+    if mark:
+        pattern = rf'\n{mark} ([a-f0-9]{{64}})\n'
+        for identity in re.findall(pattern, stderr):
+            os.write(2, f'\n{nonce} {identity} exit {proc.returncode}\n'.encode())
+        stderr = re.sub(pattern, '', stderr)
     return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
 
 
@@ -937,6 +1067,9 @@ def _apply_hunks(name: str, text: str, lines: list[str], index: int) -> tuple[st
     return ''.join(output + source[pos:]), index
 
 
+_applied_files: set[str] = set()
+
+
 def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
     """Apply a unified diff to in-memory *files* and return the patched copy.
 
@@ -953,7 +1086,8 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
     lines = [line.removesuffix('\n').removesuffix('\r') for line in _LINE.findall(patch)]
     if any(_FILE_OPS.match(line) for line in lines):
         raise ValueError('creating, deleting, renaming or copying files is not supported')
-    index, applied = 0, False
+    index = 0
+    touched: set[str] = set()
     while index < len(lines) - 1:
         if not (lines[index].startswith('--- ') and lines[index + 1].startswith('+++ ')):
             index += 1
@@ -966,9 +1100,12 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
         if name not in patched:
             raise ValueError(f'patch edits {name!r}, which is not one of {sorted(files)}')
         patched[name], index = _apply_hunks(name, patched[name], lines, index + 2)
-        applied = True
-    if not applied:
+        touched.add(name)
+    if not touched:
         raise ValueError('no unified diff found (expected --- a/<file> and +++ b/<file> lines)')
+    if __name__ == 'deepgym_solution':
+        # Identity hunks can revert a mutant to pristine bytes and still need a receipt.
+        _applied_files.update(file_witness_id(name, patched[name].encode()) for name in touched)
     return patched
 
 
@@ -983,6 +1120,7 @@ class _Runner:
     def __init__(self, solution_path: str, files: dict[str, str] | None = None) -> None:
         self._path = solution_path if files is not None else os.path.abspath(solution_path)
         self._files = files
+        self._nonce = os.environ.get('DEEPGYM_CONSULTED')
         self._proc: subprocess.Popen | None = None
         self._replies: queue.Queue[str | None] = queue.Queue()
         self._next_id = 0
@@ -1042,7 +1180,20 @@ class _Runner:
             raise _launch_failure('the solution process did not start')
         _consulted = True
         _announce()
-        self.exports = self._send({'op': 'load'}, min(_LOAD_TIMEOUT_S, _remaining()))
+        load: dict[str, Any] = {'op': 'load'}
+        if self._nonce:
+            if self._files is None:
+                load['workspace'] = _session_workspace()
+            else:
+                load['workspace'] = workdir
+                if _applied_files and _session_workspace() is None:
+                    targets = {
+                        file_witness_id(name, source.encode())
+                        for name, source in self._files.items()
+                    } & _applied_files
+                    if targets:
+                        load['patch_targets'] = sorted(targets)
+        self.exports = self._send(load, min(_LOAD_TIMEOUT_S, _remaining()))
 
     @staticmethod
     def _read(proc: subprocess.Popen, replies: queue.Queue) -> None:
@@ -1089,7 +1240,12 @@ class _Runner:
                     continue
                 if not reply['ok']:
                     break
-                return _decode(reply['value'], lambda tag: _RemoteObject(self, int(tag['$h'])))
+                value = _decode(reply['value'], lambda tag: _RemoteObject(self, int(tag['$h'])))
+                if self._nonce and message['op'] == 'call':
+                    for identity in reply.get('called_files', ()):
+                        if isinstance(identity, str) and re.fullmatch('[0-9a-f]{64}', identity):
+                            os.write(2, f'\n{self._nonce} {identity} call\n'.encode())
+                return value
             except Exception as exc:  # noqa: BLE001 - anything malformed is the solution's fault
                 self._dead()
                 raise SolutionError(f'malformed reply from the solution: {exc}') from exc
@@ -1263,6 +1419,9 @@ def _serve(solution_path: str, root: str | None = None) -> None:
     os.dup2(2, 1)
     handles: dict[int, Any] = {}
     module: Any = None
+    calls: _FileCalls | None = None
+    reported: set[str] = set()
+    patch_targets: set[str] = set()
     # Bound before the solution loads: it may rebind os or time.
     getppid, sleep, exit_now, parent = os.getppid, time.sleep, os._exit, os.getppid()
 
@@ -1286,10 +1445,14 @@ def _serve(solution_path: str, root: str | None = None) -> None:
 
     for line in requests:
         message = json.loads(line)
+        called_files: list[str] = []
         try:
             op = message['op']
             if op == 'load':
                 # -I leaves the module's own directory off the path.
+                if workspace := message.get('workspace'):
+                    calls = _FileCalls(workspace)
+                    patch_targets = set(message.get('patch_targets', ()))
                 if root is None:
                     sys.path.insert(0, os.path.dirname(os.path.abspath(solution_path)))
                     spec = importlib.util.spec_from_file_location('solution', solution_path)
@@ -1316,9 +1479,19 @@ def _serve(solution_path: str, root: str | None = None) -> None:
             else:
                 target = resolve(message['target'])
                 if op == 'call':
-                    target = target(*decode(message['args']), **decode(message['kwargs']))
+                    args, kwargs = decode(message['args']), decode(message['kwargs'])
+                    # After all materialized patch files ran, the receipt is complete.
+                    if calls is not None and not (patch_targets and patch_targets <= reported):
+                        with calls.observe() as seen:
+                            target = target(*args, **kwargs)
+                        called_files = sorted(seen - reported)
+                        reported.update(seen)
+                    else:
+                        target = target(*args, **kwargs)
                 value = _encode(target, handles)
             reply = {'id': message['id'], 'ok': True, 'value': value}
+            if called_files:
+                reply['called_files'] = called_files
         except BaseException as exc:  # noqa: BLE001 - every solution failure goes back to the judge
             reply = {
                 'id': message.get('id'),
@@ -1448,6 +1621,8 @@ def _confine(workdir: str, command: list[str]) -> int:
 
 if __name__ == '__main__' and sys.argv[1:2] == ['--serve']:
     _serve(sys.argv[2], *sys.argv[3:4])
+elif __name__ == '__main__' and sys.argv[1:2] == ['--witness-script']:
+    _witness_script(sys.argv[2], sys.argv[3], sys.argv[4:])
 elif __name__ == '__main__' and sys.argv[1:2] == ['--forward']:
     sys.exit(_forward(int(sys.argv[2]), sys.argv[3], sys.argv[4:]))
 elif __name__ == '__main__' and sys.argv[1:2] == ['--confine']:

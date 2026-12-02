@@ -1,0 +1,173 @@
+"""Mutation testing for fixed Python implementations submitted as native repo patches."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from deepgym.core import DeepGym
+from deepgym.models import Environment, RunResult
+from deepgym.qa.baselines import graded_difference
+from deepgym.qa.checks import case_score_check, solved
+from deepgym.qa.mutants import MUTATION_WORKERS, Mutant, mutants, mutation_runner
+from deepgym.qa.patch_format import edit_patch, patch_sections
+from deepgym.qa.patch_reference import patch_execution_problem, patch_targets
+from deepgym.qa.report import MUTANTS_CHECK, QACheck
+from deepgym.solution_runtime import _LINE, apply_patch
+
+
+class PatchMutant(Mutant):
+    """A native answer and the fixed implementation whose behavior it changes."""
+
+    path: str
+
+
+@dataclass(frozen=True)
+class PatchMutations:
+    """Original full fixes, single-fault patches and uncovered changed files."""
+
+    controls: dict[str, str]
+    mutants: tuple[PatchMutant, ...]
+    unsupported: tuple[str, ...]
+
+
+def _replay(
+    env: Environment, runner: DeepGym, patches: Sequence[tuple[str, str]]
+) -> tuple[list[RunResult], list[set[str]]]:
+    targets = [patch_targets(env, answer, path) for path, answer in patches]
+    outputs = [answer for _, answer in patches]
+    graded = runner.run_batch(env, outputs, max_parallel=MUTATION_WORKERS)
+    return graded.results, targets
+
+
+def patch_mutants(reference: str, files: dict[str, str]) -> PatchMutations:
+    """Apply the reference and independently mutate each changed Python implementation."""
+    fixed = apply_patch(reference, files)
+    lines = _LINE.findall(reference)
+    sections = patch_sections(lines, files)
+    controls: dict[str, str] = {}
+    changes = []
+    unsupported = []
+    for name, implementation in fixed.items():
+        before = files[name]
+        if before == implementation:
+            continue
+        if Path(name).suffix != '.py':
+            unsupported.append(f'{name}: unsupported file type')
+            continue
+        found = mutants(implementation, changed_from=before)
+        if not found:
+            unsupported.append(f'{name}: no supported Python implementation mutations')
+            continue
+        controls[name] = reference
+        for m in found:
+            answer = edit_patch(lines, sections[name], m.source)
+            if apply_patch(answer, files) != {**fixed, name: m.source}:
+                raise ValueError('native diff does not reproduce the intended mutated files')
+            changes.append(
+                PatchMutant(
+                    path=name, line=m.line, description=f'{name}, {m.description}', source=answer
+                )
+            )
+    return PatchMutations(controls, tuple(changes), tuple(unsupported))
+
+
+def patch_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
+    """Grade each native diff in the same isolated backend used for reference mutation QA."""
+    name = MUTANTS_CHECK
+    runner = mutation_runner(dg, name, same_judge=True)
+    if isinstance(runner, QACheck):
+        return runner
+    try:
+        batch = patch_mutants(env.reference_solution or '', env.patch_files)
+    except (SyntaxError, ValueError) as exc:
+        return QACheck(name=name, status='inconclusive', details=f'Cannot prepare mutants: {exc}')
+    if not batch.mutants:
+        details = '; '.join(batch.unsupported) or 'the reference changes no implementation'
+        return QACheck(name=name, status='inconclusive', details=details)
+    controls, targets = _replay(env, runner, list(batch.controls.items()))
+    if len(controls) != len(batch.controls):
+        return QACheck(name=name, status='inconclusive', details='missing reference control')
+    starting = dict(zip(batch.controls, controls, strict=True))
+    for (path, result), target in zip(starting.items(), targets, strict=True):
+        if result.truncated or result.error_type or not result.has_verdict:
+            reason = (
+                f'error_type={result.error_type}, exit={result.exit_code}, '
+                f'truncated={result.truncated}'
+            )
+        elif inconsistent := case_score_check(name, [result]):
+            return inconsistent
+        elif not solved(result):
+            reason = f'did not pass (score {result.score:g})'
+        else:
+            reason = patch_execution_problem(result, target)
+        if reason:
+            return QACheck(
+                name=name, status='inconclusive', details=f'{path}: reference control {reason}'
+            )
+    results, targets = _replay(env, runner, [(m.path, m.source) for m in batch.mutants])
+    if len(results) != len(batch.mutants):
+        return QACheck(name=name, status='inconclusive', details='missing patch mutation replays')
+    replays = [
+        ImplementationReplay(mutant.description, starting[mutant.path], result, target)
+        for mutant, result, target in zip(batch.mutants, results, targets, strict=True)
+    ]
+    return mutation_verdict('native patch', replays, batch.unsupported)
+
+
+@dataclass(frozen=True)
+class ImplementationReplay:
+    """A graded mutation and the reference grade for the same implementation."""
+
+    description: str
+    control: RunResult
+    result: RunResult
+    targets: set[str]
+    problem: str | None = None
+
+
+def mutation_verdict(
+    kind: str, replays: Sequence[ImplementationReplay], unsupported: Sequence[str]
+) -> QACheck:
+    """A kill requires executed changed code and a different, comparable grading outcome."""
+    inconsistencies = []
+    survivors = []
+    unknown = list(unsupported)
+    killed = 0
+    for replay in replays:
+        result = replay.result
+        survivor = result.has_verdict and solved(result)
+        if survivor:
+            label = replay.description
+            if graded_difference(replay.control, result) is False:
+                label += ' (same reported outcomes as the reference)'
+            survivors.append(label)
+        if not result.has_verdict or result.truncated or result.error_type:
+            if not survivor:
+                unknown.append(
+                    f'{replay.description} (error_type={result.error_type}, '
+                    f'exit={result.exit_code}, truncated={result.truncated})'
+                )
+            continue
+        if problem := case_score_check(MUTANTS_CHECK, [result]):
+            inconsistencies.append(f'{replay.description}: {problem.details}')
+        elif survivor:
+            continue
+        elif reason := replay.problem or patch_execution_problem(
+            result, replay.targets, mutant=True
+        ):
+            unknown.append(f'{replay.description} ({reason})')
+        elif graded_difference(replay.control, result) is not True:
+            unknown.append(f'{replay.description} (no comparable graded outcome)')
+        else:
+            killed += 1
+    details = [f'{killed}/{len(replays)} {kind} mutants killed']
+    if survivors:
+        details.append('verifier too weak, survived: ' + '; '.join(survivors))
+    details.extend(inconsistencies)
+    if unknown:
+        details.append('inconclusive: ' + '; '.join(unknown))
+    return QACheck(
+        name=MUTANTS_CHECK,
+        status='fail' if survivors or inconsistencies else 'inconclusive' if unknown else 'pass',
+        details='; '.join(details),
+    )

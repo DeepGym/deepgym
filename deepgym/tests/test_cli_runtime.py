@@ -355,6 +355,34 @@ def test_events_and_output_redact_known_key_before_observer(monkeypatch) -> None
     assert observed[0]['tokens'] == 12
 
 
+def test_value_found_in_one_event_is_redacted_in_observed_events(monkeypatch) -> None:
+    """A .env value read in one event and echoed bare in another; the values are fake."""
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+    lines = [
+        {'type': 'user', 'content': '     1→DB_PASSWORD=fake-horse-battery-9\n'},
+        {'type': 'assistant', 'text': 'It is fake-horse-battery-9'},
+    ]
+    raw = ''.join(json.dumps(line) + '\n' for line in lines).encode()
+    packet = {
+        'data': base64.b64encode(raw).decode(),
+        'status': {'exit_code': 0, 'stop_reason': None},
+    }
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
+    observed = []
+    result = backend.run_cli(request(), lambda event: observed.append(event))
+    assert 'fake-horse-battery-9' not in result.model_dump_json()
+    assert observed[1] == {'type': 'assistant', 'text': 'It is [REDACTED]'}
+
+
+def test_cli_argv_cannot_carry_the_key_in_any_form() -> None:
+    encoded = base64.b64encode(b'fake-provider-key-0123').decode()
+    with pytest.raises(ValidationError, match='argv cannot contain ANTHROPIC_API_KEY'):
+        request(
+            argv=('claude', '-p', f'auth {encoded}'),
+            env={'ANTHROPIC_API_KEY': 'fake-provider-key-0123'},
+        )
+
+
 def test_cli_failure_keeps_already_observed_events(monkeypatch) -> None:
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
     event = {'type': 'assistant', 'text': 'partial'}

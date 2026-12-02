@@ -13,7 +13,8 @@ from deepgym.models import (
     MultiTurnEnvironment,
     RunResult,
 )
-from deepgym.qa.checks import episode
+from deepgym.qa.checks import case_score_check, episode
+from deepgym.qa.report import QACheck
 from deepgym.solution_runtime import _diff_path
 
 if TYPE_CHECKING:
@@ -100,6 +101,8 @@ def shortcut_baseline(
     dg: DeepGym,
     folder: Path | None,
     empty_result: RunResult | None = None,
+    *,
+    problems: list[QACheck] | None = None,
 ) -> RunResult | None:
     """Return the starting grade only when two independent pristine runs agree."""
     result = empty_result
@@ -131,6 +134,10 @@ def shortcut_baseline(
             result, repeat = dg.run_batch(env, [answer, answer]).results
         else:
             (repeat,) = dg.run_batch(env, [answer]).results
+    if inconsistent := case_score_check('starting_state', (result, repeat)):
+        if problems is not None:
+            problems.append(inconsistent)
+        return None
     if result.error_type is not None and not (stateless and _missing_solution(result)):
         return None
     return result if graded_difference(result, repeat) is False else None

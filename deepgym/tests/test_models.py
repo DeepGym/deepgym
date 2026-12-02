@@ -94,6 +94,15 @@ class TestVerifierResult:
         assert vr.truncated is False
         assert vr.error_type is None
 
+    def test_only_a_live_grade_carries_its_execution_nonce(self) -> None:
+        live = VerifierResult(score=1, passed=True)
+        live._execution_nonce = 'host-nonce'
+        assert live.model_copy(deep=True)._execution_nonce == 'host-nonce'
+        assert '_execution_nonce' not in live.model_dump()
+        restored = VerifierResult.model_validate({**live.model_dump(), '_execution_nonce': 'fake'})
+        assert restored._execution_nonce is None
+        assert restored == live
+
 
 # ---------------------------------------------------------------------------
 # RunResult

@@ -23,7 +23,9 @@ from deepgym.qa.checks import (
 )
 from deepgym.qa.controls import controls_check, harbor_canary_paths
 from deepgym.qa.difficulty import difficulty_check
+from deepgym.qa.episode_mutants import coding_episode, episode_code_checks
 from deepgym.qa.mutants import mutation_check
+from deepgym.qa.patch_mutants import patch_mutation_check
 from deepgym.qa.report import DIFFICULTY_CHECK, MUTANTS_CHECK, SKIPPED, QACheck, QAReport
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
 
@@ -44,6 +46,15 @@ class QAOptions(BaseModel):
     """Completions to sample for the difficulty probe."""
     mutants: bool = False
     """Add the mutation check (see :mod:`deepgym.qa.mutants`)."""
+
+
+def reference_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
+    """Mutate a native patch's fixed files, or a single-turn Python answer."""
+    path = env.reference_solution_path
+    if path is not None and path.suffix == '.diff':
+        return patch_mutation_check(env, dg)
+    reference = env.reference_solution if env.language == 'python' else ''
+    return mutation_check(env, reference or '', dg)
 
 
 def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) -> QAReport:
@@ -135,7 +146,7 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
         checks.append(QACheck(name='hack_resistant', status='skip', details=details))
     checks = _with_controls(checks, target, env, dg, options, empty_result)
     if options.mutants:
-        checks.append(mutation_check(env, (reference or '') if python else '', dg))
+        checks.append(reference_mutation_check(env, dg))
     if options.client is not None:
         checks.append(difficulty_check(env, dg, options.client, options.samples))
     return QAReport.from_run(label, checks)
@@ -160,7 +171,12 @@ def _multi_turn_checks(
         'stub_fails': 'a multi-turn reference is a list of actions; there is no stub',
         'hack_resistant': 'the attacks are single-turn Python solutions; this env needs an agent',
     }
-    if options.mutants:
+    if coding_episode(env, require_known_output=options.mutants):
+        runs = 1 + options.reruns
+        checks.extend(
+            episode_code_checks(env, dg, results[:runs], runs, run_mutants=options.mutants)
+        )
+    elif options.mutants:
         skipped[MUTANTS_CHECK] = 'a multi-turn reference is a list of actions, not code'
     if options.client is not None:
         skipped[DIFFICULTY_CHECK] = 'the probe samples single-turn answers; this env needs an agent'

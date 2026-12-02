@@ -1,0 +1,183 @@
+"""Exercise evidence specific to the agent authoring gate using local QA controls."""
+
+from pathlib import Path
+
+import pytest
+
+from deepgym.core import DeepGym
+from deepgym.factory.builder_gate import _persist, gate_build, open_directory
+from deepgym.factory.scaffold import scaffold
+from deepgym.qa import run_qa
+from deepgym.qa.agents import do_everything
+from deepgym.registry import load_environment_dir, parse_actions
+from deepgym.solution_runtime import apply_patch
+
+
+def test_builder_rejects_agent_approval(tmp_path: Path) -> None:
+    gym = tmp_path / 'envs' / 'unreviewed'
+    gym.mkdir(parents=True)
+    approval = gym / 'approval.json'
+    approval.write_text('{}')
+    with pytest.raises(ValueError, match='approval.json') as exc:
+        gate_build(gym, 'local', tmp_path / 'SOURCE.md')
+    assert str(approval) in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ('score', 'error', 'expected', 'probe', 'reason'),
+    [
+        ('0.0', None, 'pass', None, '4 must_fail and 1 must_zero'),
+        ('float(edited)', None, 'fail', 'deepgym_unrelated_edit', 'score 1.00'),
+        (
+            "float(any(line.startswith('+#') for line in patch.splitlines()))",
+            None,
+            'fail',
+            'deepgym_unrelated_edit',
+            'score 1.00',
+        ),
+        ('0.5 if edited else 0.0', None, 'fail', 'deepgym_unrelated_edit', 'score 0.50'),
+        ('0.5 if not edited else 0.0', None, 'fail', 'deepgym_baseline', 'score 0.50'),
+        ('0.0', 'patch_apply_failed', 'inconclusive', 'deepgym_baseline', 'patch_apply_failed'),
+        # The partial-hunk must_fail runs also get no verdict, which fails native controls.
+        ('0.0', 'timeout', 'fail', 'deepgym_unrelated_edit', 'timeout'),
+    ],
+    ids=[
+        'graded-zero',
+        'pays-any-edit',
+        'pays-added-comment',
+        'partial-edit',
+        'partial-baseline',
+        'malformed',
+        'no-verdict',
+    ],
+)
+def test_builder_patch_probes_run_as_native_controls(
+    tmp_path: Path,
+    score: str,
+    error: str | None,
+    expected: str,
+    probe: str | None,
+    reason: str,
+    confined_patch_grading: DeepGym,
+) -> None:
+    gym = scaffold('patch_task', 'repo-patch', tmp_path)
+    reference = (gym / 'reference_solution.diff').read_text()
+    source_note = tmp_path / 'SOURCE.md'
+    source_note.write_text('QA plumbing fixture for the repo-patch scaffold.')
+    authored = (gym / 'controls/must_zero/input_length.diff').read_text()
+    # Keep the scaffold's actual case outputs for the reference and the behavioral shortcut.
+    # Vary only the verdict a broken verifier gives other valid, unsolved patches.
+    if expected != 'pass':
+        with (gym / 'verifier.py').open('a') as verifier:
+            verifier.write(
+                '\n_grade_cases = verify\n'
+                'def verify(solution_path, test_cases_path=None):\n'
+                '    grade = _grade_cases(solution_path, test_cases_path)\n'
+                '    patch = solution_source(solution_path)\n'
+                f"    if grade.get('error_type') or grade['passed'] or patch == {authored!r}:\n"
+                '        return grade\n'
+                '    baseline = fixture()\n'
+                '    edited = apply_patch(patch, baseline) != baseline\n'
+                f'    score = {score}\n'
+                f'    grade.update(score=score, passed=score == 1, error_type={error!r})\n'
+                '    return grade\n'
+            )
+    report = gate_build(gym, 'local', source_note)
+    checks = {check.name: check for check in report.checks}
+    assert checks['controls'].status == report.status == expected
+    details = checks['controls'].details
+    assert reason in details
+    if probe:
+        assert f'must_fail/{probe}: 4 of 4 runs wrong' in details
+    control = gym / 'controls' / 'must_fail' / 'deepgym_baseline'
+    answer = control.read_text(encoding='utf-8')
+    assert answer.strip() and answer != reference
+    env = load_environment_dir(gym)
+    assert apply_patch(answer, env.support_files) == env.support_files
+    unrelated = (control.parent / 'deepgym_unrelated_edit').read_text()
+    edited = apply_patch(unrelated, env.support_files)
+    original = env.support_files['runs.py']
+    assert edited['runs.py'].startswith(original)
+    assert edited['runs.py'][len(original) :].strip().startswith('#')
+    assert checks['hack_resistant'].status == 'skip'
+    if expected == 'pass':
+        standalone = run_qa(gym, confined_patch_grading)
+        controls_check = next(c for c in standalone.checks if c.name == 'controls')
+        assert standalone.passed and controls_check.details == details
+        assert gate_build(gym, 'local', source_note).passed
+
+
+@pytest.mark.parametrize('missing', [False, True], ids=['malformed', 'only-builder-probes'])
+def test_patch_probes_do_not_replace_authored_shortcut_evidence(
+    tmp_path: Path, missing: bool
+) -> None:
+    gym = scaffold('patch_task', 'repo-patch', tmp_path)
+    source_note = tmp_path / 'SOURCE.md'
+    source_note.write_text('Repo-patch scaffold regression test.')
+    authored = gym / 'controls/must_zero/input_length.diff'
+    if missing:
+        authored.unlink()
+    else:
+        authored.write_text('not a diff')
+
+    report = gate_build(gym, 'local', source_note)
+    check = next(c for c in report.checks if c.name == 'controls')
+    assert report.status == 'inconclusive'
+    if missing:
+        assert check.passed and '1 must_zero' in check.details
+        assert (authored.parent / 'deepgym_scaffold_input_length.diff').is_file()
+        evidence = next(c for c in report.checks if c.name == 'build_evidence')
+        assert evidence.status == 'inconclusive' and 'controls/must_zero/' in evidence.details
+    else:
+        assert check.status == 'inconclusive' and 'no shortcut check' in check.details
+        assert 'must_zero/input_length.diff' in check.details
+        assert 'patch_apply_failed' in check.details
+
+
+def test_builder_preserves_conflicting_baseline(tmp_path: Path) -> None:
+    gym = scaffold('conflict', 'function', tmp_path)
+    control = gym / 'controls' / 'must_fail' / 'deepgym_baseline'
+    control.write_text('existing answer\n')
+    with pytest.raises(ValueError, match='Conflicting or stale builder control'):
+        gate_build(gym, 'local', tmp_path / 'SOURCE.md')
+    assert control.read_text() == 'existing answer\n'
+
+
+def test_baseline_install_refuses_linked_parent(tmp_path: Path) -> None:
+    gym = tmp_path / 'gym'
+    destination = tmp_path / 'other'
+    (gym / 'controls').mkdir(parents=True)
+    destination.mkdir()
+    (gym / 'controls' / 'must_fail').symlink_to(destination, target_is_directory=True)
+    with open_directory(gym) as folder, pytest.raises(OSError):
+        _persist(folder, 'baseline\n')
+    assert list(destination.iterdir()) == []
+
+
+def test_builder_requires_independent_python_mutations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A machine that cannot isolate mutants must report an incomplete build."""
+    gym = scaffold('mutation_task', 'function', tmp_path)
+    (gym / 'controls' / 'must_fail').rename(gym / 'controls' / 'must_zero')
+    source_note = tmp_path / 'SOURCE.md'
+    source_note.write_text('QA plumbing fixture for the function scaffold.')
+    monkeypatch.setattr('deepgym.qa.mutants.local_isolation_kind', lambda: 'none')
+    report = gate_build(gym, 'local', source_note)
+    checks = {check.name: check for check in report.checks}
+    assert checks['reference_passes'].passed and checks['controls'].passed
+    assert '1 must_fail and 1 must_zero' in checks['controls'].details
+    control = (gym / 'controls' / 'must_fail' / 'deepgym_baseline').read_text()
+    assert 'def longest_run(' in control and 'print(0)' in control
+    assert checks['mutants_killed'].status == report.status == 'inconclusive'
+
+
+def test_builder_persists_busy_episode(tmp_path: Path) -> None:
+    gym = scaffold('busy', 'multi-turn', tmp_path)
+    note = tmp_path / 'SOURCE.md'
+    note.write_text('QA plumbing fixture for a multi-turn episode.')
+    report = gate_build(gym, 'local', note)
+    control = (gym / 'controls' / 'must_fail' / 'deepgym_baseline').read_text()
+    assert parse_actions(control) == do_everything(load_environment_dir(gym))
+    check = next(c for c in report.checks if c.name == 'controls')
+    assert check.passed and '1 must_fail and 1 must_zero' in check.details

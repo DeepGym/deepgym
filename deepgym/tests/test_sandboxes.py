@@ -189,6 +189,12 @@ def test_cli_boots_the_given_image_or_the_default(cli_calls: list[list[str]]) ->
     assert cli_calls[1][-3:] == [DEFAULT_IMAGE, 'sleep', 'infinity']
 
 
+def test_cli_rejects_option_shaped_images_before_launch(cli_calls: list[list[str]]) -> None:
+    with pytest.raises(SandboxError, match='image names'):
+        DockerContainer(image='-invalid-image')
+    assert cli_calls == []
+
+
 def test_cli_timeout_exit_becomes_timeout_error(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(argv, 124 if argv[1] == 'exec' else 0, b'', b'')

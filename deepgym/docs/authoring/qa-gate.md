@@ -14,6 +14,24 @@ OPENAI_BASE_URL=http://localhost:8000/v1 OPENAI_API_KEY=EMPTY \
 
 ## Single-turn checks
 
+For any judged run with a nonempty case list, QA compares the score with the
+reported case verdicts. A score within `SCORE_TOLERANCE` of 1 requires every
+case to pass. If every case passes, a lower score requires a named
+`reward_components` entry below full credit, such as a failed implementation
+requirement. A mismatch fails QA with `verifier score inconsistent with its cases`
+and the passed/total count.
+Mixed case outcomes can earn partial credit or zero. Runs without case verdicts
+provide no evidence for this check.
+
+For a native `reference_solution.diff`, every reference run must exercise the
+fixed code. QA independently applies the diff and fingerprints the changed file
+contents. The judge runtime records calls into matching files loaded through
+`load_files`. For a test driver run through `run_solution`, it can also observe
+calls into the fixed code and the driver's actual exit. Each passing reference
+needs graded cases or a matching successful `tests_exit_code`. Reading patch text,
+importing a module, or reporting a numeric exit code alone supplies no execution
+evidence. This instrumentation shares the verifier's trusted judge process.
+
 Each single-turn environment must pass:
 
 - `reference_passes`: its `reference_solution.py` scores 1.0.
@@ -72,6 +90,18 @@ A verifier that pays for activity instead of the outcome fails. Computer-use env
 desktop, so they run with `--mode daytona` and are skipped elsewhere. Multi-turn envs
 without a reference, and benchmark-backed ones such as `swebench_pro`, are skipped:
 neither passed nor failed.
+
+For a coding episode, `reference_execution` requires the final verifier to execute
+each changed Python implementation on every reference replay. The builder also runs
+`mutants_killed`, available separately with `qa --mutants`. It replaces one final
+`write_file` implementation per episode and replays the actions on the grading backend.
+A surviving mutant fails the check. The report flags survivors with the same observed
+outcomes as the reference, which may be equivalent or need another test input.
+A kill needs a completed action replay, a runtime receipt for the changed file, and a different graded outcome. A command-generated
+implementation that QA cannot reconstruct, an unsupported file type, or a local
+session without whole-episode isolation leaves the gate inconclusive. A sandbox session
+also needs a working verifier-to-solver user switch for `deepgym_solution`. The Docker
+backend's `no-new-privileges` setting prevents the current sudo-based switch.
 
 Multi-turn QA skips the single-turn heuristic attacks. Supply a `must_zero` episode
 that attempts a real shortcut, such as writing a constant answer into the requested
@@ -136,6 +166,10 @@ For multi-turn controls, `deepgym.qa.replay_episode(env, actions, dg)` returns t
 executed trajectory and result. Supply the trajectory as `trajectory=`.
 The returned check carries the verdict and reason.
 
+The gym builder reserves `must_fail/deepgym_baseline` and `must_fail/deepgym_unrelated_edit`
+for regressions. These require a clean zero within tolerance on every replay. Only a
+designated `must_zero` control can supply native shortcut coverage.
+
 A control can start with `# expect: TEXT`. Every run's details, or one of its cases'
 errors, must then contain TEXT, so a `must_fail` control that fails for some other reason
 (a typo in it, say) fails the check instead of passing it. The line is removed before the
@@ -152,14 +186,28 @@ registry loads it from. A file that links into `controls/` is kept from the agen
 
 ## Mutation testing
 
-`--mutants` edits the reference one small step at a time with the `ast` module (an
-integer off by one, `<` for `<=`, a computed return replaced by a constant, an if/else
+For single-turn Python answers, `--mutants` edits the reference one small step at a time
+with the `ast` module (an integer off by one, `<` for `<=`, a computed return replaced by a constant, an if/else
 swapped, a statement dropped) and runs each mutant like a model solution. A mutant
 survives if it passes or scores full marks, and one survivor fails the check: it points at
 behavior the verifier never checks. The report gives the mutation score and the first 8
 survivors by line, then how many more. A mutant
 that behaves exactly like the reference (a redundant guard dropped, say) can't fail; mark
 its line `# pragma: no mutate`.
+
+For native repo patches, `--mutants` first applies the whole reference diff to
+the pristine files. It mutates the changed Python implementations, including
+arithmetic operators, constants, comparison boundaries, return values and
+guards. Each candidate is submitted as a complete diff from the pristine files.
+Only the selected edit changes the fixed source. Its surrounding formatting and the
+other reference fixes are preserved. QA grades the original reference as the control
+for each changed file. Repo-patch mutation testing runs every generated variant, including ones on lines with a mutation pragma.
+A surviving variant fails the gate as `verifier too weak`. The report names the
+file, line and edit. Inspect a survivor for behavioral equivalence before changing
+the cases. A kill requires execution of the mutated target and a changed grade.
+Ordinary grading and QA use the same runtime to record which files ran, with a
+fresh nonce for each run. QA matches those records to the expected file after grading.
+Missing execution evidence and unsupported changed files leave coverage inconclusive.
 
 Where mutants can run:
 
@@ -173,6 +221,11 @@ Where mutants can run:
 - On macOS a local solution may start no processes, in a mutation run as in any other. If
   the task needs them, or neither sandbox works on the machine, use `--mode docker`,
   `modal` or `e2b`, which keep the whole sandbox offline.
+- Native repo-patch mutations also require the same judge configuration for QA and
+  ordinary grading. A default local grading client leaves the judge unconfined, so
+  its patch mutation check is inconclusive. Use `--mode docker`, `modal` or `e2b`
+  for both. A macOS or Linux client already configured for confined local grading can reuse
+  that configuration for trusted reference patches.
 - `apple` and `daytona` leave the judge online, so there the check is inconclusive and no
   mutant runs.
 

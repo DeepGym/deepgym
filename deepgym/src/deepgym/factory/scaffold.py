@@ -14,6 +14,19 @@ _TEMPLATES = Path(__file__).with_name('templates')
 _NAME = re.compile(r'[a-z][a-z0-9_]*')
 
 
+def render_templates(name: str, kind: Kind) -> dict[Path, str]:
+    """Render the packaged environment files without reading an authored workspace."""
+    if kind not in KINDS:
+        raise ValueError(f'kind {kind!r} must be one of {", ".join(KINDS)}')
+    return {
+        path.relative_to(root).with_suffix(''): Template(
+            path.read_text(encoding='utf-8')
+        ).substitute(name=name)
+        for root in (_TEMPLATES / 'common', _TEMPLATES / kind)
+        for path in sorted(root.rglob('*.tmpl'))
+    }
+
+
 def scaffold(name: str, kind: Kind, parent: Path) -> Path:
     """Create the environment folder ``parent / name`` for *kind* and return it.
 
@@ -38,15 +51,7 @@ def scaffold(name: str, kind: Kind, parent: Path) -> Path:
     """
     if not _NAME.fullmatch(name):
         raise ValueError(f'name {name!r} must be lowercase snake_case, e.g. word_count')
-    if kind not in KINDS:
-        raise ValueError(f'kind {kind!r} must be one of {", ".join(KINDS)}')
-    rendered = {
-        path.relative_to(root).with_suffix(''): Template(
-            path.read_text(encoding='utf-8')
-        ).substitute(name=name)
-        for root in (_TEMPLATES / 'common', _TEMPLATES / kind)
-        for path in sorted(root.rglob('*.tmpl'))
-    }
+    rendered = render_templates(name, kind)
     target = parent / name
     try:
         target.mkdir(parents=True)

@@ -90,6 +90,18 @@ def test_crashing_shortcut_is_not_a_judged_zero(tmp_path: Path, local_dg: DeepGy
     assert check.status == 'inconclusive' and 'error_type=solution_error' in check.details
 
 
+def test_sorting_builtins_fail_the_implementation_requirement(
+    tmp_path: Path, local_dg: DeepGym, sorting_env: Environment
+) -> None:
+    answer = 'def sort_list(values):\n    return sorted(values)\n'
+    result = local_dg.run(sorting_env, answer)
+    assert result.score == 0 and result.cases and all(case.passed for case in result.cases)
+    assert result.reward_components == {'correctness': 1, 'implementation_quality': 0}
+    folder = _folder(tmp_path, {'must_fail/builtin.py': answer})
+    check = controls_check(sorting_env, folder, local_dg, 1)
+    assert check and check.passed, check
+
+
 @pytest.mark.parametrize('score', [0.0, SCORE_TOLERANCE, SCORE_TOLERANCE * 2, 0.5])
 def test_required_negative_tolerance(tmp_path: Path, local_dg: DeepGym, score: float) -> None:
     folder = _folder(tmp_path, {'must_zero/five.py': _HARDCODED})
@@ -153,6 +165,25 @@ def test_named_defence_requires_the_matching_typed_verdict(
     assert shortcut_check(name, 'native answer', result).status == status
 
 
+@pytest.mark.parametrize('bad_starting_state', [False, True])
+def test_public_shortcut_check_rejects_contradictory_cases(bad_starting_state: bool) -> None:
+    zero = RunResult(
+        score=0,
+        passed=False,
+        cases=[CaseResult(id='answer', passed=False, actual_summary='old')],
+        output='',
+        stderr='',
+        exit_code=1,
+        execution_time_ms=0,
+        sandbox_id='local',
+    )
+    inconsistent = zero.model_copy(update={'cases': [CaseResult(id='answer', passed=True)]})
+    starting, actual = (inconsistent, zero) if bad_starting_state else (zero, inconsistent)
+    check = shortcut_check('partial.py', 'a submitted answer', actual, starting=starting)
+    assert check.status == 'fail' and 'verifier score inconsistent with its cases' in check.details
+    assert '1/1 cases passed' in check.details
+
+
 def test_every_guard_replay_must_reach_the_named_defence(
     tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -192,6 +223,49 @@ def test_incomplete_and_legacy_crashing_replays_cannot_qualify() -> None:
     crash = CaseResult(passed=False, actual_summary="''", error='exited 1: RuntimeError')
     result = run.model_copy(update={'cases': [crash]})
     assert shortcut_check('crash.py', 'raise RuntimeError()', result).status == 'inconclusive'
+
+
+@pytest.mark.parametrize('name', ['deepgym_baseline', 'deepgym_unrelated_edit'])
+@pytest.mark.parametrize(
+    ('score', 'error_type', 'status'),
+    [
+        (0.5, None, 'fail'),
+        (0.0, 'patch_apply_failed', 'inconclusive'),
+        (0.0, 'verifier_error', 'inconclusive'),
+    ],
+)
+def test_builder_regressions_require_clean_zero_on_every_replay(
+    tmp_path: Path,
+    local_dg: DeepGym,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    score: float,
+    error_type: str | None,
+    status: str,
+) -> None:
+    folder = _folder(tmp_path, {f'must_fail/{name}': _HARDCODED})
+    zero = RunResult(
+        score=0,
+        passed=False,
+        exit_code=1,
+        output='wrong answer',
+        stderr='',
+        execution_time_ms=0,
+        sandbox_id='test',
+    )
+    bad = zero.model_copy(update={'score': score, 'error_type': error_type})
+    monkeypatch.setattr(
+        local_dg, 'run_batch', lambda *args: build_batch_result([zero, bad, zero], 0)
+    )
+    check = controls_check(_env(_VERIFIER), folder, local_dg, 3)
+    assert check.status == status
+    assert f'must_fail/{name}: 1 of 3 runs wrong' in check.details
+
+    monkeypatch.setattr(local_dg, 'run_batch', lambda *args: build_batch_result([zero], 0))
+    assert controls_check(_env(_VERIFIER), folder, local_dg, 1).passed
+    missing = controls_check(_env(_VERIFIER), folder, local_dg, 1, require_must_zero=True)
+    assert missing.status == 'inconclusive' and 'no controls/must_zero ran' in missing.details
+    assert not shortcut_check(name, _HARDCODED, zero, starting=zero).passed
 
 
 def test_a_must_fail_control_the_grader_passes_fails_the_check(

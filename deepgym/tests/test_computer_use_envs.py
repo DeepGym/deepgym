@@ -226,7 +226,8 @@ def test_launch_runs_the_pinned_browser_or_falls_back_to_chromium(tmp_path: Path
         assert out.strip() == (pinned or 'chromium')
 
 
-def test_computer_use_suite_is_separate() -> None:
+def test_computer_use_suite_is_separate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: tmp_path)
     assert sorted(env.name for env in load_suite('computer-use')) == sorted(ENV_NAMES)
     assert not any(isinstance(env, ComputerUseEnvironment) for env in load_suite('all'))
 

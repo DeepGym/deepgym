@@ -1,0 +1,218 @@
+"""The git commands a headless Claude build may run cannot start programs a repo config names."""
+
+import os
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from deepgym.factory.builder_credentials import authoring_env
+from deepgym.factory.builder_gate import reject_repository_data
+from deepgym.factory.builder_git import COMMANDS, DENIED, allowed_git, git_prefix, source_history
+
+pytestmark = pytest.mark.skipif(
+    os.name != 'posix' or shutil.which('git') is None, reason='needs git and sh'
+)
+_SIGNATURE = (
+    'gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n'
+)
+_MISSING = '1' * 40  # A partial clone fetches a missing object through core.sshCommand.
+_HOSTILE_KEYS = (
+    'fsmonitor', 'textconv', 'external', 'filter', 'showsignature', 'pretty', 'submodule',
+    'gpg', 'partialclone', 'promisor', 'sshcommand',
+)  # fmt: skip
+
+
+def _git(repo: Path, *args: str, stdin: str | None = None) -> str:
+    done = subprocess.run(
+        ['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
+        input=stdin,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip()
+
+
+def _hostile_repo(root: Path) -> Path:
+    """A repo whose config, and its submodule's, run a marker from every hook log or show reads."""
+    marker = shlex.quote(str(root / 'ran'))
+    inner = root / 'inner'
+    inner.mkdir()
+    _git(inner, 'init', '-q')
+    (inner / 'a.txt').write_text('1\n')
+    _git(inner, 'add', '.')
+    _git(inner, 'commit', '-qm', 'inner one')
+    repo = root / 'source'
+    repo.mkdir()
+    _git(repo, 'init', '-q')
+    (repo / '.gitattributes').write_text('*.txt diff=x filter=x\n')
+    (repo / 'f.txt').write_text('a\n')
+    _git(repo, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', str(inner), 'sub')
+    _git(repo, 'add', '.')
+    _git(repo, 'commit', '-qm', 'one')
+    (repo / 'f.txt').write_text('a\nb\n')
+    (repo / 'sub' / 'a.txt').write_text('2\n')
+    _git(repo / 'sub', 'commit', '-qam', 'inner two')
+    _git(repo, 'add', '.')
+    _git(repo, 'commit', '-qm', 'two')
+    # A signed commit: verifying it runs the configured signing program.
+    body = _git(repo, 'cat-file', 'commit', 'HEAD').replace('\n\n', f'\n{_SIGNATURE}\n', 1)
+    signed = _git(repo, 'hash-object', '-t', 'commit', '-w', '--stdin', stdin=body)
+    _git(repo, 'update-ref', 'HEAD', signed)
+    signer = root / 'signer'  # Git runs gpg.*program directly, not through a shell.
+    signer.write_text(f'#!/bin/sh\ntouch {marker}-gpg\n')
+    signer.chmod(0o755)
+    _git(repo / 'sub', 'config', 'diff.external', f'touch {marker}-submodule')
+    for key, value in {
+        'core.fsmonitor': f'touch {marker}-fsmonitor; false',
+        'diff.x.textconv': f'sh -c \'touch {marker}-textconv; cat "$0"\'',
+        'diff.external': f'touch {marker}-external',
+        'diff.submodule': 'diff',
+        'filter.x.clean': f'sh -c "touch {marker}-filter; cat"',
+        'log.showSignature': 'true',
+        'format.pretty': '%G?',
+        **{f'gpg.{kind}program': str(signer) for kind in ('', 'openpgp.', 'ssh.', 'x509.')},
+        'extensions.partialClone': 'origin',
+        'remote.origin.url': 'ssh://example.invalid/x',
+        'remote.origin.promisor': 'true',
+        'core.sshCommand': f'touch {marker}-fetch; false',
+    }.items():
+        _git(repo, 'config', key, value)
+    return repo
+
+
+def _ran(root: Path) -> set[str]:
+    """Names of the markers the repo's programs left, removing them."""
+    ran = set()
+    for path in root.glob('ran-*'):
+        ran.add(path.name.removeprefix('ran-'))
+        path.unlink()
+    return ran
+
+
+def _run_allowed(prefix: str, cwd: Path, env: dict[str, str], *extra: list[str]) -> None:
+    """Run each allowed command, with log and show variants, from *cwd*."""
+    log, show, ls_tree, rev_parse = ([*shlex.split(prefix), *c.split()] for c in COMMANDS)
+    for argv in (
+        log,
+        [*log, '-p'],
+        [*log, '--format=%G?'],
+        [*log, '--pretty=%GG'],
+        show,
+        [*ls_tree, 'HEAD'],
+        [*rev_parse, 'HEAD'],
+        *([*base, *args] for base in (log, show) for args in extra),
+    ):
+        done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True)
+        assert done.returncode == 0, (argv, done.stderr)
+    subprocess.run([*show, _MISSING], cwd=cwd, env=env, capture_output=True)
+
+
+def test_local_history_is_a_fresh_copy_that_runs_nothing(tmp_path: Path) -> None:
+    repo = _hostile_repo(tmp_path)
+    for args in (['log'], ['log', '-p'], ['show', _MISSING]):
+        subprocess.run(['git', *args], cwd=repo, capture_output=True)
+    assert {'gpg', 'textconv', 'submodule', 'fetch'} <= _ran(tmp_path)  # Plain git runs them.
+    workspace = tmp_path / 'workspace'  # The agent's shell starts here and cannot cd out.
+    workspace.mkdir()
+    env = authoring_env('claude', workspace)
+    with source_history(str(repo / 'f.txt'), remote=False) as history:
+        assert history is not None and sorted(p.name for p in history.iterdir()) == ['.git']
+        config = (history / '.git' / 'config').read_text().lower()
+        assert not [key for key in _HOSTILE_KEYS if key in config]
+        assert not (history / '.git' / 'modules').exists()
+        rules = allowed_git(history, remote=False)
+        assert 'Bash(cd *)' not in rules and all(f'--git-dir={history}' in r for r in rules)
+        _run_allowed(git_prefix(history), workspace, env, ['-p', '--submodule=diff'])
+        _run_allowed(git_prefix(history), workspace, env, ['--submodule=log'])
+    assert not _ran(tmp_path)
+    assert not history.exists()
+
+
+def test_cli_git_does_not_find_a_repository_around_the_workspace(tmp_path: Path) -> None:
+    """A workspace inside the source's repository: the CLIs' own git must not reach it."""
+    workspace = _hostile_repo(tmp_path) / 'deepgym-build-x'
+    workspace.mkdir()
+    for agent in ('claude', 'codex'):
+        env = authoring_env(agent, workspace)
+        for args in (['status'], ['log', '-p'], ['diff']):
+            done = subprocess.run(['git', *args], cwd=workspace, env=env, capture_output=True)
+            assert done.returncode != 0 and b'not a git repository' in done.stderr.lower()
+    assert not _ran(tmp_path)
+
+
+def test_pinned_settings_cover_a_clone_the_agent_makes(tmp_path: Path) -> None:
+    """Defence in depth: the pins alone stop repo config read in place, from inside it."""
+    repo = _hostile_repo(tmp_path)
+    _run_allowed(git_prefix(None), repo, authoring_env('claude', tmp_path / 'workspace'))
+    assert not _ran(tmp_path)
+
+
+def test_git_rejects_abbreviated_denied_options(tmp_path: Path) -> None:
+    """A deny rule names each option in full; git must refuse every shorter spelling."""
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    _git(repo, 'init', '-q')
+    _git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
+    for option in (denied for denied in DENIED if denied.startswith('--')):
+        for end in range(len('--x'), len(option)):
+            written = tmp_path / 'written'
+            done = subprocess.run(
+                ['git', 'log', '-1', f'{option[:end]}={written}'], cwd=repo, capture_output=True
+            )
+            assert done.returncode != 0 and not written.exists(), option[:end]
+
+
+@pytest.mark.parametrize(
+    'planted',
+    [
+        'envs/gym/data/.git/config',
+        'envs/gym/nested/.GIT',
+        'envs/gym/notes/link.txt',
+        'envs/gym/store/HEAD',
+        'envs/gym/store/head',
+        'envs/gym/store/commondir',
+        'envs/gym/store/Config.Worktree',
+        'envs/HEAD',
+        'envs/.git',
+        '.git',
+    ],
+)
+def test_gate_rejects_git_metadata_around_the_gym(tmp_path: Path, planted: str) -> None:
+    gym = tmp_path / 'envs' / 'gym'
+    (gym / 'data').mkdir(parents=True)
+    (gym / 'task.md').write_text('Real task.\n')
+    reject_repository_data(gym)  # A clean gym passes.
+    path = tmp_path / planted
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('gitdir: /elsewhere\n' if path.suffix == '.txt' else 'ref: refs/heads/main\n')
+    with pytest.raises(ValueError, match='looks like Git metadata') as error:
+        reject_repository_data(gym)
+    assert str(path.parent if path.name == 'config' else path) in str(error.value)
+
+
+def test_gate_rejects_a_split_git_directory_that_git_status_runs(tmp_path: Path) -> None:
+    """The reviewer's repro: HEAD and commondir here; objects, refs and config in meta/."""
+    gym = tmp_path / 'envs' / 'gym'
+    meta = gym / 'meta'
+    (meta / 'objects').mkdir(parents=True)
+    (meta / 'refs' / 'heads').mkdir(parents=True)
+    marker = shlex.quote(str(tmp_path / 'ran-fsmonitor'))
+    (meta / 'config').write_text(
+        '[core]\n\trepositoryformatversion = 1\n'
+        f'\tfsmonitor = touch {marker}; false\n[extensions]\n\tworktreeConfig = true\n'
+    )
+    planted = gym / 'cache'
+    planted.mkdir()
+    (planted / 'HEAD').write_text('ref: refs/heads/main\n')
+    (planted / 'commondir').write_text('../meta\n')
+    (planted / 'config.worktree').write_text(f'[core]\n\tworktree = {gym}\n')
+    subprocess.run(['git', 'status'], cwd=planted, capture_output=True)
+    assert _ran(tmp_path) == {'fsmonitor'}  # The layout is live: plain git status runs it.
+    with pytest.raises(ValueError, match='looks like Git metadata') as error:
+        reject_repository_data(gym)
+    for name in ('HEAD', 'commondir', 'config.worktree'):
+        assert str(planted / name) in str(error.value)

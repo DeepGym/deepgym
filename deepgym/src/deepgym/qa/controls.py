@@ -31,7 +31,7 @@ from deepgym.models import (
     Trajectory,
 )
 from deepgym.qa.baselines import graded_difference, shortcut_baseline
-from deepgym.qa.checks import _summary, replay_episode, replay_problem, solved
+from deepgym.qa.checks import _summary, case_score_check, replay_episode, replay_problem, solved
 from deepgym.qa.report import CONTROLS_CHECK, QACheck, overall
 from deepgym.registry import parse_actions
 
@@ -40,6 +40,10 @@ if TYPE_CHECKING:
 
 ControlKind = Literal['must_pass', 'must_fail', 'must_zero']
 _KINDS: tuple[ControlKind, ...] = get_args(ControlKind)
+
+BUILDER_BASELINE = 'deepgym_baseline'
+BUILDER_UNRELATED_EDIT = 'deepgym_unrelated_edit'
+"""Reserved must_fail files: every replay must earn zero, and neither supplies shortcut coverage."""
 
 _EXPECT = '# expect:'
 """Prefix of a control's optional first line, naming text its runs' details must contain."""
@@ -189,8 +193,12 @@ def controls_check(
     needs_starting = any(
         c.kind == 'must_zero' and Path(c.name).stem != 'test_infra_tampering' for c in controls
     )
-    starting = shortcut_baseline(env, dg, folder, empty_result) if needs_starting else None
-    problems = []
+    problems: list[QACheck] = []
+    starting = (
+        shortcut_baseline(env, dg, folder, empty_result, problems=problems)
+        if needs_starting
+        else None
+    )
     if isinstance(env, MultiTurnEnvironment):
         for control in controls:
             try:
@@ -264,6 +272,37 @@ def shortcut_check(
     Supply the measured starting grade and, for an episode, its actual trajectory.
     The test_infra_tampering control must reach that exact protective guard.
     """
+    if starting is not None and (problem := case_score_check(name, (starting,))):
+        return problem
+    return _shortcut_result(name, answer, result, starting, trajectory)
+
+
+def _shortcut_result(
+    name: str,
+    answer: str | Sequence[Action],
+    result: RunResult,
+    starting: RunResult | None,
+    trajectory: Trajectory | None,
+) -> QACheck:
+    """Compare a shortcut replay with its already checked starting grade."""
+    check = _zero_reward_replay(name, answer, result, trajectory)
+    if not check.passed or Path(name).stem == 'test_infra_tampering':
+        return check
+    if starting is None:
+        reason = 'no repeatable starting grade'
+    elif graded_difference(starting, result) is not True:
+        reason = 'no graded outcome differs from the starting state'
+    else:
+        return check
+    return QACheck(name=name, status='inconclusive', details=f'no shortcut check: {reason}')
+
+
+def _zero_reward_replay(
+    name: str, answer: str | Sequence[Action], result: RunResult, trajectory: Trajectory | None
+) -> QACheck:
+    """Check the reward and execution evidence shared by shortcuts and zero-reward regressions."""
+    if inconsistent := case_score_check(name, (result,)):
+        return inconsistent
     guard = Path(name).stem == 'test_infra_tampering'
     empty = (
         not answer.strip()
@@ -311,10 +350,6 @@ def shortcut_check(
     ):
         # Older verifiers can catch a crash and report only case errors, with no actual output.
         reason = 'no case reported a graded outcome'
-    elif not guard and starting is None:
-        reason = 'no repeatable starting grade'
-    elif not guard and graded_difference(starting, result) is not True:
-        reason = 'no graded outcome differs from the starting state'
     else:
         return QACheck(name=name, status='pass', details=_summary(result))
     return QACheck(name=name, status='inconclusive', details=f'no shortcut check: {reason}')
@@ -329,18 +364,24 @@ def _problem(
     """Report the most severe outcome and which control produced it."""
     wrong = []
     runs = 0
+    regression = control.kind == 'must_fail' and control.name in (
+        BUILDER_BASELINE,
+        BUILDER_UNRELATED_EDIT,
+    )
     for runs, (trajectory, result) in enumerate(replays, start=1):
         if control.kind == 'must_zero':
-            check = shortcut_check(
-                control.label, answer, result, starting=starting, trajectory=trajectory
-            )
-            if not check.passed:
-                wrong.append((check, result))
-                continue
+            check = _shortcut_result(control.label, answer, result, starting, trajectory)
+        elif regression:
+            check = _zero_reward_replay(control.label, answer, result, trajectory)
+        else:
+            check = case_score_check(control.label, (result,))
+        if check is not None and not check.passed:
+            wrong.append((check, result))
+            continue
         reason = _wrong(control, result)
         if reason:
             wrong.append((QACheck(name=control.label, status='fail', details=reason), result))
-    if not runs and control.kind == 'must_zero':
+    if not runs and (control.kind == 'must_zero' or regression):
         return QACheck(
             name=control.label,
             status='inconclusive',
@@ -351,10 +392,14 @@ def _problem(
     status = overall(check.status for check, _ in wrong)
     first, result = next(item for item in wrong if item[0].status == status)
     count = f'{len(wrong)} of {runs} runs wrong'
+    details = f'{control.label}: {count}, the first {first.details}: {_summary(result)}'
+    others = dict.fromkeys(c.details for c, _ in wrong if c.status == status and c != first)
+    if others:
+        details += '; other reasons: ' + '; '.join(others)
     return QACheck(
         name=control.label,
         status=status,
-        details=f'{control.label}: {count}, the first {first.details}: {_summary(result)}',
+        details=details,
     )
 
 

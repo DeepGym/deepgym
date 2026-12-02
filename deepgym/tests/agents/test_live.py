@@ -11,13 +11,14 @@ _GUI_REQUIRED = (
     'ANTHROPIC_API_KEY',
     'ITOP_ADMIN_PASSWORD',
     'DEEPGYM_AGENT_MODEL',
+    'DEEPGYM_GUI_SNAPSHOT',
 )
 pytestmark = pytest.mark.live_agents
 
 
 @pytest.mark.skipif(
     os.getenv('DEEPGYM_LIVE_AGENTS') != '1' or not all(os.getenv(key) for key in _GUI_REQUIRED),
-    reason='set DEEPGYM_LIVE_AGENTS=1 and Daytona/Anthropic keys, iTop password and model',
+    reason='set DEEPGYM_LIVE_AGENTS=1, Daytona/Anthropic keys, iTop password, model and GUI snapshot',
 )
 def test_anthropic_itop_snapshot() -> None:
     """Create a unique organization through the GUI and verify the live iTop database."""
@@ -43,7 +44,7 @@ print(json.dumps({{'score': float(found), 'passed': found}}))
 """
     env = ComputerUseEnvironment(
         name='itop-agent-smoke',
-        snapshot='img-itop-3.3.0-v1',
+        snapshot=os.environ['DEEPGYM_GUI_SNAPSHOT'],
         task=f'Sign in to iTop as admin with password {password}. '
         f'Create a new Organization named {organization}. Then stop.',
         root_service_start='bash /opt/probe/start.sh',

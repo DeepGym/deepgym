@@ -18,6 +18,8 @@ defaults:
 jobs:
   live:
     name: Live sandboxes (Daytona)
+    # The public repo has no Daytona key, so it skips the nightly run.
+    if: github.repository != 'DeepGym/deepgym'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 90
     env:

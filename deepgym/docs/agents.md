@@ -269,10 +269,11 @@ The offline suite covers mappings, provider loops, event streams, budgets,
 namespace and identity invariants, capture/ATIF/Parquet preservation, and startup
 ordering. Stream fixtures are schema-derived samples, not claimed live recordings.
 No performance improvement or live sandbox isolation proof is claimed by those
-tests. The opt-in GUI test is pinned to `img-itop-3.3.0-v1`: it creates a uniquely named
-organization through the GUI and verifies that organization through iTop's API.
+tests. The opt-in GUI test runs on the iTop 3.3 desktop snapshot named in
+`DEEPGYM_GUI_SNAPSHOT`, whose root service starts from `/opt/probe/start.sh`: it creates a
+uniquely named organization through the GUI and verifies that organization through iTop's API.
 
-With `DAYTONA_API_KEY`, `ANTHROPIC_API_KEY`, and `ITOP_ADMIN_PASSWORD` exported, run
+With `DAYTONA_API_KEY`, `ANTHROPIC_API_KEY`, `ITOP_ADMIN_PASSWORD`, and `DEEPGYM_GUI_SNAPSHOT` exported, run
 from the package directory:
 
 ```bash

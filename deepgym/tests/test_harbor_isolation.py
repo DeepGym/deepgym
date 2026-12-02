@@ -23,12 +23,11 @@ from deepgym.exceptions import (
     SandboxDiedError,
     SandboxError,
     SandboxExpiredError,
-    VerifierError,
 )
 from deepgym.harbor import HarborEnvironment, HarborTask
 from deepgym.harbor.agent import run_agent
 from deepgym.harbor.grading import grade
-from deepgym.harbor.task import pack_files
+from deepgym.harbor.task import HarborArtifact, pack_files
 from deepgym.models import Environment
 from deepgym.qa import shortcut_check
 from deepgym.sandboxes import TRUSTED_PATH, ExecResult, SandboxTimeoutError, build_image
@@ -233,10 +232,10 @@ def test_grader_keeps_every_line_the_tests_print() -> None:
     assert result.stderr == output
 
 
-def test_grader_without_a_reward_is_a_verifier_error_and_still_cleans_up() -> None:
+def test_grader_without_a_reward_returns_a_judged_failure_and_cleans_up() -> None:
     box = _box(('for name in reward.json', 'none'))
-    with pytest.raises(VerifierError, match='no reward'):
-        grade(box, HarborTask.from_dir(HELLO), _WORKSPACE, '/app')
+    result = grade(box, HarborTask.from_dir(HELLO), _WORKSPACE, '/app')
+    assert result.exit_code == 1 and result.verifier_result.error_type == 'policy_sandbox_failure'
     assert box.deleted
 
 
@@ -389,6 +388,24 @@ def test_each_run_uses_a_fresh_grader_from_the_same_image() -> None:
     assert '/opt/deepgym-harbor/tests.tgz' not in agent.uploads
     assert '/opt/deepgym-harbor/agent.sh' not in grader.uploads
     assert agent.deleted and grader.deleted
+
+
+def test_skipped_artifact_reason_reaches_run_stderr(
+    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notice = 'Skipping declared artifact /app/answer: link target outside its output directory'
+    agent = _box(_ENCODED, ('kill -9 -1', notice))
+    grader = _box(_PASS, (_RUN_TESTS, 'test log'))
+    boxes = iter((agent, grader))
+    monkeypatch.setattr(local_dg, 'open_sandbox', lambda env: next(boxes))
+    task = HarborTask.from_dir(HELLO).model_copy(
+        update={'artifacts': (HarborArtifact(source='answer'),)}
+    )
+
+    result = local_dg.run(HarborEnvironment.from_task(task), 'true')
+
+    assert result.passed and result.has_verdict
+    assert result.stderr == f'{notice}\ntest log'
 
 
 @pytest.mark.parametrize('reward', [0.0, 0.5])

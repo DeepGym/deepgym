@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from deepgym.harbor.environment import HarborEnvironment
 from deepgym.integrations.zai import ZaiChatClient
 from deepgym.models import REFERENCE_ACTIONS, Environment, MultiTurnEnvironment, RunResult
 from deepgym.qa.agents import do_everything, random_agent
@@ -15,10 +16,12 @@ from deepgym.qa.checks import (
     episode,
     episode_results,
     hack_resistant,
+    harbor_constant_checks,
+    harbor_workspace_junk,
     run_verdicts,
     single_turn_checks_with_empty,
 )
-from deepgym.qa.controls import controls_check
+from deepgym.qa.controls import controls_check, harbor_canary_paths
 from deepgym.qa.difficulty import difficulty_check
 from deepgym.qa.mutants import mutation_check
 from deepgym.qa.report import DIFFICULTY_CHECK, MUTANTS_CHECK, SKIPPED, QACheck, QAReport
@@ -56,7 +59,10 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     only get the patch-tampering attacks. Harbor tasks with a solution/solve.sh
     are checked with it as the reference; their hack_resistant and mutants_killed
     checks are 'skip', because both run Python solutions and prove nothing about a
-    bash runner. A Python env whose verifier rejects every attack as a malformed
+    bash runner. Harbor QA also replays shipped canaries, grades workspace junk and
+    checks constant JSON answers. With canaries but no reference the gate can detect
+    a rewarded shortcut and reports missing reference evidence. A Python env whose
+    verifier rejects every attack as a malformed
     answer (a repo-patch env, which takes diffs) gets hack_resistant 'skip' too. A
     skipped check counts neither way and is listed in the report's ``not_run``. An
     environment that skips hack_resistant needs a native must_zero control for a pass.
@@ -96,6 +102,19 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     if hasattr(env, 'prepare_batch_requests') or (
         hasattr(env, 'run_with_deepgym') and reference is None
     ):
+        if isinstance(env, HarborEnvironment):
+            missing = QACheck(
+                name='reference_passes',
+                status='inconclusive',
+                details='Harbor task has no solution/solve.sh',
+            )
+            try:
+                canaries = harbor_canary_paths(env.harbor_task.path)
+            except (OSError, ValueError) as exc:
+                broken = QACheck(name='controls', status='fail', details=str(exc))
+                return QAReport.from_run(label, [missing, broken])
+            if canaries:
+                return QAReport.from_run(label, _with_controls([missing], target, env, dg, options))
         # A self-contained patch task (e.g. mimo_code) has no reference patch to check,
         # but its runner must still refuse diffs that add test infrastructure.
         if 'patch' in env.tags and not hasattr(env, 'prepare_batch_requests'):
@@ -159,6 +178,18 @@ def _with_controls(
 ) -> list[QACheck]:
     """Run native controls and require a negative example when heuristic attacks were skipped."""
     folder = target if isinstance(target, Path) else environment_dir(target)
+    if isinstance(env, HarborEnvironment):
+        checks.append(harbor_workspace_junk(env, dg))
+        if any(c.name == 'reference_passes' and c.passed for c in checks):
+            checks.extend(harbor_constant_checks(env, dg))
+        else:
+            checks.append(
+                QACheck(
+                    name='constant_answers',
+                    status='skip',
+                    details='no passing reference for JSON answer shapes',
+                )
+            )
     needs_shortcut = any(c.name == 'hack_resistant' and c.status == 'skip' for c in checks)
     check = controls_check(
         env, folder, dg, 1 + options.reruns, needs_shortcut, empty_result=empty_result

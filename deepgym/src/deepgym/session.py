@@ -408,6 +408,15 @@ _HARDEN_DIR = (
 _SEALED_PATH_CHECK = Path(sealed_path.__file__).read_text(encoding='utf-8')
 
 
+_ArtifactPaths = Sequence[tuple[str, Sequence[str]]]
+
+
+def _artifact_command(operation: str, artifacts: _ArtifactPaths) -> str:
+    """Invoke the framework's artifact reader with a trusted interpreter inside the sandbox."""
+    helper = (Path(__file__).parent / 'harbor' / 'artifacts.py').read_text(encoding='utf-8')
+    return shlex.join(['python3', '-I', '-S', '-c', helper, operation, json.dumps(artifacts)])
+
+
 class SandboxBackend:
     """Run actions in a throwaway sandbox from any provider (see :mod:`deepgym.sandboxes`).
 
@@ -438,13 +447,17 @@ class SandboxBackend:
         workdir: str = _SANDBOX_WORKDIR,
         *,
         desktop: DaytonaDesktop | None = None,
+        allow_tmp: bool = False,
+        own_workdir: bool = True,
+        reserved: Sequence[str] = (),
     ) -> None:
         self._sandbox = sandbox
+        self._reserved = reserved
         self._desktop = desktop
         self.sandbox_id = sandbox.id
         try:
             try:
-                self._workdir = check_workdir(workdir)
+                self._workdir = check_workdir(workdir, reserved, allow_tmp=allow_tmp)
             except ValueError as exc:
                 raise SandboxError(str(exc)) from exc
             quoted = shlex.quote(self._workdir)
@@ -499,15 +512,16 @@ class SandboxBackend:
                 raise SandboxError(f'Refusing session users with root or unknown ids: {ids!r}')
             # The folder may be a link in the image: own and use where it really leads.
             try:
-                self._workdir = check_workdir(real.strip())
+                self._workdir = check_workdir(real.strip(), reserved, allow_tmp=allow_tmp)
             except ValueError as exc:
                 raise SandboxError(f'{workdir!r} leads to {real.strip()!r}: {exc}') from exc
-            owned = sandbox.exec(
-                trusted(f'chown -R {_AGENT_USER}: {shlex.quote(self._workdir)}'),
-                timeout=_TRANSFER_TIMEOUT_S,
-            )
-            if owned.exit_code != 0:
-                raise SandboxError(f'Could not hand over {self._workdir}: {owned.output}')
+            if own_workdir and self._workdir != '/tmp':
+                owned = sandbox.exec(
+                    trusted(f'chown -R {_AGENT_USER}: {shlex.quote(self._workdir)}'),
+                    timeout=_TRANSFER_TIMEOUT_S,
+                )
+                if owned.exit_code != 0:
+                    raise SandboxError(f'Could not hand over {self._workdir}: {owned.output}')
             # Root and verifiers run what TRUSTED_PATH finds, so only root may change any of
             # it. Checked once the agent owns its work directory, which no folder on it may
             # lead into; anything but a clean pass refuses the sandbox.
@@ -714,13 +728,15 @@ class SandboxBackend:
             trusted(command), cwd=self._workdir, env=self._clear, timeout=timeout
         )
 
-    def archive_workdir(self) -> bytes:
+    def archive_workdir(
+        self, *, artifacts: _ArtifactPaths | None = None, diagnostics: list[str] | None = None
+    ) -> bytes:
         """Kill every agent process, then return the work directory as a gzipped tar.
 
-        Root packs it once nothing of the agent's is left running, so nothing changes
-        mid-archive, and only if the folder still really is the work directory: an agent
-        that can write its parent could have swapped it for a link to somewhere else.
-        Symlinks inside are stored as links, never followed.
+        The default archives the whole work directory and stores symlinks as links.
+        With explicit artifacts, the unprivileged agent user reads only the selected
+        regular files and directories. When provided, *diagnostics* receives the
+        packer's reason for skipping a declared artifact.
 
         Raises:
             ActionError: If the agent's work directory can't be packed (it was moved or
@@ -729,6 +745,15 @@ class SandboxBackend:
         """
         staged = f'{_STAGING_DIR}/{uuid4().hex}.tgz'
         quoted = shlex.quote(self._workdir)
+        if artifacts is None:
+            if self._workdir == '/tmp':
+                raise ActionError('archiving /tmp requires declared artifacts')
+            pack = f'tar -C {quoted} -czf {staged} .'
+        else:
+            for path, _ in artifacts:
+                check_workdir(path, self._reserved)
+            reader = _artifact_command('pack', artifacts)
+            pack = f'{self._as_agent} {reader} > {staged}'
         # ponytail: the archive comes back through exec output, so it is held in memory
         # here; a provider download() would stream it if work directories outgrow the cap.
         packed = self._sandbox.exec(
@@ -736,7 +761,7 @@ class SandboxBackend:
                 f"{self._as_agent} sh -c 'kill -9 -1' >/dev/null 2>&1; "
                 f'[ "$(realpath {quoted})" = {quoted} ] || '
                 f'{{ echo "the work directory was moved or replaced by a link"; exit 1; }}; '
-                f'tar -C {quoted} -czf {staged} . && '
+                f'{pack} && '
                 f'size=$(wc -c < {staged}) && if [ "$size" -gt {_MAX_ARCHIVE_BYTES} ]; then '
                 f'echo "the archive is $size bytes, over {_MAX_ARCHIVE_BYTES}"; '
                 f'rm -f {staged}; exit 1; fi'
@@ -746,6 +771,8 @@ class SandboxBackend:
         )
         if packed.exit_code != 0:
             raise ActionError(f'Failed to archive {self._workdir}: {packed.output}')
+        if diagnostics is not None and artifacts is not None and packed.output.strip():
+            diagnostics.append(packed.output.rstrip())
         encoded = self._sandbox.exec(
             trusted(f'base64 {staged}; status=$?; rm -f {staged}; exit $status'),
             env=self._clear,
@@ -758,32 +785,87 @@ class SandboxBackend:
         except ValueError as exc:
             raise SandboxError(f'Failed to read the archive: {exc}') from exc
 
-    def restore_workdir(self, archive: bytes) -> None:
-        """Replace the work directory with *archive* (from :meth:`archive_workdir`).
+    def restore_workdir(
+        self,
+        archive: bytes,
+        *,
+        artifacts: _ArtifactPaths | None = None,
+        artifact_workdir: str | None = None,
+    ) -> None:
+        """Restore *archive* (from :meth:`archive_workdir`) to the grader.
 
         The agent user unpacks it, so a crafted archive can't write where root could.
-        Then root takes the files over, as in a freshly built image, so tools that check
-        ownership (git) trust them, and strips every setuid, setgid and sticky bit; links
-        are changed, never followed.
+        For the default whole work directory, root takes the files over after extraction,
+        so tools that check ownership (git) trust them, and strips privileged bits. An
+        explicit manifest overlays only the declared artifacts at their original paths.
 
         Raises:
-            SandboxError: If unpacking fails.
+            ActionError: If the submitted files cannot be extracted or installed.
+            SandboxError: If the upload or verifier setup fails.
         """
+        if artifacts is not None:
+            self._restore_artifacts(archive, artifacts, artifact_workdir or self._workdir)
+            return
+        if self._workdir == '/tmp':
+            raise SandboxError('restoring /tmp requires declared artifacts')
         staged = f'{_STAGING_DIR}/{uuid4().hex}.tgz'
         self._sandbox.upload(archive, staged)
         quoted = shlex.quote(self._workdir)
-        done = self._sandbox.exec(
-            trusted(
-                f'rm -rf {quoted} && mkdir -p {quoted} && chown {_AGENT_USER}: {quoted} && '
-                f'{self._as_agent} tar -xzpf - -C {quoted} < {staged} && '
-                f'chown -hR 0:0 {quoted} && chmod -R a-st {quoted}; '
-                f'status=$?; rm -f {staged}; exit $status'
-            ),
-            env=self._clear,
-            timeout=_TRANSFER_TIMEOUT_S,
+        self._restore_submission(
+            f'rm -rf {quoted} && mkdir -p {quoted} && chown {_AGENT_USER}: {quoted}',
+            f'{self._as_agent} tar -xzpf - -C {quoted} < {staged} && '
+            f'chown -hR 0:0 {quoted} && chmod -R a-st {quoted}; '
+            f'status=$?; rm -f {staged}; exit $status',
+            self._workdir,
         )
-        if done.exit_code != 0:
-            raise SandboxError(f'Failed to restore {self._workdir}: {done.output}')
+
+    def _restore_submission(self, prepare: str, extract: str, target: str) -> None:
+        # Preparation has no submission input. A timeout here is the verifier's failure.
+        setup = self.exec_trusted(prepare, _TRANSFER_TIMEOUT_S)
+        if setup.exit_code:
+            raise SandboxError(f'Failed to prepare {target}: {setup.output}')
+        try:
+            result = self.exec_trusted(extract, _TRANSFER_TIMEOUT_S)
+        except (TimeoutError, SandboxDiedError) as exc:
+            raise ActionError(f'Failed to restore {target}: {exc}') from exc
+        if result.exit_code:
+            message = f'Failed to restore {target}: {result.output}'
+            if result.exit_code in (126, 127):  # an unavailable executable in the grader image
+                raise SandboxError(message)
+            raise ActionError(message)
+
+    def _restore_artifacts(
+        self, archive: bytes, artifacts: _ArtifactPaths, original_workdir: str
+    ) -> None:
+        original = PurePosixPath(check_workdir(original_workdir, self._reserved, allow_tmp=True))
+        owned = []
+        external = []
+        for path, patterns in artifacts:
+            if check_workdir(path, self._reserved) != path:
+                raise SandboxError(f'noncanonical artifact path: {path}')
+            if original != PurePosixPath('/tmp') and PurePosixPath(path).is_relative_to(original):
+                owned.append((path, patterns))
+            else:
+                external.append((path, patterns))
+        stage = f'{_STAGING_DIR}/{uuid4().hex}'
+        payload = stage + '.tgz'
+        self._sandbox.upload(archive, payload)
+        # Only the original owned workspace may be updated with root privileges.
+        # Everywhere else (including shared /tmp) retains the solver's ordinary rights.
+        commands = [
+            'set -eu',
+            f"trap 'rm -rf {stage} {payload}' EXIT",
+            f'cd {stage}',
+            f'{self._as_agent} {_artifact_command("unpack", artifacts)} < {payload}',
+        ]
+        if external:
+            installer = _artifact_command('install', external)
+            commands.append(f'{self._as_agent} {installer}')
+        if owned:
+            commands.append(_artifact_command('install', owned))
+        self._restore_submission(
+            f'install -d -m 700 -o {_AGENT_USER} {stage}', '\n'.join(commands), 'declared artifacts'
+        )
 
     def write_file(self, path: str, content: bytes) -> None:
         """Write *content* to *path* under the work directory, as the session user.
@@ -937,13 +1019,15 @@ def resolve_outside(backend: SandboxBackend, path: str, *writable: str) -> str:
     kept = [
         real
         for real in resolved
-        if real.startswith('/') and not any(PurePosixPath(real).is_relative_to(b) for b in blocked)
+        if real.startswith('/')
+        and not any(PurePosixPath(real).is_relative_to(b) for b in blocked)
+        and not any(PurePosixPath(real) == PurePosixPath(b).parent for b in writable)
     ]
     return ':'.join(dict.fromkeys(kept)) or TRUSTED_PATH
 
 
-def check_workdir(workdir: str, reserved: Sequence[str] = ()) -> str:
-    """Return *workdir*, normalized, if an agent may own it.
+def check_workdir(workdir: str, reserved: Sequence[str] = (), *, allow_tmp: bool = False) -> str:
+    """Return *workdir*, normalized, if suitable for a sandbox.
 
     ``.``, ``..`` and repeated slashes are resolved first (a leading ``//`` too), so no
     spelling of a protected folder slips through. This is lexical; a sandbox also checks
@@ -952,6 +1036,7 @@ def check_workdir(workdir: str, reserved: Sequence[str] = ()) -> str:
     Args:
         workdir: The folder the agent will own, along with everything in it.
         reserved: More folders it must neither hold nor sit in.
+        allow_tmp: Permit shared /tmp as a cwd for selected artifact transfer.
 
     Raises:
         ValueError: If it isn't absolute, holds /tmp, or holds or sits in a folder root
@@ -961,7 +1046,9 @@ def check_workdir(workdir: str, reserved: Sequence[str] = ()) -> str:
         raise ValueError(f'Work directory {workdir!r} must be an absolute path')
     normal = '/' + posixpath.normpath(workdir).lstrip('/')
     path = PurePosixPath(normal)
-    if PurePosixPath('/tmp').is_relative_to(path):
+    if PurePosixPath('/tmp').is_relative_to(path) and not (
+        allow_tmp and path == PurePosixPath('/tmp')
+    ):
         raise ValueError(f'Work directory {workdir!r} would hold /tmp')
     for other in (*_PROTECTED_PATHS, *map(PurePosixPath, reserved)):
         if other.is_relative_to(path) or path.is_relative_to(other):

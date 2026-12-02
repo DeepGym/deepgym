@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Harbor imports declared artifacts, supports a shared `/tmp` workdir with an
+  explicit artifact list, and uses the task's verifier image for grading. QA replays
+  shipped canaries and probes constant JSON answers and workspace junk. A completed
+  verifier that writes no reward, an artifact restore failure, or a test script
+  timeout gives a judged zero. QA skips constant answers that match the reference.
+  Harbor live tests require an explicit provider in `DEEPGYM_LIVE_PROVIDERS`.
+  Existing QA approvals need a fresh run under the updated rules.
+
 - Designated zero-reward controls must change a graded outcome from the starting
   state. QA checks the executed actions and their outcomes for multi-turn controls.
   Any judged step reward above tolerance fails the shortcut check, including when

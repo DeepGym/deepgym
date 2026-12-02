@@ -44,7 +44,19 @@ Each single-turn environment must pass:
 A skipped check counts neither way, and the report lists it under `not_run`. Harbor tasks
 with a `solution/solve.sh` use it as the reference, and an empty script must fail; their
 `hack_resistant` and `mutants_killed` checks are skipped, since both run Python
-solutions.
+solutions. Harbor also runs these task-native checks:
+
+- Scripts in `validation/canaries/*.sh` run as designated `must_zero` controls on
+  every replay. A task without a reference still runs its shipped canaries. Passing
+  the canaries alone leaves QA inconclusive.
+- For JSON answers, QA uses the reference file's shape to construct empty lists,
+  all-true and all-false booleans, and empty files. A probe that matches the
+  reference across all output files is skipped. Each remaining probe must earn zero.
+  These probes appear individually in the QA report. A missing reference output
+  leaves the check inconclusive.
+- `workspace_junk` creates a `.git` directory and checks for a judged zero. If the
+  tests finish without producing a reward, DeepGym records the zero. A grader
+  setup or reward-read failure leaves the check inconclusive.
 
 ## Multi-turn checks
 

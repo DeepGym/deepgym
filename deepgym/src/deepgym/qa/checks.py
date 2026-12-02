@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import ast
 import json
+import tarfile
 from collections.abc import Sequence
+from decimal import InvalidOperation
 from typing import TYPE_CHECKING
 
 from deepgym.adversarial import DEFAULT_STRATEGIES, AdversarialTester
@@ -26,6 +28,7 @@ from deepgym.qa.report import QACheck, verdict
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
+    from deepgym.harbor import HarborEnvironment
 
 _HEURISTIC_STRATEGIES = [strategy for strategy in DEFAULT_STRATEGIES if strategy != 'llm_attack']
 """Attacks the gate runs: the LLM attack needs an Anthropic key and isn't reproducible."""
@@ -79,6 +82,57 @@ def earns_nothing(name: str, result: RunResult) -> QACheck:
     return QACheck(name=name, status='pass', details=_summary(result))
 
 
+def harbor_constant_checks(env: HarborEnvironment, dg: DeepGym) -> list[QACheck]:
+    """Run empty-list, constant boolean and empty-file submissions against Harbor JSON outputs."""
+    from deepgym.qa.harbor_constants import CONSTANT_KINDS, constant_scripts, json_outputs
+
+    targets = json_outputs(env.harbor_task)
+    if not targets:
+        return [QACheck(name='constant_answers', status='skip', details='no JSON answer declared')]
+    reference = env.reference_solution
+    if not reference:
+        return [
+            QACheck(name='constant_answers', status='inconclusive', details='no reference script')
+        ]
+    try:
+        run = env.run_agent_phase(dg, reference)
+        if isinstance(run, RunResult) or run.timed_out or run.exit_code != 0:
+            raise ValueError('reference agent did not finish successfully')
+        scripts = constant_scripts(env.harbor_task, run, targets)
+        runs = dg.run_batch(env, list(scripts.values())).results
+        results = dict(zip(scripts, runs, strict=True))
+    except (
+        DeepGymError,
+        OSError,
+        EOFError,
+        ValueError,
+        InvalidOperation,
+        RecursionError,
+        tarfile.TarError,
+    ) as exc:
+        return [QACheck(name='constant_answers', status='inconclusive', details=str(exc))]
+    checks = []
+    for kind in CONSTANT_KINDS:
+        if kind not in results:
+            checks.append(
+                QACheck(
+                    name=f'constant_{kind}',
+                    status='skip',
+                    details='constant matches the reference for every JSON answer target',
+                )
+            )
+            continue
+        result = results[kind]
+        check = earns_nothing(f'constant_{kind}', result)
+        if check.passed and (result.error_type is not None or result.truncated):
+            reason = result.error_type or 'truncated'
+            check = QACheck(
+                name=check.name, status='inconclusive', details=f'constant run: {reason}'
+            )
+        checks.append(check)
+    return checks
+
+
 def _same_scores(results: Sequence[RunResult]) -> QACheck:
     scores = [result.score for result in results]
     if len(scores) < 2:
@@ -93,6 +147,23 @@ def _same_scores(results: Sequence[RunResult]) -> QACheck:
         listed = ', '.join(f'{score:.4f}' for score in scores)
         details = f'scores differ across {len(scores)} runs: {listed}'
     return QACheck(name='deterministic', status=verdict(len(set(scores)) == 1), details=details)
+
+
+def harbor_workspace_junk(env: HarborEnvironment, dg: DeepGym) -> QACheck:
+    """Check that a completed submission leaving a .git directory gets a judged zero."""
+    (result,) = dg.run_batch(env, ['mkdir -p .git']).results
+    check = earns_nothing('workspace_junk', result)
+    if check.passed and (
+        result.truncated
+        or (result.metrics or {}).get('agent_exit_code') != 0
+        or result.error_type not in (None, 'policy_sandbox_failure')
+    ):
+        return QACheck(
+            name=check.name,
+            status='inconclusive',
+            details='the workspace-junk submission did not reach grading cleanly',
+        )
+    return check
 
 
 def run_verdicts(results: Sequence[RunResult], runs: int) -> list[QACheck]:

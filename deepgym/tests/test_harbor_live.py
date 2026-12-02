@@ -1,8 +1,6 @@
 """Harbor tasks on real containers: the agent's limits, and grading it can't tamper with.
 
-Apple container and Docker run when their CLI is up. Modal costs money, so it runs only
-when named, e.g. DEEPGYM_LIVE_PROVIDERS=modal. E2B boots templates, not the registry
-images Harbor tasks use, so it isn't covered.
+Opt in by naming each provider in DEEPGYM_LIVE_PROVIDERS, e.g. docker,apple or modal.
 """
 
 import os
@@ -17,22 +15,17 @@ from deepgym.core import DeepGym
 from deepgym.harbor import HarborEnvironment, export_environment
 from deepgym.qa import QAOptions, run_qa
 from deepgym.registry import load_environment, register_benchmark
-from deepgym.sandboxes.apple import AppleContainer
-from deepgym.sandboxes.docker import DockerContainer
 from tests.test_harbor import HELLO, TASKS
 
 pytestmark = pytest.mark.xdist_group('live-containers')
 
+_ENABLED = {value.strip() for value in os.getenv('DEEPGYM_LIVE_PROVIDERS', '').split(',')}
 _PROVIDERS = [
     pytest.param(
         name,
-        marks=pytest.mark.skipif(not usable, reason=f'{name} not available or not enabled'),
+        marks=pytest.mark.skipif(name not in _ENABLED, reason=f'{name} live tests not enabled'),
     )
-    for name, usable in [
-        ('apple', AppleContainer.available()),
-        ('docker', DockerContainer.available()),
-        ('modal', 'modal' in os.environ.get('DEEPGYM_LIVE_PROVIDERS', '').split(',')),
-    ]
+    for name in ('apple', 'docker', 'modal')
 ]
 
 # Every way the agent might plant a passing reward or replace the test runner, then a wrong

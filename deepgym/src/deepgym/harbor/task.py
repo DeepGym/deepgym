@@ -2,9 +2,10 @@
 
 A task is ``instruction.md``, ``task.toml``, ``tests/test.sh`` (writes a reward under
 ``/logs/verifier/``), an optional ``solution/solve.sh``, and either a prebuilt
-``[environment].docker_image`` or an ``environment/Dockerfile``
-(https://docs.harborframework.com/tasks/overview). DeepGym reads single-step Linux
-tasks and ignores task.toml fields it doesn't use.
+``[environment].docker_image`` or an ``environment/Dockerfile``.
+Tasks can declare which artifacts reach a separate verifier and provide its image
+or ``tests/Dockerfile`` (https://docs.harborframework.com/tasks/overview).
+DeepGym reads single-step Linux tasks and ignores task.toml fields it doesn't use.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import stat
 import sys
 import tarfile
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from pydantic import (
@@ -30,6 +31,7 @@ from pydantic import (
     ValidationInfo,
     field_serializer,
     field_validator,
+    model_validator,
 )
 
 from deepgym.models import fingerprinting
@@ -41,12 +43,15 @@ else:
     import tomli as tomllib
 
 NetworkMode = Literal['public', 'no-network', 'allowlist']
+VerifierMode = Literal['shared', 'separate']
 
 STAGING_DIR = '/opt/deepgym-harbor'
 """Where the agent's script and the tests' archive are uploaded."""
 
 HARNESS_PATHS = ('/logs', '/tests', '/solution', STAGING_DIR)
 """Folders the harness writes; a work directory must neither hold nor sit in one."""
+
+_ARTIFACT_RESERVED = (*HARNESS_PATHS, '/home/dgagent')
 
 # Harbor drops leading markdown comments (canary strings) from the instruction.
 _LEADING_COMMENTS = re.compile(r'\A(?:\s*<!--.*?-->)+\s*', re.DOTALL)
@@ -78,6 +83,59 @@ class _Table(BaseModel):
     model_config = ConfigDict(extra='ignore', frozen=True)
 
 
+class HarborArtifact(_Table):
+    """One path collected from the agent and restored at its source path in the verifier."""
+
+    source: str = Field(min_length=1)
+    destination: str | None = None
+    """Optional host-side collection name; it does not relocate the verifier's copy."""
+    exclude: tuple[str, ...] = ()
+    service: Literal['main'] | None = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def string_entry(cls, value: object) -> object:
+        return {'source': value} if isinstance(value, str) else value
+
+    @field_validator('source')
+    @classmethod
+    def checked_source(cls, value: str) -> str:
+        path = PurePosixPath(value)
+        if '\0' in value or '..' in path.parts:
+            raise ValueError('artifact source cannot contain NUL or a parent path component')
+        if path.is_absolute():
+            return check_workdir(value, _ARTIFACT_RESERVED)
+        return str(path)
+
+    @field_validator('destination')
+    @classmethod
+    def checked_destination(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        path = PurePosixPath(value)
+        if (
+            path.is_absolute()
+            or '..' in path.parts
+            or not path.parts
+            or '\0' in value
+            or '\\' in value
+            or path.parts[0] == 'manifest.json'
+        ):
+            raise ValueError('artifact destination must name a relative collection path')
+        return str(path)
+
+    @field_validator('exclude')
+    @classmethod
+    def checked_exclude(cls, patterns: tuple[str, ...]) -> tuple[str, ...]:
+        if any('\0' in pattern for pattern in patterns):
+            raise ValueError('artifact exclude pattern cannot contain NUL')
+        return patterns
+
+    def resolved_source(self, workdir: str) -> str:
+        """Resolve the declared path relative to the agent's workdir and guard the destination."""
+        return check_workdir(str(PurePosixPath(workdir) / self.source), _ARTIFACT_RESERVED)
+
+
 class _EnvironmentTable(_Table):
     docker_image: str | None = None
     workdir: str | None = None
@@ -101,6 +159,7 @@ class _VerifierTable(_Table):
     timeout_sec: float = Field(default=600, gt=0)
     network_mode: NetworkMode | None = None
     environment: _EnvironmentTable | None = None
+    environment_mode: VerifierMode | None = None
     env: dict[str, str] = Field(default_factory=dict)
 
     @field_validator('env')
@@ -132,6 +191,7 @@ class _TaskToml(_Table):
     agent: _AgentTable = Field(default_factory=_AgentTable)
     verifier: _VerifierTable = Field(default_factory=_VerifierTable)
     steps: list[dict] | None = None
+    artifacts: tuple[HarborArtifact, ...] | None = None
 
     @property
     def verifier_network(self) -> NetworkMode:
@@ -171,6 +231,9 @@ class HarborTask(BaseModel):
     docker_image: str | None = None
     """Prebuilt image to boot; None means build ``environment/Dockerfile``."""
 
+    artifacts: tuple[HarborArtifact, ...] | None = None
+    """None transfers the legacy workdir; an explicit empty list transfers nothing."""
+
     workdir: str | None = None
     """Where the agent works and tests run; None means the image's WORKDIR."""
 
@@ -183,6 +246,13 @@ class HarborTask(BaseModel):
     verifier_network: NetworkMode = 'public'
     """Network tests/test.sh may use."""
 
+    verifier_environment_mode: VerifierMode | None = None
+    """An explicit shared mode uses a fresh sandbox with the agent's image."""
+    verifier_docker_image: str | None = None
+    """Prebuilt verifier image; otherwise the grader may build tests/Dockerfile."""
+    verifier_workdir: str | None = None
+    """Working directory for the verifier when set in its environment table."""
+
     verifier_env: dict[str, str] = Field(default_factory=dict)
     """Variables task.toml's ``[verifier].env`` gives tests/test.sh, on top of the basics."""
 
@@ -193,23 +263,51 @@ class HarborTask(BaseModel):
     """Files under solution/ by relative path (solve.sh is the reference); may be empty."""
 
     @field_serializer('path', when_used='json')
-    def _path_json(self, path: Path, info: SerializationInfo) -> str | None:
-        """The folder; in a fingerprint (:data:`~deepgym.models.FINGERPRINT`), the hash of
-        the build context when the task builds its image, else None: where the folder is
-        doesn't change the task, and its tests and solution are fields of their own.
+    def _path_json(self, path: Path, info: SerializationInfo) -> str | dict[str, str | None] | None:
+        """Use the folder path for JSON and build-context hashes for a fingerprint.
+
+        A separate verifier build adds its tests/ context. Prebuilt images are fields
+        of their own and a task can move without changing the grade it defines.
 
         Raises:
             ValueError: If the build context links outside the task folder.
         """
         if not fingerprinting(info):
             return str(path)
-        return None if self.docker_image else _tree_sha256(self.build_context)
+        agent = None if self.docker_image else _tree_sha256(self.build_context)
+        if (
+            self.verifier_docker_image is None
+            and self.verifier_environment_mode != 'shared'
+            and 'Dockerfile' in self.tests
+        ):
+            if self.verifier_dockerfile is None:
+                raise ValueError('the verifier tests/Dockerfile is unavailable')
+            return {'agent': agent, 'verifier': _tree_sha256(self.verifier_build_context)}
+        return agent
 
-    @field_validator('workdir')
+    @field_validator('verifier_docker_image')
     @classmethod
-    def workdir_is_safe(cls, value: str | None) -> str | None:
-        """Reject a work directory the agent mustn't own (see ``check_workdir``)."""
-        return None if value is None else check_workdir(value, HARNESS_PATHS)
+    def checked_verifier_image(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None:
+            if not value.strip():
+                raise ValueError('verifier docker_image cannot be blank')
+            if info.data.get('verifier_environment_mode') == 'shared':
+                raise ValueError('shared verifier cannot have a separate docker_image')
+        return value
+
+    @field_validator('workdir', 'verifier_workdir')
+    @classmethod
+    def workdir_is_safe(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None:
+            return None
+        return check_workdir(value, HARNESS_PATHS, allow_tmp=info.data.get('artifacts') is not None)
+
+    @model_validator(mode='after')
+    def check_artifact_locations(self) -> HarborTask:
+        if self.workdir is not None:
+            for artifact in self.artifacts or ():
+                artifact.resolved_source(self.workdir)
+        return self
 
     @field_validator('tests', 'solution', mode='before')
     @classmethod
@@ -247,6 +345,18 @@ class HarborTask(BaseModel):
             raise ValueError('solution/ has no solve.sh')
         return value
 
+    def resolved_artifacts(self, workdir: str) -> tuple[tuple[str, tuple[str, ...]], ...] | None:
+        """Resolve the transfer roots. A different grader gets an overlay at the original path."""
+        if self.artifacts is not None:
+            return tuple((a.resolved_source(workdir), a.exclude) for a in self.artifacts)
+        if (
+            self.verifier_docker_image
+            or self.verifier_dockerfile
+            or (self.verifier_workdir and self.verifier_workdir != workdir)
+        ):
+            return ((check_workdir(workdir, HARNESS_PATHS), ()),)
+        return None
+
     @property
     def dockerfile(self) -> Path | None:
         """``environment/Dockerfile`` if the task has one."""
@@ -262,6 +372,19 @@ class HarborTask(BaseModel):
         """
         return _build_context(self.path)
 
+    @property
+    def verifier_dockerfile(self) -> Path | None:
+        """The separate verifier's Dockerfile, if supplied."""
+        path = self.path / 'tests' / 'Dockerfile'
+        if self.verifier_environment_mode == 'shared' or 'Dockerfile' not in self.tests:
+            return None
+        return path if path.is_file() else None
+
+    @property
+    def verifier_build_context(self) -> Path:
+        """The tests/ build context, checked before it reaches an image builder."""
+        return _build_context(self.path, 'tests')
+
     @classmethod
     def from_dir(cls, path: Path) -> HarborTask:
         """Read and validate the task folder at *path*.
@@ -275,15 +398,24 @@ class HarborTask(BaseModel):
             instruction = _read(path, 'instruction.md').decode()
             if config.steps or (path / 'steps').is_dir():
                 raise ValueError('multi-step tasks are not supported')
+            verifier = config.verifier.environment
+            if verifier is not None and config.verifier.environment_mode == 'shared':
+                raise ValueError(
+                    '[verifier].environment_mode=shared conflicts with [verifier.environment]'
+                )
             task = cls(
                 name=path.name,
                 path=path,
                 instruction=_LEADING_COMMENTS.sub('', instruction),
                 docker_image=config.environment.docker_image,
+                artifacts=config.artifacts,
                 workdir=config.environment.workdir,
                 agent_timeout_sec=config.agent.timeout_sec,
                 verifier_timeout_sec=config.verifier.timeout_sec,
                 verifier_network=config.verifier_network,
+                verifier_environment_mode=config.verifier.environment_mode,
+                verifier_docker_image=verifier.docker_image if verifier else None,
+                verifier_workdir=verifier.workdir if verifier else None,
                 verifier_env=config.verifier.env,
                 tests=_read_tree(path, 'tests'),
                 solution=_read_tree(path, 'solution'),
@@ -291,28 +423,30 @@ class HarborTask(BaseModel):
             context = path / 'environment'
             if context.is_symlink() or context.exists():
                 _build_context(path)
+            if task.verifier_docker_image is None and task.verifier_dockerfile is not None:
+                _build_context(path, 'tests')
             return task
         except (OSError, ValueError) as exc:
             raise ValueError(f'Invalid Harbor task {path}: {exc}') from exc
 
 
-def _build_context(task_dir: Path) -> Path:
-    """Return *task_dir*'s ``environment/`` resolved, if it stays inside the folder.
+def _build_context(task_dir: Path, directory: str = 'environment') -> Path:
+    """Return a resolved build directory after checking the context boundary.
 
     A builder sends the whole context to the image and follows a link at its root, so a
     context that is a link, or holds one leading outside it, could copy host files into
     the image.
 
     Raises:
-        ValueError: If ``environment/`` is a link, or a link inside it leads outside it.
+        ValueError: If the context directory is a link, or a link inside it leads outside it.
     """
-    context = task_dir / 'environment'
+    context = task_dir / directory
     if context.is_symlink():
-        raise ValueError('environment/ is a link; it must be a folder in the task')
+        raise ValueError(f'{directory}/ is a link; it must be a folder in the task')
     real = context.resolve()
     for path in context.rglob('*'):
         if path.is_symlink() and not path.resolve().is_relative_to(real):
-            raise ValueError(f'{path.relative_to(task_dir)} links outside environment/')
+            raise ValueError(f'{path.relative_to(task_dir)} links outside {directory}/')
     return real
 
 

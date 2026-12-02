@@ -34,13 +34,20 @@ class AgentRun(NamedTuple):
     exit_code: int | None
     """The solve script's exit status, or None when its timeout interrupted it."""
 
+    artifact_diagnostics: str = ''
+    """Messages about declared outputs omitted during collection."""
 
-def run_agent(sandbox: Sandbox, task: HarborTask, script: str) -> AgentRun | RunResult:
-    """Run *script* with bash in *task*'s work directory, then archive that directory.
+
+def run_agent(
+    sandbox: Sandbox, task: HarborTask, script: str, *, prepare_solution: bool = False
+) -> AgentRun | RunResult:
+    """Run *script* in the agent workdir, then collect the task's declared outputs.
 
     The script runs as an unprivileged user with no capabilities and no network
-    (:class:`~deepgym.session.SandboxBackend`), and owns the work directory. Its processes
-    are killed before the archive is made. A timeout ends the script, not the run.
+    (:class:`~deepgym.session.SandboxBackend`). It owns an ordinary workdir. If the
+    task declares artifacts, it can instead work in shared /tmp with normal user rights.
+    Its processes are killed before collection. The default transfer is the whole workdir.
+    A timeout ends the script; grading still runs on what the script produced.
 
     Returns:
         What the agent left behind; or, once its script has started, the result of any
@@ -53,15 +60,24 @@ def run_agent(sandbox: Sandbox, task: HarborTask, script: str) -> AgentRun | Run
         sandbox: A fresh sandbox from the task's image; deleted afterwards.
         task: The task; its workdir, else the image's WORKDIR, is the work directory.
         script: The model's output.
+        prepare_solution: Give a recognized reference replay an empty private /solution.
 
     Raises:
-        DeepGymError: If the image's WORKDIR can't be the agent's (``/``, /root, /tmp ...).
+        DeepGymError: If the task requests an unsafe workdir or a whole-/tmp archive.
         SandboxError: If setting up the sandbox or uploading the script fails.
     """
     opened = time.monotonic()
-    workdir = task.workdir or _image_workdir(sandbox, task.name)
-    backend = SandboxBackend(sandbox, workdir)  # deletes the sandbox if setup fails
+    has_manifest = task.artifacts is not None
+    workdir = task.workdir or _image_workdir(sandbox, task.name, allow_tmp=has_manifest)
+    backend = SandboxBackend(sandbox, workdir, allow_tmp=has_manifest, reserved=HARNESS_PATHS)
     try:
+        if prepare_solution:
+            setup = backend.exec_trusted(
+                'rm -rf /solution && install -d -m 700 -o dgagent /solution', 60
+            )
+            if setup.exit_code:
+                raise DeepGymError(f'Could not prepare the reference directory: {setup.output}')
+        artifacts = task.resolved_artifacts(backend.workdir)
         sandbox.upload(script.encode('utf-8'), _SCRIPT)
         timeout = math.ceil(task.agent_timeout_sec or DEFAULT_AGENT_TIMEOUT_S)
         started = time.monotonic()
@@ -72,7 +88,8 @@ def run_agent(sandbox: Sandbox, task: HarborTask, script: str) -> AgentRun | Run
             except TimeoutError:
                 exit_code = None
             acting_s = time.monotonic() - started
-            workspace = backend.archive_workdir()
+            diagnostics: list[str] = []
+            workspace = backend.archive_workdir(artifacts=artifacts, diagnostics=diagnostics)
         except SandboxExpiredError as exc:
             acting_s = time.monotonic() - started if acting_s is None else acting_s
             exhausted = ran_out_the_clock(exc, acting_s, time.monotonic() - opened)
@@ -80,19 +97,23 @@ def run_agent(sandbox: Sandbox, task: HarborTask, script: str) -> AgentRun | Run
         except Exception as exc:
             # The script has started: only a failure that is ours for certain has no verdict.
             return failure_result(exc, sandbox.id)
-        return AgentRun(workspace, backend.workdir, exit_code is None, exit_code)
+        return AgentRun(
+            workspace, backend.workdir, exit_code is None, exit_code, '\n'.join(diagnostics)
+        )
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the run.
 
 
-def _image_workdir(sandbox: Sandbox, name: str) -> str:
+def _image_workdir(sandbox: Sandbox, name: str, *, allow_tmp: bool = False) -> str:
     """Return the folder exec starts in (the image's WORKDIR); delete *sandbox* if unusable.
 
     Raises:
         DeepGymError: If that folder can't be the agent's.
     """
     try:
-        return check_workdir(sandbox.exec('pwd', timeout=30).output.strip(), HARNESS_PATHS)
+        return check_workdir(
+            sandbox.exec('pwd', timeout=30).output.strip(), HARNESS_PATHS, allow_tmp=allow_tmp
+        )
     except ValueError as exc:
         sandbox.delete()
         raise DeepGymError(f'{name}: {exc}; set [environment].workdir') from exc

@@ -204,12 +204,30 @@ env = HarborEnvironment.from_task(load_tasks('./my-tasks')[0])
 result = DeepGym(mode='apple').run(env, 'echo hello > /app/hello.txt')
 ```
 
-The script runs as an unprivileged user with no network, in a sandbox from the task's
-image. The grader is a fresh sandbox from the same image that gets only a copy of the
-work directory; `tests/` is uploaded there at grading time and the reward is read from its
-`/logs/verifier/` after `test.sh` exits, so nothing the agent leaves in its sandbox is in
-the tests or the reward folder. Tests that run the agent's code as root can still let that
-code write the reward (see below).
+The script runs as an unprivileged user with no network in the agent image. Grading
+starts in a fresh sandbox. DeepGym uses `[verifier.environment].docker_image` when
+supplied, or builds a verifier image from `tests/Dockerfile` with `tests/` as its
+build context. A task using the agent image for grading also gets a fresh sandbox.
+
+Declare outputs with a top-level `artifacts` list or `[[artifacts]]` tables. Each
+`source` names a file or directory in the agent sandbox. Relative sources resolve
+against the agent workdir. Matching `exclude` patterns leave files out of the transfer.
+The verifier receives the selected outputs at their original paths. An empty list
+transfers nothing. Omitting the list transfers the agent's work directory.
+
+Collection skips every symlink encountered inside an artifact directory. For a
+separately declared answer file, such as `out/answer.json -> v1/result.json`,
+the verifier receives a regular file at `out/answer.json` if the target resolves
+to a regular file under `out/` and passes the declaration's exclusions. If the
+declared link cannot be collected, the run records the path and reason in `stderr`.
+
+The grader stages the task's tests in `/tests` and reads the reward from
+`/logs/verifier/` after `test.sh` exits. A submission that fails extraction or
+installation, or a test run that finishes without a reward, gives a judged zero with
+`error_type='policy_sandbox_failure'`. If `test.sh` exceeds its time limit, the
+submission receives zero with `error_type='solution_timeout'`. When the tests
+finish, `metrics['tests_exit_code']` records their exit status. Grader setup and
+reward-read failures remain infrastructure errors.
 
 If the solve script exits nonzero, the tests still grade its workspace. The result
 preserves that reward, records the solve status in `metrics['agent_exit_code']`
@@ -223,8 +241,10 @@ zero-reward shortcut coverage.
   sandboxes never have one.
 - On Apple container and Daytona the image needs python3 and util-linux to cut the agent
   off the network.
-- The agent owns the work directory (`[environment].workdir`, else the image's WORKDIR),
-  so it can't be `/`, `/tmp`, `/root` or a system folder, however it is spelled or linked.
+- The agent owns its work directory (`[environment].workdir`, else the image's WORKDIR).
+  With an explicit artifact list it can work in the shared `/tmp` and submit individual
+  paths there, such as `/tmp/answer.json`. Shared `/tmp` keeps its original ownership.
+  The root directory, root's home and system directories are reserved.
 - Every command DeepGym runs as root clears the whole image environment at the provider,
   so no image variable (`LD_PRELOAD`, `BASH_ENV`, `GCONV_PATH`, ...) can point root at a
   file the agent wrote. `test.sh` gets only PATH entries that resolve, in the sandbox,

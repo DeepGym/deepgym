@@ -1,8 +1,8 @@
 """Grade an agent's work directory in a fresh sandbox the agent never touched.
 
-All the agent's sandbox hands over is an archive of its work directory. The grader boots
-a new sandbox from the same image, unpacks the archive as an unprivileged user, uploads
-tests/ to /tests only now, empties /logs/verifier, runs tests/test.sh as root (Harbor's
+The agent hands over the declared artifacts, or its work directory for a legacy task.
+The grader boots a fresh sandbox, stages the task's tests alongside any baked verifier
+files, empties /logs/verifier, runs tests/test.sh as root (Harbor's
 default verifier user), then reads the reward with a separate command. Nothing the agent
 wrote can be in /tests or /logs/verifier, and none of its processes is alive.
 
@@ -27,10 +27,10 @@ import math
 import shlex
 import statistics
 
-from deepgym.exceptions import SandboxError, VerifierError
-from deepgym.harbor.task import STAGING_DIR, HarborTask, pack_files
+from deepgym.exceptions import ActionError, SandboxError, TimeoutError, VerifierError
+from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask, pack_files
 from deepgym.models import SCORE_TOLERANCE, VerifierResult, checked_score
-from deepgym.sandbox import ExecutionResult
+from deepgym.sandbox import ExecutionResult, _judged_zero, solution_timeout
 from deepgym.sandboxes import ExecResult, Sandbox
 from deepgym.session import SandboxBackend, resolve_outside
 
@@ -46,39 +46,78 @@ def grade(sandbox: Sandbox, task: HarborTask, workspace: bytes, workdir: str) ->
     """Grade *workspace*, an archive of the agent's *workdir*, with *task*'s tests.
 
     Args:
-        sandbox: A fresh sandbox from the task's image; deleted afterwards.
+        sandbox: A fresh verifier sandbox, deleted after grading.
         task: The task whose tests/test.sh grades.
-        workspace: The agent's work directory, from ``SandboxBackend.archive_workdir``.
-        workdir: Where to unpack it; tests/test.sh runs there.
+        workspace: The agent's archived artifacts or whole work directory.
+        workdir: The agent's resolved working directory, used to locate its outputs.
 
     Returns:
         The reward as a verifier result, the tests' whole output, and their exit code.
 
     Raises:
         SandboxError: If setting up the sandbox fails.
-        TimeoutError: If tests/test.sh outruns the verifier timeout.
-        VerifierError: If tests/test.sh writes no reward or an invalid one.
+        VerifierError: If tests/test.sh writes an unreadable or invalid reward.
     """
-    backend = SandboxBackend(sandbox, workdir)  # deletes the sandbox if setup fails
+    artifacts = task.resolved_artifacts(workdir)
+    backend = SandboxBackend(
+        sandbox,
+        task.verifier_workdir or workdir,
+        allow_tmp=task.artifacts is not None,
+        own_workdir=artifacts is None,
+        reserved=HARNESS_PATHS,
+    )
     try:
-        image = sandbox.exec(_IMAGE_ENV, timeout=30).output.split('\0')
-        backend.restore_workdir(workspace)
-        sandbox.upload(pack_files(task.tests), _TESTS_ARCHIVE)
-        staged = backend.exec_trusted(
-            f'rm -rf {TESTS_DIR} {REWARD_DIR} && mkdir -p {TESTS_DIR} {REWARD_DIR} && '
-            f'tar -xzf {_TESTS_ARCHIVE} -C {TESTS_DIR} && rm -f {_TESTS_ARCHIVE} && '
-            f'chmod +x {TESTS_DIR}/test.sh',
-            timeout=120,
+        image_env = sandbox.exec(_IMAGE_ENV, timeout=30)
+        if image_env.exit_code:
+            raise SandboxError(f'Could not read the grader environment: {image_env.output}')
+        image = image_env.output.split('\0')
+        dedicated = bool(task.verifier_docker_image or task.verifier_dockerfile)
+        if dedicated:
+            # Only the verifier image is present while we overlay its private tests.
+            _stage_tests(sandbox, backend, task, preserve_baked=True)
+        try:
+            backend.restore_workdir(workspace, artifacts=artifacts, artifact_workdir=workdir)
+        except ActionError as exc:
+            # Extraction ran and rejected the submitted files.
+            return _judged_zero(
+                f'Could not restore the submission: {exc}', 'policy_sandbox_failure'
+            )
+        if not dedicated:
+            _stage_tests(sandbox, backend, task, preserve_baked=False)
+        env = _test_env(
+            backend,
+            task,
+            dict(zip(_PASSED_ON, image, strict=False)),
+            workdir,
+            *(source for source, _ in artifacts or ()),
         )
-        if staged.exit_code != 0:
-            raise SandboxError(f'Failed to stage the tests: {staged.output}')
-        tests = backend.exec_root(
-            f'{TESTS_DIR}/test.sh',
-            math.ceil(task.verifier_timeout_sec),
-            offline=task.verifier_network == 'no-network',
-            env=_test_env(backend, task, dict(zip(_PASSED_ON, image, strict=False))),
-        )
+        timeout = math.ceil(task.verifier_timeout_sec)
+        try:
+            tests = backend.exec_root(
+                f'{TESTS_DIR}/test.sh',
+                timeout,
+                offline=task.verifier_network == 'no-network',
+                env=env,
+            )
+        except TimeoutError:
+            return solution_timeout(timeout)
         listing = backend.exec_trusted(read_reward_command(REWARD_DIR), timeout=60)
+        if listing.exit_code != 0:
+            raise SandboxError(f'Could not read the grader reward: {listing.output}')
+        if listing.output.strip() == 'none':
+            # Tests ran against the agent's submission. A missing reward is a judged failure
+            # even when the external test script itself used the reserved exit code 2.
+            return ExecutionResult(
+                VerifierResult(
+                    score=0.0,
+                    passed=False,
+                    error_type='policy_sandbox_failure',
+                    details='tests/test.sh finished without writing a reward',
+                    metrics={'tests_exit_code': tests.exit_code},
+                ),
+                stderr=tests.output,
+                exit_code=1,
+            )
         return ExecutionResult(
             reward_result(listing.output, tests),
             stderr=tests.output,
@@ -88,14 +127,35 @@ def grade(sandbox: Sandbox, task: HarborTask, workspace: bytes, workdir: str) ->
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the grade.
 
 
-def _test_env(backend: SandboxBackend, task: HarborTask, image: dict[str, str]) -> dict[str, str]:
+def _stage_tests(
+    sandbox: Sandbox, backend: SandboxBackend, task: HarborTask, *, preserve_baked: bool
+) -> None:
+    sandbox.upload(pack_files(task.tests), _TESTS_ARCHIVE)
+    clean = (
+        f'test ! -L {TESTS_DIR} && rm -rf {REWARD_DIR}'
+        if preserve_baked
+        else f'rm -rf {TESTS_DIR} {REWARD_DIR}'
+    )
+    staged = backend.exec_trusted(
+        f'{clean} && mkdir -p {TESTS_DIR} {REWARD_DIR} && '
+        f'tar -xzf {_TESTS_ARCHIVE} -C {TESTS_DIR} && rm -f {_TESTS_ARCHIVE} && '
+        f'chmod +x {TESTS_DIR}/test.sh',
+        timeout=120,
+    )
+    if staged.exit_code != 0:
+        raise SandboxError(f'Failed to stage the tests: {staged.output}')
+
+
+def _test_env(
+    backend: SandboxBackend, task: HarborTask, image: dict[str, str], *submitted: str
+) -> dict[str, str]:
     """The only variables tests/test.sh gets (see the module docstring)."""
     basics = {name: value for name, value in image.items() if value and name != 'PATH'}
     return {
         **basics,
         'HOME': '/root',
         **task.verifier_env,
-        'PATH': resolve_outside(backend, image.get('PATH', '')),
+        'PATH': resolve_outside(backend, image.get('PATH', ''), *submitted),
     }
 
 
@@ -107,7 +167,7 @@ def read_reward_command(directory: str) -> str:
     folder = shlex.quote(directory)
     return (
         f'for name in reward.json reward.txt; do if [ -f {folder}/"$name" ]; then '
-        f'echo "$name"; cat {folder}/"$name"; exit 0; fi; done; echo none'
+        f'echo "$name"; cat {folder}/"$name"; exit $?; fi; done; echo none'
     )
 
 

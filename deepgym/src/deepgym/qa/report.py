@@ -28,7 +28,7 @@ DIFFICULTY_CHECK = 'difficulty'
 CONTROLS_CHECK = 'controls'
 """Name of the check that runs an env's own controls (see :mod:`deepgym.qa.controls`)."""
 
-QA_RULES_VERSION = 4
+QA_RULES_VERSION = 5
 """Approval evidence version. Advance when an older passing report stops proving the gate."""
 
 _ALWAYS_NOTED = frozenset({DIFFICULTY_CHECK, MUTANTS_CHECK})

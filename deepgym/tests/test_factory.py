@@ -696,7 +696,7 @@ def test_an_approval_holding_a_failed_report_never_passes(tmp_path: Path) -> Non
     assert 'holds a QA report that did not pass (fail)' in check.details
 
 
-@pytest.mark.parametrize('version', [None, 1, 2, 3])
+@pytest.mark.parametrize('version', [None, 1, 2, 3, 4])
 def test_old_qa_evidence_cannot_approve_unchanged_files(
     tmp_path: Path, version: int | None
 ) -> None:

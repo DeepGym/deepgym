@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict
 
+from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import (
     CONTROLS_DIR,
     REFERENCE_ACTIONS,
@@ -54,6 +55,7 @@ class Control(BaseModel):
 
     kind: ControlKind
     name: str
+    """Filename under the control kind or a task-relative path for an imported control."""
     answer: str
     """The file's text, without its expect line."""
     expect: str | None = None
@@ -61,8 +63,8 @@ class Control(BaseModel):
 
     @property
     def label(self) -> str:
-        """Where the control lives under controls/, e.g. 'must_fail/nan_string.py'."""
-        return f'{self.kind}/{self.name}'
+        """Where to find the control in its source folder."""
+        return self.name if '/' in self.name else f'{self.kind}/{self.name}'
 
 
 def _read_controls(folder: Path) -> tuple[list[Control], list[str]]:
@@ -93,6 +95,28 @@ def _read_controls(folder: Path) -> tuple[list[Control], list[str]]:
             )
             controls.append(control)
     return controls, stray
+
+
+def harbor_canary_paths(folder: Path) -> list[Path]:
+    """Find regular validation scripts without following links into or under the canary folder."""
+    validation = folder / 'validation'
+    root = validation / 'canaries'
+    for path in (validation, root):
+        if path.is_symlink():
+            raise ValueError(f'{path.relative_to(folder)} is a symlink')
+    if not root.exists():
+        return []
+    if not root.is_dir():
+        raise ValueError('validation/canaries must be a directory')
+    paths = []
+    for path in sorted(root.iterdir()):
+        if path.name.startswith('.') or path.suffix != '.sh':
+            continue
+        label = path.relative_to(folder).as_posix()
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f'{label} must be a regular file without a symlink')
+        paths.append(path)
+    return paths
 
 
 def controls_check(
@@ -131,9 +155,27 @@ def controls_check(
         if require_must_zero
         else None
     )
-    if folder is None or not (folder / CONTROLS_DIR).is_dir():
+    if folder is None:
+        return missing
+    try:
+        canaries = (
+            [
+                Control(
+                    kind='must_zero',
+                    name=p.relative_to(folder).as_posix(),
+                    answer=p.read_bytes().decode('utf-8'),
+                )
+                for p in harbor_canary_paths(folder)
+            ]
+            if isinstance(env, HarborEnvironment)
+            else []
+        )
+    except (OSError, ValueError) as exc:
+        return QACheck(name=CONTROLS_CHECK, status='fail', details=str(exc))
+    if not canaries and not (folder / CONTROLS_DIR).is_dir():
         return missing
     controls, stray = _read_controls(folder)
+    controls.extend(canaries)
     if stray:
         details = (
             f'{CONTROLS_DIR}/ holds {", ".join(stray)}; put each control directly in '

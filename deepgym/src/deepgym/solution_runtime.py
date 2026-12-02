@@ -305,8 +305,8 @@ def _launch_argv(
     *loopback_port* only matters on macOS, where the solution shares the judge's
     network stack; elsewhere :func:`_loopback` forwards the port. A ``none`` spec with
     ``no_fork`` (inside a macOS-confined judge, see :func:`_confine`) lets the command
-    start no processes at all, *allow_fork* or not: nothing there could reap one that
-    detaches.
+    start no processes at all, *allow_fork* or not, as a macOS solution never may (see
+    :func:`run_solution`).
     """
     spec = _isolation()
     writable = [workdir]
@@ -375,6 +375,37 @@ _NO_FORK = (
     'import os, resource, sys; resource.setrlimit(resource.RLIMIT_NPROC, (0, 0)); '
     'os.execvp(sys.argv[1], sys.argv[1:])'
 )
+
+# Run as a prefix inside a sandbox-exec sandbox, which has no PID namespace to end with the
+# run: run the command (argv[3:]) for at most argv[2] seconds (no limit if negative), write
+# its exit status (124 if it ran out of time) to fd argv[1], then kill every process in the
+# sandbox. The profile lets a signal reach only the same sandbox (see _macos_profile), so
+# kill(-1) takes what the run started, detached or not, and nothing else. That includes
+# this process, which is why the status goes to the fd first. The kill is sent only if a
+# signal to the parent, which is outside the sandbox, was refused first: where nothing
+# filters signals, kill(-1) would reach every process of this user. launchd refuses any
+# user, so a refusal from it proves nothing. One kill is all there can be, so a process
+# started in the instant it is sent can be missed; that one keeps its CPU limit.
+_REAP = """
+import os, signal, subprocess, sys
+parent = os.getppid()
+try:
+    os.kill(parent, 0)
+    fenced = False
+except OSError as exc:
+    fenced = isinstance(exc, PermissionError) and parent != 1
+limit = float(sys.argv[2])
+try:
+    status = subprocess.call(sys.argv[3:], timeout=limit if limit >= 0 else None)
+except subprocess.TimeoutExpired:
+    status = 124
+try:
+    os.write(int(sys.argv[1]), str(status).encode())
+except OSError:
+    pass  # nobody is left to read it; the run is still taken down
+if fenced:
+    os.kill(-1, signal.SIGKILL)
+"""
 
 # Run as a prefix: wait for the judge's go on fd argv[1] (none if the judge died first: run
 # nothing), say on fd argv[2] that the solution's Python is up, close both so the script
@@ -1368,11 +1399,11 @@ def _confine(workdir: str, command: list[str]) -> int:
     exits or at the run's deadline (plus :data:`_CONFINE_GRACE_S`, inside the host's own
     timeout), and every process of the run inherits a hard CPU limit of about twice the
     run's time, which setsid() doesn't escape. Under bwrap the PID namespace dies with
-    the run. sandbox-exec has no such namespace, so there the code the judge launches
-    (load_solution and run_solution, allow_subprocess or not) may start no processes;
-    code the judge ran in-process could still start one that detaches and lingers,
-    idle, which is why mutation testing runs locally only under bwrap (see
-    :func:`deepgym.qa.mutants.mutation_check`).
+    the run. sandbox-exec has no such namespace, so there the run reaps itself:
+    :data:`_REAP`, inside the sandbox, kills every process the sandbox holds when the
+    judge ends or the deadline passes, one that left its session included. The code the
+    judge launches there (load_solution and run_solution, allow_subprocess or not) may
+    still start no processes, as in a macOS run that isn't confined.
 
     Returns:
         The judge's exit code, or 124 if it outran the deadline.
@@ -1380,26 +1411,39 @@ def _confine(workdir: str, command: list[str]) -> int:
     import resource  # Unix only, like the sandboxes this runs in
 
     env = {key: value for key, value in os.environ.items() if key != 'DEEPGYM_ISOLATION'}
-    inner = json.dumps({'kind': 'none', 'no_fork': _isolation()['kind'] == 'macos'})
-    argv = _launch_argv(command, workdir, {**env, 'DEEPGYM_ISOLATION': inner}, allow_fork=True)
-    if '--chdir' in argv:  # bwrap: start where an unconfined judge would, not in workdir
-        argv[argv.index('--chdir') + 1] = os.getcwd()
+    macos = _isolation()['kind'] == 'macos'
+    inner = json.dumps({'kind': 'none', 'no_fork': macos})
     seconds = _remaining()
     limit = None
     if math.isfinite(seconds):
         limit = seconds + _CONFINE_GRACE_S
         cpu = math.ceil(2 * limit)
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
-    judge = subprocess.Popen(argv, start_new_session=True)
+    report: tuple[int, ...] = ()
+    if macos:
+        report = os.pipe()  # _REAP dies in its own kill, so it reports the judge's status here
+        reap = [str(report[1]), str(-1 if limit is None else limit)]
+        command = [_python(), '-I', '-S', '-c', _REAP, *reap, *command]
+        # _REAP keeps the deadline; a second more here backs it up, inside the host's 5.
+        limit = None if limit is None else limit + 1
+    argv = _launch_argv(command, workdir, {**env, 'DEEPGYM_ISOLATION': inner}, allow_fork=True)
+    if '--chdir' in argv:  # bwrap: start where an unconfined judge would, not in workdir
+        argv[argv.index('--chdir') + 1] = os.getcwd()
+    judge = subprocess.Popen(argv, start_new_session=True, pass_fds=report[1:])
     try:
-        return judge.wait(timeout=limit)
+        status = judge.wait(timeout=limit)
     except subprocess.TimeoutExpired:
-        return 124
+        status = 124
     finally:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(judge.pid, signal.SIGKILL)
         with contextlib.suppress(Exception):
             judge.wait(timeout=5)
+    if macos:
+        os.close(report[1])
+        with open(report[0], 'rb') as pipe:
+            status = int(pipe.read() or status)
+    return status
 
 
 if __name__ == '__main__' and sys.argv[1:2] == ['--serve']:

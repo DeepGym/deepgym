@@ -14,12 +14,13 @@ guard dropped, say); mark such a line ``# pragma: no mutate`` to leave it alone.
 
 Nothing here executes a mutant: each runs like a model solution, through
 ``DeepGym.run_batch``. On a local backend every judge run is confined (see
-:func:`~deepgym.judge.local_judge`): the whole run sits in a bwrap sandbox, so a
-mutant stays contained even if the verifier runs it in-process, and the sandbox's
-PID namespace takes down everything the run started. The price: sandboxes don't
-nest, so inside the run a mutant isn't kept from the judge's files, which is fine
-for edits of your own reference. macOS's sandbox-exec can't reap a process a mutant
-detaches, so there (and without bwrap) the check is inconclusive and nothing runs.
+:func:`~deepgym.judge.local_judge`): the whole run sits in a sandbox-exec (macOS) or
+bwrap (Linux) sandbox, so a mutant stays contained even if the verifier runs it
+in-process, and everything the run started is taken down with it: by bwrap's PID
+namespace, or on macOS by a kill that reaches only that sandbox. The price: sandboxes
+don't nest, so inside the run a mutant isn't kept from the judge's files, which is
+fine for edits of your own reference. Where neither sandbox works, the check is
+inconclusive and nothing runs.
 Sandbox providers run each judge in a disposable sandbox; mutants run only on those
 that keep the whole sandbox offline (docker, modal, e2b), since apple and daytona
 leave the judge online.
@@ -269,10 +270,9 @@ def mutation_check(env: Environment, reference: str, dg: DeepGym) -> QACheck:
     formatting dropped, like every mutant) goes first: if the verifier fails that,
     it depends on formatting and the mutants can't be judged (inconclusive).
 
-    On a local backend the runs go through a judge confined by bwrap (the whole run
-    in its sandbox). Without bwrap (macOS included: sandbox-exec can't reap what a
-    mutant detaches), or on a provider that leaves the judge online, the check is
-    inconclusive and nothing runs.
+    On a local backend the runs go through a confined judge: the whole run sits in a
+    sandbox-exec (macOS) or bwrap (Linux) sandbox. Where neither works, or on a provider
+    that leaves the judge online, the check is inconclusive and nothing runs.
 
     Returns:
         'pass' when every mutant is killed, 'fail' when any survives, 'inconclusive'
@@ -285,16 +285,11 @@ def mutation_check(env: Environment, reference: str, dg: DeepGym) -> QACheck:
         return QACheck(name=MUTANTS_CHECK, status='skip', details=details)
     runner = dg
     if dg.backend == 'local':
-        kind = local_isolation_kind()
-        if kind != 'bwrap':
-            why = (
-                "macOS's sandbox-exec can't take down processes a mutant leaves running"
-                if kind == 'macos'
-                else 'there is no bwrap here'
-            )
+        if local_isolation_kind() == 'none':
             details = (
-                'local mutation runs need bwrap (Linux), whose PID namespace dies with the '
-                f'run; {why}, so no mutant ran. Use --mode docker, modal or e2b'
+                'local mutation runs need a sandbox around the whole run: sandbox-exec (macOS) '
+                'or bwrap (Linux). Neither works here, so no mutant ran. Use --mode docker, '
+                'modal or e2b'
             )
             return QACheck(name=MUTANTS_CHECK, status='inconclusive', details=details)
         runner = DeepGym(mode='local', confine_local_judge=True)

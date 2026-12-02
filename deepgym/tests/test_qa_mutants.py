@@ -5,15 +5,17 @@ import os
 import random
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from deepgym import solution_runtime
 from deepgym.core import DeepGym
 from deepgym.exceptions import SandboxError
 from deepgym.factory.scaffold import scaffold
-from deepgym.judge import local_isolation_kind
+from deepgym.judge import JudgeJob, local_isolation_kind, local_judge
 from deepgym.models import Environment
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.mutants import MAX_MUTANTS, mutants, mutation_check
@@ -21,16 +23,6 @@ from deepgym.qa.mutants import MAX_MUTANTS, mutants, mutation_check
 needs_sandbox = pytest.mark.skipif(
     local_isolation_kind() == 'none', reason='mutants only run with sandbox-exec or bwrap'
 )
-
-
-@pytest.fixture
-def mutants_run_here(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let mutation_check use this machine's sandbox even on macOS.
-
-    It refuses macOS for want of process teardown; these tests' references start no
-    processes, so the confined path still runs (and stays covered) under sandbox-exec.
-    """
-    monkeypatch.setattr('deepgym.qa.mutants.local_isolation_kind', lambda: 'bwrap')
 
 
 _REFERENCE = '''\
@@ -144,7 +136,6 @@ def _function_env(tmp_path: Path, verifier: str | None = None) -> tuple[Environm
 
 
 @needs_sandbox
-@pytest.mark.usefixtures('mutants_run_here')
 def test_a_weak_verifier_fails_the_mutation_check(tmp_path: Path, local_dg: DeepGym) -> None:
     env, reference = _function_env(tmp_path, _WEAK_VERIFIER)
 
@@ -156,7 +147,6 @@ def test_a_weak_verifier_fails_the_mutation_check(tmp_path: Path, local_dg: Deep
 
 
 @needs_sandbox
-@pytest.mark.usefixtures('mutants_run_here')
 def test_a_strong_verifier_kills_every_mutant(tmp_path: Path, local_dg: DeepGym) -> None:
     env, reference = _function_env(tmp_path)
 
@@ -170,7 +160,6 @@ def test_a_strong_verifier_kills_every_mutant(tmp_path: Path, local_dg: DeepGym)
 
 
 @needs_sandbox
-@pytest.mark.usefixtures('mutants_run_here')
 def test_mutants_the_verifier_errors_on_are_inconclusive(local_dg: DeepGym) -> None:
     # It reports its own error on each mutant; crashing after running one would score it 0.
     verifier = (
@@ -189,7 +178,6 @@ def test_mutants_the_verifier_errors_on_are_inconclusive(local_dg: DeepGym) -> N
 
 
 @needs_sandbox
-@pytest.mark.usefixtures('mutants_run_here')
 def test_a_mutant_without_a_verdict_never_counts_as_surviving(local_dg: DeepGym) -> None:
     verifier = (
         'from deepgym_solution import load_solution\n\n'
@@ -207,7 +195,6 @@ def test_a_mutant_without_a_verdict_never_counts_as_surviving(local_dg: DeepGym)
 
 
 @needs_sandbox
-@pytest.mark.usefixtures('mutants_run_here')
 def test_a_verifier_that_reads_formatting_cannot_be_judged(local_dg: DeepGym) -> None:
     verifier = (
         'from deepgym_solution import solution_source\n\n'
@@ -222,17 +209,6 @@ def test_a_verifier_that_reads_formatting_cannot_be_judged(local_dg: DeepGym) ->
     assert 'depends on formatting' in check.details
 
 
-@pytest.mark.skipif(local_isolation_kind() != 'macos', reason='sandbox-exec only')
-def test_macos_runs_no_local_mutants(tmp_path: Path, local_dg: DeepGym) -> None:
-    env, reference = _function_env(tmp_path)
-    local_dg.run_batch = lambda *_: pytest.fail('mutants ran')  # type: ignore[method-assign]
-
-    check = mutation_check(env, reference, local_dg)
-
-    assert check.status == 'inconclusive'
-    assert "macOS's sandbox-exec can't take down processes" in check.details
-
-
 def test_mutants_never_run_without_local_isolation(
     tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -243,7 +219,8 @@ def test_mutants_never_run_without_local_isolation(
     check = mutation_check(env, reference, local_dg)
 
     assert check.status == 'inconclusive'
-    assert check.details.startswith('local mutation runs need bwrap (Linux)')
+    assert check.details.startswith('local mutation runs need a sandbox')
+    assert 'sandbox-exec (macOS) or bwrap (Linux)' in check.details
 
 
 @pytest.mark.parametrize('backend', ['apple', 'daytona'])
@@ -296,7 +273,6 @@ def test_a_confined_judge_contains_a_verifier_that_runs_code_in_process(tmp_path
 
 
 @needs_sandbox
-@pytest.mark.usefixtures('mutants_run_here')
 def test_mutants_stay_contained_when_the_verifier_runs_them_in_process(
     tmp_path: Path, local_dg: DeepGym
 ) -> None:
@@ -311,31 +287,95 @@ def test_mutants_stay_contained_when_the_verifier_runs_them_in_process(
 
 
 @needs_sandbox
-def test_a_confined_run_takes_down_what_the_judge_left_running() -> None:
-    # A mutant that dropped worker.terminate(), run in-process by the verifier.
+@pytest.mark.parametrize('detached', [False, True])
+def test_a_confined_run_takes_down_what_the_judge_left_running(detached: bool) -> None:
+    # A mutant that dropped worker.terminate(), run in-process by the verifier. Detached,
+    # the worker starts a session of its own, out of reach of a process group kill.
     verifier = (
         'def verify(solution_path, test_cases_path=None):\n'
         '    namespace = {}\n'
         '    exec(open(solution_path).read(), namespace)\n'
         "    return {'score': 1.0, 'passed': True, 'details': str(namespace['start']())}\n"
     )
-    # Found by its unique command line: under bwrap the pid it reports is its namespace's.
-    command = f'sleep {60 + random.random():.6f}'
-    worker = (
-        f'import subprocess\n\ndef start():\n    return subprocess.Popen({command.split()!r}).pid\n'
-    )
+    command, worker = _worker(detached)
     env = Environment(task='t', verifier_code=verifier)
 
-    DeepGym(mode='local', confine_local_judge=True).run(env, worker)
+    result = DeepGym(mode='local', confine_local_judge=True).run(env, worker)
 
-    for _ in range(50):  # the kill is sent before run() returns; give the OS a moment
+    assert (result.score, result.has_verdict) == (1.0, True)  # the verdict still comes through
+    _assert_gone(command)
+
+
+# A judge that hangs after the code it ran in-process started a worker.
+_HANGS = (
+    'import time\n\n'
+    'def verify(solution_path, test_cases_path=None):\n'
+    '    namespace = {}\n'
+    '    exec(open(solution_path).read(), namespace)\n'
+    "    namespace['start']()\n"
+    '    time.sleep(600)\n'
+)
+
+
+@needs_sandbox
+def test_a_confined_run_that_outruns_its_deadline_leaves_nothing_running() -> None:
+    command, worker = _worker()
+    env = Environment(task='t', verifier_code=_HANGS, timeout=1)
+    started = time.monotonic()
+
+    result = DeepGym(mode='local', confine_local_judge=True).run(env, worker)
+
+    # The judge had read the solution, so the timeout is the solution's: a judged zero.
+    assert (result.score, result.error_type) == (0.0, 'solution_error')
+    assert 'exit 124' in result.output
+    assert time.monotonic() - started < 30  # ended at the deadline, not after the sleep
+    _assert_gone(command)
+
+
+@needs_sandbox
+def test_a_confined_run_is_taken_down_when_what_started_it_dies_first() -> None:
+    # The host kills the confining process at its own timeout: the run must not live on.
+    command, worker = _worker()
+    job = JudgeJob.for_environment(Environment(task='t', verifier_code=_HANGS, timeout=2), worker)
+
+    with local_judge(job, confined=True) as (argv, env, cwd):
+        quiet = subprocess.DEVNULL
+        confiner = subprocess.Popen(
+            argv, env=env, cwd=cwd, stdout=quiet, stderr=quiet, start_new_session=True
+        )
+        try:
+            for _ in range(200):
+                if _pids_running(command):
+                    break
+                time.sleep(0.1)
+            else:
+                pytest.fail('the worker never started')
+        finally:
+            os.killpg(confiner.pid, signal.SIGKILL)
+            confiner.wait()
+
+    _assert_gone(command, tries=300)  # on macOS at the run's deadline, a few seconds on
+
+
+def _worker(detached: bool = True) -> tuple[str, str]:
+    """A command, and a solution whose start() leaves it running (in its own session)."""
+    # Found by its unique command line: under bwrap the pid it reports is its namespace's.
+    command = f'sleep {60 + random.random():.6f}'
+    source = (
+        'import subprocess\n\ndef start():\n'
+        f'    return subprocess.Popen({command.split()!r}, start_new_session={detached}).pid\n'
+    )
+    return command, source
+
+
+def _assert_gone(command: str, tries: int = 50) -> None:
+    for _ in range(tries):  # the kill is sent before run() returns; give the OS a moment
         if not (left := _pids_running(command)):
-            break
+            return
         time.sleep(0.1)
-    else:
-        for pid in left:
-            os.kill(pid, signal.SIGKILL)
-        pytest.fail(f'worker {left} outlived its confined run')
+    for pid in left:
+        os.kill(pid, signal.SIGKILL)
+    pytest.fail(f'worker {left} outlived its confined run')
 
 
 def _pids_running(command: str) -> list[int]:
@@ -344,9 +384,35 @@ def _pids_running(command: str) -> list[int]:
     return [int(row[0]) for row in rows if len(row) == 2 and row[1] == command]
 
 
+@pytest.mark.parametrize(('command', 'status'), [('pass', 0), ('raise SystemExit(7)', 7)])
+def test_the_macos_reaper_signals_nothing_where_no_sandbox_fences_it(
+    command: str, status: int
+) -> None:
+    # Outside a sandbox its kill(-1) would reach every process of this user, so os.kill
+    # is swapped for a recorder that lets through only signal 0 ("may I signal you?").
+    recorder = (
+        'import os\n'
+        'real = os.kill\n'
+        'def kill(pid, sig):\n'
+        '    print(pid, int(sig), flush=True)\n'
+        '    if sig == 0:\n'
+        '        real(pid, sig)\n'
+        'os.kill = kill\n'
+    )
+    argv = [sys.executable, '-c', recorder + solution_runtime._REAP, '1', '-1']  # fd 1, no limit
+
+    done = subprocess.run(
+        [*argv, sys.executable, '-c', command], capture_output=True, text=True, timeout=60
+    )
+
+    assert (done.returncode, done.stderr) == (0, '')
+    # It asked its parent, reported the command's status, and sent nothing.
+    assert done.stdout.split() == [str(os.getpid()), '0', str(status)]
+
+
 @pytest.mark.skipif(local_isolation_kind() != 'macos', reason='sandbox-exec only')
 def test_code_a_confined_judge_launches_starts_no_processes_on_macos() -> None:
-    # sandbox-exec can't take down a child that calls setsid(), so none may start.
+    # A local macOS solution may start no processes, in a confined run as in any other.
     verifier = (
         'from deepgym_solution import load_solution\n\n'
         'def verify(solution_path, test_cases_path=None):\n'
@@ -403,7 +469,6 @@ def test_mutation_check_skips_a_reference_that_is_not_python(local_dg: DeepGym) 
 
 
 @needs_sandbox
-@pytest.mark.usefixtures('mutants_run_here')
 def test_run_qa_adds_the_mutation_check_only_when_asked(local_dg: DeepGym) -> None:
     plain = run_qa('reverse_string', local_dg, QAOptions(reruns=0))
     mutated = run_qa('reverse_string', local_dg, QAOptions(reruns=0, mutants=True))

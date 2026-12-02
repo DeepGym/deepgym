@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `deepgym qa --mutants` runs locally on macOS. Each mutant's whole judge run sits in
+  one `sandbox-exec` sandbox, and when the run ends every process it started is killed,
+  one that left its session included, by a signal that reaches only that sandbox.
+  Before, the mutation check was inconclusive on macOS unless you passed `--mode docker`,
+  `modal` or `e2b`. A local macOS solution still may start no processes.
+
 - `deepgym run ENV --solution FILE` scores a solution against an environment folder or a registered environment, with the support files, timeouts and verifier mode its `metadata.json` names. Use it for a folder from `deepgym new`: `--task` and `--verifier` alone leave out `variants.py`, so that run ends in `ERROR (import_error)`. The two flags still work without `ENV`, and `--timeout` replaces the environment's own only when passed.
 
 - `deepgym run` exits 0 on PASS, 1 on FAIL and 2 when the run got no verdict, which includes an environment that cannot be loaded or run. It used to exit 0 whatever the result.

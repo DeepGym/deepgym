@@ -163,13 +163,16 @@ its line `# pragma: no mutate`.
 
 Where mutants can run:
 
-- Locally, mutation runs need `bwrap` (Linux): each mutant's whole judge run goes inside
-  its sandbox, so mutants stay contained even if a verifier runs them in-process, and its
-  PID namespace takes down everything the run started. Sandboxes don't nest, so within
-  the run a mutant isn't kept from the judge's files; mutants are edits of your
-  reference, not attacks.
-- macOS's `sandbox-exec` can't reap a process a mutant detaches, so on macOS, or without
-  `bwrap`, use `--mode docker`, `modal` or `e2b`, which keep the whole sandbox offline.
+- Locally, each mutant's whole judge run goes inside one sandbox: `sandbox-exec` on macOS,
+  `bwrap` on Linux. Mutants stay contained even if a verifier runs them in-process, and
+  everything the run started is taken down with it: by `bwrap`'s PID namespace, or on
+  macOS by a kill that reaches only that sandbox. That is a single kill, so a process
+  started in the instant it is sent can be left behind; it stays in the sandbox and under
+  the run's CPU limit. Sandboxes don't nest, so within the run a mutant isn't kept from
+  the judge's files; mutants are edits of your reference, not attacks.
+- On macOS a local solution may start no processes, in a mutation run as in any other. If
+  the task needs them, or neither sandbox works on the machine, use `--mode docker`,
+  `modal` or `e2b`, which keep the whole sandbox offline.
 - `apple` and `daytona` leave the judge online, so there the check is inconclusive and no
   mutant runs.
 

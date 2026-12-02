@@ -109,9 +109,9 @@ A name that is an existing folder is tested as that folder, and the command prin
 folder it uses. A name that is also a registered environment is refused: write `./NAME`
 to test the folder.
 
-**Note:** locally, `--mutants` needs `bwrap` (Linux). On macOS, run it with
-`--mode docker`, `modal` or `e2b`; otherwise the mutation check is inconclusive and no
-mutant runs.
+**Note:** locally, `--mutants` runs each mutant inside `sandbox-exec` (macOS) or `bwrap`
+(Linux). Where neither works, the mutation check is inconclusive and no mutant runs: use
+`--mode docker`, `modal` or `e2b`.
 
 `--approve --by NAME` writes `approval.json` once everything passes; see
 [approvals](approvals.md).

@@ -365,7 +365,8 @@ def test_held_usage_never_raises_on_a_closed_trace(tmp_path, caplog):
     tracker.record_unattached(tr)  # nothing held any more: a no-op
 
     assert result.usage == Usage(input_tokens=5)
-    assert 'closed before its last usage was recorded' in caplog.text
+    # Logged once: the second call had nothing to record, so it never reached the trace.
+    assert caplog.text.count('closed before its last messages and usage were recorded') == 1
     assert load_trace(tmp_path / 't.jsonl').unattached_usage is None
 
 

@@ -7,22 +7,25 @@ Row shapes (``rows=``):
   plus the full trace as JSON in ``trace``, because traces hold free-form dicts
   (verifier metrics, observation metadata) that Parquet can't type.
 * ``rl``: one conversation per trace, for SFT and RL trainers. ``messages`` concatenates
-  the model messages recorded at each step (TRL's conversational format, the
-  ``messages`` key of verl's multi-turn SFT dataset), with token ids and logprobs where
-  recorded; ``initial_observation`` and ``initial_screenshot`` (base64 PNG) are what
-  the episode showed before the first action; ``reward`` and ``passed`` come from the
-  final verifier; ``step_rewards`` are the step verifier's scores (null where none
-  ran). ``steps`` holds every action in order with what it produced (text, base64 PNG
+  the model messages recorded at each step, then those no step followed
+  (:attr:`.Trace.unattached_messages`, a closing answer say), in TRL's conversational
+  format, the ``messages`` key of verl's multi-turn SFT dataset, with token ids and
+  logprobs where recorded; ``initial_observation`` and ``initial_screenshot`` (base64
+  PNG) are what the episode showed before the first action; ``reward`` and ``passed``
+  come from the final verifier; ``step_rewards`` are the step verifier's scores (null
+  where none ran). ``steps`` holds every action in order with what it produced (text, base64 PNG
   screenshot, done flag, exit code, or the error if nothing), its step reward, its
   ``usage`` and ``cost_usd`` (see :attr:`.TraceStep.usage`), and ``message_index``: where
   in ``messages`` the reply that produced it is, shared by the actions of one turn. The
   row's ``unattached_usage`` and ``unattached_cost_usd`` are the model calls that led to
   no action, its ``usage`` and ``cost_usd`` the trace's totals, both included, and
   ``usage_complete`` false when some call reported no usage (the token totals are then a
-  lower bound and the cost unknown). A trace with a turn that has no model messages has no
-  whole conversation to train on and is skipped. In RL Parquet, ``action.events`` is a
-  list of JSON strings, preserving arbitrary nested CLI event shapes, and a tool action's
-  ``action.arguments`` is one JSON string.
+  lower bound and the cost unknown). A trace with no model messages at all, or with a turn
+  that has none, has no whole conversation to train on and is skipped. One with no steps
+  but with messages (the model refused, or answered without acting) is a row with empty
+  ``steps``. In RL Parquet, ``action.events`` is a list of JSON strings, preserving
+  arbitrary nested CLI event shapes, and a tool action's ``action.arguments`` is one JSON
+  string.
 
 Every row carries ``has_verdict``, and its ``score``/``reward`` and ``passed`` are null
 without one, so a failed sandbox or verifier never reads as a scored 0. ``only_valid``
@@ -62,11 +65,14 @@ class ExportReport(BaseModel):
 
 
 def rl_row(trace: Trace) -> Row | None:
-    """Return *trace* as one SFT/RL row, or None if a turn has no model messages.
+    """Return *trace* as one SFT/RL row, or None if it has no model messages or a turn has none.
 
-    Each turn's messages are on its first action (see :attr:`Trace.turns`).
+    Each turn's messages are on its first action (see :attr:`Trace.turns`). A run that ended
+    without acting (a refusal, an answer) has all of its messages outside steps.
     """
-    if not trace.steps or not all(trace.steps[turn[0] - 1].messages for turn in trace.turns):
+    if not (trace.steps or trace.unattached_messages) or not all(
+        trace.steps[turn[0] - 1].messages for turn in trace.turns
+    ):
         return None
     verdict = trace.result if trace.has_verdict else None
     provenance = trace.provenance
@@ -90,6 +96,9 @@ def rl_row(trace: Trace) -> Row | None:
             'usage': _usage(step.usage),
             'cost_usd': step.cost_usd,
         })  # fmt: skip
+    messages += [
+        message.model_dump(mode='json', exclude_none=True) for message in trace.unattached_messages
+    ]
     return {
         'trace_id': trace.trace_id,
         'data_source': provenance.env.name or '',

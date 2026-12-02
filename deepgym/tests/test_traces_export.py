@@ -24,6 +24,7 @@ from deepgym.traces import (
     Usage,
     export_traces,
     load_trace,
+    rl_row,
     to_atif,
     write_atif,
 )
@@ -371,6 +372,56 @@ class TestExporters:
             trace.usage.output_tokens == usage.output_tokens + trace.unattached_usage.output_tokens
         )
         assert 'final_metrics include usage recorded on no step' in document['notes']
+
+    def test_messages_no_step_followed_end_the_conversation(self) -> None:
+        closing = (
+            TraceMessage(role='tool', content='finished'),
+            TraceMessage(role='assistant', content='Wrote it.', token_ids=(4, 5)),
+        )
+        trace = graded_trace().model_copy(update={'unattached_messages': closing})
+
+        row = rl_row(trace)
+        document, _ = to_atif(trace)
+
+        assert row['messages'][-2:] == [
+            {'role': 'tool', 'content': 'finished'},
+            {'role': 'assistant', 'content': 'Wrote it.', 'token_ids': [4, 5]},
+        ]
+        # Every action still points at the reply that produced it.
+        assert [step['message_index'] for step in row['steps']] == [2, 4, 6]
+        observed, answer = document['steps'][-2:]
+        assert (observed['source'], observed['message'], observed['extra']) == (
+            'user',
+            'finished',
+            {'role': 'tool'},
+        )
+        assert answer == {
+            'step_id': len(document['steps']),
+            'source': 'agent',
+            'message': 'Wrote it.',
+            'metrics': {'completion_tokens': 2, 'completion_token_ids': [4, 5]},
+            'llm_call_count': 1,
+        }
+        # They are steps of the document, so its copy of the trace's own fields has none.
+        assert 'unattached_messages' not in document['extra']['deepgym']
+
+    @pytest.mark.parametrize('fmt', ['jsonl', 'parquet'])
+    def test_a_run_that_ended_without_acting_is_an_rl_row(self, tmp_path: Path, fmt: str) -> None:
+        """A refusal, or an answer given without acting, is a scored outcome: its messages are
+        all outside steps, and they are the whole conversation."""
+        said = (TraceMessage(role='user', content='Write hello.'), _reply('I cannot do that.'))
+        answered = graded_trace().model_copy(update={'steps': (), 'unattached_messages': said})
+        silent = answered.model_copy(update={'trace_id': 'trace0005', 'unattached_messages': ()})
+
+        report = export_traces([answered, silent], fmt, tmp_path / f'rl.{fmt}', rows='rl')
+
+        (row,) = _rows(tmp_path / f'rl.{fmt}', fmt)
+        assert (report.written, report.skipped) == (1, {'no_model_messages': 1})
+        assert [message['content'] for message in row['messages']] == [
+            'Write hello.',
+            'I cannot do that.',
+        ]
+        assert (row['steps'], row['step_rewards'], row['reward']) == ([], [], 1.0)
 
     def test_atif_notes_usage_on_no_step_only_when_there_is_some(self) -> None:
         graded = graded_trace()

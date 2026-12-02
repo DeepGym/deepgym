@@ -164,8 +164,10 @@ its `stop_reason`, usage and `input_json`, each call's input exactly as it strea
 `dg.trace`, each step also carries the messages that produced it, with the token usage of
 the responses among them and, given `prices`, its cost: a reply's on its first action. The
 computer agents record usage on traced steps the same way, without messages. A response
-that led to no action, such as a closing answer, is recorded as the trace's unattached
-usage when the run ends, as is a CLI agent's run, so the trace's totals match
+that led to no action, such as a closing answer or one the provider failed, is kept in
+the trace's `unattached_messages` when the run ends, with what was sent since the last
+action, so the trace holds every message in `AgentResult.messages`. Its usage is recorded
+as the trace's unattached usage, as is a CLI agent's run, so the trace's totals match
 `AgentResult.usage` and `AgentResult.cost` up to float rounding. A response that reported
 no usage is never counted as 0 tokens: the trace's `usage_complete` is false instead,
 and its cost total null. So an incomplete CLI run keeps its partial CLI cost in

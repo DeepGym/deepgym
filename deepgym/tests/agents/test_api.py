@@ -574,25 +574,27 @@ def test_traced_usage_is_on_each_replys_first_action_and_sums_to_the_result(
 
 
 @pytest.mark.parametrize(
-    'last,budget,reason',
+    'last,budget,reason,unattached',
     [
         # A closing answer without done: reminded, then the turn budget ends the run.
         (
             stream(text('Triaged.'), stop='end_turn'),
             Budget(max_turns=2, max_seconds=None),
             'turn_budget',
+            ['tool', 'assistant', 'user'],
         ),
-        (stream(text('I will not.'), stop='refusal'), UNLIMITED, 'refusal'),
+        (stream(text('I will not.'), stop='refusal'), UNLIMITED, 'refusal', ['tool', 'assistant']),
         # The reply that crosses the USD cap: its call never runs.
         (
             stream(use('tracker', GET_BUG, 'call-2')),
             Budget(max_turns=None, max_seconds=None, max_cost_usd=1.5 * REPLY_COST),
             'cost_budget',
+            ['tool', 'assistant'],
         ),
     ],
 )
 def test_traced_usage_totals_are_the_agents_when_the_last_reply_takes_no_action(
-    app, monkeypatch, tmp_path, last, budget, reason
+    app, monkeypatch, tmp_path, last, budget, reason, unattached
 ):
     anthropic(monkeypatch, stream(use('tracker', GET_BUG)), last)
     with _traced(app, tmp_path / 't.jsonl') as tr:
@@ -607,6 +609,24 @@ def test_traced_usage_totals_are_the_agents_when_the_last_reply_takes_no_action(
     assert (trace.unattached_usage, trace.unattached_cost_usd) == (REPLY, REPLY_COST)
     assert trace.usage == result.usage == REPLY + REPLY
     assert trace.cost_usd == result.cost.usd
+    # So are its messages, after the steps': the trace holds every message the agent has.
+    assert [message.role for message in trace.unattached_messages] == unattached
+    assert (*trace.steps[0].messages, *trace.unattached_messages) == result.messages
+
+
+def test_traced_messages_of_an_action_the_trace_refused_are_still_kept(app, monkeypatch, tmp_path):
+    """A trace takes no action once scored. The reply that asked for one is on no step, so
+    its messages are kept with those no step followed, as its usage is."""
+    anthropic(monkeypatch, stream(use('tracker', GET_BUG)))
+    with _traced(app, tmp_path / 't.jsonl') as tr:
+        initial = tr.start()
+        tr.score()
+        result = AnthropicToolAgent('test', PRICES).run(tr, initial, task='T', budget=UNLIMITED)
+
+    trace = load_trace(tmp_path / 't.jsonl')
+    assert not trace.steps and app.requests == []
+    assert trace.unattached_messages == result.messages
+    assert trace.unattached_usage == result.usage == REPLY
 
 
 def test_a_run_without_model_calls_has_no_trace_usage(app, monkeypatch, tmp_path):
@@ -648,6 +668,13 @@ def test_traced_usage_survives_an_uncaught_error(app, monkeypatch, tmp_path):
     )
     assert trace.usage_complete is False
     assert (trace.usage, trace.cost_usd) == (REPLY, None)
+    # Its messages too: the prompt, the reply and the reminder it was sent.
+    assert [message.role for message in trace.unattached_messages] == [
+        'system',
+        'user',
+        'assistant',
+        'user',
+    ]
 
 
 def test_a_failed_request_marks_trace_usage_incomplete(app, monkeypatch, tmp_path):
@@ -748,3 +775,22 @@ def test_openai_failed_response_is_no_verdict_with_or_without_usage(app, monkeyp
     assert grade.output == f'Not graded: {failed}'
     assert app.requests == [] and not result.trajectory.steps  # the failed call never ran
     assert 'billing unresolved' in result.cost.provenance
+
+
+def test_traced_openai_failed_response_is_kept_though_no_step_followed(app, monkeypatch, tmp_path):
+    error = {'code': 'server_error', 'message': 'The server had an error'}
+    openai(monkeypatch, response(function_call('tracker', GET_BUG), status='failed', error=error))
+    with _traced(app, tmp_path / 't.jsonl') as tr:
+        result = OpenAIToolAgent('test').run(tr, tr.start(), task='T', budget=UNLIMITED)
+        tr.score()
+
+    trace = load_trace(tmp_path / 't.jsonl')
+    assert (result.termination_reason, trace.steps, trace.has_verdict) == (
+        'provider_error',
+        (),
+        False,
+    )
+    # No step took the response, so the trace keeps it here, the provider's error with it.
+    assert trace.unattached_messages == result.messages
+    failed = json.loads(trace.unattached_messages[-1].content)
+    assert (failed['status'], failed['error']) == ('failed', error)

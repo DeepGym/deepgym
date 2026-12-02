@@ -286,9 +286,10 @@ class DuplicateGroup(BaseModel):
     """Copies of one trajectory: traces of one environment definition with the same task
     text and trajectory.
 
-    The trajectory is the initial observation's text and each step's action, model
-    messages (role and text), observation text, whether it was applied and its error;
-    times, usage, token data, screenshots and verdicts don't count. Of the copies the other
+    The trajectory is the initial observation's text, each step's action, model messages
+    (role and text), observation text, whether it was applied and its error, and the model
+    messages no step followed; times, usage, token data, screenshots and verdicts don't
+    count. Of the copies the other
     checks keep, one is kept (see :mod:`deepgym.dataset.build`) and the rest are dropped as
     ``duplicate``.
     """
@@ -526,8 +527,9 @@ def judged(
 
 def copy_sha256(trace: Trace) -> str:
     """Hash *trace*'s environment definition, task text and trajectory, which its copies
-    share (see :class:`DuplicateGroup`). Actions leave out fields at their defaults, so a
-    field added with a default doesn't change published hashes."""
+    share (see :class:`DuplicateGroup`). Actions leave out fields at their defaults, and
+    the messages no step followed count only when there are some, so a field added with a
+    default doesn't change published hashes."""
     start = trace.initial_observation
     steps = [
         {
@@ -539,11 +541,13 @@ def copy_sha256(trace: Trace) -> str:
         }
         for step in trace.steps
     ]
+    closing = [[message.role, message.content] for message in trace.unattached_messages]
     return canonical_sha256({
         'environment_sha256': trace.provenance.env.environment_sha256,
         'task': trace.task,
         'initial_observation': None if start is None else start.content,
         'steps': steps,
+        **({'unattached_messages': closing} if closing else {}),
     })  # fmt: skip
 
 

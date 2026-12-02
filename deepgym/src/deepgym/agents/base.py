@@ -281,7 +281,9 @@ class BudgetTracker:
         usage, cost_usd = sum_usage((tokens, usd) for tokens, usd, _ in held)
         return usage, cost_usd, all(done for *_, done in held)
 
-    def record_unattached(self, session: Session | TracedSession) -> None:
+    def record_unattached(
+        self, session: Session | TracedSession, messages: Sequence[TraceMessage] = ()
+    ) -> None:
         """Record what is held as *session*'s unattached usage, if it is a TracedSession,
         and mark the trace's usage incomplete if any of it is, or if a call is still in
         flight (an exception escaped before its usage came back).
@@ -289,6 +291,11 @@ class BudgetTracker:
         Idempotent, since what it records is released, so :meth:`result` and an agent's
         ``finally`` can both call it. A trace already closed is left as it is (logged), so
         an error that ended the run is never masked by this.
+
+        Args:
+            session: The episode's session.
+            messages: Model messages no step took, recorded as the trace's unattached
+                messages; pass them once, when the run ends.
         """
         if not isinstance(session, TracedSession):
             return
@@ -297,12 +304,17 @@ class BudgetTracker:
             self.hold(None, None, complete=False)
         usage, cost_usd, complete = self.take_unrecorded()
         try:
+            if messages:
+                session.record_unattached_messages(messages)
             if usage is not None:
                 session.record_unattached_usage(usage, cost_usd)
             if not complete:
                 session.mark_usage_incomplete()
         except SessionClosedError:
-            logger.warning('Trace %s closed before its last usage was recorded', session.trace_id)
+            logger.warning(
+                'Trace %s closed before its last messages and usage were recorded',
+                session.trace_id,
+            )
 
     def failure(self, exc: BaseException) -> TerminationReason:
         """Why an episode that *exc* ended stopped: ``time_budget`` once the clock ran out,

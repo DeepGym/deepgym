@@ -75,7 +75,7 @@ in the trace depends on the agent:
 
 | Agent | Records |
 |---|---|
-| API tool agents | Each step's model messages, token usage and cost |
+| API tool agents | Each step's model messages, token usage and cost, and the messages no step followed |
 | Computer-use agents | Each step's token usage and cost, no messages |
 | Claude Code, Codex | One step holding the CLI's own events (tool calls, edits, output), and the run's token usage and cost when it ends; no model messages |
 | Your own loop | What you pass to `tr.step(action, messages, usage=..., cost_usd=...)` |
@@ -96,6 +96,14 @@ in the trace depends on the agent:
   usage and cost are in `trace.unattached_usage` and `trace.unattached_cost_usd`.
   `tr.record_unattached_usage(usage, cost_usd)` records it; the agents do when they finish,
   including when an error ends the run.
+- **Messages outside any step:** the model messages of such a call are in
+  `trace.unattached_messages`, in order, with what was sent since the last action (its
+  result, a reminder). So a closing answer, a refusal, a reply cut off and a response the
+  provider failed are all in the trace, and the steps' messages followed by these are the
+  whole conversation. `tr.record_unattached_messages(messages)` records them; the API tool
+  agents do when they finish, including when an error ends the run. Record them after the
+  last step. Scanners and review queue items read the steps' messages only, so they do
+  not see these yet.
 - **Incomplete usage:** `trace.usage_complete` is true when no model call was flagged
   incomplete. It is false when some call reported no usage, or only part of it (a failed
   request, a response cut off, an error that ended the run mid-call, an interrupted CLI
@@ -122,10 +130,11 @@ in the trace depends on the agent:
   fails still leaves it. It is empty when the agent gave no reply, and null when none was
   recorded: an episode never scored, or a single-turn attempt.
 
-Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.3); schema 1.0
-to 1.2 traces still load and export, without the final reply, and 1.0 and 1.1 traces
-also without usage. Docker and Apple container report
-the image digest from the container, and Daytona from its snapshot; images Daytona
+Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.4); schema 1.0
+to 1.3 traces still load and export, without messages outside steps, 1.0 to 1.2 traces
+also without the final reply, and 1.0 and 1.1 traces also without usage. A deepgym
+release from before a schema version does not read its traces. Docker and Apple container
+report the image digest from the container, and Daytona from its snapshot; images Daytona
 builds, Modal, E2B and the local backend give a `digest_unavailable` reason instead.
 
 ## On disk
@@ -154,19 +163,21 @@ deepgym traces export --format atif --out atif/ --only-valid        # ATIF docum
   `--only-valid`. `--rows rl` rows and trace-shaped Parquet rows give it a null reward;
   whole-trace JSONL and ATIF (under `extra.deepgym`) keep the result as recorded, with
   its placeholder score of 0.0.
-- `--rows rl` writes one conversation per trace: `messages`, `reward`, `step_rewards`,
+- `--rows rl` writes one conversation per trace: `messages` (each step's, then those no
+  step followed), `reward`, `step_rewards`,
   the unattached usage and cost, the `usage` and `cost_usd` totals, `usage_complete`, and
   `steps` (every action with its observation text and screenshot, done flag, exit code,
   error, step reward, usage, cost and the index of the reply that produced it). It skips
-  traces with a turn that has no model messages, which leaves out runs by the
-  computer-use agents, Claude Code and Codex.
+  traces with no model messages at all or with a turn that has none, which leaves out
+  runs by the computer-use agents, Claude Code and Codex. A run that ended without
+  acting (the model refused, or answered at once) is a row with empty `steps`.
 - Trace-shaped Parquet rows have `usage`, `cost_usd` and `usage_complete` columns.
 - `--format atif` writes one ATIF v1.7 (Agent Trajectory Interchange Format) document per
   trace, with one agent step per turn and a tool call and result per action. A turn's
   usage goes in its agent step `metrics`, whose `llm_call_count` is the number of replies
   in the turn (null for a turn with no recorded messages, as a computer agent's), and the
   totals in `final_metrics`; when some usage is on no step, the root `notes` say
-  `final_metrics` include it. ATIF's prompt tokens count every input token, cached and cache-written ones
+  `final_metrics` include it. Messages no step followed come last, one step each. ATIF's prompt tokens count every input token, cached and cache-written ones
   too, and cache writes and reasoning tokens, which ATIF has no field for, go in
   `metrics.extra`. It refuses a non-empty directory, so stale documents never mix in. The
   mapping is documented in the `deepgym.traces.atif` module.

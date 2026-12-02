@@ -20,6 +20,10 @@ Mapping, one ATIF document per trace:
   fields), in order, each with its own observation result: what the action produced, or
   the error if it produced nothing. Exit code, done flag, ``applied``, error, step
   reward and step verifier output go in that result's ``extra``.
+* Model messages no step followed (:attr:`Trace.unattached_messages`) come after the
+  turns, one step each, mapped as the messages before a reply are: a closing answer is an
+  ``agent`` step with ``llm_call_count=1`` and no tool calls. Their usage is on no step,
+  only in ``final_metrics``.
 * CLI launches remain one tool call; their raw nested events are preserved in the
   observation result's ``extra.cli_events``, never translated into executable actions.
 * Assistant token ids and logprobs become ``metrics.completion_token_ids`` and
@@ -100,6 +104,7 @@ def to_atif(trace: Trace) -> tuple[dict[str, JsonValue], dict[str, bytes]]:
         steps.append({'source': 'system', 'message': 'Environment reset', 'observation': reset})
     for turn in trace.turns:
         steps.extend(_turn([trace.steps[index - 1] for index in turn], content))
+    steps.extend(_message_step(message, counted=False) for message in trace.unattached_messages)
     agent = trace.provenance.agent
     document = _compact({
         'schema_version': ATIF_VERSION,
@@ -116,7 +121,14 @@ def to_atif(trace: Trace) -> tuple[dict[str, JsonValue], dict[str, bytes]]:
         'final_metrics': _usage_metrics(trace.usage, trace.cost_usd, 'total_') or None,
         'extra': {
             'deepgym': trace.model_dump(
-                mode='json', exclude={'task', 'initial_observation', 'steps', 'turns'}
+                mode='json',
+                exclude={
+                    'task',
+                    'initial_observation',
+                    'steps',
+                    'turns',
+                    'unattached_messages',
+                },
             )
         },
     })  # fmt: skip

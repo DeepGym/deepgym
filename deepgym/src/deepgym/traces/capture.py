@@ -1,10 +1,11 @@
 """Record a session's trace to disk while the episode runs.
 
 Each trace is an append-only JSONL file of events: ``start`` (provenance and task),
-``reset`` (the first observation), one ``step`` per action, ``usage`` for usage on no
-step and ``usage_incomplete`` once a model call reported none, the agent's ``final_reply``
-before each grade, one ``result`` per grade (the last is the verdict) and ``end``. Every
-event is flushed when it happens, so a crash loses at most the record being written.
+``reset`` (the first observation), one ``step`` per action, ``messages`` and ``usage`` for
+model messages and usage on no step, ``usage_incomplete`` once a model call reported
+none, the agent's ``final_reply`` before each grade, one ``result`` per grade (the last is
+the verdict) and ``end``. Every event is flushed when it happens, so a crash loses at most
+the record being written.
 :func:`load_trace` rebuilds a :class:`Trace` from whatever reached the disk; a trace that
 was never scored is incomplete.
 """
@@ -73,6 +74,13 @@ class _UsageEvent(BaseModel):
     cost_usd: Usd | None
 
 
+class _MessagesEvent(BaseModel):
+    """A ``messages`` event: model messages no step followed."""
+
+    model_config = ConfigDict(frozen=True)
+    messages: tuple[TraceMessage, ...]
+
+
 def traces_dir() -> Path:
     """Directory traces are written to: ``$DEEPGYM_TRACES_DIR``, default ``~/.deepgym/traces``."""
     return Path(os.environ.get('DEEPGYM_TRACES_DIR') or Path.home() / '.deepgym' / 'traces')
@@ -117,6 +125,7 @@ class TracedSession:
         self._steps: list[TraceStep] = []
         self._results: list[RunResult] = []
         self._final_reply: str | None = None
+        self._unattached_messages: list[TraceMessage] = []
         self._unattached: list[tuple[Usage, float | None]] = []
         self._usage_complete = True
         self._error: str | None = None
@@ -162,6 +171,7 @@ class TracedSession:
                 prior_results=tuple(self._results[:-1]),
                 final_reply=self._final_reply,
                 error=self._error,
+                unattached_messages=tuple(self._unattached_messages),
                 unattached_usage=usage,
                 unattached_cost_usd=cost_usd,
                 usage_complete=self._usage_complete,
@@ -246,6 +256,29 @@ class TracedSession:
             (),
             lambda: self._session.run_cli(request, on_event),
         )
+
+    def record_unattached_messages(self, messages: Sequence[TraceMessage]) -> None:
+        """Record model messages that no step followed, after any recorded before.
+
+        The API tool agents record theirs when they finish: what they exchanged with the
+        model since the last action, such as a closing answer, a refusal, or a reply cut
+        off or failed. Calls add up, in order, in :attr:`Trace.unattached_messages`. Call
+        it after the last step: a trace reads these after every step's messages, so a step
+        recorded later would come before them, out of order.
+
+        Args:
+            messages: The messages, oldest first; none records nothing.
+
+        Raises:
+            SessionClosedError: If the trace is closed.
+            pydantic.ValidationError: If *messages* can't be recorded; nothing is then.
+        """
+        with self._lock:
+            self._check_open()
+            event = _MessagesEvent(messages=tuple(messages))
+            if event.messages:
+                self._unattached_messages += event.messages
+                self._write({'event': 'messages', **event.model_dump()})
 
     def record_unattached_usage(self, usage: Usage, cost_usd: float | None = None) -> None:
         """Record usage that belongs to no step; the trace's totals include it.
@@ -533,6 +566,7 @@ def load_trace(path: Path) -> Trace:
     fields['error'] = UNFINISHED
     steps = []
     results = []
+    messages = []
     unattached = []
     for event in rest:
         match event.get('event') if isinstance(event, dict) else None:
@@ -546,6 +580,8 @@ def load_trace(path: Path) -> Trace:
                 results.append(event['result'])
             case 'final_reply':
                 fields['final_reply'] = event['text']
+            case 'messages':
+                messages += event['messages']
             case 'usage':
                 record = _UsageEvent.model_validate(event)
                 unattached.append((record.usage, record.cost_usd))
@@ -559,7 +595,7 @@ def load_trace(path: Path) -> Trace:
     if results:
         fields['result'], fields['prior_results'] = results[-1], results[:-1]
     fields['unattached_usage'], fields['unattached_cost_usd'] = sum_usage(unattached)
-    return Trace.model_validate({**fields, 'steps': steps})
+    return Trace.model_validate({**fields, 'steps': steps, 'unattached_messages': messages})
 
 
 def read_summary(path: Path) -> TraceSummary:
@@ -598,7 +634,7 @@ def read_summary(path: Path) -> TraceSummary:
                 steps += 1
             case 'reset':
                 started = True
-            case 'usage' | 'usage_incomplete' | 'final_reply':
+            case 'messages' | 'usage' | 'usage_incomplete' | 'final_reply':
                 pass
             case 'agent_version':
                 provenance['agent']['version'] = event['version']
@@ -671,10 +707,12 @@ def write_trace(trace: Trace, path: Path | None = None) -> Path:
     unattached = (
         () if usage is None else (_UsageEvent(usage=usage, cost_usd=trace.unattached_cost_usd),)
     )
+    closing = trace.unattached_messages
     events = [
         {'event': 'start', **head},
         *({'event': 'reset', 'observation': observation} for observation in reset),
         *({'event': 'step', 'step': step} for step in trace.steps),
+        *(({'event': 'messages', 'messages': closing},) if closing else ()),
         *({'event': 'usage', **record.model_dump()} for record in unattached),
         *(() if trace.usage_complete else ({'event': 'usage_incomplete'},)),
         *({'event': 'final_reply', 'text': reply} for reply in final_reply),

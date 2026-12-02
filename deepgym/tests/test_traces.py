@@ -218,6 +218,14 @@ class TestSchema:
 
         assert trace.final_reply is None
 
+    @pytest.mark.parametrize('version', ['1.0', '1.1', '1.2', '1.3'])
+    def test_a_trace_from_before_unattached_messages_loads_without_any(self, version: str) -> None:
+        older = graded_trace().model_dump(exclude={'unattached_messages'})
+
+        trace = Trace.model_validate({**older, 'schema_version': version})
+
+        assert trace.unattached_messages == ()
+
     def test_non_finite_case_timing_survives_a_round_trip(self) -> None:
         result = RunResult.model_validate_json(
             graded_trace().result.model_dump_json()[:-1]
@@ -366,6 +374,24 @@ class TestSchema:
         with pytest.raises(ValueError, match='trace0001'):
             merge_copies([graded.model_copy(update={'result': other}), logged])
 
+    def test_merge_copies_never_drops_the_messages_no_step_followed(self) -> None:
+        # They are recorded after the last step: of two copies as far along, the one holding
+        # more of them is the later one, whichever comes first.
+        graded = graded_trace()
+        snapshot = graded.model_copy(update={'result': None, 'finished_at': None})
+        said = snapshot.model_copy(update={'unattached_messages': tuple(_reply('All written.'))})
+        both = (*said.unattached_messages, *_reply('Thanks.'))
+        finished = graded.model_copy(update={'unattached_messages': both})
+
+        assert merge_copies([snapshot, said]) == merge_copies([said, snapshot]) == [said]
+        assert merge_copies([said, finished]) == [finished]
+        for other in (
+            snapshot.model_copy(update={'unattached_messages': tuple(_reply('Nothing to do.'))}),
+            graded,  # finished without the message the earlier copy holds
+        ):
+            with pytest.raises(ValueError, match='trace0001'):
+                merge_copies([said, other])
+
     def test_only_schema_1_1_continues_a_turn_without_messages(self) -> None:
         trace = graded_trace()
         bare = trace.steps[1].model_copy(update={'messages': ()})
@@ -506,7 +532,7 @@ class TestProvenance:
 
         provenance = trace.provenance
         head = subprocess.run(['git', '-C', str(SRC), 'rev-parse', 'HEAD'], capture_output=True)
-        assert trace.schema_version == '1.3'
+        assert trace.schema_version == '1.4'
         assert provenance.deepgym_version == deepgym.__version__
         assert provenance.deepgym_commit == (head.stdout.decode().strip() or None)
         assert (provenance.deepgym_commit, provenance.deepgym_dirty) == deepgym_checkout()
@@ -518,7 +544,7 @@ class TestProvenance:
         (parquet,) = pq.read_table(tmp_path / 'traces.parquet').to_pylist()
         atif = json.loads((tmp_path / 'atif' / f'{trace.trace_id}.json').read_text())
         for exported in (jsonl, json.loads(parquet['trace']), atif['extra']['deepgym']):
-            assert exported['schema_version'] == '1.3'
+            assert exported['schema_version'] == '1.4'
             assert Provenance.model_validate(exported['provenance']) == provenance
 
     def test_git_checkout(self, tmp_path: Path) -> None:
@@ -648,6 +674,30 @@ class TestCapture:
         assert trace.cost_usd is None  # the step's usage has no cost
         with pytest.raises(DeepGymError, match='closed'):
             tr.record_unattached_usage(closing)
+
+    def test_messages_no_step_followed_are_recorded_in_order(self, dg: DeepGym) -> None:
+        turn = _reply('echo hello > out.txt')
+        observed = TraceMessage(role='tool', content='ok')
+        closing = TraceMessage(
+            role='assistant', content='Written.', token_ids=(7, 8), logprobs=(-0.1, -0.2)
+        )
+
+        with dg.trace(WRITE_ENV, AGENT) as tr:
+            tr.start()
+            tr.step(Action(action_type='bash', content='echo hello > out.txt'), turn)
+            tr.record_unattached_messages([observed])
+            tr.record_unattached_messages([])  # nothing to keep: no record is written
+            tr.record_unattached_messages([closing])  # calls add up, in order
+            tr.score()
+
+        trace = load_trace(tr.path)
+        assert trace == tr.trace
+        assert trace.steps[0].messages == tuple(turn)
+        assert trace.unattached_messages == (observed, closing)
+        assert tr.path.read_text().count('"event":"messages"') == 2
+        assert read_summary(tr.path) == TraceSummary.of(trace)
+        with pytest.raises(DeepGymError, match='closed'):
+            tr.record_unattached_messages([closing])
 
     def test_incomplete_usage_is_recorded(self, dg: DeepGym) -> None:
         with dg.trace(WRITE_ENV, AGENT) as tr:
@@ -1267,6 +1317,14 @@ class TestReadSummary:
     def test_written_trace_with_a_final_reply(self, tmp_path: Path) -> None:
         trace = graded_trace().model_copy(update={'final_reply': 'Schmidt'})
         path = write_trace(trace, tmp_path / 'reply.jsonl')
+
+        assert load_trace(path) == trace
+        assert read_summary(path) == TraceSummary.of(trace)
+
+    def test_written_trace_with_messages_no_step_followed(self, tmp_path: Path) -> None:
+        closing = (TraceMessage(role='assistant', content='I will not.'),)
+        trace = graded_trace().model_copy(update={'unattached_messages': closing})
+        path = write_trace(trace, tmp_path / 'closing.jsonl')
 
         assert load_trace(path) == trace
         assert read_summary(path) == TraceSummary.of(trace)

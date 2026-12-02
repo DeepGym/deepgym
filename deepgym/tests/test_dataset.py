@@ -36,7 +36,7 @@ from deepgym.dataset.build import copy_sha256
 from deepgym.exceptions import DeepGymError
 from deepgym.labels import Label, LabelCreate
 from deepgym.models import Action, MultiTurnEnvironment, Observation
-from deepgym.traces import EnvFingerprint, Trace
+from deepgym.traces import EnvFingerprint, Trace, TraceMessage
 from tests.test_traces_export import _event_log
 from tests.trace_samples import STARTED, graded_trace
 
@@ -529,6 +529,8 @@ class TestDuplicates:
             {'initial_observation': Observation(content='another start', step=0)},
             {'steps': tuple(step.model_copy(update={'applied': True}) for step in BASE.steps)},
             {'steps': tuple(step.model_copy(update={'error': None}) for step in BASE.steps)},
+            # A closing answer no step followed is part of the conversation too.
+            {'unattached_messages': (TraceMessage(role='assistant', content='All written.'),)},
         ],
     )
     def test_start_applied_and_errors_count(self, change: dict) -> None:

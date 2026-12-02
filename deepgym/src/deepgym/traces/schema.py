@@ -9,8 +9,8 @@ verifier output) and every grade, the last of them the verdict.
 Schema 1.1 added the deepgym commit, the image digest the provider resolved (or why
 there is none) and every grade but the last. Schema 1.2 added each step's provider token
 usage and its cost, and the usage of model calls that led to no action. Schema 1.3 added
-the agent's final reply. Traces written under an earlier schema still load, with the
-later fields empty.
+the agent's final reply. Schema 1.4 added the model messages no step followed. Traces
+written under an earlier schema still load, with the later fields empty.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ from deepgym.models import (
 )
 from deepgym.sandboxes import SandboxImage
 
-TRACE_SCHEMA_VERSION = '1.3'
+TRACE_SCHEMA_VERSION = '1.4'
 
 NOT_RESOLVED = 'not resolved: no sandbox reported which image it booted'
 
@@ -312,9 +312,10 @@ class TraceStep(BaseModel):
     messages: tuple[TraceMessage, ...] = ()
     """Model messages new at this step, ending with the assistant reply that produced the
     action: the prompt on the first step, the rendered observations and reply after that.
-    Concatenated over all steps they are the whole conversation. Since schema 1.1, empty
-    on the second and later actions of one reply, which continue its turn (see
-    :attr:`Trace.turns`); also empty when not supplied."""
+    Concatenated over all steps, then :attr:`Trace.unattached_messages`, they are the
+    whole conversation. Since schema 1.1, empty on the second and later actions of one
+    reply, which continue its turn (see :attr:`Trace.turns`); also empty when not
+    supplied."""
 
     observation: Observation | None = None
     """What the action produced; None if it failed before producing anything."""
@@ -367,7 +368,7 @@ class Trace(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    schema_version: Literal['1.0', '1.1', '1.2', '1.3'] = TRACE_SCHEMA_VERSION
+    schema_version: Literal['1.0', '1.1', '1.2', '1.3', '1.4'] = TRACE_SCHEMA_VERSION
     trace_id: str = Field(pattern=TRACE_ID_PATTERN)
     task: str
     provenance: Provenance
@@ -389,6 +390,12 @@ class Trace(BaseModel):
 
     error: str | None = None
     """What ended the episode early, if anything did."""
+
+    unattached_messages: tuple[TraceMessage, ...] = ()
+    """Model messages no step followed, in order, after the last step's: a closing answer,
+    a refusal, a reply cut off or one the provider failed, with what was sent since the
+    last action (its result, a reminder). Empty when there were none (and in traces before
+    schema 1.4)."""
 
     unattached_usage: Usage | None = None
     """Provider-reported tokens of model calls that led to no action, so are on no step: a

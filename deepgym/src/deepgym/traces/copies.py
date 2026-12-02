@@ -56,8 +56,10 @@ def _grades(trace: Trace) -> tuple[RunResult, ...]:
     return () if trace.result is None else (*trace.prior_results, trace.result)
 
 
-def _progress(trace: Trace) -> tuple[int, int, bool, bool, int]:
-    return progress(TraceSummary.of(trace))
+def _progress(trace: Trace) -> tuple[int, int, bool, bool, int, int]:
+    """How far *trace* got. Messages no step followed are recorded after the last step, so
+    of two copies as far along the one holding more of them is the later one."""
+    return (*progress(TraceSummary.of(trace)), len(trace.unattached_messages))
 
 
 def _cut_short(copy: Trace, furthest: Trace) -> bool:
@@ -82,12 +84,14 @@ def _cut_short(copy: Trace, furthest: Trace) -> bool:
         return False  # neither got further, so neither error is known to be the later one
     grades = _grades(copy)
     steps = furthest.steps if grades else furthest.steps[: len(copy.steps)]
+    said = copy.unattached_messages
     erred = copy.error not in (None, UNFINISHED)
     return (
         (copy.schema_version, copy.task, copy.provenance)
         == (furthest.schema_version, furthest.task, furthest.provenance)
         and copy.initial_observation in (None, furthest.initial_observation)
         and copy.steps == steps
+        and said == furthest.unattached_messages[: len(said)]
         and grades == _grades(furthest)[: len(grades)]
         and not (erred and furthest.error in (None, UNFINISHED))
     )

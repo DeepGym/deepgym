@@ -777,8 +777,12 @@ def _resolve(name: str) -> tuple[Path, dict | None] | None:
     if env_dir is not None:
         return env_dir, None
 
-    available = [e.get('path', e.get('name')) for e in registry]
-    raise UnknownEnvironmentError(f"Environment '{name}' not found. Available: {available}")
+    # No list of the registered names here: the text is printed and sent as an HTTP error as
+    # it is, and every imported benchmark makes that list longer. The hint names the command
+    # because it works wherever this text shows; the API server has no route that lists them.
+    raise UnknownEnvironmentError(
+        f"Environment '{name}' not found. Run deepgym list to see the registered names."
+    )
 
 
 def suite_entries(suite_name: str) -> list[dict]:

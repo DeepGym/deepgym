@@ -129,8 +129,14 @@ class TestEnvironments:
         assert [action['action_type'] for action in env['reference_actions']] == ['done']
         assert env['verifier'].startswith('print(')
 
-    def test_unknown_env_is_404(self, client: TestClient) -> None:
-        assert client.get('/api/environments/no_such_env_xyz').status_code == 404
+    def test_unknown_env_is_404_with_a_short_error(self, client: TestClient) -> None:
+        response = client.get('/api/environments/no_such_env_xyz')
+
+        assert response.status_code == 404
+        assert response.json() == {
+            'detail': "Environment 'no_such_env_xyz' not found. "
+            'Run deepgym list to see the registered names.'
+        }
 
 
 class TestRuns:

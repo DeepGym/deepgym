@@ -529,9 +529,14 @@ class TestSessions:
         resp = client.post('/v1/sessions', json={'environment': 'coin_change'})
         assert resp.status_code == 400
 
-    def test_unknown_env_is_404(self, client: TestClient) -> None:
+    def test_unknown_env_is_404_with_a_short_error(self, client: TestClient) -> None:
         resp = client.post('/v1/sessions', json={'environment': 'no_such_env_xyz'})
+
         assert resp.status_code == 404
+        assert resp.json() == {
+            'detail': "Environment 'no_such_env_xyz' not found. "
+            'Run deepgym list to see the registered names.'
+        }
 
     @pytest.mark.parametrize('field', ['image', 'snapshot'])
     def test_caller_chosen_runtime_is_refused(self, client: TestClient, field: str) -> None:

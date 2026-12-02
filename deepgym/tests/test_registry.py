@@ -53,6 +53,14 @@ class TestLoadEnvironment:
         with pytest.raises(ValueError, match='not found'):
             load_environment('nonexistent_env_that_does_not_exist')
 
+    def test_unknown_name_error_is_short_and_names_no_other_environment(self) -> None:
+        with pytest.raises(ValueError) as raised:
+            load_environment('no_such_env_xyz')
+
+        assert str(raised.value) == (
+            "Environment 'no_such_env_xyz' not found. Run deepgym list to see the registered names."
+        )
+
     def test_load_reverse_string(self) -> None:
         env = load_environment('reverse_string')
         assert isinstance(env, Environment)

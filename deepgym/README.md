@@ -498,12 +498,12 @@ The same pages, with search, are at [deepgym.io/docs](https://deepgym.io/docs).
 
 ## For teams and labs
 
-DeepGym is free for personal, research and other noncommercial use. Commercial use,
-including inside a company or in a product you sell, needs a commercial license. We also
-build private environments and verifiers for your tasks, deploy DeepGym privately or
-self-hosted, and help set up and run RL training. For DeepGym Pro access or a custom RL
-environment, email [contact@deepgym.io](mailto:contact@deepgym.io) or visit
-[deepgym.io](https://deepgym.io).
+DeepGym is source-available under the [PolyForm Noncommercial License 1.0.0](https://github.com/DeepGym/deepgym/blob/main/LICENSE):
+free for personal, research and other noncommercial use. Commercial use, including inside
+a company or in a product you sell, needs a commercial license. We also build private
+environments and verifiers for your tasks, deploy DeepGym privately or self-hosted, and
+help set up and run RL training. Email [contact@deepgym.io](mailto:contact@deepgym.io) or
+visit [deepgym.io](https://deepgym.io).
 
 ## Contributing
 

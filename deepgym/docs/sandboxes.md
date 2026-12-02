@@ -26,9 +26,9 @@ dg = DeepGym(mode='docker')
 
 - `auto` also falls back to `local`, with only a warning, if `DAYTONA_API_KEY` is set but
   `deepgym[daytona]` isn't installed. Pass `mode='daytona'` to make that an error.
-- `local` is for development. Repo-patch, Harbor (terminal) and CyberGym artifact tasks
-  refuse it and raise `SandboxError`, and a local session runs the agent's actions without
-  isolation.
+- `local` is for development. SWE-bench Pro, image-based repo tasks
+  (`RepoPatchEnvironment`), Harbor (terminal) and CyberGym artifact tasks refuse it and
+  raise `SandboxError`, and a local session runs the agent's actions without isolation.
 - Desktop (computer-use) environments, OSWorld included, need Daytona.
 - SWE-bench Pro and Terminal-Bench 2.0 need a sandbox with network, such as Daytona:
   Docker, Modal and E2B sandboxes never have one (see
@@ -68,8 +68,8 @@ one for anything shared or untrusted.
 
 - **Single runs:** an answer run through the `deepgym_solution` helpers runs as a separate
   Linux user that can't read the judge's files, touch the judge's process, or write to its
-  output, with no network. Repo-patch tests (SWE-bench Pro, MiMo) run the patched code as
-  root inside the sandbox. Only plain
+  output, with no network. The tests of SWE-bench Pro and of image-based repo tasks (MiMo)
+  run the patched code as root inside the sandbox. Only plain
   data crosses back to the verifier (see [verifiers](authoring/verifiers.md)).
 - **Sessions:** agent commands run as an unprivileged user in a loopback-only network
   namespace, and verifiers as another user, from a file only that user can read (see

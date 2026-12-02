@@ -277,8 +277,10 @@ The DeepGym UI has no login, so other websites can't drive it:
 
 ## Building the UI
 
-The UI lives in `console-ui/` (Next.js static export, built with bun) and ships prebuilt in
-wheels. From a clone, build it once with `cd console-ui && bun install && bun run build`.
+The UI lives in `console-ui/` (Next.js static export, built with bun). `pip install deepgym`
+already includes the built UI. From a clone, install bun first (a separate tool that pip does
+not install), then build the UI once with `cd console-ui && bun install && bun run build`.
+`bun install` downloads packages from the npm registry, so it needs network access.
 
 ## Serving your own UI build
 

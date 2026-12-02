@@ -53,6 +53,13 @@ the judge isolation that `deepgym_solution` gives single-file solutions. So they
 in a sandbox: with `mode='local'` (or `auto` without Daytona) they raise `SandboxError`.
 Use `docker`, `apple`, `modal`, `e2b` or `daytona`.
 
+The repo tasks are SWE-bench Pro, which clones the repository into the sandbox, and
+image-based repo tasks (`RepoPatchEnvironment`, as the MiMo importer writes), whose
+repository and tests live in the task's container image. The `repo-patch` kind of
+`deepgym new` is neither: its verifier applies the diff in memory to files in the
+environment folder, so it runs in `local` (see
+[authoring](../authoring/new-check-qa.md#kinds)).
+
 ## SWE-bench Pro
 
 Clones the repo, checks out the base commit, applies the model's patch, runs the tests
@@ -113,7 +120,7 @@ that creates a symlink or an unusual file mode, scores 0 with
   under test can still force the test command to exit 0. The reward is only as strong as
   the tests.
 
-`deepgym qa` runs a `patch_tampering` attack on self-contained patch tasks such as
+`deepgym qa` runs a `patch_tampering` attack on image-based repo tasks such as
 `mimo_code`.
 
 ## MiMo-V2.6-RL code tasks
@@ -381,10 +388,10 @@ env = load_environment_from_hub('your-org/deepgym-coin-change', revision=revisio
 A round trip gives back the environment that was pushed: verifier source, support files,
 test cases, timeouts, verifier mode, image. Pass `revision` (the commit a push returns);
 without it you get whatever `main` holds now, with a warning. Only a plain `Environment`
-round-trips; subclasses (repo-patch, benchmark and mixed environments) are refused. Every
-environment needs an `env_name` of its own: a push refuses a blank one, and loading by
-name or loading all refuses a dataset with a blank or repeated name rather than drop an
-environment. Needs `pip install "deepgym[hf]"`.
+round-trips; subclasses (image-based repo tasks, benchmark and mixed environments) are
+refused. Every environment needs an `env_name` of its own: a push refuses a blank one,
+and loading by name or loading all refuses a dataset with a blank or repeated name rather
+than drop an environment. Needs `pip install "deepgym[hf]"`.
 
 A Hub dataset is untrusted, so pushes and loads run the same checks. A row still supplies
 the verifier, test cases and timeouts, but it can't change the sandbox the environment

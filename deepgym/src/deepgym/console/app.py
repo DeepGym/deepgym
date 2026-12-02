@@ -55,10 +55,11 @@ from deepgym.traces import traces_dir
 
 STATIC_DIR = Path(__file__).parent / 'static'
 MISSING_UI_MESSAGE = (
-    'The console UI is not built, so only the API under /api is served.\n'
-    'Build it from a clone of the repo (needs bun):\n'
+    'The DeepGym UI is not built, so only the API under /api is served.\n'
+    'pip install deepgym already includes the built UI. To build it from a clone of the repo,\n'
+    'install bun first (a separate tool that pip does not install), then run:\n'
     '  cd deepgym/console-ui && bun install && bun run build\n'
-    'Wheels from PyPI ship it prebuilt.'
+    'bun install downloads packages from the npm registry, so it needs network access.'
 )
 
 

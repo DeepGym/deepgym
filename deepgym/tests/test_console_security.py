@@ -147,6 +147,12 @@ def test_missing_ui_explains_how_to_build(tmp_path: Path, monkeypatch: pytest.Mo
     response = make_client(tmp_path).get('/')
     assert response.status_code == 503
     assert 'bun run build' in response.text
+    for said in (
+        'pip install deepgym already includes the built UI',
+        'install bun first (a separate tool that pip does not install)',
+        'bun install downloads packages from the npm registry, so it needs network access',
+    ):
+        assert said in response.text
 
 
 def test_rejects_foreign_host_headers(tmp_path: Path) -> None:

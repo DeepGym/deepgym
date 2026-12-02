@@ -66,7 +66,7 @@ def check_env(env_dir: Path, dg: DeepGym) -> list[QACheck]:
         return [_harbor_check(env_dir), approval_check(env_dir)]
     if (env_dir / 'test_patch.diff').is_file():
         details = (
-            'image-based repo patch env (test_patch.diff): it runs only in its image; '
+            'image-based repo task (test_patch.diff): it runs only in its image; '
             'deepgym check covers verifier.py folders such as deepgym new --kind repo-patch'
         )
         return [QACheck(name='files', status='skip', details=details), approval_check(env_dir)]

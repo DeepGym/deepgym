@@ -22,8 +22,9 @@ pytest                      # no Daytona or API keys needed
 ruff check src/ tests/ && ruff format --check src/ tests/
 ```
 
-The console UI lives in `deepgym/console-ui/` (Next.js static export, built with bun) and
-ships prebuilt in wheels. From a clone, build it once with
+The DeepGym UI lives in `deepgym/console-ui/` (Next.js static export, built with bun).
+`pip install deepgym` already includes the built UI. From a clone, install bun first (a
+separate tool that pip does not install), then build the UI once with
 `cd console-ui && bun install && bun run build`.
 
 ## Add an environment
@@ -50,10 +51,13 @@ tells you if it works. Also check that an obviously wrong solution scores below 
 
 ## Releases
 
-Releases are tag-driven: bump `version` in `pyproject.toml`, then push a `v*` tag
-(`git tag vX.Y.Z && git push origin vX.Y.Z`). Branch pushes and PRs run CI only; a tag
-also publishes to PyPI, and fails if the tag isn't the built version or that version is
-already on PyPI.
+Releases are tag-driven. Between releases `main` carries a development version such as
+`0.7.0.dev0`, so a checkout of `main` never reports the version of a release. To release,
+set `version` in `pyproject.toml` and `__version__` in `src/deepgym/__init__.py` to the
+release number, then push a `v*` tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). After
+the release, set both to the next development version. Branch pushes and PRs run CI only;
+a tag also publishes to PyPI, and fails if the tag isn't the built version or that version
+is already on PyPI.
 
 ## Submitting changes
 

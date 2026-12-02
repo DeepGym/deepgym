@@ -40,6 +40,10 @@ Python 3.10 or later. Local runs on Linux need `bubblewrap` installed. The Dayto
 and E2B providers, the DeepGym UI and the computer-use and API tool agents are optional
 extras, listed under Extras below.
 
+The docs in this repository describe the `main` branch. `pip install deepgym` installs the
+latest release, and [CHANGELOG.md][changelog] lists under Unreleased what that release does
+not have yet.
+
 ## Quickstart
 
 Score two answers to `coin_change`: the task's own reference and the `return -1` shortcut.
@@ -229,10 +233,10 @@ flowchart LR
 - A single-file answer never runs inside its verifier. The `deepgym_solution` helpers start
   it in a separate process with no network and pass back only plain data, so it can't read
   the expected outputs, print a fake score or patch the verifier.
-- Repo-patch tasks (SWE-bench Pro, MiMo), Harbor tasks and BigCodeBench run the answer's
-  code next to the tests. There the sandbox, the test-infrastructure guard and a fresh
-  grading sandbox do the isolating, and the reward is only as strong as the tests
-  ([importers][importers]).
+- SWE-bench Pro, image-based repo tasks (`RepoPatchEnvironment`, such as MiMo), Harbor
+  tasks and BigCodeBench run the answer's code next to the tests. There the sandbox, the
+  test-infrastructure guard and a fresh grading sandbox do the isolating, and the reward
+  is only as strong as the tests ([importers][importers]).
 - Infrastructure failures are not scored. `dg.run` raises, or returns a result with
   `has_verdict` false when the verifier reports its own failure. `run_batch`, `eval` and the
   trainer reward functions return the run without a verdict.
@@ -318,7 +322,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [importers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md
 [computer-use]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/computer-use.md
 [sessions]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/sessions.md
-[agents]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/agents.md
+[agents]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/agent-harnesses.md
 [authoring]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/new-check-qa.md
 [verifiers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifiers.md
 [qa-gate]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md
@@ -338,3 +342,4 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [cli]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/cli.md
 [api-server]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/api-server.md
 [ui]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/console.md
+[changelog]: https://github.com/DeepGym/deepgym/blob/main/deepgym/CHANGELOG.md

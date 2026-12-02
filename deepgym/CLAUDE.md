@@ -1,6 +1,6 @@
 # DeepGym
 
-Managed sandboxed execution, scoring, and evaluation infrastructure for RL and agent training loops. Models take actions, we execute them in Daytona sandboxes, run verification, and return reward signals.
+Managed sandboxed execution, scoring, and evaluation infrastructure for RL and agent training loops. Models take actions, we execute them locally or on a sandbox provider (Docker, Apple container, Daytona, Modal, E2B), run verification, and return reward signals.
 
 ## Project structure
 
@@ -21,7 +21,7 @@ src/deepgym/
 ├── adversarial.py       # Reward-hack detection (5 attack strategies)
 ├── qa/                  # Quality gate (deepgym qa): checks, difficulty, report, gate
 ├── exceptions.py        # DeepGymError hierarchy
-├── cli.py               # CLI: run, eval, serve, create, console
+├── cli.py               # CLI: list, screen, run, run-batch, eval, create, audit, qa, new, check, harbor, benchmark-audit, traces, dataset, serve, console
 ├── console/             # `deepgym console`: FastAPI routes per concern + sqlite stores; serves console-ui's static build
 └── api/
     ├── app.py           # FastAPI app + API key auth middleware
@@ -29,21 +29,23 @@ src/deepgym/
     ├── schemas.py       # Request/response Pydantic models
     └── deps.py          # Dependency injection
 src/deepgym/envs/computer_use/  # Desktop tasks: app/ + setup.sh + verifier.py; _shared/ helpers
-examples/                # 3 example environments with verifiers + solutions
+examples/                # 3 example environments with verifiers + solutions, and run_example.py; the built-ins are in src/deepgym/envs/
 console-ui/              # Next.js static export (bun, Biome); vendored BoardUI kit in components/base
 ```
 
 ## Commands
 
 ```bash
-# Install (local mode, no Daytona needed)
+# Install (local mode needs no account or API key)
 pip install -e .
 
-# Install with Daytona support
-pip install -e ".[daytona]"
-
-# Install everything (dev + daytona)
+# Add a provider SDK with [daytona], [modal] or [e2b]; [all] adds all three plus the server, Hub, Parquet and test tools
 pip install -e ".[all]"
+
+# Scaffold an environment, validate it, run the QA gate
+deepgym new word_stats --kind function
+deepgym check word_stats
+deepgym qa word_stats
 
 # Run the API server
 deepgym serve --host 127.0.0.1 --port 8000
@@ -51,10 +53,8 @@ deepgym serve --host 127.0.0.1 --port 8000
 # Run a single environment
 deepgym run --task task.md --verifier verifier.py --solution solution.py
 
-# Run linter
+# Lint and test
 ruff check src/
-
-# Run tests
 pytest
 ```
 

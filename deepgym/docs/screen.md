@@ -32,7 +32,7 @@ The command checks the fit of every selected task and harness before sampling.
 Specify the sandbox with `--mode` or `--provider`. Local model-generated code
 requires `--allow-local-exec`. CLI agents require a configured sandbox and
 `--allow-model-credentials`: the commands the model runs can read that credential.
-See the [agent setup guide](agents.md) for each harness's environment requirements.
+See the [agent setup guide](agent-harnesses.md) for each harness's environment requirements.
 
 Anthropic harnesses, including Claude Code, use the host Anthropic SDK to look
 up the selected model's effort levels and maximum output. Codex uses the sandbox

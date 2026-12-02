@@ -304,27 +304,4 @@ DEEPGYM_LIVE_CLI_AGENTS=1 DEEPGYM_CLI_SNAPSHOT="$YOUR_CLI_SNAPSHOT" DEEPGYM_CODE
 ```
 
 Each case skips unless its own snapshot, model, provider key, and Daytona key are
-present. These commands create paid model calls and Daytona sandboxes when enabled;
-the CLI roundtrips have not been run during this change.
-
-Phase 2 replaces the transport at `Session.run_cli` with the hosted key-injecting
-relay, revocable episode credentials, inference-route restrictions, and live dollar
-metering. Phase 1 does not pretend to provide those guarantees.
-
-Implementation status: all four adapters, startup and transport hooks, optional
-extras, and offline checks are present. The live smoke remains unrun; no sandbox,
-provider request, or performance benchmark was used to validate this change.
-
-Validation on 2026-10-18: `ruff check src/` passed; `ruff format --check src/`
-reported 173 files already formatted. The loopback-proxy pytest run with four workers
-passed 230 tests and skipped 3, including CLI environment bypass checks, namespace
-invariants, and both local CLI help checks. All three live tests were skipped:
-
-```bash
-python -m pytest tests/agents tests/test_cli_runtime.py tests/test_pid_namespace.py -n 4 -q
-```
-
-A broader check found `test_computer_use_envs.py::test_computer_use_suite_is_separate`
-failing because its expected list omits 182 registered environments. The same failure
-was reproduced from clean starting commit `62d39f532a8944b20d3264fc09d2c44ab25c5472`;
-that unrelated test and registry were left unchanged.
+present. These commands create paid model calls and Daytona sandboxes when enabled.

@@ -70,8 +70,8 @@ print(tr.trace.has_verdict, tr.trace.usage, tr.trace.cost_usd)
 
 The environment is the one in
 [the examples](examples.md#run-claude-code-or-codex-in-the-sandbox), and
-[agents](agents.md) covers the other agents and the CLI's isolation. What lands in the
-trace depends on the agent:
+[agents](agent-harnesses.md) covers the other agents and the CLI's isolation. What lands
+in the trace depends on the agent:
 
 | Agent | Records |
 |---|---|

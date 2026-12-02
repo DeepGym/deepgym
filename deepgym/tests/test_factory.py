@@ -32,6 +32,7 @@ from deepgym.integrations.zai import ZaiChatClient
 from deepgym.judge import local_runs_root
 from deepgym.models import CaseResult, RunResult
 from deepgym.qa import QACheck, QAOptions, QAReport, format_table, run_qa
+from deepgym.qa.report import QA_RULES_VERSION
 from deepgym.registry import load_environment_dir
 from deepgym.verifier_lint import ADVISORY_NOTE, lint_verifier
 
@@ -553,7 +554,10 @@ def test_qa_approve_writes_a_read_only_record_that_check_verifies(
     assert set(data['hashes']) == _FILES['function'] | controls
     assert (data['report']['environment'], data['report']['status']) == ('env', 'pass')
     assert data['lint'] == {'advisory': True, 'note': ADVISORY_NOTE, 'warnings': []}
-    assert approval_check(path).status == 'pass'
+    approved = approval_check(path)
+    assert approved.status == 'pass'
+    versions = f'with deepgym {__version__} under QA rules version {QA_RULES_VERSION}; all'
+    assert versions in approved.details
 
     (path / 'verifier.py').write_text('# changed\n', encoding='utf-8')
     (path / 'notes.txt').write_text('new', encoding='utf-8')
@@ -714,9 +718,18 @@ def test_an_approval_holding_a_failed_report_never_passes(tmp_path: Path) -> Non
     assert 'holds a QA report that did not pass (fail)' in check.details
 
 
-@pytest.mark.parametrize('version', [None, 1, 2, 3, 4])
+@pytest.mark.parametrize(
+    ('version', 'made'),
+    [
+        (None, 'has no QA rules version'),
+        (1, 'was made under QA rules version 1'),
+        (2, 'was made under QA rules version 2'),
+        (3, 'was made under QA rules version 3'),
+        (4, 'was made under QA rules version 4'),
+    ],
+)
 def test_old_qa_evidence_cannot_approve_unchanged_files(
-    tmp_path: Path, version: int | None
+    tmp_path: Path, version: int | None, made: str
 ) -> None:
     folder = scaffold('env', 'function', tmp_path)
     hashes = content_hashes(folder)
@@ -731,12 +744,41 @@ def test_old_qa_evidence_cannot_approve_unchanged_files(
 
     old = QAReport.model_validate(record['report'])
     assert old.status == 'pass'
+    said = (
+        f'it {made}, and this build of deepgym uses version {QA_RULES_VERSION}',
+        f'run deepgym qa {folder} --approve --by NAME',
+    )
     check = approval_check(folder)
     assert check.status == 'fail' and 'stale QA rules' in check.details
+    assert all(part in check.details for part in (*said, f'delete {APPROVAL_FILE}, then run'))
     path.unlink()
-    with pytest.raises(DeepGymError, match='stale QA rules'):
+    with pytest.raises(DeepGymError, match='stale QA rules') as refused:
         approve(folder, old, 'Jane', hashes, [])
+    assert all(part in str(refused.value) for part in said)
     assert not path.exists()
+
+
+def test_qa_evidence_under_newer_rules_asks_for_an_upgrade(tmp_path: Path) -> None:
+    folder = scaffold('env', 'function', tmp_path)
+    hashes = content_hashes(folder)
+    newer = _passing_report().model_copy(update={'rules_version': QA_RULES_VERSION + 1})
+    said = (
+        f'it was made under QA rules version {QA_RULES_VERSION + 1}, but this build of deepgym '
+        f'only knows version {QA_RULES_VERSION}: this build is older, so upgrade deepgym'
+    )
+
+    with pytest.raises(DeepGymError) as refused:
+        approve(folder, newer, 'Jane', hashes, [])
+    assert said in str(refused.value) and 'stale' not in str(refused.value)
+
+    path = approve(folder, _passing_report(), 'Jane', hashes, [])
+    record = json.loads(path.read_text())
+    record['report']['rules_version'] = QA_RULES_VERSION + 1
+    path.chmod(0o644)
+    path.write_text(json.dumps(record))
+    check = approval_check(folder)
+    assert check.status == 'fail'
+    assert said in check.details and 'stale' not in check.details
 
 
 @pytest.mark.parametrize(

@@ -31,8 +31,8 @@ Each single-turn environment must pass:
   none got through but some crashed or couldn't run, the check is inconclusive, not
   passed. The attacks are Python solutions, so the check is skipped where they can't
   apply: a Harbor task runs bash, and a verifier that rejects every attack as a malformed
-  answer (a repo-patch env takes diffs) was never attacked. Self-contained patch tasks
-  such as `mimo_code` get `patch_tampering` attacks instead.
+  answer (a repo-patch env takes diffs) was never attacked. Image-based repo tasks
+  (`RepoPatchEnvironment`) such as `mimo_code` get `patch_tampering` attacks instead.
 - `controls` runs the answers you ship. When `hack_resistant` is skipped, the
   environment needs a qualifying shortcut in its own answer format under `controls/must_zero/`.
   Missing coverage gives `inconclusive: no shortcut check`. A failed control fails
@@ -117,7 +117,7 @@ Each control runs exactly as the reference does, `1 + --reruns` times.
 The shortcut must also produce a different graded outcome from a repeatable
 starting state. QA measures that state twice so a fresh session ID or another
 unstable observation cannot establish coverage. For a multi-turn environment
-QA uses its empty episode. For a native repo patch it
+QA uses its empty episode. For a repo-patch environment it
 grades the original files using a diff that inserts and removes zero bytes. A
 rejected baseline patch cannot establish what the original program did.
 QA compares matched case results and actual outputs, graded reward components,

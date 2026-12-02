@@ -39,7 +39,6 @@ from deepgym.qa.report import (
 from deepgym.verifier_lint import ADVISORY_NOTE
 
 APPROVAL_FILE = 'approval.json'
-_STALE_RULES = 'stale QA rules: re-run QA under the current shortcut checks before approving'
 
 _REQUIRED = ('reference_passes', 'deterministic')
 """Checks every approval needs passed: a working reference that scores the same each run."""
@@ -102,6 +101,32 @@ def missing_evidence(report: QAReport) -> list[str]:
     status = {check.name: check.status for check in report.checks}
     needed = [*_REQUIRED, *(name for name in _ASKED_FOR if name in status)]
     return [name for name in needed if status.get(name) != 'pass']
+
+
+def _rules_problem(found: int | None, rerun: str) -> str | None:
+    """Say why a QA report under rules version *found* is no evidence for this build.
+
+    Args:
+        found: The QA rules version the report carries, or None if it carries none.
+        rerun: What to do about a report older than this build's rules.
+
+    Returns:
+        A message naming both versions and what to do, or None when they are the same.
+    """
+    if found == QA_RULES_VERSION:
+        return None
+    made = (
+        'has no QA rules version' if found is None else f'was made under QA rules version {found}'
+    )
+    if found is not None and found > QA_RULES_VERSION:
+        return (
+            f'it {made}, but this build of deepgym only knows version {QA_RULES_VERSION}: '
+            'this build is older, so upgrade deepgym'
+        )
+    return (
+        f'stale QA rules: it {made}, and this build of deepgym uses version '
+        f'{QA_RULES_VERSION}; {rerun}'
+    )
 
 
 def _digest(path: Path) -> str:
@@ -201,8 +226,9 @@ def approve(
         raise DeepGymError(f'QA result is {report.status}; only a passing report can be approved')
     if missing := missing_evidence(report):
         raise DeepGymError(f'an approval needs {", ".join(missing)} to pass; they did not run')
-    if report.rules_version != QA_RULES_VERSION:
-        raise DeepGymError(_STALE_RULES)
+    rerun = f'run deepgym qa {env_dir} --approve --by NAME'
+    if problem := _rules_problem(report.rules_version, rerun):
+        raise DeepGymError(f'the QA report cannot be approved: {problem}')
     if content_hashes(env_dir) != hashes:
         raise DeepGymError(f'files in {env_dir} differ from what QA tested; run QA again')
     path = env_dir / APPROVAL_FILE
@@ -246,8 +272,9 @@ def approval_check(env_dir: Path) -> QACheck:
     if missing := missing_evidence(approval.report):
         details = f'{APPROVAL_FILE} holds a report where {", ".join(missing)} did not pass'
         return QACheck(name='approval', status='fail', details=details)
-    if approval.report.rules_version != QA_RULES_VERSION:
-        return QACheck(name='approval', status='fail', details=f'{APPROVAL_FILE}: {_STALE_RULES}')
+    rerun = f'delete {APPROVAL_FILE}, then run deepgym qa {env_dir} --approve --by NAME'
+    if problem := _rules_problem(approval.report.rules_version, rerun):
+        return QACheck(name='approval', status='fail', details=f'{APPROVAL_FILE}: {problem}')
     now, then = content_hashes(env_dir), approval.hashes
     changes = {
         'changed': sorted(name for name in then.keys() & now.keys() if then[name] != now[name]),
@@ -263,7 +290,8 @@ def approval_check(env_dir: Path) -> QACheck:
         return QACheck(name='approval', status='fail', details=details)
     details = (
         f'approved by {approval.approved_by} on {approval.approved_at:%Y-%m-%d} with deepgym '
-        f'{approval.deepgym_version}; all {len(now)} file hashes match'
+        f'{approval.deepgym_version} under QA rules version {approval.report.rules_version}; '
+        f'all {len(now)} file hashes match'
     )
     if approval.report.not_run:
         details += f'; checks that did not run: {", ".join(approval.report.not_run)}'

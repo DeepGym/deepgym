@@ -44,7 +44,10 @@ multi-turn scaffolds each include a working shortcut under `controls/must_zero/`
   creates, deletes, renames or copies a file is refused) and imports the result with
   `load_files`, the way Python would import it from a checkout. It isn't tagged `patch`:
   that tag adds attacks whose diffs add test files, which this verifier can never apply;
-  tag it once you let patches add files.
+  tag it once you let patches add files. This kind runs in `local` mode, unlike an
+  image-based repo task (`RepoPatchEnvironment`, a folder with a `test_patch.diff`), whose
+  repository and tests live in a container image and which needs a sandbox provider (see
+  [importers](../environments/importers.md#repo-terminal-and-cybergym-tasks-need-a-sandbox)).
 - `multi-turn`: an agent works in a directory that starts with the folder's other files
   (here `runs.py`), then the final verifier tests the result. Only fixes earn reward:
   cases the shipped `runs.py` already gets right must keep passing (breaking one zeroes

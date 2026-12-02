@@ -326,7 +326,7 @@ the tests or the reward folder. More in [importers][importers-harbor].
 [lm-eval]: training/lm-eval.md
 [sessions]: environments/sessions.md
 [computer-use]: environments/computer-use.md
-[agents]: agents.md
+[agents]: agent-harnesses.md
 [traces]: traces.md
 [authoring]: authoring/new-check-qa.md
 [qa-gate]: authoring/qa-gate.md

@@ -115,7 +115,10 @@ dg = DeepGym(mode='docker')   # same for AsyncDeepGym and dg.session()
   network. Docker containers share the host's kernel, so Docker isolates less than the
   VM-based providers. Use a sandbox for anything shared or untrusted.
 - `local` runs a subprocess under `sandbox-exec` (macOS) or `bwrap` (Linux). It is for
-  development, and repo-patch, Harbor (terminal) and CyberGym artifact tasks refuse it.
+  development. SWE-bench Pro, image-based repo tasks (`RepoPatchEnvironment`, where the
+  repository and its tests live in a container image), Harbor (terminal) and CyberGym
+  artifact tasks refuse it. The `repo-patch` kind of `deepgym new` is a different thing:
+  it patches files in memory and runs in `local`.
 - Docker and Apple container give each run a throwaway container or Linux VM, with no
   API key. The default image is `python:3.12-slim` (override with
   `DEEPGYM_CONTAINER_IMAGE` or per environment), and sessions run offline while servers

@@ -254,7 +254,7 @@ and a client that calls any of the general routes can still see grades. For exam
   with score bins, `GET /api/runs/compare` compares groups' solve rates, and
   `GET /api/runs/{id}` returns a run's score, pass and verifier result.
 - `GET /api/episodes` lists episodes with their score and pass, and `GET /api/episodes/{id}`
-  returns an episode's score, rewards and result.
+  returns an episode's score, rewards, result and the trace it was recorded from.
 - `GET /api/environments/{name}` returns the verifier's source and the reference solution.
 
 A reviewer UI should call only the queue routes (`next`, the item view, `content`, the

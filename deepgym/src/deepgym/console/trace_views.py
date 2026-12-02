@@ -163,8 +163,9 @@ class TraceFiles:
             return self._last[1]
 
 
-def with_screenshot_urls(trace: Trace, url: Callable[[int], str]) -> Trace:
-    """Return *trace* with each screenshot replaced by ``url(index)``, the URL that serves it.
+def with_screenshot_urls(trace: Trace, url: Callable[[int], str | None]) -> Trace:
+    """Return *trace* with each screenshot replaced by ``url(index)``: the URL that serves it,
+    or None where no URL serves it by that index.
 
     Index 0 is the initial observation's screenshot; a step's index is the screenshot of
     the observation that step produced.

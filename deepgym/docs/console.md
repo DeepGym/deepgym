@@ -55,6 +55,16 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   rewards from the trace stored with it. `total_reward` stays the sum as recorded, so it
   is 0.0 for those episodes and for any trace no step verifier graded. An episode recorded
   from a bare trajectory keeps its rewards as recorded.
+
+  `GET /api/episodes/{id}` returns the frames, the result and, under `trace`, the trace
+  the episode was recorded from. It is the copy stored with that episode, not the merge of
+  every copy that `GET /api/traces/{trace_id}` returns, so it matches the frames. Each
+  step has its `timestamp`, `duration_ms`, `messages`, `usage`, `cost_usd`, `reward` and
+  `step_verifier` output. The screenshots are left out: every `screenshot` in it is null,
+  and a frame whose `has_screenshot` is true serves its own at
+  `GET /api/episodes/{id}/frames/{n}/screenshot`. `trace` is null for an episode recorded
+  from a bare trajectory, and for one whose stored trace doesn't parse. `GET /api/episodes`
+  lists episodes without their traces.
 - **Jobs:** run an agent and model over environments in the background; each episode is
   recorded as a trace file (`/api/jobs`).
 - **Task sets:** group environments, or import a local Harbor task folder as one, and rank

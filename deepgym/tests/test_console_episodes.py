@@ -183,6 +183,116 @@ def test_frames_that_are_not_the_stored_trace_trajectory_keep_their_rewards(
     assert _rewards(client, episode_id) == [0.25, None]
 
 
+def test_episode_recorded_from_a_trace_returns_it_without_screenshots(
+    client: TestClient, db: Path
+) -> None:
+    graded = graded_trace()
+    shot = graded.initial_observation.screenshot
+    last = graded.steps[-1]
+    seen = last.observation.model_copy(update={'screenshot': shot})
+    steps = (*graded.steps[:-1], last.model_copy(update={'observation': seen}))
+    trace = graded.model_copy(update={'steps': steps})  # a second screenshot, on step 3
+    without = graded.model_dump(mode='json')
+    without['initial_observation']['screenshot'] = None
+    episode_id = record_episode(trace, db_path=db)
+
+    detail = client.get(f'/api/episodes/{episode_id}').json()
+
+    assert detail['trace'] == without
+    # The frames serve them: the rejected step 2 has no frame, so step 3's is frame 2.
+    assert [frame['has_screenshot'] for frame in detail['frames']] == [True, False, True]
+    for frame in (0, 2):
+        served = client.get(f'/api/episodes/{episode_id}/frames/{frame}/screenshot')
+        assert served.content == base64.b64decode(shot)
+    assert EpisodeStore(db).get(episode_id).trace == trace  # the stored copy keeps them
+
+
+def test_episode_trace_has_each_step_timing_usage_messages_and_verifier_output(
+    client: TestClient, db: Path
+) -> None:
+    episode_id = record_episode(graded_trace(), db_path=db)
+
+    trace = client.get(f'/api/episodes/{episode_id}').json()['trace']
+
+    steps = trace['steps']
+    assert (trace['provenance']['started_at'], trace['finished_at']) == (
+        '2026-10-01T12:00:00Z',
+        '2026-10-01T12:00:04Z',
+    )
+    assert [(step['index'], step['timestamp'], step['duration_ms']) for step in steps] == [
+        (1, '2026-10-01T12:00:01Z', 40.0),
+        (2, '2026-10-01T12:00:02Z', 1.0),
+        (3, '2026-10-01T12:00:03Z', 30.0),
+    ]
+    assert [(step['usage']['input_tokens'], step['cost_usd']) for step in steps] == [
+        (1200, 0.0042),
+        (60, 0.0011),
+        (30, 0.0009),
+    ]
+    assert [step['step_verifier'] for step in steps] == [{'score': 0.5}, None, {'score': 0.5}]
+    assert [[message['role'] for message in step['messages']] for step in steps] == [
+        ['system', 'user', 'assistant'],
+        ['tool', 'assistant'],
+        ['user', 'assistant'],
+    ]
+
+
+def test_episode_recorded_from_a_trajectory_has_no_trace(client: TestClient, db: Path) -> None:
+    episode_id = record_episode(_trajectory(), environment='todo_list', db_path=db)
+
+    detail = client.get(f'/api/episodes/{episode_id}').json()
+
+    assert detail['trace'] is None
+    assert [f['content'] for f in detail['frames']] == ['form loaded', 'name typed', 'saved']
+
+
+@pytest.mark.parametrize(
+    'stored',
+    ['{"trace_id": "trace0001"', '{"trace_id": 1}'],
+    ids=['broken_json', 'not_a_trace'],
+)
+def test_episode_whose_stored_trace_does_not_read_replays_without_it(
+    client: TestClient, db: Path, stored: str
+) -> None:
+    episode_id = record_episode(graded_trace(), db_path=db)
+    with connect(db) as conn:
+        conn.execute('UPDATE episodes SET trace = ? WHERE id = ?', (stored, episode_id))
+
+    detail = client.get(f'/api/episodes/{episode_id}').json()
+
+    assert detail['trace'] is None
+    assert [f['content'] for f in detail['frames']] == ['$ ', '', '']
+    assert client.get('/api/traces').json()['unreadable'] == [episode_id]
+
+
+def test_episode_returns_its_own_copy_of_a_trace_stored_twice(client: TestClient, db: Path) -> None:
+    """An episode recorded mid-episode keeps the copy its frames replay; the trace routes
+    show the copy that got furthest."""
+    finished = graded_trace()
+    midway = finished.model_copy(
+        update={'steps': finished.steps[:1], 'result': None, 'finished_at': None}
+    )
+    early = record_episode(midway, db_path=db)
+    late = record_episode(finished, db_path=db)
+
+    own = [client.get(f'/api/episodes/{episode}').json()['trace'] for episode in (early, late)]
+    merged = client.get(f'/api/traces/{finished.trace_id}').json()['trace']
+
+    assert [(trace['status'], len(trace['steps'])) for trace in own] == [
+        ('incomplete', 1),
+        ('complete', 3),
+    ]
+    assert (merged['status'], len(merged['steps'])) == ('complete', 3)
+
+
+def test_listed_episodes_carry_no_trace(client: TestClient, db: Path) -> None:
+    record_episode(graded_trace(), db_path=db)
+
+    (listed,) = client.get('/api/episodes').json()['episodes']
+
+    assert 'trace' not in listed
+
+
 def test_bad_screenshot_is_rejected(client: TestClient) -> None:
     trajectory = _trajectory().model_dump(mode='json')
     trajectory['steps'][0][0]['screenshot'] = 'not base64!'

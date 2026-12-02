@@ -1,7 +1,7 @@
 """Persist recorded episodes for replay; screenshots are stored apart as PNG bytes.
 
 An episode recorded from a :class:`Trace` also keeps the whole trace, for
-``deepgym traces export``.
+``deepgym traces export`` and for the episode's own detail.
 """
 
 from __future__ import annotations
@@ -183,7 +183,12 @@ class EpisodeStore:
         return read_held_traces(self._path, trace_id)
 
     def get(self, episode_id: str) -> EpisodeDetail | None:
-        """Return one episode with its frames and result, or None if unknown.
+        """Return one episode with its frames, its result and the trace it was recorded from,
+        or None if unknown.
+
+        The trace is the copy stored with the episode, its screenshots included. It is None
+        for an episode recorded from a bare trajectory, and for one whose stored trace
+        doesn't read as a trace.
 
         The frames of an episode recorded from a trace hold that trace's step rewards, read
         from the trace stored with it. An older deepgym stored placeholder 0s there instead,
@@ -198,11 +203,12 @@ class EpisodeStore:
         if row is None:
             return None
         data = dict(row)
-        stored = data.pop('trace')
         frames = [Frame.model_validate(frame) for frame in json.loads(data['frames'])]
-        # ponytail: parses the whole stored trace each time a traced episode is opened; mark
-        # the rows stored with the trace's own rewards in a column if replays get slow.
-        data['frames'] = _with_step_rewards(frames, _parsed(stored) if stored else None)
+        # ponytail: reads and parses the whole stored trace, its screenshots included, each
+        # time a traced episode is opened; keep a copy without them in its own column if
+        # replays get slow.
+        data['trace'] = _parsed(data['trace']) if data['trace'] else None
+        data['frames'] = _with_step_rewards(frames, data['trace'])
         data['result'] = json.loads(data['result']) if data['result'] else None
         return EpisodeDetail.model_validate(data)
 

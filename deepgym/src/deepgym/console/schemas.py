@@ -296,10 +296,17 @@ class Frame(BaseModel):
 
 
 class EpisodeDetail(EpisodeSummary):
-    """An episode with every frame (screenshots are served separately) and its result."""
+    """An episode with every frame (screenshots are served separately), its result and the
+    trace it was recorded from."""
 
     frames: list[Frame]
     result: RunResult | None = None
+    trace: Trace | None = None
+    """The trace it was recorded from, the copy stored with the episode: each step's
+    timestamp, duration, messages, usage, cost and step verifier output, and the provenance.
+    ``GET /api/episodes/{id}`` sends it without screenshots, which the frames serve. None
+    for an episode recorded from a bare trajectory, and for one whose stored trace doesn't
+    read as a trace (the trace routes list that episode as ``unreadable``)."""
 
 
 class ProviderSandboxes(BaseModel):

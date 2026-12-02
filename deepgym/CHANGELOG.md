@@ -34,6 +34,8 @@
 
 - Anthropic clients send the `anthropic-workspace-id` header when `ANTHROPIC_WORKSPACE_ID` is set, which a key that belongs to a user, not to one workspace, needs on every request. One helper, `deepgym.agents.providers.anthropic_client`, now makes the client for the computer and API tool agents, single-turn replies, the LLM attack testers, exploit discovery and the rubric judge. The judge sends the header only when its `base_url` is Anthropic's own API, never to another endpoint. Nothing changes while the variable is unset. The Claude Code CLI agent is not given the header.
 
+- `GET /api/episodes/{id}` returns the trace an episode was recorded from, under `trace`: the copy stored with that episode, with each step's timestamp, duration, messages, usage, cost, reward and step verifier output. Its screenshots are left out (every `screenshot` in it is null), since each replay frame serves its own. `trace` is null for an episode recorded from a bare trajectory, and for one whose stored trace doesn't parse. `GET /api/episodes` does not read the traces.
+
 - Every DeepGym verl reward dictionary now includes `invalid_actions`. Single-turn
   scores report `0.0`. If you batch custom reward dictionaries alongside DeepGym
   scores, add this key to each custom row. verl batches the keys from the first row.

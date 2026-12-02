@@ -1441,11 +1441,14 @@ class Session:
                 self._obs = self._obs.model_copy(update={'done': True})
                 self._trajectory.final_observation = self._obs
 
-    def abandon(self, error_type: Literal['provider_error', 'setup_error'], detail: str) -> None:
+    def abandon(
+        self, error_type: Literal['provider_error', 'setup_error', 'model_mismatch'], detail: str
+    ) -> None:
         """End the episode with no verdict: it stopped through nothing the policy did.
 
-        That is the model provider failing (``provider_error``) or the agent harness never
-        starting the model (``setup_error``). :meth:`score` then returns that result
+        That is the model provider failing (``provider_error``), the agent harness never
+        starting the model (``setup_error``) or another model than the one requested
+        answering (``model_mismatch``). :meth:`score` then returns that result
         without running the verifier: whatever state the policy reached, it didn't finish.
         A step that failed first keeps its own result.
         """

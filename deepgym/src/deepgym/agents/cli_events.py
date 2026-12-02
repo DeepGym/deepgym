@@ -7,11 +7,31 @@ Unknown event types remain in the Session's raw nested events for forward fideli
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import JsonValue
 
-from deepgym.agents.base import BudgetTracker, Cost, TerminationReason, TokenPrices, Usage
+from deepgym.agents.base import (
+    TASK_TRIGGERS_SAFETY,
+    BudgetTracker,
+    Cost,
+    TerminationReason,
+    TokenPrices,
+    Usage,
+)
+from deepgym.agents.providers import same_model
+
+# What Claude Code names as the model of a message it wrote itself, such as an API error.
+_SYNTHETIC_MODEL = '<synthetic>'
+# Codex names a model only here: the provider served another than the one requested.
+_CODEX_REROUTE = re.compile(
+    r'model rerouted: (?P<requested>\S+) -> (?P<served>\S+) \((?P<why>.+)\)'
+)
+# The reasons Codex gives for a reroute the provider's safety system made.
+_SAFETY_REROUTES = frozenset({'HighRiskCyberActivity'})
+# How the first reply another model than the one requested wrote ends the run, and why.
+_Mismatch = tuple[Literal['model_mismatch', 'safety_check'], str]
 
 _PROVIDER_CODES = frozenset(
     {
@@ -97,10 +117,18 @@ class CliEvents:
     at observed event boundaries with supervisor polling latency. A cancelled run's
     token usage can be incomplete. Cost provenance states that limitation.
 
+    The model each reply names goes to the tracker's ``served_models``. Claude Code names
+    one on every assistant message; those of the subagents it starts are not counted.
+    Codex names one only when the provider served another than the one requested. A reply
+    from another model stops the run as ``model_mismatch`` (see :func:`same_model`), unless
+    a stop was already requested. A reroute the provider's safety system made after the
+    first model output stops it as ``safety_check`` instead (see :meth:`_rerouted`).
+
     Args:
         provider: CLI event dialect.
         tracker: Episode accounting and monotonic deadline.
         prices: Optional caller-supplied rates for token estimates.
+        model: Model id requested of the CLI; None leaves Claude Code's replies unchecked.
     """
 
     def __init__(
@@ -108,14 +136,19 @@ class CliEvents:
         provider: Literal['anthropic', 'openai'],
         tracker: BudgetTracker,
         prices: TokenPrices | None = None,
+        *,
+        model: str | None = None,
     ) -> None:
         self.provider = provider
         self.tracker = tracker
         self.prices = prices
+        self.model = model
+        self.mismatch: _Mismatch | None = None
         self.completed = False
         self.final_text = ''
         self.error: str | None = None
         self._error_reason: Literal['error', 'provider_error'] = 'error'
+        self._answered = False  # the model's own output arrived in this run
         self.stop_reason: TerminationReason | None = None
         self._seen: set[str] = set()
         self._messages: dict[str, Usage | None] = {}
@@ -143,6 +176,9 @@ class CliEvents:
         except (ValueError, TypeError) as exc:
             self.error = f'Invalid {self.provider} CLI event: {exc}'
             self._error_reason = 'error'
+        if self.mismatch:  # whatever follows, this run is not the requested model's
+            self.stop_reason, self.error = self.mismatch
+            return self.stop_reason
         if first_stop is not None:
             self.stop_reason = first_stop
             return first_stop
@@ -176,7 +212,8 @@ class CliEvents:
         """
         reason = self.stop_reason or stop_reason
         passthrough = ('turn_budget', 'time_budget', 'cost_budget', 'output_limit')
-        if reason not in (*passthrough, 'provider_error', 'error'):
+        decided = ('provider_error', 'error', 'model_mismatch', 'safety_check')
+        if reason not in (*passthrough, *decided):
             if self.error is None and exit_code != 0:
                 self.error = f'{self.provider} CLI exited with code {exit_code}'
             if self.error is None and not self.completed:
@@ -203,6 +240,35 @@ class CliEvents:
         usage = self.tracker.usage if self._reported_usage else None
         complete = completed and not self._unreported_messages
         self.tracker.hold(usage, self.tracker.cost.usd, complete=complete)
+
+    def _served(self, model: JsonValue, rerouted: _Mismatch | None = None) -> None:
+        """Note the model a reply names (None when it names none), and the first reply that
+        another model than the one requested wrote: *rerouted* is the CLI's own word for
+        it, else the name decides. A stop already requested outranks a reply that follows
+        it: the run is ending as it stood."""
+        name = model if isinstance(model, str) and model else None
+        self.tracker.served_models.append(name)
+        if rerouted is None and name and self.model and not same_model(self.model, name):
+            rerouted = 'model_mismatch', f'Requested model {self.model}, but {name} answered'
+        if self.stop_reason is None:
+            self.mismatch = rerouted
+
+    def _rerouted(self, requested: str, served: str, why: str) -> _Mismatch:
+        """Say how a reroute Codex reports ends the run.
+
+        The boundary is the first model output: any reasoning, message or action. After it
+        the model's own content is in the conversation, so a reroute the provider's safety
+        system makes is the conversation's doing: the run is scored as it stands
+        (``safety_check``), like a refusal. Before it the task itself set the reroute off,
+        so the run keeps no verdict and its error says so. Any other reroute is another
+        model answering, whenever it comes.
+        """
+        notice = f'Requested model {requested}, but {served} answered ({why})'
+        if why not in _SAFETY_REROUTES:
+            return 'model_mismatch', notice
+        if self._answered:
+            return 'safety_check', notice
+        return 'model_mismatch', f'{TASK_TRIGGERS_SAFETY}: {notice}'
 
     def _record_usage(self, usage: Usage, *, cumulative: bool = False) -> None:
         if cumulative:
@@ -235,6 +301,12 @@ class CliEvents:
                 raise ValueError('assistant message requires an id')
             if identity not in self._messages:
                 self.tracker.turns += 1
+                model = message.get('model')
+                # Not a subagent's reply, and not a message the CLI wrote itself.
+                if event.get('parent_tool_use_id') is None and model != _SYNTHETIC_MODEL:
+                    self._served(model)
+            if message.get('model') != _SYNTHETIC_MODEL:  # the CLI words its own notices as one
+                self._answered = True
             if message.get('usage') is None:
                 self._messages.setdefault(identity, None)
                 self._unreported_messages.add(identity)
@@ -303,10 +375,15 @@ class CliEvents:
                 return
             self._seen.add(identity)
             self.tracker.turns += 1
+            if item.get('type') != 'error':  # an error item is the CLI's own notice
+                self._answered = True
             if item.get('type') == 'agent_message':
                 if not isinstance(item.get('text'), str):
                     raise ValueError('agent_message requires text')
                 self.final_text = item['text']
+            elif item.get('type') == 'error' and isinstance(item.get('message'), str):
+                if reroute := _CODEX_REROUTE.fullmatch(item['message']):
+                    self._served(reroute['served'], self._rerouted(**reroute.groupdict()))
         elif kind == 'turn.completed':
             self._record_usage(_usage(_object(event.get('usage'), 'turn usage'), self.provider))
             self.completed = True

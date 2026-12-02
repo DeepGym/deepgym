@@ -212,7 +212,7 @@
   },
   "extra": {
     "deepgym": {
-      "schema_version": "1.4",
+      "schema_version": "1.5",
       "trace_id": "trace0001",
       "provenance": {
         "env": {
@@ -233,6 +233,7 @@
           "name": "react-shell",
           "version": "1.2.0",
           "model": "Qwen/Qwen3-8B",
+          "served_models": [],
           "sampling": {
             "temperature": 0.7,
             "top_p": 0.95

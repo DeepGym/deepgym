@@ -383,7 +383,8 @@ export type TerminationReason =
   | 'error'
   | 'provider_error'
   | 'setup_error'
-  | 'output_limit';
+  | 'output_limit'
+  | 'model_mismatch';
 
 export interface JobCreate {
   name: string;
@@ -530,6 +531,8 @@ export interface AgentMeta {
   name: string;
   version: string | null;
   model: string | null;
+  /** Models the agent's CLI named as the authors of its replies; absent before schema 1.3. */
+  served_models?: string[];
   sampling: Record<string, string | number | boolean | null>;
 }
 

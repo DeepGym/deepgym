@@ -320,7 +320,25 @@ class TracedSession:
             self._usage_complete = False
             self._write({'event': 'usage_incomplete'})
 
-    def abandon(self, error_type: Literal['provider_error', 'setup_error'], detail: str) -> None:
+    def record_served_models(self, models: Sequence[str]) -> None:
+        """Record which models answered, as the replies named them (see
+        :attr:`AgentMeta.served_models`). A list already recorded is not written again.
+
+        Raises:
+            SessionClosedError: If the trace is closed.
+        """
+        with self._lock:
+            self._check_open()
+            agent = self._provenance.agent
+            if tuple(models) != agent.served_models:
+                self._provenance = self._provenance.model_copy(
+                    update={'agent': agent.model_copy(update={'served_models': tuple(models)})}
+                )
+                self._write({'event': 'served_models', 'models': tuple(models)})
+
+    def abandon(
+        self, error_type: Literal['provider_error', 'setup_error', 'model_mismatch'], detail: str
+    ) -> None:
         """End the episode with no verdict, as :meth:`Session.abandon`; :meth:`score` records it."""
         with self._lock:
             self._check_open()
@@ -576,6 +594,8 @@ def load_trace(path: Path) -> Trace:
                 steps.append(event['step'])
             case 'agent_version':
                 fields['provenance']['agent']['version'] = event['version']
+            case 'served_models':
+                fields['provenance']['agent']['served_models'] = event['models']
             case 'result':
                 results.append(event['result'])
             case 'final_reply':
@@ -638,6 +658,8 @@ def read_summary(path: Path) -> TraceSummary:
                 pass
             case 'agent_version':
                 provenance['agent']['version'] = event['version']
+            case 'served_models':
+                provenance['agent']['served_models'] = event['models']
             case 'result':
                 result = event['result']
                 grades += 1

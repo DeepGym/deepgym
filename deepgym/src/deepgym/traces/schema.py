@@ -9,8 +9,9 @@ verifier output) and every grade, the last of them the verdict.
 Schema 1.1 added the deepgym commit, the image digest the provider resolved (or why
 there is none) and every grade but the last. Schema 1.2 added each step's provider token
 usage and its cost, and the usage of model calls that led to no action. Schema 1.3 added
-the agent's final reply. Schema 1.4 added the model messages no step followed. Traces
-written under an earlier schema still load, with the later fields empty.
+the agent's final reply. Schema 1.4 added the model messages no step followed. Schema 1.5
+added the models a CLI agent's replies came from. Traces written under an earlier schema
+still load, with the later fields empty.
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ from deepgym.models import (
 )
 from deepgym.sandboxes import SandboxImage
 
-TRACE_SCHEMA_VERSION = '1.4'
+TRACE_SCHEMA_VERSION = '1.5'
 
 NOT_RESOLVED = 'not resolved: no sandbox reported which image it booted'
 
@@ -113,6 +114,14 @@ class AgentMeta(BaseModel):
 
     model: str | None = None
     """Model id the agent called, e.g. 'Qwen/Qwen3-8B'."""
+
+    served_models: tuple[str, ...] = ()
+    """Model ids the replies named as their authors, each once, in order of first
+    appearance: an API agent reads them from each response, a CLI agent from the CLI's
+    output. Empty when none was named, for agents that don't report them, and in traces
+    before schema 1.5. A CLI agent's reply from another model than the one requested ends
+    the episode without a verdict (``error_type`` ``model_mismatch``), unless the
+    provider's safety system rerouted the run after the first model output."""
 
     sampling: dict[str, SamplingValue] = Field(default_factory=dict)
     """Sampling config, e.g. {'temperature': 0.7, 'top_p': 0.95, 'max_tokens': 2048}."""
@@ -368,7 +377,7 @@ class Trace(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    schema_version: Literal['1.0', '1.1', '1.2', '1.3', '1.4'] = TRACE_SCHEMA_VERSION
+    schema_version: Literal['1.0', '1.1', '1.2', '1.3', '1.4', '1.5'] = TRACE_SCHEMA_VERSION
     trace_id: str = Field(pattern=TRACE_ID_PATTERN)
     task: str
     provenance: Provenance

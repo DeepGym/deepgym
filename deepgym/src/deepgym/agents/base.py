@@ -30,11 +30,16 @@ TerminationReason = Literal[
     'provider_error',
     'setup_error',
     'output_limit',
+    'model_mismatch',
 ]
 """Why an agent stopped. ``provider_error`` (the model or sandbox provider, or the network,
-failed) and ``setup_error`` (the harness never started the model: its CLI missing or
-refused) are nothing the policy did, so the episode gets no verdict (see
-:meth:`BudgetTracker.result`). Every other reason is scored. A run the harness cut short is
+failed), ``setup_error`` (the harness never started the model: its CLI missing or
+refused) and ``model_mismatch`` (a CLI named another model than the one requested as the
+author of a reply) are nothing the requested policy did, so the episode gets no verdict (see
+:meth:`BudgetTracker.result`). Every other reason is scored. A CLI run the provider's safety
+system moved to another model is scored too (``safety_check``) once the first model output
+has arrived, since the conversation set that off; before any output the task did, and it is
+a ``model_mismatch`` (see :data:`TASK_TRIGGERS_SAFETY`). A run the harness cut short is
 graded with ``truncated`` set, so it shows as cut short rather than failed: a turn, time or
 cost budget ran out, or (``output_limit``) a CLI run printed more than the host keeps (see
 :data:`deepgym._cli_worker.OUTPUT_LIMIT_BYTES`)."""
@@ -43,6 +48,11 @@ CUT_SHORT: frozenset[TerminationReason] = frozenset(
     {'turn_budget', 'time_budget', 'cost_budget', 'output_limit'}
 )
 """Reasons the harness cut a run short; it is graded with ``truncated`` set."""
+
+TASK_TRIGGERS_SAFETY = 'Task triggers provider safety'
+"""Starts the error of an episode the provider's safety system stopped before the first
+model output: any reasoning, message or action. The task itself set it off, so the episode
+gets no verdict and the gym's owner should look at the task."""
 
 # Error types a provider names in an error body, mid-stream too (sent under the stream's 200).
 _PROVIDER_ERROR_TYPES = frozenset(
@@ -150,9 +160,10 @@ def play_episode(
     """Start *session*, let *agent* work on *task*, then grade the state it left.
 
     An agent that stopped through nothing the policy did (``provider_error``,
-    ``setup_error``) gets no verdict, whichever agent it is; one the harness cut short
-    (:data:`CUT_SHORT`) is graded with ``truncated`` set. Its ``final_text`` is the reply the
-    final verifier reads (see :meth:`Session.reply`). The caller closes *session*.
+    ``setup_error``, ``model_mismatch``) gets no verdict, whichever agent it is; one the
+    harness cut short (:data:`CUT_SHORT`) is graded with ``truncated`` set. Its
+    ``final_text`` is the reply the final verifier reads (see :meth:`Session.reply`). The
+    caller closes *session*.
 
     Args:
         session: An unstarted session, or a traced one to record the episode.
@@ -168,7 +179,7 @@ def play_episode(
     reason = result.termination_reason
     if result.final_text:  # any Agent, not only ours
         session.reply(result.final_text)
-    if reason in ('provider_error', 'setup_error'):  # any Agent, not only ours
+    if reason in ('provider_error', 'setup_error', 'model_mismatch'):  # any Agent, not only ours
         session.abandon(reason, result.error or reason)
     elif reason in CUT_SHORT:
         session.cut_short()
@@ -286,7 +297,8 @@ class BudgetTracker:
     ) -> None:
         """Record what is held as *session*'s unattached usage, if it is a TracedSession,
         and mark the trace's usage incomplete if any of it is, or if a call is still in
-        flight (an exception escaped before its usage came back).
+        flight (an exception escaped before its usage came back). The models named so far
+        (``served_models``) are recorded with it.
 
         Idempotent, since what it records is released, so :meth:`result` and an agent's
         ``finally`` can both call it. A trace already closed is left as it is (logged), so
@@ -310,6 +322,8 @@ class BudgetTracker:
                 session.record_unattached_usage(usage, cost_usd)
             if not complete:
                 session.mark_usage_incomplete()
+            if named := tuple(dict.fromkeys(filter(None, self.served_models))):
+                session.record_served_models(named)
         except SessionClosedError:
             logger.warning(
                 'Trace %s closed before its last messages and usage were recorded',
@@ -332,16 +346,17 @@ class BudgetTracker:
     ) -> AgentResult:
         """Snapshot accounting and the session's real actions without grading.
 
-        A reason that is nothing the policy did (``provider_error``, ``setup_error``)
-        also abandons the session, so whoever scores it gets no verdict, not a 0. Under a
-        TracedSession, usage no step took is recorded first (see :meth:`record_unattached`),
-        so the trace's totals are the episode's. A *final_text* goes to the session as the
-        agent's reply, for the final verifier to read (see :meth:`Session.reply`).
+        A reason that is nothing the policy did (``provider_error``, ``setup_error``,
+        ``model_mismatch``) also abandons the session, so whoever scores it gets no verdict,
+        not a 0. Under a TracedSession, usage no step took is recorded first (see
+        :meth:`record_unattached`), so the trace's totals are the episode's. A *final_text*
+        goes to the session as the agent's reply, for the final verifier to read (see
+        :meth:`Session.reply`).
         """
         self.record_unattached(session)
         if final_text:
             session.reply(final_text)
-        if reason in ('provider_error', 'setup_error'):
+        if reason in ('provider_error', 'setup_error', 'model_mismatch'):
             session.abandon(reason, error or reason)
         elif reason in CUT_SHORT:
             session.cut_short()

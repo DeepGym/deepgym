@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
@@ -38,6 +39,22 @@ AnthropicEffort = Literal['low', 'medium', 'high', 'xhigh', 'max']
 OpenAIEffort = Literal['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 ANTHROPIC_HOST = 'api.anthropic.com'
+
+# The date a dated snapshot of a model ends in: 'claude-x-20260101', 'gpt-x-2026-01-01'.
+SNAPSHOT_DATE = re.compile(r'-\d{4}(?:-\d{2}-\d{2}|\d{4})$')
+
+
+def same_model(requested: str, served: str) -> bool:
+    """Whether *served*, the model id a reply names, is the model *requested*.
+
+    That is the same id, whatever its case, or a dated snapshot of it
+    (``claude-x-20260101`` for ``claude-x``). A ``[1m]`` at the end of *requested* is
+    Claude Code's own way to ask for a longer context window, not part of the id. Any
+    other name is another model, a CLI's short alias such as ``opus`` included: request
+    the provider's model id.
+    """
+    wanted, served = requested.lower().removesuffix('[1m]'), served.lower()
+    return wanted in (served, SNAPSHOT_DATE.sub('', served))
 
 
 def anthropic_client(**options: Any) -> anthropic.Anthropic:

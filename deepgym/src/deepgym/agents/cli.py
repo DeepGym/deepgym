@@ -92,7 +92,7 @@ class _CliAgent(BaseModel):
             raise ValueError(f'{source} or api_key is required')
         if tracker.remaining_seconds <= 0:
             return tracker.result(session, 'time_budget')
-        events = CliEvents(self.provider, tracker, self.prices)
+        events = CliEvents(self.provider, tracker, self.prices, model=self.model)
         credential = source if self.provider == 'anthropic' else 'CODEX_API_KEY'
         request = CliRequest(
             argv=self._argv(task, budget),

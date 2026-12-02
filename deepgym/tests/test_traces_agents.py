@@ -17,10 +17,12 @@ from deepgym.traces import (
     AgentMeta,
     EnvFingerprint,
     Provenance,
+    Trace,
     TracedSession,
     TraceMessage,
     export_traces,
     load_trace,
+    read_summary,
 )
 from deepgym.traces.atif import to_atif
 
@@ -185,6 +187,83 @@ def test_cli_usage_is_recorded_as_the_agent_reports_it(tmp_path: Path) -> None:
     assert (trace.usage, trace.cost_usd) == (result.usage, result.cost.usd)
     assert result.cost.usd == prices.estimate(usage).usd
     assert trace.usage_complete
+
+
+def _claude_run(*models: str) -> CliExecution:
+    """A recorded Claude Code run: one reply by each of *models*, then a clean result."""
+    usage = {'input_tokens': 5, 'output_tokens': 4}
+    replies = [
+        {
+            'type': 'assistant',
+            'parent_tool_use_id': None,
+            'message': {'id': f'message-{number}', 'model': model, 'content': [], 'usage': usage},
+        }
+        for number, model in enumerate(models)
+    ]
+    total = {key: value * len(models) for key, value in usage.items()}
+    done = {'type': 'result', 'subtype': 'success', 'result': 'done', 'usage': total}
+    return CliExecution(
+        events=(*replies, done),
+        output='',
+        exit_code=0,
+        cli_version=SUPPORTED_CLIS['anthropic'].version,
+    )
+
+
+def _claude_code(model: str) -> ClaudeCodeAgent:
+    return ClaudeCodeAgent(
+        model=model, api_key='fixture-key-not-a-secret', allow_model_credentials=True
+    )
+
+
+def test_the_trace_names_the_models_that_answered(tmp_path: Path) -> None:
+    backend = RecordedBackend()
+    # The provider answers an alias with its dated snapshot: the same model.
+    backend.result = _claude_run('claude-opus-5-5-20261101', 'claude-opus-5-5-20261101')
+    with make_trace(tmp_path / 'served.jsonl', backend) as traced:
+        result = _claude_code('claude-opus-5-5').run(
+            traced, traced.start(), task='task', budget=Budget(max_seconds=60)
+        )
+
+    assert result.termination_reason == 'completed'
+    assert result.served_models == ('claude-opus-5-5-20261101',) * 2
+    events = [json.loads(line) for line in traced.path.read_text().splitlines()]
+    # Written once, however often the agent reports it.
+    assert [event['models'] for event in events if event['event'] == 'served_models'] == [
+        ['claude-opus-5-5-20261101']
+    ]
+    for agent in (
+        traced.trace.provenance.agent,
+        load_trace(traced.path).provenance.agent,
+        read_summary(traced.path).provenance.agent,
+    ):
+        assert agent.served_models == ('claude-opus-5-5-20261101',)
+
+
+def test_a_reply_from_another_model_leaves_the_trace_without_a_verdict(tmp_path: Path) -> None:
+    backend = RecordedBackend()
+    backend.result = _claude_run('claude-opus-5-5', 'claude-haiku-5-5', 'claude-opus-5-5')
+    with make_trace(tmp_path / 'mismatch.jsonl', backend) as traced:
+        result = _claude_code('claude-opus-5-5').run(
+            traced, traced.start(), task='task', budget=Budget(max_seconds=60)
+        )
+        graded = traced.score()
+
+    detail = 'Requested model claude-opus-5-5, but claude-haiku-5-5 answered'
+    assert (result.termination_reason, result.error) == ('model_mismatch', detail)
+    assert (graded.has_verdict, graded.error_type) == (False, 'model_mismatch')
+    assert graded.output == f'Not graded: {detail}'
+    trace = load_trace(traced.path)
+    assert trace.provenance.agent.served_models == ('claude-opus-5-5', 'claude-haiku-5-5')
+    assert trace.result == graded
+    assert not trace.has_verdict
+    # Not valid: an export of valid traces leaves it out.
+    report = export_traces([trace], 'jsonl', tmp_path / 'valid.jsonl', only_valid=True)
+    assert (report.written, report.skipped) == (0, {'no_verdict': 1})
+    # A trace from before the field still loads, with no model named.
+    before = trace.model_dump(mode='json') | {'schema_version': '1.4'}
+    del before['provenance']['agent']['served_models']
+    assert Trace.model_validate(before).provenance.agent.served_models == ()
 
 
 def test_an_error_escaping_a_cli_run_keeps_its_usage_marked_incomplete(

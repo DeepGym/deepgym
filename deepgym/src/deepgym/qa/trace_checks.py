@@ -251,6 +251,10 @@ NO_VERDICT_REASONS: dict[str, str] = {
         'The agent harness never started the model (its CLI was missing or refused to run), '
         'so there was nothing to grade.'
     ),
+    'model_mismatch': (
+        'Another model than the one requested answered, so the episode was not graded as '
+        "the requested model's."
+    ),
     'sandbox_error': (
         'The sandbox failed (it died, was evicted or could not run the code), so the verifier '
         'could not judge the episode.'

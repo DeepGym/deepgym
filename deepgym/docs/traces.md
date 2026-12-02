@@ -129,12 +129,19 @@ in the trace depends on the agent:
   redacted, as they are in tool results. It is recorded before the grade, so a grade that
   fails still leaves it. It is empty when the agent gave no reply, and null when none was
   recorded: an episode never scored, or a single-turn attempt.
+- **The models that answered:** `provenance.agent.served_models` has the model ids the
+  replies named, each once: an API agent's responses, or a CLI agent's output. A CLI
+  agent's reply from another model than the one requested ends the episode with no
+  verdict (`error_type` `model_mismatch`). The one exception is a safety reroute after
+  the first model output (any reasoning, message or action), which is scored; see
+  [Which model answered](agents.md#which-model-answered).
 
-Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.4); schema 1.0
-to 1.3 traces still load and export, without messages outside steps, 1.0 to 1.2 traces
-also without the final reply, and 1.0 and 1.1 traces also without usage. A deepgym
-release from before a schema version does not read its traces. Docker and Apple container
-report the image digest from the container, and Daytona from its snapshot; images Daytona
+Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.5); schema 1.0
+to 1.4 traces still load and export, without the models that answered, 1.0 to 1.3 traces
+also without messages outside steps, 1.0 to 1.2 traces also without the final reply, and
+1.0 and 1.1 traces also without usage. A deepgym release from before a schema version
+does not read its traces. Docker and Apple container report the image digest from the
+container, and Daytona from its snapshot; images Daytona
 builds, Modal, E2B and the local backend give a `digest_unavailable` reason instead.
 
 ## On disk

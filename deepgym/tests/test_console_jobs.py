@@ -328,7 +328,9 @@ class TestSessions:
 
         assert episode | {'termination': 'completed', 'passed': True, 'score': 1.0} == episode
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
-        assert trace.provenance.agent == AgentMeta(name='anthropic-tool', model='claude-test')
+        # The stand-in reply names the model 'test': the trace records who answered.
+        answered = AgentMeta(name='anthropic-tool', model='claude-test', served_models=('test',))
+        assert trace.provenance.agent == answered
         assert [step.action.action_type for step in trace.steps] == ['done']
         assert trace.has_verdict and trace.result.passed
 

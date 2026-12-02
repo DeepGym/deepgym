@@ -525,6 +525,8 @@ def test_traced_steps_and_result_carry_every_message(app, monkeypatch, tmp_path)
     assert API_KEY not in (tmp_path / 't.jsonl').read_text()
     assert all(API_KEY not in message.content for message in result.messages)
     trace = load_trace(tmp_path / 't.jsonl')
+    # Both replies name the same model: the trace names it once.
+    assert trace.provenance.agent.served_models == ('test',)
     first, done = trace.steps
     assert [m.role for m in first.messages] == ['system', 'user', 'assistant']
     assert json.loads(first.messages[-1].content)['usage']['input_tokens'] == 100

@@ -17,8 +17,10 @@ An agent that gives no reply leaves that file empty. See
 
 An episode that stops through nothing the policy did gets no verdict, never a 0:
 `termination_reason` is `provider_error` when the model provider or the network failed (a
-dropped or cut stream, a 5xx, 429 or overloaded error, our credentials refused) and
-`setup_error` when the harness never started the model (its CLI missing or refused). The
+dropped or cut stream, a 5xx, 429 or overloaded error, our credentials refused),
+`setup_error` when the harness never started the model (its CLI missing or refused) and
+`model_mismatch` when a CLI agent's reply came from another model than the one requested
+(see [Which model answered](#which-model-answered)). The
 session is then abandoned, so `run_episode`, or `score()` under `dg.trace()`, returns
 `has_verdict=False` with that `error_type`, whatever state the policy reached. Every other
 reason is scored, including a response the model itself cut at its output limit.
@@ -185,6 +187,41 @@ provenance. Their flags must match the adapters. The environment
 must allow `bash` or `cli`, and its backend must retain a separate network
 namespace. LocalBackend and provider-only network blocking without that namespace
 are refused. GUI-only environments cannot gain shell access via an agent adapter.
+
+### Which model answered
+
+The model you request and the model that writes the replies can differ: a provider can
+serve another model, and a proxy or a fallback can change it on the way. So a CLI agent
+reads the model's name from the CLI's own output and checks it.
+
+- **What is recorded.** `AgentResult.served_models` has the name on each reply, in order
+  (`None` for a reply that names none). The trace keeps each name once, in
+  `provenance.agent.served_models`. The API agents fill both from each response; only
+  the CLI agents check the name.
+- **Claude Code** names the model on every assistant message. Messages the CLI writes
+  itself (an API error, say) and the replies of subagents it starts are not counted; they
+  stay in the step's events.
+- **Codex** names no model in its output. It compares the model the provider served
+  with the one requested itself, and prints a `model rerouted` notice when they differ.
+  That notice is the only name a Codex run records, so an empty list there means the CLI
+  saw no reroute.
+- **What counts as the same model.** The requested id, in any case, or a dated snapshot
+  of it: `claude-x-20260101` or `gpt-x-2026-01-01` for `claude-x` or `gpt-x`. A `[1m]`
+  at the end of the requested id is ignored. Anything else is another model. That
+  includes a CLI's short alias such as `opus`: request the provider's model id.
+- **On a mismatch** the run stops at that reply. It ends as `model_mismatch` with no
+  verdict, and the result's `error` and the trace say which model was requested and
+  which answered. A trace without a verdict is left out by `--only-valid` exports. A run
+  the harness was already stopping (a budget ran out, or it hit the output limit) keeps
+  that reason: a reply that comes in after the stop does not change it.
+- **A safety reroute** is the one mismatch that can count against the model. Codex gives
+  the reason `HighRiskCyberActivity` when the provider's safety system moved the run to
+  another model. What decides is the first model output: any reasoning, message or
+  action. After it, the model's own content is in the conversation, so the conversation
+  set the reroute off. The run ends as `safety_check`, and the state it reached is
+  scored, as it is after a refusal. Before it, the task itself set the reroute off. The
+  run ends as `model_mismatch` with no verdict, and its `error` starts with
+  `Task triggers provider safety`, so the gym's owner can find the task and change it.
 
 ```python
 import os

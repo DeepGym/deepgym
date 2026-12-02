@@ -11,14 +11,16 @@ import pytest
 from pydantic import JsonValue, SecretStr
 
 from deepgym import DeepGym
-from deepgym.agents.base import Budget, BudgetTracker, TokenPrices
+from deepgym.agents.base import Budget, BudgetTracker, TokenPrices, play_episode
 from deepgym.agents.cli import ClaudeCodeAgent, CodexAgent
 from deepgym.agents.cli_events import CliEvents
+from deepgym.agents.providers import same_model
 from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.cli_runtime import CliExecution, CliRequest
 from deepgym.exceptions import ActionError, SandboxError
 from deepgym.models import Action, MultiTurnEnvironment, Observation, Trajectory
 from deepgym.sandboxes import ExecResult
+from deepgym.screen import ScreenAttempt
 from deepgym.session import SandboxBackend, Session, VerifierOutput
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -355,6 +357,169 @@ def test_unknown_event_is_preserved_by_caller_without_inventing_actions() -> Non
     events = parser('openai')
     assert events.consume({'type': 'future.event', 'payload': {'anything': True}}) is None
     assert events.tracker.turns == 0
+
+
+@pytest.mark.parametrize(
+    'requested,served,same',
+    [
+        ('claude-opus-5-5', 'claude-opus-5-5', True),
+        ('claude-opus-5-5', 'claude-opus-5-5-20261101', True),  # the alias's dated snapshot
+        ('gpt-6-astra', 'gpt-6-astra-2026-11-01', True),
+        ('gpt-6-astra', 'GPT-6-Astra', True),
+        ('claude-opus-5-5[1m]', 'claude-opus-5-5', True),  # Claude Code's longer context
+        ('claude-opus-5-5[1M]', 'claude-opus-5-5', True),  # in either case
+        ('claude-opus-5', 'claude-opus-5-5', False),  # a longer name is another model
+        ('claude-opus-5-5', 'claude-opus-5', False),
+        ('claude-opus-5-5', 'claude-opus-5-5-1', False),
+        ('claude-opus-5-5', 'claude-opus-5-5-20261101-v2', False),
+        ('claude-opus-5-5', 'claude-haiku-5-5', False),
+        ('opus', 'claude-opus-5-5', False),  # a CLI's alias proves nothing
+        ('gpt-6.astra', 'gpt-6-astra', False),  # the id is literal text, not a pattern
+    ],
+)
+def test_only_the_requested_model_or_its_dated_snapshot_is_the_same_model(
+    requested: str, served: str, same: bool
+) -> None:
+    assert same_model(requested, served) is same
+
+
+def reply(identity: str, model: str | None, **event: JsonValue) -> dict[str, JsonValue]:
+    """One Claude Code assistant event: a reply the provider says *model* wrote."""
+    usage = {'input_tokens': 1, 'output_tokens': 1}
+    message = {'id': identity, 'content': [], 'usage': usage} | ({'model': model} if model else {})
+    return {'type': 'assistant', 'parent_tool_use_id': None, 'message': message, **event}
+
+
+def test_claude_replies_name_the_models_that_answered() -> None:
+    events = CliEvents('anthropic', BudgetTracker(Budget()), model='claude-opus-5-5')
+    stream_ = [
+        reply('one', 'claude-opus-5-5-20261101'),
+        reply('one', 'claude-opus-5-5-20261101'),  # the same reply, sent again as it grows
+        reply('two', 'claude-haiku-5-5', parent_tool_use_id='toolu_1'),  # a subagent's
+        reply('three', '<synthetic>'),  # written by the CLI itself, such as an API error
+        reply('four', None),  # names no model
+        reply('five', 'claude-opus-5-5-20261101'),
+    ]
+    assert [events.consume(event) for event in stream_] == [None] * 6
+    assert events.tracker.served_models == [
+        'claude-opus-5-5-20261101',
+        None,
+        'claude-opus-5-5-20261101',
+    ]
+    assert events.mismatch is None
+
+
+def test_a_reply_from_another_model_stops_the_run_as_a_mismatch() -> None:
+    events = CliEvents('anthropic', BudgetTracker(Budget()), model='claude-opus-5-5')
+    assert events.consume(reply('one', 'claude-opus-5-5')) is None
+    assert events.consume(reply('two', 'claude-sonnet-5-5')) == 'model_mismatch'
+    # Nothing after it makes the run the requested model's: not its own model, not a clean end.
+    usage = {'input_tokens': 3, 'output_tokens': 3}
+    done = {'type': 'result', 'subtype': 'success', 'result': 'done', 'usage': usage}
+    assert events.consume(reply('three', 'claude-opus-5-5')) == 'model_mismatch'
+    assert events.consume(done) == 'model_mismatch'
+    assert events.finish(0, None) == 'model_mismatch'
+    assert events.error == 'Requested model claude-opus-5-5, but claude-sonnet-5-5 answered'
+    assert events.tracker.served_models == [
+        'claude-opus-5-5',
+        'claude-sonnet-5-5',
+        'claude-opus-5-5',
+    ]
+    assert 'incomplete observed CLI subtotal' in events.tracker.cost.provenance
+
+
+@pytest.mark.parametrize(
+    'stop,budget',
+    [
+        ('turn_budget', Budget(max_turns=1)),
+        ('time_budget', Budget(max_seconds=1e-100)),
+        ('output_limit', Budget(stop_on_output_limit=True)),
+    ],
+)
+def test_a_stop_already_requested_outranks_a_later_mismatch(stop: str, budget: Budget) -> None:
+    events = CliEvents('anthropic', BudgetTracker(budget), model='claude-opus-5-5')
+    first = reply('one', 'claude-opus-5-5')
+    first['message']['stop_reason'] = 'max_tokens'  # stops only a run told to stop on it
+    assert events.consume(first) == stop
+    # The harness is already ending the run: a reply still on its way changes nothing.
+    assert events.consume(reply('two', 'claude-sonnet-5-5')) == stop
+    assert events.finish(-9, stop) == stop
+    assert events.error is None
+    assert events.tracker.served_models == ['claude-opus-5-5', 'claude-sonnet-5-5']
+
+
+def test_claude_replies_are_not_checked_without_a_requested_model() -> None:
+    events = parser('anthropic')
+    assert events.consume(reply('one', 'claude-sonnet-5-5')) is None
+    assert events.tracker.served_models == ['claude-sonnet-5-5']
+
+
+def test_codex_names_a_model_only_when_the_provider_rerouted() -> None:
+    events = CliEvents('openai', BudgetTracker(Budget()), PRICES, model='gpt-6-astra')
+    for event in stream('codex'):
+        assert events.consume(event) is None
+    assert events.finish(0, None) == 'completed'
+    assert events.tracker.served_models == []
+
+
+REROUTED = 'model rerouted: gpt-6-astra -> gpt-6-mini ({})'
+ANOTHER_ANSWERED = 'Requested model gpt-6-astra, but gpt-6-mini answered ({})'
+SAFETY = 'HighRiskCyberActivity'  # the reason Codex gives for a safety reroute
+RAN = stream('codex')[3]  # a command the model ran
+# Reasoning alone, no action: the model's own content is in the conversation all the same.
+THOUGHT: dict[str, JsonValue] = {
+    'type': 'item.completed',
+    'item': {'id': 'thought', 'type': 'reasoning', 'text': 'Reading the task first.'},
+}
+
+
+def notice(message: str) -> dict[str, JsonValue]:
+    """One Codex error item: a notice the CLI wrote itself, not the model's output."""
+    return {'type': 'item.completed', 'item': {'id': message, 'type': 'error', 'message': message}}
+
+
+@pytest.mark.parametrize(
+    'own,why,reason,flag',
+    [
+        # The provider's safety system moved the run. After the first model output, any
+        # reasoning, message or action, the conversation set that off; before, the task did.
+        (RAN, SAFETY, 'safety_check', ''),
+        (THOUGHT, SAFETY, 'safety_check', ''),
+        (None, SAFETY, 'model_mismatch', 'Task triggers provider safety: '),
+        # Any other reroute is another model answering, whenever it comes.
+        (RAN, 'AnotherReason', 'model_mismatch', ''),
+        (None, 'AnotherReason', 'model_mismatch', ''),
+    ],
+)
+def test_a_codex_safety_reroute_is_a_safety_check_only_after_the_models_own_output(
+    own: dict[str, JsonValue] | None, why: str, reason: str, flag: str
+) -> None:
+    events = CliEvents('openai', BudgetTracker(Budget()), PRICES, model='gpt-6-astra')
+    said, done = stream('codex')[4:]
+    assert events.consume(notice('stream error: reconnecting')) is None  # not the model's
+    if own:
+        assert events.consume(own) is None
+    assert events.consume(notice(REROUTED.format(why))) == reason
+    # Nothing after it changes how the run ended, or why.
+    failed = {'type': 'turn.failed', 'error': {'message': 'stopped'}}
+    assert [events.consume(event) for event in (said, failed, done)] == [reason] * 3
+    assert events.finish(-9, reason) == reason
+    assert events.error == flag + ANOTHER_ANSWERED.format(why)
+    assert events.tracker.served_models == ['gpt-6-mini']
+
+
+def test_only_the_models_own_output_counts_as_its_answer() -> None:
+    claude = parser('anthropic')
+    claude.consume(reply('one', '<synthetic>'))  # the CLI's own error text
+    assert not claude._answered
+    claude.consume(reply('two', 'claude-opus-5-5'))
+    assert claude._answered
+
+    codex = parser('openai')
+    codex.consume(notice('stream error: reconnecting'))
+    assert not codex._answered
+    codex.consume(THOUGHT)
+    assert codex._answered
 
 
 class RecordingSession:
@@ -726,6 +891,63 @@ def test_finalization_preserves_unknown_state_after_partial_cli_failure(
     assert action.events == (partial,)
     assert backend.events == ['setup', 'mutated', 'stop']
     assert not backend.writer_alive
+
+
+@pytest.mark.parametrize(
+    'own',
+    [
+        pytest.param(RAN, id='a command'),
+        pytest.param(THOUGHT, id='reasoning only, no action'),
+        pytest.param(None, id='no output'),
+    ],
+)
+def test_an_episode_a_safety_reroute_ended_is_judged_only_after_the_models_own_output(
+    own: dict[str, JsonValue] | None,
+) -> None:
+    rerouted = notice(REROUTED.format(SAFETY))
+    events = (own, rerouted) if own else (rerouted,)
+
+    class ReroutedBackend(SetupWriterBackend):
+        def run_cli(
+            self, request: CliRequest, consume: Callable[[dict[str, JsonValue]], str | None]
+        ) -> CliExecution:
+            stop = [consume(event) for event in events][-1]
+            return CliExecution(
+                events=events,
+                output='',
+                exit_code=-9,
+                stop_reason=stop,
+                cli_version=request.supported_version,
+            )
+
+    backend = ReroutedBackend()
+    environment = MultiTurnEnvironment(
+        task='task', cli_provider_egress=True, final_verifier_code='return 1.0'
+    )
+    agent = CodexAgent(model='gpt-6-astra', api_key='fixture-key', allow_model_credentials=True)
+
+    result, grade = play_episode(Session(environment, backend), agent, task='task', budget=Budget())
+    screened = ScreenAttempt.from_result(
+        grade,
+        'trace',
+        termination_reason=result.termination_reason,
+        requested_model='gpt-6-astra',
+        served_models=result.served_models,
+    )
+
+    detail = ANOTHER_ANSWERED.format(SAFETY)
+    if own:  # the conversation set it off: judged on the state reached, like a refusal
+        assert (result.termination_reason, result.error) == ('safety_check', detail)
+        assert grade.has_verdict and 'verify' in backend.events
+        assert (screened.score, screened.reason) == (0.0, 'safety_check')
+    else:  # the task itself did: no verdict, and the reason says so to the gym's owner
+        detail = f'Task triggers provider safety: {detail}'
+        assert (result.termination_reason, result.error) == ('model_mismatch', detail)
+        assert (grade.has_verdict, grade.error_type) == (False, 'model_mismatch')
+        assert grade.output == f'Not graded: {detail}'
+        assert 'verify' not in backend.events
+        assert (screened.score, screened.reason) == (None, 'model_mismatch')
+    assert result.served_models == ('gpt-6-mini',)
 
 
 @pytest.mark.parametrize('reason', ['cost_budget', 'time_budget'])

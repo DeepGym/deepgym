@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 import statistics
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -12,6 +11,7 @@ from typing import Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from deepgym.agents.providers import SNAPSHOT_DATE
 from deepgym.models import Environment, MultiTurnEnvironment, RunResult
 from deepgym.passk import task_difficulty
 from deepgym.traces.schema import Trace, TraceMessage, environment_sha256
@@ -21,7 +21,6 @@ Band = Literal['learnable', 'solved', 'out_of_reach', 'flat_partial', 'unmeasure
 GATE_THRESHOLD = 0.90
 """Rule 17 retires a task when either model earns at least this reward."""
 
-_SNAPSHOT_DATE = re.compile(r'-\d{4}(?:-\d{2}-\d{2}|\d{4})$')
 _POLICY_FAILURES = frozenset({'output_limit', 'refusal', 'safety_check', 'error'})
 
 
@@ -71,8 +70,8 @@ def _model_identity(
     if not names:
         return 'unreported'
     # Some APIs echo an alias and others return its dated snapshot.
-    snapshots = {name for name in names if _SNAPSHOT_DATE.search(name)}
-    aliases = {_SNAPSHOT_DATE.sub('', name) for name in snapshots}
+    snapshots = {name for name in names if SNAPSHOT_DATE.search(name)}
+    aliases = {SNAPSHOT_DATE.sub('', name) for name in snapshots}
     if resolved in names and requested:
         aliases.add(requested)
     concrete = names - (aliases - snapshots)
@@ -80,7 +79,7 @@ def _model_identity(
         return 'changed'
     reported = next(iter(concrete or names))
     expected = resolved or requested
-    if expected and _SNAPSHOT_DATE.search(expected) and snapshots and expected != reported:
+    if expected and SNAPSHOT_DATE.search(expected) and snapshots and expected != reported:
         return 'mismatch'
     if resolved and reported not in (resolved, requested) and resolved not in aliases:
         return 'mismatch'
@@ -290,7 +289,7 @@ def screen_task(
                 (
                     model_id
                     for model_id in attempt.served_models
-                    if model_id and _SNAPSHOT_DATE.search(model_id)
+                    if model_id and SNAPSHOT_DATE.search(model_id)
                 ),
                 None,
             )

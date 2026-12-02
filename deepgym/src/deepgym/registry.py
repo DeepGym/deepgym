@@ -6,8 +6,8 @@ import importlib.resources
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
-from pathlib import Path
+from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path, PurePosixPath
 from string import Template
 
 from deepgym.computer_use import ComputerUseEnvironment
@@ -285,6 +285,14 @@ _IGNORED_NAMES = frozenset({'__pycache__', '.git', '.DS_Store'})
 """File and directory names that are never part of an environment folder."""
 
 
+def _walk_files(root: Path) -> Iterator[str]:
+    """Yield the POSIX path below *root* of each file under it, skipping :data:`_IGNORED_NAMES`."""
+    for path in sorted(root.rglob('*')):
+        rel = path.relative_to(root)
+        if path.is_file() and not _IGNORED_NAMES.intersection(rel.parts):
+            yield rel.as_posix()
+
+
 def _read_text_files(root: Path, prefix: str = '') -> dict[str, str]:
     """Map every text file under *root* (skipping :data:`_IGNORED_NAMES`) to its contents.
 
@@ -294,13 +302,10 @@ def _read_text_files(root: Path, prefix: str = '') -> dict[str, str]:
     """
     real = root.resolve()
     files = {}
-    for path in sorted(root.rglob('*')):
-        rel = path.relative_to(root)
-        if not path.is_file() or _IGNORED_NAMES.intersection(rel.parts):
-            continue
-        if not path.resolve().is_relative_to(real):
-            raise ValueError(f'{rel.as_posix()} links outside {root.name}; copy the file in')
-        files[f'{prefix}{rel.as_posix()}'] = path.read_text(encoding='utf-8')
+    for rel in _walk_files(root):
+        if not (root / rel).resolve().is_relative_to(real):
+            raise ValueError(f'{rel} links outside {root.name}; copy the file in')
+        files[f'{prefix}{rel}'] = (root / rel).read_text(encoding='utf-8')
     return files
 
 
@@ -417,7 +422,10 @@ def _load_multi_turn_env(env_dir: Path, settings: dict) -> MultiTurnEnvironment:
     support = read_support_files(env_dir, settings.get('support_files', []))
     verifier = (env_dir / 'verifier.py').read_text(encoding='utf-8')
     parts = [split_future_imports(source) for source in [*support.values(), verifier]]
-    support_paths = {(env_dir / rel).resolve() for rel in settings.get('support_files', [])}
+    support_paths = {
+        (env_dir / rel).resolve()
+        for _, rel in support_file_paths(env_dir, settings.get('support_files', []))
+    }
     setup_path = env_dir / 'setup.sh'
     return MultiTurnEnvironment(
         name=env_dir.name,
@@ -477,10 +485,15 @@ def read_task_prompt(env_dir: Path, metadata: dict | None = None) -> str:
     if metadata is None:
         path = env_dir / 'metadata.json'
         metadata = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
-    for rel in metadata.get('prompt_files', []):
+    prompt_files = metadata.get('prompt_files', [])
+    if not prompt_files:
+        return task
+    # A prompt file may be listed by itself or sit under a listed folder.
+    listed = {rel for _, rel in support_file_paths(env_dir, metadata.get('support_files', []))}
+    for rel in prompt_files:
         path = env_dir.resolve() / rel
         if (
-            rel not in metadata.get('support_files', [])
+            rel not in listed
             or not Path(rel).is_relative_to('repo')
             or path != path.resolve()
             or not path.is_file()
@@ -601,25 +614,55 @@ def _load_repo_patch_env(
     )
 
 
+def support_file_paths(env_dir: Path, entries: list[str]) -> list[tuple[str, str]]:
+    """Expand metadata.json ``support_files`` *entries* to a (place, path) pair per file.
+
+    *place* is where the file goes next to the verifier; *path* is where it is, relative to
+    *env_dir*. An entry that names a file is placed by its base name. An entry that names a
+    folder stands for every file under it (as :func:`_walk_files` finds them), each placed
+    at its path below that folder, so files of one name in different folders stay apart.
+    """
+    pairs = []
+    for entry in entries:
+        if (env_dir / entry).is_dir():
+            pairs += [
+                (rel, PurePosixPath(entry, rel).as_posix()) for rel in _walk_files(env_dir / entry)
+            ]
+        else:
+            pairs.append(((env_dir / entry).resolve().name, entry))
+    return pairs
+
+
 def read_support_files(env_dir: Path, paths: list[str]) -> dict[str, str]:
-    """Load helper modules listed in metadata, keyed by file name.
+    """Load the support files listed in metadata, keyed by their place next to the verifier.
 
     Paths are relative to the env directory and may point at shared code
     elsewhere in the same environments root (e.g. ``../_shared/scoring.py``).
+    :func:`support_file_paths` gives each file its place.
 
     Raises:
-        ValueError: If a path escapes the environments root or two names collide.
+        ValueError: If a file is outside the environments root, two take one place, or
+            one is not UTF-8 text.
     """
     roots = [_get_builtin_envs_path().resolve(), _get_cache_dir().resolve()]
     root = next((r for r in roots if env_dir.resolve().is_relative_to(r)), env_dir.resolve())
     files: dict[str, str] = {}
-    for rel in paths:
+    for place, rel in support_file_paths(env_dir, paths):
         path = (env_dir / rel).resolve()
         if not path.is_relative_to(root) or not path.is_file():
             raise ValueError(f'support file {rel!r} for {env_dir.name} is not a file under {root}')
-        if path.name in files:
-            raise ValueError(f'two support files for {env_dir.name} are named {path.name!r}')
-        files[path.name] = path.read_text(encoding='utf-8')
+        if place in files:
+            raise ValueError(
+                f'two support files for {env_dir.name} are named {place!r}; list their folder '
+                'instead, so each file keeps its path below it'
+            )
+        try:
+            files[place] = path.read_text(encoding='utf-8')
+        except UnicodeDecodeError as exc:
+            raise ValueError(
+                f'support file {rel!r} for {env_dir.name} is not UTF-8 text; list the text '
+                'files the verifier needs one by one, or keep other files out of the folder'
+            ) from exc
     return files
 
 

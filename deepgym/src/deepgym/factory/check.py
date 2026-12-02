@@ -35,7 +35,7 @@ from deepgym.qa.checks import (
     single_turn_checks_with_results,
 )
 from deepgym.qa.report import QACheck
-from deepgym.registry import load_environment_dir, read_support_files
+from deepgym.registry import load_environment_dir, read_support_files, support_file_paths
 from deepgym.verifier_lint import lint_verifier
 from deepgym.verifier_template import detect_verifier_mode
 
@@ -160,11 +160,12 @@ def lint_env(env_dir: Path) -> list[str]:
     if not path.is_file():
         return []
     metadata, _ = _metadata_check(env_dir)
-    support = {
-        rel: (env_dir / rel).read_text(encoding='utf-8')
-        for rel in (metadata.support_files if metadata else [])
-        if (env_dir / rel).is_file()
-    }
+    support = {}
+    for _, rel in support_file_paths(env_dir, metadata.support_files if metadata else []):
+        try:
+            support[rel] = (env_dir / rel).read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):  # missing or not text: the files check says so
+            continue
     prepended = metadata is not None and metadata.type in ('multi-turn', 'computer-use')
     try:
         warnings = lint_verifier(path.read_text(encoding='utf-8'), support, prepended=prepended)

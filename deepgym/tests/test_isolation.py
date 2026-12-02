@@ -180,6 +180,35 @@ def test_a_run_the_solution_used_up_stays_a_timeout(
             solution_runtime.run_solution(str(script), timeout=5)
 
 
+@pytest.mark.parametrize('left_at_the_read', [60, -1])
+def test_a_run_used_up_on_the_solutions_text_is_its_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left_at_the_read: int
+) -> None:
+    from deepgym import solution_runtime
+
+    script = tmp_path / 'solution.py'
+    script.write_text('VALUE = 1\n', encoding='utf-8')
+    monkeypatch.setattr(solution_runtime, '_consulted', False)
+    monkeypatch.setattr(solution_runtime, '_source_read', False)
+    monkeypatch.setenv('DEEPGYM_PYTHON', '/nonexistent/python')  # no solution code can start
+    monkeypatch.setenv('DEEPGYM_DEADLINE', str(time.time() + left_at_the_read))
+    solution_runtime.solution_source(str(script))
+    # The verifier is busy with that text (a diff it applies, say) until the run is over.
+    monkeypatch.setenv('DEEPGYM_DEADLINE', str(time.time() - 1))
+
+    # With time left when it was read, the solution's text used the run up: its timeout.
+    # Read after the time was gone, it used nothing: the machine could not start it.
+    error = (
+        solution_runtime.SolutionTimeoutError
+        if left_at_the_read > 0
+        else solution_runtime.LaunchError
+    )
+    with pytest.raises(error):
+        solution_runtime.run_solution(str(script))
+    with pytest.raises(error):
+        solution_runtime.load_files({'solution.py': 'VALUE = 1\n'}, 'solution.py')
+
+
 def test_run_solution_tells_a_launch_failure_from_the_script_failing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -785,6 +814,59 @@ class TestRegistrySupportFiles:
         (tmp_path / 'cache').mkdir()
         (tmp_path / 'outside.py').write_text('SECRET = 1\n')
         self._bench(tmp_path / 'cache' / 'bench', ['../../../outside.py'])
+        with pytest.raises(ValueError, match='not a file under'):
+            load_environment('bench/env1')
+
+    def _repo(self, env_dir) -> None:
+        """A repo with a package and a sub-package: two files named __init__.py."""
+        (env_dir / 'repo' / 'pkg' / 'sub').mkdir(parents=True)
+        (env_dir / 'repo' / 'top.py').write_text('TOP = 1\n')
+        (env_dir / 'repo' / 'pkg' / '__init__.py').write_text('PKG = 1\n')
+        (env_dir / 'repo' / 'pkg' / 'sub' / '__init__.py').write_text('SUB = 1\n')
+
+    def test_a_listed_folder_keeps_each_file_at_its_path_below_it(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: tmp_path)
+        self._bench(tmp_path / 'bench', ['repo', '../_shared/scoring.py'])
+        self._repo(tmp_path / 'bench' / 'env1')
+        cache = tmp_path / 'bench' / 'env1' / 'repo' / 'pkg' / '__pycache__'
+        cache.mkdir()
+        (cache / 'sub.pyc').write_bytes(b'\0')  # skipped, as in any environment folder
+
+        env = load_environment('bench/env1')
+
+        assert env.support_files == {
+            'top.py': 'TOP = 1\n',
+            'pkg/__init__.py': 'PKG = 1\n',
+            'pkg/sub/__init__.py': 'SUB = 1\n',
+            'scoring.py': 'def score(x):\n    return float(x == 4)\n',  # a file: its name
+        }
+
+    @pytest.mark.parametrize(
+        'support',
+        [['repo/pkg/__init__.py', 'repo/pkg/sub/__init__.py'], ['repo/pkg', 'repo/pkg/sub']],
+    )
+    def test_two_support_files_in_one_place_say_to_list_their_folder(
+        self, support: list[str], tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: tmp_path)
+        self._bench(tmp_path / 'bench', support)
+        self._repo(tmp_path / 'bench' / 'env1')
+        with pytest.raises(ValueError, match="named '__init__.py'.* list their folder instead"):
+            load_environment('bench/env1')
+
+    @pytest.mark.parametrize('support', ['../../../outside', 'repo'])
+    def test_a_listed_folder_cannot_bring_in_a_file_from_outside_the_root(
+        self, support: str, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: tmp_path / 'cache')
+        (tmp_path / 'outside').mkdir()
+        (tmp_path / 'outside' / 'secret.py').write_text('SECRET = 1\n')
+        self._bench(tmp_path / 'cache' / 'bench', [support])
+        repo = tmp_path / 'cache' / 'bench' / 'env1' / 'repo'
+        repo.mkdir()
+        (repo / 'link.py').symlink_to(tmp_path / 'outside' / 'secret.py')
         with pytest.raises(ValueError, match='not a file under'):
             load_environment('bench/env1')
 

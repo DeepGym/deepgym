@@ -46,6 +46,12 @@
   controls themselves call `deepgym.qa.settled_baseline`. See
   `docs/authoring/qa-gate.md`.
 
+- `support_files` in `metadata.json` takes folders. Every file under a listed folder is placed next to the verifier at its path below that folder, so a repo with two files of one name, such as `pkg/__init__.py` and `pkg/sub/__init__.py`, can be a repo-patch environment. A listed file is still placed by its name alone, and two listed files of one name still fail to load, now with an error that says to list their folder. `deepgym check`, its lint and approvals read listed folders too, and a `prompt_files` entry may sit under a listed folder. A support file that is not UTF-8 text fails the load with an error that names it. The repo-patch scaffold lists the folder `repo`.
+
+- `apply_patch` applies a hunk whose header names the wrong line, the way `patch` does. When a hunk's context and removed lines don't match at the line its header names, it applies at the nearest line where they all match exactly. Hunks stay in order, and a hunk that only adds lines is never moved. A patch that applied before applies the same way. A patch with many sections for one file no longer reads the file again for each section.
+
+- A verifier that reads the answer with `solution_source` and then runs out of time before the solution starts (on a diff that takes too long to apply, say) ends as a judged 0 with `solution_timeout`. Such a run used to end with no verdict (`sandbox_error`) when the verifier got to the solution after the time limit but before the run was stopped.
+
 - Native repo-patch QA now requires execution evidence on every reference replay.
   Mutation testing applies behavioral edits to the fixed Python files and grades
   each resulting diff. Recheck older approvals under the new rules.

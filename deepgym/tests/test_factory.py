@@ -28,6 +28,7 @@ from deepgym.factory.approval import (
 )
 from deepgym.factory.check import check_env, lint_env, protocol_check
 from deepgym.factory.scaffold import KINDS, scaffold
+from deepgym.harbor import export_environment
 from deepgym.integrations.zai import ZaiChatClient
 from deepgym.judge import local_runs_root
 from deepgym.models import CaseResult, RunResult
@@ -214,6 +215,46 @@ def test_every_scaffold_passes_check(kind: str, tmp_path: Path, local_dg: DeepGy
         **({} if kind == 'multi-turn' else single_turn),
         'protocol': 'pass',
     }
+
+
+def test_a_repo_with_two_files_of_one_name_is_a_repo_patch_gym(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    path = scaffold('pkg_demo', 'repo-patch', tmp_path)
+    package = path / 'repo' / 'pkg'
+    (package / 'sub').mkdir(parents=True)
+    (path / 'repo' / 'runs.py').rename(package / 'sub' / '__init__.py')  # the code to fix
+    (package / '__init__.py').write_text('from .sub import longest_run\n', encoding='utf-8')
+    metadata = json.loads((path / 'metadata.json').read_text(encoding='utf-8'))
+    metadata['support_files'] = ['variants.py', 'repo']  # the folder: each file keeps its path
+    (path / 'metadata.json').write_text(json.dumps(metadata), encoding='utf-8')
+    verifier = (path / 'verifier.py').read_text(encoding='utf-8')
+    verifier = verifier.replace("('runs.py',)", "('pkg/__init__.py', 'pkg/sub/__init__.py')")
+    verifier = verifier.replace("ENTRY = 'runs.py'", "ENTRY = 'pkg/__init__.py'")
+    (path / 'verifier.py').write_text(verifier, encoding='utf-8')
+    reference = path / 'reference_solution.diff'
+    reference.write_text(reference.read_text().replace('runs.py', 'pkg/sub/__init__.py'))
+
+    env = load_environment_dir(path)
+    result = local_dg.run(env, env.reference_solution)
+
+    assert result.score == 1.0, result.output
+    assert set(_statuses(check_env(path, local_dg)).values()) == {'pass', 'skip'}
+    judge = export_environment(env, tmp_path / 'harbor') / 'tests' / 'deepgym' / 'judge'
+    assert (judge / 'pkg' / 'sub' / '__init__.py').is_file()
+
+
+def test_check_names_a_file_under_a_listed_folder_that_is_not_text(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    path = scaffold('env', 'repo-patch', tmp_path)
+    (path / 'repo' / 'logo.png').write_bytes(b'\x89PNG\r\n')
+
+    checks = {check.name: check for check in check_env(path, local_dg)}
+
+    assert checks['files'].status == 'fail'
+    assert "support file 'repo/logo.png' for env is not UTF-8 text" in checks['files'].details
+    assert lint_env(path) == []  # the lint leaves that file to the files check
 
 
 def test_check_reports_missing_files_and_bad_metadata(tmp_path: Path, local_dg: DeepGym) -> None:
@@ -428,6 +469,19 @@ def test_the_lint_does_not_count_a_line_the_diff_only_moves(tmp_path: Path) -> N
 
     (leak,) = lint_env(path)
     assert leak.startswith('task.md: shows every line reference_solution.diff adds (1)')
+
+
+def test_lint_env_covers_the_files_of_a_listed_support_folder(tmp_path: Path) -> None:
+    path = scaffold('env', 'function', tmp_path)
+    (path / 'helpers').mkdir()
+    (path / 'helpers' / 'scoring.py').write_text('import importlib.util\n', encoding='utf-8')
+    metadata = json.loads((path / 'metadata.json').read_text(encoding='utf-8'))
+    metadata['support_files'].append('helpers')  # placed next to the verifier as scoring.py
+    (path / 'metadata.json').write_text(json.dumps(metadata), encoding='utf-8')
+    verifier = path / 'verifier.py'
+    verifier.write_text(verifier.read_text(encoding='utf-8') + 'import scoring\n', encoding='utf-8')
+
+    assert lint_env(path) == ['helpers/scoring.py:1 imports importlib.util']
 
 
 @pytest.mark.parametrize('kind', ['function', 'repo-patch'])
@@ -1088,6 +1142,22 @@ def test_a_multi_turn_agent_never_gets_reference_answers(tmp_path: Path) -> None
     assert not {'reference_solution.py', 'reference_actions.json'} & set(env.files)
 
 
+def test_a_multi_turn_agent_never_gets_the_files_of_a_listed_support_folder(
+    tmp_path: Path,
+) -> None:
+    path = scaffold('env', 'multi-turn', tmp_path)
+    (path / 'helpers').mkdir()
+    (path / 'helpers' / 'answers.py').write_text('ANSWER = 42\n', encoding='utf-8')
+    metadata = json.loads((path / 'metadata.json').read_text(encoding='utf-8'))
+    metadata['support_files'].append('helpers')
+    (path / 'metadata.json').write_text(json.dumps(metadata), encoding='utf-8')
+
+    env = load_environment_dir(path)
+
+    assert 'runs.py' in env.files and 'helpers/answers.py' not in env.files
+    assert 'ANSWER = 42\n' in env.final_verifier_code  # prepended, like a listed file
+
+
 def test_a_multi_turn_folder_never_stages_a_file_that_links_outside(tmp_path: Path) -> None:
     path = scaffold('env', 'multi-turn', tmp_path)
     secret = tmp_path / 'secret.txt'
@@ -1118,13 +1188,17 @@ def test_content_hashes_cover_every_listed_support_file(tmp_path: Path) -> None:
     (tmp_path / 'shared.py').write_text('X = 1\n', encoding='utf-8')
     (path / '__pycache__').mkdir()
     (path / '__pycache__' / 'scoring.py').write_text('Y = 1\n', encoding='utf-8')
+    (tmp_path / 'lib' / 'pkg').mkdir(parents=True)  # a listed folder: every file under it
+    (tmp_path / 'lib' / 'pkg' / '__init__.py').write_text('Z = 1\n', encoding='utf-8')
     metadata = json.loads((path / 'metadata.json').read_text(encoding='utf-8'))
-    metadata['support_files'] += ['../shared.py', '__pycache__/scoring.py']
+    metadata['support_files'] += ['../shared.py', '__pycache__/scoring.py', '../lib']
     (path / 'metadata.json').write_text(json.dumps(metadata), encoding='utf-8')
     approve(path, _passing_report(), 'Jane', content_hashes(path), [])
 
     (tmp_path / 'shared.py').write_text('X = 2\n', encoding='utf-8')
     (path / '__pycache__' / 'scoring.py').write_text('Y = 2\n', encoding='utf-8')
+    (tmp_path / 'lib' / 'pkg' / '__init__.py').write_text('Z = 2\n', encoding='utf-8')
 
-    assert 'changed: ../shared.py, __pycache__/scoring.py' in approval_check(path).details
+    changed = 'changed: ../lib/pkg/__init__.py, ../shared.py, __pycache__/scoring.py'
+    assert changed in approval_check(path).details
     assert approval_check(path).status == 'fail'  # an unreadable record never passes

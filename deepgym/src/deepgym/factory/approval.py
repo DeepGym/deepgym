@@ -36,6 +36,7 @@ from deepgym.qa.report import (
     QAReport,
     write_atomically,
 )
+from deepgym.registry import support_file_paths
 from deepgym.verifier_lint import ADVISORY_NOTE
 
 APPROVAL_FILE = 'approval.json'
@@ -141,10 +142,10 @@ def content_hashes(env_dir: Path) -> dict[str, str]:
     That is every file under *env_dir*, hidden or not, ``__pycache__`` and nested
     ``.git`` directories included (a loader such as Harbor's uploads whole
     directories), except approval.json and the folder's own top-level ``.git``; plus
-    each support file metadata.json lists, even one outside the folder (keyed by its
-    listed path). A symlink, to a file or a directory, is recorded as a link, never
-    followed: approved folders hold none (see :func:`snapshot`), so adding one stales
-    the approval.
+    each support file metadata.json lists, by itself or in a listed folder, even one
+    outside the folder (keyed by its path from the folder). A symlink, to a file or a
+    directory, is recorded as a link, never followed: approved folders hold none (see
+    :func:`snapshot`), so adding one stales the approval.
     """
     hashes = {}
     for path in sorted(env_dir.rglob('*')):
@@ -158,7 +159,7 @@ def content_hashes(env_dir: Path) -> dict[str, str]:
         elif path.is_file():
             hashes[rel.as_posix()] = _digest(path)
     root = env_dir.resolve()
-    for listed in _support_files(env_dir):
+    for _, listed in support_file_paths(env_dir, _support_files(env_dir)):
         path = (env_dir / listed).resolve()
         if path.is_file():
             key = path.relative_to(root).as_posix() if path.is_relative_to(root) else listed

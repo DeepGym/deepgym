@@ -56,6 +56,7 @@ from __future__ import annotations
 import atexit
 import base64
 import builtins
+import collections
 import contextlib
 import errno
 import functools
@@ -517,6 +518,8 @@ def _start_signal() -> Iterator[
 
 
 _consulted = False
+# The verifier read the solution's text (solution_source) while the run had time left.
+_source_read = False
 _preflight_passed = False
 # The preflight's floor: less free space than this before the solution runs is the sandbox's.
 _MIN_FREE_BYTES = 16 << 20
@@ -679,6 +682,13 @@ def _call_timeout() -> float:
     return min(float(os.environ.get('DEEPGYM_CASE_TIMEOUT', '10')), _remaining())
 
 
+def _spent() -> bool:
+    """Whether the verifier used up the run on the solution's text: a diff that takes too
+    long to apply, say. That is the solution's timeout, as when its own code uses the run
+    up, and not a failure to start it."""
+    return _source_read and _remaining() <= 0
+
+
 def _session_workspace() -> str | None:
     """A session verifier works inside the agent's directory; a single-turn judge does not."""
     workspace = os.environ.get('DEEPGYM_POLICY_DIR', '').partition(os.pathsep)[0]
@@ -805,8 +815,9 @@ def run_solution(
     127.0.0.1 at that port; the rest of the network stays unreachable.
 
     Raises:
-        subprocess.TimeoutExpired: If it runs past *timeout* (default: the case timeout);
-            a :class:`SolutionError` too.
+        subprocess.TimeoutExpired: If it runs past *timeout* (default: the case timeout),
+            or the run was out of time before it started and the verifier had read the
+            solution's text (see :func:`solution_source`); a :class:`SolutionError` too.
         LaunchError: If the process can't be started, or never got Python going, before
             any solution code has run; after that, a :class:`SolutionError`. Also for
             *allow_subprocess* in the macOS sandbox, whatever has run.
@@ -842,6 +853,8 @@ def run_solution(
             *args,
         ]
     limit = _call_timeout() if timeout is None else min(timeout, _remaining())
+    if _spent():
+        raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(command, limit)
     with contextlib.ExitStack() as stack:
         with _launching():
             _preflight()
@@ -966,9 +979,16 @@ def solution_source(solution_path: str, name: str | None = None) -> str:
     Reads the file without running it, for static checks such as hardcoding.
     If *name* isn't a top-level def or class (a lambda, an alias, a conditional
     def), the whole file is returned so the check still sees the code.
+
+    The run's time is the solution's from this read on. A verifier that then uses it up
+    before the solution starts (on a diff that takes too long to apply, say) gets a
+    :class:`SolutionTimeoutError` from the call that would start it, not a
+    :class:`LaunchError`.
     """
+    global _source_read
     with open(solution_path, encoding='utf-8') as handle:
         source = handle.read()
+    _source_read = _source_read or _remaining() > 0
     if name is None:
         return source
     import ast
@@ -1006,31 +1026,152 @@ def _diff_path(header: str) -> str:
     return path[2:] if path.startswith(('a/', 'b/')) else path
 
 
-def _apply_hunks(name: str, text: str, lines: list[str], index: int) -> tuple[str, int]:
-    """Apply the hunks starting at ``lines[index]`` to *text*; return it and the next index.
+def _first_mismatch(source: list[str], old: list[str], at: int) -> int | None:
+    """Return the index of the first line where *source* differs from *old* at *at*, or None."""
+    for index, body in enumerate(old, at):
+        if index >= len(source) or source[index].rstrip('\r\n') != body:
+            return index
+    return None
+
+
+_HALF = 0x88000
+"""Half of the code points a string can hold: a line's sign takes one from each half."""
+
+
+class _Lines:
+    """A file's lines while a patch is applied to it, and where a hunk's lines are in them.
+
+    Trying a hunk at one line after another costs the file's lines, in Python steps, for
+    every hunk that is not where its header says. So the file is also kept as one string of
+    signs: two characters per line, the same two for every line with the same text. A hunk
+    is then a run of signs that ``str.find`` looks for. The first character of a sign is
+    from the lower half of the code points and the second from the upper half, so a run is
+    only found where a line starts. That gives 3 * 10**11 different signs.
+
+    The signs, and how many lines hold each text, are made by the first search and kept in
+    step by :meth:`replace`. A patch of many blocks for one file does not read the file
+    again for each block: a block costs a copy of the list of lines and of the signs.
+
+    What is left: a hunk with no line of its own (the file holds each of its lines more
+    than once), under a header far from where it fits, is found by a search of the lines
+    in between, a few nanoseconds a line. 20,000 such hunks on 100,000 lines take seconds.
+    A list of line numbers for each text, kept in step with the file, would make that
+    search a lookup.
+    """
+
+    def __init__(self, text: str) -> None:
+        self.lines: list[str] = _LINE.findall(text)
+        self._signs: dict[str, str] = {}
+        # Both stand for self.lines while _index is a string, and for nothing while it is None.
+        self._copies: collections.Counter[str] = collections.Counter()
+        self._index: str | None = None
+
+    def _sign(self, body: str) -> str:
+        """Return the two characters that stand for a line with the text *body*."""
+        sign = self._signs.get(body)
+        if sign is None:
+            number = len(self._signs)
+            sign = self._signs[body] = chr(number % _HALF) + chr(_HALF + number // _HALF)
+        return sign
+
+    def place(self, old: list[str], stated: int, floor: int, offset: int) -> int | None:
+        """Return the index of the line where a hunk's *old* lines all match, or None if nowhere.
+
+        That is *stated*, the line the hunk's header names, when they match there. Otherwise
+        it is the nearest line at or after *floor* (where the hunk before ends) where they
+        do, counted from *stated* plus *offset* (how far the hunk before sat from its own
+        header), the later line first at equal distance, as ``patch`` searches.
+        """
+        if _first_mismatch(self.lines, old, stated) is None:
+            return stated
+        last = len(self.lines) - len(old)
+        if last < floor:
+            return None
+        if self._index is None:
+            bodies = [line.rstrip('\r\n') for line in self.lines]
+            self._copies = collections.Counter(bodies)
+            self._index = ''.join(map(self._sign, bodies))
+        copies = min(self._copies[body] for body in old)
+        if not copies:
+            return None
+        sought = ''.join(self._signs[body] for body in old)
+        if copies == 1:
+            # A line the file holds once leaves the hunk one place at most. Looking for it
+            # from the hunk before passes each line once for all the hunks of a block.
+            at = self._index.find(sought, 2 * floor)
+            return at // 2 if at >= 0 else None
+        # A header can name any line. Starting from the nearest line the hunk can take gives
+        # the same order as starting from a line outside them, without counting up to it.
+        center = 2 * min(max(stated + offset, floor), last)
+        behind = self._index.rfind(sought, 2 * floor, center + len(sought) - 2)
+        if behind < 0:
+            ahead = self._index.find(sought, center)
+            return ahead // 2 if ahead >= 0 else None
+        # A place ahead counts only when it is no further from the center than this one.
+        ahead = self._index.find(sought, center, 2 * center - behind + len(sought))
+        return (ahead if ahead >= 0 else behind) // 2
+
+    def replace(self, edits: Sequence[tuple[int, int, list[str]]]) -> None:
+        """Put each edit's new lines in place of the lines it covers.
+
+        Args:
+            edits: ``(start, count, new)`` for *count* lines from index *start*, in the
+                order of the lines and not overlapping.
+        """
+        lines, index = self.lines, self._index
+        # One new list for all the edits: changing the old one in place would move the
+        # lines after each edit, which costs more once a block has many hunks.
+        self.lines, signs, seams, pos = [], [], [], 0
+        for start, count, new in edits:
+            self.lines += lines[pos:start]
+            # The line before the new ones, and each of them, may now have a line after it.
+            seams += range(max(len(self.lines) - 1, 0), len(self.lines) + len(new))
+            self.lines += new
+            if index is not None:
+                bodies = [line.rstrip('\r\n') for line in new]
+                self._copies.subtract(line.rstrip('\r\n') for line in lines[start : start + count])
+                self._copies.update(bodies)
+                signs += [index[2 * pos : 2 * start], *map(self._sign, bodies)]
+            pos = start + count
+        self.lines += lines[pos:]
+        final = len(self.lines) - 1
+        if any(at < final and not self.lines[at].endswith('\n') for at in seams):
+            # A line left without its newline is one line with the next, as in the file.
+            self.lines, self._index = _LINE.findall(''.join(self.lines)), None
+        elif index is not None:
+            self._index = ''.join([*signs, index[2 * pos :]])
+
+
+def _apply_hunks(name: str, file: _Lines, lines: list[str], index: int) -> tuple[int, list[int]]:
+    """Apply the hunks starting at ``lines[index]`` to *file*.
+
+    A hunk goes where :meth:`_Lines.place` finds its context and removed lines: the line its
+    header names, or the nearest line where they match when they don't match there. A hunk
+    that only adds lines has nothing to find and stays at the line its header names.
 
     As ``git apply`` does, text after the last hunk is left alone unless it starts like
     a hunk header (``@@ -``), which makes the patch corrupt.
+
+    Returns:
+        The next index, and for each hunk the index of the line of *file* it went to,
+        counted before any of them applied.
 
     Raises:
         ValueError: If no hunk follows the file header, or a hunk is malformed or
             doesn't match.
     """
-    source = _LINE.findall(text)
+    source = file.lines
     # Added lines take the file's line ending; the patch's own was stripped with its \r.
     newline = '\r\n' if source and source[0].endswith('\r\n') else '\n'
-    output: list[str] = []
-    pos, first = 0, index
+    edits: list[tuple[int, int, list[str]]] = []
+    pos, first, offset = 0, index, 0
     while index < len(lines) and (header := _HUNK_HEADER.match(lines[index])):
         old_left, new_left = int(header[2] or 1), int(header[3] or 1)
         # A pure insertion (-N,0) goes after line N; any other hunk starts at line N.
         start = int(header[1]) if old_left == 0 else max(int(header[1]) - 1, 0)
-        if start < pos:
-            raise ValueError(f'{name}: hunks overlap or are out of order')
-        if start > len(source):
-            raise ValueError(f'{name}: hunk starts at line {header[1]}, past the end of the file')
-        output += source[pos:start]
-        pos, index, tag = start, index + 1, ' '
+        # The whole hunk is read before it is placed: each line's tag and text.
+        hunk: list[tuple[str, str]] = []
+        index, tag = index + 1, ' '
         # Counts cover the hunk's lines; a "\ No newline" marker may follow the last one.
         while (
             old_left > 0 or new_left > 0 or (index < len(lines) and lines[index].startswith('\\'))
@@ -1041,30 +1182,47 @@ def _apply_hunks(name: str, text: str, lines: list[str], index: int) -> tuple[st
             index += 1
             if line.startswith('\\'):  # "\ No newline at end of file" for the line before
                 if tag == '+':
-                    output[-1] = output[-1].removesuffix(newline)
+                    hunk[-1] = (tag, hunk[-1][1].removesuffix(newline))
                 continue
             # A blank line inside a hunk is blank context whose leading space was stripped.
             tag, body = (line[0], line[1:]) if line else (' ', '')
             if tag == '+':
-                output.append(body + newline)
+                hunk.append((tag, body + newline))
                 new_left -= 1
                 continue
             if tag not in ' -':
                 raise ValueError(f'{name}: unexpected line in hunk: {line!r}')
-            if pos >= len(source) or source[pos].rstrip('\r\n') != body:
-                raise ValueError(f'{name}: hunk does not match line {pos + 1}')
+            hunk.append((tag, body))
             if tag == ' ':
-                output.append(source[pos])
                 new_left -= 1
             old_left -= 1
-            pos += 1
         if old_left < 0 or new_left < 0:
             raise ValueError(f'{name}: hunk line counts do not match its header')
+        old = [body for tag, body in hunk if tag != '+']
+        if old and (found := file.place(old, start, pos, offset)) is not None:
+            start, offset = found, found - start
+        if start < pos:
+            raise ValueError(f'{name}: hunks overlap or are out of order')
+        if start > len(source):
+            raise ValueError(f'{name}: hunk starts at line {header[1]}, past the end of the file')
+        if (missed := _first_mismatch(source, old, start)) is not None:
+            raise ValueError(f'{name}: hunk does not match line {missed + 1}')
+        new: list[str] = []
+        pos = start
+        for tag, body in hunk:
+            if tag == '+':
+                new.append(body)
+                continue
+            if tag == ' ':
+                new.append(source[pos])
+            pos += 1
+        edits.append((start, len(old), new))
     if index < len(lines) and lines[index].startswith('@@ -'):
         raise ValueError(f'{name}: malformed hunk header {lines[index]!r}')
     if index == first:
         raise ValueError(f'{name}: no hunk follows the file header')
-    return ''.join(output + source[pos:]), index
+    file.replace(edits)
+    return index, [start for start, _, _ in edits]
 
 
 _applied_files: set[str] = set()
@@ -1075,19 +1233,24 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
 
     Text in, text out: nothing touches the filesystem, and only files already in
     *files* can change (creating, deleting or renaming files isn't supported), so a
-    patch can't reach anything the judge didn't hand over. Hunks must match exactly
-    at the line their header names; text around the diff (prose, code fences) is ignored.
+    patch can't reach anything the judge didn't hand over. Text around the diff (prose,
+    code fences) is ignored.
+
+    A hunk applies at the line its header names when its context and removed lines match
+    there. When they don't, it applies at the nearest line where they all match exactly,
+    as ``patch`` does, so a miscounted line number doesn't fail a correct diff. Hunks stay
+    in order, and one that only adds lines always goes where its header says.
 
     Raises:
         ValueError: If the patch has no file diffs, edits an unknown file, creates,
             deletes, renames or copies one, or a hunk doesn't match.
     """
-    patched = dict(files)
     lines = [line.removesuffix('\n').removesuffix('\r') for line in _LINE.findall(patch)]
     if any(_FILE_OPS.match(line) for line in lines):
         raise ValueError('creating, deleting, renaming or copying files is not supported')
+    # One for each file the patch edits, kept for all of its blocks for that file.
+    edited: dict[str, _Lines] = {}
     index = 0
-    touched: set[str] = set()
     while index < len(lines) - 1:
         if not (lines[index].startswith('--- ') and lines[index + 1].startswith('+++ ')):
             index += 1
@@ -1097,16 +1260,20 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
             raise ValueError('creating or deleting files is not supported')
         if old != name:
             raise ValueError(f'patch renames {old!r} to {name!r}; renaming is not supported')
-        if name not in patched:
+        if name not in files:
             raise ValueError(f'patch edits {name!r}, which is not one of {sorted(files)}')
-        patched[name], index = _apply_hunks(name, patched[name], lines, index + 2)
-        touched.add(name)
-    if not touched:
+        if name not in edited:
+            edited[name] = _Lines(files[name])
+        index, _ = _apply_hunks(name, edited[name], lines, index + 2)
+    if not edited:
         raise ValueError('no unified diff found (expected --- a/<file> and +++ b/<file> lines)')
+    patched = {name: ''.join(file.lines) for name, file in edited.items()}
     if __name__ == 'deepgym_solution':
         # Identity hunks can revert a mutant to pristine bytes and still need a receipt.
-        _applied_files.update(file_witness_id(name, patched[name].encode()) for name in touched)
-    return patched
+        _applied_files.update(
+            file_witness_id(name, text.encode()) for name, text in patched.items()
+        )
+    return {**files, **patched}
 
 
 # ---------------------------------------------------------------------------
@@ -1130,6 +1297,8 @@ class _Runner:
 
     def _start(self) -> None:
         global _consulted
+        if _spent():
+            raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
         with _launching():
             _preflight()
             _start_watcher()

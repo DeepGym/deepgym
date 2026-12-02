@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from difflib import unified_diff
 
-from deepgym.solution_runtime import _HUNK_HEADER, _LINE, _apply_hunks, _diff_path
+from deepgym.solution_runtime import _HUNK_HEADER, _LINE, _apply_hunks, _diff_path, _Lines
 
 
 @dataclass(frozen=True)
@@ -39,15 +39,21 @@ def patch_sections(lines: list[str], files: dict[str, str]) -> dict[str, PatchSe
             continue
         name = _diff_path(text[cursor])
         before = sections[name].after if name in sections else files[name]
-        after, stop = _apply_hunks(name, before, text, cursor + 2)
+        file = _Lines(before)
+        # A hunk counts from the line it went to, which its header may not name.
+        stop, starts = _apply_hunks(name, file, text, cursor + 2)
+        headers = [
+            (index, match)
+            for index in range(cursor + 2, stop)
+            if (match := _HUNK_HEADER.match(text[index]))
+        ]
         hunks = []
         delta = 0
-        for index in range(cursor + 2, stop):
-            if match := _HUNK_HEADER.match(text[index]):
-                removed, added = int(match[2] or 1), int(match[3] or 1)
-                old = max(0, int(match[1]) - bool(removed))
-                hunks.append(_Hunk(index, old, old + delta, removed, added))
-                delta += added - removed
+        for (index, match), old in zip(headers, starts, strict=True):
+            removed, added = int(match[2] or 1), int(match[3] or 1)
+            hunks.append(_Hunk(index, old, old + delta, removed, added))
+            delta += added - removed
+        after = ''.join(file.lines)
         sections[name] = PatchSection(previous, cursor, stop, before, after, tuple(hunks))
         cursor = previous = stop
     return sections

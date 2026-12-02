@@ -279,3 +279,22 @@ def test_prompt_files_cannot_publish_judge_files(tmp_path: Path, rel: str) -> No
     )
     with pytest.raises(ValueError, match='prompt file'):
         registry_module.load_environment_dir(tmp_path)
+
+
+def test_a_prompt_file_may_sit_under_a_listed_support_folder(tmp_path: Path) -> None:
+    (tmp_path / 'task.md').write_text('Fix the bug.')
+    (tmp_path / 'verifier.py').write_text('return 1.0')
+    (tmp_path / 'reference_solution.diff').write_text('private')
+    (tmp_path / 'repo/pkg').mkdir(parents=True)
+    (tmp_path / 'repo/pkg/util.py').write_text('VALUE = 1\n')
+    (tmp_path / 'repo/link.py').symlink_to('../reference_solution.diff')
+    metadata = {'support_files': ['repo'], 'prompt_files': ['repo/pkg/util.py']}
+    (tmp_path / 'metadata.json').write_text(json.dumps(metadata))
+
+    task = registry_module.load_environment_dir(tmp_path).task
+
+    assert task.endswith('\n### repo/pkg/util.py\n\n````\nVALUE = 1\n\n````\n')
+    metadata['prompt_files'] = ['repo/link.py']  # a link out of repo/ is still refused
+    (tmp_path / 'metadata.json').write_text(json.dumps(metadata))
+    with pytest.raises(ValueError, match='prompt file'):
+        registry_module.load_environment_dir(tmp_path)

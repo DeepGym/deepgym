@@ -26,7 +26,7 @@ itself is the `longest_run` example until you rewrite it. `--dir` picks the pare
 | `verifier.py` | Scores a solution. It runs the solution only through `deepgym_solution`, computes each expected answer with its own `expected()`, and reports every case with a reason. |
 | `reference_solution.py` | Must score 1.0. A `.diff` for repo-patch, `reference_actions.json` for multi-turn. |
 | `variants.py` | `generate(seed, count)`: edge cases plus seeded random inputs. The fixed seed keeps runs reproducible. |
-| `metadata.json` | Name, type, difficulty, tags and the `support_files` the verifier imports. Unknown keys are rejected. |
+| `metadata.json` | Name, type, difficulty, tags and the `support_files` (files or folders) the verifier imports or reads. Unknown keys are rejected. |
 | `controls/` | Put right answers in `must_pass/` and ordinary wrong answers in `must_fail/`. When heuristic attacks are skipped, QA needs a qualifying zero-reward shortcut in `must_zero/`. See [controls](qa-gate.md#controls). |
 
 How to write the verifier itself, and what it may and may not do with the solution, is
@@ -42,7 +42,12 @@ multi-turn scaffolds each include a working shortcut under `controls/must_zero/`
 - `repo-patch`: the model answers with a unified diff. The verifier applies it to the
   files in `repo/` with `apply_patch` (in memory, only to files you list; a diff that
   creates, deletes, renames or copies a file is refused) and imports the result with
-  `load_files`, the way Python would import it from a checkout. It isn't tagged `patch`:
+  `load_files`, the way Python would import it from a checkout. `metadata.json` lists the
+  folder `repo` in `support_files`, so every file under it reaches the verifier at its
+  path below `repo/`: `repo/pkg/__init__.py` as `pkg/__init__.py`, the name a diff uses
+  too. An entry that names one file places it by its name alone, so two files of one name
+  need their folder listed. Keep `repo/` to the text files the task needs: every file
+  under it is loaded as text. The scaffold isn't tagged `patch`:
   that tag adds attacks whose diffs add test files, which this verifier can never apply;
   tag it once you let patches add files. This kind runs in `local` mode, unlike an
   image-based repo task (`RepoPatchEnvironment`, a folder with a `test_patch.diff`), whose

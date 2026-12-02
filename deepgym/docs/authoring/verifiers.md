@@ -42,10 +42,15 @@ Never import or run the solution yourself. Use the helpers in `deepgym_solution`
   `read_output_bytes`, is the solution's failure, never cut to a prefix.
 - `read_output(path, cwd)` reads its files back and refuses symlinks.
 - `solution_source(path, name=None)` reads the source for static checks without running
-  it.
+  it. The run's time counts as the solution's from that read on. If it runs out before the
+  solution starts (on a diff that takes too long to apply, say), the call that would start
+  it raises a `SolutionError` that is a `TimeoutError`, and the run is a judged 0.
 - `apply_patch(diff, files)` applies a unified diff to a dict of file texts in memory, and
   `load_files(files, entry)` imports the result like `load_solution`. Together they score
-  repo-patch answers.
+  repo-patch answers. A hunk applies at the line its header names when its context and
+  removed lines match there. When they don't, it applies at the nearest line where they
+  all match exactly, as `patch` does, so a miscounted line number doesn't fail a correct
+  diff. Hunks stay in order, and a hunk that only adds lines goes where its header says.
 
 Whatever a `load_solution` call does (raise, exit, hang, die, return garbage) reaches the
 verifier as a `deepgym_solution.SolutionError`, still of the builtin type the solution raised, so
@@ -106,7 +111,15 @@ imports are fine in any mode.
 
 Shared helper code goes in `support_files` (name to content). These files sit next to the
 verifier, are importable by it, and are hidden from the solution. In a registry env, list
-paths in `metadata.json`, for example `"support_files": ["../_shared/scoring.py"]`.
+paths in `metadata.json`, for example `"support_files": ["../_shared/scoring.py", "repo"]`.
+
+- A path to a file places it next to the verifier under its own name: `scoring.py` here.
+- A path to a folder places every file under it at its path below that folder:
+  `repo/pkg/__init__.py` at `pkg/__init__.py` and `repo/pkg/sub/__init__.py` at
+  `pkg/sub/__init__.py`. `__pycache__`, `.git` and `.DS_Store` are left out.
+
+Two files can't take the same place, so list the folder when two files share a name.
+Support files are read as UTF-8 text, so keep other files out of a listed folder.
 
 ## Output protocol
 

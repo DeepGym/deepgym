@@ -271,7 +271,9 @@ class EnvMetadata(BaseModel):
     tags: list[str] = Field(default_factory=list)
     support_files: list[str] = Field(default_factory=list)
     """Files the verifier imports, relative to the folder (single-turn: placed next to it;
-    multi-turn: prepended to it, since it runs where the agent can rewrite files)."""
+    multi-turn: prepended to it, since it runs where the agent can rewrite files). A file
+    is placed by its name; a folder stands for every file under it, each placed at its
+    path below that folder."""
     prompt_files: list[str] = Field(default_factory=list)
     """Single-turn support files under repo/ whose contents are appended to the task."""
     verifier_mode: VerifierMode = 'auto'

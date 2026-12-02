@@ -4,13 +4,16 @@ The judge never imports or runs the solution itself. apply_patch() edits the fix
 files as text in memory (a patch can only change files listed in REPO_FILES), and
 load_files() imports the patched code in an isolated process, where every call
 crosses the boundary as plain data. Every case is reported with a reason. A diff
-that doesn't apply scores 0 as the model's fault; a bug in this file ends the run as
-a verifier error (no reward) until the patched code starts, and scores 0 after, so a
-solution can't escape its score by breaking the judge.
+that doesn't apply scores 0 as the model's fault. Reading the diff puts the solution
+in play: from then on a crash in this file, or a run that times out (a diff that takes
+too long to apply, say), scores 0, so a solution can't escape its score by breaking
+the judge. Before that, a bug in this file ends the run as a verifier error (no reward).
 
-To adapt it: put your repo's files in repo/ (flat: support files are placed next to
-this file by name), list them in metadata.json support_files and REPO_FILES, show
-them in task.md, rewrite expected() and edit variants.py.
+To adapt it: put your repo's files in repo/, in folders if it has them. metadata.json
+lists that folder in support_files, so every file under it is placed next to this file
+at its path below repo/ (repo/pkg/util.py at pkg/util.py); keep it to the text files
+the task needs. List the ones a patch may edit in REPO_FILES by those paths, show them
+in task.md, rewrite expected() and edit variants.py.
 """
 
 import os

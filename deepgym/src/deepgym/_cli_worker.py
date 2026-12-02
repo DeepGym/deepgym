@@ -6,6 +6,7 @@ It never imports the agent's work directory or executes a model-produced root co
 
 import ipaddress
 import json
+import math
 import os
 import selectors
 import signal
@@ -107,7 +108,7 @@ def _supervise(directory: Path) -> None:
     config = json.loads((directory / 'request.json').read_text())
     host = {'anthropic': 'api.anthropic.com', 'openai': 'api.openai.com'}[config['provider']]
     started = time.monotonic()
-    deadline = started + config['timeout']
+    deadline = math.inf if config['timeout'] is None else started + config['timeout']
     bridge = None
     process = None
     server = socketserver.ThreadingUnixStreamServer(
@@ -128,6 +129,12 @@ def _supervise(directory: Path) -> None:
         if config.get('supported_version') is not None:
             _check_version(config, status, deadline)
             if status.get('version_error'):
+                return
+        if config.get('codex_maximum_effort'):
+            try:
+                status['reasoning_effort'] = _codex_maximum(config)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+                status['version_error'] = f'Cannot resolve Codex maximum effort: {exc}'
                 return
         bridge = subprocess.Popen(
             [*config['namespace'], sys.executable, '-I', __file__, 'bridge', str(directory)],
@@ -270,10 +277,39 @@ def cli_version_supported(version: str | None, tested: str) -> bool:
     return have[:line] == want[:line] and have >= want
 
 
+def _codex_maximum(config: dict) -> str:
+    """Read the sandbox CLI's bundled catalogue before any access to provider credentials."""
+    args = config['argv']
+    model = args[args.index('--model') + 1]
+    # Both the version check and this local metadata query have a 10s setup deadline.
+    raw = subprocess.check_output(
+        [*config['prefix'], args[0], 'debug', 'models', '--bundled'],
+        cwd=config['cwd'],
+        env=config['version_env'],
+        timeout=10,
+    )
+    for row in json.loads(raw)['models']:
+        if row['slug'] == model:
+            supported = [level['effort'] for level in row['supported_reasoning_levels']]
+            ranked = ('ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none')
+            if set(supported).difference(ranked):
+                raise ValueError(f'unknown reasoning levels for {model}: {supported!r}')
+            for level in ranked:
+                if level in supported:
+                    index = args.index('--')
+                    args[index:index] = ['--config', f'model_reasoning_effort="{level}"']
+                    return level
+    raise ValueError(f'no supported effort declared for {model}')
+
+
 def _stop_reason(directory: Path, deadline: float) -> str | None:
     marker = directory / 'stop'
     if marker.exists():
         return marker.read_text()
+    # With no wall deadline, lose the credential-bearing CLI when its host stops polling.
+    # Four 30s transport windows leave room for a slow poll without limiting a live episode.
+    if math.isinf(deadline) and time.time() - (directory / 'request.json').stat().st_mtime > 120:
+        return 'provider_error'
     return 'time_budget' if time.monotonic() >= deadline else None
 
 

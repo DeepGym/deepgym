@@ -122,8 +122,14 @@ def build_agent(spec: JobCreate) -> Agent:
     Raises:
         ValueError: If the job's agent replies once instead of driving a session.
     """
-    model, exposed = spec.model, spec.allow_model_credentials
-    match spec.agent:
+    return session_agent(
+        spec.agent, spec.model, allow_model_credentials=spec.allow_model_credentials
+    )
+
+
+def session_agent(kind: AgentKind, model: str, *, allow_model_credentials: bool) -> Agent:
+    """Construct a session harness for a console job or a screen."""
+    match kind:
         case 'anthropic-tool':
             return AnthropicToolAgent(model)
         case 'openai-tool':
@@ -133,10 +139,10 @@ def build_agent(spec: JobCreate) -> Agent:
         case 'openai-computer':
             return OpenAIComputerAgent(model)
         case 'claude-code':
-            return ClaudeCodeAgent(model=model, allow_model_credentials=exposed)
+            return ClaudeCodeAgent(model=model, allow_model_credentials=allow_model_credentials)
         case 'codex':
-            return CodexAgent(model=model, allow_model_credentials=exposed)
-    raise ValueError(f'{spec.agent} replies once; it drives no session')
+            return CodexAgent(model=model, allow_model_credentials=allow_model_credentials)
+    raise ValueError(f'{kind} replies once; it drives no session')
 
 
 def reply(spec: JobCreate, prompt: str) -> Reply:

@@ -12,12 +12,8 @@ import logging
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
-from uuid import uuid4
 
 from deepgym.agents.base import Budget, TerminationReason, play_episode
-from deepgym.agents.completion import Reply, unanswered_result
-from deepgym.agents.providers import response_usage, stream_cut
 from deepgym.console.job_agents import AGENTS, build_agent, reply
 from deepgym.console.job_store import EpisodeKey, JobStore
 from deepgym.console.runner import elapsed_ms
@@ -25,18 +21,9 @@ from deepgym.console.schemas import JobCreate, JobSummary
 from deepgym.core import DeepGym
 from deepgym.exceptions import error_type_for
 from deepgym.integrations.verl import extract_code
-from deepgym.models import Action, Environment, MultiTurnEnvironment, Observation, RunResult
-from deepgym.sandbox import error_result
-from deepgym.traces import (
-    AgentMeta,
-    Provenance,
-    Trace,
-    TraceMessage,
-    TraceStep,
-    Usage,
-    write_trace,
-)
-from deepgym.traces.schema import json_text
+from deepgym.models import Environment, MultiTurnEnvironment, RunResult
+from deepgym.traces import AgentMeta, write_trace
+from deepgym.traces.completion import grade_reply, reply_trace
 
 logger = logging.getLogger(__name__)
 
@@ -132,70 +119,8 @@ class JobRunner:
         provenance = dg.provenance(env, agent, variant=0)
         answer = reply(spec, env.task)
         solution = extract_code(answer.text) if answer.termination == 'completed' else ''
-        grade = _grade(dg, env, answer, solution)
-        usage = response_usage(answer.response, AGENTS[spec.agent].provider)
-        trace = _attempt_trace(env, provenance, answer, solution, grade, usage)
+        grade = grade_reply(dg, env, answer, solution)
+        trace = reply_trace(env, provenance, answer, solution, grade, AGENTS[spec.agent].provider)
         write_trace(trace)
         self._jobs.attach_trace(key, trace.trace_id)
         return grade, answer.termination, answer.error
-
-
-def _grade(dg: DeepGym, env: Environment, answer: Reply, solution: str) -> RunResult:
-    """Grade a whole answer's solution; any other reply fails or has no verdict ungraded.
-
-    A grading run that raises has no verdict (see :func:`error_result`), as in
-    ``run_batch``, so the reply is still traced.
-    """
-    if answer.termination != 'completed':
-        return unanswered_result(answer)
-    try:
-        return dg.run(env, solution)
-    except Exception as exc:  # noqa: BLE001 - recorded on the result as its error type
-        logger.warning('Grading %s failed: %s', env.name, exc)
-        return error_result(exc)
-
-
-def _attempt_trace(
-    env: Environment,
-    provenance: Provenance,
-    answer: Reply,
-    solution: str,
-    grade: RunResult,
-    usage: Usage | None,
-) -> Trace:
-    """The trace of one single-turn attempt: no step when no reply came back, else one
-    step, applied only when the reply was whole and its solution graded, carrying the
-    *usage* the reply reported. The usage is complete only when the response finished and
-    reported it, as one the provider itself stopped at its output limit did; a request
-    that got no reply, or a stream cut before its response finished, may have used more."""
-    graded = answer.termination == 'completed'
-    now = datetime.now(timezone.utc)
-    steps = ()
-    if answer.response:
-        messages = (
-            TraceMessage(role='user', content=env.task),
-            TraceMessage(role='assistant', content=json_text(answer.response)),
-        )
-        step = TraceStep(
-            index=1,
-            action=Action(action_type='code', content=solution),
-            messages=messages,
-            observation=Observation(content='', step=1, done=True) if graded else None,
-            applied=graded,
-            error=answer.error,
-            timestamp=now,
-            duration_ms=grade.execution_time_ms,
-            usage=usage,
-        )
-        steps = (step,)
-    return Trace(
-        trace_id=uuid4().hex,
-        task=env.task,
-        provenance=provenance,
-        initial_observation=Observation(content='', step=0),
-        steps=steps,
-        result=grade,
-        error=answer.error,
-        usage_complete=usage is not None and not stream_cut(answer.response),
-        finished_at=now,
-    )

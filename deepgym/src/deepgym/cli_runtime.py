@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import codecs
 import json
+import math
 import shlex
 import time
 from collections.abc import Callable
@@ -40,7 +41,9 @@ class CliRequest(BaseModel):
     argv: tuple[str, ...] = Field(min_length=1)
     env: dict[str, str] = Field(repr=False)
     provider: Literal['anthropic', 'openai']
-    timeout: float = Field(gt=0, allow_inf_nan=False)
+    timeout: float | None = Field(gt=0, allow_inf_nan=False)
+    codex_maximum_effort: bool = False
+    anthropic_output_tokens: int | None = Field(default=None, gt=0)
     allow_model_credentials: bool = False
     supported_version: str | None = None
     """Exact supported release for agent adapters; None for direct runtime callers."""
@@ -66,6 +69,7 @@ class CliExecution(BaseModel):
     stop_reason: str | None = None
     cli_version: str | None = None
     version_error: str | None = None
+    reasoning_effort: str | None = None
 
 
 class CliExecutionError(SandboxError):
@@ -98,7 +102,7 @@ def execute_cli(
         )
     if not backend._offline or not backend._agent_namespace:
         raise SandboxError('CLI egress needs a retained isolated namespace and provider egress')
-    deadline = time.monotonic() + request.timeout
+    deadline = math.inf if request.timeout is None else time.monotonic() + request.timeout
     directory = f'/opt/deepgym-staging/cli-{uuid4().hex}'
     worker = f'{directory}/worker.py'
     config = {
@@ -120,8 +124,11 @@ def execute_cli(
         'uid': backend._agent_uid,
         'cwd': backend.workdir,
         'supported_version': request.supported_version,
+        'codex_maximum_effort': request.codex_maximum_effort,
         'version_env': backend._agent_env,
     }
+    if request.provider == 'anthropic' and request.anthropic_output_tokens is not None:
+        config['env']['CLAUDE_CODE_MAX_OUTPUT_TOKENS'] = str(request.anthropic_output_tokens)
     events: list[dict[str, JsonValue]] = []
     chunks: list[str] = []
     pending = ''
@@ -134,8 +141,9 @@ def execute_cli(
     try:
         _checked(backend, f'mkdir -m 700 {directory}')
         backend._sandbox.upload(_WORKER.read_bytes(), worker)
-        config['timeout'] = deadline - time.monotonic()
-        if config['timeout'] <= 0:
+        if request.timeout is not None:
+            config['timeout'] = deadline - time.monotonic()
+        if config['timeout'] is not None and config['timeout'] <= 0:
             return CliExecution(events=(), output='', exit_code=-1, stop_reason='time_budget')
         backend._sandbox.upload(json.dumps(config).encode(), f'{directory}/request.json')
         command = f'python3 -I {worker} supervise {directory}'
@@ -168,6 +176,7 @@ def execute_cli(
                     observed_reason = on_event(event)
                     if reason is None and observed_reason:
                         reason = observed_reason
+                        cleanup_deadline = min(cleanup_deadline, time.monotonic() + 20)
                         _request_stop(backend, directory, reason)
             if time.monotonic() > cleanup_deadline:
                 raise SandboxError('CLI supervisor did not finish before its cleanup deadline')
@@ -184,6 +193,7 @@ def execute_cli(
             stop_reason=reason or status['stop_reason'],
             cli_version=status.get('cli_version'),
             version_error=status.get('version_error'),
+            reasoning_effort=status.get('reasoning_effort'),
         )
     finally:
         failures = []
@@ -245,7 +255,8 @@ def _request_stop(backend: SandboxBackend, directory: str, reason: str) -> None:
 def _poll(backend: SandboxBackend, directory: str, offset: int) -> dict:
     script = (
         'import base64,json; from pathlib import Path; '
-        f'p=Path({directory!r}); f=p/"output"; s=p/"status.json"; '
+        f'p=Path({directory!r}); (p/"request.json").touch(exist_ok=True); '
+        'f=p/"output"; s=p/"status.json"; '
         'status=json.loads(s.read_text()) if s.exists() else None; '
         f'h=f.open("rb") if f.exists() else None; '
         f'h.seek({offset}) if h else None; d=h.read() if h else b""; '

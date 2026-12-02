@@ -28,6 +28,7 @@ from deepgym.agents.providers import (
     SDK_RETRIES,
     AnthropicEffort,
     OpenAIEffort,
+    OpenAIMaximum,
     account,
     anthropic_client,
     anthropic_incomplete,
@@ -36,6 +37,7 @@ from deepgym.agents.providers import (
     anthropic_unfinished_calls,
     api_error,
     openai_incomplete,
+    openai_response,
     unresolved_usage,
     validate_budget,
 )
@@ -141,10 +143,15 @@ class AnthropicComputerAgent:
                     messages=messages,
                     timeout=tracker.request_timeout,
                 )
+                tracker.served_models.append(response.get('model'))
                 if incomplete := anthropic_incomplete(response):
                     reason, error = incomplete
                     return tracker.result(session, reason, error=error)
                 account(tracker, response.get('usage'), self.prices, 'anthropic')
+                if tracker.cut_at_output_limit(response.get('stop_reason')):
+                    return tracker.result(
+                        session, 'output_limit', error='Provider cut off this response'
+                    )
                 content = response['content']
                 messages.append({'role': 'assistant', 'content': content})
                 text = ' '.join(part['text'] for part in content if part['type'] == 'text')
@@ -233,7 +240,7 @@ class OpenAIComputerAgent:
         self,
         model: str,
         prices: TokenPrices | None = None,
-        effort: OpenAIEffort | None = 'max',
+        effort: OpenAIEffort | OpenAIMaximum | None = 'max',
     ) -> None:
         self.model = model
         self.prices = prices
@@ -269,15 +276,17 @@ class OpenAIComputerAgent:
                 if session.done:
                     return tracker.result(session, 'session_done')
                 tracker.before_turn()
-                response = client.responses.create(
+                response = openai_response(
+                    client,
+                    self.effort,
                     model=self.model,
                     instructions=_SYSTEM,
                     tools=[{'type': 'computer'}],
                     input=items,
                     previous_response_id=previous,
-                    **({'reasoning': {'effort': self.effort}} if self.effort else {}),
                     timeout=tracker.request_timeout,
                 ).model_dump(exclude_none=True)
+                tracker.served_models.append(response.get('model'))
                 incomplete = openai_incomplete(response)
                 if incomplete and incomplete[0] == 'provider_error':
                     # The provider's failure whatever else the response holds, which may be
@@ -285,6 +294,12 @@ class OpenAIComputerAgent:
                     unresolved_usage(tracker, response.get('usage'), 'openai')
                     return tracker.result(session, 'provider_error', error=incomplete[1])
                 account(tracker, response.get('usage'), self.prices, 'openai')
+                if tracker.cut_at_output_limit(
+                    (response.get('incomplete_details') or {}).get('reason')
+                ):
+                    return tracker.result(
+                        session, 'output_limit', error='Provider cut off this response'
+                    )
                 previous = response['id']
                 output = response['output']
                 parts = [

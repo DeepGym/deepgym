@@ -256,6 +256,8 @@ class CliEvents:
             ]
             if texts:
                 self.final_text = '\n'.join(texts)
+            if self.tracker.cut_at_output_limit(message.get('stop_reason')):
+                self.stop_reason = 'output_limit'
         elif kind == 'result':
             subtype = event.get('subtype')
             if subtype == 'error_max_turns':

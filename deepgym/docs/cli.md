@@ -14,6 +14,7 @@ a file path or the text itself. `run`, `run-batch` and `eval` use the default cl
 | `deepgym run` | Score one solution against a task and verifier | `--task`, `--verifier`, `--solution` (required); `--timeout` (default 30 s), `--snapshot` |
 | `deepgym run-batch` | Score every `.py` file in a folder | `--task`, `--verifier`, `--solutions-dir` (required); `--max-parallel` (default 10), `--timeout`, `--snapshot` |
 | `deepgym eval` | Score solutions against a suite of built-in environments | `--suite` (`easy`, `medium`, `coding`, `tool-use`, `all` or a family), `--solutions-dir` with one `<env>.py` per environment; `--max-parallel` (default 100) |
+| [`deepgym screen`](screen.md) | Measure full-credit rate and reward variance over repeated attempts | Task names, folders, `--suite` or `--harbor`, plus `--model`, `--agent`, `--mode`, `--attempts`, `--min-valid`, `--out`, `--keep`, `--gate` |
 
 ```bash
 deepgym run --task task.md --verifier verifier.py --solution solution.py

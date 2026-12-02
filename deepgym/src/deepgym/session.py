@@ -1242,6 +1242,11 @@ class Session:
                         'exit_code': result.exit_code,
                         'stop_reason': result.stop_reason,
                         'cli_version': result.cli_version,
+                        **(
+                            {'reasoning_effort': result.reasoning_effort}
+                            if result.reasoning_effort
+                            else {}
+                        ),
                         'version_source': 'sandbox CLI --version',
                         'version_error': result.version_error,
                     },

@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from deepgym.agents.base import AgentResult, Budget, BudgetTracker, Cost, TokenPrices
 from deepgym.agents.cli_events import CliEvents
+from deepgym.agents.providers import AnthropicEffort
 from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.cli_runtime import CliExecutionError, CliRequest
 from deepgym.exceptions import ActionError, DeepGymError
@@ -28,6 +29,9 @@ class _CliAgent(BaseModel):
     api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     allow_model_credentials: bool = False
     prices: TokenPrices | None = None
+    maximum_effort: bool = False
+    anthropic_effort: AnthropicEffort = 'max'
+    anthropic_output_tokens: int | None = Field(default=None, gt=0)
     provider: ClassVar[Literal['anthropic', 'openai']]
 
     def run(
@@ -88,17 +92,15 @@ class _CliAgent(BaseModel):
             raise ValueError(f'{source} or api_key is required')
         if tracker.remaining_seconds <= 0:
             return tracker.result(session, 'time_budget')
-        if budget.max_seconds is None:
-            raise ValueError(
-                'CLI runs need Budget.max_seconds: the supervisor enforces the CLI deadline'
-            )
         events = CliEvents(self.provider, tracker, self.prices)
         credential = source if self.provider == 'anthropic' else 'CODEX_API_KEY'
         request = CliRequest(
             argv=self._argv(task, budget),
             env={credential: key},
             provider=self.provider,
-            timeout=tracker.remaining_seconds,
+            timeout=tracker.request_timeout,
+            codex_maximum_effort=self.provider == 'openai' and self.maximum_effort,
+            anthropic_output_tokens=self.anthropic_output_tokens,
             allow_model_credentials=True,
             supported_version=SUPPORTED_CLIS[self.provider].version,
         )
@@ -156,6 +158,8 @@ class _CliAgent(BaseModel):
             )
             if budget.max_cost_usd is not None:
                 args += ('--max-budget-usd', str(budget.max_cost_usd))
+            if self.maximum_effort:
+                args += ('--effort', self.anthropic_effort)
             return (*args, '--', task)
         return (
             SUPPORTED_CLIS[self.provider].command,

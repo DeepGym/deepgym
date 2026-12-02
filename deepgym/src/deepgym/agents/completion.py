@@ -21,12 +21,16 @@ from deepgym.agents.base import Budget, BudgetTracker, TerminationReason, provid
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
     SDK_RETRIES,
+    AnthropicEffort,
+    OpenAIEffort,
+    OpenAIMaximum,
     anthropic_client,
     anthropic_incomplete,
     anthropic_message,
     anthropic_thinking,
     api_error,
     openai_incomplete,
+    openai_response,
 )
 from deepgym.models import RunResult
 
@@ -66,7 +70,13 @@ class Reply(BaseModel):
     """Why the reply is not a whole answer."""
 
 
-def anthropic_reply(model: str, prompt: str) -> Reply:
+def anthropic_reply(
+    model: str,
+    prompt: str,
+    *,
+    effort: AnthropicEffort = 'max',
+    max_tokens: int = ANTHROPIC_MAX_TOKENS,
+) -> Reply:
     """Stream one Anthropic reply to *prompt* at the maximum output and effort.
 
     Raises:
@@ -81,8 +91,8 @@ def anthropic_reply(model: str, prompt: str) -> Reply:
             BudgetTracker(Budget(max_turns=None, max_seconds=None)),
             None,
             model=model,
-            max_tokens=ANTHROPIC_MAX_TOKENS,
-            **anthropic_thinking('max'),
+            max_tokens=max_tokens,
+            **anthropic_thinking(effort),
             messages=[{'role': 'user', 'content': prompt}],
             timeout=None,
         )
@@ -100,7 +110,7 @@ def anthropic_reply(model: str, prompt: str) -> Reply:
     return Reply(response=response, text=text, stop_reason=stop, termination=reason, error=error)
 
 
-def openai_reply(model: str, prompt: str) -> Reply:
+def openai_reply(model: str, prompt: str, *, effort: OpenAIEffort | OpenAIMaximum = 'max') -> Reply:
     """Stream one OpenAI Responses reply to *prompt* with no output limit, at maximum effort.
 
     Raises:
@@ -110,8 +120,8 @@ def openai_reply(model: str, prompt: str) -> Reply:
 
     client = openai.OpenAI(max_retries=SDK_RETRIES)
     try:
-        stream = client.responses.create(
-            model=model, input=prompt, reasoning={'effort': 'max'}, stream=True, timeout=None
+        stream = openai_response(
+            client, effort, model=model, input=prompt, stream=True, timeout=None
         )
     except openai.APIError as exc:
         client.close()

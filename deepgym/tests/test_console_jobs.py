@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from deepgym.agents.base import AgentResult, Budget
+from deepgym.agents.completion import Reply
 from deepgym.console import job_runner
 from deepgym.console.job_store import JobStore
 from deepgym.console.schemas import JobCreate
@@ -170,6 +171,29 @@ class TestValidation:
 
 
 class TestSingleTurn:
+    def test_saved_trace_keeps_provider_token_breakdown(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        usage = {
+            'input_tokens': 20,
+            'output_tokens': 8,
+            'input_tokens_details': {'cached_tokens': 7},
+            'output_tokens_details': {'reasoning_tokens': 3},
+        }
+        answer = Reply(
+            text=SORTING,
+            response={'usage': usage},
+            stop_reason='completed',
+            termination='completed',
+        )
+        monkeypatch.setattr(job_runner, 'reply', lambda spec, prompt: answer)
+        job = _start(client, environments=['python_sorting'], agent='openai-completion', model='m')
+        (episode,) = _wait(client, job['id'])['episodes']
+        trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+        (step,) = trace.steps
+        expected = Usage(input_tokens=13, output_tokens=8, cache_read_tokens=7, reasoning_tokens=3)
+        assert (step.usage, trace.usage, trace.usage_complete) == (expected, expected, True)
+
     def test_whole_replies_are_graded_and_traced(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:

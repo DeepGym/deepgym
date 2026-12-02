@@ -45,8 +45,8 @@ result, grade = DeepGym(mode='daytona').run_episode(
 )
 ```
 
-`Budget` defaults to `max_turns=30` and `max_seconds=300`. `None` removes either limit,
-but a CLI run needs `max_seconds`. For computer agents,
+`Budget` defaults to `max_turns=30` and `max_seconds=300`. `None` removes either limit.
+Console jobs with a CLI agent still require an explicit deadline. For computer agents,
 a turn is one provider request. For Claude Code it is a unique assistant message;
 for Codex it is a completed activity item (message, reasoning, or tool), because
 Codex's JSON `turn` covers the entire invocation. These units are deliberately

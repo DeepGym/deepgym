@@ -725,23 +725,8 @@ def _resolve(name: str) -> tuple[Path, dict | None] | None:
     raise ValueError(f"Environment '{name}' not found. Available: {available}")
 
 
-def load_suite(suite_name: str) -> list[Environment | MultiTurnEnvironment]:
-    """Load a suite of environments by difficulty, type, family, or 'all'.
-
-    Computer-use environments need an agent rather than a single output, so
-    they only appear in the 'computer-use' suite.
-
-    Args:
-        suite_name: One of 'easy', 'medium', 'hard', 'unmeasured' (difficulty filter),
-                    'coding', 'computer-use', 'tool-use' (type filter),
-                    'all' (everything), or a family name like 'array-string'.
-
-    Returns:
-        List of Environment objects matching the suite criteria.
-
-    Raises:
-        ValueError: If no environments match the suite criteria.
-    """
+def suite_entries(suite_name: str) -> list[dict]:
+    """Return the registry entries in a suite, preserving qualified names and order."""
     registry = _read_registry()
 
     if suite_name == 'all':
@@ -765,8 +750,28 @@ def load_suite(suite_name: str) -> list[Environment | MultiTurnEnvironment]:
             f'or families: {families}'
         )
 
+    return entries
+
+
+def load_suite(suite_name: str) -> list[Environment | MultiTurnEnvironment]:
+    """Load a suite of environments by difficulty, type, family, or 'all'.
+
+    Computer-use environments need an agent rather than a single output, so
+    they only appear in the 'computer-use' suite.
+
+    Args:
+        suite_name: One of 'easy', 'medium', 'hard', 'unmeasured' (difficulty filter),
+                    'coding', 'computer-use', 'tool-use' (type filter),
+                    'all' (everything), or a family name like 'array-string'.
+
+    Returns:
+        List of Environment objects matching the suite criteria.
+
+    Raises:
+        ValueError: If no environments match the suite criteria.
+    """
     environments: list[Environment | MultiTurnEnvironment] = []
-    for entry in entries:
+    for entry in suite_entries(suite_name):
         env_dir = _find_env_dir(entry['path'])
         if env_dir is not None:
             environments.append(_load_env_from_dir(env_dir, metadata=entry))

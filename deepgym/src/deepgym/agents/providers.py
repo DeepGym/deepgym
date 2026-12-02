@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
@@ -67,6 +68,42 @@ def anthropic_client(**options: Any) -> anthropic.Anthropic:
             **(options.get('default_headers') or {}),
         }
     return anthropic.Anthropic(**options)
+
+
+class OpenAIMaximum:
+    """Resolve the highest effort accepted by this model, once for this screen run."""
+
+    def __init__(self) -> None:
+        self.selected: str | None = None
+
+    def request(self, create: Callable[..., Any], **kwargs: Any) -> Any:
+        import openai
+
+        if self.selected:
+            return create(**kwargs, reasoning={'effort': self.selected})
+        for effort in ('ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal'):
+            try:
+                response = create(**kwargs, reasoning={'effort': effort})
+            except openai.BadRequestError as exc:
+                if exc.param != 'reasoning.effort' or exc.code not in {
+                    'unsupported_value',
+                    'invalid_value',
+                }:
+                    raise
+                if effort == 'minimal':
+                    raise
+                continue
+            self.selected = effort
+            return response
+        raise AssertionError('unreachable')
+
+
+def openai_response(client: Any, effort: OpenAIEffort | OpenAIMaximum | None, **kwargs: Any) -> Any:
+    if isinstance(effort, OpenAIMaximum):
+        return effort.request(client.responses.create, **kwargs)
+    if effort:
+        kwargs['reasoning'] = {'effort': effort}
+    return client.responses.create(**kwargs)
 
 
 def anthropic_thinking(effort: AnthropicEffort | None) -> dict[str, Any]:

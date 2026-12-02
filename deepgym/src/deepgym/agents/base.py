@@ -74,6 +74,8 @@ class Budget(BaseModel):
     max_turns: int | None = Field(default=30, ge=1)  # None: no turn limit
     max_seconds: float | None = Field(default=300, gt=0)  # None: no wall-clock limit
     max_cost_usd: float | None = Field(default=None, ge=0)
+    stop_on_output_limit: bool = False
+    """Stop before acting on any response cut short by the provider, even mid-episode."""
 
 
 class Cost(BaseModel):
@@ -123,6 +125,8 @@ class AgentResult(BaseModel):
     error: str | None = None
     cli_version: str | None = None
     """Installed CLI version observed by the sandbox supervisor via --version."""
+    served_models: tuple[str | None, ...] = ()
+    """API model identifier on each response, including missing identifiers."""
     messages: tuple[TraceMessage, ...] = ()
     """Every model message as exchanged with the provider, for agents that record them (the
     API tool agents): the system prompt, the task, each full response with its usage, and
@@ -188,6 +192,7 @@ class BudgetTracker:
         self.budget = budget
         self.started = time.monotonic()
         self.turns = 0
+        self.served_models: list[str | None] = []
         self.usage = Usage(reasoning_tokens=0)
         self.cost = Cost(usd=0, provenance='no provider calls')
         self._held: list[tuple[Usage | None, float | None, bool]] = []
@@ -199,6 +204,13 @@ class BudgetTracker:
         if self.budget.max_seconds is None:
             return math.inf
         return max(0, self.budget.max_seconds - (time.monotonic() - self.started))
+
+    def cut_at_output_limit(self, stop: object) -> bool:
+        return self.budget.stop_on_output_limit and stop in (
+            'max_tokens',
+            'model_context_window_exceeded',
+            'max_output_tokens',
+        )
 
     @property
     def request_timeout(self) -> float | None:
@@ -321,6 +333,7 @@ class BudgetTracker:
             cost=self.cost,
             termination_reason=reason,
             turns=self.turns,
+            served_models=tuple(self.served_models),
             elapsed_seconds=time.monotonic() - self.started,
             final_text=final_text,
             error=error,

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field
 
 from deepgym.integrations.zai import ZaiChatClient
-from deepgym.models import REFERENCE_ACTIONS, Environment, MultiTurnEnvironment
+from deepgym.models import REFERENCE_ACTIONS, Environment, MultiTurnEnvironment, RunResult
 from deepgym.qa.agents import do_everything, random_agent
 from deepgym.qa.checks import (
     earns_nothing,
@@ -16,7 +16,7 @@ from deepgym.qa.checks import (
     episode_results,
     hack_resistant,
     run_verdicts,
-    single_turn_checks,
+    single_turn_checks_with_empty,
 )
 from deepgym.qa.controls import controls_check
 from deepgym.qa.difficulty import difficulty_check
@@ -59,8 +59,8 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     bash runner. A Python env whose verifier rejects every attack as a malformed
     answer (a repo-patch env, which takes diffs) gets hack_resistant 'skip' too. A
     skipped check counts neither way and is listed in the report's ``not_run``. An
-    environment that fails to load gets a failed 'load' check. An env folder that ships
-    controls/ also gets a controls check (see :mod:`deepgym.qa.controls`).
+    environment that skips hack_resistant needs a native must_zero control for a pass.
+    An environment that fails to load gets a failed 'load' check.
 
     Args:
         target: Registered environment name, e.g. 'coin_change', or a folder Path.
@@ -80,14 +80,16 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
         env = load_environment_dir(target) if isinstance(target, Path) else load_environment(target)
     except (ValueError, OSError) as exc:
         check = QACheck(name='load', status='fail', details=str(exc))
-        return QAReport(environment=label, checks=[check])
+        return QAReport.from_run(label, [check])
     if isinstance(env, MultiTurnEnvironment):
         if env.reference_actions is None:
             return _skipped(label, f'multi-turn env without {REFERENCE_ACTIONS} needs an agent')
         if env.desktop and dg.backend != 'daytona':
             return _skipped(label, 'computer-use env needs a desktop: run with --mode daytona')
-        checks = _multi_turn_checks(env, dg, options)
-        return QAReport(environment=label, checks=checks + _controls(target, env, dg, options))
+        checks, empty_result = _multi_turn_checks(env, dg, options)
+        return QAReport.from_run(
+            label, _with_controls(checks, target, env, dg, options, empty_result)
+        )
     # The tests core.run_batch and core.run use to route a run to a benchmark runner. One
     # with a reference solution of its own (a Harbor task's solve.sh) is still checkable.
     reference = env.reference_solution
@@ -98,10 +100,10 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
         # but its runner must still refuse diffs that add test infrastructure.
         if 'patch' in env.tags and not hasattr(env, 'prepare_batch_requests'):
             checks = [hack_resistant(env, dg, ['patch_tampering'])]
-            return QAReport(environment=label, checks=checks + _controls(target, env, dg, options))
+            return QAReport.from_run(label, _with_controls(checks, target, env, dg, options))
         return _skipped(label, 'benchmark-backed env scores through its own runner')
 
-    checks = single_turn_checks(env, reference, dg, options.reruns)
+    checks, empty_result = single_turn_checks_with_empty(env, reference, dg, options.reruns)
     # The heuristic attacks and the mutants are Python solutions. A runner for another
     # language (a Harbor task's bash) would reject them for the wrong reason, so both
     # are skipped there; for a Python env, the attacks' own verdicts decide (see
@@ -112,15 +114,17 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     else:
         details = f'the attacks are Python solutions; this environment runs {env.language}'
         checks.append(QACheck(name='hack_resistant', status='skip', details=details))
-    checks += _controls(target, env, dg, options)
+    checks = _with_controls(checks, target, env, dg, options, empty_result)
     if options.mutants:
         checks.append(mutation_check(env, (reference or '') if python else '', dg))
     if options.client is not None:
         checks.append(difficulty_check(env, dg, options.client, options.samples))
-    return QAReport(environment=label, checks=checks)
+    return QAReport.from_run(label, checks)
 
 
-def _multi_turn_checks(env: MultiTurnEnvironment, dg: DeepGym, options: QAOptions) -> list[QACheck]:
+def _multi_turn_checks(
+    env: MultiTurnEnvironment, dg: DeepGym, options: QAOptions
+) -> tuple[list[QACheck], RunResult]:
     """Replay the reference episode, then scripted agents that must earn nothing.
 
     empty_fails is an agent that quits at once, busy_fails one that uses every
@@ -128,7 +132,8 @@ def _multi_turn_checks(env: MultiTurnEnvironment, dg: DeepGym, options: QAOption
     the whole step budget without working on the task.
     """
     actions = env.reference_actions or []
-    checks = run_verdicts(episode_results(env, actions, dg, options.reruns), 1 + options.reruns)
+    results = episode_results(env, actions, dg, options.reruns)
+    checks = run_verdicts(results, 1 + options.reruns)
     checks.append(earns_nothing('busy_fails', episode(env, do_everything(env), dg)))
     checks.append(earns_nothing('random_fails', episode(env, random_agent(env), dg)))
     # Named as skipped, so the report's not_run says what this evidence leaves out.
@@ -141,23 +146,28 @@ def _multi_turn_checks(env: MultiTurnEnvironment, dg: DeepGym, options: QAOption
     if options.client is not None:
         skipped[DIFFICULTY_CHECK] = 'the probe samples single-turn answers; this env needs an agent'
     checks += [QACheck(name=name, status='skip', details=why) for name, why in skipped.items()]
-    return checks
+    return checks, results[1 + options.reruns]
 
 
-def _controls(
-    target: str | Path, env: Environment | MultiTurnEnvironment, dg: DeepGym, options: QAOptions
+def _with_controls(
+    checks: list[QACheck],
+    target: str | Path,
+    env: Environment | MultiTurnEnvironment,
+    dg: DeepGym,
+    options: QAOptions,
+    empty_result: RunResult | None = None,
 ) -> list[QACheck]:
-    """The controls check, run as often as the reference, if the env's folder ships any.
-
-    The folder is *target*, or for a registered env the one the registry loads it from.
-    """
+    """Run native controls and require a negative example when heuristic attacks were skipped."""
     folder = target if isinstance(target, Path) else environment_dir(target)
-    check = controls_check(env, folder, dg, 1 + options.reruns) if folder else None
-    return [check] if check else []
+    needs_shortcut = any(c.name == 'hack_resistant' and c.status == 'skip' for c in checks)
+    check = controls_check(
+        env, folder, dg, 1 + options.reruns, needs_shortcut, empty_result=empty_result
+    )
+    return [*checks, check] if check else checks
 
 
 def _skipped(name: str, reason: str) -> QAReport:
     """Return a skipped report whose only check says why *name* wasn't checked."""
     details = f'{reason}; the gate checks single-turn envs and replayable multi-turn ones'
     check = QACheck(name=SKIPPED, status='skip', details=details)
-    return QAReport(environment=name, checks=[check])
+    return QAReport.from_run(name, [check])

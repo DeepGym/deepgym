@@ -38,6 +38,24 @@ test('with reports, keeps the table and no explanation', async () => {
   expect(document.body.textContent).not.toContain('No QA reports yet');
 });
 
+test('the drawer explains why shortcut coverage is missing', async () => {
+  const details = 'no shortcut check: hack_resistant skipped and no controls/must_zero qualified';
+  navigation.reset('/qa/', 'env=coin_change');
+  fakeFetch(() =>
+    Response.json([
+      {
+        ...report,
+        status: 'inconclusive',
+        checks: [{ name: 'controls', status: 'inconclusive', passed: false, details }],
+      },
+    ]),
+  );
+  await render(<QAPage />);
+  await settle();
+
+  expect(document.body.textContent).toContain(`QA inconclusive: ${details}`);
+});
+
 test('shows a loading state, never "no reports", until the reports arrive', async () => {
   fakeFetch();
   await render(<QAPage />);

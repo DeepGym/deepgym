@@ -83,6 +83,9 @@ class HarborEnvironment(Environment):
     def run_with_deepgym(self, dg: DeepGym, model_output: str, **kwargs: object) -> RunResult:
         """Run *model_output* as the agent's bash script, then grade the result.
 
+        A nonzero script exit sets ``error_type='solution_error'``. The grader still
+        scores the workspace; ``metrics['agent_exit_code']`` records the script's status.
+
         Args:
             dg: Client whose backend runs the agent and the grader.
             model_output: The bash script.
@@ -101,8 +104,16 @@ class HarborEnvironment(Environment):
             return agent
         grader = dg.open_sandbox(env)
         result = grade(grader, self.harbor_task, agent.workspace, agent.workdir)
+        verdict = result.verifier_result
         return build_run_result(
-            result.verifier_result.model_copy(update={'truncated': agent.timed_out}),
+            verdict.model_copy(
+                update={
+                    'truncated': agent.timed_out,
+                    'error_type': verdict.error_type
+                    or ('solution_error' if agent.exit_code else None),
+                    'metrics': {**(verdict.metrics or {}), 'agent_exit_code': agent.exit_code},
+                }
+            ),
             (time.perf_counter() - start) * 1000,
             grader.id,
             stderr=result.stderr,

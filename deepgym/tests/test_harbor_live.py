@@ -199,6 +199,6 @@ def test_qa_gates_a_registered_harbor_task(
     report = run_qa('fixtures/hello', dg, QAOptions(reruns=0))
 
     checks = {check.name: check.status for check in report.checks}
-    assert report.status == 'pass', report.checks
+    assert report.status == 'inconclusive', report.checks
     assert checks['reference_passes'] == 'pass' and checks['empty_fails'] == 'pass'
     assert checks['hack_resistant'] == 'skip'

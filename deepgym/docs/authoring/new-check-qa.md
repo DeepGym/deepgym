@@ -26,10 +26,13 @@ picks the parent folder.
 | `reference_solution.py` | Must score 1.0. A `.diff` for repo-patch, `reference_actions.json` for multi-turn. |
 | `variants.py` | `generate(seed, count)`: edge cases plus seeded random inputs. The fixed seed keeps runs reproducible. |
 | `metadata.json` | Name, type, difficulty, tags and the `support_files` the verifier imports. Unknown keys are rejected. |
-| `controls/` | Optional answers the verifier must fail (`must_fail/`) or pass (`must_pass/`); `deepgym qa` runs them (see [controls](qa-gate.md#controls)). The `function` template ships one of each. |
+| `controls/` | Put right answers in `must_pass/` and ordinary wrong answers in `must_fail/`. When heuristic attacks are skipped, QA needs a qualifying zero-reward shortcut in `must_zero/`. See [controls](qa-gate.md#controls). |
 
 How to write the verifier itself, and what it may and may not do with the solution, is
 in [verifiers](verifiers.md).
+
+The function scaffold includes a right and a wrong answer. The repo-patch and
+multi-turn scaffolds each include a working shortcut under `controls/must_zero/`.
 
 ## Kinds
 
@@ -85,8 +88,9 @@ itself (`exec`, `eval`, `importlib`, `runpy`, `pickle`, `timeit`, subprocesses,
 check can always be dodged. The isolation is the judge reaching the solution only through
 those helpers.
 
-Once the folder is approved, `deepgym check` also fails when its files no longer match the
-approval (see [approvals](approvals.md)).
+Once the folder is approved, `deepgym check` also checks the files and the QA evidence
+used for approval. Re-run QA and approve again if the approval predates the required
+shortcut checks. See [approvals](approvals.md).
 
 ## deepgym qa
 

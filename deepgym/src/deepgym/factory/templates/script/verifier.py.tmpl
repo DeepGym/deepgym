@@ -46,12 +46,12 @@ def run_case(index, values, solution_path):
     try:
         proc = run_solution(solution_path, input=stdin)
     except subprocess.TimeoutExpired:
-        return {**case, 'passed': False, 'error': 'timed out'}
+        return {**case, 'passed': False, 'error': 'timed out', 'error_type': 'solution_timeout'}
     got = proc.stdout.strip()
     case['actual_summary'] = repr(got)[:200]
     if proc.returncode != 0:
         error = f'exited {proc.returncode}: {proc.stderr.strip()[-200:]}'
-        return {**case, 'passed': False, 'error': error}
+        return {**case, 'passed': False, 'error': error, 'error_type': 'solution_error'}
     passed = got == want
     return {**case, 'passed': passed, **({} if passed else {'error': f'expected {want!r}'})}
 
@@ -68,6 +68,7 @@ def result(cases):
         'passed': passed == len(cases),
         'metrics': {'pass_fraction': passed / len(cases)},
         'details': f'{passed}/{len(cases)} cases passed',
+        'error_type': next((c['error_type'] for c in cases if 'error_type' in c), None),
         'cases': cases,
         'seed': SEED,
     }

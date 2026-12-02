@@ -24,6 +24,10 @@ function headline(report: QAReport): string {
     report.checks.filter((check) => check.status === status).length;
   if (report.status === 'skip') return 'QA skipped: this environment cannot be checked';
   if (report.status === 'inconclusive') {
+    const controls = report.checks.find(
+      (check) => check.name === 'controls' && check.status === 'inconclusive',
+    );
+    if (controls?.details) return `QA inconclusive: ${controls.details}`;
     return `QA inconclusive: ${count('inconclusive')} of ${report.checks.length} checks had no verdict`;
   }
   // A pass counts only passed checks ("4 of 5" with a skipped one); a failure counts the failed ones.

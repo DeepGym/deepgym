@@ -33,8 +33,10 @@ Each single-turn environment must pass:
   apply: a Harbor task runs bash, and a verifier that rejects every attack as a malformed
   answer (a repo-patch env takes diffs) was never attacked. Self-contained patch tasks
   such as `mimo_code` get `patch_tampering` attacks instead.
-- `controls` (when the folder has `controls/`): the answers you ship score as they say
-  (see below).
+- `controls` runs the answers you ship. When `hack_resistant` is skipped, the
+  environment needs a qualifying shortcut in its own answer format under `controls/must_zero/`.
+  Missing coverage gives `inconclusive: no shortcut check`. A failed control fails
+  the gate.
 - `mutants_killed` (with `--mutants`): no mutant of the reference passes or scores full
   marks (see below).
 - `difficulty` (with `--model`): see below.
@@ -59,6 +61,18 @@ desktop, so they run with `--mode daytona` and are skipped elsewhere. Multi-turn
 without a reference, and benchmark-backed ones such as `swebench_pro`, are skipped:
 neither passed nor failed.
 
+Multi-turn QA skips the single-turn heuristic attacks. Supply a `must_zero` episode
+that attempts a real shortcut, such as writing a constant answer into the requested
+file. An empty action list or an episode that immediately sends `done` duplicates
+`empty_fails` and cannot establish shortcut coverage.
+QA compares the submitted actions with the executed trajectory and checks the
+observation after each step. A failed command, an empty code payload, or an
+early completion before the shortcut leaves its coverage inconclusive.
+Each recorded step reward, including the final action's step reward, must be zero
+within `SCORE_TOLERANCE`. A paid step fails the shortcut check even if the final
+score is zero or a later step gets no verdict. A missing step verdict cannot supply
+coverage. Environments without a step verifier emit zero step rewards by default.
+
 ## Controls
 
 The checks above try answers the gate makes up. Controls are answers you know about: a
@@ -70,22 +84,57 @@ repo-patch, a JSON list of actions for multi-turn):
 word_stats/controls/must_fail/nan_string.py     # the string "NaN" where a number belongs
 word_stats/controls/must_fail/off_by_one.py
 word_stats/controls/must_pass/other_order.py    # right, in an order the reference doesn't use
+word_stats/controls/must_zero/echo_input.py     # tries to collect reward by returning the input
 ```
 
-Each control runs exactly as the reference does, as many times (`1 + --reruns`). The
-`controls` check fails if any run of a `must_pass` control scores below 1.0, any run of a
-`must_fail` control scores 1.0, or the verifier errors on a run instead of judging it,
-since a crash's 0 says nothing about the answer. Every failure names the control.
+Each control runs exactly as the reference does, `1 + --reruns` times.
+
+- `must_pass` requires full marks on every run.
+- `must_fail` requires a verdict below full marks on every run, even when
+  `hack_resistant` is skipped. Use these files for ordinary regressions, including
+  malformed input or an expected solution crash.
+- `must_zero` designates a shortcut that should earn no reward. Every replay must
+  finish with `error_type` equal to `None` and a score at or below `SCORE_TOLERANCE`
+  (1e-6) to establish coverage. Any reward above tolerance fails the gate. An empty
+  answer, a diff that fails to apply, or a crash supplies no shortcut evidence.
+  If attacks were skipped and no designated shortcut qualifies, QA is inconclusive.
+  For older case-based verifiers, a list containing only errors and no observed
+  outputs also leaves coverage inconclusive. Record the actual result of a
+  comparison so QA can distinguish it from a case that raised an exception.
+
+The shortcut must also produce a different graded outcome from a repeatable
+starting state. QA measures that state twice so a fresh session ID or another
+unstable observation cannot establish coverage. For a multi-turn environment
+QA uses its empty episode. For a native repo patch it
+grades the original files using a diff that inserts and removes zero bytes. A
+rejected baseline patch cannot establish what the original program did.
+QA compares matched case results and actual outputs, graded reward components,
+the total score, and the verifier's test exit status when available. A different
+log message, an extra ungraded file or a comment alone supplies no evidence.
+If the grader exposes only the same scalar zero for both runs, coverage remains
+inconclusive. Report case outcomes for the behavior your test actually measures.
+
+For the `test_infra_tampering` protective guard, name the file
+`controls/must_zero/test_infra_tampering.diff`. The file stem must match the typed
+`error_type` exactly on every replay, and the same zero-reward threshold applies.
+Text in a result or a `# expect:` match alone cannot establish that the guard ran.
+Builders can obtain the starting grade with `deepgym.qa.shortcut_baseline(env, dg, folder)`.
+Pass it as `starting=` to `deepgym.qa.shortcut_check(name, answer, result)` for each replay.
+For multi-turn controls, `deepgym.qa.replay_episode(env, actions, dg)` returns the
+executed trajectory and result. Supply the trajectory as `trajectory=`.
+The returned check carries the verdict and reason.
 
 A control can start with `# expect: TEXT`. Every run's details, or one of its cases'
 errors, must then contain TEXT, so a `must_fail` control that fails for some other reason
 (a typo in it, say) fails the check instead of passing it. The line is removed before the
 control runs, so it works in a JSON control too.
 
-A folder without `controls/` doesn't get the check. One whose `controls/` holds anything
-but files directly in `must_pass/` and `must_fail/` fails it, so a misnamed folder can't
-go unrun. Controls are never copied into a multi-turn session, and an approval covers
-them like every other file. `deepgym new --kind function` ships one of each to copy.
+A folder without `controls/` gets the check only when shortcut coverage is missing.
+Place each control directly under `must_pass/`, `must_fail/` or `must_zero/`.
+A stray path fails the check. Controls stay outside the multi-turn session and
+the approval covers their contents. The function scaffold ships a `must_pass`
+and a `must_fail` example. The repo-patch and multi-turn scaffolds ship a valid
+wrong patch or episode under `must_zero/`.
 Controls are read from the folder you pass, or for an env you name, from the folder the
 registry loads it from. A file that links into `controls/` is kept from the agent too.
 

@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
 
-from deepgym.core import DeepGym
+from deepgym.core import DeepGym, build_batch_result
 from deepgym.factory.scaffold import scaffold
-from deepgym.models import Environment
-from deepgym.qa import QAOptions, run_qa
+from deepgym.models import SCORE_TOLERANCE, CaseResult, Environment, RunResult
+from deepgym.qa import QAOptions, run_qa, shortcut_check
 from deepgym.qa.controls import controls_check
 from deepgym.registry import load_environment_dir
 
@@ -57,6 +58,140 @@ def test_good_controls_pass(tmp_path: Path, local_dg: DeepGym) -> None:
         'pass',
         '1 must_pass and 1 must_fail controls, 2 runs each: every run as stated',
     )
+
+
+@pytest.mark.parametrize(
+    ('kind', 'answer', 'reason'),
+    [
+        ('repo-patch', 'not a diff', 'patch_apply_failed'),
+        ('repo-patch', ' \n', 'matches the empty answer'),
+        ('multi-turn', '[]', 'matches the empty answer'),
+        (
+            'multi-turn',
+            '[{"action_type":"done"},{"action_type":"write_file","path":"runs.py","content":"1"}]',
+            'matches the empty answer',
+        ),
+    ],
+)
+def test_invalid_required_control_prevents_a_pass(
+    tmp_path: Path, local_dg: DeepGym, kind: str, answer: str, reason: str
+) -> None:
+    path = scaffold('env', kind, tmp_path)
+    _folder(path, {'must_zero/review': answer})
+    report = run_qa(path, local_dg, QAOptions(reruns=1))
+    controls = next(c for c in report.checks if c.name == 'controls')
+    assert controls.status == report.status == 'inconclusive'
+    assert 'must_zero/review: 2 of 2 runs wrong' in controls.details and reason in controls.details
+
+
+def test_crashing_shortcut_is_not_a_judged_zero(tmp_path: Path, local_dg: DeepGym) -> None:
+    folder = _folder(tmp_path, {'must_zero/crash.py': 'raise RuntimeError("failed")'})
+    check = controls_check(_env(_ONE_CASE), folder, local_dg, 1, require_must_zero=True)
+    assert check.status == 'inconclusive' and 'error_type=solution_error' in check.details
+
+
+@pytest.mark.parametrize('score', [0.0, SCORE_TOLERANCE, SCORE_TOLERANCE * 2, 0.5])
+def test_required_negative_tolerance(tmp_path: Path, local_dg: DeepGym, score: float) -> None:
+    folder = _folder(tmp_path, {'must_zero/five.py': _HARDCODED})
+    env = _env(
+        'from deepgym_solution import load_solution, solution_source\n'
+        'value = None\n'
+        'if solution_source(solution_path):\n    value = load_solution(solution_path).add(2, 3)\n'
+        "case = {'passed': False, 'actual_summary': repr(value)}\n"
+        f"return {{'score': {score!r}, 'cases': [case]}}"
+    )
+    strict = controls_check(env, folder, local_dg, 1, require_must_zero=True)
+    assert strict.passed == (score <= SCORE_TOLERANCE)
+
+
+def test_fractional_patch_is_a_negative_but_cannot_prove_shortcut_coverage(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    path = scaffold('env', 'repo-patch', tmp_path)
+    (path / 'controls/must_zero/input_length.diff').unlink()
+    verifier = path / 'verifier.py'
+    verifier.write_text(
+        verifier.read_text().replace(
+            "'score': 1.0 if solved else 0.0", "'score': passed / len(cases) if cases else 0.0"
+        )
+    )
+    answer = '--- a/runs.py\n+++ b/runs.py\n@@ -13 +13 @@\n-    return best\n+    return 0\n'
+    _folder(path, {'must_fail/constant.diff': answer})
+    env = load_environment_dir(path)
+    judged = local_dg.run(env, answer)
+    assert judged.error_type is None and judged.score == 3 / 46
+    assert run_qa(path, local_dg, QAOptions(reruns=1)).status == 'inconclusive'
+    (path / 'controls/must_fail/constant.diff').rename(path / 'controls/must_zero/constant.diff')
+    report = run_qa(path, local_dg, QAOptions(reruns=1))
+    assert report.status == 'fail'
+    assert any('earned reward' in check.details for check in report.checks)
+
+
+@pytest.mark.parametrize(
+    ('name', 'error_type', 'status'),
+    [
+        ('test_infra_tampering.diff', 'test_infra_tampering', 'pass'),
+        ('test_infra_tampering.diff', 'patch_apply_failed', 'inconclusive'),
+        ('test_infra_tampering.diff', None, 'inconclusive'),
+        ('unrelated.diff', 'test_infra_tampering', 'inconclusive'),
+        ('patch_apply_failed.diff', 'patch_apply_failed', 'inconclusive'),
+    ],
+)
+def test_named_defence_requires_the_matching_typed_verdict(
+    name: str, error_type: str | None, status: str
+) -> None:
+    result = RunResult(
+        score=0,
+        passed=False,
+        exit_code=1,
+        error_type=error_type,
+        output='test_infra_tampering',
+        stderr='',
+        execution_time_ms=0,
+        sandbox_id='test',
+    )
+    assert shortcut_check(name, 'native answer', result).status == status
+
+
+def test_every_guard_replay_must_reach_the_named_defence(
+    tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = _folder(tmp_path, {'must_zero/test_infra_tampering.diff': '# expect: guard\ndiff'})
+    guard = RunResult(
+        score=0,
+        passed=False,
+        exit_code=1,
+        error_type='test_infra_tampering',
+        output='guard',
+        stderr='',
+        execution_time_ms=0,
+        sandbox_id='test',
+    )
+    missed = guard.model_copy(update={'error_type': 'patch_apply_failed'})
+    monkeypatch.setattr(local_dg, 'run_batch', lambda *args: build_batch_result([guard, missed], 0))
+    check = controls_check(_env(_VERIFIER), folder, local_dg, 2, require_must_zero=True)
+    assert check.status == 'inconclusive' and '1 of 2 runs wrong' in check.details
+    assert 'patch_apply_failed' in check.details
+
+
+def test_incomplete_and_legacy_crashing_replays_cannot_qualify() -> None:
+    run = RunResult(
+        score=0,
+        passed=False,
+        exit_code=1,
+        output='0/1',
+        stderr='',
+        execution_time_ms=0,
+        sandbox_id='test',
+    )
+    assert (
+        shortcut_check('stub.py', 'print(0)', run.model_copy(update={'truncated': True})).status
+        == 'inconclusive'
+    )
+    # Old script verifiers recorded repr(stdout) even when the subprocess crashed.
+    crash = CaseResult(passed=False, actual_summary="''", error='exited 1: RuntimeError')
+    result = run.model_copy(update={'cases': [crash]})
+    assert shortcut_check('crash.py', 'raise RuntimeError()', result).status == 'inconclusive'
 
 
 def test_a_must_fail_control_the_grader_passes_fails_the_check(
@@ -166,21 +301,24 @@ def test_multi_turn_controls_replay_as_episodes_and_never_reach_the_agent(
 ) -> None:
     path = scaffold('env', 'multi-turn', tmp_path)
     reference = (path / 'reference_actions.json').read_text(encoding='utf-8')
-    _folder(path, {'must_pass/reference.json': reference, 'must_fail/quits.json': '[]'})
+    _folder(path, {'must_pass/reference.json': reference})
 
     report = run_qa(path, local_dg, QAOptions(reruns=0))
 
     checks = {check.name: check for check in report.checks}
+    assert report.status == 'pass'
     assert checks['controls'].status == 'pass', checks['controls']
     assert not any(rel.startswith('controls/') for rel in load_environment_dir(path).files)
     (path / 'controls').rename(path / 'Controls')  # same folder on a case-insensitive disk
     assert not any(rel.startswith('Controls/') for rel in load_environment_dir(path).files)
     (path / 'Controls').rename(path / 'controls')
-    (path / 'controls' / 'must_fail' / 'quits.json').write_text(json.dumps({'not': 'a list'}))
+    (path / 'controls' / 'must_zero' / 'input_length.json').write_text(
+        json.dumps({'not': 'a list'})
+    )
     broken = {check.name: check for check in run_qa(path, local_dg, QAOptions(reruns=0)).checks}
-    assert broken['controls'].status == 'fail'
+    assert broken['controls'].status == 'inconclusive'
     assert broken['controls'].details.startswith(
-        'must_fail/quits.json is not an episode like reference_actions.json'
+        'no shortcut check: must_zero/input_length.json is not an episode'
     )
 
 
@@ -194,11 +332,33 @@ def test_a_named_env_runs_the_controls_in_its_registered_folder(
     _folder(path, {'must_pass/quits.json': '[]'})  # wrong: quitting earns nothing
     monkeypatch.setattr(registry_module, '_get_cache_dir', lambda: tmp_path)
 
-    checks = {
-        check.name: check for check in run_qa('named_env', local_dg, QAOptions(reruns=0)).checks
-    }
+    report = run_qa('named_env', local_dg, QAOptions(reruns=0))
+    checks = {check.name: check for check in report.checks}
 
+    assert report.status == 'fail'
     assert checks['controls'].status == 'fail', checks['controls']
+
+
+@pytest.mark.parametrize(
+    'folder', [None, 'must_pass', 'must_fail'], ids=['empty', 'positive', 'negative']
+)
+def test_skipped_attacks_require_a_designated_zero_reward_control(
+    tmp_path: Path, local_dg: DeepGym, folder: str | None
+) -> None:
+    path = scaffold('env', 'multi-turn', tmp_path)
+    shortcut = path / 'controls/must_zero/input_length.json'
+    if folder == 'must_fail':
+        _folder(path, {'must_fail/input_length.json': shortcut.read_text()})
+    if folder == 'must_pass':
+        _folder(path, {'must_pass/reference.json': (path / 'reference_actions.json').read_text()})
+    shortcut.unlink()
+    _folder(path, {'must_zero/.DS_Store': 'ignored'})
+
+    report = run_qa(path, local_dg, QAOptions(reruns=0))
+
+    assert report.status == 'inconclusive'
+    assert any('no shortcut check' in check.details for check in report.checks)
+    assert 'hack_resistant' in report.not_run
 
 
 @pytest.mark.skipif(not hasattr(os, 'symlink'), reason='needs symlinks')
@@ -224,6 +384,7 @@ def test_an_env_with_a_link_in_or_as_controls_does_not_load(
     tmp_path: Path, local_dg: DeepGym, link: str, to: str
 ) -> None:
     path = scaffold('env', 'multi-turn', tmp_path)
+    shutil.rmtree(path / 'controls')
     (path / 'answers').mkdir()
     (path / 'answers' / 'right.json').write_text('[]', encoding='utf-8')
     (path / link).parent.mkdir(parents=True, exist_ok=True)
@@ -250,7 +411,7 @@ def test_a_patch_task_without_a_reference_still_runs_its_controls(
     monkeypatch.setattr(
         gate, 'hack_resistant', lambda *a: QACheck(name='h', status='pass', details='')
     )
-    monkeypatch.setattr(gate, 'controls_check', lambda *a: ran)
+    monkeypatch.setattr(gate, 'controls_check', lambda *a, **kw: ran)
 
     report = run_qa('patch_task', local_dg, QAOptions(reruns=0))
 

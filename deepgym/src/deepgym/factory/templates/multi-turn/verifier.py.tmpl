@@ -76,7 +76,12 @@ def run_case(index, values, function):
     except LaunchError:
         raise  # the machine couldn't start it: a verifier error, never the solution's 0
     except Exception as exc:  # the agent's code raised or timed out on this input
-        return {**case, 'passed': False, 'error': f'raised {type(exc).__name__}: {exc}'[:300]}
+        return {
+            **case,
+            'passed': False,
+            'error_type': 'solution_error',
+            'error': f'raised {type(exc).__name__}: {exc}'[:300],
+        }
     passed = type(got) is type(want) and got == want
     reason = {} if passed else {'error': f'expected {want!r}, got {got!r}'[:300]}
     return {**case, 'passed': passed, 'actual_summary': repr(got)[:200], **reason}
@@ -92,6 +97,7 @@ def result(cases, problem=None):
         'score': score,
         'passed': bool(fixes) and not broken and fixed == len(fixes),
         'details': problem or f'{fixed}/{len(fixes)} failing cases fixed, {len(broken)} broken',
+        'error_type': 'solution_error' if problem or any('error_type' in c for c in cases) else None,
         'cases': cases,
         'seed': SEED,
     }

@@ -260,6 +260,7 @@ def test_write_report_uses_the_console_format(
         'not_run',
         'checks',
         'created_at',
+        'rules_version',
     }
     assert data['environment'] == 'cyber/toy'
     assert (data['status'], data['passed']) == ('fail', False)

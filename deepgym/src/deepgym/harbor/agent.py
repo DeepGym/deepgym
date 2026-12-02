@@ -31,6 +31,9 @@ class AgentRun(NamedTuple):
     timed_out: bool
     """Whether the script was killed at the agent timeout."""
 
+    exit_code: int | None
+    """The solve script's exit status, or None when its timeout interrupted it."""
+
 
 def run_agent(sandbox: Sandbox, task: HarborTask, script: str) -> AgentRun | RunResult:
     """Run *script* with bash in *task*'s work directory, then archive that directory.
@@ -65,10 +68,9 @@ def run_agent(sandbox: Sandbox, task: HarborTask, script: str) -> AgentRun | Run
         acting_s = None
         try:
             try:
-                backend.exec(f'bash {_SCRIPT}', timeout)
-                timed_out = False
+                exit_code = backend.exec(f'bash {_SCRIPT}', timeout).exit_code
             except TimeoutError:
-                timed_out = True
+                exit_code = None
             acting_s = time.monotonic() - started
             workspace = backend.archive_workdir()
         except SandboxExpiredError as exc:
@@ -78,7 +80,7 @@ def run_agent(sandbox: Sandbox, task: HarborTask, script: str) -> AgentRun | Run
         except Exception as exc:
             # The script has started: only a failure that is ours for certain has no verdict.
             return failure_result(exc, sandbox.id)
-        return AgentRun(workspace, backend.workdir, timed_out)
+        return AgentRun(workspace, backend.workdir, exit_code is None, exit_code)
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the run.
 

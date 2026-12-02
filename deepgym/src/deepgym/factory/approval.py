@@ -31,6 +31,7 @@ from deepgym.judge import local_runs_root
 from deepgym.qa.report import (
     DIFFICULTY_CHECK,
     MUTANTS_CHECK,
+    QA_RULES_VERSION,
     QACheck,
     QAReport,
     write_atomically,
@@ -38,6 +39,7 @@ from deepgym.qa.report import (
 from deepgym.verifier_lint import ADVISORY_NOTE
 
 APPROVAL_FILE = 'approval.json'
+_STALE_RULES = 'stale QA rules: re-run QA under the current shortcut checks before approving'
 
 _REQUIRED = ('reference_passes', 'deterministic')
 """Checks every approval needs passed: a working reference that scores the same each run."""
@@ -199,6 +201,8 @@ def approve(
         raise DeepGymError(f'QA result is {report.status}; only a passing report can be approved')
     if missing := missing_evidence(report):
         raise DeepGymError(f'an approval needs {", ".join(missing)} to pass; they did not run')
+    if report.rules_version != QA_RULES_VERSION:
+        raise DeepGymError(_STALE_RULES)
     if content_hashes(env_dir) != hashes:
         raise DeepGymError(f'files in {env_dir} differ from what QA tested; run QA again')
     path = env_dir / APPROVAL_FILE
@@ -241,6 +245,8 @@ def approval_check(env_dir: Path) -> QACheck:
     if missing := missing_evidence(approval.report):
         details = f'{APPROVAL_FILE} holds a report where {", ".join(missing)} did not pass'
         return QACheck(name='approval', status='fail', details=details)
+    if approval.report.rules_version != QA_RULES_VERSION:
+        return QACheck(name='approval', status='fail', details=f'{APPROVAL_FILE}: {_STALE_RULES}')
     now, then = content_hashes(env_dir), approval.hashes
     changes = {
         'changed': sorted(name for name in then.keys() & now.keys() if then[name] != now[name]),

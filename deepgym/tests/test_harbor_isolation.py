@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.benchmark_envs import TerminalBenchEnvironment
+from deepgym.core import DeepGym
 from deepgym.exceptions import (
     DeepGymError,
     SandboxDiedError,
@@ -29,7 +30,8 @@ from deepgym.harbor.agent import run_agent
 from deepgym.harbor.grading import grade
 from deepgym.harbor.task import pack_files
 from deepgym.models import Environment
-from deepgym.sandboxes import TRUSTED_PATH, SandboxTimeoutError, build_image
+from deepgym.qa import shortcut_check
+from deepgym.sandboxes import TRUSTED_PATH, ExecResult, SandboxTimeoutError, build_image
 from deepgym.sandboxes.docker import DockerContainer
 from deepgym.session import SandboxBackend
 from tests.test_harbor import BUILT, HELLO
@@ -387,6 +389,37 @@ def test_each_run_uses_a_fresh_grader_from_the_same_image() -> None:
     assert '/opt/deepgym-harbor/tests.tgz' not in agent.uploads
     assert '/opt/deepgym-harbor/agent.sh' not in grader.uploads
     assert agent.deleted and grader.deleted
+
+
+@pytest.mark.parametrize('reward', [0.0, 0.5])
+def test_nonzero_solve_exit_is_typed_and_keeps_the_workspace_grade(
+    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, reward: float
+) -> None:
+    agent = _box(_ENCODED)
+    grader = _box(('for name in reward.json', f'reward.txt\n{reward}\n'))
+    boxes = iter((agent, grader))
+    monkeypatch.setattr(local_dg, 'open_sandbox', lambda env: next(boxes))
+    real_exec = agent.exec
+
+    def exec_(command: str, **kwargs: object) -> ExecResult:
+        result = real_exec(command, **kwargs)
+        return (
+            result._replace(exit_code=1)
+            if 'bash /opt/deepgym-harbor/agent.sh' in command
+            else result
+        )
+
+    monkeypatch.setattr(agent, 'exec', exec_)
+    result = local_dg.run(HarborEnvironment.from_dir(HELLO), 'exit 1')
+
+    assert result.error_type == 'solution_error' and result.has_verdict
+    assert result.score == reward and not result.truncated
+    assert result.metrics == {'tests_exit_code': 0, 'agent_exit_code': 1}
+    assert result.exit_code == 0 and agent.deleted and grader.deleted
+    coverage = shortcut_check('solve.sh', 'exit 1', result)
+    assert coverage.status == ('inconclusive' if reward == 0 else 'fail')
+    if reward == 0:
+        assert 'solution_error' in coverage.details
 
 
 def test_a_dockerfile_task_boots_the_image_built_for_the_backend(

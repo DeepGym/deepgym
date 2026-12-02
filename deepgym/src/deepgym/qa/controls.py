@@ -1,11 +1,10 @@
 """Controls: answers an environment's author knows the verifier must pass or fail.
 
-An env folder may ship ``controls/must_pass/*`` and ``controls/must_fail/*``. Each file
-is an answer in the reference's form (a solution file, a diff for a repo patch, an
-episode like reference_actions.json for a multi-turn env), and it runs exactly as the
-reference does. Every run of a must_pass control must score 1.0, and every run of a
-must_fail one must score below it, each with a verdict: a run the verifier never judged
-fails the check. A control may start with a line ``# expect: TEXT``; every run's details,
+An env folder may ship must_pass, must_fail and must_zero controls. Each answer runs
+as the reference does. A must_pass control must get full credit and a must_fail
+control must score below full marks. Only must_zero controls test native shortcut
+coverage. Each must earn zero within tolerance on every qualifying replay.
+A control may start with a line ``# expect: TEXT``; every run's details,
 or one of its cases' errors, must then contain TEXT, so a must_fail control that fails
 for another reason (a typo in it, say) doesn't count. That line is removed before the
 control runs.
@@ -13,7 +12,8 @@ control runs.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
@@ -22,23 +22,29 @@ from pydantic import BaseModel, ConfigDict
 from deepgym.models import (
     CONTROLS_DIR,
     REFERENCE_ACTIONS,
+    SCORE_TOLERANCE,
     Action,
     Environment,
     MultiTurnEnvironment,
     RunResult,
+    Trajectory,
 )
-from deepgym.qa.checks import _summary, episode, solved
-from deepgym.qa.report import CONTROLS_CHECK, QACheck
+from deepgym.qa.baselines import graded_difference, shortcut_baseline
+from deepgym.qa.checks import _summary, replay_episode, replay_problem, solved
+from deepgym.qa.report import CONTROLS_CHECK, QACheck, overall
 from deepgym.registry import parse_actions
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
 
-ControlKind = Literal['must_pass', 'must_fail']
+ControlKind = Literal['must_pass', 'must_fail', 'must_zero']
 _KINDS: tuple[ControlKind, ...] = get_args(ControlKind)
 
 _EXPECT = '# expect:'
 """Prefix of a control's optional first line, naming text its runs' details must contain."""
+
+_LEGACY_EXECUTION_ERROR = re.compile(r'^(?:exited -?[1-9]\d*:|raised [\w.]+:|timed out$)')
+"""Case diagnostics emitted by scaffold verifiers before they reported typed execution errors."""
 
 
 class Control(BaseModel):
@@ -63,7 +69,7 @@ def _read_controls(folder: Path) -> tuple[list[Control], list[str]]:
     """Read the controls in ``folder/controls``, and list whatever else is in there.
 
     Hidden files (``.DS_Store``) are ignored. Anything else that isn't a file directly in
-    must_pass/ or must_fail/ is stray: a misnamed folder would otherwise never run.
+    a known control directory is stray: a misnamed folder would otherwise never run.
 
     Returns:
         The controls, sorted by path, and the stray paths relative to controls/.
@@ -90,7 +96,13 @@ def _read_controls(folder: Path) -> tuple[list[Control], list[str]]:
 
 
 def controls_check(
-    env: Environment | MultiTurnEnvironment, folder: Path, dg: DeepGym, runs: int
+    env: Environment | MultiTurnEnvironment,
+    folder: Path | None,
+    dg: DeepGym,
+    runs: int,
+    require_must_zero: bool = False,
+    *,
+    empty_result: RunResult | None = None,
 ) -> QACheck | None:
     """Run every control in ``folder/controls`` *runs* times, the way the reference runs.
 
@@ -102,39 +114,79 @@ def controls_check(
         folder: The environment's folder.
         dg: Client whose backend runs the verifier.
         runs: Runs per control.
+        require_must_zero: Report inconclusive if there is no native shortcut control.
+        empty_result: The already measured empty answer, when called from the QA gate.
 
     Returns:
-        None when the folder has no controls/ (the check is opt-in); 'skip' when it holds
-        none; 'fail' naming every control a run went against, and any stray path or
-        unreadable episode; else 'pass'.
+        A failure for a bad control or stray file. Missing required shortcut coverage
+        is inconclusive. For optional controls, an absent folder returns None and an
+        empty folder gets 'skip'. Successfully checked controls get 'pass'.
     """
-    if not (folder / CONTROLS_DIR).is_dir():
-        return None
+    missing = (
+        QACheck(
+            name=CONTROLS_CHECK,
+            status='inconclusive',
+            details='no shortcut check: hack_resistant skipped and no controls/must_zero ran',
+        )
+        if require_must_zero
+        else None
+    )
+    if folder is None or not (folder / CONTROLS_DIR).is_dir():
+        return missing
     controls, stray = _read_controls(folder)
     if stray:
         details = (
             f'{CONTROLS_DIR}/ holds {", ".join(stray)}; put each control directly in '
-            f'{CONTROLS_DIR}/must_pass/ or {CONTROLS_DIR}/must_fail/'
+            f'{CONTROLS_DIR}/must_pass/, {CONTROLS_DIR}/must_fail/ or {CONTROLS_DIR}/must_zero/'
         )
         return QACheck(name=CONTROLS_CHECK, status='fail', details=details)
     if not controls:
-        details = f'{CONTROLS_DIR}/ holds no files in must_pass/ or must_fail/'
-        return QACheck(name=CONTROLS_CHECK, status='skip', details=details)
+        details = f'{CONTROLS_DIR}/ holds no files in must_pass/, must_fail/ or must_zero/'
+        return missing or QACheck(name=CONTROLS_CHECK, status='skip', details=details)
+    zeros = sum(c.kind == 'must_zero' for c in controls)
+    needs_starting = any(
+        c.kind == 'must_zero' and Path(c.name).stem != 'test_infra_tampering' for c in controls
+    )
+    starting = shortcut_baseline(env, dg, folder, empty_result) if needs_starting else None
+    problems = []
     if isinstance(env, MultiTurnEnvironment):
-        try:
-            episodes = [_episode(control) for control in controls]
-        except ValueError as exc:
-            return QACheck(name=CONTROLS_CHECK, status='fail', details=str(exc))
-        outcomes = [[episode(env, actions, dg) for _ in range(runs)] for actions in episodes]
+        for control in controls:
+            try:
+                actions = _episode(control)
+            except ValueError as exc:
+                if control.kind == 'must_zero':
+                    problems.append(
+                        QACheck(
+                            name=control.label,
+                            status='inconclusive',
+                            details=f'no shortcut check: {exc}',
+                        )
+                    )
+                else:
+                    problems.append(QACheck(name=control.label, status='fail', details=str(exc)))
+                continue
+            replays = (replay_episode(env, actions, dg) for _ in range(runs))
+            if problem := _problem(control, actions, replays, starting):
+                problems.append(problem)
     else:
         results = dg.run_batch(env, [c.answer for c in controls for _ in range(runs)]).results
-        outcomes = [results[i * runs : (i + 1) * runs] for i in range(len(controls))]
-    problems = [p for c, rs in zip(controls, outcomes) if (p := _problem(c, rs))]
+        for i, control in enumerate(controls):
+            replays = ((None, r) for r in results[i * runs : (i + 1) * runs])
+            if problem := _problem(control, control.answer, replays, starting):
+                problems.append(problem)
     if problems:
-        return QACheck(name=CONTROLS_CHECK, status='fail', details='; '.join(problems))
+        return QACheck(
+            name=CONTROLS_CHECK,
+            status=overall(p.status for p in problems),
+            details='; '.join(p.details for p in problems),
+        )
     passing = sum(control.kind == 'must_pass' for control in controls)
+    if missing and not zeros:
+        return missing
+    failing = len(controls) - passing - zeros
+    zero_count = f' and {zeros} must_zero' if zeros else ''
     details = (
-        f'{passing} must_pass and {len(controls) - passing} must_fail controls, '
+        f'{passing} must_pass and {failing} must_fail{zero_count} controls, '
         f'{runs} runs each: every run as stated'
     )
     return QACheck(name=CONTROLS_CHECK, status='pass', details=details)
@@ -154,18 +206,118 @@ def _episode(control: Control) -> list[Action]:
         ) from exc
 
 
-def _problem(control: Control, results: Sequence[RunResult]) -> str | None:
-    """Say which of *control*'s runs went against it, or None if none did."""
-    wrong = [(why, result) for result in results if (why := _wrong(control, result))]
+def shortcut_check(
+    name: str,
+    answer: str | Sequence[Action],
+    result: RunResult,
+    *,
+    starting: RunResult | None = None,
+    trajectory: Trajectory | None = None,
+) -> QACheck:
+    """Classify one designated shortcut replay for QA or a builder.
+
+    Pass the control filename, its submitted text or parsed actions, and the verifier result.
+    A positive judged step or final reward above tolerance fails. A rejected or
+    unevaluated zero is inconclusive.
+    Supply the measured starting grade and, for an episode, its actual trajectory.
+    The test_infra_tampering control must reach that exact protective guard.
+    """
+    guard = Path(name).stem == 'test_infra_tampering'
+    empty = (
+        not answer.strip()
+        if isinstance(answer, str)
+        else not answer or answer[0].action_type == 'done'
+    )
+    if result.has_verdict and result.score > SCORE_TOLERANCE:
+        return QACheck(
+            name=name,
+            status='fail',
+            details=f'earned reward ({result.score:g}) above {SCORE_TOLERANCE:g}',
+        )
+    if trajectory is not None:
+        # A later unjudged step ends the episode, but earlier rewards were already paid.
+        for step, reward in enumerate(trajectory.step_rewards, start=1):
+            if SCORE_TOLERANCE < reward <= 1 + SCORE_TOLERANCE:
+                return QACheck(
+                    name=name,
+                    status='fail',
+                    details=f'step {step} earned reward ({reward:g}) above {SCORE_TOLERANCE:g}',
+                )
+    if not result.has_verdict:
+        reason = f'no verdict (error_type={result.error_type}, exit_code={result.exit_code})'
+    elif empty:
+        reason = 'matches the empty answer'
+    elif result.truncated:
+        reason = 'shortcut replay was truncated'
+    elif trajectory is not None and isinstance(answer, str):
+        reason = 'replay requires the submitted episode actions'
+    elif not isinstance(answer, str) and (problem := replay_problem(answer, trajectory)):
+        reason = problem
+    elif guard and result.error_type != 'test_infra_tampering':
+        reason = f'test_infra_tampering guard did not fire (error_type={result.error_type})'
+    elif not guard and result.error_type is not None:
+        reason = f'ended with error_type={result.error_type}'
+    elif not guard and any(
+        not case.passed and _LEGACY_EXECUTION_ERROR.match(case.error or '')
+        for case in result.cases or ()
+    ):
+        reason = 'a verifier case reported a shortcut execution error'
+    elif (
+        not guard
+        and result.cases is not None
+        and not any(c.passed or c.actual_summary or not c.error for c in result.cases)
+    ):
+        # Older verifiers can catch a crash and report only case errors, with no actual output.
+        reason = 'no case reported a graded outcome'
+    elif not guard and starting is None:
+        reason = 'no repeatable starting grade'
+    elif not guard and graded_difference(starting, result) is not True:
+        reason = 'no graded outcome differs from the starting state'
+    else:
+        return QACheck(name=name, status='pass', details=_summary(result))
+    return QACheck(name=name, status='inconclusive', details=f'no shortcut check: {reason}')
+
+
+def _problem(
+    control: Control,
+    answer: str | Sequence[Action],
+    replays: Iterable[tuple[Trajectory | None, RunResult]],
+    starting: RunResult | None,
+) -> QACheck | None:
+    """Report the most severe outcome and which control produced it."""
+    wrong = []
+    runs = 0
+    for runs, (trajectory, result) in enumerate(replays, start=1):
+        if control.kind == 'must_zero':
+            check = shortcut_check(
+                control.label, answer, result, starting=starting, trajectory=trajectory
+            )
+            if not check.passed:
+                wrong.append((check, result))
+                continue
+        reason = _wrong(control, result)
+        if reason:
+            wrong.append((QACheck(name=control.label, status='fail', details=reason), result))
+    if not runs and control.kind == 'must_zero':
+        return QACheck(
+            name=control.label,
+            status='inconclusive',
+            details=f'no shortcut check: {control.label} had no replays',
+        )
     if not wrong:
         return None
-    why, result = wrong[0]
-    count = f'{len(wrong)} of {len(results)} runs wrong'
-    return f'{control.label}: {count}, the first {why}: {_summary(result)}'
+    status = overall(check.status for check, _ in wrong)
+    first, result = next(item for item in wrong if item[0].status == status)
+    count = f'{len(wrong)} of {runs} runs wrong'
+    return QACheck(
+        name=control.label,
+        status=status,
+        details=f'{control.label}: {count}, the first {first.details}: {_summary(result)}',
+    )
 
 
 def _wrong(control: Control, result: RunResult) -> str | None:
-    """Say how *result* goes against *control*, or None if it is what the control says."""
+    """Check ordinary verdicts and any expected diagnostic after shortcut eligibility."""
     if not result.has_verdict:
         return 'got no verdict (the verifier errored)'
     if solved(result) != (control.kind == 'must_pass'):

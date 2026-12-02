@@ -20,7 +20,7 @@ tested. The folder must be self-contained: no symlinks, and no support files out
 
 ## What it holds
 
-- The full QA report.
+- The full QA report, including the QA rules version that produced it.
 - A sha256 and the permission bits of every file in the folder, and the permission bits
   of every directory, hidden ones too, so even a `.DS_Store` Finder adds makes it stale.
   `approval.json` itself and the folder's top-level `.git` are left out.
@@ -31,6 +31,9 @@ tested. The folder must be self-contained: no symlinks, and no support files out
 It is written once, read-only. Delete it to approve again.
 
 ## Checking an approved folder
+
+`deepgym check` also marks an approval stale if its report predates the current shortcut
+checks. Run QA again and replace the old approval even if the file hashes still match.
 
 `deepgym check` fails when the files no longer match the approval, Harbor task folders
 included. `approval.json` is unsigned: it records what was tested, and `check` confirms

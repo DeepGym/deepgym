@@ -211,6 +211,11 @@ work directory; `tests/` is uploaded there at grading time and the reward is rea
 the tests or the reward folder. Tests that run the agent's code as root can still let that
 code write the reward (see below).
 
+If the solve script exits nonzero, the tests still grade its workspace. The result
+preserves that reward, records the solve status in `metrics['agent_exit_code']`
+and sets `error_type` to `solution_error`. Such a run cannot establish clean
+zero-reward shortcut coverage.
+
 - Docker and Apple container also build `environment/Dockerfile` tasks; Modal and Daytona
   need a prebuilt `docker_image`, and E2B needs an E2B template id there, since it boots
   templates, not Docker images.

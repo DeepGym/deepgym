@@ -25,13 +25,15 @@ def test_a_multi_turn_folder_runs_the_reference_and_three_idle_agents(
     report = run_qa(path, local_dg, QAOptions(reruns=1))
 
     checks = _by_name(report)
-    assert report.status == 'pass'
+    assert report.status == 'pass', report.checks
+    assert checks['controls'].details.startswith('0 must_pass and 0 must_fail and 1 must_zero')
     assert report.ran == [
         'reference_passes',
         'deterministic',
         'empty_fails',
         'busy_fails',
         'random_fails',
+        'controls',
     ]
     assert report.not_run == ['stub_fails', 'hack_resistant']
     for name in ('empty_fails', 'busy_fails', 'random_fails'):
@@ -68,7 +70,8 @@ def run_qa_on(env: MultiTurnEnvironment, dg: DeepGym) -> dict:
     """Run the multi-turn checks on an env built in memory (run_qa loads by name or folder)."""
     from deepgym.qa.gate import _multi_turn_checks
 
-    return {check.name: check for check in _multi_turn_checks(env, dg, QAOptions(reruns=1))}
+    checks, _ = _multi_turn_checks(env, dg, QAOptions(reruns=1))
+    return {check.name: check for check in checks}
 
 
 def test_scripted_agents_use_every_allowed_action_harmlessly() -> None:
@@ -127,7 +130,7 @@ def test_computer_use_qa_replays_on_a_desktop(monkeypatch: pytest.MonkeyPatch) -
 
     report = run_qa('todo_list', dg, QAOptions(reruns=1))
 
-    assert report.status == 'pass', report.checks
+    assert report.status == 'inconclusive', report.checks
     assert set(report.ran) >= {'reference_passes', 'busy_fails', 'random_fails'}
 
 

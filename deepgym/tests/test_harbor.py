@@ -514,21 +514,24 @@ def test_qa_checks_a_harbor_task_against_its_solve_sh(
     register_benchmark('fx', [HELLO, BUILT], {})
     seen: list[str | None] = []
 
-    def single_turn_checks(env: HarborEnvironment, reference: str | None, *args: object) -> list:
+    def checks_with_empty(
+        env: HarborEnvironment, reference: str | None, *args: object
+    ) -> tuple[list[QACheck], None]:
         seen.append(reference)
-        return [QACheck(name='reference_passes', status='pass', details='')]
+        return [QACheck(name='reference_passes', status='pass', details='')], None
 
     def hack_resistant(env: HarborEnvironment, dg: DeepGym) -> QACheck:
         raise AssertionError('Python attack payloads ran against a bash runner')
 
-    monkeypatch.setattr('deepgym.qa.gate.single_turn_checks', single_turn_checks)
+    monkeypatch.setattr('deepgym.qa.gate.single_turn_checks_with_empty', checks_with_empty)
     monkeypatch.setattr('deepgym.qa.gate.hack_resistant', hack_resistant)
     dg = DeepGym(mode='local')
 
     report = run_qa('fx/hello', dg)
 
     checks = {check.name: check for check in report.checks}
-    assert report.status == 'pass'
+    assert report.status == 'inconclusive'
+    assert any('no shortcut check' in check.details for check in report.checks)
     assert checks['hack_resistant'].status == 'skip' and not checks['hack_resistant'].passed
     assert seen == [HarborEnvironment.from_dir(HELLO).reference_solution]
     assert run_qa('fx/hello-built', dg).status == 'skip'

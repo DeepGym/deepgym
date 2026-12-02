@@ -53,6 +53,7 @@ _FILES = {
         'variants.py',
         'metadata.json',
         'repo/runs.py',
+        'controls/must_zero/input_length.diff',
     },
     'multi-turn': {
         'task.md',
@@ -61,6 +62,7 @@ _FILES = {
         'variants.py',
         'metadata.json',
         'runs.py',
+        'controls/must_zero/input_length.json',
     },
 }
 
@@ -620,7 +622,7 @@ def test_qa_approves_nothing_when_a_requested_check_did_not_run(
 def _passing_report(*extra: QACheck) -> QAReport:
     names = ('reference_passes', 'deterministic')
     checks = [QACheck(name=name, status='pass', details='') for name in names]
-    return QAReport(environment='env', checks=[*checks, *extra])
+    return QAReport.from_run('env', [*checks, *extra])
 
 
 @pytest.mark.parametrize(
@@ -689,6 +691,31 @@ def test_an_approval_holding_a_failed_report_never_passes(tmp_path: Path) -> Non
 
     assert check.status == 'fail'
     assert 'holds a QA report that did not pass (fail)' in check.details
+
+
+@pytest.mark.parametrize('version', [None, 1, 2, 3])
+def test_old_qa_evidence_cannot_approve_unchanged_files(
+    tmp_path: Path, version: int | None
+) -> None:
+    folder = scaffold('env', 'function', tmp_path)
+    hashes = content_hashes(folder)
+    path = approve(folder, _passing_report(), 'Jane', hashes, [])
+    record = json.loads(path.read_text())
+    if version is None:
+        record['report'].pop('rules_version', None)
+    else:
+        record['report']['rules_version'] = version
+    path.chmod(0o644)
+    path.write_text(json.dumps(record))
+
+    old = QAReport.model_validate(record['report'])
+    assert old.status == 'pass'
+    check = approval_check(folder)
+    assert check.status == 'fail' and 'stale QA rules' in check.details
+    path.unlink()
+    with pytest.raises(DeepGymError, match='stale QA rules'):
+        approve(folder, old, 'Jane', hashes, [])
+    assert not path.exists()
 
 
 @pytest.mark.parametrize(
@@ -856,7 +883,13 @@ def test_a_skipped_attack_check_is_never_reported_as_a_pass(
 ) -> None:
     # The repo-patch verifier rejects every Python attack as a malformed patch.
     path = scaffold('env', 'repo-patch', tmp_path)
+    control = path / 'controls/must_zero/input_length.diff'
+    report = run_qa(path, local_dg, QAOptions(reruns=1))
+    assert report.status == 'pass'
+    approve(path, report, 'Jane', content_hashes(path), [])
+    assert 'checks that did not run: stub_fails, hack_resistant' in approval_check(path).details
 
+    control.unlink()
     report = run_qa(path, local_dg, QAOptions(reruns=1))
 
     hack = {check.name: check for check in report.checks}['hack_resistant']
@@ -864,8 +897,24 @@ def test_a_skipped_attack_check_is_never_reported_as_a_pass(
     assert hack.details.startswith('the verifier rejected every attack as a malformed answer')
     assert report.not_run == ['stub_fails', 'hack_resistant']
     assert 'env: hack_resistant: not run: the verifier rejected' in format_table([report])
-    approve(path, report, 'Jane', content_hashes(path), [])
-    assert 'checks that did not run: stub_fails, hack_resistant' in approval_check(path).details
+    assert report.status == 'inconclusive'
+    with pytest.raises(DeepGymError, match='QA result is inconclusive'):
+        approve(path, report, 'Jane', content_hashes(path), [])
+
+
+def test_repo_patch_shortcut_and_crashing_patch_have_distinct_outcomes(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    path = scaffold('patch', 'repo-patch', tmp_path)
+    shortcut = (path / 'controls/must_zero/input_length.diff').read_text()
+    crash = shortcut.replace('+    return len(values)', '+    raise RuntimeError("broken")')
+    batch = local_dg.run_batch(load_environment_dir(path), [shortcut, crash])
+
+    wrong, raised = batch.results
+    assert wrong.has_verdict and raised.has_verdict
+    assert wrong.cases and raised.cases  # both patches applied and the tests exercised their code
+    assert (wrong.score, wrong.error_type) == (0, None)
+    assert (raised.score, raised.error_type) == (0, 'solution_error')
 
 
 def test_approval_needs_a_self_contained_folder(

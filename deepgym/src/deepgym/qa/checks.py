@@ -7,6 +7,7 @@ scripted reference episode and an agent that quits at once.
 from __future__ import annotations
 
 import ast
+import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,7 @@ from deepgym.models import (
     Environment,
     MultiTurnEnvironment,
     RunResult,
+    Trajectory,
 )
 from deepgym.qa.report import QACheck, verdict
 
@@ -148,22 +150,33 @@ def single_turn_checks(
         reference_passes, deterministic, empty_fails and stub_fails, in that order.
         Without a reference, only reference_passes (failed) and empty_fails.
     """
+    checks, _ = single_turn_checks_with_empty(env, reference, dg, reruns)
+    return checks
+
+
+def single_turn_checks_with_empty(
+    env: Environment, reference: str | None, dg: DeepGym, reruns: int
+) -> tuple[list[QACheck], RunResult]:
+    """Return the checks and the actual empty run used for empty_fails."""
     if reference is None:
         (empty,) = dg.run_batch(env, ['']).results
         missing = QACheck(
             name='reference_passes', status='fail', details='no reference_solution.py found'
         )
-        return [missing, earns_nothing('empty_fails', empty)]
-    return single_turn_verdicts(single_turn_results(env, reference, dg, reruns), reruns)
+        return [missing, earns_nothing('empty_fails', empty)], empty
+    results = single_turn_results(env, reference, dg, reruns)
+    return single_turn_verdicts(results, reruns), results[1 + reruns]
 
 
-def episode(env: MultiTurnEnvironment, actions: Sequence[Action], dg: DeepGym) -> RunResult:
-    """Replay *actions* (then 'done') as one episode; a run that errors has no verdict."""
+def replay_episode(
+    env: MultiTurnEnvironment, actions: Sequence[Action], dg: DeepGym
+) -> tuple[Trajectory | None, RunResult]:
+    """Replay actions and retain the trajectory, including the observation after each action."""
     replay = iter(actions)
     try:
-        return dg.run_episode(env, lambda _: next(replay, _DONE))[1]
+        return dg.run_episode(env, lambda _: next(replay, _DONE))
     except DeepGymError as exc:
-        return RunResult(
+        return None, RunResult(
             score=0.0,
             passed=False,
             output=f'{type(exc).__name__}: {exc}',
@@ -173,6 +186,55 @@ def episode(env: MultiTurnEnvironment, actions: Sequence[Action], dg: DeepGym) -
             sandbox_id='error',
             error_type=error_type_for(exc),
         )
+
+
+def episode(env: MultiTurnEnvironment, actions: Sequence[Action], dg: DeepGym) -> RunResult:
+    """Replay *actions* (then 'done') and return the final grade."""
+    return replay_episode(env, actions, dg)[1]
+
+
+def replay_problem(actions: Sequence[Action], trajectory: Trajectory | None) -> str | None:
+    """Explain a missing, incomplete or unsuccessful designated shortcut replay."""
+    if (
+        trajectory is None
+        or not trajectory.final_observation
+        or not trajectory.final_observation.done
+    ):
+        return 'replay has no completed final observation'
+    steps = trajectory.steps
+    planned = [a for a in actions if a.action_type != 'done']
+    actual = [a for _, a in steps if a.action_type != 'done']
+    if actual != planned:
+        return 'replay did not execute the submitted actions in order'
+    if not any(a.action_type not in ('bash', 'code') or a.content.strip() for a in actual):
+        return 'replay contained no nonempty action payload'
+    if len(trajectory.step_rewards) != len(steps):
+        return 'replay has a missing step reward verdict'
+    if any(not -SCORE_TOLERANCE <= r <= 1 + SCORE_TOLERANCE for r in trajectory.step_rewards):
+        return 'replay contains an invalid step reward'
+    for index, (before, action) in enumerate(steps):
+        # Trajectory pairs an action with its preceding observation.
+        after = steps[index + 1][0] if index + 1 < len(steps) else trajectory.final_observation
+        if before.done or after.step != before.step + 1:
+            return f'replay step {index + 1} has no matching observation'
+        kind = action.action_type
+        if kind in ('bash', 'code') and not action.content.strip():
+            return f'replay step {index + 1} has an empty {kind} payload'
+        if kind in ('bash', 'code', 'tool'):
+            status = (after.metadata or {}).get('exit_code')
+            if type(status) is not int or status != 0:
+                return f'replay step {index + 1} ({kind}) has exit code {status}'
+        if kind == 'write_file' and after.content != f'wrote {action.path}':
+            return f'replay step {index + 1} has no completed file write'
+        if kind == 'tool':
+            try:
+                response = json.loads(after.content)['response']
+                status = response['status']
+            except (ValueError, KeyError, TypeError):
+                return f'replay step {index + 1} has no HTTP response'
+            if type(status) is not int or not 200 <= status < 400 or response.get('incomplete'):
+                return f'replay step {index + 1} has no successful HTTP response (status {status})'
+    return None
 
 
 def episode_results(

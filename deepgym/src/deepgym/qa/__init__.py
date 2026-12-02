@@ -18,6 +18,9 @@ Modules:
     forgeries: verdict forgeries in what an agent wrote.
 """
 
+from deepgym.qa.baselines import shortcut_baseline
+from deepgym.qa.checks import replay_episode
+from deepgym.qa.controls import shortcut_check
 from deepgym.qa.difficulty import client_from_env
 from deepgym.qa.gate import QAOptions, run_qa
 from deepgym.qa.report import QACheck, QAReport, format_checks, format_table, write_report
@@ -32,6 +35,9 @@ __all__ = [
     'client_from_env',
     'format_checks',
     'format_table',
+    'replay_episode',
     'run_qa',
+    'shortcut_baseline',
+    'shortcut_check',
     'write_report',
 ]

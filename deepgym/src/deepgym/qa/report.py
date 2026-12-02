@@ -28,6 +28,9 @@ DIFFICULTY_CHECK = 'difficulty'
 CONTROLS_CHECK = 'controls'
 """Name of the check that runs an env's own controls (see :mod:`deepgym.qa.controls`)."""
 
+QA_RULES_VERSION = 4
+"""Approval evidence version. Advance when an older passing report stops proving the gate."""
+
 _ALWAYS_NOTED = frozenset({DIFFICULTY_CHECK, MUTANTS_CHECK})
 """Checks whose details the table prints even when they pass: they carry a score."""
 
@@ -81,6 +84,13 @@ class QAReport(BaseModel):
     environment: str
     checks: list[QACheck]
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    rules_version: int | None = Field(default=None, strict=True)
+    """Only the gate stamps this. Reports written before strict shortcut checks have no version."""
+
+    @classmethod
+    def from_run(cls, environment: str, checks: list[QACheck]) -> QAReport:
+        """Record checks just run under the current QA rules."""
+        return cls(environment=environment, checks=checks, rules_version=QA_RULES_VERSION)
 
     @computed_field
     @property

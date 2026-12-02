@@ -1,8 +1,11 @@
 """Tests for deepgym.cli -- CLI argument parsing and basic execution."""
 
+import argparse
 import hashlib
 import json
+import re
 import sys
+from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -71,6 +74,28 @@ class TestCLIHelp:
     def test_version_prints_the_installed_version(self, capsys: pytest.CaptureFixture) -> None:
         assert _cli('--version') == 0
         assert capsys.readouterr().out == f'deepgym {deepgym.__version__}\n'
+
+    def test_no_help_text_calls_the_ui_a_console(self) -> None:
+        """``console`` stays in the name of the database file and of the variables; the app
+        the command starts is named DeepGym UI."""
+        kept = re.compile(r'console\.db|DEEPGYM_CONSOLE_\w+')
+
+        texts = list(_help_strings(_build_parser()))
+
+        assert 'Launch the DeepGym UI (web app + API)' in texts
+        assert [text for text in texts if 'console' in kept.sub('', text).lower()] == []
+
+
+def _help_strings(parser: argparse.ArgumentParser) -> Iterator[str]:
+    """Yield each description and help string of *parser* and of every command under it,
+    as written: a formatted help page wraps them at the terminal's width."""
+    yield from (parser.description or '', parser.epilog or '')
+    for action in parser._actions:
+        yield action.help or ''
+        if isinstance(action, argparse._SubParsersAction):
+            yield from (listed.help or '' for listed in action._get_subactions())
+            for command in dict.fromkeys(action.choices.values()):  # an alias repeats its parser
+                yield from _help_strings(command)
 
 
 def test_list_prints_loadable_python_fix_tasks(
@@ -230,7 +255,12 @@ class TestConsoleCommand:
             datasets_dir=None,
         )
         run.assert_called_once_with(create_app.return_value, host='127.0.0.1', port=9191)
-        assert 'http://127.0.0.1:9191' in capsys.readouterr().out
+        assert 'DeepGym UI: http://127.0.0.1:9191' in capsys.readouterr().out
+
+    def test_api_is_titled_deepgym_ui(self, tmp_path: Path) -> None:
+        app = create_app(tmp_path / 'c.db', tmp_path / 'qa')
+
+        assert app.title == 'DeepGym UI'
 
     def test_datasets_dir_reaches_the_app(self, tmp_path: Path) -> None:
         argv = ['deepgym', 'console', '--datasets-dir', str(tmp_path / 'sets')]
@@ -282,7 +312,8 @@ class TestConsoleCommand:
             patch('uvicorn.run'),
         ):
             main()
-        assert 'bun run build' in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert 'The DeepGym UI is not built' in err and 'bun run build' in err
         assert create_app.call_args.kwargs['allowed_hosts'] is None
 
     @pytest.mark.parametrize('from_env', [False, True])

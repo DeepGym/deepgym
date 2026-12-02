@@ -276,7 +276,7 @@ def _build_parser() -> argparse.ArgumentParser:
     export_p = traces_sub.add_parser(
         'export',
         help='Write traces as JSONL, Parquet or ATIF',
-        description='Reads the console database and the traces directory unless --db or '
+        description='Reads the DeepGym UI database and the traces directory unless --db or '
         '--traces names the sources. Traces without a verdict are exported flagged '
         'has_verdict=false, or left out with --only-valid.',
     )
@@ -291,7 +291,7 @@ def _build_parser() -> argparse.ArgumentParser:
     export_p.add_argument(
         '--only-valid', action='store_true', help='Leave out traces without a verdict'
     )
-    export_p.add_argument('--db', default=None, help='Console database (~/.deepgym/console.db)')
+    export_p.add_argument('--db', default=None, help='DeepGym UI database (~/.deepgym/console.db)')
     export_p.add_argument(
         '--traces',
         nargs='+',
@@ -312,13 +312,14 @@ def _build_parser() -> argparse.ArgumentParser:
     scan_p.add_argument(
         '--write-labels',
         action='store_true',
-        help='Store a label per finding and per scan error in the console database: --db, '
+        help='Store a label per finding and per scan error in the DeepGym UI database: --db, '
         'else ~/.deepgym/console.db, created if missing',
     )
     scan_p.add_argument(
         '--db',
         default=None,
-        help='Console database to read traces from, and to store labels in (~/.deepgym/console.db)',
+        help='DeepGym UI database to read traces from, and to store labels in '
+        '(~/.deepgym/console.db)',
     )
     scan_p.add_argument(
         '--traces',
@@ -334,10 +335,10 @@ def _build_parser() -> argparse.ArgumentParser:
     build_p = dataset_sub.add_parser(
         'build',
         help='Filter, deduplicate and split traces into a folder with a manifest',
-        description='Reads traces as traces export does (the console database and the traces '
-        'directory, or --db and --traces), and labels from that database, the default console '
-        'database when it exists, and any --labels files. Prints how many traces were dropped '
-        'for each reason, and the sha256 to publish.',
+        description='Reads traces as traces export does (the DeepGym UI database and the traces '
+        'directory, or --db and --traces), and labels from that database, the default DeepGym '
+        'UI database when it exists, and any --labels files. Prints how many traces were '
+        'dropped for each reason, and the sha256 to publish.',
     )
     build_p.add_argument('--spec', required=True, help='DatasetSpec JSON: filters and splits')
     build_p.add_argument('--name', required=True, help='Dataset name')
@@ -350,7 +351,7 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=['jsonl', 'parquet', 'atif'],
         help='Export formats (default jsonl)',
     )
-    build_p.add_argument('--db', default=None, help='Console database (~/.deepgym/console.db)')
+    build_p.add_argument('--db', default=None, help='DeepGym UI database (~/.deepgym/console.db)')
     build_p.add_argument(
         '--traces',
         nargs='+',
@@ -391,7 +392,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # ── console ───────────────────────────────────────────────────────
     console_p = sub.add_parser(
-        'console', aliases=['web'], help='Launch the management console (web UI + API)'
+        'console', aliases=['web'], help='Launch the DeepGym UI (web app + API)'
     )
     console_p.add_argument('--host', default='127.0.0.1', help='Bind address')
     console_p.add_argument('--port', type=int, default=8080, help='Port number')
@@ -411,7 +412,7 @@ def _build_parser() -> argparse.ArgumentParser:
     console_p.add_argument(
         '--datasets-dir',
         default=None,
-        help='Folder the console builds datasets into (~/.deepgym/datasets)',
+        help='Folder the DeepGym UI builds datasets into (~/.deepgym/datasets)',
     )
 
     return parser
@@ -1130,7 +1131,7 @@ def _cmd_console(args: argparse.Namespace) -> None:
         import uvicorn
     except ImportError:
         print(
-            'Error: uvicorn is required to run the console. '
+            'Error: uvicorn is required to run the DeepGym UI. '
             'Install it with: pip install "deepgym[server]"',
             file=sys.stderr,
         )
@@ -1162,7 +1163,7 @@ def _cmd_console(args: argparse.Namespace) -> None:
         static_dir=None if ui_dir is None else Path(ui_dir),
         datasets_dir=None if args.datasets_dir is None else Path(args.datasets_dir),
     )
-    print(f'DeepGym Console: http://{netloc}:{args.port}')
+    print(f'DeepGym UI: http://{netloc}:{args.port}')
     uvicorn.run(app, host=args.host, port=args.port)
 
 

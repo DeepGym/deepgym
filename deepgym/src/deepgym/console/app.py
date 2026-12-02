@@ -17,7 +17,7 @@ try:
     from starlette.middleware.trustedhost import TrustedHostMiddleware
 except ImportError as _exc:
     raise ImportError(
-        'FastAPI is required for the console. Install with: pip install "deepgym[server]"'
+        'FastAPI is required for the DeepGym UI. Install with: pip install "deepgym[server]"'
     ) from _exc
 
 from deepgym.console import (
@@ -120,7 +120,7 @@ def create_app(
         runner.shutdown()
         job_runner.shutdown()
 
-    app = FastAPI(title='DeepGym Console', lifespan=lifespan)
+    app = FastAPI(title='DeepGym UI', lifespan=lifespan)
     app.state.runs = run_store
     app.state.episodes = EpisodeStore(db_path)
     app.state.tasksets = TaskSetStore(db_path)

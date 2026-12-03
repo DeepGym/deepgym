@@ -7,7 +7,7 @@ import { InfoTip } from '@/components/ui/info-tip';
 import { MetricStrip } from '@/components/ui/metric-strip';
 import { Notice } from '@/components/ui/notice';
 import { Stat } from '@/components/ui/stat';
-import { formatPercent, plural } from '@/lib/format';
+import { formatCount, formatPercent, plural } from '@/lib/format';
 import { delta } from '@/lib/stats';
 import type { CompareReport, CompareSide } from '@/lib/types';
 import { compareNotes, passAt1, pValue, significanceLine } from './compare';
@@ -45,10 +45,10 @@ function NoVerdict({ label, side }: { label: 'A' | 'B'; side: CompareSide }) {
   if (!count) return <span className="text-text-tertiary">{label} none</span>;
   return (
     <span className="text-verdict-none tabular-nums">
-      {label} {count} of {plural(side.attempts, 'run')}
+      {label} {formatCount(count)} of {plural(side.attempts, 'run')}
       {reasons.map(([reason, runs]) => (
         <span key={reason}>
-          , <span className="font-mono">{reason}</span> {runs}
+          , <span className="font-mono">{reason}</span> {formatCount(runs)}
         </span>
       ))}
     </span>

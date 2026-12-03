@@ -1,7 +1,7 @@
 import { MetricStrip } from '@/components/ui/metric-strip';
 import { Stat, untilLoaded } from '@/components/ui/stat';
 import { VerdictSwatch } from '@/components/ui/verdict-bar';
-import { formatPercent, formatScore, plural } from '@/lib/format';
+import { formatCount, formatPercent, formatScore, plural } from '@/lib/format';
 import { passAtK } from '@/lib/stats';
 import type { Leaderboard, LeaderboardRow } from '@/lib/types';
 import { modelLabel } from './solver-name';
@@ -57,7 +57,7 @@ export function LeaderboardKpis({ board }: { board: Leaderboard | undefined }) {
       <Stat
         label="Attempts"
         value={value(String(attempts))}
-        note={note(`${traced} traced, ${plural(attempts - traced, 'direct run')}`)}
+        note={note(`${formatCount(traced)} traced, ${plural(attempts - traced, 'direct run')}`)}
       />
       <Stat
         label="No verdict"

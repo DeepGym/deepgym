@@ -39,12 +39,14 @@ test('a count of one takes the singular, and every other count the plural', () =
   expect(plural(1, 'run')).toBe('1 run');
   expect(plural(0, 'run')).toBe('0 runs');
   expect(plural(12, 'environment')).toBe('12 environments');
+  expect(plural(1_420_000, 'token')).toBe('1,420,000 tokens');
 });
 
 test('a tally counts each word in the order given and leaves out the ones that did not occur', () => {
   const words = { fail: 'failed', inconclusive: 'inconclusive', skip: 'skipped' };
   expect(tally(['skip', 'fail', 'skip'], words)).toBe('1 failed, 2 skipped');
   expect(tally([], words)).toBe('');
+  expect(tally(Array<'skip'>(1200).fill('skip'), words)).toBe('1,200 skipped');
 });
 
 test('a cost that was not recorded is a dash, never $0.00', () => {

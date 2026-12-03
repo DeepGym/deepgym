@@ -8,7 +8,7 @@ import { CountFilter } from '@/components/ui/count-filter';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { NameLine } from '@/components/ui/name-column';
-import { formatScore, plural } from '@/lib/format';
+import { formatCount, formatScore, plural } from '@/lib/format';
 import type { CompareFlip, CompareTask, CompareTaskSide } from '@/lib/types';
 import {
   sideLine,
@@ -171,7 +171,7 @@ export function TaskTable({ tasks, filter, onFilter, open, onOpen }: TaskTablePr
         <span className="ms-auto text-caption-1-medium text-text-tertiary">
           {!open && 'Select a task to see its checks. '}
           <span className="tabular-nums">
-            {rows.length} of {plural(tasks.length, 'task')}
+            {formatCount(rows.length)} of {plural(tasks.length, 'task')}
           </span>
         </span>
       </div>

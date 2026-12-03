@@ -7,7 +7,7 @@ import { Collapse } from '@/components/ui/collapse';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Notice, verdictTone } from '@/components/ui/notice';
 import { ScoreBar } from '@/components/ui/score-bar';
-import { formatScore, plural } from '@/lib/format';
+import { formatCount, formatScore, plural } from '@/lib/format';
 import type { RunResult } from '@/lib/types';
 import { verdictLine } from '@/lib/verdict';
 import { cx } from '@/utils/cx';
@@ -96,7 +96,7 @@ export function ScoreBreakdown({ result }: { result: RunResult }) {
           >
             <span className="font-mono text-body-2-medium text-text-primary">cases</span>
             <span className="ms-auto text-caption-1-medium text-text-secondary tabular-nums">
-              {graded && `${passing} of `}
+              {graded && `${formatCount(passing)} of `}
               {plural(cases.length, 'case')}
               {graded && ' passed'}
             </span>

@@ -1,6 +1,6 @@
 /** A QA report as the gate's three questions, each answered by the checks `deepgym qa` ran for it. */
 
-import { plural, tally } from '@/lib/format';
+import { formatCount, plural, tally } from '@/lib/format';
 import type { QACheck, QAReport, QAStatus } from '@/lib/types';
 
 type GateKey = 'reference' | 'empty' | 'shortcut' | 'other';
@@ -143,7 +143,7 @@ function checkCounts(report: QAReport): string {
     report.checks.flatMap((check) => (check.status === 'pass' ? [] : [check.status])),
     NOT_PASSED,
   );
-  return `${passed} of ${plural(report.checks.length, 'check')} passed${rest && `, ${rest}`}`;
+  return `${formatCount(passed)} of ${plural(report.checks.length, 'check')} passed${rest && `, ${rest}`}`;
 }
 
 const NO_CHECK_RAN = 'no check ran';

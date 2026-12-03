@@ -44,27 +44,23 @@ def client(tmp_path: Path) -> TestClient:
 
 
 @pytest.fixture()
-def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A temp registry cache, so registering an environment never touches ~/.deepgym."""
-    folder = tmp_path / 'cache'
-    folder.mkdir()
-    monkeypatch.setattr(registry, '_get_cache_dir', lambda: folder)
-    return folder
-
-
-@pytest.fixture()
-def multi_turn_env(tmp_path: Path, cache: Path) -> str:
+def multi_turn_env(tmp_path: Path, registry_cache: Path) -> str:
     """Register a multi-turn environment in the temp registry cache; return its id."""
     env_dir = tmp_path / 'fix_runs'
-    env_dir.mkdir()
+    _write_multi_turn_env(env_dir)
+    registry.register_benchmark('mt', [env_dir], {'type': 'multi-turn', 'name': 'Fix runs'})
+    return 'mt/fix_runs'
+
+
+def _write_multi_turn_env(env_dir: Path) -> None:
+    """Write a multi-turn environment the registry can load into the new folder *env_dir*."""
+    env_dir.mkdir(parents=True)
     (env_dir / 'task.md').write_text('Fix runs.py.\n', encoding='utf-8')
     (env_dir / 'verifier.py').write_text('print(\'{"score": 1, "passed": true}\')\n')
     (env_dir / 'metadata.json').write_text(
         '{"type": "multi-turn", "max_steps": 5, "allowed_actions": ["bash", "done"]}'
     )
     (env_dir / 'reference_actions.json').write_text('[{"action_type": "done"}]')
-    registry.register_benchmark('mt', [env_dir], {'type': 'multi-turn', 'name': 'Fix runs'})
-    return 'mt/fix_runs'
 
 
 def _wait_finished(client: TestClient, run_id: str, timeout_s: float = 60) -> dict:
@@ -210,7 +206,7 @@ class TestEnvironments:
         assert (fourth['step_verifier_sha256'], fourth['reference_sha256']) == (None, None)
 
     @pytest.mark.skipif(os.geteuid() == 0, reason='root can read any file')
-    @pytest.mark.usefixtures('cache')
+    @pytest.mark.usefixtures('registry_cache')
     def test_detail_of_an_env_that_cannot_be_hashed_has_no_hashes(
         self, client: TestClient, tmp_path: Path
     ) -> None:

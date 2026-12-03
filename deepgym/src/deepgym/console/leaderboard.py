@@ -90,9 +90,7 @@ def collect_attempts(
     Returns:
         The attempts at the task set's environments.
     """
-    folders = Counter(_folder(env_id) for env_id in environments)
-    ids = {_folder(env_id): env_id for env_id in environments if folders[_folder(env_id)] == 1}
-    ids.update((env_id, env_id) for env_id in environments)
+    ids = _ids_by_name(environments)
     attempts: list[Attempt] = []
     for trace in traces:
         environment = ids.get(trace.provenance.env.name or '')
@@ -125,6 +123,22 @@ def collect_attempts(
             )
         )
     return attempts
+
+
+def recorded_names(environments: Sequence[str]) -> dict[str, list[str]]:
+    """List the names records use for each environment (see :func:`collect_attempts`).
+
+    Args:
+        environments: Every environment id the names are read among.
+
+    Returns:
+        For each id, the id, then its folder when the folder stands for it.
+    """
+    names: dict[str, list[str]] = {env_id: [env_id] for env_id in environments}
+    for name, env_id in _ids_by_name(environments).items():
+        if name != env_id:
+            names[env_id].append(name)
+    return names
 
 
 def tally(attempts: Sequence[Attempt]) -> AttemptTotals:
@@ -211,6 +225,15 @@ def _score_bins(attempts: Sequence[Attempt]) -> list[int]:
 def _folder(env_id: str) -> str:
     """The last part of a registry id: the folder ``load_environment`` names it after."""
     return env_id.rsplit('/', 1)[-1]
+
+
+def _ids_by_name(environments: Sequence[str]) -> dict[str, str]:
+    """The id each name stands for among *environments*: an id is itself, and a folder
+    stands for the one id that has it."""
+    folders = Counter(_folder(env_id) for env_id in environments)
+    ids = {_folder(env_id): env_id for env_id in environments if folders[_folder(env_id)] == 1}
+    ids.update((env_id, env_id) for env_id in environments)
+    return ids
 
 
 def _group(attempts: Sequence[Attempt], key: Callable[[Attempt], _K]) -> dict[_K, list[Attempt]]:

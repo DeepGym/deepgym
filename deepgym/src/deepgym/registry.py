@@ -751,6 +751,39 @@ def environment_dir(name: str) -> Path | None:
     return found[0] if found else None
 
 
+def registered_entry(name: str) -> dict | None:
+    """Find the registry entry of the environment *name* loads.
+
+    The loader reaches some registered folders without their entry, by a path such as
+    ``computer_use/signup_form``. The entry registered for that folder is its entry too.
+
+    Args:
+        name: A name :func:`load_environment` takes.
+
+    Returns:
+        The entry; None for an environment no entry names, and for one built in code.
+
+    Raises:
+        UnknownEnvironmentError: As :func:`environment_dir`.
+        ValueError: As :func:`environment_dir`.
+    """
+    found = _resolve(name)
+    if found is None:
+        return None
+    env_dir, entry = found
+    if entry is not None:
+        return entry
+    folder = env_dir.resolve()
+    for candidate in _read_registry():
+        path = str(candidate.get('path', ''))
+        if Path(path).name != env_dir.name:
+            continue
+        registered = _find_env_dir(path)
+        if registered is not None and registered.resolve() == folder:
+            return candidate
+    return None
+
+
 def _resolve(name: str) -> tuple[Path, dict | None] | None:
     """Find registered environment *name*: its folder and registry entry, or None for one
     built in code (``_SPECIAL_ENV_FACTORIES``). Raises as :func:`environment_dir`."""

@@ -22,6 +22,7 @@ from deepgym.console.deps import (
     TraceIndexDep,
     strict_query,
 )
+from deepgym.console.environments import gym_titles
 from deepgym.console.episode_store import EpisodeStore, HeldTraces
 from deepgym.console.schemas import (
     TraceDetail,
@@ -37,6 +38,7 @@ from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_source import merge_sources
 from deepgym.console.trace_views import (
     SCREENSHOT_HEADERS,
+    Titles,
     TraceFiles,
     console_row,
     facets_of,
@@ -105,7 +107,7 @@ def list_traces(
     scan = index.scan()
     # load_trace, not the TraceFiles cache: a list must not evict the trace being inspected.
     merged = merge_sources(held, scan, load_trace)
-    rows = listed_rows(merged)
+    rows = listed_rows(merged, _titles(episodes, held))
     found = sorted_rows([row for row in rows if filters.matches(row)], sort)
     page = found[offset:] if limit is None else found[offset : offset + limit]
     return TracePage(
@@ -154,8 +156,9 @@ def get_trace(
         for episode_id in held.episodes.get(trace_id, ())
         for label in labels.current('episode', episode_id)
     ]
+    title = _titles(episodes, held).of(trace_id, trace.provenance.env.name)
     return TraceDetail(
-        **console_row(trace, sources).model_dump(),
+        **console_row(trace, sources, title).model_dump(),
         trace=trace,
         prior_grades=[grade(result) for result in trace.prior_results],
         labels=labels.current('trace', trace_id),
@@ -199,6 +202,11 @@ def run_trace_qa(
     """Run every trace check (deepgym.qa.trace_checks) on one trace and return what they found."""
     trace, _, _ = _load(trace_id, episodes, traces, files)
     return TraceQA(trace_id=trace_id, checks=list(TRACE_CHECKS), findings=check_trace(trace))
+
+
+def _titles(episodes: EpisodeStore, held: HeldTraces) -> Titles:
+    """What the titles of *held*'s traces and of the trace files are read from."""
+    return Titles(gyms=gym_titles(), episodes=episodes.environments_of(held))
 
 
 def _load(

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic_core import PydanticSerializationError
 
+from deepgym.console.leaderboard import recorded_names
 from deepgym.console.schemas import EnvironmentDetail, EnvironmentSummary, EnvKind
 from deepgym.models import Environment, MultiTurnEnvironment
-from deepgym.registry import entry_label, list_environments, load_environment
+from deepgym.registry import entry_label, list_environments, load_environment, registered_entry
 from deepgym.traces import EnvFingerprint
 
 logger = logging.getLogger(__name__)
@@ -29,13 +31,22 @@ _HASH_FIELDS = {
 }
 
 
-def summarize(entry: dict) -> EnvironmentSummary:
-    """Build a table row from a registry entry; coding and tool-use envs are single-turn."""
+def summarize(entry: dict, recorded: Sequence[str]) -> EnvironmentSummary:
+    """Build a table row from a registry entry; coding and tool-use envs are single-turn.
+
+    Args:
+        entry: The registry entry, or the fields that stand in for one.
+        recorded: The names records use for the environment
+            (:func:`~deepgym.console.leaderboard.recorded_names`).
+
+    Returns:
+        The row.
+    """
     env_type = str(entry.get('type', 'coding'))
-    label = entry_label(entry)
     return EnvironmentSummary(
-        id=label,
-        name=str(entry.get('name') or label),
+        id=entry_label(entry),
+        name=_title(entry),
+        recorded_names=list(recorded),
         kind=_KINDS.get(env_type, 'single-turn'),
         type=env_type,
         difficulty=str(entry.get('difficulty', 'medium')),
@@ -44,6 +55,32 @@ def summarize(entry: dict) -> EnvironmentSummary:
         tags=[str(tag) for tag in entry.get('tags', [])],
         variants=int(entry.get('variants', 1)),
     )
+
+
+def gym_titles() -> dict[str, str]:
+    """Return each registered environment's title by each name records use for it (its
+    ``recorded_names``), so a record can be shown under the title of the gym it is of."""
+    entries = list_environments()
+    labels = [entry_label(entry) for entry in entries]
+    names = recorded_names(labels)
+    return {name: _title(entry) for entry, label in zip(entries, labels) for name in names[label]}
+
+
+def _title(entry: dict) -> str:
+    """The title of the environment of registry *entry*: its name, or its id without one."""
+    return str(entry.get('name') or entry_label(entry))
+
+
+def _row(
+    name: str, env: Environment | MultiTurnEnvironment, entry: dict | None
+) -> EnvironmentSummary:
+    """Build the row of loaded environment *name*: its registry *entry*'s, or for one no
+    entry names, a row from its own fields, named among the registered ones as one more."""
+    registered = [entry_label(listed) for listed in list_environments()]
+    if entry is None:
+        entry = {'path': name, **env.model_dump(include=_ENTRY_FIELDS)}
+        registered.append(entry_label(entry))
+    return summarize(entry, recorded_names(registered)[entry_label(entry)])
 
 
 def load_or_404(name: str, variant: int = 0) -> Environment | MultiTurnEnvironment:
@@ -70,7 +107,9 @@ def list_envs(
     kind: EnvKind | None = None,
 ) -> list[EnvironmentSummary]:
     """List registry environments matching every given filter."""
-    rows = [summarize(entry) for entry in list_environments()]
+    entries = list_environments()
+    names = recorded_names([entry_label(entry) for entry in entries])
+    rows = [summarize(entry, names[entry_label(entry)]) for entry in entries]
     return [
         row
         for row in rows
@@ -91,8 +130,12 @@ def get_env(name: str, variant: int = Query(0, ge=0)) -> EnvironmentDetail:
     read, say) has none.
     """
     env = load_or_404(name, variant)
-    entry = next((e for e in list_environments() if entry_label(e) == name), None)
-    summary = summarize(entry or {'path': name, **env.model_dump(include=_ENTRY_FIELDS)})
+    entry = registered_entry(name)
+    if entry is not None and entry_label(entry) != name:
+        # Another name of a registered environment: answer as under its id.
+        # ponytail: such a name loads twice; find the entry first if the detail gets slow.
+        env = load_or_404(entry_label(entry), variant)
+    summary = _row(name, env, entry)
     if isinstance(env, Environment):
         verifier, session = env.verifier_source, {}
     else:

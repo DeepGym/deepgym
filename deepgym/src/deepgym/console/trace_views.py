@@ -10,7 +10,8 @@ from __future__ import annotations
 import base64
 import threading
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import get_args
 
@@ -110,13 +111,30 @@ def facets_of(rows: Sequence[TraceRow]) -> TraceFacets:
     )
 
 
-def console_row(trace: Trace, sources: list[TraceSource]) -> TraceListRow:
+@dataclass(frozen=True)
+class Titles:
+    """What a trace's title is read from (see :attr:`TraceListRow.title`)."""
+
+    gyms: Mapping[str, str]
+    """Each registered environment's title, by each name records use for it."""
+    episodes: Mapping[str, str]
+    """The environment name given to the last console episode recorded from each trace,
+    by trace id (``EpisodeStore.environments_of``)."""
+
+    def of(self, trace_id: str, recorded: str | None) -> str:
+        """The title of trace *trace_id*, recorded as of environment *recorded*."""
+        recorded = recorded or ''
+        return self.gyms.get(recorded) or self.episodes.get(trace_id) or recorded
+
+
+def console_row(trace: Trace, sources: list[TraceSource], title: str) -> TraceListRow:
     """Return the ``/api/traces`` row of a whole *trace*, with its usage and cost totals."""
     env = trace.provenance.env
     return TraceListRow(
         **trace_row(TraceSummary.of(trace)).model_dump(),
         trace_id=trace.trace_id,
         env_name=env.name,
+        title=title,
         env_variant=env.variant,
         usage=trace.usage,
         cost_usd=trace.cost_usd,
@@ -125,7 +143,7 @@ def console_row(trace: Trace, sources: list[TraceSource]) -> TraceListRow:
     )
 
 
-def file_row(summary: TraceSummary) -> TraceListRow:
+def file_row(summary: TraceSummary, title: str) -> TraceListRow:
     """Return the ``/api/traces`` row of a trace file's *summary*: no usage, which only the
     steps it never parses hold."""
     env = summary.provenance.env
@@ -133,21 +151,31 @@ def file_row(summary: TraceSummary) -> TraceListRow:
         **trace_row(summary).model_dump(),
         trace_id=summary.trace_id,
         env_name=env.name,
+        title=title,
         env_variant=env.variant,
         sources=['file'],
     )
 
 
-def listed_rows(merged: MergedTraces) -> list[TraceListRow]:
-    """Return one ``/api/traces`` row per trace of *merged*, newest first.
+def listed_rows(merged: MergedTraces, titles: Titles) -> list[TraceListRow]:
+    """Return one ``/api/traces`` row per trace of *merged*, newest first, each with its
+    title read from *titles*.
 
     A trace read in full (one the console database holds, or that several trace files hold)
     is the row of its merged copies, so the list shows what the trace's detail shows; one a
     single trace file alone holds is the row of its summary.
     """
     rows = [
-        *(console_row(trace, merged.sources[trace_id]) for trace_id, trace in merged.whole.items()),
-        *(file_row(summary) for summary in merged.files.values()),
+        *(
+            console_row(
+                trace, merged.sources[trace_id], titles.of(trace_id, trace.provenance.env.name)
+            )
+            for trace_id, trace in merged.whole.items()
+        ),
+        *(
+            file_row(summary, titles.of(trace_id, summary.provenance.env.name))
+            for trace_id, summary in merged.files.items()
+        ),
     ]
     return sorted(rows, key=lambda row: (row.started_at, row.trace_id), reverse=True)
 

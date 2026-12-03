@@ -25,7 +25,15 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   and `reference_sha256` without a reference solution, so for every multi-turn or
   computer-use environment; a trace has `reference_sha256` only when its caller passed the
   reference. All five are null when the definition can't be hashed (a file in a Harbor
-  task's build folder can't be read, say).
+  task's build folder can't be read, say). Each environment has `name`, its title, and
+  `recorded_names`, the names records use for it: its `id`, then the id's last part,
+  which a trace records as its `environment`. So `osworld/4de54231` named "Fill a ramp"
+  lists `osworld/4de54231` and `4de54231`, and a trace that says `4de54231` is read as a
+  trace of "Fill a ramp". The last part is left out when another environment has that
+  name too, as its id or as its last part: a trace with it could be of either.
+  `GET /api/environments/{id}` takes every name the loader does for a registered
+  environment (the last part alone, say) and answers each with that environment's own
+  `id`, title and metadata.
 - **Runs:** score a pasted solution or the reference against one environment or a small
   eval, on any provider (`local`, `docker`, `apple`, `daytona`, `modal`, `e2b`). Runs
   execute in the background; the run page shows per-case results and a diff against the
@@ -157,8 +165,11 @@ Routes:
   `env_name`, `env_variant`, `agent`, `model`, `provider`, `status`, `has_verdict`, `score`
   and `passed` (null without a verdict), `steps`, `usage`, `cost_usd`, `usage_complete` and
   `started_at`; the table columns `id`, `environment`, `verdict` (`pass`, `fail` or
-  `no_verdict`), `error_type`, `error`, `duration_ms` and `finished_at`; and `sources`,
-  where its copies are (`console` for the database, `file`). A trace that one file alone
+  `no_verdict`), `error_type`, `error`, `duration_ms` and `finished_at`; `sources`,
+  where its copies are (`console` for the database, `file`); and `title`, for people: the
+  registered environment's `name` where `environment` is one of its `recorded_names`, else
+  the environment name given to the last console episode recorded from the trace
+  (`record_episode(environment=...)`), else `environment`. A trace that one file alone
   holds has `usage`, `cost_usd` and `usage_complete` null in the list, since the list never
   parses its steps; its detail has them. A trace with more than one copy, in both places
   or in several files, is read from its files in full, so its row is its detail's, usage

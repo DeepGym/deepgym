@@ -81,6 +81,15 @@ def local_dg() -> DeepGym:
     return DeepGym(mode='local')
 
 
+@pytest.fixture()
+def registry_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A temp registry cache, so registering an environment never touches ~/.deepgym."""
+    folder = tmp_path / 'cache'
+    folder.mkdir()
+    monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: folder)
+    return folder
+
+
 @pytest.fixture
 def confined_patch_grading(monkeypatch: pytest.MonkeyPatch) -> DeepGym:
     """Use the same confined judge for ordinary grading and the gate's trusted patch fixtures."""

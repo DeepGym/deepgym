@@ -69,6 +69,14 @@ class EnvironmentSummary(BaseModel):
     """Name to pass to load_environment, e.g. 'coin_change' or 'cyber/web_path_traversal_toy'."""
 
     name: str
+    """Its title, for people: the registry entry's name, or the id when it has none."""
+
+    recorded_names: list[str]
+    """The names records use for it: the id, then its folder (the id's last part, which a
+    trace records) unless another environment has that name too, as its id or its folder.
+    A record with one of these names is read as this environment's, and shown under
+    ``name``."""
+
     kind: EnvKind
     type: str
     difficulty: str
@@ -973,6 +981,12 @@ class TraceListRow(TraceRow):
 
     env_name: str | None = None
     """The same as ``environment``."""
+
+    title: str
+    """The run's title, for people: the registered environment's ``name`` where
+    ``environment`` is one of its ``recorded_names``; else the environment name given to the
+    last console episode recorded from the trace (``record_episode(environment=...)``); else
+    ``environment``, or empty without one. Filter and key on ``environment``, not on this."""
 
     env_variant: int | None = None
     usage: Usage | None = None

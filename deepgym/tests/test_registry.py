@@ -14,6 +14,7 @@ from deepgym.registry import (
     list_environments,
     load_environment,
     load_suite,
+    registered_entry,
 )
 from tests.trace_samples import TOO_DEEP
 
@@ -273,6 +274,18 @@ def test_qualified_name_never_loads_a_builtin_by_basename(name: str) -> None:
 
 def test_nested_builtin_still_loads_by_its_path() -> None:
     assert load_environment('tool_use/data_pipeline').name == 'data_pipeline'
+
+
+def test_a_folders_path_has_the_entry_registered_for_the_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(registry_module, '_get_cache_dir', lambda: tmp_path)
+
+    by_id = registered_entry('signup_form')
+
+    assert by_id is not None and by_id['name'] == 'Browser Sign-up Form'
+    assert registered_entry('computer_use/signup_form') == by_id
+    assert registered_entry('swebench_pro') is None  # built in code, so no entry
 
 
 @pytest.mark.parametrize(

@@ -211,10 +211,11 @@ def test_grader_restores_then_uploads_tests_then_reads_the_reward_separately() -
     assert box.commands[restored].index('chmod -R a-st /app') > box.commands[restored].index(
         'chown'
     )
-    staged = _index(box, 'rm -rf /tests /logs/verifier')
+    staged = _index(box, 'rm -rf /tests')
+    cleared = _index(box, 'rm -rf /logs/verifier')
     tests = _index(box, _RUN_TESTS)
     reward = _index(box, 'for name in reward.json')
-    assert restored < staged < tests < reward
+    assert restored < staged < cleared < tests < reward
     # The fresh grader's PATH is proven root's alone before the agent's work arrives.
     assert _index(box, _SEALED_NEEDLE) < restored
     assert 'test.sh' not in box.commands[reward]

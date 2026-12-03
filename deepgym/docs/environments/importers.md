@@ -228,15 +228,26 @@ the verifier receives a regular file at `out/answer.json` if the target resolves
 to a regular file under `out/` and passes the declaration's exclusions. If the
 declared link cannot be collected, the run records the path and reason in `stderr`.
 
-The grader stages the task's tests in `/tests` and reads the reward from
-`/logs/verifier/` after `test.sh` exits. A submission that fails extraction or
-installation, or a test run that finishes without a reward or with one that can't be read
-or isn't a valid score (not a number, NaN, outside 0 to 1, too large for a float, nested
-too deep to read), gives a judged zero with `error_type='policy_sandbox_failure'`. If
-`test.sh` exceeds its time limit, the submission receives zero with
-`error_type='solution_timeout'`. When the tests
-finish, `metrics['tests_exit_code']` records their exit status. Grader setup and
-reward-read failures remain infrastructure errors.
+The grader stages the task's tests in `/tests`, empties `/logs/verifier/` just before
+`test.sh` starts, so only what it writes counts, and reads the reward from there after
+`test.sh` exits. A submission that fails extraction or installation, or a test run that
+finishes without a reward or with one that can't be read or isn't a valid score (not a
+number, NaN, outside 0 to 1, too large for a float, nested too deep to read), gives a
+judged zero with `error_type='policy_sandbox_failure'`. So does, once `test.sh` has
+started on the submission (whose code it may run as root), a sandbox that dies, a reward
+read that fails or times out (on a huge file the tests left, say), and a test run that ends
+with any exit code but 0, 1 and 2, whatever reward it wrote: the agent's code can end it so
+(pytest exits 3 to 5 on an internal error, a usage error or no tests collected). Before
+the submission is restored, DeepGym checks on the clean grader that `test.sh` can start:
+the program its `#!` line names, and any program `/usr/bin/env` runs from it, must be
+there, found with the very variables `test.sh` gets (so a program only on a PATH entry in
+the work directory, which `test.sh` doesn't get, is missing). If not, the task is broken and the run has no verdict. If it can start there, a
+later failure to start (the submission took away a program in the work directory) is the
+agent's doing, a judged zero by its exit code. If `test.sh` exceeds its time
+limit, the submission receives zero with `error_type='solution_timeout'`. When the tests
+finish, `metrics['tests_exit_code']` records their exit status. A failure before
+`test.sh` starts (grader setup, staging, emptying the reward folder) and a provider or
+network failure at any point remain infrastructure errors.
 
 If the solve script exits nonzero, the tests still grade its workspace. The result
 preserves that reward, records the solve status in `metrics['agent_exit_code']`

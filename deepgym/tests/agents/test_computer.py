@@ -556,8 +556,8 @@ def test_missing_provider_usage_never_reports_zero_cost(sdk, agent, provider, re
     [
         (None, ''),
         (
-            {'code': 'cyber_policy', 'message': 'This content was flagged.'},
-            ' (cyber_policy: This content was flagged.)',
+            {'code': 'server_error', 'message': 'The server had an error'},
+            ' (server_error: The server had an error)',
         ),
         ({'code': 'server_error', 'message': ''}, ' (server_error)'),
         # Shapes another endpoint behind the same API may send.
@@ -592,6 +592,36 @@ def test_failed_openai_response_cannot_execute_actions(sdk, error, named):
     assert (result.termination_reason, result.error) == ('provider_error', failed)
     assert session.abandoned == [('provider_error', failed)]
     assert not result.trajectory.steps
+
+
+@pytest.mark.parametrize(
+    ('earlier', 'output', 'answered'),
+    [
+        (True, [], True),  # an earlier reply of the run
+        (False, [CLICK], True),  # the blocked reply's own output
+        (False, [], False),  # only the task came before the block
+    ],
+)
+def test_openai_safety_block_is_the_policys_only_after_the_first_model_output(
+    sdk, earlier, output, answered
+):
+    error = {'code': 'cyber_policy', 'message': 'This content was flagged.'}
+    blocked = openai_response(output, status='failed', error=error)
+    sdk('openai', [openai_response([CLICK]), blocked] if earlier else [blocked])
+    session = FakeSession()
+    result = OpenAIComputerAgent('test').run(
+        session, session.observation, task='Task', budget=Budget()
+    )
+    failed = 'Response did not complete: failed (cyber_policy: This content was flagged.)'
+    ran = [action.action_type for _, action in result.trajectory.steps]
+    assert ran == (['click'] if earlier else [])  # a call in the blocked reply never ran
+    if answered:  # the conversation set it off: scored on the state reached, like a refusal
+        assert (result.termination_reason, result.error) == ('safety_check', failed)
+        assert session.abandoned == []
+    else:  # the task itself did: no verdict, and the error says so to the gym's owner
+        failed = f'Task triggers provider safety: {failed}'
+        assert (result.termination_reason, result.error) == ('provider_error', failed)
+        assert session.abandoned == [('provider_error', failed)]
 
 
 def test_failed_openai_response_without_usage_is_still_no_verdict(sdk):

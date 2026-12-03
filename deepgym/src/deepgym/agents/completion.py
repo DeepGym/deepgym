@@ -5,7 +5,8 @@ the harnesses' default effort, with no time limit, and is kept whole as the prov
 sent it (what arrived of it, marked ``status: incomplete``, if it never completed),
 with why it stopped. Only a reply that ended on its own (``completed``) is a whole
 answer. One cut off at the model's output limit (``output_limit``), refused or withheld
-by a content filter (``refusal``), or broken by unreadable output (``error``) is the
+by a content filter (``refusal``), blocked by the provider's safety system after its own
+output began (``safety_check``), or broken by unreadable output (``error``) is the
 policy's own: graded a fail without running the verifier. One the provider or network
 broke (``provider_error``), or whose request was refused (``setup_error``: a bad model
 or request), is nothing the policy did, so it gets no verdict.
@@ -164,9 +165,9 @@ def openai_reply(model: str, prompt: str, *, effort: OpenAIEffort | OpenAIMaximu
 def unanswered_result(reply: Reply) -> RunResult:
     """Grade *reply*, which is not a whole answer, without running the verifier.
 
-    The policy's own reply (cut off at its output limit, refused, unreadable) fails with
-    a verdict, ``truncated`` when it was cut off; one the provider broke or never
-    answered gets no verdict.
+    The policy's own reply (cut off at its output limit, refused, blocked after its own
+    output began, unreadable) fails with a verdict, ``truncated`` when it was cut off; one
+    the provider broke or never answered gets no verdict.
     """
     no_verdict = reply.termination in _NO_VERDICT
     return RunResult(

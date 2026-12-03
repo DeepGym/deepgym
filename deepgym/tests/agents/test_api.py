@@ -780,6 +780,41 @@ def test_openai_failed_response_is_no_verdict_with_or_without_usage(app, monkeyp
     assert 'billing unresolved' in result.cost.provenance
 
 
+@pytest.mark.parametrize(
+    ('earlier', 'output', 'answered'),
+    [
+        (True, (), True),  # an earlier reply of the run
+        (False, (function_call('tracker', GET_BUG),), True),
+        (False, ({'type': 'reasoning', 'id': 'rs-1', 'summary': []},), True),
+        (False, (message('Looking.'),), True),
+        (False, (), False),  # only the task came before the block
+    ],
+)
+def test_openai_safety_block_is_judged_only_after_the_first_model_output(
+    app, monkeypatch, earlier, output, answered
+):
+    error = {'code': 'cyber_policy', 'message': 'This content was flagged.'}
+    blocked = response(*output, status='failed', error=error)
+    acted = response(function_call('tracker', GET_BUG))
+    openai(monkeypatch, *((acted, blocked) if earlier else (blocked,)))
+    passes = 'import json\nprint(json.dumps({"score": 1.0, "passed": True}))'
+    session = app_session(app.url, final_verifier_code=passes)
+    with session:
+        result = OpenAIToolAgent('test').run(session, session.start(), task='T', budget=UNLIMITED)
+        grade = session.score()
+
+    failed = 'Response did not complete: failed (cyber_policy: This content was flagged.)'
+    assert len(app.requests) == int(earlier)  # a call in the blocked reply never ran
+    if answered:  # the conversation set it off: the state reached is judged, like a refusal
+        assert (result.termination_reason, result.error) == ('safety_check', failed)
+        assert grade.has_verdict and grade.score == 1.0
+    else:  # the task itself did: no verdict, and the error says so to the gym's owner
+        failed = f'Task triggers provider safety: {failed}'
+        assert (result.termination_reason, result.error) == ('provider_error', failed)
+        assert (grade.has_verdict, grade.error_type) == (False, 'provider_error')
+        assert grade.output == f'Not graded: {failed}'
+
+
 def test_traced_openai_failed_response_is_kept_though_no_step_followed(app, monkeypatch, tmp_path):
     error = {'code': 'server_error', 'message': 'The server had an error'}
     openai(monkeypatch, response(function_call('tracker', GET_BUG), status='failed', error=error))

@@ -108,15 +108,22 @@ def test_openai_reply_that_did_not_complete_says_why(monkeypatch, status, reason
     assert not stream_cut(reply.response)  # OpenAI ended it: the response finished
 
 
-def test_openai_reply_the_provider_failed_names_its_error(monkeypatch):
+@pytest.mark.parametrize('text', ['def solve(', ''])
+def test_openai_reply_the_provider_failed_names_its_error(monkeypatch, text):
     error = {'code': 'cyber_policy', 'message': 'This content was flagged.'}
-    install(monkeypatch, 'openai', 200, openai_sse('def solve(', 'failed', error=error))
+    install(monkeypatch, 'openai', 200, openai_sse(text, 'failed', error=error))
 
     reply = openai_reply('gpt-test', 'Write solve().')
 
     failed = 'Response did not complete: failed (cyber_policy: This content was flagged.)'
-    assert (reply.termination, reply.error) == ('provider_error', failed)
     assert reply.response['error'] == error
+    if text:  # the model's own output came before the safety block: judged, like a refusal
+        assert (reply.termination, reply.error) == ('safety_check', failed)
+        assert unanswered_result(reply).error_type is None
+    else:  # only the task came before it: no verdict, and the error says so
+        failed = f'Task triggers provider safety: {failed}'
+        assert (reply.termination, reply.error) == ('provider_error', failed)
+        assert unanswered_result(reply).error_type == 'provider_error'
     assert unanswered_result(reply).output == f'Not graded: {failed}'
 
 

@@ -106,6 +106,28 @@ def test_a_restart_with_the_run_out_of_time_keeps_the_partial_score() -> None:
     assert result.output == '1/3'
 
 
+def test_a_case_timeout_block_gives_its_calls_a_longer_limit() -> None:
+    verifier = (
+        'from deepgym_solution import case_timeout, load_solution\n\n'
+        'def verify(solution_path, test_cases_path=None):\n'
+        '    solution = load_solution(solution_path)\n'
+        '    with case_timeout(10):\n'
+        '        slow_case = solution.f(2)\n'
+        '    try:\n'
+        '        solution.f(2)\n'
+        '    except TimeoutError:\n'
+        "        return {'score': 1.0, 'passed': True, 'details': f'block gave {slow_case}'}\n"
+        "    return {'score': 0.0, 'passed': False, 'details': 'the default limit did not apply'}\n"
+    )
+    solution = 'import time\n\ndef f(seconds):\n    time.sleep(seconds)\n    return seconds\n'
+    env = Environment(task='t', verifier_code=verifier, case_timeout=1)
+
+    result = DeepGym(mode='local').run(env, solution)
+
+    assert result.score == 1.0, result.output
+    assert result.output == 'block gave 2'
+
+
 def test_a_cleanup_the_solution_broke_is_its_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

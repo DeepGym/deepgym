@@ -23,8 +23,9 @@ crosses the boundary (None, bool, int, float, str, bytes, list, tuple, set,
 frozenset, dict). Any other object comes back as an opaque handle, so a value
 that claims to equal everything can't fake a pass.
 
-Each call is bounded by DEEPGYM_CASE_TIMEOUT and by the run's overall
-DEEPGYM_DEADLINE, so a slow case fails on its own instead of sinking the run.
+Each call is bounded by DEEPGYM_CASE_TIMEOUT (or the limit a ``with case_timeout(s):``
+block sets) and by the run's overall DEEPGYM_DEADLINE, so a slow case fails on its own
+instead of sinking the run.
 
 Every outcome of a solution call gets exactly one classification:
 
@@ -58,6 +59,7 @@ import base64
 import builtins
 import collections
 import contextlib
+import contextvars
 import errno
 import functools
 import importlib.util
@@ -677,9 +679,30 @@ def _remaining() -> float:
     return math.inf if deadline is None else max(0.0, float(deadline) - time.time())
 
 
+_case_limit: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    'deepgym_case_limit', default=None
+)
+
+
+@contextlib.contextmanager
+def case_timeout(seconds: float) -> Iterator[None]:
+    """Give each solution call made in the block *seconds* instead of DEEPGYM_CASE_TIMEOUT.
+
+    For a case known to be slow on a correct answer. The run's deadline still caps it.
+    """
+    token = _case_limit.set(seconds)
+    try:
+        yield
+    finally:
+        _case_limit.reset(token)
+
+
 def _call_timeout() -> float:
     """Seconds one call may take: the per-case limit, capped by the run's deadline."""
-    return min(float(os.environ.get('DEEPGYM_CASE_TIMEOUT', '10')), _remaining())
+    limit = _case_limit.get()
+    if limit is None:
+        limit = float(os.environ.get('DEEPGYM_CASE_TIMEOUT', '10'))
+    return min(limit, _remaining())
 
 
 def _spent() -> bool:

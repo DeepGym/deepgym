@@ -42,10 +42,9 @@ selected ones included, also runs whole as one required case, so a repair that b
 another function fails. All of them pass at each fix revision. Each starts from
 `random.seed(0)`, so the statistical `SampleTests` tests draw the same numbers on every
 run. Three tests are left out because they pass or fail with machine load:
-`DiscreteFourierTransformTests.test_roundtrip` takes up to about 2 s of CPU on Python
-3.10 and 3.11, against the 10 s case limit, and `CallbackIterTests.test_abort` and
-`TimeLimitedTests.test_basic` depend on 0.1 to 0.2 s of wall time. Each task's
-`provenance.json` lists the ones its suite has, with the reason, under
+`CallbackIterTests.test_abort` and `TimeLimitedTests.test_basic` depend on 0.1 to 0.2 s
+of wall time, and `CallbackIterTests.test_exception` races the worker thread. Each
+task's `provenance.json` lists the ones its suite has, with the reason, under
 `upstream_exclusions`.
 
 Hidden cases: generated inputs, expected outputs from the upstream fix. The build draws
@@ -67,8 +66,14 @@ tried and how many were kept.
 
 The endless counter raises an error after 100,000 items, so an answer that tries to
 read all of it fails that case quickly; a correct answer reads a few dozen. Each call
-also runs with a 10 second limit, and a whole run with 60 seconds; both are in
-`metadata.json`. A correct answer finishes each case in milliseconds.
+also runs with a 10 second limit, and a whole run with 90 seconds; both are in
+`metadata.json`. A correct answer finishes almost every case in milliseconds. Two
+upstream tests are slow on any answer and carry a longer limit in the fixture:
+`DiscreteFourierTransformTests.test_roundtrip` 30 seconds (a pure-Python sumprod on
+Python 3.10 and 3.11) and `TestConcurrentTee.test_concurrent_consumers` 20 seconds (100
+threads). Both at their limit plus two hung calls take 70 of the 90 seconds, so an
+answer that hangs on a couple of inputs keeps its credit for the rest. Each task's
+`provenance.json` lists them under `case_timeouts`.
 
 The build runs every case on the pre-fix and fixed sources. A fail-to-pass case fails
 before the fix and passes after it; every other case is pass-to-pass, including the

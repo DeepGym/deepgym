@@ -105,12 +105,12 @@ def test_upstream_tests_draw_the_same_numbers_every_run(env: Environment, tmp_pa
 
 
 def test_load_dependent_upstream_tests_are_left_out_with_a_reason() -> None:
-    # Each passes or fails with machine load: about 2 s of CPU on Python 3.10 and 3.11
-    # against the 10 s case limit, or a 0.1-0.2 s wall-clock window. Required, they scored
-    # a correct answer 0 at random. Each maps to a test of its class that still runs.
+    # Each passes or fails with machine load: a 0.1-0.2 s wall-clock window or a race with
+    # a worker thread. Required, they scored a correct answer 0 at random. Each maps to a
+    # test of its class that still runs.
     left_out = {
-        'DiscreteFourierTransformTests.test_roundtrip': 'DiscreteFourierTransformTests.test_basic',
         'CallbackIterTests.test_abort': 'CallbackIterTests.test_partial_consumption',
+        'CallbackIterTests.test_exception': 'CallbackIterTests.test_no_result',
         'TimeLimitedTests.test_basic': 'TimeLimitedTests.test_complete',
     }
     for env in load_suite('oss_python_fixes'):
@@ -121,6 +121,25 @@ def test_load_dependent_upstream_tests_are_left_out_with_a_reason() -> None:
         for test, kept in left_out.items():
             if kept in graded:
                 assert test not in graded and provenance['upstream_exclusions'][test]
+
+
+def test_only_slow_upstream_tests_get_longer_and_two_hangs_still_fit() -> None:
+    # The 10 s default failed these tests under CI load. Raising it for every case let two
+    # hung calls use up the run and fail the rest unrun, so only they get longer, sized to
+    # leave room in the run for two hangs at the default.
+    slow = {
+        'DiscreteFourierTransformTests.test_roundtrip',
+        'TestConcurrentTee.test_concurrent_consumers',
+    }
+    for env in load_suite('oss_python_fixes'):
+        cases = json.loads(env.support_files['fixture.json'])['cases']
+        graded = {case['id'].rsplit('-', 1)[0] for case in cases}
+        longer = {
+            case['id'].rsplit('-', 1)[0]: case['timeout'] for case in cases if 'timeout' in case
+        }
+        assert longer.keys() == slow & graded, env.name
+        assert min(longer.values(), default=env.timeout) > env.case_timeout, env.name
+        assert sum(longer.values()) + 2 * env.case_timeout < env.timeout, env.name
 
 
 def test_build_log_describes_the_shipped_fixtures() -> None:

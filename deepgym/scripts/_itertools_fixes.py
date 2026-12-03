@@ -742,21 +742,46 @@ REPAIR_VARIANTS = {
 # Upstream tests that do not run as required cases: each passes or fails with machine load,
 # so it would score a correct answer 0 at random. Provenance records the reason for each.
 UPSTREAM_EXCLUSIONS = {
-    'DiscreteFourierTransformTests.test_roundtrip': (
-        '1000 random round trips take up to about 2 s of CPU on Python 3.10 and 3.11, where '
-        'dft and idft fall back to a pure-Python sumprod, so under load the reference ran '
-        'past the 10 s case limit and scored 0; test_basic still checks dft and idft'
-    ),
     'CallbackIterTests.test_abort': (
         'passes only if the test sets the abort flag within about 0.2 s of wall time after '
         'reading the first item, which a loaded machine missed; test_partial_consumption '
         'still checks leaving callback_iter early'
+    ),
+    'CallbackIterTests.test_exception': (
+        'checks the function has already raised when the first item arrives, a race the '
+        'worker thread loses when the machine is loaded, so the reference scored 0 in CI; '
+        'test_basic and test_no_result still check callback_iter'
     ),
     'TimeLimitedTests.test_basic': (
         'passes only if two items arrive within 0.1 s of wall time, which a loaded machine '
         'can miss; test_complete, test_zero_limit and test_invalid_limit still check '
         'time_limited'
     ),
+}
+
+# Upstream tests that are slow even on a correct answer, each with the per-case limit it
+# gets instead of the 10 s default and the measured reason. With both at their limit and
+# two hung calls at the default, 30 + 20 + 2 * 10 = 70 s of the 90 s run, which leaves
+# 20 s for every other case. Those took at most 8.5 s together on the reference with 72
+# runs at once on 18 cores.
+SLOW_UPSTREAM_TESTS = {
+    'DiscreteFourierTransformTests.test_roundtrip': {
+        'seconds': 30,
+        'reason': (
+            '1000 random round trips through dft and idft, which use a pure-Python sumprod '
+            'on Python 3.10 and 3.11; it ran past 10 s in 16 CI jobs (12 on 3.10, 4 on 3.11) '
+            'of about 71 runs, and took up to 12.5 s here with 54 to 72 runs at once on 18 '
+            'cores'
+        ),
+    },
+    'TestConcurrentTee.test_concurrent_consumers': {
+        'seconds': 20,
+        'reason': (
+            '100 threads read 100,000 items through one lock, so the scheduler sets its '
+            'wall time; it ran past 10 s under CI load, and took up to 4.1 s here with 54 '
+            'to 72 runs at once on 18 cores'
+        ),
+    },
 }
 
 _LIST_TESTS = """
@@ -940,4 +965,6 @@ def cases_for(spec: dict, tree: Path) -> tuple[list[str], list[dict], str, dict[
             continue
         add(key, f'_upstream_test({cls}, {method!r})', 'passed')
         cases[-1]['required'] = True
+        if slow := SLOW_UPSTREAM_TESTS.get(key):
+            cases[-1]['timeout'] = slow['seconds']
     return programs, cases, code, excluded

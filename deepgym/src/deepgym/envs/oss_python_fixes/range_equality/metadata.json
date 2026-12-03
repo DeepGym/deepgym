@@ -18,6 +18,6 @@
   "prompt_files": [
     "repo/more_itertools/more.py.txt"
   ],
-  "timeout": 60,
+  "timeout": 90,
   "case_timeout": 10
 }

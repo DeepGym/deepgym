@@ -10,11 +10,11 @@ passed, and any required failure scores 0.
 import hashlib
 import json
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from deepgym_solution import apply_patch, load_files, solution_source
+from deepgym_solution import apply_patch, case_timeout, load_files, solution_source
 
 
 def score_cases(results: list[dict], hidden: set[str]) -> dict:
@@ -95,8 +95,11 @@ def grade_observations(cases: list[dict], observe: Callable) -> dict:
     results = []
     for case in cases:
         result = {'id': case['id']}
+        # A case that is slow even on a correct answer carries its own, longer limit.
+        limit = case_timeout(case['timeout']) if 'timeout' in case else nullcontext()
         try:
-            actual = observe(case['input'])
+            with limit:
+                actual = observe(case['input'])
         except Exception as exc:
             result.update(passed=False, error=f'{type(exc).__name__}: {exc}')
         else:

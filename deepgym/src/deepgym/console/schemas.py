@@ -581,6 +581,9 @@ class LeaderboardRow(BaseModel):
 
     solver: Solver
     totals: AttemptTotals
+    last_attempt_at: datetime
+    """When its latest attempt started."""
+
     environments_covered: int
     """Environments of the set it attempted."""
 
@@ -589,7 +592,7 @@ class LeaderboardRow(BaseModel):
 
 
 class Leaderboard(BaseModel):
-    """A task set's solvers, best mean score first (those without one last)."""
+    """A task set's or one environment's solvers, best mean score first (those without one last)."""
 
     rows: list[LeaderboardRow]
     unreadable_traces: int

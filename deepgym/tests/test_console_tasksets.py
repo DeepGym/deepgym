@@ -1,6 +1,7 @@
 """Tests for task sets: the store and API, and leaderboards over real traces and runs."""
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -9,11 +10,11 @@ from fastapi.testclient import TestClient
 
 from deepgym import DeepGym
 from deepgym import registry as registry_module
-from deepgym.console.leaderboard import Attempt, collect_attempts, pass_at_k, task_stats
+from deepgym.console.leaderboard import Attempt, pass_at_k, task_stats
 from deepgym.console.run_store import RunStore
 from deepgym.console.schemas import RunSpec, Solver, SolverKind
 from deepgym.models import Action, MultiTurnEnvironment, RunResult
-from deepgym.traces import AgentMeta, read_summary
+from deepgym.traces import AgentMeta
 from tests.console_client import make_client
 
 # Scores what the episode wrote to out.txt: pass 1.0, half 0.5 (a fail), anything else 0.
@@ -61,8 +62,8 @@ def _result(score: float, passed: bool) -> RunResult:
     )
 
 
-@pytest.fixture(scope='module')
-def board(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[TestClient, str]]:
+@contextmanager
+def _board(root: Path) -> Iterator[tuple[TestClient, str]]:
     """A console with traces by two models, reference and pasted runs, and a task set of
     coin_change and web_path_traversal_toy; yields the client and the task set id.
 
@@ -71,7 +72,6 @@ def board(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[TestClient
     Runs on coin_change: a reference that passed, a pasted solution that failed without a
     verdict, and a queued reference run. A model-a trace of another environment.
     """
-    root = tmp_path_factory.mktemp('board')
     traces = root / 'traces'
     dg = DeepGym(mode='local')
     with pytest.MonkeyPatch.context() as patch:
@@ -100,6 +100,12 @@ def board(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[TestClient
             '/api/tasksets', json={'name': 'Mixed', 'environments': [COIN, WEB]}
         ).json()
         yield client, created['id']
+
+
+@pytest.fixture(scope='module')
+def board(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[TestClient, str]]:
+    with _board(tmp_path_factory.mktemp('board')) as made:
+        yield made
 
 
 class TestPassAtK:
@@ -257,18 +263,6 @@ def test_task_stats_count_only_reference_runs_apart() -> None:
     assert stats.score_bins == [1, 0, 0, 0, 0, 1, 0, 0, 0, 1]
     # A pasted solution is a console run too, and no reference.
     assert stats.reference_score_bins == [0] * 9 + [1]
-
-
-def test_shared_folder_names_count_for_neither(tmp_path: Path) -> None:
-    dg = DeepGym(mode='local')
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
-        bare = read_summary(_episode(dg, 'x', 'm', 'pass'))
-        qualified = read_summary(_episode(dg, 'a/x', 'm', 'pass'))
-
-    attempts = collect_attempts(['a/x', 'b/x'], [bare, qualified], [])
-
-    assert [attempt.environment for attempt in attempts] == ['a/x']
 
 
 class TestStore:

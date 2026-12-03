@@ -70,6 +70,8 @@
   Harbor live tests require an explicit provider in `DEEPGYM_LIVE_PROVIDERS`.
   Existing QA approvals need a fresh run under the updated rules.
 
+- `GET /api/runs/groups` lists the run groups, which the DeepGym UI calls evals, newest first: each with its `group_id`, `created_at` (when it was started), `run_count` and its distinct `environments`. It pages as `GET /api/runs` does, with `offset`, an optional `limit` and the `total` of groups. Unlike that route, it answers 422 for an unknown or repeated query parameter. A client can now list the groups to compare where it had to know their ids.
+
 - QA shortcut checks accept two more kinds of gym. A starting state whose output
   changes from run to run (the order of a set, say) is graded: QA replays each
   `must_zero` control 8 times, and the control counts when those replays grade some

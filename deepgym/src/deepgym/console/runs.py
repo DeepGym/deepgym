@@ -15,6 +15,7 @@ from deepgym.console.schemas import (
     RunConfig,
     RunCreate,
     RunDetail,
+    RunGroupPage,
     RunPage,
     RunSpec,
     RunStats,
@@ -22,6 +23,7 @@ from deepgym.console.schemas import (
     RunSummary,
 )
 from deepgym.exceptions import DeepGymError
+from deepgym.labels import SQLITE_MAX_INT
 from deepgym.models import Environment
 from deepgym.traces.schema import environment_sha256
 
@@ -120,6 +122,22 @@ def run_stats(
 ) -> RunStats:
     """Aggregate runs matching every filter, started in the last *hours* (or ever)."""
     return runs.stats(filters, hours)
+
+
+@router.get(
+    '/groups', response_model=RunGroupPage, dependencies=[Depends(strict_query('offset', 'limit'))]
+)
+def list_groups(
+    runs: RunStoreDep,
+    offset: int = Query(0, ge=0, le=SQLITE_MAX_INT),
+    limit: int | None = Query(None, ge=1, le=SQLITE_MAX_INT),
+) -> RunGroupPage:
+    """List the run groups, newest first, a page at a time (every one without *limit*).
+
+    Raises:
+        HTTPException: 422 for an unknown or repeated query parameter.
+    """
+    return runs.groups(offset, limit)
 
 
 @router.get(

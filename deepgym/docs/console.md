@@ -36,6 +36,11 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   per environment and answers 202 with the runs, which share a `group_id`. Give
   `"solution"` to score that source in place of each reference, and read a run with
   `GET /api/runs/{id}`.
+  `GET /api/runs/groups` lists the run groups, newest first, so that two can be picked
+  to compare: each with its `group_id`, `created_at` (when it was started), `run_count`
+  and `environments` (each name once, sorted). It pages as `GET /api/runs` does, with
+  `offset`, an optional `limit` and the `total` of groups. Unlike that route, it answers
+  422 for any other query parameter or one given twice.
   `GET /api/runs/compare?a=<group_id>&b=<group_id>` compares two run groups environment
   by environment, as [`deepgym.compare`](compare.md) does; the key is the
   environment name. It answers 404 for a group with no runs, 409 while a group still has

@@ -189,6 +189,26 @@ class RunPage(BaseModel):
     """Matching runs across every page."""
 
 
+class RunGroup(BaseModel):
+    """A group of runs started together (a small eval), as listed to pick one."""
+
+    group_id: str
+    created_at: str
+    """When the group was started: the earliest ``created_at`` of its runs."""
+
+    run_count: int
+    environments: list[str]
+    """Its distinct environments, by name."""
+
+
+class RunGroupPage(BaseModel):
+    """One page of the run groups, newest first."""
+
+    groups: list[RunGroup]
+    total: int
+    """Groups across every page."""
+
+
 class RunDetail(RunSummary):
     """A run with its solution, error and full verifier result."""
 

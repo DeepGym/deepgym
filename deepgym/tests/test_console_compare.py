@@ -1,4 +1,5 @@
-"""Tests for comparing two console run groups: the run-store adapter and GET /api/runs/compare."""
+"""Tests for console run groups: the run-store adapter, GET /api/runs/compare and
+GET /api/runs/groups."""
 
 import shutil
 import sqlite3
@@ -163,6 +164,94 @@ def test_compare_waits_for_unfinished_groups(tmp_path: Path) -> None:
 def test_compare_needs_the_launch_token(tmp_path: Path) -> None:
     response = make_client(tmp_path).get('/api/runs/compare?a=x&b=y', headers={TOKEN_HEADER: ''})
     assert response.status_code == 403
+
+
+def test_groups_lists_every_run_group_newest_first(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / 'console.db')
+    older = _group(store, [('two_sum', 1.0), ('fizzbuzz', 0.0), ('fizzbuzz', 'queued')])
+    newer = _group(store, [('acme/add, v2', 1.0)])  # a name may hold a comma and a slash
+    started = {run.group_id: run.created_at for run in store.page({}, 0, None).runs}
+
+    response = make_client(tmp_path).get('/api/runs/groups')
+
+    assert response.status_code == 200
+    assert response.json() == {
+        'groups': [
+            {
+                'group_id': newer,
+                'created_at': started[newer],
+                'run_count': 1,
+                'environments': ['acme/add, v2'],
+            },
+            {
+                'group_id': older,
+                'created_at': started[older],
+                'run_count': 3,
+                'environments': ['fizzbuzz', 'two_sum'],
+            },
+        ],
+        'total': 2,
+    }
+
+
+def test_groups_order_by_start_time_then_by_insertion(tmp_path: Path) -> None:
+    db = tmp_path / 'console.db'
+    store = RunStore(db)
+    stored = [_group(store, [('fizzbuzz', 1.0)]) for _ in range(5)]
+    # Stored in the order a, b, c, e, d: 'a' started last, then two pairs that started together.
+    with sqlite3.connect(db) as conn:
+        for name, group_id, day in zip('abced', stored, ('03', '02', '02', '01', '01')):
+            conn.execute(
+                'UPDATE runs SET group_id = ?, created_at = ? WHERE group_id = ?',
+                (name, f'2026-01-{day}T00:00:00+00:00', group_id),
+            )
+    conn.close()
+
+    groups = make_client(tmp_path).get('/api/runs/groups').json()['groups']
+
+    # Of a pair, the one stored later comes first, whichever way their ids sort.
+    assert [group['group_id'] for group in groups] == ['a', 'c', 'b', 'd', 'e']
+
+
+def test_groups_pages_and_counts_every_group(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / 'console.db')
+    newest_first = [_group(store, [('fizzbuzz', 1.0), ('two_sum', 1.0)]) for _ in range(5)][::-1]
+    client = make_client(tmp_path)
+
+    pages = [
+        client.get(f'/api/runs/groups?{query}').json()
+        for query in ('limit=2', 'offset=2&limit=2', 'offset=4', 'offset=5&limit=2')
+    ]
+
+    assert [[group['group_id'] for group in page['groups']] for page in pages] == [
+        newest_first[:2],
+        newest_first[2:4],
+        newest_first[4:],
+        [],
+    ]
+    assert [page['total'] for page in pages] == [5, 5, 5, 5]  # groups, not their 10 runs
+
+
+def test_groups_of_an_empty_store(tmp_path: Path) -> None:
+    assert make_client(tmp_path).get('/api/runs/groups').json() == {'groups': [], 'total': 0}
+
+
+@pytest.mark.parametrize(
+    'query',
+    [
+        'status=completed',
+        'limit=1&limit=2',
+        'limit=0',
+        'offset=-1',
+        f'offset={2**63}',
+        f'limit={2**63}',
+    ],
+    ids=['unknown', 'repeated', 'no rows', 'negative', 'offset past SQLite', 'limit past SQLite'],
+)
+def test_groups_refuses_a_bad_query_with_422(tmp_path: Path, query: str) -> None:
+    response = make_client(tmp_path).get(f'/api/runs/groups?{query}')
+
+    assert response.status_code == 422
 
 
 def test_started_runs_keep_the_environment_hash(tmp_path: Path) -> None:

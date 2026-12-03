@@ -15,6 +15,8 @@ from deepgym.console.schemas import (
     EnvironmentStats,
     ErrorTypeCount,
     RunDetail,
+    RunGroup,
+    RunGroupPage,
     RunMode,
     RunPage,
     RunSpec,
@@ -230,6 +232,35 @@ class RunStore:
         data = dict(row)
         data['result'] = json.loads(data['result']) if data['result'] else None
         return RunDetail.model_validate(data)
+
+    def groups(self, offset: int, limit: int | None) -> RunGroupPage:
+        """Return one page of the run groups, newest first.
+
+        Args:
+            offset: How many of the newest groups to skip.
+            limit: Most groups to return; None returns every one after *offset*.
+
+        Returns:
+            The page, with the total count of groups.
+        """
+        with connect(self._path) as conn:
+            total = conn.execute('SELECT COUNT(DISTINCT group_id) FROM runs').fetchone()[0]
+            # The environments come back as a JSON list, never a joined string: a name may
+            # hold any separator.
+            rows = conn.execute(
+                'SELECT group_id, MIN(created_at) AS created_at, COUNT(*) AS run_count, '
+                'json_group_array(DISTINCT environment) AS environments FROM runs '
+                'GROUP BY group_id ORDER BY MIN(created_at) DESC, MAX(rowid) DESC '
+                'LIMIT ? OFFSET ?',
+                (-1 if limit is None else limit, offset),  # SQLite: LIMIT -1 is none
+            ).fetchall()
+        groups = [
+            RunGroup.model_validate(
+                {**dict(row), 'environments': sorted(json.loads(row['environments']))}
+            )
+            for row in rows
+        ]
+        return RunGroupPage(groups=groups, total=total)
 
 
 def run_attempt(run: RunSummary) -> Attempt:

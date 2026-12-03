@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
+import { GlossaryProvider } from '@/lib/glossary';
 import type { RunDetail } from '@/lib/types';
 import { alert, breadcrumb, button, cleanup, click, fakeFetch, render, settle } from '@/test/dom';
+import { GLOSSARY, glossaryAnswer, tipOnFocus } from '@/test/glossary';
 import { navigation } from '@/test/navigation';
 import { noVerdict, run } from '@/test/runs';
 
@@ -195,6 +197,22 @@ test('a run that stopped on an error reads no verdict with its error type, never
   expect(document.querySelector('pre')?.textContent).toBe(error);
   expect(document.querySelector('[data-tone="danger"], [data-tone="success"]')).toBeNull();
   expect(document.querySelector('[class*="verdict-fail"], [class*="text-error"]')).toBeNull();
+});
+
+test("the verdict card's error type says in its tooltip what it means for a run with that verdict", async () => {
+  const unjudged: RunDetail = { ...run('r1'), ...noVerdict('solution_error') };
+  fakeFetch((url) => glossaryAnswer(url) ?? (url === '/api/runs/r1' ? Response.json(unjudged) : undefined));
+  await render(
+    <GlossaryProvider>
+      <RunDetailPage />
+    </GlossaryProvider>,
+  );
+  await settle();
+
+  // The verifier failed on the solution's output: a verifier error, never a fail.
+  const tip = await tipOnFocus('solution_error');
+  expect(tip).toBe(`solution_error: ${GLOSSARY.error_types.solution_error.no_verdict}`);
+  expect(document.querySelector('.metric-strip')?.textContent).toContain('Verdictno verdictsolution_error');
 });
 
 test('a run shows that it is loading, and a refresh that fails keeps it on screen and says why', async () => {

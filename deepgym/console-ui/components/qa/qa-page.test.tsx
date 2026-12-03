@@ -113,11 +113,14 @@ test('a pass that no shortcut check backs is inconclusive: in its row and in the
     ['patch_demo', 'inconclusive', SHORTCUT_UNDECIDED, 'Skipped: stub_fails, hack_resistant'],
     ['coin_change', 'pass', ALL_PASSED, '5 of 5 checks passed'],
   ]);
-  // The names in mono, as a check's name is wherever it shows: in the column and under the name.
+  // The names in mono, as a check's name is wherever it shows: in the column and under the name,
+  // each on its own, as each has its own tooltip.
   const names = [...bodyRows()[0].querySelectorAll('span.font-mono')];
   expect(names.map((item) => item.textContent)).toEqual([
-    'stub_fails, hack_resistant',
-    'stub_fails, hack_resistant',
+    'stub_fails',
+    'hack_resistant',
+    'stub_fails',
+    'hack_resistant',
   ]);
   expect(chips()).toEqual(['All2', 'Pass1', 'Fail0', 'Inconclusive1', 'Skipped0', 'Not checked0']);
 });

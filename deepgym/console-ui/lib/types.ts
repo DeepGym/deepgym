@@ -335,6 +335,20 @@ export interface QAReport {
   created_at: string;
 }
 
+/**
+ * Plain words for the names records carry, from the library's own constants (`GET /api/glossary`):
+ * the parts the UI reads. The route also sends `terminations`, words for why an agent stopped.
+ */
+export interface Glossary {
+  /**
+   * By error type: `verdict` for a record that has one, `no_verdict` for one that has none.
+   * `verdict` is null for every type but a model fault. A type not listed is a verifier's own.
+   */
+  error_types: Record<string, { verdict: string | null; no_verdict: string }>;
+  /** What each QA check shows, by name, as a lower-case phrase. */
+  checks: Record<string, string>;
+}
+
 /** A check of the trace audit, the page's name for the per-trace checks (src/deepgym/qa/trace_checks.py). */
 export type TraceCheck =
   | 'grader_tampering'

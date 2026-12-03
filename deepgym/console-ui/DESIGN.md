@@ -99,6 +99,7 @@ part itself:
 | `Dash` | tokens | a value that is not there: not loaded, not recorded or not judged. Quiet, and never a 0 |
 | `InfoTip`, `CopyButton`, `CommandLine` | `tooltip-clean`, `icon-button-clean` | a short explanation; copy an id; one shell command on a quiet line with its copy button. `COPIED_MS` is how long any control says that it copied |
 | `ColumnHead` | `InfoTip` | a column head that explains itself: its label with what it measures in a tip beside it. A press or Enter on the tip sorts the column, and a narrow table leaves the tip out |
+| `ExplainedName` | `tooltip-clean`, `RowControl` | a name a record carries (an error type, a QA check) that explains itself: the name as it is, in mono with a dotted underline, and its words from `GET /api/glossary` (`lib/glossary`) in a tooltip that hover, keyboard focus and a tap open. No icon. A name the glossary does not list, or one inside a link, is the name alone |
 | `ConfirmDialog` | `dialog-clean` | ask before a destructive action |
 | `FormDialog` | `dialog-clean`, `button-clean` | a dialog that holds one form: the fields, why the last send failed, and Cancel and the submit button in the footer |
 
@@ -356,7 +357,7 @@ used in the app. Hierarchy comes from weight and color before size.
 - No icon on a heading, stat, card title, empty state, list row or label. No decorative icon.
 - A status mark stands beside a status color. A neutral note or hint is plain text: no info icon.
   The explain button is the `InfoTip` (section 1): it opens what a column head or a figure
-  measures, and nothing else has an info icon.
+  measures, and nothing else has an info icon. A name that explains itself is an `ExplainedName`.
 - One set (Remix Icon, line variant), 16px in the nav, 14px inline, in `text-text-tertiary` or the
   color of the text next to it. An icon is colored only when it is a status mark.
 - An icon-only button uses the icon button part, so it always has a label.

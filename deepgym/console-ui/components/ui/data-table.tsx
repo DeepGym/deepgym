@@ -81,11 +81,11 @@ const contain = (event: SyntheticEvent) => event.stopPropagation();
  * not also run the row's action. The row listens for every press inside it, so without this a tap
  * on the control's icon, a screen reader's click or Enter on the control would open the row too.
  */
-export function RowControl({ children }: { children: ReactNode }) {
+export function RowControl({ children, className }: { children: ReactNode; className?: string }) {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: not a control itself, it keeps the events of the one inside.
     <span
-      className="inline-flex"
+      className={cx('inline-flex', className)}
       onPointerDown={contain}
       onMouseDown={contain}
       onClick={contain}

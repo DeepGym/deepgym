@@ -1,5 +1,6 @@
 import { Badge, type BadgeTone } from '@/components/affect/badge-clean';
 import { formatPercent, formatScore } from '@/lib/format';
+import { errorWords, useGlossary } from '@/lib/glossary';
 import type {
   EnvKind,
   EpisodeStatus,
@@ -12,6 +13,7 @@ import type {
 } from '@/lib/types';
 import { scoreTone, type Tone } from '@/lib/verdict';
 import { cx } from '@/utils/cx';
+import { ExplainedName } from './explained-name';
 
 type Status = RunStatus | JobStatus | EpisodeStatus;
 
@@ -91,18 +93,22 @@ const TABLE_CAP = cx(
 /**
  * Pass/fail badge, or a neutral, hatched "no verdict" when the verifier or sandbox failed instead of
  * judging, so that 0 is never shown as a fail; the error type follows whenever there is one, as the
- * reason. Both stay on one line, so a table row keeps its height: where the reason does not fit it
- * is cut with an ellipsis, never broken inside a word, and hovering it shows the whole of it. A run
- * that did not pass reads "partial", in amber, where the page counts it apart from the failures and
- * says so with `partial`. In a table the two have a cap (`TABLE_CAP`).
+ * reason, with what it means for a run with this verdict or without one in its tooltip. Both stay
+ * on one line, so a table row keeps its height: where the reason does not fit it is cut with an
+ * ellipsis, never broken inside a word, and its tooltip shows the whole of it. A run that did not
+ * pass reads "partial", in amber, where the page counts it apart from the failures and says so with
+ * `partial`. In a table the two have a cap (`TABLE_CAP`). Inside a link the reason is its name alone.
  */
 export function VerdictBadge({
   verdict,
   partial = false,
+  inLink = false,
 }: {
   verdict: Pick<EpisodeSummary, 'passed' | 'has_verdict' | 'error_type'>;
   partial?: boolean;
+  inLink?: boolean;
 }) {
+  const glossary = useGlossary();
   const badge =
     verdict.has_verdict === false ? (
       <NoVerdictBadge />
@@ -115,12 +121,12 @@ export function VerdictBadge({
   return (
     <span className={cx('inline-flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap', TABLE_CAP)}>
       {badge}
-      <span
-        className="min-w-0 truncate font-mono text-caption-1-medium text-text-secondary"
-        title={verdict.error_type}
-      >
-        {verdict.error_type}
-      </span>
+      <ExplainedName
+        name={verdict.error_type}
+        words={inLink ? undefined : errorWords(glossary, verdict.error_type, verdict.has_verdict)}
+        cut
+        className="text-caption-1-medium text-text-secondary"
+      />
     </span>
   );
 }
@@ -132,13 +138,16 @@ export function VerdictBadge({
 export function RunVerdictBadge({
   run,
   partial,
+  inLink,
 }: {
   run: Pick<RunSummary, 'passed' | 'has_verdict' | 'error_type'> & { status: Status };
   /** See `VerdictBadge`. */
   partial?: boolean;
+  /** See `VerdictBadge`. */
+  inLink?: boolean;
 }) {
   if (run.has_verdict === null) return <StatusBadge status={run.status} />;
-  return <VerdictBadge verdict={run} partial={partial} />;
+  return <VerdictBadge verdict={run} partial={partial} inLink={inLink} />;
 }
 
 interface JudgedScoreProps {

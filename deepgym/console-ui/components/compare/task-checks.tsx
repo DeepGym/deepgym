@@ -42,7 +42,8 @@ const runRow = (run: RunSummary): TaskRow => ({
   ),
   meta: formatScore(run.score),
   status: runTaskStatus(run),
-  badge: <RunVerdictBadge run={run} />,
+  // The row is a link to the run, whose own page explains the reason.
+  badge: <RunVerdictBadge run={run} inLink />,
   href: `/runs/detail/?id=${run.id}`,
 });
 

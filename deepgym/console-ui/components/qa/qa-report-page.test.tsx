@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
+import { GlossaryProvider } from '@/lib/glossary';
 import {
   breadcrumb,
   cleanup,
@@ -9,8 +10,9 @@ import {
   render,
   settle,
 } from '@/test/dom';
+import { GLOSSARY, glossaryAnswer, tipOnFocus } from '@/test/glossary';
 import { navigation } from '@/test/navigation';
-import { check, EXPLOITED, PASSING, report, TRACED } from '@/test/qa';
+import { check, EXPLOITED, PASSING, report, reportPath, TRACED } from '@/test/qa';
 import { open, rows } from '@/test/qa-report';
 
 // After the navigation mock, so the page reads ?env= from it.
@@ -87,6 +89,23 @@ test('a report page asks for its environment alone and lists every check, the on
     ['Trace of busy_fails', '/traces/detail?id=c41e7a9d5b0f4f2e8d6c3b1a09f8e7d6'],
     ['Trace of random_fails', '/traces/detail?id=5d0c9b8a7f6e4d3c2b1a0f9e8d7c6b5a'],
   ]);
+});
+
+test("a check's name in the table says in its tooltip what it checks, and one the glossary does not list stands alone", async () => {
+  navigation.reset('/qa/detail/', 'env=file_manager');
+  fakeFetch(
+    (url) => glossaryAnswer(url) ?? Response.json(url === reportPath('file_manager') ? [TRACED] : []),
+  );
+  await render(
+    <GlossaryProvider>
+      <QAReportPage />
+    </GlossaryProvider>,
+  );
+  await settle();
+
+  expect(rows().map((row) => row[0])).toContain('reference_passes');
+  expect(await tipOnFocus('reference_passes')).toBe(`reference_passes: ${GLOSSARY.checks.reference_passes}`);
+  expect(await tipOnFocus('busy_fails')).toBeUndefined();
 });
 
 test('a report whose checks carry no score and no trace shows neither column, and no number of its own', async () => {

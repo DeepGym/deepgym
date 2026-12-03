@@ -14,14 +14,18 @@ import { formatScore, timeAgo } from '@/lib/format';
 import type { QACheck, QAReport, QAStatus } from '@/lib/types';
 import { useQueryParam } from '@/lib/use-query-param';
 import { gateGroups, gateHeadline, gateVerdict } from './gate';
-import { GateRows, TraceLink } from './gate-rows';
+import { CheckName, GateRows, TraceLink } from './gate-rows';
 
 /** A check with the gate row it backs and the id the table keys its rows by. */
 type CheckRow = QACheck & { id: string; gate: string };
 
 /** A phone keeps the check and its status, with the details under the name; the columns come back with room. */
 const COLUMNS: ColumnDef<CheckRow>[] = [
-  nameWithDetails<CheckRow>('Check', (check) => check.details),
+  nameWithDetails<CheckRow>(
+    'Check',
+    (check) => check.details,
+    (check) => <CheckName name={check.name} cut />,
+  ),
   {
     id: 'gate',
     accessorKey: 'gate',

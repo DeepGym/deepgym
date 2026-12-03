@@ -31,7 +31,7 @@ interface StatProps {
   /** A few words after the value, following the delta when there is one (e.g. "vs prev 7d"). */
   hint?: string;
   /** Breakdown on its own line, shown whether or not there is a delta (e.g. "judged 70%"). */
-  note?: string | null;
+  note?: ReactNode;
 }
 
 /**

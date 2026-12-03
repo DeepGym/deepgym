@@ -27,7 +27,8 @@ function SkippedShortcuts({ report }: { report: QAReport }) {
       title={reason}
       className="min-w-16 flex-1 truncate text-end text-caption-1-regular text-text-secondary"
     >
-      <ShortcutGap report={report} />
+      {/* The row is a link to the report, which explains each check. */}
+      <ShortcutGap report={report} inLink />
     </span>
   );
 }

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { cleanup, render } from '@/test/dom';
+import { GLOSSARY, renderExplained, tipOnFocus } from '@/test/glossary';
 import { ErrorTypes, ScoreDistribution } from './run-stats';
 
 afterEach(cleanup);
@@ -16,6 +17,23 @@ test('every error type is listed, however many there are', async () => {
     errorTypes.map((item) => item.error_type),
   );
   expect(container.textContent).not.toContain('more');
+});
+
+test("an error type's tooltip says what it means for runs with a verdict and without, as its count holds both", async () => {
+  await renderExplained(
+    <ErrorTypes
+      errorTypes={[
+        { error_type: 'solution_error', count: 2 },
+        { error_type: 'timeout', count: 1 },
+      ]}
+    />,
+  );
+  const { solution_error, timeout } = GLOSSARY.error_types;
+
+  expect(await tipOnFocus('solution_error')).toBe(
+    `solution_error: With a verdict: ${solution_error.verdict} Without one: ${solution_error.no_verdict}`,
+  );
+  expect(await tipOnFocus('timeout')).toBe(`timeout: ${timeout.no_verdict}`);
 });
 
 test('a window with no errors or no judged run is one line each, not an empty panel', async () => {

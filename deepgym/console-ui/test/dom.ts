@@ -77,6 +77,13 @@ export const pageText = () => document.body.textContent ?? '';
 export const columnHeaders = () =>
   [...document.querySelectorAll('[role="columnheader"]')].map((cell) => cell.textContent);
 
+/** Each column head with whether a table short of room leaves its column out (`meta.hideBelow`). */
+export const columnsLeftOut = () =>
+  [...document.querySelectorAll('[role="columnheader"]')].map((head) => [
+    head.textContent,
+    /@max-\[\d+rem\]:hidden/.test(head.className),
+  ]);
+
 /** The column head that reads `text`, if the page has one: a press on it sorts its column. */
 export const columnHead = (text: string) =>
   [...document.querySelectorAll('[role="columnheader"]')].find((head) => head.textContent === text);

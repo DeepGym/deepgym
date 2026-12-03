@@ -126,6 +126,23 @@ export interface RunPage {
   total: number;
 }
 
+/** The runs started together: an eval, as listed to pick one. */
+export interface RunGroup {
+  group_id: string;
+  /** When it was started: the earliest `created_at` of its runs. */
+  created_at: string;
+  run_count: number;
+  /** Its distinct environments, by name. */
+  environments: string[];
+}
+
+export interface RunGroupPage {
+  /** Newest first. */
+  groups: RunGroup[];
+  /** Groups across every page. */
+  total: number;
+}
+
 export interface RunDetail extends RunSummary {
   solution: string;
   error: string | null;
@@ -316,7 +333,7 @@ export interface QAReport {
   created_at: string;
 }
 
-/** A per-trace QA check (src/deepgym/qa/trace_checks.py). */
+/** A check of the trace audit, the page's name for the per-trace checks (src/deepgym/qa/trace_checks.py). */
 export type TraceCheck =
   | 'grader_tampering'
   | 'faked_verdict'

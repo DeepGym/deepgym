@@ -3,7 +3,14 @@ import { QAStatusBadge } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
 import { formatScore } from '@/lib/format';
 import type { QACheck, QAReport } from '@/lib/types';
-import { decidingCheck, type GateGroup, gateGroups, SKIPPED } from './gate';
+import {
+  decidingCheck,
+  type GateGroup,
+  gateGroups,
+  SKIPPED,
+  shortcutGapReason,
+  skippedShortcutChecks,
+} from './gate';
 
 /** A link to the trace of a check's control run; nothing when the check came without one. */
 export function TraceLink({ check }: { check: QACheck }) {
@@ -40,12 +47,21 @@ function CheckLine({ check }: { check: QACheck }) {
 }
 
 /** The checks that were skipped, by name: in mono, as a check's name is wherever it shows. */
-export function SkippedChecks({ names }: { names: string[] }) {
+function SkippedChecks({ names }: { names: string[] }) {
   return (
     <>
       {SKIPPED} <span className="font-mono">{names.join(', ')}</span>
     </>
   );
+}
+
+/**
+ * Why a report reads inconclusive for want of a shortcut check, for a report that does
+ * (`shortcutGapReason` is not null): its skipped shortcut checks by name, or that it has none to name.
+ */
+export function ShortcutGap({ report }: { report: QAReport }) {
+  const names = skippedShortcutChecks(report);
+  return names.length ? <SkippedChecks names={names} /> : shortcutGapReason(report);
 }
 
 /**

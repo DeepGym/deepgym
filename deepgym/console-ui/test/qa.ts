@@ -156,8 +156,9 @@ export const reportPath = (environment: string): string =>
   `/api/qa?environment=${encodeURIComponent(environment)}`;
 
 /**
- * Screenshot scene: the QA list, and the report page of every gym on it. A gym with no report
- * answers an empty list.
+ * Screenshot scene: the QA reports, and the report page of every gym with one. A gym with no
+ * report answers an empty list. The QA page also asks for the registry (`/api/environments`),
+ * which a scene of that page adds with the environments it wants listed.
  */
 export const scene = {
   '/api/qa': REPORTS,

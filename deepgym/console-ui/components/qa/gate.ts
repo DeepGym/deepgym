@@ -146,16 +146,31 @@ function checkCounts(report: QAReport): string {
   return `${passed} of ${plural(report.checks.length, 'check')} passed${rest && `, ${rest}`}`;
 }
 
-/** The verdict a report is shown with, in one line, with how its checks ended or what is missing. */
-export function gateHeadline(report: QAReport): string {
-  if (report.status === 'skip') return 'QA skipped: no check ran';
-  if (gateVerdict(report) !== report.status) {
-    return `QA inconclusive: no shortcut check ran (${checkCounts(report)})`;
+const NO_CHECK_RAN = 'no check ran';
+
+/**
+ * Why a report has the verdict it is shown with, in one line: how its checks ended, what the gate
+ * is missing, or, for an environment no check ran for, the reason the gate wrote on its checks.
+ */
+export function gateReason(report: QAReport): string {
+  if (report.status === 'skip') {
+    const reasons = report.checks.map((check) => check.details).filter(Boolean);
+    return reasons.join('; ') || NO_CHECK_RAN;
   }
+  if (gateVerdict(report) !== report.status) return `no shortcut check ran (${checkCounts(report)})`;
   // With the attacks skipped and no control that must earn nothing, the controls check says so.
   const controls = report.checks.find((check) => check.name === CONTROLS && check.status === 'inconclusive');
-  if (report.status === 'inconclusive' && controls?.details) return `QA inconclusive: ${controls.details}`;
-  return `QA ${VERDICT[report.status]}: ${checkCounts(report)}`;
+  if (report.status === 'inconclusive' && controls?.details) return controls.details;
+  return checkCounts(report);
+}
+
+/**
+ * The verdict a report is shown with and its reason, in one line. A page that opens with this line
+ * lists every check under it, so for an environment no check ran for it says only that.
+ */
+export function gateHeadline(report: QAReport): string {
+  if (report.status === 'skip') return `QA skipped: ${NO_CHECK_RAN}`;
+  return `QA ${VERDICT[gateVerdict(report)]}: ${gateReason(report)}`;
 }
 
 const ATTENTION: Record<QAStatus, number> = { fail: 0, inconclusive: 1, pass: 2, skip: 3 };

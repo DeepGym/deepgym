@@ -101,7 +101,8 @@ test('only a model takes a rank; models with the same mean score share one, and 
     rows: [
       reference,
       model('model-a', 0.9),
-      model('model-b', 0.9),
+      // Below model-a's mean, and the same as the board prints it: 0.90.
+      model('model-b', 0.896),
       model('model-c', 0.4),
       pasted,
       model('model-d', null),
@@ -112,7 +113,7 @@ test('only a model takes a rank; models with the same mean score share one, and 
 
   // The rank is what a row says first, after the words for a screen reader.
   const ranks = rows().map((text) => text.replace('Show per-environment results.', '').match(/^\d*/)?.[0]);
-  // Two models tie for first, so the next one is third.
+  // Two models read the same mean and tie for first, so the next one is third.
   expect(ranks).toEqual(['', '1', '1', '3', '', '']);
 });
 

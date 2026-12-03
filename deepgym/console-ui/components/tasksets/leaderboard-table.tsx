@@ -5,6 +5,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
 import { TableLoadError } from '@/components/ui/not-loaded';
 import { TextLink } from '@/components/ui/text-link';
+import { sharedRanks } from '@/lib/rank';
 import type { Leaderboard, LeaderboardRow } from '@/lib/types';
 import { type BoardRow, shownColumns } from './leaderboard-columns';
 
@@ -15,14 +16,11 @@ import { type BoardRow, shownColumns } from './leaderboard-columns';
  */
 function boardRows(board: Leaderboard): BoardRow[] {
   const modelMean = (row: LeaderboardRow) => (row.solver.kind === 'model' ? row.totals.mean_score : null);
-  const means = board.rows.flatMap((row) => modelMean(row) ?? []);
-  // One more than the models that score higher, so equal scores share a rank.
-  const rank = (mean: number | null) =>
-    mean === null ? null : means.filter((other) => other > mean).length + 1;
-  return board.rows.map((row) => ({
+  const ranks = sharedRanks(board.rows.map(modelMean));
+  return board.rows.map((row, index) => ({
     id: row.solver.id,
     kind: 'solver',
-    rank: rank(modelMean(row)),
+    rank: ranks[index],
     solver: row.solver,
     totals: row.totals,
     covered: row.environments_covered,

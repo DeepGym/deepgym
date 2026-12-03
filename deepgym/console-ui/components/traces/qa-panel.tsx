@@ -66,8 +66,8 @@ interface QAPanelProps {
 }
 
 /**
- * Deterministic QA checks of one trace, run on demand: findings grouped by severity, each with
- * the exact text it rests on and a link to its step.
+ * The trace audit: deterministic checks of one trace, run on demand. Findings are grouped by
+ * severity, each with the exact text it rests on and a link to its step.
  */
 export function QAPanel({ traceId, onSelectStep }: QAPanelProps) {
   const [run, setRun] = useState<CheckRun>();

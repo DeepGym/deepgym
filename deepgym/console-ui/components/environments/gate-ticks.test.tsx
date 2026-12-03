@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { QAReport, QAStatus } from '@/lib/types';
 import { cleanup, render } from '@/test/dom';
-import { check, report, UNCOVERED } from '@/test/qa';
+import { check, report, SKIPPED, UNCOVERED } from '@/test/qa';
 import { GateTicks } from './gate-ticks';
 
 afterEach(cleanup);
@@ -112,4 +112,9 @@ test("where the attacks could not run, the gym's own controls answer the shortcu
   expect((await titles(UNCOVERED))[2]).toStartWith(
     'Shortcut answer must earn nothing: inconclusive. Skipped: hack_resistant. ',
   );
+});
+
+test("a skipped report is one badge whose tooltip gives the gate's reason, or that no check ran", async () => {
+  expect(await titles(SKIPPED)).toEqual([`QA skipped: ${SKIPPED.checks[0].details}`]);
+  expect(await titles(gate([['skipped', 'skip']]))).toEqual(['QA skipped: no check ran']);
 });

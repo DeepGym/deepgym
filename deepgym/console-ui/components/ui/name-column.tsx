@@ -1,4 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table';
+import type { ReactNode } from 'react';
 import { NAME_CELL } from './data-table';
 
 /**
@@ -21,7 +22,7 @@ export const environmentColumn = <T extends { environment: string }>(): ColumnDe
  */
 export function nameWithDetails<T extends { name: string }>(
   header: string,
-  details: (row: T) => string,
+  details: (row: T) => ReactNode,
 ): ColumnDef<T> {
   return {
     id: 'name',
@@ -41,3 +42,13 @@ export function nameWithDetails<T extends { name: string }>(
     },
   };
 }
+
+/**
+ * The cells of the Details column beside `nameWithDetails`, where the details are prose. Wide enough
+ * to read, so the text does not wrap to a word a line, and as wide as the table allows. A path or a
+ * URL has no space to wrap at: it breaks where the line ends, so it never widens the table.
+ */
+export const DETAILS_CELL = {
+  className: 'w-full min-w-64 wrap-anywhere whitespace-pre-wrap text-text-secondary',
+  hideBelow: '40rem',
+} as const;

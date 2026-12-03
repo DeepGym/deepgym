@@ -199,6 +199,14 @@ check. Neither does a report that is inconclusive for any other reason, such as 
 and could not decide. Where the badge ends the row, as on the QA gate card, the reason stands before
 it, so the badges stay in one column.
 
+An environment counts as checked when a check ran for it: one the gate skipped was not, and neither
+was one without a report. The QA page says the skipped ones beside that count, so it adds up with
+the filter ("32 of 231 checked, 5 skipped"). A trace's own checks are its Trace audit; "QA" is the
+gate an environment passes.
+
+A leaderboard ranks by the score as it prints it (`sharedRanks` in `lib/rank.ts`): rows that read
+the same score share a rank, and the next rank counts them all (1, 1, 3).
+
 ## 3. Type
 
 Geist Sans for everything, Geist Mono for ids, hashes, code and paths. Numbers in tables and stats
@@ -270,7 +278,8 @@ used in the app. Hierarchy comes from weight and color before size.
   narrow table keeping the name and the verdict: a table that keeps another cell or a long name,
   as Episodes does, or less, as the eval list does, sets `--verdict-rest`, and one that keeps a
   wide column, as the catalog keeps its QA gate, leaves the reason out there.
-  A table with a Details column of long text takes its name column from `nameWithDetails`: with
+  A table with a Details column of long text takes its name column from `nameWithDetails` and its
+  Details cells from `DETAILS_CELL`: with
   room the details have the spare width, and where that column is left out the name takes the
   room and says the details under it, whole and wrapped.
   A table that sets neither still scrolls inside its own box. Only a table given `pageSize` or

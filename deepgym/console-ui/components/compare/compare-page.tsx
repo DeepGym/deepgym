@@ -3,19 +3,17 @@
 import { useRouter } from 'next/navigation';
 import { useRef } from 'react';
 import { Button } from '@/components/affect/button-clean';
-import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
 import { Notice } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
 import { TextLink } from '@/components/ui/text-link';
 import { useApi } from '@/lib/api';
 import type { CompareReport } from '@/lib/types';
-import { usePhone } from '@/lib/use-phone';
 import { oneOf, useQueryParam } from '@/lib/use-query-param';
 import { cx } from '@/utils/cx';
 import { compareFailure, compareHref, TASK_FILTERS } from './compare';
-import { ComparePicker } from './compare-picker';
 import { CompareSummary } from './compare-summary';
+import { EvalPicker } from './eval-picker';
 import { TaskChecks } from './task-checks';
 import { TaskTable } from './task-table';
 
@@ -61,7 +59,7 @@ function useOpenTask(show: string | null) {
 /**
  * Eval B against eval A (?a=&b=), task by task: the flip counts, pass@1 and the paired test,
  * every task behind a filter (?show=), and one task's checks (?task=) beside them, or in their
- * place where the page is too narrow for both.
+ * place where the page is too narrow for both. Without two evals it lists them to choose from.
  */
 export function ComparePage() {
   const router = useRouter();
@@ -79,25 +77,21 @@ export function ComparePage() {
   const failure = pair && error ? compareFailure(error, pair) : null;
   const task = report?.tasks.find((item) => item.key === open);
 
-  const compare = (nextA: string, nextB: string) => {
-    // The same pair again asks the server again; another pair is a new page in the history.
-    if (nextA === a && nextB === b) void reload();
-    else router.push(compareHref(nextA, nextB));
-  };
-  // A page under another keeps its actions in its own header, where a phone has no room beside
-  // the breadcrumb: there the two fields are the first row of the page, from its leading edge.
-  const phone = usePhone();
-  const picker = <ComparePicker key={`${a} ${b}`} a={a} b={b} onCompare={compare} />;
-
   return (
     <>
       <PageHeader
         breadcrumb={[{ label: 'Runs', href: '/runs/' }]}
         title="Compare"
         description="A candidate eval, B, against a baseline eval, A, task by task."
-        actions={!phone && picker}
+        actions={
+          pair && (
+            // Back to the list with the baseline still ticked: another candidate is the usual next pick.
+            <Button variant="secondary" size="sm" onClick={() => router.push(compareHref(pair.a))}>
+              Choose other evals
+            </Button>
+          )
+        }
       />
-      {phone && <div className="mb-3">{picker}</div>}
       {pair ? (
         // In the page, not in the top bar, whose one line is cut when it does not fit and is hidden
         // on a narrow screen: which eval is which, and which way every delta points, is always shown.
@@ -105,12 +99,10 @@ export function ComparePage() {
           Candidate B <EvalLink id={pair.b} /> against baseline A <EvalLink id={pair.a} />. Every delta is B
           minus A.
         </p>
-      ) : a && b ? (
-        <EmptyState title="A and B are the same eval">Pick two different evals to compare.</EmptyState>
       ) : (
-        <EmptyState title="Nothing to compare yet">
-          Enter the baseline's id in A and the candidate's in B. A run's page shows its eval id.
-        </EmptyState>
+        // Keyed by the address, so Back and Forward show the ticks of the page they lead to. An empty
+        // side, as in ?a=, is no tick.
+        <EvalPicker key={`${a} ${b}`} a={a || null} b={b || null} />
       )}
       {failure && (
         <div className="mb-3 flex items-center gap-2">

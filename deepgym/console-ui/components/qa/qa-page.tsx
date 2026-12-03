@@ -1,77 +1,73 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-import { Card } from '@/components/ui/card';
+import { useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
 import { LoadError } from '@/components/ui/not-loaded';
 import { PageHeader } from '@/components/ui/page-header';
-import { QAStatusBadge } from '@/components/ui/status-badge';
-import { TextLink } from '@/components/ui/text-link';
 import { useApi } from '@/lib/api';
-import { timeAgo } from '@/lib/format';
-import type { QAReport } from '@/lib/types';
-import { useQueryParam } from '@/lib/use-query-param';
-import { byAttention, gateHeadline, gateVerdict, reportHref } from './gate';
-import { GateRows } from './gate-rows';
+import type { EnvironmentSummary, QAReport } from '@/lib/types';
+import { oneOf, useQueryParam } from '@/lib/use-query-param';
+import { COVERAGE_FILTERS, COVERAGE_LABEL, coverageRows } from './coverage';
+import { reportHref } from './gate';
+import { StatusTable } from './status-table';
+
+const COMMAND = 'font-mono text-text-primary';
+
+/** The statuses that are not a pass or a failure, each in plain words. */
+function Terms() {
+  return (
+    <dl className="mb-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-caption-1-regular text-text-secondary">
+      <dt className="text-text-primary">{COVERAGE_LABEL.inconclusive}</dt>
+      <dd>A check ran but could not decide, or no check tried a shortcut. Not a pass and not a failure.</dd>
+      <dt className="text-text-primary">{COVERAGE_LABEL.skip}</dt>
+      <dd>QA could not check this environment, so no check ran. Not a pass. Its row says why.</dd>
+      <dt className="text-text-primary">{COVERAGE_LABEL.unchecked}</dt>
+      <dd>
+        No QA report yet. Run <code className={COMMAND}>deepgym qa &lt;environment&gt;</code> to check one, or{' '}
+        <code className={COMMAND}>deepgym qa --all</code> to check them all.
+      </dd>
+    </dl>
+  );
+}
 
 /**
- * One environment's gate: its name as the link to the full report, the verdict it is shown with,
- * that verdict in words with how many checks ran and how many were skipped, and the gate rows.
+ * `value` as the object it was for as long as it says the same. A poll answers with a new copy of
+ * a list that did not change, and a table handed new rows goes back to its first page.
  */
-function GateCard({ report }: { report: QAReport }) {
-  return (
-    <Card
-      className="h-full"
-      title={
-        <TextLink href={reportHref(report.environment)} className="font-mono">
-          {report.environment}
-        </TextLink>
-      }
-      actions={<QAStatusBadge status={gateVerdict(report)} />}
-      flush
-    >
-      <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-4 pb-2 text-caption-1-regular text-text-secondary">
-        <span className="min-w-0 break-words">{gateHeadline(report)}</span>
-        <span className="whitespace-nowrap text-text-tertiary">Checked {timeAgo(report.created_at)}</span>
-      </p>
-      <GateRows report={report} />
-    </Card>
-  );
+function useUnchanged<T>(value: T): T {
+  const [kept, setKept] = useState(value);
+  const same = kept === value || JSON.stringify(kept) === JSON.stringify(value);
+  // Set while rendering, so the change shows at once and the next poll is compared with it.
+  if (!same) setKept(value);
+  return same ? kept : value;
 }
 
-function Reports({ reports }: { reports: QAReport[] }) {
-  if (reports.length === 0) {
-    return (
-      <EmptyState title="No QA reports yet">
-        <span>
-          Run <code className="font-mono text-text-primary">deepgym qa --all</code> to check every
-          environment.
-        </span>
-      </EmptyState>
-    );
-  }
-  return (
-    <ul aria-label="QA reports" className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-3">
-      {byAttention(reports).map((report) => (
-        <li key={report.environment} className="min-w-0">
-          <GateCard report={report} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** `deepgym qa` verdicts as one gate card per environment, the ones that need attention first. */
+/**
+ * The QA status of every environment: the ones `deepgym qa` reported on, and the ones it never
+ * checked. A row opens its environment's report. Nothing is listed until both the reports and the
+ * registry loaded: either alone would count environments as checked, or as not checked, that are not.
+ */
 export function QAPage() {
-  const { data, error } = useApi<QAReport[]>('/qa', 15_000);
   const router = useRouter();
-  const [environment] = useQueryParam('env');
-  // A report used to open over this list at ?env=. Those links now land on the report's own page.
+  const reports = useApi<QAReport[]>('/qa', 15_000);
+  const envs = useApi<EnvironmentSummary[]>('/environments', 15_000);
+  const [show, setShow] = useQueryParam('show');
+  const [legacy] = useQueryParam('env');
+
+  // Older links open ?env=<environment>; a report is its own page now.
   useEffect(() => {
-    if (environment) router.replace(reportHref(environment));
-  }, [environment, router]);
+    if (legacy) router.replace(reportHref(legacy));
+  }, [legacy, router]);
+
+  const listed = useUnchanged(reports.data);
+  const registry = useUnchanged(envs.data);
+  const rows = useMemo(
+    () => (listed && registry ? coverageRows(registry, listed) : undefined),
+    [listed, registry],
+  );
+  const failed = reports.error ?? envs.error;
 
   return (
     <>
@@ -79,8 +75,26 @@ export function QAPage() {
         title="QA"
         description="Whether each environment is fit to train on: its reference solution passes, and an empty answer or a shortcut earns nothing."
       />
-      <LoadError what="QA reports" error={error} stale={Boolean(data)} className="mb-3" />
-      {data ? <Reports reports={data} /> : !error && <Loading label="Loading QA reports" />}
+      <LoadError what="QA reports" error={reports.error} stale={Boolean(rows)} className="mb-3" />
+      <LoadError what="environments" error={envs.error} stale={Boolean(rows)} className="mb-3" />
+      {rows?.length ? (
+        <>
+          <Terms />
+          <StatusTable
+            rows={rows}
+            filter={oneOf(COVERAGE_FILTERS, show)}
+            onFilter={(next) => setShow(next === 'all' ? null : next)}
+          />
+        </>
+      ) : rows ? (
+        <EmptyState title="No QA reports yet">
+          <span>
+            Run <code className={COMMAND}>deepgym qa --all</code> to check every environment.
+          </span>
+        </EmptyState>
+      ) : (
+        !failed && <Loading label="Loading QA reports" />
+      )}
     </>
   );
 }

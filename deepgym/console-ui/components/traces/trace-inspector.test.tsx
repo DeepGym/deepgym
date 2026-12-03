@@ -76,7 +76,8 @@ test('the transcript shows the task, every message and each action as a tool car
   const cards = [...document.querySelectorAll('.ui-tcc__name')].map((name) => name.textContent);
   expect(cards).toEqual(['bash', 'write_file', 'write_file', 'done']);
   // No screenshots: no Screen tab.
-  expect(tabs()).toEqual(['Files1', 'Logs', 'Timing', 'Grade', 'QA', 'Info']);
+  // The checks of one trace are its audit: QA is the gate an environment passes.
+  expect(tabs()).toEqual(['Files1', 'Logs', 'Timing', 'Grade', 'Trace audit', 'Info']);
   expect(text('nav[aria-label="Breadcrumb"]')).toBe('Traces/write_notes/graded');
   // The environment crumb lists that environment's traces (Next drops the trailing slash outside a build).
   expect(

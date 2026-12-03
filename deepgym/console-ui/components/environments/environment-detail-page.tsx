@@ -55,7 +55,8 @@ export function EnvironmentDetailPage() {
   const { data: envs, error: listError } = useApi<EnvironmentSummary[]>(asked ? '/environments' : null);
   const id = resolveId(asked, envs, listError);
   const { data: env, error } = useApi<EnvironmentDetail>(id ? `/environments/${envPath(id)}` : null);
-  const qa = useApi<QAReport[]>(id ? `/qa?environment=${encodeURIComponent(id)}` : null);
+  // Every report: one may name the environment by its folder, which the server's filter would miss.
+  const qa = useApi<QAReport[]>(id ? '/qa' : null);
   const attempted = useAttempts(envs, id);
   // Without the registry list the attempts never resolve, so its error is theirs too.
   const { attempts, unreadable } = attempted;
@@ -64,7 +65,8 @@ export function EnvironmentDetailPage() {
   if (!env) return <NotLoaded title="Environment" list={LIST} id={asked} error={error} />;
 
   const mine = attempts?.get(env.id);
-  const report = qa.data && (latestReports(qa.data).get(env.id) ?? null);
+  const ids = envs?.map((item) => item.id) ?? [];
+  const report = qa.data && (latestReports(qa.data, ids).get(env.id) ?? null);
   const counts: Partial<Record<typeof tab.value, number>> = { tasks: env.variants, runs: mine?.length };
   const facts = [
     env.kind,

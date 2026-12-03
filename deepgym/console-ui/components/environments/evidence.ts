@@ -2,10 +2,19 @@
 
 import type { QAReport, RunSummary, Solver, TraceRow } from '@/lib/types';
 
-/** Each environment's newest QA report, from reports listed newest first. */
-export const latestReports = (reports: QAReport[]): Map<string, QAReport> =>
+/**
+ * Each environment's newest QA report, from reports listed newest first, keyed by the registry id
+ * of `ids` that the report's name stands for (`idsByName`), as traces are: `deepgym qa` names a
+ * report after what it was given, and an approval is always of a folder, so a gym registered as
+ * `local/word_count` has its reports under `word_count`. A name that stands for no id keys itself.
+ */
+export function latestReports(reports: QAReport[], ids: string[]): Map<string, QAReport> {
+  const byName = idsByName(ids);
   // Set oldest first, so the newest wins.
-  new Map(reports.toReversed().map((report) => [report.environment, report]));
+  return new Map(
+    reports.toReversed().map((report) => [byName.get(report.environment) ?? report.environment, report]),
+  );
+}
 
 /** One try at an environment: a traced episode, or a finished console run of the reference or a pasted solution. */
 export interface Attempt {

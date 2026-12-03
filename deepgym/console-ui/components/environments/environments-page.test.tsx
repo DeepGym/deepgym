@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { alerts, button, cleanup, click, pageText, render, rowText, settle, type } from '@/test/dom';
+import { alerts, button, cleanup, click, pageText, phone, render, rowText, settle, type } from '@/test/dom';
 import { rowIds, serve } from '@/test/environments-page';
 import { navigation } from '@/test/navigation';
 
@@ -24,6 +24,27 @@ test('lists environments of every kind, and the kind filter offers all three kin
   await click(button('All kinds'));
   const options = [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
   expect(options).toEqual(['All kinds', 'single-turn', 'multi-turn', 'computer-use']);
+});
+
+test('Add environment is a link to the page with the commands that put a gym of your own here', async () => {
+  const add = () =>
+    [...document.querySelectorAll('a')].find((link) => link.textContent === 'Add environment');
+  serve();
+  await render(<EnvironmentsPage />);
+  await settle();
+
+  // A link, so it opens in a new tab too. Next drops the trailing slash outside the static build.
+  expect(add()?.getAttribute('href')).toMatch(/^\/environments\/add\/?$/);
+  expect(document.querySelector('header')?.contains(add() ?? null)).toBe(true);
+
+  // A phone's top bar has room for one short button: there it leads the page instead.
+  cleanup();
+  phone();
+  serve();
+  await render(<EnvironmentsPage />);
+  await settle();
+  expect(add()).toBeDefined();
+  expect(document.querySelector('header')?.contains(add() ?? null)).toBe(false);
 });
 
 test('filtering by kind or category keeps only those environments', async () => {

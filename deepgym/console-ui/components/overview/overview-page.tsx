@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/affect/button-clean';
+import { GymSteps } from '@/components/environments/gym-steps';
 import { ErrorTypes, ScoreDistribution } from '@/components/runs/run-stats';
 import { Card } from '@/components/ui/card';
 import { Loading } from '@/components/ui/loading';
@@ -16,7 +17,6 @@ import { usePhone } from '@/lib/use-phone';
 import { useQueryParam } from '@/lib/use-query-param';
 import { EnvHealth } from './env-health';
 import { EnvironmentList } from './environment-list';
-import { FirstGym } from './first-gym';
 import { OverviewStats } from './overview-stats';
 import { QAGateCard } from './qa-gate-card';
 import { COUNTED_TRACES, RecentTraces } from './recent-traces';
@@ -85,7 +85,7 @@ export function OverviewPage() {
       />
       {isNew ? (
         <div className="@container flex flex-col gap-3">
-          <FirstGym />
+          <GymSteps />
           {environmentList}
         </div>
       ) : !loaded && !failed ? (

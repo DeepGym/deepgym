@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { TraceRow } from '@/lib/types';
 import { referenceRun } from '@/test/environment-detail';
+import { report } from '@/test/qa';
 import { noVerdict } from '@/test/runs';
 import { row } from '@/test/traces';
 import {
@@ -8,6 +9,7 @@ import {
   attemptsByEnvironment,
   idsByName,
   lastJudged,
+  latestReports,
   rankSolvers,
   sampleTrace,
 } from './evidence';
@@ -40,6 +42,25 @@ test('a trace counts for the registry id it names or its unique folder; a shared
   expect(named.get('a/twin')).toBe('a/twin');
   expect(named.get('twin')).toBeUndefined();
   expect(named.get('unknown')).toBeUndefined();
+});
+
+test('a QA report counts for the id its name stands for, as a trace does, and the newest wins', () => {
+  const ids = ['local/word_count', 'a/twin', 'b/twin', 'coin_change'];
+  // Newest first, as the server lists them. An approval names the folder it was given.
+  const reports = [
+    report('word_count', []),
+    report('local/word_count', []),
+    report('twin', []),
+    report('coin_change', []),
+  ];
+  const latest = latestReports(reports, ids);
+
+  expect(latest.get('local/word_count')).toBe(reports[0]);
+  expect(latest.get('coin_change')).toBe(reports[3]);
+  // A folder two ids share stands for neither: the report keeps its own name.
+  expect(latest.get('twin')).toBe(reports[2]);
+  expect(latest.has('a/twin')).toBe(false);
+  expect(latest.has('word_count')).toBe(false);
 });
 
 test('attempts are newest first; unfinished runs are left out and a run without a verdict has no score', () => {

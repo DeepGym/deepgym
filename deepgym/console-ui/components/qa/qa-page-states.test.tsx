@@ -30,6 +30,14 @@ test('with no environment and no report, one line names the command that makes r
   expect(pageText()).not.toContain('checked');
 });
 
+test('a gym approved as its folder and registered as local/NAME is one checked row, not a second unchecked one', async () => {
+  await open([{ ...PASSING, environment: 'word_count' }], ['local/word_count']);
+
+  // The row is the report's, under the name its page is found by.
+  expect(rows().map(([name]) => name)).toEqual(['word_count']);
+  expect(pageText()).toContain('1 of 1 checked');
+});
+
 test('shows a loading state until both lists arrive, never a table of unchecked environments', async () => {
   const held = fakeFetch();
   await render(<QAPage />);

@@ -4,6 +4,7 @@ import { cleanup, click, columnHead, render, row, rowText, settle } from '@/test
 import { REPORT, rowIds, serve, TRACES } from '@/test/environments-page';
 import { navigation } from '@/test/navigation';
 import { check, report, UNPROBED } from '@/test/qa';
+import { env } from '@/test/runs-page';
 import { row as trace } from '@/test/traces';
 
 // The table's rows as the page builds them: each environment with its QA report and its attempts.
@@ -42,6 +43,20 @@ test('a run without a verdict is never shown as a score, and an untried environm
   expect(rowText('todo_list')).not.toContain('reference');
   expect(rowText('todo_list')).not.toContain('sample trace');
   expect(signup).toContain('sample trace');
+});
+
+test('a gym registered as local/NAME shows the QA gate its approval saved under the folder name', async () => {
+  // `deepgym qa word_count --approve` names the report after the folder it was given.
+  serve({
+    '/api/environments': () => Response.json([env('local/word_count')]),
+    '/api/qa': () => Response.json([{ ...REPORT, environment: 'word_count' }]),
+  });
+  await render(<EnvironmentsPage />);
+  await settle();
+
+  expect(rowText('local/word_count')).not.toContain('not checked');
+  const gate = row('local/word_count')?.querySelector('[title^="Shortcut answer must earn nothing: failed"]');
+  expect(gate).not.toBeNull();
 });
 
 test('sorting by the last judged run puts runs without a verdict last, never as 0', async () => {

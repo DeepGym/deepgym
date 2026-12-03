@@ -151,7 +151,20 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   (`/api/tasksets`). `GET /api/tasksets/{id}/tasks` totals each environment over every
   solver, the reference solution's runs included. `reference_score_bins` counts the
   judged ones of those runs apart, per score tenth, so `score_bins` less these is what
-  models and pasted solutions scored.
+  models and pasted solutions scored. `GET /api/environments/{name}/leaderboard` ranks
+  them for one environment, in the rows of `GET /api/tasksets/{id}/leaderboard`, pass@k included. A
+  row of either says when its solver's latest attempt started, as `last_attempt_at`. The
+  environment route answers for every name `GET /api/environments/{name}` loads, for the
+  environment that route answers with, and with that route's 404 for any other: a name the
+  loader takes for a registered environment (its id in any case, such as `COIN_CHANGE`,
+  its folder, or the path of its folder, such as `computer_use/signup_form`) is that
+  environment. Any other name is a gym outside the registry, with the attempts that name
+  it. A trace or a run that names its environment by a
+  folder two registered environments share counts for neither, where a task set that
+  holds only one of the two counts it. The route takes no query parameters (any is
+  refused with 422). A path that ends in `/leaderboard` is always read as a leaderboard,
+  so `GET /api/environments/{id}` can't read an environment whose own id ends in
+  `/leaderboard`; its leaderboard is at `{id}/leaderboard`.
 - **Traces:** every trace the server reads, with filters, a step by step inspector and
   per-trace QA checks (see [Traces](#traces) below).
 - **Attempts:** `GET /api/attempts` lists every attempt at any environment in one answer:

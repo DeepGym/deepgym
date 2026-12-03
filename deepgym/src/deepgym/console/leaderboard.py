@@ -1,4 +1,5 @@
-"""Score a task set: its attempts from traces and console runs, per solver and per environment.
+"""Score a task set, or one environment as a set of one: its attempts from traces and console
+runs, per solver and per environment.
 
 An attempt without a verdict (the verifier or sandbox failed to judge it, or it was never
 scored) is counted in ``attempts`` and ``no_verdict`` but never in a score or pass rate.
@@ -32,12 +33,12 @@ _K = TypeVar('_K', bound=Hashable)
 
 
 class Attempt(BaseModel):
-    """One try at an environment of a task set."""
+    """One try at an environment of a task set, or at the one environment of a board."""
 
     model_config = ConfigDict(frozen=True)
 
     environment: str
-    """The task set's id for the environment."""
+    """The environment's id: the registry's, or the name of a gym outside the registry."""
 
     solver: Solver
     score: float | None
@@ -83,12 +84,12 @@ def collect_attempts(
     environments share is ambiguous, so its traces count for neither.
 
     Args:
-        environments: The task set's registry environment ids.
+        environments: Environment ids: a task set's, or every one a name is read among.
         traces: Trace summaries; each counts for its agent and model.
         runs: Console runs; each counts for the reference or pasted solution.
 
     Returns:
-        The attempts at the task set's environments.
+        The attempts at those environments.
     """
     ids = _ids_by_name(environments)
     attempts: list[Attempt] = []
@@ -171,11 +172,12 @@ def leaderboard(environments: Sequence[str], attempts: Sequence[Attempt]) -> lis
     """Rank the solvers of *attempts*: best mean score first, those without one last.
 
     Args:
-        environments: The task set's environment ids, in its order.
-        attempts: Its attempts (see :func:`collect_attempts`).
+        environments: The ranked environments' ids, in order: a task set's, or the one
+            environment's.
+        attempts: Their attempts (see :func:`collect_attempts`).
 
     Returns:
-        One row per solver, each with every environment's totals in the set's order.
+        One row per solver, each with every environment's totals in that order.
     """
     rows: list[LeaderboardRow] = []
     for solver, mine in _group(attempts, lambda attempt: attempt.solver).items():
@@ -184,6 +186,7 @@ def leaderboard(environments: Sequence[str], attempts: Sequence[Attempt]) -> lis
             LeaderboardRow(
                 solver=solver,
                 totals=tally(mine),
+                last_attempt_at=max(attempt.started_at for attempt in mine),
                 environments_covered=len(by_environment),
                 environments=[
                     EnvironmentTotals(environment=env, totals=tally(by_environment.get(env, [])))
@@ -192,6 +195,36 @@ def leaderboard(environments: Sequence[str], attempts: Sequence[Attempt]) -> lis
             )
         )
     return sorted(rows, key=_rank)
+
+
+def environment_leaderboard(
+    name: str,
+    registered: Sequence[str],
+    traces: Sequence[TraceSummary],
+    runs: Sequence[RunSummary],
+) -> list[LeaderboardRow]:
+    """Rank the solvers that attempted the one environment *name* stands for.
+
+    *name* is read as a trace's name is, among every registered environment: an id, or a
+    folder only one of them has. Any other name is an environment of its own, as a gym
+    outside the registry is, and has the attempts that name it.
+
+    Args:
+        name: The environment's name.
+        registered: Every registry environment id.
+        traces: Trace summaries (see :func:`collect_attempts`).
+        runs: Console runs.
+
+    Returns:
+        One row per solver, with that environment's totals.
+    """
+    environment = _ids_by_name(registered).get(name, name)
+    known = registered if environment in registered else [*registered, environment]
+    # ponytail: makes an attempt of every trace and run of every registered environment, then
+    # keeps one environment's. Narrow the names before collecting if a store outgrows that.
+    attempts = collect_attempts(known, traces, runs)
+    mine = [attempt for attempt in attempts if attempt.environment == environment]
+    return leaderboard([environment], mine)
 
 
 def task_stats(environments: Sequence[str], attempts: Sequence[Attempt]) -> list[TaskStats]:

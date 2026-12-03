@@ -1,15 +1,16 @@
-"""Environment routes: the registry with filters, and one environment in full."""
+"""Environment routes: the registry with filters, one environment in full, and its leaderboard."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic_core import PydanticSerializationError
 
-from deepgym.console.leaderboard import recorded_names
-from deepgym.console.schemas import EnvironmentDetail, EnvironmentSummary, EnvKind
+from deepgym.console.deps import RunStoreDep, TraceIndexDep, strict_query
+from deepgym.console.leaderboard import environment_leaderboard, recorded_names
+from deepgym.console.schemas import EnvironmentDetail, EnvironmentSummary, EnvKind, Leaderboard
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.registry import (
     ENTRY_FIELDS,
@@ -121,6 +122,36 @@ def list_envs(
         and difficulty in (None, row.difficulty)
         and kind in (None, row.kind)
     ]
+
+
+# ponytail: any path ending in /leaderboard is this route, so the detail of an environment whose
+# own id ends in /leaderboard can't be read. If one turns up, leave a path that is a registered
+# id to the detail route.
+@router.get(
+    '/{name:path}/leaderboard',
+    response_model=Leaderboard,
+    dependencies=[Depends(strict_query())],
+)
+def get_env_leaderboard(name: str, traces: TraceIndexDep, runs: RunStoreDep) -> Leaderboard:
+    """Rank every solver that attempted one environment.
+
+    Declared before the detail route, whose path matches this one too. It answers for
+    every name that route loads, for the environment that route answers with: a name the
+    loader takes for a registered environment (its id in any case, its folder, the path of
+    its folder) is that environment. Any other name is a gym outside the registry, with
+    the attempts that name it.
+
+    Raises:
+        HTTPException: 404 if the detail route does not load *name*, with its text.
+    """
+    load_or_404(name)  # Only for the detail route's answer to a name it does not load.
+    entry = registered_entry(name)
+    environment = name if entry is None else entry_label(entry)
+    registered = [entry_label(listed) for listed in list_environments()]
+    scan = traces.scan()
+    every_run = runs.page({}, 0, None).runs
+    rows = environment_leaderboard(environment, registered, scan.traces, every_run)
+    return Leaderboard(rows=rows, unreadable_traces=scan.unreadable)
 
 
 @router.get('/{name:path}', response_model=EnvironmentDetail)

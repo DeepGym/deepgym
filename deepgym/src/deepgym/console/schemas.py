@@ -309,7 +309,10 @@ class EpisodeSummary(BaseModel):
     id: str
     environment: str
     steps: int
-    total_reward: float
+    total_reward: float | None
+    """The sum of the step rewards. None when no step verifier graded the steps: a session
+    writes a placeholder 0.0 for each of them, and their sum is not a reward."""
+
     score: float | None = None
     """None when the episode was recorded without a result, or its result has no verdict."""
 

@@ -10,7 +10,10 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from deepgym.models import RunResult, is_verdict
+from deepgym.traces import Trace
 
 DEFAULT_DB_PATH = Path.home() / '.deepgym' / 'console.db'
 
@@ -56,7 +59,10 @@ CREATE TABLE IF NOT EXISTS episodes (
     created_at TEXT NOT NULL,
     trace TEXT,
     has_verdict INTEGER,
-    error_type TEXT
+    error_type TEXT,
+    -- Whether a step verifier graded the steps; NULL when the episode doesn't say. total_reward
+    -- holds the sum as recorded, which for a 0 here is a sum of placeholders, not a reward.
+    step_verified INTEGER
 );
 CREATE INDEX IF NOT EXISTS episodes_created_at ON episodes (created_at);
 CREATE TABLE IF NOT EXISTS screenshots (
@@ -198,6 +204,8 @@ def init_db(path: Path) -> None:
             conn.execute('ALTER TABLE episodes ADD COLUMN trace TEXT')
         if 'has_verdict' not in columns:
             _add_verdict_columns(conn)
+        if 'step_verified' not in columns:
+            _add_step_verified_column(conn)
         if 'reveal' not in table_columns(conn, 'queues'):
             conn.execute(
                 "ALTER TABLE queues ADD COLUMN reveal TEXT NOT NULL DEFAULT 'after_submit'"
@@ -268,6 +276,33 @@ def _add_verdict_columns(conn: sqlite3.Connection) -> None:
             for episode_id, result in results
         ],
     )
+
+
+def _add_step_verified_column(conn: sqlite3.Connection) -> None:
+    """Add the episodes' step_verified, filled in from each stored trace that reads.
+
+    An episode stored before it has only its total reward as recorded, which is 0.0 for a
+    trace no step verifier graded. One stored without a trace, or with a trace that doesn't
+    read, is left unsaid: nothing tells whether a step verifier graded it. As on the trace
+    routes, a trace SQLite's ``json_valid`` refuses doesn't read, even where pydantic would
+    parse it.
+    """
+    conn.execute('ALTER TABLE episodes ADD COLUMN step_verified INTEGER')
+    verified: list[tuple[bool, str]] = []
+    # Read a row at a time: a stored trace holds its screenshots.
+    for row in conn.execute('SELECT id, trace FROM episodes WHERE json_valid(trace)'):
+        trace = parsed_trace(row['trace'])
+        if trace is not None:
+            verified.append((trace.step_verified, row['id']))
+    conn.executemany('UPDATE episodes SET step_verified = ? WHERE id = ?', verified)
+
+
+def parsed_trace(text: str) -> Trace | None:
+    """Return the trace *text* holds, or None if it doesn't read as one."""
+    try:
+        return Trace.model_validate_json(text)
+    except ValidationError:
+        return None
 
 
 def verdict_columns(result: RunResult) -> tuple[float | None, bool | None, str | None]:

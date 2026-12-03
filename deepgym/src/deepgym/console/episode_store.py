@@ -13,7 +13,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 from deepgym.console.db import (
     DEFAULT_DB_PATH,
@@ -21,6 +21,7 @@ from deepgym.console.db import (
     connect,
     connect_read_only,
     init_db,
+    parsed_trace,
     table_columns,
     utc_now,
     verdict_columns,
@@ -37,8 +38,12 @@ from deepgym.console.schemas import (
 from deepgym.models import RunResult, Trajectory
 from deepgym.traces import Trace, merge_copies
 
+# The total reward of an episode no step verifier graded is the sum of placeholder 0s the
+# session wrote for its steps: it is stored as recorded and read as none.
 _SUMMARY_COLUMNS = (
-    'id, environment, steps, total_reward, score, passed, has_verdict, error_type, created_at'
+    'id, environment, steps, '
+    'CASE WHEN step_verified = 0 THEN NULL ELSE total_reward END AS total_reward, '
+    'score, passed, has_verdict, error_type, created_at'
 )
 _VERDICT_WHERE: dict[EpisodeVerdict, str] = {
     'passed': 'has_verdict = 1 AND passed = 1',
@@ -94,12 +99,14 @@ class EpisodeStore:
 
         Its screenshots are decoded and kept per frame. A trace no step verifier graded
         keeps no step rewards, and neither does a trajectory that says none graded it
-        (``step_verified`` False): those 0s are placeholders, not rewards.
+        (``step_verified`` False): those 0s are placeholders, not rewards. Their sum is no
+        total reward either.
 
         Raises:
             binascii.Error: If an observation's screenshot isn't valid base64.
         """
-        frames, screenshots = split_frames(episode.trajectory)
+        trajectory = episode.trajectory
+        frames, screenshots = split_frames(trajectory)
         frames = _with_step_rewards(frames, trace)
         result = episode.result
         score, passed, error_type = (
@@ -108,8 +115,8 @@ class EpisodeStore:
         summary = EpisodeSummary(
             id=uuid4().hex[:12],
             environment=episode.environment,
-            steps=len(episode.trajectory.steps),
-            total_reward=episode.trajectory.total_reward,
+            steps=len(trajectory.steps),
+            total_reward=None if trajectory.step_verified is False else trajectory.total_reward,
             score=score,
             passed=passed,
             has_verdict=None if result is None else result.has_verdict,
@@ -119,13 +126,13 @@ class EpisodeStore:
         with connect(self._path) as conn:
             conn.execute(
                 'INSERT INTO episodes (id, environment, steps, total_reward, score, passed, '
-                'has_verdict, error_type, frames, result, created_at, trace) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                (summary.id, summary.environment, summary.steps, summary.total_reward,
+                'has_verdict, error_type, frames, result, created_at, trace, step_verified) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                (summary.id, summary.environment, summary.steps, trajectory.total_reward,
                  summary.score, summary.passed, summary.has_verdict, summary.error_type,
                  json.dumps([frame.model_dump(mode='json') for frame in frames]),
                  None if result is None else result.model_dump_json(), summary.created_at,
-                 None if trace is None else trace.model_dump_json()),
+                 None if trace is None else trace.model_dump_json(), trajectory.step_verified),
             )  # fmt: skip
             conn.executemany(
                 'INSERT INTO screenshots (episode_id, frame, png) VALUES (?, ?, ?)',
@@ -210,7 +217,7 @@ class EpisodeStore:
         # ponytail: reads and parses the whole stored trace, its screenshots included, each
         # time a traced episode is opened; keep a copy without them in its own column if
         # replays get slow.
-        data['trace'] = _parsed(data['trace']) if data.pop('valid') else None
+        data['trace'] = parsed_trace(data['trace']) if data.pop('valid') else None
         data['frames'] = _with_step_rewards(frames, data['trace'])
         data['result'] = json.loads(data['result']) if data['result'] else None
         return EpisodeDetail.model_validate(data)
@@ -290,7 +297,7 @@ def _held(rows: Sequence[sqlite3.Row], *, untraced: int) -> HeldTraces:
     copies: dict[str, list[tuple[str, Trace]]] = {}
     unreadable: list[str] = []
     for row in rows:
-        trace = _parsed(row['trace']) if row['valid'] else None
+        trace = parsed_trace(row['trace']) if row['valid'] else None
         if trace is None:
             unreadable.append(row['id'])
             continue
@@ -350,14 +357,6 @@ def case_collisions(trace_ids: Iterable[str]) -> list[tuple[list[str], str]]:
         for ids in folded.values()
         if len(ids) > 1
     ]
-
-
-def _parsed(text: str) -> Trace | None:
-    """Return the trace *text* holds, or None if it doesn't read as one."""
-    try:
-        return Trace.model_validate_json(text)
-    except ValidationError:
-        return None
 
 
 def _with_step_rewards(frames: list[Frame], trace: Trace | None) -> list[Frame]:

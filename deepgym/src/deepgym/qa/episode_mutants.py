@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from pathlib import PurePosixPath
 
 from deepgym.core import DeepGym
-from deepgym.models import MultiTurnEnvironment, RunResult
+from deepgym.models import Action, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.qa.checks import replay_episode, replay_problem, solved
 from deepgym.qa.file_changes import file_changes
 from deepgym.qa.mutants import mutants, mutation_runner
@@ -70,9 +70,14 @@ def coding_episode(env: MultiTurnEnvironment, *, require_known_output: bool = Fa
     )
 
 
-def _written_implementations(env: MultiTurnEnvironment) -> dict[str, int]:
-    """The final write index for each changed file, or raise if its bytes can't be pinned."""
+def reference_writes(env: MultiTurnEnvironment) -> tuple[dict[str, int], list[str]]:
+    """The final write index for each file the reference changes, and its other actions.
+
+    A wait or a screenshot writes nothing. Any other action may write bytes that can't be
+    pinned, so its type is returned, in the order the reference takes them.
+    """
     writes: dict[str, int] = {}
+    others: list[str] = []
     actions = env.reference_actions or []
     for index, action in enumerate(actions):
         if action.action_type == 'done':
@@ -80,9 +85,28 @@ def _written_implementations(env: MultiTurnEnvironment) -> dict[str, int]:
         if action.action_type in ('wait', 'screenshot'):
             continue
         if action.action_type != 'write_file' or action.path is None:
-            raise ValueError(f'Cannot establish the code written by {action.action_type} action')
+            others.append(action.action_type)
+            continue
         writes[str(PurePosixPath(action.path))] = index
     changed = {p: i for p, i in writes.items() if actions[i].content != env.files.get(p)}
+    return changed, others
+
+
+def replay_write(
+    env: MultiTurnEnvironment, dg: DeepGym, index: int, content: str
+) -> tuple[list[Action], Trajectory | None, RunResult]:
+    """Replay the reference with *content* in place of what its action at *index* writes."""
+    altered = list(env.reference_actions or ())
+    altered[index] = altered[index].model_copy(update={'content': content})
+    trajectory, result = replay_episode(env, altered, dg)
+    return altered, trajectory, result
+
+
+def _written_implementations(env: MultiTurnEnvironment) -> dict[str, int]:
+    """The final write index for each changed file, or raise if its bytes can't be pinned."""
+    changed, others = reference_writes(env)
+    if others:
+        raise ValueError(f'Cannot establish the code written by {others[0]} action')
     if not changed:
         raise ValueError('No changed implementation in the reference writes')
     for path in changed:
@@ -134,11 +158,18 @@ def _session_runner(dg: DeepGym) -> DeepGym | QACheck:
     return mutation_runner(dg, MUTANTS_CHECK, same_judge=True)
 
 
+def unsolved(control: RunResult) -> QACheck | None:
+    """The check that says no mutant can be judged, if the reference replay did not solve."""
+    if solved(control):
+        return None
+    return QACheck(name=MUTANTS_CHECK, status='inconclusive', details='Reference did not solve')
+
+
 def _mutation_check(
     env: MultiTurnEnvironment, dg: DeepGym, writes: dict[str, int], control: RunResult
 ) -> QACheck:
-    if not solved(control):
-        return QACheck(name=MUTANTS_CHECK, status='inconclusive', details='Reference did not solve')
+    if check := unsolved(control):
+        return check
     runner = _session_runner(dg)
     if isinstance(runner, QACheck):
         return runner
@@ -151,9 +182,7 @@ def _mutation_check(
         if not changes:
             unknown.append(f'{path}: no supported implementation mutations')
         for change in changes:
-            altered = actions.copy()
-            altered[index] = original.model_copy(update={'content': change.source})
-            trajectory, result = replay_episode(env, altered, runner)
+            altered, trajectory, result = replay_write(env, runner, index, change.source)
             replays.append(
                 ImplementationReplay(
                     f'{path}, {change.description}',

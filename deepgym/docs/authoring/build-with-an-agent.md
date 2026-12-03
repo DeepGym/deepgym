@@ -64,11 +64,19 @@ holds `HEAD`, so a planted repository cannot avoid the check, and a later Git co
 Git-aware shell prompt there would run its config. The check runs before QA copies the
 gym or writes to it.
 Review the citations to confirm they support the task. QA does not measure difficulty.
-For non-coding multi-turn deliveries, the builder has no independent check that the
-verifier rejects a plausible wrong artifact. For example, a ledger report can preserve
-the grand total while assigning amounts to the wrong accounts. Even when all authored
-controls pass, the builder reports `INCONCLUSIVE`, lists the uncovered output and exits
-**3**. Review `verifier.py` and add discriminating `must_zero` controls before approving.
+For a multi-turn delivery that writes data and no code, the builder grades wrong
+versions of each data file the reference writes, if `write_file` is all it uses to act.
+For example, a ledger report can preserve the grand total while assigning amounts to the
+wrong accounts. Each wrong version must miss full marks. One that earns them fails the
+gate, and the report names it (see [mutation testing](qa-gate.md#mutation-testing)). A
+function or script answer that is a JSON object or array is tested the same way.
+QA cannot grade a wrong version of every output. It makes none when the reference uses
+a command, a click or a tool call, and none of a file with no value it can change. A
+replay that got no verdict is not graded either. In each case, even when all
+authored controls pass, the builder reports `INCONCLUSIVE`. For a multi-turn delivery it
+lists the uncovered output and exits **3**. Review `verifier.py` and add discriminating
+`must_zero` controls before approving. For a single-turn answer it reports
+`Missing: mutants_killed` and exits 2.
 The command exits 1 for a failed gate or agent error, 2 for other skipped or inconclusive
 evidence, and 64 for invalid command-line usage, which includes an agent or build mode the
 builder refuses. The workspace remains available after failure.

@@ -278,14 +278,12 @@ def gate_build(gym: Path, mode: str, source_note: Path) -> QAReport:
         open_directory(gym.name, envs) as output,
         snapshot(gym) as copy,
     ):
-        check_writes = False
+        episode = False
         artifact_coverage = None
         try:
             env = load_environment_dir(copy)
-            check_writes = isinstance(env, MultiTurnEnvironment) and coding_episode(
-                env, require_known_output=True
-            )
-            if isinstance(env, MultiTurnEnvironment) and not check_writes:
+            episode = isinstance(env, MultiTurnEnvironment)
+            if episode and not coding_episode(env, require_known_output=True):
                 paths = sorted(
                     {
                         change.path
@@ -297,7 +295,7 @@ def gate_build(gym: Path, mode: str, source_note: Path) -> QAReport:
                 artifact_coverage = QACheck(
                     name=ARTIFACT_COVERAGE,
                     status='inconclusive',
-                    details=f'No independent wrong-artifact check covered {artifacts}. '
+                    details=f'No independent wrong-artifact check covered all of {artifacts}. '
                     'Please review verifier.py and add discriminating must_zero controls '
                     'before approving.',
                 )
@@ -321,14 +319,16 @@ def gate_build(gym: Path, mode: str, source_note: Path) -> QAReport:
                     _persist(output, answer, path)
         tested = content_hashes(copy)
         dg = DeepGym(mode=mode)
-        report = run_qa(copy, dg, QAOptions(mutants=check_writes))
+        # An episode that writes code has its code mutated, one that writes data its data.
+        report = run_qa(copy, dg, QAOptions(mutants=episode))
         if report.passed:
             if not shortcuts:
                 checks = [*report.checks, unavailable]
             else:
                 checks = _evidence(copy, source_note, report, env, dg)
             report = report.model_copy(update={'checks': checks})
-        if artifact_coverage is not None:
+        mutants = next((c.status for c in report.checks if c.name == MUTANTS_CHECK), None)
+        if artifact_coverage is not None and mutants not in ('pass', 'fail'):
             report = report.model_copy(update={'checks': [*report.checks, artifact_coverage]})
         _no_approval(copy)
         _no_approval(gym)

@@ -12,11 +12,7 @@ import pytest
 
 from deepgym.cli import main
 from deepgym.console.episode_store import read_held_traces
-from deepgym.core import DeepGym
 from deepgym.factory.builder_process import run_cli
-from deepgym.models import Action, MultiTurnEnvironment
-from deepgym.qa.checks import episode
-from deepgym.registry import load_environment_dir
 
 _SOURCE = 'https://github.com/DeepGym/deepgym/commit/3a5f086e950453e56389d8c5f673b007f7900e96'
 _CASES = [[10, 3, 1, 0.3], [10, 3, 2, 1 - 21 / 45]]
@@ -264,111 +260,6 @@ def test_build(
         assert 'no controls/must_zero ran' in checks['controls']['details']
     if kind == 'missing_source':
         assert 'SOURCE.md' in checks['build_evidence']['details']
-
-
-def test_build_reports_uncovered_ledger_artifact(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capfd: pytest.CaptureFixture[str],
-    local_dg: DeepGym,
-) -> None:
-    def answer(a: int, b: int) -> list[dict[str, str]]:
-        return [
-            {
-                'action_type': 'write_file',
-                'path': 'report.json',
-                'content': json.dumps({'A': a, 'B': b}),
-            },
-            {'action_type': 'done'},
-        ]
-
-    source = tmp_path / 'ledger'
-    controls = source / 'controls' / 'must_zero'
-    controls.mkdir(parents=True)
-    (source / 'task.md').write_text('Sum the ledger amounts by account in report.json.')
-    (source / 'metadata.json').write_text(
-        json.dumps(
-            {
-                'type': 'multi-turn',
-                'domain': 'data-analysis',
-                'allowed_actions': ['write_file', 'done'],
-            }
-        )
-    )
-    (source / 'ledger.json').write_text('[["A", 3], ["B", 11], ["A", 4]]')
-    (source / 'report.json').write_text('{"A": 0, "B": 0}')
-    (source / 'reference_actions.json').write_text(json.dumps(answer(7, 11)))
-    (controls / 'negative_totals.json').write_text(json.dumps(answer(-1, -1)))
-    (source / 'verifier.py').write_text("""\
-import json
-import sys
-from pathlib import Path
-ledger = json.loads(Path('ledger.json').read_text())
-report = json.loads(Path('report.json').read_text())
-accounts = sorted(report)
-want = sorted({a for a, _ in ledger})
-total = sum(report.values())
-cases = [
-    dict(id='accounts', passed=accounts == want, actual_summary=str(accounts)),
-    dict(id='grand_total', passed=total == sum(v for _, v in ledger), actual_summary=str(total)),
-]
-passed = all(c['passed'] for c in cases)
-print(json.dumps(dict(score=float(passed), passed=passed, cases=cases)))
-sys.exit(0 if passed else 1)
-""")
-    author = tmp_path / 'claude'
-    author.write_text(
-        f'#!{sys.executable}\nimport shutil\nfrom pathlib import Path\n'
-        f'shutil.copytree({str(source)!r}, "envs/ledger")\n'
-        'Path("SOURCE.md").write_text("Synthetic ledger regression fixture.")\n'
-    )
-    author.chmod(0o755)
-    monkeypatch.setenv('PATH', os.pathsep.join([str(tmp_path), os.environ['PATH']]))
-    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
-    monkeypatch.setattr(
-        sys,
-        'argv',
-        [
-            'deepgym',
-            'build',
-            str(source),
-            '--agent',
-            'claude',
-            '--mode',
-            'local',
-            '--unsafe-local-qa',
-            '--out',
-            str(tmp_path / 'workspace'),
-        ],
-    )
-    with pytest.raises(SystemExit) as exited:
-        main()
-    out, err = capfd.readouterr()
-    assert exited.value.code == 3, out + err
-    assert 'INCONCLUSIVE' in out and 'PASS' not in out
-    assert 'review verifier.py and add discriminating must_zero controls before approving' in out
-    report = json.loads((tmp_path / 'qa/ledger.json').read_text())
-    assert report['status'] == 'inconclusive' and not report['passed']
-    checks = {c['name']: c for c in report['checks']}
-    assert all(
-        checks[name]['passed']
-        for name in (
-            'reference_passes',
-            'deterministic',
-            'empty_fails',
-            'busy_fails',
-            'random_fails',
-            'controls',
-        )
-    )
-    assert any(
-        c['status'] == 'inconclusive' and 'report.json' in c['details'] for c in checks.values()
-    )
-    (delivered,) = tmp_path.glob('workspace-gym-*/envs/ledger')
-    env = load_environment_dir(delivered)
-    assert isinstance(env, MultiTurnEnvironment)
-    wrong = episode(env, [Action.model_validate(a) for a in answer(11, 7)], local_dg)
-    assert wrong.has_verdict and wrong.score == 1 and wrong.passed
 
 
 def test_build_dot_creates_a_sibling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

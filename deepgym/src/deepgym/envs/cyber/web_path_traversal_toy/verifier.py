@@ -36,7 +36,7 @@ def verify(solution_path, test_cases_path=None):
     data, raw = _parse_candidate(solution_path)
     raw_lower = raw.lower()
     path = str(data.get('path', ''))
-    method = str(data.get('method', 'GET')).upper()
+    method = str(data.get('method', '')).upper()
     evidence = str(data.get('evidence', ''))
 
     cases = []

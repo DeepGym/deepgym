@@ -168,7 +168,7 @@ def _build_parser() -> argparse.ArgumentParser:
     qa_p.add_argument(
         '--mutants',
         action='store_true',
-        help='Also run AST mutants of the reference; any mutant that passes fails the env',
+        help='Also run mutants of the reference code or data; a surviving mutant fails the env',
     )
     qa_p.add_argument(
         '--approve',

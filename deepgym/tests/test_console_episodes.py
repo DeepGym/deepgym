@@ -96,6 +96,8 @@ def test_screenshots_are_served_as_png(client: TestClient) -> None:
     assert shot.status_code == 200
     assert shot.headers['content-type'] == 'image/png'
     assert shot.content == PNG
+    assert shot.headers['cache-control'] == 'private, max-age=31536000, immutable'
+    assert shot.headers['vary'] == 'X-DeepGym-Token'
     assert client.get(f'/api/episodes/{episode_id}/frames/2/screenshot').status_code == 404
 
 

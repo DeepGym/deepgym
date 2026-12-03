@@ -25,10 +25,21 @@ from deepgym.console.schemas import (
     TraceSource,
     TraceVerdict,
 )
+from deepgym.console.security import TOKEN_HEADER
 from deepgym.console.trace_index import TraceScan
 from deepgym.console.trace_source import MergedTraces
 from deepgym.models import Observation, RunResult
 from deepgym.traces import Trace, TraceSummary, load_trace
+
+# Headers of a screenshot served by trace step or episode frame. DeepGym never changes one
+# once it is recorded, so a browser may reuse its copy for a year, the usual way to say for
+# good, and stops asking for the same PNG. Vary: only for a request that carries the same
+# launch token, so only within one run of the server unless the user set the token.
+# private: no shared cache stores one.
+SCREENSHOT_HEADERS = {
+    'Cache-Control': 'private, max-age=31536000, immutable',
+    'Vary': TOKEN_HEADER,
+}
 
 
 def grade(result: RunResult) -> Grade:

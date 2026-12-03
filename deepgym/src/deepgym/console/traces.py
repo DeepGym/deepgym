@@ -34,6 +34,7 @@ from deepgym.console.schemas import (
 from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_source import merge_sources
 from deepgym.console.trace_views import (
+    SCREENSHOT_HEADERS,
     TraceFiles,
     console_row,
     facets_of,
@@ -163,7 +164,8 @@ def get_trace_screenshot(
     traces: TraceIndexDep,
     files: TraceFilesDep,
 ) -> Response:
-    """Return the PNG at *index*: 0 for the initial observation, else what that step produced."""
+    """Return the PNG at *index*: 0 for the initial observation, else what that step produced.
+    A browser may keep it (``SCREENSHOT_HEADERS``): a step's screenshot never changes."""
     trace, _, _ = _load(trace_id, episodes, traces, files)
     try:
         png = screenshot(trace, index)
@@ -174,7 +176,7 @@ def get_trace_screenshot(
         ) from exc
     if png is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='No screenshot')
-    return Response(content=png, media_type='image/png')
+    return Response(content=png, media_type='image/png', headers=SCREENSHOT_HEADERS)
 
 
 @router.post('/{trace_id}/qa', response_model=TraceQA, dependencies=[Depends(strict_query())])

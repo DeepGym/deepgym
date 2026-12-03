@@ -14,7 +14,7 @@ from deepgym.console.schemas import (
     EpisodeSummary,
     EpisodeVerdict,
 )
-from deepgym.console.trace_views import with_screenshot_urls
+from deepgym.console.trace_views import SCREENSHOT_HEADERS, with_screenshot_urls
 
 router = APIRouter(prefix='/episodes', tags=['episodes'])
 
@@ -70,8 +70,9 @@ def get_episode(episode_id: str, request: Request, episodes: EpisodeStoreDep) ->
 
 @router.get('/{episode_id}/frames/{frame}/screenshot', response_class=Response)
 def get_screenshot(episode_id: str, frame: int, episodes: EpisodeStoreDep) -> Response:
-    """Return the PNG screenshot shown at one frame."""
+    """Return the PNG screenshot shown at one frame. A browser may keep it
+    (``SCREENSHOT_HEADERS``): an episode's frames are stored once."""
     png = episodes.screenshot(episode_id, frame)
     if png is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='No screenshot')
-    return Response(content=png, media_type='image/png')
+    return Response(content=png, media_type='image/png', headers=SCREENSHOT_HEADERS)

@@ -262,6 +262,8 @@ def test_screenshots_of_an_episode_item(client: TestClient, tmp_path: Path) -> N
     assert (first.status_code, first.headers['content-type'], first.content) == (
         200, 'image/png', PNG,
     )  # fmt: skip
+    # Asked for each time: who may read an item is decided per request, so no browser keeps it.
+    assert 'cache-control' not in first.headers
     assert {name: response.status_code for name, response in cases.items()} == {
         'not listed': 403, 'no turn': 409, 'no screenshot': 404, 'no such frame': 404,
         'a trace': 404, 'negative': 422, 'too big': 422,

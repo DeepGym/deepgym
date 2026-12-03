@@ -169,6 +169,15 @@ Routes:
 - `POST /api/traces/{trace_id}/qa` runs the per-trace checks (`deepgym.qa.trace_checks`)
   on the merged trace. It and the screenshot route answer 404, 409 and 422 as the detail
   does.
+- A browser keeps a screenshot it fetched, from the trace route or from an episode's frame
+  route. Both send `Cache-Control: private, max-age=31536000, immutable`, since DeepGym
+  never changes a screenshot once it is recorded, and `Vary: X-DeepGym-Token`, so the copy
+  is reused only with the token that fetched it. `deepgym console` makes a new token each
+  time it starts, so a copy is reused for one run of the server. If you rewrite a trace file
+  under the same id, restart the server to see its new screenshots. With a
+  `DEEPGYM_CONSOLE_TOKEN` of your own the copies outlast a restart: clear the browser's
+  cache too. A review queue's frame route sends neither header: who may read an item is
+  decided on each request.
 
 `/api/trace-files` and `/api/trace-files/{trace_id}/qa` serve the trace files alone, as
 before; they are deprecated and go once the DeepGym UI reads `/api/traces`.
@@ -320,6 +329,10 @@ The DeepGym UI has no login, so other websites can't drive it:
 `/docs` lists the API routes and lets you try calls; they carry the launch token. The page
 works with no network: Swagger UI ships in the package, with its Apache-2.0 license next
 to it in `deepgym/console/swagger_ui/`. The page loads no file from another site.
+
+Screenshots the UI showed stay in the browser's cache, on disk in that browser profile,
+after the server stops. A screen can show a secret: on a shared account use a private
+window, or clear the browser's cache.
 
 ## Building the UI
 

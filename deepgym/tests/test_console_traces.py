@@ -378,6 +378,21 @@ def test_trace_detail_serves_screenshots_inline_or_by_url(
     assert client.get(f'/api/traces/{trace.trace_id}/steps/1/screenshot').status_code == 404
 
 
+def test_a_browser_keeps_a_screenshot_only_for_the_token_that_fetched_it(
+    client: TestClient, tmp_path: Path
+) -> None:
+    trace = graded_trace()
+    write_trace(trace, tmp_path / 'traces' / 'shots.jsonl')
+
+    shown = client.get(f'/api/traces/{trace.trace_id}/steps/0/screenshot')
+    missing = client.get(f'/api/traces/{trace.trace_id}/steps/1/screenshot')
+
+    assert shown.headers['cache-control'] == 'private, max-age=31536000, immutable'
+    assert shown.headers['vary'] == 'X-DeepGym-Token'
+    # A 404 carries neither header, so a browser asks again.
+    assert (missing.status_code, 'cache-control' in missing.headers) == (404, False)
+
+
 @pytest.mark.parametrize(
     ('regrade', 'verdict'),
     [(_trace('t1').result, 'pass'), (_unjudged('t1').result, 'no_verdict')],

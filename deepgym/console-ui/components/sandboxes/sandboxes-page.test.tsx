@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { act } from 'react';
 import type { ProviderSandboxes, RunPage, RunSummary } from '@/lib/types';
-import { button, cleanup, click, fakeFetch, render, settle } from '@/test/dom';
+import { alerts, button, cleanup, click, fakeFetch, render, settle } from '@/test/dom';
 import { navigation } from '@/test/navigation';
 
 // After the navigation mock: the page's top bar asks for the router.
@@ -209,6 +209,8 @@ test('runs that fail to load show the error in their cards, and the sandboxes ar
   expect(card('Runs by provider')?.textContent).toContain('database is locked');
   expect(card('Latest runs')?.textContent).toContain('Could not load runs');
   expect(card('Latest runs')?.textContent).toContain('database is locked');
+  // Announced as an error, like the same line of the Runs table.
+  expect(alerts()).toContain('Could not load runsdatabase is locked');
   expect(card('Docker')?.textContent).toContain('deepgym-ab12');
 });
 

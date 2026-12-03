@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { TableLoadError } from '@/components/ui/not-loaded';
 import { KindBadge } from '@/components/ui/status-badge';
 import type { EnvironmentSummary } from '@/lib/types';
 
@@ -86,10 +87,10 @@ export function EnvironmentList({ environments, error }: EnvironmentListProps) {
           columns={columns}
           onRowAction={(env) => router.push(envHref(env.id))}
         />
-      ) : error || environments ? (
-        <EmptyState title={error ? 'Could not load environments' : 'No environments yet'}>
-          {error ?? 'The first gym you build shows up here.'}
-        </EmptyState>
+      ) : error ? (
+        <TableLoadError what="environments" error={error} />
+      ) : environments ? (
+        <EmptyState title="No environments yet">The first gym you build shows up here.</EmptyState>
       ) : (
         <Loading label="Loading environments" />
       )}

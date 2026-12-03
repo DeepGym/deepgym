@@ -25,6 +25,19 @@ session is then abandoned, so `run_episode`, or `score()` under `dg.trace()`, re
 `has_verdict=False` with that `error_type`, whatever state the policy reached. Every other
 reason is scored, including a response the model itself cut at its output limit.
 
+One provider stop depends on what came before it. OpenAI's safety system can block a
+request of `OpenAIToolAgent` or `OpenAIComputerAgent`: the response fails with the error
+code `cyber_policy`. What decides is the first model output: any reasoning, message or
+action, in an earlier reply of the run or in the blocked response itself. After it, the
+conversation set the block off, often the policy's own calls. The run ends as
+`safety_check`, and the state it reached is scored, as it is after a refusal. A block
+with only the task before it is the task's doing: the run ends as `provider_error` with
+no verdict, and its `error` starts with `Task triggers provider safety`, so the gym's
+owner can find the task and change it. A single-turn reply has no earlier reply, so only
+output in the blocked response itself counts. With output there, the reply fails with a
+verdict, as a refused one does; with none, it has no verdict. The CLI agents apply the
+same rule to a safety reroute (see [Which model answered](#which-model-answered)).
+
 An Anthropic key that belongs to a user, not to one workspace, is accepted only when each
 request names the workspace. Set `ANTHROPIC_WORKSPACE_ID` and every Anthropic client the
 library makes on the host sends it as the `anthropic-workspace-id` header: the computer and

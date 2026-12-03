@@ -321,12 +321,12 @@ class OpenAIToolAgent:
                 ).model_dump(exclude_none=True)
                 tracker.served_models.append(response.get('model'))
                 episode.say('assistant', response)
-                incomplete = openai_incomplete(response)
-                if incomplete and incomplete[0] == 'provider_error':
-                    # The provider's failure whatever else the response holds, which may be
-                    # no usage at all: classified before accounting can fail on that.
+                incomplete = openai_incomplete(response, answered=previous is not None)
+                if incomplete and incomplete[0] != 'error':
+                    # The provider's failure or block whatever else the response holds, which
+                    # may be no usage at all: classified before accounting can fail on that.
                     unresolved_usage(tracker, response.get('usage'), 'openai')
-                    return episode.result('provider_error', error=incomplete[1])
+                    return episode.result(incomplete[0], error=incomplete[1])
                 account(tracker, response.get('usage'), self.prices, 'openai')
                 if tracker.cut_at_output_limit(
                     (response.get('incomplete_details') or {}).get('reason')

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
 from deepgym.agents.base import (
+    TASK_TRIGGERS_SAFETY,
     Budget,
     BudgetTracker,
     Cost,
@@ -262,7 +263,9 @@ def anthropic_unfinished_calls(message: dict[str, Any]) -> str | None:
     return f'Response stopped ({stop}) before its tool calls were complete'
 
 
-def openai_incomplete(response: dict[str, Any]) -> tuple[TerminationReason, str] | None:
+def openai_incomplete(
+    response: dict[str, Any], *, answered: bool = False
+) -> tuple[TerminationReason, str] | None:
     """How and why an OpenAI response did not complete, or None if it did.
 
     Never act on, or blindly continue, a partial response; keep its reason. One
@@ -270,6 +273,19 @@ def openai_incomplete(response: dict[str, Any]) -> tuple[TerminationReason, str]
     policy's (``error``). Any other status (failed, cancelled) is the provider's
     (``provider_error``). A response that carries an ``error`` has its code and message
     in the reason: they tell an outage, which is worth a retry, from a content block.
+
+    A failed response the provider's safety system blocked (error code ``cyber_policy``)
+    depends on whether the first model output came before the block: any reasoning,
+    message or action, in an earlier reply of the run or among the blocked response's own
+    output items. After it, the conversation set the block off, often the policy's own
+    calls: the run is scored as it stands (``safety_check``), like a refusal. With only the
+    task before it, the task itself did: still ``provider_error``, and the reason starts
+    with :data:`~deepgym.agents.base.TASK_TRIGGERS_SAFETY`.
+
+    Args:
+        response: The provider's response.
+        answered: Whether an earlier reply of this run completed. A single-turn reply has
+            none, so only its own output items count.
     """
     if response.get('status') == 'completed':
         return None
@@ -282,6 +298,10 @@ def openai_incomplete(response: dict[str, Any]) -> tuple[TerminationReason, str]
     )
     named = ': '.join(str(part) for part in parts if part)
     why = f'Response did not complete: {reason}' + (f' ({named})' if named else '')
+    if not policy and isinstance(failure, dict) and failure.get('code') == 'cyber_policy':
+        if answered or response.get('output'):
+            return 'safety_check', why
+        return 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {why}'
     return 'error' if policy else 'provider_error', why
 
 

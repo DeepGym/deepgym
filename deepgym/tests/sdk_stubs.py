@@ -57,7 +57,8 @@ def openai_sse(
     error: dict[str, str] | None = None,
 ) -> bytes:
     """A Responses stream of one message, ending with the response in *status* when
-    *finished*; *reason* is an incomplete response's and *error* a failed one's."""
+    *finished*; *reason* is an incomplete response's and *error* a failed one's. With an
+    empty *text* the response ends with no output item."""
     message = {
         'type': 'message',
         'id': 'msg-1',
@@ -69,7 +70,7 @@ def openai_sse(
     final = {
         **base,
         'status': status,
-        'output': [message],
+        'output': [message] if text else [],
         'usage': {'input_tokens': 10, 'output_tokens': 5, 'total_tokens': 15},
         **({'incomplete_details': {'reason': reason}} if reason else {}),
         **({'error': error} if error else {}),

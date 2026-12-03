@@ -60,11 +60,16 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   the episode was recorded from. It is the copy stored with that episode, not the merge of
   every copy that `GET /api/traces/{trace_id}` returns, so it matches the frames. Each
   step has its `timestamp`, `duration_ms`, `messages`, `usage`, `cost_usd`, `reward` and
-  `step_verifier` output. The screenshots are left out: every `screenshot` in it is null,
-  and a frame whose `has_screenshot` is true serves its own at
-  `GET /api/episodes/{id}/frames/{n}/screenshot`. `trace` is null for an episode recorded
-  from a bare trajectory, and for one whose stored trace doesn't parse. `GET /api/episodes`
-  lists episodes without their traces.
+  `step_verifier` output. Each `screenshot` in it is the URL that serves it,
+  `/api/traces/{trace_id}/steps/{n}/screenshot` (0 the initial observation, else what step
+  `n` produced), and null where there is none. That route numbers by trace step and reads
+  the merged trace, so it answers 409 while the trace's copies disagree or another trace's
+  id matches but for case. The frames number another way, since a rejected action has no
+  frame: a frame whose `has_screenshot` is true serves its own at
+  `GET /api/episodes/{id}/frames/{n}/screenshot`, from this episode's copy. `trace` is null
+  for an episode recorded from a bare trajectory, and for one whose stored trace doesn't
+  parse, JSON that SQLite's `json_valid` refuses (such as `NaN`) included. `GET /api/episodes` lists episodes without their
+  traces.
 - **Jobs:** run an agent and model over environments in the background; each episode is
   recorded as a trace file (`/api/jobs`).
 - **Task sets:** group environments, or import a local Harbor task folder as one, and rank

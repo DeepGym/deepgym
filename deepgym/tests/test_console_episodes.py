@@ -183,28 +183,78 @@ def test_frames_that_are_not_the_stored_trace_trajectory_keep_their_rewards(
     assert _rewards(client, episode_id) == [0.25, None]
 
 
-def test_episode_recorded_from_a_trace_returns_it_without_screenshots(
+def _with_a_screenshot_on_step_3(png: bytes) -> Trace:
+    """The graded trace with a second screenshot, *png*, on what its last step produced."""
+    graded = graded_trace()
+    last = graded.steps[-1]
+    seen = last.observation.model_copy(update={'screenshot': base64.b64encode(png).decode()})
+    steps = (*graded.steps[:-1], last.model_copy(update={'observation': seen}))
+    return graded.model_copy(update={'steps': steps})
+
+
+def test_episode_recorded_from_a_trace_returns_it_with_a_url_for_each_screenshot(
     client: TestClient, db: Path
 ) -> None:
-    graded = graded_trace()
-    shot = graded.initial_observation.screenshot
-    last = graded.steps[-1]
-    seen = last.observation.model_copy(update={'screenshot': shot})
-    steps = (*graded.steps[:-1], last.model_copy(update={'observation': seen}))
-    trace = graded.model_copy(update={'steps': steps})  # a second screenshot, on step 3
-    without = graded.model_dump(mode='json')
-    without['initial_observation']['screenshot'] = None
+    later = PNG + b' of step 3'
+    trace = _with_a_screenshot_on_step_3(later)
+    linked = trace.model_dump(mode='json')
+    linked['initial_observation']['screenshot'] = '/api/traces/trace0001/steps/0/screenshot'
+    linked['steps'][2]['observation']['screenshot'] = '/api/traces/trace0001/steps/3/screenshot'
     episode_id = record_episode(trace, db_path=db)
 
     detail = client.get(f'/api/episodes/{episode_id}').json()
 
-    assert detail['trace'] == without
-    # The frames serve them: the rejected step 2 has no frame, so step 3's is frame 2.
+    # Steps 1 and 2 have no screenshot, so theirs stay null.
+    assert detail['trace'] == linked
+    served = [client.get(f'/api/traces/trace0001/steps/{step}/screenshot') for step in (0, 3)]
+    assert [(shot.headers['content-type'], shot.content) for shot in served] == [
+        ('image/png', base64.b64decode(graded_trace().initial_observation.screenshot)),
+        ('image/png', later),
+    ]
+    # The frames number another way: the rejected step 2 has no frame, so step 3's is frame 2.
     assert [frame['has_screenshot'] for frame in detail['frames']] == [True, False, True]
-    for frame in (0, 2):
-        served = client.get(f'/api/episodes/{episode_id}/frames/{frame}/screenshot')
-        assert served.content == base64.b64decode(shot)
+    assert client.get(f'/api/episodes/{episode_id}/frames/2/screenshot').content == later
     assert EpisodeStore(db).get(episode_id).trace == trace  # the stored copy keeps them
+
+
+def test_a_screenshot_url_of_an_episode_cut_short_serves_its_own_screen(
+    client: TestClient, db: Path
+) -> None:
+    """The URLs are the trace's, which serves the copy that got furthest: a step both copies
+    hold is the same in each."""
+    finished = _with_a_screenshot_on_step_3(PNG + b' of step 3')
+    midway = finished.model_copy(
+        update={'steps': finished.steps[:1], 'result': None, 'finished_at': None}
+    )
+    early = record_episode(midway, db_path=db)
+    record_episode(finished, db_path=db)
+
+    shown = client.get(f'/api/episodes/{early}').json()['trace']
+
+    assert len(shown['steps']) == 1
+    served = client.get(shown['initial_observation']['screenshot'])
+    assert served.content == base64.b64decode(midway.initial_observation.screenshot)
+
+
+def test_a_screenshot_url_is_409_while_the_copies_of_the_trace_disagree(
+    client: TestClient, db: Path
+) -> None:
+    """Each episode still returns its own copy and its frames; the trace routes pick none."""
+    trace = graded_trace()
+    episodes = [
+        record_episode(copy, db_path=db)
+        for copy in (trace, trace.model_copy(update={'task': 'Another task'}))
+    ]
+
+    details = [client.get(f'/api/episodes/{episode}').json() for episode in episodes]
+
+    assert [detail['trace']['task'] for detail in details] == [trace.task, 'Another task']
+    url = details[0]['trace']['initial_observation']['screenshot']
+    assert url == details[1]['trace']['initial_observation']['screenshot']
+    assert client.get(url).status_code == 409
+    for episode in episodes:
+        frame = client.get(f'/api/episodes/{episode}/frames/0/screenshot')
+        assert frame.content == base64.b64decode(trace.initial_observation.screenshot)
 
 
 def test_episode_trace_has_each_step_timing_usage_messages_and_verifier_output(
@@ -246,14 +296,23 @@ def test_episode_recorded_from_a_trajectory_has_no_trace(client: TestClient, db:
     assert [f['content'] for f in detail['frames']] == ['form loaded', 'name typed', 'saved']
 
 
+def _holding_nan() -> str:
+    """A stored trace pydantic reads and SQLite's ``json_valid`` refuses, so no trace route
+    serves it."""
+    text = graded_trace().model_dump_json().replace('"exit_code":0', '"exit_code":NaN', 1)
+    assert Trace.model_validate_json(text).trace_id == 'trace0001'
+    return text
+
+
 @pytest.mark.parametrize(
     'stored',
-    ['{"trace_id": "trace0001"', '{"trace_id": 1}'],
-    ids=['broken_json', 'not_a_trace'],
+    ['{"trace_id": "trace0001"', '{"trace_id": 1}', _holding_nan()],
+    ids=['broken_json', 'not_a_trace', 'nan'],
 )
 def test_episode_whose_stored_trace_does_not_read_replays_without_it(
     client: TestClient, db: Path, stored: str
 ) -> None:
+    """No trace means no screenshot URL either, so none is handed out that would be a 404."""
     episode_id = record_episode(graded_trace(), db_path=db)
     with connect(db) as conn:
         conn.execute('UPDATE episodes SET trace = ? WHERE id = ?', (stored, episode_id))

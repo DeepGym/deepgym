@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import binascii
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 
 from deepgym.console.deps import EpisodeStoreDep
 from deepgym.console.schemas import (
@@ -45,20 +45,26 @@ def list_episodes(
 
 
 @router.get('/{episode_id}', response_model=EpisodeDetail)
-def get_episode(episode_id: str, episodes: EpisodeStoreDep) -> EpisodeDetail:
+def get_episode(episode_id: str, request: Request, episodes: EpisodeStoreDep) -> EpisodeDetail:
     """Return an episode's frames (observation text, action, reward), its result and, when
-    it was recorded from a trace, that trace without its screenshots: each frame serves its
-    own."""
+    it was recorded from a trace, that trace, each screenshot replaced by the URL of
+    ``/traces/{id}/steps/{n}/screenshot``."""
     episode = episodes.get(episode_id)
     if episode is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f'Episode {episode_id} not found'
         )
-    if episode.trace is None:
+    trace = episode.trace
+    if trace is None:
         return episode
-    # No URL serves a screenshot by trace step: the frame route numbers replay frames, which
-    # stop matching the steps once an action is rejected.
-    shown = with_screenshot_urls(episode.trace, lambda _: None)
+    # The trace route serves a screenshot by trace step. The frame route here numbers replay
+    # frames, which stop matching the steps once an action is rejected.
+    shown = with_screenshot_urls(
+        trace,
+        lambda step: request.app.url_path_for(
+            'get_trace_screenshot', trace_id=trace.trace_id, index=step
+        ),
+    )
     return episode.model_copy(update={'trace': shown})
 
 

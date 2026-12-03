@@ -188,7 +188,8 @@ class EpisodeStore:
 
         The trace is the copy stored with the episode, its screenshots included. It is None
         for an episode recorded from a bare trajectory, and for one whose stored trace
-        doesn't read as a trace.
+        doesn't read as a trace, one SQLite's ``json_valid`` refuses included: no trace
+        route serves that one either.
 
         The frames of an episode recorded from a trace hold that trace's step rewards, read
         from the trace stored with it. An older deepgym stored placeholder 0s there instead,
@@ -197,7 +198,8 @@ class EpisodeStore:
         """
         with connect(self._path) as conn:
             row = conn.execute(
-                f'SELECT {_SUMMARY_COLUMNS}, frames, result, trace FROM episodes WHERE id = ?',
+                f'SELECT {_SUMMARY_COLUMNS}, frames, result, trace, json_valid(trace) AS valid '
+                'FROM episodes WHERE id = ?',
                 (episode_id,),
             ).fetchone()
         if row is None:
@@ -207,7 +209,7 @@ class EpisodeStore:
         # ponytail: reads and parses the whole stored trace, its screenshots included, each
         # time a traced episode is opened; keep a copy without them in its own column if
         # replays get slow.
-        data['trace'] = _parsed(data['trace']) if data['trace'] else None
+        data['trace'] = _parsed(data['trace']) if data.pop('valid') else None
         data['frames'] = _with_step_rewards(frames, data['trace'])
         data['result'] = json.loads(data['result']) if data['result'] else None
         return EpisodeDetail.model_validate(data)

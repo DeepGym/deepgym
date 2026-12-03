@@ -68,12 +68,23 @@ print(json.dumps({{'score': float(found), 'passed': found}}))
     assert grade.passed and grade.score == 1.0, grade.output
 
 
+# Where the CLI smoke can run. For each sandbox provider: the variable with its key, the
+# variable that names its snapshot or template with the supported CLIs installed, and
+# the environment field that name goes in.
+_CLI_SANDBOXES = {
+    'daytona': ('DAYTONA_API_KEY', 'DEEPGYM_CLI_SNAPSHOT', 'snapshot'),
+    'e2b': ('E2B_API_KEY', 'DEEPGYM_CLI_TEMPLATE', 'image'),
+}
+
+
 @pytest.mark.parametrize('provider', ['anthropic', 'openai'])
-def test_cli_snapshot_roundtrip(provider: str) -> None:
+@pytest.mark.parametrize('sandbox', list(_CLI_SANDBOXES))
+def test_cli_snapshot_roundtrip(sandbox: str, provider: str) -> None:
     """Require a model/tool file write and verify it after supervised CLI teardown."""
+    sandbox_key, image_name, image_field = _CLI_SANDBOXES[sandbox]
     key = 'ANTHROPIC_API_KEY' if provider == 'anthropic' else 'OPENAI_API_KEY'
     model = 'DEEPGYM_CLAUDE_MODEL' if provider == 'anthropic' else 'DEEPGYM_CODEX_MODEL'
-    required = ('DAYTONA_API_KEY', 'DEEPGYM_CLI_SNAPSHOT', key, model)
+    required = (sandbox_key, image_name, key, model)
     if os.getenv('DEEPGYM_LIVE_CLI_AGENTS') != '1' or not all(os.getenv(name) for name in required):
         pytest.skip(f'set DEEPGYM_LIVE_CLI_AGENTS=1 and {", ".join(required)}')
 
@@ -92,7 +103,7 @@ print(json.dumps({{'score': float(passed), 'passed': passed}}))
 """
     env = MultiTurnEnvironment(
         name=f'{provider}-cli-smoke',
-        snapshot=os.environ['DEEPGYM_CLI_SNAPSHOT'],
+        **{image_field: os.environ[image_name]},
         cli_provider_egress=True,
         allowed_actions=frozenset({'cli'}),
         task=f'Create {filename} in your current working directory, containing exactly '
@@ -104,7 +115,7 @@ print(json.dumps({{'score': float(passed), 'passed': passed}}))
     )
     agent_type = ClaudeCodeAgent if provider == 'anthropic' else CodexAgent
     agent = agent_type(model=os.environ[model], allow_model_credentials=True)
-    result, grade = DeepGym(mode='daytona').run_episode(env, agent)
+    result, grade = DeepGym(mode=sandbox).run_episode(env, agent)
     assert result.termination_reason == 'completed', result.error or result.termination_reason
     assert result.usage.output_tokens > 0
     assert [action.action_type for _, action in result.trajectory.steps] == ['cli']

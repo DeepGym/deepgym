@@ -21,8 +21,9 @@ const columns: ColumnDef<RunSummary>[] = [
     header: 'Verdict',
     // One badge per row: queued or running until the run finishes, then its verdict.
     cell: ({ row }) => <RunVerdictBadge run={row.original} />,
-    // Room for "no verdict" and its error type, which share one line at any width.
-    meta: { className: 'min-w-36 @min-[40rem]:min-w-60' },
+    // From 40rem, room for "no verdict" and its error type on one line. A narrower table has no
+    // floor: the name gets the room a short verdict leaves (`VerdictBadge` caps a long reason).
+    meta: { className: '@min-[40rem]:min-w-60' },
   },
   {
     id: 'score',

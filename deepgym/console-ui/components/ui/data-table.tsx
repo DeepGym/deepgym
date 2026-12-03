@@ -176,8 +176,10 @@ export function DataTable<T extends { id: string }>({
   const narrow = narrowClasses(table.getAllLeafColumns());
 
   return (
-    // The container the `hideBelow` columns measure: the table's own width, not the window's.
-    <div className="@container">
+    // The container the `hideBelow` columns measure: the table's own width, not the window's. It
+    // has a name for the parts that measure a table and no other box they may be in, as the cap on
+    // a verdict's reason does (`VerdictBadge`).
+    <div className="@container/table">
       <Table
         aria-label={label}
         sortDescriptor={

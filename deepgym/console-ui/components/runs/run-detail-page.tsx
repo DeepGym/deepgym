@@ -40,9 +40,13 @@ const evalColumns: ColumnDef<RunSummary>[] = [
         <JudgedScore run={row.original} />
       </span>
     ),
-    // Room for "no verdict" and its error type on one line. In the narrow list a longer reason is
-    // cut with an ellipsis, so the name keeps its room and the list never scrolls sideways.
-    meta: { className: 'min-w-36 @max-[40rem]:max-w-56' },
+    // At least 9rem (144px): a "no verdict" badge (77px), 39px for its reason and this cell's insets
+    // (28px), which is what the cap leaves this cell in the narrowest list, 18rem wide. A reason is
+    // cut with an ellipsis where the list is short of room (`VerdictBadge`), so the list never
+    // scrolls sideways. With no column for the score, the rest of a row keeps less here than in
+    // other tables, 10.75rem (172px): a name of 110px, the score and its gap (34px) and the insets.
+    // The reason has what a score column would take.
+    meta: { className: 'min-w-36 [--verdict-rest:10.75rem]' },
   },
 ];
 

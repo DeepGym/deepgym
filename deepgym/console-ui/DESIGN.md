@@ -173,7 +173,17 @@ a quiet gray fill, so the mark reads in both themes without a color of its own.
 
 A verdict's reason (`patch_apply_failed`, `timeout`) follows its badge on the same line, in mono.
 It never wraps and never breaks inside a word: a table row keeps its height. Where it does not fit
-it is cut with an ellipsis, and hovering it shows the whole of it.
+it is cut with an ellipsis, and hovering it shows the whole of it. In a table the badge and its
+reason have a cap, since a table cell is as wide as its text: without one a long reason takes the
+name's room and then pushes the table out of its card. The cap is the table's width less what the
+rest of a row keeps: its name, its other cells and the verdict cell's insets. In a table narrower
+than 40rem that is 13.5rem, a name of 11.75rem and the insets. From 40rem, where the other columns
+are back, it is 27.5rem, and the two never take more than 35% of the table. The cap is never less
+than the widest badge: the reason gives way, never the verdict. Those numbers suit a table like
+Runs. A table whose rows keep more or less says how much on its verdict column, with
+`--verdict-rest`: Episodes has long names and a score beside them, so a row keeps 18rem there and
+31rem from 40rem, and the eval list on a run's page has no score column, so a row keeps 10.75rem.
+The whole reason is on the run's own page.
 
 A QA pass stands only if a check tried a shortcut. A report stored as a pass whose shortcut checks
 were all skipped is shown as inconclusive, never as a pass, and counted that way (`gateVerdict` in
@@ -253,6 +263,10 @@ used in the app. Hierarchy comes from weight and color before size.
   room and a long name is cut with an ellipsis, the full name in its tooltip), and mark the
   columns that can go with `meta.hideBelow` (`'40rem'` or `'56rem'`). The other columns then need
   a least width (`min-w-*`) or text that cannot wrap. Never hide a verdict or a no verdict count.
+  A verdict's reason is cut to the room a table has by itself (section 2). That room counts on a
+  narrow table keeping the name and the verdict: a table that keeps another cell or a long name,
+  as Episodes does, or less, as the eval list does, sets `--verdict-rest`, and one that keeps a
+  wide column, as the catalog keeps its QA gate, leaves the reason out there.
   A table with a Details column of long text takes its name column from `nameWithDetails`: with
   room the details have the spare width, and where that column is left out the name takes the
   room and says the details under it, whole and wrapped.

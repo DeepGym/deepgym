@@ -70,12 +70,31 @@ function NoVerdictBadge() {
 }
 
 /**
+ * The most room a verdict and its reason take in a table (`DataTable`, the container named `table`).
+ * A cell is as wide as its text, so without a cap a long reason takes the name's room and then
+ * pushes the table out of its card. The cap is the table's width less what the rest of a row
+ * keeps: its name, its other cells and the verdict cell's insets. The numbers here suit a table
+ * like Runs. A table whose rows keep more or less sets its own on its verdict column, with
+ * `--verdict-rest`: Episodes and the eval list on a run's page do.
+ */
+const TABLE_CAP = cx(
+  // Narrower than 40rem such a table keeps its name and its verdict, and the rest of a row is
+  // 13.5rem (216px): a name of 188px and the insets, 28px. Never less than 4.875rem (78px), for
+  // the widest badge, "no verdict", 77.1px: the reason is the part that gives way, not the verdict.
+  '@max-[40rem]/table:max-w-[max(4.875rem,100cqw-var(--verdict-rest,13.5rem))]',
+  // From 40rem the other columns are back and the rest is 27.5rem (440px): in Runs the score
+  // (116px), the date (about 80px, as wide as its text) and the insets (24px), which leaves the
+  // name about 220px. The two never take more than 35% of the table.
+  '@min-[40rem]/table:max-w-[min(100cqw-var(--verdict-rest,27.5rem),35cqw)]',
+);
+
+/**
  * Pass/fail badge, or a neutral, hatched "no verdict" when the verifier or sandbox failed instead of
  * judging, so that 0 is never shown as a fail; the error type follows whenever there is one, as the
  * reason. Both stay on one line, so a table row keeps its height: where the reason does not fit it
  * is cut with an ellipsis, never broken inside a word, and hovering it shows the whole of it. A run
  * that did not pass reads "partial", in amber, where the page counts it apart from the failures and
- * says so with `partial`.
+ * says so with `partial`. In a table the two have a cap (`TABLE_CAP`).
  */
 export function VerdictBadge({
   verdict,
@@ -94,7 +113,7 @@ export function VerdictBadge({
     );
   if (!verdict.error_type) return badge;
   return (
-    <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap">
+    <span className={cx('inline-flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap', TABLE_CAP)}>
       {badge}
       <span
         className="min-w-0 truncate font-mono text-caption-1-medium text-text-secondary"

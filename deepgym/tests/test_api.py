@@ -937,7 +937,7 @@ class TestJobs:
         monkeypatch.setattr(DeepGym, 'run', blocking_run)
         monkeypatch.setattr(routes, '_JOB_THREADS', 1)
         busy = served.post('/v1/jobs/run', json=RUN_BODY).json()['id']
-        assert _eventually(lambda: busy in routes._running)
+        assert _eventually(lambda: calls)  # Its thread has taken it from the executor.
         one_request = routes._job_bytes
         waiting = served.post('/v1/jobs/run', json=RUN_BODY).json()['id']
         assert served.get(f'/v1/jobs/{waiting}').json()['status'] == 'queued'

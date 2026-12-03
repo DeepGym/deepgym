@@ -51,8 +51,8 @@ interface LoadErrorProps {
 
 /**
  * Why a page does not show the latest of something: it never loaded, or a refresh failed and the
- * page shows what loaded last. A table says the first of these in its own empty state, with
- * `TableLoadError`.
+ * page shows what loaded last. Where no notice says it, a table or a card's list that has no rows
+ * to show says it in its own empty state, with `TableLoadError`.
  */
 export function LoadError({ what, error, stale, className }: LoadErrorProps) {
   if (!error) return null;
@@ -65,8 +65,9 @@ export function LoadError({ what, error, stale, className }: LoadErrorProps) {
 }
 
 /**
- * The empty state of a table whose rows never loaded: what did not load, then why, on the table's
- * one line. It is announced like the notice, which no page shows above such a table.
+ * The empty state of a table, or of a card's list, that has no rows to show after a request for
+ * them failed: what did not load, then why, on its one line. It is announced like the notice, so
+ * it stands only where no notice above it says the same.
  */
 export function TableLoadError({ what, error }: { what: string; error: string }) {
   return (

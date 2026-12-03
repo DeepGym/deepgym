@@ -9,6 +9,7 @@ import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FilterSelect } from '@/components/ui/filter-select';
 import { Loading } from '@/components/ui/loading';
+import { TableLoadError } from '@/components/ui/not-loaded';
 import { PageHeader } from '@/components/ui/page-header';
 import { VerdictBadge } from '@/components/ui/status-badge';
 import { useApi } from '@/lib/api';
@@ -251,7 +252,7 @@ export function EpisodesPage() {
                   serverPaging={paging}
                   empty={
                     error ? (
-                      <EmptyState title="Could not load episodes">{error}</EmptyState>
+                      <TableLoadError what="episodes" error={error} />
                     ) : data ? (
                       <EmptyState title="No episodes match">Clear a filter to see more episodes.</EmptyState>
                     ) : (

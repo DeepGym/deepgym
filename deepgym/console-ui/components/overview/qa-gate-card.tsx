@@ -5,6 +5,7 @@ import { AllLink } from '@/components/ui/all-link';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { TableLoadError } from '@/components/ui/not-loaded';
 import { QAStatusBadge } from '@/components/ui/status-badge';
 import type { QAReport } from '@/lib/types';
 
@@ -82,13 +83,13 @@ export function QAGateCard({ reports, error }: QAGateCardProps) {
             </li>
           ))}
         </ul>
-      ) : error || rows ? (
-        <EmptyState title={error ? 'Could not load QA reports' : 'No QA reports yet'}>
-          {error ?? (
-            <span>
-              Check an environment with <code className="font-mono">deepgym qa &lt;environment&gt;</code>
-            </span>
-          )}
+      ) : error ? (
+        <TableLoadError what="QA reports" error={error} />
+      ) : rows ? (
+        <EmptyState title="No QA reports yet">
+          <span>
+            Check an environment with <code className="font-mono">deepgym qa &lt;environment&gt;</code>
+          </span>
         </EmptyState>
       ) : (
         <Loading label="Loading QA reports" />

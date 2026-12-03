@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { AllLink } from '@/components/ui/all-link';
 import { Card } from '@/components/ui/card';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
-import { EmptyState } from '@/components/ui/empty-state';
+import { TableLoadError } from '@/components/ui/not-loaded';
 import { RunVerdictBadge } from '@/components/ui/status-badge';
 import { formatDuration, timeAgo } from '@/lib/format';
 import type { RunPage, RunSummary } from '@/lib/types';
@@ -92,7 +92,7 @@ export function LatestRuns({ page, error }: LatestRunsProps) {
           onRowAction={(run) => router.push(`/runs/detail/?id=${run.id}`)}
         />
       ) : (
-        <EmptyState title="Could not load runs">{error}</EmptyState>
+        error && <TableLoadError what="runs" error={error} />
       )}
     </Card>
   );

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,6 +40,11 @@ _EPISODE_TOTALS = (
 """Columns of ``job_episodes`` that hold what the episode's trace counted
 (``JobStore.record_totals``). :func:`init_db` adds each one that is missing, to a new
 database and an older one alike, so they are listed once."""
+
+_JOB_LIMITS_AND_PRICES = ('max_turns INTEGER', 'max_cost_usd REAL', 'prices TEXT')
+"""Columns of ``jobs`` that hold the limits a job sets and the prices of its model.
+:func:`_add_missing_columns` adds them to a new database and an older one alike, so they
+are listed once, here."""
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -107,7 +112,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     max_seconds REAL,
     created_at TEXT NOT NULL,
     cancelled_at TEXT
-);
+);  -- and the _JOB_LIMITS_AND_PRICES columns, which init_db adds
 CREATE INDEX IF NOT EXISTS jobs_created_at ON jobs (created_at);
 CREATE TABLE IF NOT EXISTS job_episodes (
     job_id TEXT NOT NULL,
@@ -225,10 +230,8 @@ def init_db(path: Path) -> None:
             conn.execute(
                 "ALTER TABLE queues ADD COLUMN reveal TEXT NOT NULL DEFAULT 'after_submit'"
             )
-        columns = table_columns(conn, 'job_episodes')
-        for column in _EPISODE_TOTALS:
-            if column.split()[0] not in columns:
-                conn.execute(f'ALTER TABLE job_episodes ADD COLUMN {column}')
+        _add_missing_columns(conn, 'job_episodes', _EPISODE_TOTALS)
+        _add_missing_columns(conn, 'jobs', _JOB_LIMITS_AND_PRICES)
         # After the migrations: an older episodes table may only now have its trace column.
         conn.execute(f'CREATE INDEX IF NOT EXISTS episodes_trace_id ON episodes ({TRACE_KEY})')
 
@@ -237,6 +240,14 @@ def table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
     """Return the column names of *table* (a name from this module, never user input); none
     when there is no such table."""
     return {row['name'] for row in conn.execute(f'PRAGMA table_info({table})')}
+
+
+def _add_missing_columns(conn: sqlite3.Connection, table: str, columns: Sequence[str]) -> None:
+    """Add each of *columns* (``name TYPE``, from this module) that *table* lacks."""
+    present = table_columns(conn, table)
+    for column in columns:
+        if column.split()[0] not in present:
+            conn.execute(f'ALTER TABLE {table} ADD COLUMN {column}')
 
 
 def _add_hash_column(conn: sqlite3.Connection) -> None:

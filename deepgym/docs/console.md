@@ -121,8 +121,23 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   cost. An episode that ended before its agent could ask a model anything, because its
   sandbox never started or the UI stopped while it was queued, used nothing: it has 0
   `steps`, no `usage` and `usage_complete` true, and the job's totals stay whole. A job
-  run from the UI has no token prices, so `cost_usd` is set only for an agent whose CLI
-  reports its own cost (Claude Code).
+  sent without `prices` has no token prices, so `cost_usd` is then set only for an agent
+  whose CLI reports its own cost (Claude Code). A job has no turn or spend limit unless
+  you set one. `max_turns` and `max_cost_usd` each bound one episode, not the job: a job of 30
+  episodes can spend 30 times its `max_cost_usd`, and more, since the reply in flight when
+  an episode reaches the limit is still paid for. An episode that a limit stops is graded
+  as it stands, and its `termination` says which limit (`turn_budget` or `cost_budget`).
+  A spend limit is more than 0 and needs `prices`: the model's four token rates and where you read them,
+  because no price is guessed from a model name. `prices` without a spend limit are taken
+  too: each episode's usage is then priced with them in its trace. Claude Code is the
+  exception: once the CLI ends and reports its own cost, the trace keeps that one.
+  `GET /api/jobs/providers` lists the limits each agent takes under `limits`. An agent
+  that asks the model once takes none, and no `prices` either, since its one reply is not
+  priced. Codex takes no spend limit, since it reports what it used only when its task
+  ends. A job is refused with 422 when it sends a spend limit without prices, sets a limit
+  or prices its agent does not take, or has a key the server does not know: a misspelled
+  limit would otherwise be no limit. What counts as a turn differs by agent: see
+  [Agent harnesses](agent-harnesses.md).
 - **Task sets:** group environments, or import a local Harbor task folder as one, and rank
   what attempted them: agents and models, and the solutions scored on the Runs page
   (`/api/tasksets`). `GET /api/tasksets/{id}/tasks` totals each environment over every

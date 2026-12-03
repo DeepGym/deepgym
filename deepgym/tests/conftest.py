@@ -9,13 +9,16 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from deepgym import solution_runtime
 from deepgym.core import DeepGym
 from deepgym.models import Environment
 from deepgym.sandboxes import ExecResult
+from tests.console_client import make_client
 from tests.http_app import App
 from tests.live_providers import live
+from tests.sdk_stubs import FAKE_KEY
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -228,6 +231,23 @@ def app() -> Iterator[App]:
     served = App()
     yield served
     served.close()
+
+
+@pytest.fixture()
+def keys(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Fake provider keys, and traces written under the test's directory."""
+    monkeypatch.setenv('ANTHROPIC_API_KEY', FAKE_KEY)
+    monkeypatch.setenv('OPENAI_API_KEY', FAKE_KEY)
+    monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))
+
+
+@pytest.fixture()
+def client(tmp_path: Path, keys: None) -> Iterator[TestClient]:
+    """A console on a temp database, with the fake keys, allowed to run model output
+    locally, as the job tests need. A test module that needs another console defines its
+    own ``client``, which takes precedence."""
+    with make_client(tmp_path, allow_local_exec=True) as test_client:
+        yield test_client
 
 
 @pytest.fixture()

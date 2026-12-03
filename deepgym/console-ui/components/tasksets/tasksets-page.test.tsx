@@ -107,7 +107,7 @@ test('the headline adds up every task set, with the best mean score beside its m
   expect(stats()[0]).toMatch(/^Task sets2last updated /);
   expect(stats().slice(1)).toEqual([
     'Environments8each counted once',
-    'Attempts262 of 2 task sets attempted',
+    'Attempts26models and solutions, 2 of 2 sets attempted',
     'Best mean score0.86demo-model-a on Coding warm-up',
   ]);
 });
@@ -121,7 +121,7 @@ test('the headline counts a shared environment once, and has no best score where
   // Both sets hold echo and reverse. A set with attempts and nothing judged has no score, not a 0.
   expect(stats().slice(1)).toEqual([
     'Environments2each counted once',
-    'Attempts21 of 2 task sets attempted',
+    'Attempts2models and solutions, 1 of 2 sets attempted',
     'Best mean score-no model judged',
   ]);
 });

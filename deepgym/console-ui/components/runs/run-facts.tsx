@@ -20,14 +20,17 @@ export interface RunFact {
 
 /** Under a count of no runs without a verdict: every finished run was judged, be that none, one or more. */
 const allJudged = (finished: number): string => {
-  if (finished === 0) return 'no run finished';
-  return finished === 1 ? 'the finished run was judged' : `all ${finished} finished runs were judged`;
+  if (finished === 0) return 'no solution run finished';
+  return finished === 1
+    ? 'the finished solution run was judged'
+    : `all ${finished} finished solution runs were judged`;
 };
 
 /**
  * The pass rate and the mean score are of the judged runs only. A run with no verdict has neither,
  * so it is counted in a card of its own, never folded in as a failure or a score of 0. Overview and
- * Runs show these three the same way.
+ * Runs show these three the same way. The totals are of solution runs only, the reference's and
+ * pasted ones (`/runs/stats`): a model's run is a trace and is in none of them, so each note says so.
  */
 export const RUN_FACTS: RunFact[] = [
   {
@@ -38,8 +41,8 @@ export const RUN_FACTS: RunFact[] = [
     better: 'higher',
     note: (totals) =>
       totals.judged_count
-        ? `${totals.passed} of ${plural(totals.judged_count, 'judged run')}`
-        : 'no run judged',
+        ? `${totals.passed} of ${plural(totals.judged_count, 'judged solution run')}`
+        : 'no solution run judged',
   },
   {
     label: 'Mean score',
@@ -47,7 +50,7 @@ export const RUN_FACTS: RunFact[] = [
     format: formatScore,
     unit: 'score',
     better: 'higher',
-    note: (totals) => (totals.judged_count ? 'judged runs only' : 'no run judged'),
+    note: (totals) => (totals.judged_count ? 'judged solution runs only' : 'no solution run judged'),
   },
   {
     label: 'No verdict',
@@ -57,7 +60,7 @@ export const RUN_FACTS: RunFact[] = [
     better: 'neither',
     note: (totals) =>
       totals.no_verdict_count
-        ? `${formatPercent(noVerdictShare(totals))} of ${plural(totals.finished, 'finished run')}, not scored`
+        ? `${formatPercent(noVerdictShare(totals))} of ${plural(totals.finished, 'finished solution run')}`
         : allJudged(totals.finished),
     marked: true,
   },

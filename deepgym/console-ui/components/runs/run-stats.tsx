@@ -11,9 +11,12 @@ import type { Range } from '@/lib/stats';
 import type { RunStats } from '@/lib/types';
 import { RUN_FACTS, type RunFact, RunFactStat } from './run-facts';
 
-/** How many runs the totals cover, and how many of those are still queued or running. */
+/**
+ * How many solution runs the totals cover (`/runs/stats` counts no model run), and how many of
+ * those are still queued or running.
+ */
 const RUNS: RunFact = {
-  label: 'Runs',
+  label: 'Solution runs',
   value: (totals) => totals.runs,
   format: (value) => String(value ?? 0),
   unit: 'count',

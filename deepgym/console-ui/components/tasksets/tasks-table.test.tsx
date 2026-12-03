@@ -21,7 +21,7 @@ test('each environment shows its attempts, and rates and means over the judged o
 
   expect(columnHeaders()).toEqual([
     'Environment',
-    'Attempts',
+    'Model attempts',
     'No verdict',
     'Mean score',
     'Pass rate',

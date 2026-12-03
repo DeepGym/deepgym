@@ -361,6 +361,25 @@ class TestSchema:
             with pytest.raises(ValueError, match='trace0001'):
                 merge_copies(copies)
 
+    def test_merge_copies_names_the_traces_whose_copies_disagree(self) -> None:
+        first = graded_trace()
+        second = first.model_copy(update={'trace_id': 'trace0002'})
+        third = first.model_copy(update={'trace_id': 'trace0003'})
+        changed = {'task': 'other'}
+
+        with pytest.raises(ValueError) as one:
+            merge_copies([first, second, second.model_copy(update=changed)])
+        with pytest.raises(ValueError) as two:
+            merge_copies(
+                [third, third.model_copy(update=changed), first, first.model_copy(update=changed)]
+            )
+
+        # Text a page shows as it is: the ids by name, in the order given.
+        assert str(one.value) == 'Copies of trace trace0002 disagree; keep the right copy'
+        assert str(two.value) == (
+            'Copies of traces trace0003, trace0001 disagree; keep the right copy of each'
+        )
+
     def test_merge_copies_fills_a_1_0_console_copy_from_its_event_log(self) -> None:
         # Schema 1.0 logged every grade but kept only the last in memory, so in the console.
         graded = graded_trace().model_copy(update={'schema_version': '1.0'})

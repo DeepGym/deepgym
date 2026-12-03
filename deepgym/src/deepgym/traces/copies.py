@@ -47,8 +47,14 @@ def merge_copies(traces: Sequence[Trace]) -> list[Trace]:
             kept.append(furthest)
         else:
             conflicts.append(trace_id)
+    # Each is shown to a person as it is (the DeepGym UI, the CLI's error line), so the ids
+    # are named, not printed as a list.
+    if len(conflicts) == 1:
+        raise ValueError(f'Copies of trace {conflicts[0]} disagree; keep the right copy')
     if conflicts:
-        raise ValueError(f'Copies of traces {conflicts} disagree; keep the right copy of each')
+        raise ValueError(
+            f'Copies of traces {", ".join(conflicts)} disagree; keep the right copy of each'
+        )
     return kept
 
 

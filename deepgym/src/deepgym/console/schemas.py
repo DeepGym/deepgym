@@ -972,6 +972,7 @@ class TraceConflict(BaseModel):
     sources: tuple[TraceSource, ...]
     """Every place a copy of it is."""
     detail: str
+    """Why, as a sentence to show as it is. It names the trace ids in plain words."""
 
 
 class StoredProblems(BaseModel):

@@ -345,7 +345,7 @@ def case_collisions(trace_ids: Iterable[str]) -> list[tuple[list[str], str]]:
     for trace_id in trace_ids:
         folded.setdefault(trace_id.casefold(), []).append(trace_id)
     return [
-        (ids, f'Trace ids {ids} differ only in case, which exports cannot tell apart')
+        (ids, f'Trace ids {", ".join(ids)} differ only in case, which exports cannot tell apart')
         for ids in folded.values()
         if len(ids) > 1
     ]

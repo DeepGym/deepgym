@@ -294,7 +294,9 @@ def test_disagreeing_copies_are_left_out_and_reported(client: TestClient, db: Pa
         [first, second],
     )
     assert (detail.status_code, other.status_code) == (409, 200)
-    assert "['t1'] disagree" in detail.json()['detail']
+    # A sentence to show as it is: the id by name, not a Python list of one.
+    assert detail.json()['detail'] == 'Copies of trace t1 disagree; keep the right copy'
+    assert conflict['detail'] == detail.json()['detail']
     assert scanned.status_code == 200
     assert (scanned.json()['traces'], scanned.json()['conflicts']) == (['t2'], [conflict])
     assert named.status_code == 409
@@ -480,7 +482,7 @@ def test_copies_that_disagree_across_the_console_and_a_file_answer_409(
     response = client.get('/api/traces/t1')
 
     assert response.status_code == 409
-    assert "['t1'] disagree" in response.json()['detail']
+    assert response.json()['detail'] == 'Copies of trace t1 disagree; keep the right copy'
 
 
 def test_copies_that_disagree_across_the_console_and_a_file_are_left_out_and_reported(
@@ -650,7 +652,9 @@ def test_a_trace_file_joins_a_case_collision_the_console_already_has(
         ('ab', ['console']),
         ('AB', ['file']),
     ]
-    assert all("['Ab', 'ab', 'AB']" in conflict['detail'] for conflict in listed['conflicts'])
+    assert {conflict['detail'] for conflict in listed['conflicts']} == {
+        'Trace ids Ab, ab, AB differ only in case, which exports cannot tell apart'
+    }
     assert client.get('/api/traces/AB').status_code == 409
 
 

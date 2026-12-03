@@ -973,7 +973,7 @@ def _read_traces(db: Path | None, files: Sequence[Path]) -> tuple[list[Trace], i
 
 def _print_unread(untraced: int, others: int) -> None:
     if untraced:
-        print(f'  {untraced} console episodes were recorded without a trace and not read')
+        print(f'  {untraced} DeepGym UI episodes were recorded without a trace and not read')
     if others:
         print(f'  {others} .jsonl files in the traces directories are not traces and were not read')
 
@@ -1167,7 +1167,7 @@ def _read_labels(
     for path in files:
         labels += load_jsonl(path)
     if not labels:
-        read = ', '.join(map(str, [*databases, *files])) or 'no console database, no --labels'
+        read = ', '.join(map(str, [*databases, *files])) or 'no DeepGym UI database, no --labels'
         print(
             f'WARNING: no label records were read ({read}): invalidations and expert verdicts '
             'are not applied to this dataset',

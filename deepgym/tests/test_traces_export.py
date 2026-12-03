@@ -644,7 +644,7 @@ class TestCli:
         printed = capsys.readouterr().out
         assert 'Wrote 1 of 3 traces' in printed
         assert 'skipped 1: incomplete' in printed and 'skipped 1: no_verdict' in printed
-        assert '1 console episodes were recorded without a trace' in printed
+        assert '1 DeepGym UI episodes were recorded without a trace' in printed
 
     def test_conflicting_copies_are_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture

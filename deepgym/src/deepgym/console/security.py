@@ -53,7 +53,7 @@ def require_console_access(
     if not hmac.compare_digest((sent or '').encode(), request.app.state.token.encode()):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f'Missing or wrong {TOKEN_HEADER}; reload the console page.',
+            detail=f'Missing or wrong {TOKEN_HEADER}; reload the page.',
         )
     if request.method not in _WRITES:
         return

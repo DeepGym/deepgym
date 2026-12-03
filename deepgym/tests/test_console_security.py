@@ -32,7 +32,10 @@ def built_ui(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.mark.parametrize('headers', [{}, {TOKEN_HEADER: 'wrong'}, {TOKEN_HEADER: ''}])
 def test_api_needs_the_launch_token(tmp_path: Path, headers: dict) -> None:
     client = TestClient(create_app(tmp_path / 'c.db', tmp_path / 'qa', token=TOKEN))
-    assert client.get('/api/qa', headers=headers).status_code == 403
+    refused = client.get('/api/qa', headers=headers)
+    assert refused.status_code == 403
+    # The UI shows this text as it is, so it names no part of the app.
+    assert refused.json() == {'detail': f'Missing or wrong {TOKEN_HEADER}; reload the page.'}
     assert client.post('/api/runs', json=RUN, headers=headers).status_code == 403
 
 

@@ -160,7 +160,7 @@ class JobStore:
         with connect(self._path) as conn:
             cursor = conn.execute(
                 "UPDATE job_episodes SET status = 'failed', error_type = 'interrupted', "
-                "error = 'The console stopped before this episode finished.', finished_at = ? "
+                "error = 'The DeepGym UI stopped before this episode finished.', finished_at = ? "
                 "WHERE status IN ('queued', 'running')",
                 (utc_now(),),
             )

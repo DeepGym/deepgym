@@ -147,6 +147,8 @@
 
 - Docs and the `deepgym check` message call a `RepoPatchEnvironment` task (a folder with a `test_patch.diff`) an image-based repo task. "repo-patch" names only the `deepgym new --kind repo-patch` scaffold, which runs in local mode.
 
+- Four errors the DeepGym UI shows no longer call the app "the console". A request without the launch token, or with a wrong one, is told to reload the page. A run or a job episode that a restart cut off says the DeepGym UI stopped before it finished. A refused local run of custom code says to restart `deepgym console` with `--allow-local-exec`. `deepgym dataset build` warns of "no DeepGym UI database" when it read no labels. It and `deepgym traces` count the "DeepGym UI episodes" recorded without a trace, where they said "console episodes".
+
 - `deepgym console` calls the app it starts DeepGym UI: in the API title, the command's help, the lines it prints at startup, and other commands' help that names its database. The command, its options, `~/.deepgym/console.db` and the `DEEPGYM_CONSOLE_*` variables keep their names.
 
 ## 0.6.11 (2026-11-20)

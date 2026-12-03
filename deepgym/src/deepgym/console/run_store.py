@@ -147,7 +147,7 @@ class RunStore:
         with connect(self._path) as conn:
             cursor = conn.execute(
                 "UPDATE runs SET status = 'failed', error_type = 'interrupted', "
-                "error = 'The console stopped before this run finished.', finished_at = ? "
+                "error = 'The DeepGym UI stopped before this run finished.', finished_at = ? "
                 "WHERE status IN ('queued', 'running')",
                 (utc_now(),),
             )

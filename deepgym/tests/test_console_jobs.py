@@ -411,6 +411,9 @@ class TestStore:
 
         assert done['status'] == 'completed' and done['no_verdict'] == 2
         assert {e['error_type'] for e in done['episodes']} == {'interrupted'}
+        assert {e['error'] for e in done['episodes']} == {
+            'The DeepGym UI stopped before this episode finished.'
+        }
 
 
 class BlockingAgent:

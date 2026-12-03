@@ -320,6 +320,7 @@ class TestRuns:
 
         assert detail['status'] == 'failed'
         assert detail['error_type'] == 'interrupted'
+        assert detail['error'] == 'The DeepGym UI stopped before this run finished.'
 
 
 def _seed_runs(db: Path) -> None:
@@ -482,7 +483,7 @@ class TestLocalExecPolicy:
         response = client.post('/api/runs', json=body)
 
         assert response.status_code == 400
-        assert '--allow-local-exec' in response.json()['detail']
+        assert 'restart deepgym console with --allow-local-exec' in response.json()['detail']
         assert 'docker' in response.json()['detail']
         assert client.get('/api/runs').json() == {'runs': [], 'total': 0}
 

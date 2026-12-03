@@ -1439,7 +1439,10 @@ class TestCli:
                   '--name', 'notes', '--version', '1', '--out', str(tmp_path / 'ds'))  # fmt: skip
 
         captured = capsys.readouterr()
-        assert 'WARNING: no label records were read' in captured.err
+        assert (
+            'WARNING: no label records were read (no DeepGym UI database, no --labels)'
+            in captured.err
+        )
         assert '0 label records read from nowhere' in captured.out
         assert verify_dataset(tmp_path / 'ds').counts.unread == {
             'episode_without_trace': 0, 'not_a_trace_file': 1, 'merged_copy': 0}  # fmt: skip
@@ -1503,7 +1506,7 @@ class TestCli:
                   '--out', str(tmp_path / 'ds'))  # fmt: skip
 
         assert old.read_bytes() == before
-        assert '1 console episodes were recorded without a trace' in capsys.readouterr().out
+        assert '1 DeepGym UI episodes were recorded without a trace' in capsys.readouterr().out
 
     def test_leaves_a_missing_default_database_missing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

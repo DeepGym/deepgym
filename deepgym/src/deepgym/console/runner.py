@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 _MAX_WORKERS = 4
 LOCAL_CUSTOM_CODE_DISABLED = (
     'Local runs of custom code are disabled. Pick a sandbox provider (docker, apple, daytona, '
-    'modal or e2b), or restart the console with --allow-local-exec.'
+    'modal or e2b), or restart deepgym console with --allow-local-exec.'
 )
 
 
@@ -93,7 +93,7 @@ class Runner:
             self._runs.start(run_id, fingerprint)
             result = dg.run(env, solution)
         except Exception as exc:  # Recorded on the run; the pool would otherwise drop it.
-            logger.warning('Console run %s failed: %s', run_id, exc)
+            logger.warning('Run %s failed: %s', run_id, exc)
             self._runs.fail(run_id, error_type_for(exc), str(exc), elapsed_ms(start))
             return
         if _hash_or_none(env) != fingerprint:  # changed while it ran: which one ran is unknown

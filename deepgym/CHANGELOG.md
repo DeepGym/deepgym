@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `POST /api/jobs` refuses a job of more than 100,000 episodes, its environments times its repeats, with 422. `repeats` had no upper limit, and the server holds a job whole: every episode is queued when the job starts, about 2 kB of memory until it runs, and is sent with each read of the job. Queuing a million episodes took about 2 GB. Run a larger experiment as several jobs, one after another: the limit is per job, and the queued episodes of jobs waiting at once add up.
+
 - Stopping a `--headless` `deepgym build` stops the agent CLI it started. SIGTERM, SIGHUP (a closed terminal) and SIGQUIT ended the command at once and left the CLI running: a headless CLI has a session of its own and hears nothing the command is sent, so it went on calling its model and writing to the workspace with no build left to check its gym. Each of these signals now kills the CLI's process group, and the command exits 130, as it does on Ctrl-C. A signal the command was started to ignore, as SIGHUP is under `nohup`, is still ignored. A command killed with SIGKILL still cannot stop its CLI, and SIGTERM to an interactive build still ends only the command. See `docs/authoring/build-with-an-agent.md`.
 
 - `GET /api/traces/{trace_id}` says why the agent stopped, for the trace of a DeepGym UI job episode: `termination` is the episode's own value (`turn_budget`, `time_budget`, `cost_budget`, `output_limit` and the rest). So a truncated trace names the budget or output limit that ended it, and `session_done` when the environment's `max_steps` did. It is null for a trace no job episode was written to, while that episode runs, and when it failed.

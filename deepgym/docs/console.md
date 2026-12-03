@@ -17,7 +17,15 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
 ## Pages
 
 - **Environments:** search and filter the registry; open one to read its task, verifier,
-  reference solution and metadata.
+  reference solution and metadata. `GET /api/environments/{id}` also returns the hashes of
+  its files as they are now: `environment_sha256`, `task_sha256`, `verifier_sha256`,
+  `step_verifier_sha256` and `reference_sha256`, the values a trace of that environment
+  records in `provenance.env`, made the same way. `?variant=N` gives those of that variant
+  of a computer-use environment. `step_verifier_sha256` is null without a step verifier,
+  and `reference_sha256` without a reference solution, so for every multi-turn or
+  computer-use environment; a trace has `reference_sha256` only when its caller passed the
+  reference. All five are null when the definition can't be hashed (a file in a Harbor
+  task's build folder can't be read, say).
 - **Runs:** score a pasted solution or the reference against one environment or a small
   eval, on any provider (`local`, `docker`, `apple`, `daytona`, `modal`, `e2b`). Runs
   execute in the background; the run page shows per-case results and a diff against the

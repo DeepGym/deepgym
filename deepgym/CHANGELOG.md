@@ -27,6 +27,14 @@
 
 - The `deepgym qa` table explains its columns and cells in a legend, starts its count with `Environments:`, and prints where each report was saved (the directory once with `--all`).
 
+- `GET /api/environments/{id}` returns the hashes of the environment's files as they
+  are now: `environment_sha256`, `task_sha256`, `verifier_sha256`,
+  `step_verifier_sha256` and `reference_sha256`. They are the values a trace of that
+  environment (and that `variant`) records in `provenance.env`, made by the same
+  function. `step_verifier_sha256` is null without a step verifier and
+  `reference_sha256` without a reference solution. All five are null when the
+  definition can't be hashed.
+
 - `deepgym --version` prints the installed version.
 
 - `deepgym qa` and `deepgym run` refuse a name that is both a folder in the working directory and a registered environment, where `qa` used to test the folder without saying so: write `./NAME` for the folder, or run the command from another directory for the registered environment. `qa` exits 1 and `run` exits 2, and nothing runs. A name the registry knows but will not load is refused the same way: `deepgym.registry` now raises `UnknownEnvironmentError`, a `ValueError`, only for a path or a name no environment has. Both commands print the folder they use when a name is an existing folder (on stderr with `qa --json`). A folder's QA report is saved as `<name>-<digest>.json` and holds the folder's path as `folder`, so it no longer replaces the report of a registered environment, or of another folder, of the same name. `QAReport` gains that optional field, which is `null` for a registered environment, in `--json` output and in `approval.json`. A folder's report saved by an earlier version stays as `<name>.json` until you delete it.

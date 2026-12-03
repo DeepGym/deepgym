@@ -1,6 +1,8 @@
 """Tests for the console API: environments, runs, sandboxes and QA reports."""
 
 import json
+import os
+import shutil
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -8,17 +10,30 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from deepgym import registry
+from deepgym import DeepGym, registry
 from deepgym.console.db import connect
 from deepgym.console.run_store import RunStore
 from deepgym.console.schemas import RunSpec, RunSummary
+from deepgym.harbor import register_tasks
 from deepgym.models import RunResult
 from deepgym.qa.report import QACheck, QAReport, write_report
 from deepgym.sandboxes.apple import AppleContainer
 from deepgym.sandboxes.docker import DockerContainer
+from deepgym.traces import AgentMeta, load_trace
 from tests.console_client import make_client
 
 REVERSE_WRONG = 'def reverse_string(s: str) -> str:\n    return s\n'
+AGENT = AgentMeta(name='scripted')
+# A task whose image is built from its environment/ folder, which its hash reads.
+BUILT_TASK = Path(__file__).resolve().parent / 'fixtures' / 'harbor' / 'tasks' / 'hello-built'
+# The EnvFingerprint fields an environment's detail gives for its files as they are now.
+HASHES = {
+    'environment_sha256',
+    'task_sha256',
+    'verifier_sha256',
+    'step_verifier_sha256',
+    'reference_sha256',
+}
 
 
 @pytest.fixture()
@@ -26,6 +41,30 @@ def client(tmp_path: Path) -> TestClient:
     """Console allowed to run custom solutions locally."""
     with make_client(tmp_path, allow_local_exec=True) as test_client:
         yield test_client
+
+
+@pytest.fixture()
+def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A temp registry cache, so registering an environment never touches ~/.deepgym."""
+    folder = tmp_path / 'cache'
+    folder.mkdir()
+    monkeypatch.setattr(registry, '_get_cache_dir', lambda: folder)
+    return folder
+
+
+@pytest.fixture()
+def multi_turn_env(tmp_path: Path, cache: Path) -> str:
+    """Register a multi-turn environment in the temp registry cache; return its id."""
+    env_dir = tmp_path / 'fix_runs'
+    env_dir.mkdir()
+    (env_dir / 'task.md').write_text('Fix runs.py.\n', encoding='utf-8')
+    (env_dir / 'verifier.py').write_text('print(\'{"score": 1, "passed": true}\')\n')
+    (env_dir / 'metadata.json').write_text(
+        '{"type": "multi-turn", "max_steps": 5, "allowed_actions": ["bash", "done"]}'
+    )
+    (env_dir / 'reference_actions.json').write_text('[{"action_type": "done"}]')
+    registry.register_benchmark('mt', [env_dir], {'type': 'multi-turn', 'name': 'Fix runs'})
+    return 'mt/fix_runs'
 
 
 def _wait_finished(client: TestClient, run_id: str, timeout_s: float = 60) -> dict:
@@ -103,24 +142,12 @@ class TestEnvironments:
         assert session == (None, [], None)
 
     def test_registered_multi_turn_env_is_listed_with_its_session(
-        self, client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, client: TestClient, multi_turn_env: str
     ) -> None:
-        env_dir = tmp_path / 'fix_runs'
-        env_dir.mkdir()
-        (env_dir / 'task.md').write_text('Fix runs.py.\n', encoding='utf-8')
-        (env_dir / 'verifier.py').write_text('print(\'{"score": 1, "passed": true}\')\n')
-        (env_dir / 'metadata.json').write_text(
-            '{"type": "multi-turn", "max_steps": 5, "allowed_actions": ["bash", "done"]}'
-        )
-        (env_dir / 'reference_actions.json').write_text('[{"action_type": "done"}]')
-        monkeypatch.setattr(registry, '_get_cache_dir', lambda: tmp_path / 'cache')
-        (tmp_path / 'cache').mkdir()
-        registry.register_benchmark('mt', [env_dir], {'type': 'multi-turn', 'name': 'Fix runs'})
-
         listed = client.get('/api/environments?kind=multi-turn').json()
-        env = client.get('/api/environments/mt/fix_runs').json()
+        env = client.get(f'/api/environments/{multi_turn_env}').json()
 
-        assert [(row['id'], row['name']) for row in listed] == [('mt/fix_runs', 'Fix runs')]
+        assert [(row['id'], row['name']) for row in listed] == [(multi_turn_env, 'Fix runs')]
         assert (env['kind'], env['max_steps'], env['allowed_actions']) == (
             'multi-turn',
             5,
@@ -137,6 +164,70 @@ class TestEnvironments:
             'detail': "Environment 'no_such_env_xyz' not found. "
             'Run deepgym list to see the registered names.'
         }
+
+    def test_detail_hashes_are_those_a_trace_of_it_records(
+        self, client: TestClient, multi_turn_env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(client.app.state.trace_dir))
+        env = registry.load_environment(multi_turn_env)
+        with DeepGym(mode='local').trace(env, AGENT, variant=0) as tr:
+            tr.start()
+        recorded = load_trace(tr.path).provenance.env
+
+        detail = client.get(f'/api/environments/{multi_turn_env}').json()
+
+        assert {field: detail[field] for field in HASHES} == recorded.model_dump(include=HASHES)
+        # It has no step verifier and no reference solution: null, as the trace has them.
+        assert (detail['step_verifier_sha256'], detail['reference_sha256']) == (None, None)
+
+    def test_detail_hashes_the_reference_solution_as_a_trace_given_it_does(
+        self, client: TestClient
+    ) -> None:
+        env = registry.load_environment('coin_change')
+        dg = DeepGym(mode='local')
+        traced = dg.provenance(env, AGENT, reference=env.reference_solution).env
+
+        detail = client.get('/api/environments/coin_change').json()
+
+        assert {field: detail[field] for field in HASHES} == traced.model_dump(include=HASHES)
+        assert detail['reference_sha256'] is not None
+        assert detail['step_verifier_sha256'] is None  # single-turn: no step verifier
+
+    def test_detail_hashes_differ_by_variant(self, client: TestClient) -> None:
+        env = registry.load_environment('signup_form', variant=3)
+        traced = DeepGym(mode='local').provenance(env, AGENT, variant=3).env
+
+        first, fourth = (
+            client.get(f'/api/environments/signup_form?variant={variant}').json()
+            for variant in (0, 3)
+        )
+
+        # A variant fills the task's placeholders and the verifier's PARAMS.
+        for field in ('environment_sha256', 'task_sha256', 'verifier_sha256'):
+            assert first[field] != fourth[field], field
+        assert {field: fourth[field] for field in HASHES} == traced.model_dump(include=HASHES)
+        # Its reference is a scripted episode, not a solution, so it has no reference hash.
+        assert (fourth['step_verifier_sha256'], fourth['reference_sha256']) == (None, None)
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason='root can read any file')
+    @pytest.mark.usefixtures('cache')
+    def test_detail_of_an_env_that_cannot_be_hashed_has_no_hashes(
+        self, client: TestClient, tmp_path: Path
+    ) -> None:
+        task = shutil.copytree(BUILT_TASK, tmp_path / 'hello-built')
+        register_tasks('fx', [task])
+        dockerfile = task / 'environment' / 'Dockerfile'
+        dockerfile.chmod(0o000)  # read by the hash of the definition, never to load it
+
+        try:
+            response = client.get('/api/environments/fx/hello-built')
+        finally:
+            dockerfile.chmod(0o644)
+
+        assert response.status_code == 200
+        detail = response.json()
+        assert detail['task'] and detail['verifier']
+        assert {field: detail[field] for field in HASHES} == dict.fromkeys(HASHES)
 
 
 class TestRuns:

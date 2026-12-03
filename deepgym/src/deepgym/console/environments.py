@@ -2,17 +2,31 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, HTTPException, Query
+from pydantic_core import PydanticSerializationError
 
 from deepgym.console.schemas import EnvironmentDetail, EnvironmentSummary, EnvKind
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.registry import entry_label, list_environments, load_environment
+from deepgym.traces import EnvFingerprint
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix='/environments', tags=['environments'])
 
 _KINDS: dict[str, EnvKind] = {'computer-use': 'computer-use', 'multi-turn': 'multi-turn'}
 # Fields of an environment not in the registry that stand in for its registry entry.
 _ENTRY_FIELDS = {'name', 'type', 'difficulty', 'domain', 'tags'}
+# The fields of a trace's EnvFingerprint that an environment's detail gives for its files.
+_HASH_FIELDS = {
+    'environment_sha256',
+    'task_sha256',
+    'verifier_sha256',
+    'step_verifier_sha256',
+    'reference_sha256',
+}
 
 
 def summarize(entry: dict) -> EnvironmentSummary:
@@ -68,10 +82,13 @@ def list_envs(
 
 @router.get('/{name:path}', response_model=EnvironmentDetail)
 def get_env(name: str, variant: int = Query(0, ge=0)) -> EnvironmentDetail:
-    """Return an environment's task, verifier source, reference and metadata.
+    """Return an environment's task, verifier source, reference, metadata and file hashes.
 
     A single-turn env's reference is a solution; a multi-turn or computer-use env's is a
-    scripted episode, shown with the actions its agent may take and its step limit.
+    scripted episode, shown with the actions its agent may take and its step limit. The
+    hashes are those a trace of this variant records, made by the same function; an
+    environment that can't be hashed (a file in a Harbor task's build folder can't be
+    read, say) has none.
     """
     env = load_or_404(name, variant)
     entry = next((e for e in list_environments() if entry_label(e) == name), None)
@@ -85,12 +102,20 @@ def get_env(name: str, variant: int = Query(0, ge=0)) -> EnvironmentDetail:
             'allowed_actions': sorted(env.allowed_actions),
             'max_steps': env.max_steps,
         }
+    reference = reference_solution(env)
+    try:
+        hashes = EnvFingerprint.of(env, reference=reference).model_dump(include=_HASH_FIELDS)
+    except PydanticSerializationError as exc:
+        # The serializer's own error, without pydantic's wrapper.
+        logger.warning('Cannot hash environment %s: %s', name, exc.__cause__ or exc)
+        hashes = {}
     return EnvironmentDetail(
         **summary.model_dump(),
         variant=variant,
         task=env.task,
         verifier=verifier,
-        reference=reference_solution(env),
+        reference=reference,
         metadata=entry or {},
         **session,
+        **hashes,
     )

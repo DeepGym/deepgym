@@ -76,7 +76,8 @@ class EnvironmentSummary(BaseModel):
 
 
 class EnvironmentDetail(EnvironmentSummary):
-    """An environment with its task, verifier source and reference solution."""
+    """An environment with its task, verifier source, reference solution and the hashes of
+    its files as they are now."""
 
     variant: int = 0
     task: str
@@ -96,6 +97,25 @@ class EnvironmentDetail(EnvironmentSummary):
     """A multi-turn or computer-use env's step limit; None without one, and for single-turn."""
 
     metadata: dict[str, object] = Field(default_factory=dict)
+
+    environment_sha256: str | None = None
+    """Hash of the whole definition of this variant. This and the four hashes below are the
+    ones a trace of it records in ``provenance.env``, made the same way
+    (:meth:`deepgym.traces.EnvFingerprint.of`). All five are None when the definition can't
+    be hashed (a file in a Harbor task's build folder can't be read, say)."""
+
+    task_sha256: str | None = None
+    """Hash of ``task``."""
+
+    verifier_sha256: str | None = None
+    """Hash of ``verifier``."""
+
+    step_verifier_sha256: str | None = None
+    """None without a step verifier, which a single-turn env never has."""
+
+    reference_sha256: str | None = None
+    """Hash of ``reference``; None without one, so for every multi-turn or computer-use env.
+    A trace records it only when its caller passed the reference."""
 
 
 class RunCreate(BaseModel):

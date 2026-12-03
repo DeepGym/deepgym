@@ -88,6 +88,10 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
 - **Sandboxes:** live `deepgym-*` containers from Docker and Apple `container`, with kill.
   Cloud sandboxes are not listed.
 - **QA:** the reports `deepgym qa` writes to `~/.deepgym/qa/` (or `$DEEPGYM_QA_DIR`).
+  `GET /api/qa/rules` answers `{"rules_version": N}`, the QA rules version of the running
+  build. Each report in `GET /api/qa` carries the version it was written under as
+  `rules_version`, null if it has none. A report whose version is not the build's was
+  written under other rules; see [approvals](authoring/approvals.md) for what that means.
 
 ## Storage and execution
 

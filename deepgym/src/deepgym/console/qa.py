@@ -1,4 +1,5 @@
-"""QA routes: the per-environment reports ``deepgym qa`` writes (see deepgym.qa.report)."""
+"""QA routes: the per-environment reports ``deepgym qa`` writes, and the rules version of
+this build (see deepgym.qa.report)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,8 @@ from fastapi import APIRouter
 from pydantic import ValidationError
 
 from deepgym.console.deps import QADirDep
-from deepgym.qa.report import QAReport
+from deepgym.console.schemas import QARules
+from deepgym.qa.report import QA_RULES_VERSION, QAReport
 
 logger = logging.getLogger(__name__)
 
@@ -32,3 +34,9 @@ def load_reports(qa_dir: Path) -> list[QAReport]:
 def list_reports(qa_dir: QADirDep, environment: str | None = None) -> list[QAReport]:
     """List QA reports, newest first, optionally for one environment."""
     return [r for r in load_reports(qa_dir) if environment in (None, r.environment)]
+
+
+@router.get('/rules', response_model=QARules)
+def current_rules() -> QARules:
+    """Tell the UI the QA rules version of this build, to mark a report written under another."""
+    return QARules(rules_version=QA_RULES_VERSION)

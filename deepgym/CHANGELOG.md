@@ -32,6 +32,8 @@
 
 - `deepgym run ENV --solution FILE` scores a solution against an environment folder or a registered environment, with the support files, timeouts and verifier mode its `metadata.json` names. Use it for a folder from `deepgym new`: `--task` and `--verifier` alone leave out `variants.py`, so that run ends in `ERROR (import_error)`. The two flags still work without `ENV`, and `--timeout` replaces the environment's own only when passed.
 
+- `GET /api/qa/rules` answers `{"rules_version": N}`, the QA rules version of the running build, so the DeepGym UI can mark a saved report written under other rules. Each report in `GET /api/qa` already carries its own `rules_version`, null when it has none, and that route answers as before.
+
 - `deepgym run` exits 0 on PASS, 1 on FAIL and 2 when the run got no verdict, which includes an environment that cannot be loaded or run. It used to exit 0 whatever the result.
 
 - `deepgym new` says in its first line that the folder holds the `longest_run` example, and the example's `task.md` is headed `Longest run` instead of the name you gave.

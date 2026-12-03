@@ -563,3 +563,15 @@ class TestQA:
 
     def test_missing_dir_is_empty(self, client: TestClient) -> None:
         assert client.get('/api/qa').json() == []
+
+    def test_rules_gives_the_version_this_build_stamps_on_its_reports(
+        self, client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
+        write_report(QAReport.from_run('fizzbuzz', []))
+
+        rules = client.get('/api/qa/rules')
+        (report,) = client.get('/api/qa').json()
+
+        assert rules.status_code == 200
+        assert rules.json() == {'rules_version': report['rules_version']}

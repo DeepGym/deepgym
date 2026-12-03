@@ -339,6 +339,14 @@ class ProviderSandboxes(BaseModel):
     sandboxes: list[RunningSandbox] = Field(default_factory=list)
 
 
+class QARules(BaseModel):
+    """The QA rules this build of deepgym checks under."""
+
+    rules_version: int
+    """``deepgym.qa.report.QA_RULES_VERSION``. A report whose own ``rules_version`` is
+    another number, or None, was not written under these rules."""
+
+
 def _distinct(environments: list[str]) -> list[str]:
     """Reject an environment listed twice in one task set."""
     repeated = sorted(env for env, count in Counter(environments).items() if count > 1)

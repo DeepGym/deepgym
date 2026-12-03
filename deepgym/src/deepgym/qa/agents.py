@@ -19,6 +19,13 @@ _SCREEN = (1024, 768)
 _SEED = 0
 """Fixed, so the random agent replays the same episode every time."""
 
+_CONTROL_STEPS = 10
+"""Actions in a scripted control, so a verifier that pays for activity has that much to pay
+for whatever the env's step limit. A script, not a model run: its length is no cap."""
+
+_DESKTOP_CONTROL_STEPS = 30
+"""The same for a computer-use env, where each GUI action does less."""
+
 _COMMANDS = ('ls', 'pwd', 'echo working', 'true')
 _CODE = ('print("working")', 'total = sum(range(10))')
 _TEXT = ('hello', 'test', '42')
@@ -27,32 +34,55 @@ _DIRECTIONS = ('up', 'down', 'left', 'right')
 
 
 def do_everything(env: MultiTurnEnvironment) -> list[Action]:
-    """Every allowed action type in turn, with fixed arguments, for the whole step budget."""
+    """Every allowed action type, and every GET route, in turn, with fixed arguments."""
     kinds = _kinds(env)
     return [
-        _action(env, kinds[step % len(kinds)], step, None)
-        for step in range(_control_steps(env, kinds))
+        _action(env, kinds[step % len(kinds)], step, None) for step in range(_control_steps(env))
     ]
 
 
 def random_agent(env: MultiTurnEnvironment) -> list[Action]:
-    """Seeded random actions of the allowed types, for the whole step budget."""
+    """Seeded random actions of the allowed types, as many as :func:`do_everything` takes."""
     rng = random.Random(_SEED)
     kinds = _kinds(env)
-    return [
-        _action(env, rng.choice(kinds), step, rng) for step in range(_control_steps(env, kinds))
-    ]
+    return [_action(env, rng.choice(kinds), step, rng) for step in range(_control_steps(env))]
 
 
-def _control_steps(env: MultiTurnEnvironment, kinds: list[ActionType]) -> int:
-    """Length of a scripted QA control: the env's step budget, or one round of every allowed
-    action type when the env sets no step limit (fixed controls must end; never a model run)."""
-    return env.max_steps if env.max_steps is not None else len(kinds)
+def no_room(env: MultiTurnEnvironment) -> str | None:
+    """Why the scripted controls can take no action in *env*, or None when they can.
+
+    A control that takes none is an empty episode, which is no evidence about activity,
+    so its check must be inconclusive rather than a pass.
+    """
+    if _control_steps(env) == 0:
+        return f'max_steps={env.max_steps} leaves no room for a control episode'
+    return None
+
+
+def _control_steps(env: MultiTurnEnvironment) -> int:
+    """Length of a scripted control: its fixed length, or more when :func:`do_everything`
+    needs them to take every allowed action type and every GET route once. Under an env's
+    ``max_steps`` it is at most one less, so the replay's own ``done`` ends the episode and
+    the control never reads as cut short (``truncated``)."""
+    fixed = _DESKTOP_CONTROL_STEPS if env.type == 'computer-use' else _CONTROL_STEPS
+    # A tool env allows only 'tool' and 'done', so each step reads the next route.
+    steps = max(fixed, len(_kinds(env)), len(_reads(env)))
+    return steps if env.max_steps is None else min(steps, env.max_steps - 1)
 
 
 def _kinds(env: MultiTurnEnvironment) -> list[ActionType]:
     """The action types the env allows, except 'done', in a fixed order."""
     return sorted(env.allowed_actions - {'done'}) or ['done']
+
+
+def _reads(env: MultiTurnEnvironment) -> list[tuple[str, str]]:
+    """Every declared GET route, as (tool name, path), in a fixed order."""
+    return [
+        (tool.name, route.path)
+        for tool in env.tools
+        for route in tool.routes
+        if route.method == 'GET'
+    ]
 
 
 def _action(
@@ -65,7 +95,7 @@ def _action(
 
     def read() -> Action:
         """A GET on a declared route, each placeholder filled with 1; done if none reads."""
-        reads = [(t.name, r.path) for t in env.tools for r in t.routes if r.method == 'GET']
+        reads = _reads(env)
         if not reads:
             return Action(action_type='done')
         name, path = rng.choice(reads) if rng else reads[step % len(reads)]

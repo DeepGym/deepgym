@@ -282,7 +282,7 @@ class EnvMetadata(BaseModel):
     image: str | None = None
     snapshot: str | None = None
     """Multi-turn and computer-use envs: the Daytona snapshot their sessions boot."""
-    max_steps: int | None = Field(default=10, ge=1)  # None: no step limit
+    max_steps: int | None = Field(default=None, ge=1)  # None: no step limit
     timeout_per_step: int = Field(default=30, ge=1)
     repo_dir: str | None = None
     """Image-based repo patch envs (test_patch.diff): where the repo lives in the image."""
@@ -642,8 +642,10 @@ class MultiTurnEnvironment(BaseModel):
     final_verifier_code: str = ''
     """Verifier run at the end to compute final score."""
 
-    max_steps: int | None = Field(default=10, ge=1)  # None: no step limit
-    """Maximum number of steps before forced termination."""
+    max_steps: int | None = Field(default=None, ge=1)
+    """Steps after which the episode ends; None (the default) sets no limit, so an agent's
+    run is bounded only by what its caller sets (its ``Budget``). An episode that ends at
+    this limit without the agent ending it is graded with ``truncated`` set."""
 
     timeout_per_step: int = Field(default=30, ge=1)
     """Timeout per individual step in seconds."""

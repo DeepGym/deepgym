@@ -16,7 +16,7 @@ from deepgym.factory.patch_controls import isolated_hunk_controls
 from deepgym.factory.scaffold_controls import SCAFFOLD_CONTROL_PREFIX, scaffold_zero_controls
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.qa import QACheck, QAOptions, QAReport, run_qa
-from deepgym.qa.agents import do_everything
+from deepgym.qa.agents import do_everything, no_room
 from deepgym.qa.checks import stub_solution
 from deepgym.qa.controls import BUILDER_BASELINE, BUILDER_UNRELATED_EDIT
 from deepgym.qa.episode_mutants import coding_episode
@@ -190,6 +190,8 @@ def _patch_shortcuts(env: Environment) -> dict[Path, str]:
 def _shortcuts(folder: Path, env: Environment | MultiTurnEnvironment) -> dict[Path, str]:
     """Build baseline answers independently of the authored shortcut."""
     if isinstance(env, MultiTurnEnvironment):
+        if reason := no_room(env):
+            raise ValueError(reason)
         actions = do_everything(env)
         if not any(action.action_type != 'done' for action in actions):
             raise ValueError('the allowed actions provide no busy episode distinct from quitting')

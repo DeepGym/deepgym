@@ -83,8 +83,16 @@ one per variant) replays it for `reference_passes` and `deterministic`, then run
 scripted agents that act without working on the task, each of which must earn nothing:
 
 - `empty_fails` quits at once.
-- `busy_fails` uses every allowed action in turn, for the whole step budget.
-- `random_fails` acts at random (seeded), for the whole step budget.
+- `busy_fails` uses every allowed action type in turn, and reads every declared GET route.
+- `random_fails` acts at random (seeded), drawing the action types at random.
+
+Both take 10 actions (30 in a computer-use environment), or more when `busy_fails` needs
+them to use every allowed action type and every GET route once. The environment's
+`max_steps` does not set this length, but under a lower one they take `max_steps - 1`
+actions, so their own `done` ends the episode and it is never cut short (`truncated`).
+With `max_steps` 1 that leaves no action, so both checks are inconclusive.
+An authored control with `max_steps` or more actions is cut short, and its check is
+inconclusive.
 
 A verifier that pays for activity instead of the outcome fails. Computer-use envs need a
 desktop, so they run with `--mode daytona` and are skipped elsewhere. Multi-turn envs

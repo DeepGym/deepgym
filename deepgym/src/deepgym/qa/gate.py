@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.integrations.zai import ZaiChatClient
 from deepgym.models import REFERENCE_ACTIONS, Environment, MultiTurnEnvironment, RunResult
-from deepgym.qa.agents import do_everything, random_agent
+from deepgym.qa.agents import do_everything, no_room, random_agent
 from deepgym.qa.checks import (
     earns_nothing,
     episode,
@@ -158,14 +158,21 @@ def _multi_turn_checks(
     """Replay the reference episode, then scripted agents that must earn nothing.
 
     empty_fails is an agent that quits at once, busy_fails one that uses every
-    allowed action in turn and random_fails one that acts at random (seeded), each for
-    the whole step budget without working on the task.
+    allowed action in turn and random_fails one that acts at random (seeded), the last
+    two for a fixed number of actions (see :mod:`deepgym.qa.agents`) without working
+    on the task.
     """
     actions = env.reference_actions or []
     results = episode_results(env, actions, dg, options.reruns)
     checks = run_verdicts(results, 1 + options.reruns)
-    checks.append(earns_nothing('busy_fails', episode(env, do_everything(env), dg)))
-    checks.append(earns_nothing('random_fails', episode(env, random_agent(env), dg)))
+    if reason := no_room(env):
+        checks += [
+            QACheck(name=name, status='inconclusive', details=reason)
+            for name in ('busy_fails', 'random_fails')
+        ]
+    else:
+        checks.append(earns_nothing('busy_fails', episode(env, do_everything(env), dg)))
+        checks.append(earns_nothing('random_fails', episode(env, random_agent(env), dg)))
     # Named as skipped, so the report's not_run says what this evidence leaves out.
     skipped = {
         'stub_fails': 'a multi-turn reference is a list of actions; there is no stub',

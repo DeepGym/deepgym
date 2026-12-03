@@ -492,7 +492,7 @@ class TestProvenance:
     def test_hash_tracks_content_not_spelling(self) -> None:
         base = environment_sha256(ENV)
 
-        assert environment_sha256(ENV.model_copy(update={'max_steps': 10})) == base
+        assert environment_sha256(ENV.model_copy(update={'max_steps': None})) == base
         assert environment_sha256(ENV.model_copy(update={'setup_script': 'true'})) != base
         assert environment_sha256(ENV.model_copy(update={'final_verifier_code': 'x'})) != base
 

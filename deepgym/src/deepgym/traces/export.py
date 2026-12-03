@@ -27,6 +27,8 @@ Row shapes (``rows=``):
   arbitrary nested CLI event shapes, and a tool action's ``action.arguments`` is one JSON
   string.
 
+Every row carries ``truncated``: the run was cut short (a budget, the output limit or the
+environment's ``max_steps``), so its last step's done flag doesn't mean the agent finished.
 Every row carries ``has_verdict``, and its ``score``/``reward`` and ``passed`` are null
 without one, so a failed sandbox or verifier never reads as a scored 0. ``only_valid``
 drops those traces instead. ATIF writes one document per trace (see :mod:`.atif`).
@@ -117,6 +119,7 @@ def rl_row(trace: Trace) -> Row | None:
         'cost_usd': trace.cost_usd,
         'usage_complete': trace.usage_complete,
         'has_verdict': trace.has_verdict,
+        'truncated': _truncated(trace),
     }
 
 
@@ -133,6 +136,7 @@ def summary_row(trace: Trace) -> Row:
         'provider': provenance.provider,
         'status': trace.status,
         'has_verdict': trace.has_verdict,
+        'truncated': _truncated(trace),
         'score': None if verdict is None else verdict.score,
         'passed': None if verdict is None else verdict.passed,
         'steps': len(trace.steps),
@@ -142,6 +146,11 @@ def summary_row(trace: Trace) -> Row:
         'started_at': provenance.started_at.isoformat(),
         'trace': trace.model_dump_json(),
     }
+
+
+def _truncated(trace: Trace) -> bool:
+    """Whether the trace's final result says the run was cut short."""
+    return trace.result is not None and trace.result.truncated
 
 
 def _usage(usage: Usage | None) -> Row | None:
@@ -252,6 +261,7 @@ def _schema(rows: RowShape) -> pa.Schema:
             ('provider', pa.string()),
             ('status', pa.string()),
             ('has_verdict', pa.bool_()),
+            ('truncated', pa.bool_()),
             ('score', pa.float64()),
             ('passed', pa.bool_()),
             ('steps', pa.int64()),
@@ -310,4 +320,5 @@ def _schema(rows: RowShape) -> pa.Schema:
         ('cost_usd', pa.float64()),
         ('usage_complete', pa.bool_()),
         ('has_verdict', pa.bool_()),
+        ('truncated', pa.bool_()),
     ])  # fmt: skip

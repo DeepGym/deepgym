@@ -98,7 +98,7 @@ class TestEnvironmentModels:
 
     def test_multi_turn_defaults(self) -> None:
         env = MultiTurnEnvironment(task='t')
-        assert env.max_steps == 10
+        assert env.max_steps is None
         assert env.desktop is False
         assert env.allowed_actions == {'code', 'bash', 'write_file', 'done'}
 
@@ -112,6 +112,7 @@ class TestEnvironmentModels:
         assert env.desktop is True
         assert 'bash' not in env.allowed_actions
         assert {'click', 'type', 'key', 'done'} <= env.allowed_actions
+        assert env.max_steps is None
 
     def test_min_steps_validation(self) -> None:
         with pytest.raises(ValidationError):
@@ -164,9 +165,42 @@ class TestLocalEpisodes:
             calls.append(obs)
             return Action(content='print("working")')
 
-        trajectory, _ = dg.run_episode(env, agent)
+        trajectory, result = dg.run_episode(env, agent)
         assert len(calls) == 2
         assert len(trajectory.steps) == 2
+        # The verifier still grades the state reached; the limit, not the agent, ended it.
+        assert (result.has_verdict, result.passed, result.truncated) == (True, True, True)
+
+    def test_done_at_the_step_limit_is_not_truncated(self, dg: DeepGym) -> None:
+        env = MultiTurnEnvironment(task='t', max_steps=2, final_verifier_code=PASS_VERIFIER)
+        agent = _scripted(Action(action_type='bash', content='true'), Action(action_type='done'))
+        _, result = dg.run_episode(env, agent)
+        assert result.passed and not result.truncated
+
+    def test_the_default_does_not_cut_a_68_step_run(self, dg: DeepGym) -> None:
+        env = MultiTurnEnvironment(task='t', final_verifier_code=PASS_VERIFIER)
+        work = [Action(action_type='bash', content='true')] * 68
+        trajectory, result = dg.run_episode(env, _scripted(*work, Action(action_type='done')))
+        assert len(trajectory.steps) == 69
+        assert result.passed and not result.truncated
+
+    def test_a_traced_step_limit_ending_is_truncated_in_trace_and_screen(
+        self, dg: DeepGym, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from deepgym.screen import ScreenAttempt
+        from deepgym.traces import load_trace
+
+        monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
+        env = MultiTurnEnvironment(task='t', max_steps=1, final_verifier_code=PASS_VERIFIER)
+        with dg.trace(env, AgentMeta(name='scripted')) as traced:
+            traced.start()
+            traced.step(Action(action_type='bash', content='true'))
+            traced.score()
+
+        recorded = load_trace(traced.path).result
+        assert recorded is not None and recorded.truncated and recorded.passed
+        attempt = ScreenAttempt.from_result(recorded, 't', termination_reason='session_done')
+        assert (attempt.score, attempt.passed, attempt.truncated) == (1.0, True, True)
 
     def test_no_final_verifier_scores_zero(self, dg: DeepGym) -> None:
         env = MultiTurnEnvironment(task='t', max_steps=1)

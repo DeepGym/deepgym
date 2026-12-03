@@ -1,5 +1,6 @@
 """Exercise evidence specific to the agent authoring gate using local QA controls."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -183,3 +184,20 @@ def test_builder_persists_busy_episode(tmp_path: Path) -> None:
     assert parse_actions(control) == do_everything(load_environment_dir(gym))
     check = next(c for c in report.checks if c.name == 'controls')
     assert check.passed and '1 must_fail and 1 must_zero' in check.details
+
+
+def test_builder_names_a_step_limit_that_leaves_no_busy_episode(tmp_path: Path) -> None:
+    gym = scaffold('cramped', 'multi-turn', tmp_path)
+    metadata = json.loads((gym / 'metadata.json').read_text())
+    (gym / 'metadata.json').write_text(json.dumps(metadata | {'max_steps': 1}))
+    note = tmp_path / 'SOURCE.md'
+    note.write_text('QA plumbing fixture for a multi-turn episode.')
+
+    report = gate_build(gym, 'local', note)
+
+    checks = {c.name: c for c in report.checks}
+    reason = 'max_steps=1 leaves no room for a control episode'
+    assert not report.passed
+    for name in ('busy_fails', 'random_fails'):
+        assert (checks[name].status, checks[name].details) == ('inconclusive', reason)
+    assert not any('no busy episode' in c.details for c in report.checks)

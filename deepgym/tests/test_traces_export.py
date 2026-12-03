@@ -230,6 +230,25 @@ class TestExporters:
             start.screenshot,
         )
 
+    def test_an_episode_the_step_limit_ended_is_truncated_in_its_rows(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))
+        passes = 'import json\nprint(json.dumps({"score": 1.0, "passed": True}))\n'
+        env = MultiTurnEnvironment(task='t', max_steps=1, final_verifier_code=passes)
+        with DeepGym(mode='local').trace(env, AgentMeta(name='scripted')) as traced:
+            traced.start()
+            traced.step(Action(action_type='bash', content='true'), [_reply('run true')])
+            traced.score()
+        trace = load_trace(traced.path)
+        assert trace.steps[-1].observation.done  # ended by the limit, not by the agent
+
+        for fmt, rows in [('jsonl', 'rl'), ('parquet', 'rl'), ('parquet', 'trace')]:
+            out = tmp_path / f'{rows}.{fmt}'
+            export_traces([trace], fmt, out, rows=rows)
+            (row,) = _rows(out, fmt)
+            assert (row['truncated'], row['passed']) == (True, True), (fmt, rows)
+
     def test_only_valid_drops_unjudged_traces(self, tmp_path: Path) -> None:
         out = tmp_path / 'valid.jsonl'
 

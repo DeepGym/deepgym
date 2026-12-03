@@ -37,9 +37,12 @@ print(result.score, result.has_verdict)
 - Shell actions are `code` (Python), `bash` and `write_file` (`path` relative to the work
   directory), plus `done`. Commands run under bash and report `exit_code` in the
   observation's metadata.
-- The episode ends on `done`, after `max_steps` (default 10), or when an action's output
-  has a line `DONE` (or a JSON line with `"done": true`). Each action has
-  `timeout_per_step` seconds (default 30); setup has `setup_timeout` (default 120).
+- The episode ends on `done`, or when an action's output has a line `DONE` (or a JSON
+  line with `"done": true`). An environment that sets `max_steps` also ends it after that
+  many steps; by default there is no step limit. An episode the limit ended is still
+  graded on the state it reached, with `truncated` set on the result and its trace. Each
+  action has `timeout_per_step` seconds (default 30); setup has `setup_timeout`
+  (default 120).
 - `trajectory` holds every (observation, action) pair and the step rewards.
 - One session runs one episode; open a new one per episode. Concurrent calls on a session
   queue up.

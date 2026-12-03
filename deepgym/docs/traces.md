@@ -166,6 +166,9 @@ deepgym traces export --format atif --out atif/ --only-valid        # ATIF docum
 - Export reads the DeepGym UI's database and the traces directory, or the sources named with
   `--db` and `--traces`. A trace stored in both is exported once, and refused if the
   copies disagree.
+- `--rows rl` rows and trace-shaped Parquet rows have `truncated`, true when the run was
+  cut short (a budget, the output limit or the environment's `max_steps`): its last
+  step's done flag then doesn't mean the agent finished.
 - A trace without a verdict is exported with `has_verdict: false`, or left out with
   `--only-valid`. `--rows rl` rows and trace-shaped Parquet rows give it a null reward;
   whole-trace JSONL and ATIF (under `extra.deepgym`) keep the result as recorded, with

@@ -1,15 +1,20 @@
 """Multi-turn QA: the reference episode replays at full marks, scripted agents earn nothing."""
 
+import json
 from pathlib import Path
 
 import pytest
 
+from deepgym.computer_use import ComputerUseEnvironment
 from deepgym.core import DeepGym
 from deepgym.factory.scaffold import scaffold
 from deepgym.models import Action, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.agents import _COMMANDS, do_everything, random_agent
-from deepgym.registry import load_environment
+from deepgym.qa.checks import episode
+from deepgym.qa.controls import BUILDER_BASELINE
+from deepgym.registry import load_environment, load_environment_dir
+from deepgym.tools import HttpRoute, HttpTool
 from tests.computer_use_trajectories import NAMES, reference, variants
 
 
@@ -80,13 +85,90 @@ def test_scripted_agents_use_every_allowed_action_harmlessly() -> None:
     shell = MultiTurnEnvironment(task='t', final_verifier_code='print(1)')
 
     busy = do_everything(env)
-    assert len(busy) == env.max_steps
+    assert len(busy) == env.max_steps - 1  # the replay's own done is the last step
     assert {action.action_type for action in busy} == env.allowed_actions - {'done'}
     assert random_agent(env) == random_agent(env)  # seeded: the same episode every run
     assert all(0 <= (a.x or 0) < 1024 and 0 <= (a.y or 0) < 768 for a in random_agent(env))
     actions = do_everything(shell) + random_agent(shell)
     commands = [a.content for a in actions if a.action_type == 'bash']
     assert commands and set(commands) <= set(_COMMANDS)
+
+
+def _tool_env(reads: int, **settings) -> MultiTurnEnvironment:
+    """An env with *reads* GET routes and one POST route on a single tool."""
+    routes = (
+        *(HttpRoute(method='GET', path=f'/r{n}/{{id}}') for n in range(reads)),
+        HttpRoute(method='POST', path='/write'),
+    )
+    app = HttpTool(name='app', description='d', base_url='http://127.0.0.1:8080', routes=routes)
+    return MultiTurnEnvironment(
+        task='t', allowed_actions=frozenset({'tool', 'done'}), tools=(app,), **settings
+    )
+
+
+@pytest.mark.parametrize(
+    ('env', 'length'),
+    [
+        (MultiTurnEnvironment(task='t'), 10),
+        (MultiTurnEnvironment(task='t', max_steps=100), 10),
+        (ComputerUseEnvironment(task='t'), 30),
+        (_tool_env(2), 10),
+        (_tool_env(12), 12),  # longer, to read every route once
+    ],
+)
+def test_controls_have_a_fixed_length_and_take_every_action_and_route(
+    env: MultiTurnEnvironment, length: int
+) -> None:
+    busy = do_everything(env)
+
+    assert len(busy) == len(random_agent(env)) == length
+    assert {action.action_type for action in busy} == env.allowed_actions - {'done'}
+    reads = {action.arguments['path'] for action in busy if action.action_type == 'tool'}
+    gets = {r.path.replace('{id}', '1') for t in env.tools for r in t.routes if r.method == 'GET'}
+    assert reads == gets
+
+
+def test_a_lower_step_limit_shortens_the_controls_to_end_by_their_own_done(
+    local_dg: DeepGym,
+) -> None:
+    zero = 'import json\nprint(json.dumps({"score": 0.0, "passed": False}))\n'
+    env = MultiTurnEnvironment(task='t', max_steps=3, final_verifier_code=zero)
+
+    assert len(do_everything(_tool_env(12, max_steps=3))) == 2
+    for control in (do_everything(env), random_agent(env)):
+        assert len(control) == 2
+        result = episode(env, control, local_dg)
+        assert result.has_verdict and not result.truncated
+
+
+def test_controls_with_no_room_to_act_are_inconclusive(local_dg: DeepGym) -> None:
+    zero = 'import json\nprint(json.dumps({"score": 0.0, "passed": False}))\n'
+    env = MultiTurnEnvironment(task='t', max_steps=1, final_verifier_code=zero)
+
+    checks = run_qa_on(env, local_dg)
+
+    for name in ('busy_fails', 'random_fails'):
+        assert checks[name].status == 'inconclusive'
+        assert checks[name].details == 'max_steps=1 leaves no room for a control episode'
+
+
+@pytest.mark.parametrize('max_steps', [None, 10])
+def test_the_builder_baseline_replays_cleanly_under_an_author_step_limit(
+    tmp_path: Path, local_dg: DeepGym, max_steps: int | None
+) -> None:
+    """Gyms from the old template set max_steps 10; the baseline must still be judged."""
+    path = scaffold('env', 'multi-turn', tmp_path)
+    if max_steps is not None:
+        metadata = json.loads((path / 'metadata.json').read_text())
+        (path / 'metadata.json').write_text(json.dumps(metadata | {'max_steps': max_steps}))
+    actions = do_everything(load_environment_dir(path))
+    baseline = path / 'controls' / 'must_fail' / BUILDER_BASELINE
+    baseline.parent.mkdir(parents=True, exist_ok=True)
+    baseline.write_text(json.dumps([a.model_dump(exclude_defaults=True) for a in actions]) + '\n')
+
+    controls = _by_name(run_qa(path, local_dg, QAOptions(reruns=0)))['controls']
+
+    assert controls.status == 'pass', controls.details
 
 
 def test_computer_use_envs_carry_their_reference_episode_but_never_hand_it_out() -> None:
@@ -133,13 +215,3 @@ def test_computer_use_qa_replays_on_a_desktop(monkeypatch: pytest.MonkeyPatch) -
 
     assert report.status == 'inconclusive', report.checks
     assert set(report.ran) >= {'reference_passes', 'busy_fails', 'random_fails'}
-
-
-def test_scripted_controls_end_without_a_step_limit():
-    from deepgym.qa.agents import _kinds, do_everything, random_agent
-
-    env = MultiTurnEnvironment(
-        name='no-limit', task='t', max_steps=None, final_verifier_code='print(1)'
-    )
-    kinds = _kinds(env)
-    assert len(do_everything(env)) == len(kinds) == len(random_agent(env))

@@ -1259,6 +1259,10 @@ class Session:
         as a step. Only an explicit ``done`` ends an episode of tool actions: their output
         is the app's, so a DONE line in it never does.
 
+        An environment's ``max_steps``, when set, ends the episode after that step. If the
+        agent did not end it there itself, :meth:`score` still grades the state reached,
+        with ``truncated`` set.
+
         ``timeout`` bounds agent execution and the following screenshot by one remaining
         wall-time deadline. Desktop overrides require SandboxBackend. Verifier time is
         separate; provider transport can take its own cleanup grace after a deadline.
@@ -1305,11 +1309,11 @@ class Session:
             except BaseException as exc:
                 self._end(action, None, exc)
                 raise
-            done = (
-                action.action_type == 'done'
-                or (action.action_type != 'tool' and _signals_done(output))
-                or (self._env.max_steps is not None and self._step >= self._env.max_steps)
+            finished = action.action_type == 'done' or (
+                action.action_type != 'tool' and _signals_done(output)
             )
+            at_limit = self._env.max_steps is not None and self._step >= self._env.max_steps
+            done = finished or at_limit
             observation: Observation | None = None
             try:
                 observation = self._observe(
@@ -1322,6 +1326,8 @@ class Session:
                 raise
             if action.action_type == 'done' and action.content:
                 self._reply = action.content
+            if at_limit and not finished:  # the step limit ended it, not the agent
+                self._cut_short = True
             self._record(action, observation, reward=reward, done=done)
             return StepResult(observation, reward, done)
 
@@ -1468,7 +1474,8 @@ class Session:
 
     def cut_short(self) -> None:
         """Mark the episode as cut short by its harness (a turn, time or cost budget or the
-        output limit ran out): :meth:`score` still grades it, with ``truncated`` set."""
+        output limit ran out): :meth:`score` still grades it, with ``truncated`` set. An
+        episode the environment's ``max_steps`` ended is marked by :meth:`step` itself."""
         with self._lock:
             self._cut_short = True
 

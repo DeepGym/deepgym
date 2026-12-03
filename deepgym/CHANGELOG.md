@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `GET /api/attempts` lists every attempt at any environment in one answer: the stored traces, each an attempt by its agent and model, and the DeepGym UI's solution runs, each by the reference solution or a pasted one. A row has the attempt's `solver`, `status`, verdict and score, its `title` (a trace's is its `GET /api/traces` row's; a solution run's is the registered environment's `name`, else its environment), and the `trace_id` or `run_id` that opens it. The list filters by `kind` (`model`, `reference`, `pasted`), environment, agent, model, verdict, status, provider and run group, and sorts and pages as `GET /api/traces` does. `counts` gives the attempts of each solver kind under the other filters, so a page can show one tab per kind with its total. A stored trace that is left out is reported as on `GET /api/traces`. `GET /api/traces` and `GET /api/runs` answer as before.
 - An agent episode that cannot go on because the provider ended a reply at a token limit
   is reported as cut short. The API tool and computer agents stop with the new
   `termination_reason` `token_limit`, and the session grades the state as it stood with

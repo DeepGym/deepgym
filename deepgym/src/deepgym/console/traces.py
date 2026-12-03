@@ -25,8 +25,10 @@ from deepgym.console.deps import (
 from deepgym.console.environments import gym_titles
 from deepgym.console.episode_store import EpisodeStore, HeldTraces
 from deepgym.console.schemas import (
+    StoredProblems,
     TraceDetail,
     TraceFilters,
+    TraceListRow,
     TracePage,
     TraceQA,
     TraceSort,
@@ -98,26 +100,42 @@ def list_traces(
     tie; a trace with no score, or no duration yet, comes after those that have one
     (:func:`~deepgym.console.trace_views.sorted_rows`).
 
-    A trace is listed as its detail shows it: its copies in the database and the traces
-    directory are merged the same way, and an id that detail answers 409 for is left out
-    of the rows, the total and the filter values, and reported under ``conflicts``.
+    A trace is listed as its detail shows it (:func:`stored_traces`), and an id that detail
+    answers 409 for is left out of the rows, the total and the filter values, and reported
+    under ``conflicts``.
+    """
+    rows, left_out = stored_traces(episodes, index)
+    found = sorted_rows([row for row in rows if filters.matches(row)], sort)
+    page = found[offset:] if limit is None else found[offset : offset + limit]
+    return TracePage(traces=page, total=len(found), facets=facets_of(rows), **left_out.model_dump())
+
+
+def stored_traces(
+    episodes: EpisodeStore, index: TraceIndex
+) -> tuple[list[TraceListRow], StoredProblems]:
+    """Return a row per stored trace, newest first, and every stored trace left out.
+
+    A trace's copies in the database and the traces directory are merged as its detail
+    merges them, so its row shows what the detail shows.
+
+    Args:
+        episodes: The console database's episodes, some recorded from a trace.
+        index: The traces directory.
+
+    Returns:
+        The rows, and the traces that never read as one trace or could not be read.
     """
     # ponytail: parses every stored trace per request; add summary columns if this gets slow.
     held = episodes.held_traces()
     scan = index.scan()
     # load_trace, not the TraceFiles cache: a list must not evict the trace being inspected.
     merged = merge_sources(held, scan, load_trace)
-    rows = listed_rows(merged, _titles(episodes, held))
-    found = sorted_rows([row for row in rows if filters.matches(row)], sort)
-    page = found[offset:] if limit is None else found[offset : offset + limit]
-    return TracePage(
-        traces=page,
-        total=len(found),
-        facets=facets_of(rows),
+    left_out = StoredProblems(
         conflicts=list(merged.conflicts),
         unreadable=list(held.unreadable),
         unreadable_files=unreadable_files(scan, merged, ()),
     )
+    return listed_rows(merged, _titles(episodes, held)), left_out
 
 
 @router.get(

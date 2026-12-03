@@ -115,7 +115,7 @@ def collect_attempts(
         attempts.append(
             Attempt(
                 environment=environment,
-                solver=Solver(kind='reference' if run.reference else 'pasted'),
+                solver=Solver.of_run(run),
                 score=run.score,
                 passed=run.passed,
                 steps=None,

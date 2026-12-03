@@ -3,6 +3,8 @@
 Trace files are listed from the shared :class:`~deepgym.console.trace_index.TraceIndex` and
 one is loaded in full from the file the index found for it; the console database's traces
 come whole from the episode store. :mod:`~deepgym.console.trace_source` merges the two.
+The attempts list (:mod:`~deepgym.console.attempts`) orders its rows and builds its facets
+with the same helpers.
 """
 
 from __future__ import annotations
@@ -10,13 +12,14 @@ from __future__ import annotations
 import base64
 import threading
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import get_args
+from typing import TypeVar, get_args
 
 from deepgym.console.db import verdict_columns
 from deepgym.console.schemas import (
+    AttemptRow,
     Grade,
     TraceFacets,
     TraceFilePage,
@@ -50,6 +53,11 @@ def grade(result: RunResult) -> Grade:
     return Grade(has_verdict=result.has_verdict, score=score, passed=passed, error_type=error_type)
 
 
+def verdict_of(graded: Grade) -> TraceVerdict:
+    """Return the verdict a list filters *graded* on: no_verdict unless something judged it."""
+    return 'no_verdict' if not graded.has_verdict else 'pass' if graded.passed else 'fail'
+
+
 def trace_row(summary: TraceSummary) -> TraceRow:
     """Return the traces-table row of *summary*."""
     provenance = summary.provenance
@@ -63,7 +71,7 @@ def trace_row(summary: TraceSummary) -> TraceRow:
         model=provenance.agent.model,
         provider=provenance.provider,
         status='incomplete' if summary.result is None else 'complete',
-        verdict='no_verdict' if not graded.has_verdict else 'pass' if graded.passed else 'fail',
+        verdict=verdict_of(graded),
         error=summary.error,
         steps=summary.steps,
         duration_ms=None
@@ -100,14 +108,19 @@ def trace_page(
     )
 
 
-def facets_of(rows: Sequence[TraceRow]) -> TraceFacets:
+def count_each(literal: object, values: Iterable[str]) -> dict[str, int]:
+    """Count *values* per member of *literal*, a ``Literal`` of strings; one none has is 0."""
+    counts = Counter(values)
+    return {member: counts[member] for member in get_args(literal)}
+
+
+def facets_of(rows: Sequence[TraceRow] | Sequence[AttemptRow]) -> TraceFacets:
     """Every environment, agent and model *rows* name, sorted, and how many have each verdict."""
-    verdicts = Counter(row.verdict for row in rows)
     return TraceFacets(
         environments=sorted({row.environment for row in rows if row.environment}),
-        agents=sorted({row.agent for row in rows}),
+        agents=sorted({row.agent for row in rows if row.agent}),
         models=sorted({row.model for row in rows if row.model}),
-        verdicts={verdict: verdicts[verdict] for verdict in get_args(TraceVerdict)},
+        verdicts=count_each(TraceVerdict, (row.verdict for row in rows)),
     )
 
 
@@ -180,8 +193,10 @@ def listed_rows(merged: MergedTraces, titles: Titles) -> list[TraceListRow]:
     return sorted(rows, key=lambda row: (row.started_at, row.trace_id), reverse=True)
 
 
+_Row = TypeVar('_Row', TraceListRow, AttemptRow)
+
 # What each order but the two by start time ranks a row on, and -1 where the most comes first.
-_RANKS: dict[TraceSort, tuple[Callable[[TraceListRow], float | None], int]] = {
+_RANKS: dict[TraceSort, tuple[Callable[[TraceListRow | AttemptRow], float | None], int]] = {
     'score-high': (lambda row: row.score, -1),
     'score-low': (lambda row: row.score, 1),
     'steps': (lambda row: row.steps, -1),
@@ -189,7 +204,7 @@ _RANKS: dict[TraceSort, tuple[Callable[[TraceListRow], float | None], int]] = {
 }
 
 
-def sorted_rows(rows: Sequence[TraceListRow], sort: TraceSort) -> list[TraceListRow]:
+def sorted_rows(rows: Sequence[_Row], sort: TraceSort) -> list[_Row]:
     """Return *rows*, which are newest first, in the order *sort* names.
 
     Rows that tie keep newest first. A row without the number it is ranked on (no score

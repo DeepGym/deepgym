@@ -146,6 +146,25 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   models and pasted solutions scored.
 - **Traces:** every trace the server reads, with filters, a step by step inspector and
   per-trace QA checks (see [Traces](#traces) below).
+- **Attempts:** `GET /api/attempts` lists every attempt at any environment in one answer:
+  the traces, each an attempt by its agent and model, and the solution runs `/api/runs`
+  lists, each by the reference solution or a pasted one. Each row has a `solver` (its
+  `kind` is `model`, `reference` or `pasted`), a `status`, the `provider` it ran on, the
+  verdict and score, a `title` for people (a trace's is its `/api/traces` row's; a
+  solution run's is the registered environment's `name` where `environment` is one of its
+  `recorded_names`, else `environment`), and the `trace_id` or `run_id` that opens it;
+  its `id` is neither, only unique in the list. A
+  solution run is `queued`, `running`, `completed` or `failed`. A trace is `completed`
+  once its episode has a final result, judged or not, and `incomplete` before, because a
+  trace does not say whether its episode still runs. Filter with `kind`, `environment`,
+  `agent`, `model`, `verdict`, `status` and `provider` (repeat one to keep either value)
+  and `group_id`;
+  `sort`, `offset` and `limit` work as on `/api/traces`. In newest first order, attempts
+  that started at the same instant keep the order of their own list, the traces first;
+  `oldest` is that order reversed. `counts` gives the attempts of each solver kind under
+  every filter but `kind`, so each is the total that kind alone would list. `facets`,
+  `conflicts`, `unreadable` and `unreadable_files` are as on `/api/traces`, with the
+  solution runs counted in `facets`.
 - **Sandboxes:** live `deepgym-*` containers from Docker and Apple `container`, with kill.
   Cloud sandboxes are not listed.
 - **QA:** the reports `deepgym qa` writes to `~/.deepgym/qa/` (or `$DEEPGYM_QA_DIR`).

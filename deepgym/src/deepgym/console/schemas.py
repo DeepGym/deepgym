@@ -78,6 +78,10 @@ TraceVerdict = Literal['pass', 'fail', 'no_verdict']
 TraceSort = Literal['newest', 'oldest', 'score-high', 'score-low', 'steps', 'longest']
 """An order of the trace list: by start time, by score either way, by most steps, or by
 longest run."""
+AttemptStatus = Literal[RunStatus, 'incomplete']
+"""How far an attempt got. A solution run has its run status. A trace is completed once its
+episode has a final result, judged or not, and incomplete before: a trace does not say
+whether its episode is still running or stopped for good."""
 
 
 class EnvironmentSummary(BaseModel):
@@ -482,6 +486,12 @@ class Solver(BaseModel):
     kind: SolverKind
     agent: str | None = None
     model: str | None = None
+
+    @classmethod
+    def of_run(cls, run: RunSummary) -> Solver:
+        """Return the solver console run *run* counts for: the reference solution or a
+        pasted one."""
+        return cls(kind='reference' if run.reference else 'pasted')
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -913,7 +923,7 @@ class TraceRow(Grade):
     model: str | None = None
     provider: str
     status: TraceStatus
-    """'complete' once the final verifier scored the episode, else 'incomplete'."""
+    """'complete' once the episode has a final result, judged or not, else 'incomplete'."""
 
     verdict: TraceVerdict
     """'no_verdict' while unscored, or when the verifier or sandbox failed to judge it."""
@@ -956,14 +966,14 @@ class TraceFilters(BaseModel):
 
 
 class TraceFacets(BaseModel):
-    """Every value the environment, agent and model filters can take, and how many traces
-    have each verdict, across all traces whatever the filters."""
+    """Every value the environment, agent and model filters of a list can take, and how many
+    of its rows have each verdict, across all the rows whatever the filters."""
 
     environments: list[str]
     agents: list[str]
     models: list[str]
     verdicts: dict[TraceVerdict, int]
-    """Traces per verdict; a verdict no trace has is 0."""
+    """Rows per verdict; a verdict no row has is 0."""
 
 
 class TraceFilePage(BaseModel):
@@ -1140,6 +1150,105 @@ class TracePage(StoredProblems):
 
     facets: TraceFacets
     """The filter values and the count per verdict, across all traces whatever the filters."""
+
+
+class AttemptRow(Grade):
+    """One attempt at an environment as listed among every solver's: a trace (an episode
+    by an agent and model) or a console run of a reference or pasted solution."""
+
+    id: str
+    """Unique among the attempts. Neither a trace id nor a run id: open the attempt by
+    ``trace_id`` or ``run_id``."""
+
+    solver: Solver
+    environment: str | None = None
+    """The name the attempt was recorded under."""
+
+    title: str
+    """The attempt's title, for people. A trace's is its ``/api/traces`` row's; a solution
+    run's is the registered environment's ``name`` where ``environment`` is one of its
+    ``recorded_names``, else ``environment``. Filter and key on ``environment``."""
+
+    status: AttemptStatus
+    provider: str
+    """Where it ran: the provider a trace's provenance names, or a solution run's sandbox
+    provider (``local``, ``daytona`` and so on)."""
+
+    verdict: TraceVerdict
+    """'no_verdict' until something judges the attempt, and when the verifier or sandbox
+    failed to; ``status`` tells the two apart."""
+
+    steps: int | None = None
+    """Actions taken; None for a solution run."""
+
+    duration_ms: float | None = None
+    started_at: AwareDatetime
+    """When the episode started, or the solution run was queued."""
+
+    trace_id: str | None = None
+    """The trace that holds the attempt (``/api/traces/{trace_id}``); None for a solution run."""
+
+    run_id: str | None = None
+    """The solution run (``/api/runs/{run_id}``); None for a trace."""
+
+    group_id: str | None = None
+    """The group a solution run was started in; None for a trace."""
+
+    @property
+    def agent(self) -> str | None:
+        """The solver's agent, where a trace row has it; None for a solution run."""
+        return self.solver.agent
+
+    @property
+    def model(self) -> str | None:
+        """The solver's model, where a trace row has it; None for a solution run."""
+        return self.solver.model
+
+
+class AttemptFilters(BaseModel):
+    """Which attempts to list, whatever their solver kind: each filter keeps the attempts
+    with any of its values."""
+
+    model_config = ConfigDict(frozen=True)
+
+    environment: list[str] | None = None
+    agent: list[str] | None = None
+    model: list[str] | None = None
+    verdict: list[TraceVerdict] | None = None
+    status: list[AttemptStatus] | None = None
+    provider: list[str] | None = None
+    group_id: str | None = None
+
+    def matches(self, row: AttemptRow) -> bool:
+        """Whether *row* passes every filter that is set."""
+        return (self.group_id is None or row.group_id == self.group_id) and all(
+            wanted is None or value in wanted
+            for wanted, value in (
+                (self.environment, row.environment),
+                (self.agent, row.agent),
+                (self.model, row.model),
+                (self.verdict, row.verdict),
+                (self.status, row.status),
+                (self.provider, row.provider),
+            )
+        )
+
+
+class AttemptPage(StoredProblems):
+    """One page of every attempt the console reads, newest first unless sorted, and every
+    stored trace left out."""
+
+    attempts: list[AttemptRow]
+    total: int
+    """Matching attempts across every page."""
+
+    counts: dict[SolverKind, int]
+    """Attempts per solver kind that pass every filter but the one on kind, so each count
+    is the total that kind alone would list; a kind with none is 0."""
+
+    facets: TraceFacets
+    """The filter values and the count per verdict, across all attempts whatever the
+    filters."""
 
 
 class TraceDetail(TraceListRow):

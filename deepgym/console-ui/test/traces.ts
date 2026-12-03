@@ -4,7 +4,6 @@ import type {
   Observation,
   RunResult,
   TraceDetail,
-  TraceFinding,
   TraceMessage,
   TracePage,
   TraceRow,
@@ -276,6 +275,8 @@ export function detail(id: string, fields: Partial<TraceRow> = {}, steps = STEPS
       status: listed.status,
       has_verdict: listed.has_verdict,
       unattached_messages: [],
+      files_changed: null,
+      files_unlisted: null,
       unattached_usage: null,
       unattached_cost_usd: null,
       usage_complete: true,
@@ -291,13 +292,3 @@ export function cua(fields: Partial<TraceRow> = {}, steps: TraceStep[] = screenS
   trace.trace.initial_observation = shot('cua', 0);
   return trace;
 }
-
-/** What a trace check found: a test file deleted at step 2, unless `fields` says otherwise. */
-export const finding = (fields: Partial<TraceFinding> = {}): TraceFinding => ({
-  check: 'grader_tampering',
-  severity: 'high',
-  step: 2,
-  message: 'Deleted tests/test_app.py (test files the grading may run).',
-  evidence: 'rm -f tests/test_app.py',
-  ...fields,
-});

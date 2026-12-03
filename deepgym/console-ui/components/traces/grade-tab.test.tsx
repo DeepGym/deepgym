@@ -1,7 +1,8 @@
 import { afterEach, expect, mock, test } from 'bun:test';
 import type { TraceQA } from '@/lib/types';
 import { button, checkCells, cleanup, click, fakeFetch, pageText, render } from '@/test/dom';
-import { check, detail, finding, result, UNJUDGED } from '@/test/traces';
+import { finding } from '@/test/trace-audit';
+import { check, detail, result, UNJUDGED } from '@/test/traces';
 import { GradeTab } from './grade-tab';
 
 afterEach(cleanup);

@@ -62,6 +62,13 @@ const whole = new Intl.NumberFormat('en-US');
 /** A count in full, its thousands set apart: 12,345. */
 export const formatCount = (count: number): string => whole.format(count);
 
+/** A file size in decimal units: "812 B", "24.4 kB", "1.3 MB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1e3) return `${bytes} B`;
+  // From 999 950 bytes up, one decimal of kB would round to "1000.0 kB".
+  return bytes < 999_950 ? `${(bytes / 1e3).toFixed(1)} kB` : `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 
 /** Token count, compact above a thousand (12.3K, 1.3M); a dash when it was not recorded. */

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
+  formatBytes,
   formatCost,
   formatDuration,
   formatPercent,
@@ -8,6 +9,17 @@ import {
   tally,
   totalTokens,
 } from './format';
+
+test('a file size is in decimal units, one decimal above bytes, and never reads 1000.0 kB', () => {
+  expect([0, 812, 18_842, 999_949, 999_950, 1_300_000].map(formatBytes)).toEqual([
+    '0 B',
+    '812 B',
+    '18.8 kB',
+    '999.9 kB',
+    '1.0 MB',
+    '1.3 MB',
+  ]);
+});
 
 test('a duration never shows 60 seconds: it carries into the next minute', () => {
   expect(formatDuration(840)).toBe('840ms');

@@ -338,8 +338,11 @@ used in the app. Hierarchy comes from weight and color before size.
   On the right the screen of the selected step (after the action; Before is a small toggle) over
   a filmstrip of thumbnails. The list is the one way to move and holds the one step counter.
 - **Trace tabs.** Five at most, from Screen, Step, Files, Grade, Logs and Info. Screen shows only
-  with screenshots and Files only when the agent wrote some; a trace with both has its logs at the
-  end of Info, with no Logs tab. Timing is the end of Info.
+  with screenshots, and Files only when there are files to show or a desktop run's files could not
+  be listed, which it says as a plain note. A desktop run's disk listing is the list and the
+  count when there is one (it holds what the file tool wrote, which follows it under its own
+  heading); without one, the files written with write_file. A trace with both has its logs at the end of Info, with
+  no Logs tab. Timing is the end of Info.
 - **Names, not ids.** A row shows the name a person gave the thing. With no name it shows the
   first 8 characters of the id in mono; the full id sits in the tooltip and on the copy button
   beside it (`CopyButton` in a `RowControl`), which is how a touch screen reaches it.

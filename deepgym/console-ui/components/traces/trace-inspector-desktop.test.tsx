@@ -47,6 +47,52 @@ test('a desktop trace opens on the Screen tab, beside a step list of screens, an
   expect(panel()).toContain('Step 2Type "Groceries"');
 });
 
+test('a desktop run that left files on disk has a Files tab that counts the files on disk', async () => {
+  const left = (path: string) => ({ path, change: 'created' as const, size_bytes: 10 });
+  const trace = cua();
+  trace.trace.files_changed = [left('/root/.cache/a'), left('/root/Desktop/out.xlsx')];
+  await open(trace, '&tab=files');
+  expect(tabs()).toEqual(['Screen', 'Step', 'Files2', 'Grade', 'Info']);
+  expect(panel()).toContain('/root/Desktop/out.xlsx');
+
+  // One that also wrote a file with its file tool: the listing holds that file too, so it is the
+  // count. A write_file path is relative and the listing's absolute, so the two cannot be matched.
+  cleanup();
+  const steps = screenSteps('cua');
+  steps[1] = {
+    ...steps[1],
+    action: action({ action_type: 'write_file', path: 'Desktop/out.xlsx', content: 'x' }),
+  };
+  const both = cua({}, steps);
+  both.trace.files_changed = [left('/root/Desktop/out.xlsx'), left('/root/Desktop/notes.txt')];
+  await open(both, '&tab=files');
+  expect(tabs()).toEqual(['Screen', 'Step', 'Files2', 'Grade', 'Info']);
+
+  // Files it could not list: the tab is there, to say why, with no count to claim.
+  cleanup();
+  const unlisted = cua();
+  unlisted.trace.files_unlisted = 'sandbox gone before scoring';
+  await open(unlisted, '&tab=files');
+  expect(tabs()).toEqual(['Screen', 'Step', 'Files', 'Grade', 'Info']);
+  expect(panel()).toContain('could not be listed: sandbox gone before scoring');
+
+  // Compared, and nothing changed: no tab.
+  cleanup();
+  const none = cua();
+  none.trace.files_changed = [];
+  await open(none);
+  expect(tabs()).toEqual(['Screen', 'Step', 'Grade', 'Logs', 'Info']);
+
+  // An empty listing beside a write_file: the tab stays, so the file tool's tree can be read, with
+  // no count, since the listing found nothing.
+  cleanup();
+  const wrote = cua({}, steps);
+  wrote.trace.files_changed = [];
+  await open(wrote, '&tab=files');
+  expect(tabs()).toEqual(['Screen', 'Step', 'Files', 'Grade', 'Info']);
+  expect(panel()).toContain('Written with the file tool');
+});
+
 test('a desktop trace that also wrote files keeps to five tabs: its logs go to the end of Info', async () => {
   const steps = screenSteps('cua');
   steps[1] = {

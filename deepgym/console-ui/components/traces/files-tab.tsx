@@ -8,8 +8,19 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Notice } from '@/components/ui/notice';
 import { plural } from '@/lib/format';
 import { lineDiff } from '@/lib/line-diff';
-import { type FileHistory, type FileTreeNode, fileHistory, fileTree, folderIds, writeAt } from '@/lib/trace';
-import type { TraceStep } from '@/lib/types';
+import {
+  type FileHistory,
+  type FileTreeNode,
+  fileHistory,
+  fileTree,
+  folderIds,
+  listedFiles,
+  writeAt,
+} from '@/lib/trace';
+import type { Trace, TraceStep } from '@/lib/types';
+import { ChangedFiles } from './changed-files';
+import { MoreLines } from './more-lines';
+import { SECTION, SECTION_TITLE } from './styles';
 
 function treeNode(node: FileTreeNode): TreeNode {
   const writes = node.history?.writes.length;
@@ -95,7 +106,7 @@ function FileVersion({ file, step, onSelect }: FileVersionProps) {
   );
 }
 
-interface FilesTabProps {
+interface WrittenFilesProps {
   steps: TraceStep[];
   /** 0-based position of the selected step. */
   selected: number;
@@ -106,7 +117,7 @@ interface FilesTabProps {
  * Every file the agent wrote with write_file, as a tree; the chosen file shows as of the selected
  * step. Selecting a step that writes a file opens that file; a file picked here stays until then.
  */
-export function FilesTab({ steps, selected, onSelect }: FilesTabProps) {
+function WrittenFiles({ steps, selected, onSelect }: WrittenFilesProps) {
   // Held between steps: the tree part works its rows out again whenever its items are a new list.
   const { files, tree, nodes } = useMemo(() => {
     const files = fileHistory(steps);
@@ -115,13 +126,7 @@ export function FilesTab({ steps, selected, onSelect }: FilesTabProps) {
   }, [steps]);
   // A file picked here belongs to the step it was picked at; another step that writes a file wins.
   const [choice, setChoice] = useState<{ step: number; path: string }>();
-  if (!files.length) {
-    return (
-      <EmptyState title="No files written">
-        This agent made no write_file actions. Files its commands changed show in their output.
-      </EmptyState>
-    );
-  }
+  if (!files.length) return null;
   const action = steps[selected]?.action;
   const written = action?.action_type === 'write_file' ? action.path : null;
   const path = choice?.step === selected ? choice.path : (written ?? choice?.path ?? files[0].path);
@@ -139,6 +144,60 @@ export function FilesTab({ steps, selected, onSelect }: FilesTabProps) {
         }}
       />
       <FileVersion file={file} step={selected + 1} onSelect={onSelect} />
+    </div>
+  );
+}
+
+interface FilesTabProps {
+  trace: Trace;
+  /** 0-based position of the selected step. */
+  selected: number;
+  onSelect: (position: number) => void;
+}
+
+/** Why a desktop episode's files could not be listed: its first line, and the rest (a traceback, say) folded. */
+function UnlistedNote({ reason }: { reason: string }) {
+  const [first, ...rest] = reason.split('\n');
+  return (
+    <Notice tone="neutral">
+      {`The files the episode changed on disk could not be listed: ${first}`}
+      {rest.length > 0 && <MoreLines text={rest.join('\n')} mono className="mt-1" />}
+    </Notice>
+  );
+}
+
+/**
+ * The files of a trace. A desktop episode's disk listing (`ChangedFiles`) is the list when there
+ * is one: it holds what the agent wrote with its file tool too, which follows it under a name
+ * that says so. Without one, the files written with write_file (`WrittenFiles`). A desktop
+ * episode whose files could not be listed says why, as a note, and claims no file.
+ */
+export function FilesTab({ trace, selected, onSelect }: FilesTabProps) {
+  const { steps, files_changed: changed, files_unlisted: unlisted } = trace;
+  const written = <WrittenFiles steps={steps} selected={selected} onSelect={onSelect} />;
+  if (!listedFiles(trace) && !fileHistory(steps).length && !unlisted) {
+    return (
+      <EmptyState title="No files written">
+        This agent made no write_file actions. Files its commands changed show in their output.
+      </EmptyState>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {unlisted && <UnlistedNote reason={unlisted} />}
+      {changed ? (
+        <>
+          {changed.length > 0 && <ChangedFiles files={changed} />}
+          {fileHistory(steps).length > 0 && (
+            <section aria-label="Written with the file tool" className={SECTION}>
+              <h2 className={SECTION_TITLE}>Written with the file tool</h2>
+              {written}
+            </section>
+          )}
+        </>
+      ) : (
+        written
+      )}
     </div>
   );
 }

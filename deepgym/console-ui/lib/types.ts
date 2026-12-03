@@ -726,6 +726,14 @@ export interface Provenance {
   started_at: string;
 }
 
+/** A file a desktop episode left changed on disk (src/deepgym/file_listing.py ChangedFile). */
+export interface FileChange {
+  path: string;
+  change: 'created' | 'changed' | 'deleted';
+  /** Null for a deleted file. */
+  size_bytes: number | null;
+}
+
 /** A recorded episode (src/deepgym/traces/schema.py Trace). */
 export interface Trace {
   schema_version: string;
@@ -746,6 +754,14 @@ export interface Trace {
   has_verdict: boolean;
   /** Model messages no step followed, after the last step's: a closing answer, a refusal, a cut reply. */
   unattached_messages: TraceMessage[];
+  /**
+   * The files a desktop episode left created, changed or deleted on disk between setup and its
+   * first scoring, by path; [] when none, null when they were not compared (not a desktop
+   * episode, never scored, a trace before schema 1.7, or a failed listing). No contents.
+   */
+  files_changed: FileChange[] | null;
+  /** Why the files could not be listed; null when no listing failed. */
+  files_unlisted: string | null;
   /** Tokens of model calls that led to no action, so are on no step; null when there were none. */
   unattached_usage: Usage | null;
   unattached_cost_usd: number | null;

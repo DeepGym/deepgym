@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from 'bun:test';
 import type { TraceFinding, TraceQA } from '@/lib/types';
 import { alerts, button, cleanup, click, fakeFetch, pageText, render } from '@/test/dom';
-import { finding } from '@/test/traces';
+import { finding } from '@/test/trace-audit';
 import { QAPanel } from './qa-panel';
 
 afterEach(cleanup);

@@ -62,6 +62,8 @@ test('the selected step opens: the rest of its message on expand, what came back
   expect(rest()?.hasAttribute('open')).toBe(false);
   expect(rest()?.querySelector('summary')?.textContent).toBe('2 more lines');
   expect(rest()?.textContent).toEndWith('Then I will read the notes.\nAnd then write.');
+  // The model's words keep the sans face; only what a program printed is in mono.
+  expect(rest()?.querySelector('p')?.className).not.toContain('font-mono');
   expect(item(1)).toEndWith('notes\nREADME.md');
   // The other rows keep to one line of the message, and show nothing of what came back.
   expect(message(2)?.className).toContain('truncate');

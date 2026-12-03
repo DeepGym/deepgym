@@ -4,9 +4,9 @@ import { referenceRun } from '@/test/environment-detail';
 import { noVerdict } from '@/test/runs';
 import { row } from '@/test/traces';
 import {
+  agentRuns,
   attemptsByEnvironment,
   idsByName,
-  isControl,
   lastJudged,
   rankSolvers,
   sampleTrace,
@@ -133,36 +133,30 @@ test('a placeholder 0 on a trace or run without a verdict is never scored, and a
   });
 });
 
-test('the last judged run is an agent run: never a QA control trace or a console solution run', () => {
-  const control = { agent: 'QA control: shortcut', model: null, score: 0, passed: false };
+test('the last judged run is a traced run: never a console solution run, however new', () => {
   const attempts =
     attemptsByEnvironment(
       ['coin_change'],
-      [
-        trace('agent', 'coin_change', '2026-12-01T01:00:00Z', { score: 0.5, passed: false }),
-        trace('control', 'coin_change', '2026-12-01T02:00:00Z', control),
-      ],
+      [trace('agent', 'coin_change', '2026-12-01T01:00:00Z', { score: 0.5, passed: false })],
       [referenceRun('r1', { created_at: '2026-12-01T03:00:00Z' })],
     ).get('coin_change') ?? [];
-  expect(attempts.filter(isControl).map((a) => a.trace_id)).toEqual(['control']);
   expect(lastJudged(attempts)?.trace_id).toBe('agent');
   expect(lastJudged(attempts.filter((a) => a.trace_id !== 'agent'))).toBeUndefined();
 });
 
-test('the sample trace is an agent trace when there is one, else a QA control trace', () => {
-  const reference = { agent: 'QA control: reference', model: null };
+test("no agent name sets a trace apart: every trace is its agent's attempt", () => {
+  // The demo seed once wrote each scored solution a second time, as a trace under this name.
+  const named = { agent: 'QA control: reference', model: null };
   const attempts =
     attemptsByEnvironment(
       ['coin_change'],
       [
-        trace('agent', 'coin_change', '2026-12-01T01:00:00Z', { score: 0, passed: false }),
-        trace('control', 'coin_change', '2026-12-01T02:00:00Z', reference),
+        trace('older', 'coin_change', '2026-12-01T01:00:00Z', { score: 0, passed: false }),
+        trace('newer', 'coin_change', '2026-12-01T02:00:00Z', named),
       ],
       [],
     ).get('coin_change') ?? [];
-  // The agent's failing trace beats the control's pass.
-  expect(sampleTrace(attempts)?.trace_id).toBe('agent');
-  const controlsOnly = attempts.filter((a) => a.trace_id === 'control');
-  expect(sampleTrace(controlsOnly)?.trace_id).toBe('control');
-  expect(isControl(controlsOnly[0])).toBe(true);
+  expect(agentRuns(attempts).map((a) => a.trace_id)).toEqual(['newer', 'older']);
+  expect(lastJudged(attempts)?.trace_id).toBe('newer');
+  expect(sampleTrace(attempts)?.trace_id).toBe('newer');
 });

@@ -18,7 +18,7 @@ import { LeaderboardKpis } from './leaderboard-kpis';
 import { LeaderboardTable } from './leaderboard-table';
 import { TasksTable } from './tasks-table';
 import { TaskSetDialog } from './taskset-dialog';
-import { withoutReference } from './without-reference';
+import { withoutSolutions } from './without-solutions';
 
 const POLL_MS = 10_000;
 
@@ -44,7 +44,7 @@ function TasksTab({ id }: { id: string }) {
   const tasks = useApi<TaskSetTasks>(`/tasksets/${id}/tasks`, POLL_MS);
   // The leaderboard has each solver's totals per environment, which sets the reference's runs apart.
   const board = useApi<Leaderboard>(`/tasksets/${id}/leaderboard`, POLL_MS);
-  const rows = tasks.data && board.data && withoutReference(tasks.data.environments, board.data);
+  const rows = tasks.data && board.data && withoutSolutions(tasks.data.environments, board.data);
   const error = tasks.error ?? board.error;
   return (
     <>

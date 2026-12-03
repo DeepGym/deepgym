@@ -12,7 +12,7 @@ import { formatPercent, timeAgo } from '@/lib/format';
 import { scoreTone } from '@/lib/verdict';
 import { cx } from '@/utils/cx';
 import { NotedFigure } from './noted-figure';
-import type { Counts, TaskResults } from './without-reference';
+import type { Counts, TaskResults } from './without-solutions';
 
 /**
  * Judged attempts per score tenth as ten small bars, tinted by the score band each covers; a tenth
@@ -47,11 +47,28 @@ function DistributionBar({ bins }: { bins: number[] }) {
 /** A task with the id the table keys its rows by. */
 type Row = TaskResults & { id: string };
 
-/** The reference solution's own runs on an environment, in words: no other column counts them. */
-const referenceRuns = ({ judged, passed, no_verdict }: Counts): string =>
+/** Some runs in words: "1 of 2 passed, 1 no verdict". */
+const runsInWords = ({ judged, passed, no_verdict }: Counts): string =>
   [judged ? `${passed} of ${judged} passed` : '', no_verdict ? `${no_verdict} no verdict` : '']
     .filter(Boolean)
     .join(', ');
+
+/**
+ * The runs of the solutions run directly on an environment, a line each: no model column counts
+ * them. The reference's line is in the pass color when every judged run of it passed. A pasted
+ * solution's takes no verdict color: it may be a wrong answer meant to fail.
+ */
+function SolutionRuns({ task: { reference, pasted } }: { task: TaskResults }) {
+  const passing = reference !== null && reference.judged > 0 && reference.passed === reference.judged;
+  return (
+    <span className="flex flex-col text-caption-1-regular">
+      {reference && (
+        <span className={cx(passing && 'text-verdict-pass')}>reference {runsInWords(reference)}</span>
+      )}
+      {pasted && <span>pasted {runsInWords(pasted)}</span>}
+    </span>
+  );
+}
 
 const columns: ColumnDef<Row>[] = [
   {
@@ -60,15 +77,23 @@ const columns: ColumnDef<Row>[] = [
     header: 'Environment',
     // The name is the link to the environment, in the text color: the accent is for the links at the end.
     cell: ({ row }) => (
-      <TextLink
-        href={`/environments/?env=${encodeURIComponent(row.original.environment)}`}
-        title={row.original.environment}
-        className="text-text-primary"
-      >
-        {row.original.environment}
-      </TextLink>
+      <>
+        <TextLink
+          href={`/environments/?env=${encodeURIComponent(row.original.environment)}`}
+          title={row.original.environment}
+          className="text-text-primary"
+        >
+          {row.original.environment}
+        </TextLink>
+        {/* A table too narrow for the Solutions column says them here: they show whether the gym works. */}
+        {(row.original.reference || row.original.pasted) && (
+          <span className="hidden font-sans whitespace-normal text-text-secondary @max-[56rem]:block">
+            <SolutionRuns task={row.original} />
+          </span>
+        )}
+      </>
     ),
-    meta: { className: `${NAME_CELL} font-mono text-body-2-medium` },
+    meta: { className: `${NAME_CELL} font-mono text-body-2-medium @max-[56rem]:py-1.5` },
   },
   {
     id: 'attempts',
@@ -115,21 +140,22 @@ const columns: ColumnDef<Row>[] = [
     cell: ({ row }) => (
       <span className="flex items-end gap-2">
         <DistributionBar bins={row.original.score_bins} />
-        {row.original.bins_hold_reference && (
-          <span className="text-caption-2-medium whitespace-nowrap text-text-tertiary">with reference</span>
+        {row.original.bins_hold_solutions && (
+          <span className="text-caption-2-medium whitespace-nowrap text-text-tertiary">with solutions</span>
         )}
       </span>
     ),
     meta: { hideBelow: '56rem' },
   },
   {
-    // The reference solution is the gym's own answer, so its runs are in no count to its left.
-    id: 'reference',
-    header: 'Reference',
+    // The reference is the gym's own answer and a pasted solution is no model's, so their runs are
+    // in no count to its left.
+    id: 'solutions',
+    header: 'Solutions',
     enableSorting: false,
     cell: ({ row }) =>
-      row.original.reference ? (
-        referenceRuns(row.original.reference)
+      row.original.reference || row.original.pasted ? (
+        <SolutionRuns task={row.original} />
       ) : (
         <span className="text-text-tertiary">-</span>
       ),
@@ -161,8 +187,8 @@ const columns: ColumnDef<Row>[] = [
 ];
 
 /**
- * A task set's environments in its order, each totalled across every model and pasted solution,
- * with the reference solution's own runs in a column apart. `tasks` is undefined while they load,
+ * A task set's environments in its order, each totalled across the models' attempts, with the
+ * reference's and the pasted solutions' runs in a column apart. `tasks` is undefined while they load,
  * and when they did not: `error` then says why.
  */
 export function TasksTable({ tasks, error }: { tasks: TaskResults[] | undefined; error?: string }) {

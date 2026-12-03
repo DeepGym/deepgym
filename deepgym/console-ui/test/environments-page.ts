@@ -31,17 +31,8 @@ export const TRACES: TracePage = {
     row('t2', { environment: 'signup_form', started_at: '2026-12-01T02:00:00Z', ...UNJUDGED }),
     row('t1', { environment: 'signup_form', started_at: '2026-12-01T01:00:00Z', ...UNJUDGED }),
     row('t0', { environment: 'coin_change', started_at: '2026-10-01T00:00:00Z', score: 0.25, passed: false }),
-    // A QA control's trace, newer than the agent's: it belongs to the QA gate, never the last run.
-    row('c0', {
-      environment: 'coin_change',
-      agent: 'QA control: shortcut',
-      model: null,
-      started_at: '2026-11-15T00:00:00Z',
-      score: 0,
-      passed: false,
-    }),
   ],
-  total: 4,
+  total: 3,
   facets: { environments: [], agents: [], models: [] },
   unreadable: 0,
 };

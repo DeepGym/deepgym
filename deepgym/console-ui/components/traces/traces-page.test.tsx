@@ -42,6 +42,15 @@ test('lists traces with an honest verdict: no verdict and its error, never a fai
   expect(document.body.textContent).toContain('3 traces');
 });
 
+test('counts one trace in the singular', async () => {
+  fakeFetch(() => page([row('only')]));
+  await render(<TracesPage />);
+  await settle();
+
+  expect(document.body.textContent).toContain('1 trace');
+  expect(document.body.textContent).not.toContain('1 traces');
+});
+
 test('filters from the URL go to the API, and the pager fetches the next server page', async () => {
   navigation.reset('/traces/', 'environment=write_notes&verdict=pass&verdict=no_verdict');
   const first = Array.from({ length: 25 }, (_, index) => row(`t${index}`));

@@ -7,11 +7,11 @@ The QA gate runs for real on every built-in gym (``run_qa``, as ``deepgym qa`` d
 report goes in ``qa/``. A gym the gate cannot judge on this machine is skipped, and the reason
 printed. The gate keeps no runs, so for every other gym its control answers (the reference, an
 empty file and the gate's stub, the "shortcut") are scored once more through the runner the UI
-starts runs with: each is a run in ``console.db`` and a graded trace in ``traces/``. One drill
-gym whose verifier stalls gives a run with no verdict. Computer use needs a sandbox, so one
-scripted episode on a pretend desktop stands in for it, labelled "demo fixture". ``--trace``
-replays an episode that was recorded for real in its place: the event log is copied as it is.
-Nothing here calls a model, Docker or the network.
+starts runs with: each is a run in ``console.db``. One drill gym whose verifier stalls gives a
+run with no verdict. Computer use needs a sandbox, so one scripted episode on a pretend desktop
+stands in for it, labelled "demo fixture": the one trace in ``traces/``. ``--trace`` replays an
+episode that was recorded for real in its place: the event log is copied as it is. Nothing here
+calls a model, Docker or the network.
 """
 
 import argparse
@@ -25,7 +25,6 @@ import sys
 import time
 import zlib
 from collections.abc import Iterator, Mapping, Sequence
-from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -34,22 +33,13 @@ from deepgym.console.run_store import RunStore
 from deepgym.console.runner import Runner
 from deepgym.console.schemas import RunDetail, RunSpec, RunSummary, TaskSetCreate
 from deepgym.console.taskset_store import TaskSetStore
-from deepgym.models import Action, Environment, MultiTurnEnvironment, Observation
+from deepgym.models import Action, Environment, MultiTurnEnvironment
 from deepgym.qa import QAReport, run_qa
 from deepgym.qa.checks import stub_solution
 from deepgym.qa.report import write_atomically
 from deepgym.registry import entry_label, load_environment
 from deepgym.session import LocalBackend, Session
-from deepgym.traces import (
-    TRACE_READ_ERRORS,
-    AgentMeta,
-    Provenance,
-    Trace,
-    TracedSession,
-    TraceStep,
-    load_trace,
-    write_trace,
-)
+from deepgym.traces import TRACE_READ_ERRORS, AgentMeta, Trace, TracedSession, load_trace
 from deepgym.traces.schema import environment_sha256
 
 DRILL = 'infrastructure-failure drill'
@@ -166,34 +156,6 @@ def _write_report(report: QAReport, qa_dir: Path) -> Path:
     return path
 
 
-def _trace(env: Environment, provenance: Provenance, run: RunDetail) -> Trace:
-    """Return the trace of one finished run: the answer as its only action, then its grade.
-
-    A run that raised has no grade, so its step is not applied and carries the error, and
-    the trace has no result: it reads as no verdict.
-    """
-    graded = run.result is not None
-    step = TraceStep(
-        index=1,
-        action=Action(action_type='code', content=run.solution),
-        observation=Observation(content='', step=1, done=True) if graded else None,
-        applied=graded,
-        error=run.error,
-        timestamp=datetime.fromisoformat(run.created_at),
-        duration_ms=run.duration_ms,
-    )
-    return Trace(
-        trace_id=uuid4().hex,
-        task=env.task,
-        provenance=provenance,
-        initial_observation=Observation(content='', step=0),
-        steps=(step,),
-        result=run.result,
-        error=run.error,
-        finished_at=datetime.fromisoformat(run.finished_at),
-    )
-
-
 def _outcome(run: RunDetail) -> str:
     """Say how *run* came out: its score and verdict, or why it has no verdict."""
     if run.passed is None:
@@ -213,8 +175,9 @@ class _Recorder:
         self.dg = self.runner.client('local')
 
     def controls(self, label: str, env: Environment, answers: Mapping[str, str]) -> list[RunDetail]:
-        """Score each control answer through the runner the UI starts runs with, then write
-        each run's trace in the traces folder.
+        """Score each control answer through the runner the UI starts runs with.
+
+        Each is a run and nothing else: a trace of it would list the one attempt twice.
 
         Args:
             label: The name the runs are listed under.
@@ -224,9 +187,6 @@ class _Recorder:
         Returns:
             The finished runs, in the order of *answers*.
         """
-        provenance = self.dg.provenance(
-            env, AgentMeta(name='QA control'), reference=answers.get('reference')
-        )
         fingerprint = environment_sha256(env)
         specs = [
             RunSpec(
@@ -237,12 +197,7 @@ class _Recorder:
             )
             for control, answer in answers.items()
         ]
-        runs = self._finished(self.runner.submit(self.dg, 'local', [(spec, env) for spec in specs]))
-        for control, run in zip(answers, runs):
-            agent = AgentMeta(name=f'QA control: {control}')
-            trace = _trace(env, provenance.model_copy(update={'agent': agent}), run)
-            write_trace(trace, self.traces / f'{trace.trace_id}.jsonl')
-        return runs
+        return self._finished(self.runner.submit(self.dg, 'local', [(spec, env) for spec in specs]))
 
     def fixture(self) -> Trace:
         """Play the scripted demo-fixture episode on a pretend desktop, tracing it as
@@ -388,9 +343,10 @@ def seed(
             TaskSetCreate(
                 name='Built-in gyms: QA controls',
                 description=(
-                    'The gyms that ship with DeepGym and run on this machine. Each control '
-                    'answer was scored once and counts here twice: as a run (the reference or '
-                    'a pasted solution) and as the trace of that run (agent "QA control: ...").'
+                    'The gyms that ship with DeepGym and run on this machine. Each was scored '
+                    'with its reference solution, which must pass, and with answers that must '
+                    'fail: an empty file, and a stub where the reference has a function to '
+                    'stub. The answers that must fail are listed as pasted solutions.'
                 ),
                 environments=ran,
             )
@@ -399,8 +355,8 @@ def seed(
     traces = len(list(recorder.traces.glob('*.jsonl')))
     yield (
         f'{len(ran)} gyms ran, {len(names) - len(ran)} skipped. {out} holds '
-        f'{recorder.runs.page({}, 0, 1).total} runs, {reports} QA reports and {traces} traces, '
-        'and no jobs: a job needs a model agent.'
+        f'{recorder.runs.page({}, 0, 1).total} runs, {reports} QA reports and {traces} '
+        f'trace{"" if traces == 1 else "s"}, and no jobs: a job needs a model agent.'
     )
 
 
@@ -428,7 +384,14 @@ def main() -> None:
         default=Path('~/.deepgym/demo'),
         help='Folder that gets console.db, qa/ and traces/ (default: %(default)s)',
     )
-    parser.add_argument('--force', action='store_true', help='Add to a folder that is not empty')
+    parser.add_argument(
+        '--force',
+        action='store_true',
+        help=(
+            'Add to a folder that is not empty. A folder seeded by an older version keeps the '
+            "'QA control' traces it wrote, which list as agent attempts: seed a new folder instead."
+        ),
+    )
     parser.add_argument(
         '--trace',
         nargs=2,

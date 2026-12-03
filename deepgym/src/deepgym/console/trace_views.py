@@ -22,6 +22,7 @@ from deepgym.console.schemas import (
     TraceFilters,
     TraceListRow,
     TraceRow,
+    TraceSort,
     TraceSource,
     TraceVerdict,
 )
@@ -149,6 +150,31 @@ def listed_rows(merged: MergedTraces) -> list[TraceListRow]:
         *(file_row(summary) for summary in merged.files.values()),
     ]
     return sorted(rows, key=lambda row: (row.started_at, row.trace_id), reverse=True)
+
+
+# What each order but the two by start time ranks a row on, and -1 where the most comes first.
+_RANKS: dict[TraceSort, tuple[Callable[[TraceListRow], float | None], int]] = {
+    'score-high': (lambda row: row.score, -1),
+    'score-low': (lambda row: row.score, 1),
+    'steps': (lambda row: row.steps, -1),
+    'longest': (lambda row: row.duration_ms, -1),
+}
+
+
+def sorted_rows(rows: Sequence[TraceListRow], sort: TraceSort) -> list[TraceListRow]:
+    """Return *rows*, which are newest first, in the order *sort* names.
+
+    Rows that tie keep newest first. A row without the number it is ranked on (no score
+    until judged, no duration while running) comes after every row that has one, newest
+    first, so it never ranks as a 0.
+    """
+    if sort == 'newest':
+        return list(rows)
+    if sort == 'oldest':
+        return list(reversed(rows))
+    value, sign = _RANKS[sort]
+    # The sort is stable, so rows that tie and rows with no number stay as they came.
+    return sorted(rows, key=lambda row: (value(row) is None, sign * (value(row) or 0)))
 
 
 class TraceFiles:

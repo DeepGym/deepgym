@@ -227,6 +227,53 @@ def test_trace_queries_are_strict(client: TestClient, db: Path, path: str, param
     assert client.get(path, params=params).status_code == 422  # type: ignore[arg-type]
 
 
+def _five(db: Path) -> None:
+    """a to e in the order they started: a ran longest, b scored highest in the fewest steps,
+    c was not judged, d is still running, e scored lowest."""
+    running = _trace('d', 'd', started=3).model_copy(update={'result': None, 'finished_at': None})
+    _record(
+        db,
+        _trace('a', 'a', passed=False, score=0.5, started=0),
+        _trace('b', 'b', started=1, steps=graded_trace().steps[:1]),
+        _unjudged('c', 'c', started=2),
+        running,
+        _trace('e', 'e', passed=False, started=3.5),
+    )
+
+
+@pytest.mark.parametrize(
+    ('sort', 'order'),
+    [
+        ('newest', 'edcba'),
+        ('oldest', 'abcde'),
+        # c and d have no score: after the scored ones, newest first, never ranked as a 0.
+        ('score-high', 'baedc'),
+        ('score-low', 'eabdc'),
+        # Four took 3 steps: a tie keeps newest first.
+        ('steps', 'edcab'),
+        # d is still running, so it has no duration yet.
+        ('longest', 'abced'),
+    ],
+)
+def test_list_sorts_the_matching_traces_before_it_pages(
+    client: TestClient, db: Path, sort: str, order: str
+) -> None:
+    _five(db)
+
+    every = client.get('/api/traces', params={'sort': sort})
+    page = client.get('/api/traces', params={'sort': sort, 'offset': 1, 'limit': 2})
+    judged = client.get('/api/traces', params={'sort': sort, 'has_verdict': 'true'})
+
+    assert _ids(every) == list(order)
+    assert (_ids(page), page.json()['total']) == (list(order[1:3]), 5)
+    assert _ids(judged) == [trace_id for trace_id in order if trace_id in 'abe']
+
+
+@pytest.mark.parametrize('query', ['sort=best', 'sort=', 'sort=oldest&sort=newest'])
+def test_list_refuses_a_sort_it_does_not_know(client: TestClient, query: str) -> None:
+    assert client.get(f'/api/traces?{query}').status_code == 422
+
+
 def test_disagreeing_copies_are_left_out_and_reported(client: TestClient, db: Path) -> None:
     trace = _trace('t1')
     first = record_episode(trace, db_path=db)

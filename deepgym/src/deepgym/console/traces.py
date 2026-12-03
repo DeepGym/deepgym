@@ -27,6 +27,7 @@ from deepgym.console.schemas import (
     TraceFilters,
     TracePage,
     TraceQA,
+    TraceSort,
     TraceSource,
     TraceStatus,
     TraceVerdict,
@@ -41,6 +42,7 @@ from deepgym.console.trace_views import (
     grade,
     listed_rows,
     screenshot,
+    sorted_rows,
     with_screenshot_urls,
 )
 from deepgym.labels import SQLITE_MAX_INT
@@ -74,17 +76,24 @@ def trace_filters(
 @router.get(
     '',
     response_model=TracePage,
-    dependencies=[Depends(strict_query('has_verdict', 'offset', 'limit', repeatable=_FILTERS))],
+    dependencies=[
+        Depends(strict_query('has_verdict', 'sort', 'offset', 'limit', repeatable=_FILTERS))
+    ],
 )
 def list_traces(
     episodes: EpisodeStoreDep,
     index: TraceIndexDep,
     filters: Annotated[TraceFilters, Depends(trace_filters)],
+    sort: TraceSort = 'newest',
     offset: int = Query(0, ge=0, le=SQLITE_MAX_INT),
     limit: int | None = Query(None, ge=1, le=SQLITE_MAX_INT),
 ) -> TracePage:
-    """List matching traces a page at a time, newest first (every one without *limit*),
+    """List matching traces a page at a time, in *sort* order (every one without *limit*),
     with each filter's values and every stored trace left out, whatever the filters.
+
+    The order is set before the page is cut. Newest first is the default, and breaks every
+    tie; a trace with no score, or no duration yet, comes after those that have one
+    (:func:`~deepgym.console.trace_views.sorted_rows`).
 
     A trace is listed as its detail shows it: its copies in the database and the traces
     directory are merged the same way, and an id that detail answers 409 for is left out
@@ -96,7 +105,7 @@ def list_traces(
     # load_trace, not the TraceFiles cache: a list must not evict the trace being inspected.
     merged = merge_sources(held, scan, load_trace)
     rows = listed_rows(merged)
-    found = [row for row in rows if filters.matches(row)]
+    found = sorted_rows([row for row in rows if filters.matches(row)], sort)
     page = found[offset:] if limit is None else found[offset : offset + limit]
     return TracePage(
         traces=page,

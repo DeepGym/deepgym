@@ -133,7 +133,7 @@ database only; the trace list reads the trace files too:
 
 Routes:
 
-- `GET /api/traces` lists the traces newest first, by start time, as
+- `GET /api/traces` lists the traces, newest first by start time unless `sort` is set, as
   `{"traces": [...], "total": N, "facets": {...}, "conflicts": [...], "unreadable": [...],
   "unreadable_files": N}`. Each has the summary columns of a Parquet export: `trace_id`,
   `env_name`, `env_variant`, `agent`, `model`, `provider`, `status`, `has_verdict`, `score`
@@ -151,7 +151,11 @@ Routes:
   0 for one no trace has). The filters never change the facets.
   `unreadable_files` counts trace files that could not be read. Filters: `environment`,
   `agent`, `model`, `verdict` and `status`, each repeatable to keep any of its values, and
-  `has_verdict`, with `offset` and `limit` (none by default).
+  `has_verdict`, with `offset` and `limit` (none by default). `sort` orders the matching
+  traces before the page is cut: `newest` (the default), `oldest`, `score-high`,
+  `score-low`, `steps` (most first) or `longest`. A tie keeps newest first. A trace with no
+  score (nothing judged it) or no duration (still running) comes after those that have
+  one, so it never ranks as a 0.
 - `GET /api/traces/{trace_id}` merges every copy of that trace id (it reads the database
   rows and the trace files of it and of ids differing from it only in case) and returns
   the list row with `{"trace", "prior_grades", "labels", "episode_labels", "unreadable"}`:

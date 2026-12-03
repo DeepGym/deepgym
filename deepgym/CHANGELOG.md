@@ -143,6 +143,8 @@
 
 - `docs/agents.md` is renamed to `docs/agent-harnesses.md`.
 
+- `GET /api/traces` takes `sort`: `newest` (the default), `oldest`, `score-high`, `score-low`, `steps` or `longest`. The order is set before `offset` and `limit`, so a client can page any order without fetching every trace. A tie keeps newest first. A trace with no score or no duration yet comes after those that have one.
+
 - Docs and the `deepgym check` message call a `RepoPatchEnvironment` task (a folder with a `test_patch.diff`) an image-based repo task. "repo-patch" names only the `deepgym new --kind repo-patch` scaffold, which runs in local mode.
 
 - `deepgym console` calls the app it starts DeepGym UI: in the API title, the command's help, the lines it prints at startup, and other commands' help that names its database. The command, its options, `~/.deepgym/console.db` and the `DEEPGYM_CONSOLE_*` variables keep their names.

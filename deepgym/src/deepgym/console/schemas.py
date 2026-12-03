@@ -57,6 +57,9 @@ CLI_AGENTS: frozenset[AgentKind] = frozenset({'claude-code', 'codex'})
 and the model's commands can read the provider key."""
 TraceStatus = Literal['complete', 'incomplete']
 TraceVerdict = Literal['pass', 'fail', 'no_verdict']
+TraceSort = Literal['newest', 'oldest', 'score-high', 'score-low', 'steps', 'longest']
+"""An order of the trace list: by start time, by score either way, by most steps, or by
+longest run."""
 
 
 class EnvironmentSummary(BaseModel):
@@ -971,7 +974,8 @@ class StoredProblems(BaseModel):
 
 
 class TracePage(StoredProblems):
-    """One page of every trace the console reads, newest first, and every stored trace left out."""
+    """One page of every trace the console reads, newest first unless sorted, and every
+    stored trace left out."""
 
     traces: list[TraceListRow]
     total: int

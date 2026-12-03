@@ -140,7 +140,8 @@ def test_a_reward_the_tests_wrote_unusable_is_judged(listing: str) -> None:
 
 
 @pytest.mark.parametrize(
-    'phase', ['stage', 'archive upload', 'provider outage', 'restore setup timeout', 'reward read']
+    'phase',
+    ['stage', 'archive upload', 'provider outage', 'restore setup timeout', 'reward folder'],
 )
 def test_harbor_grader_infrastructure_still_has_no_verdict(
     local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, phase: str
@@ -163,8 +164,10 @@ def test_harbor_grader_infrastructure_still_has_no_verdict(
             raise SandboxTimeoutError('grader preparation timed out')
         if phase == 'stage' and 'chmod +x /tests/test.sh' in command:
             return ExecResult(1, 'cannot stage grader')
-        if phase == 'reward read' and 'for name in reward.json' in command:
-            return ExecResult(1, 'none')
+        # Emptying the reward folder comes before the tests; a reward read after them that
+        # fails is the agent's 0 (tests/test_harbor_test_exit.py).
+        if phase == 'reward folder' and 'rm -rf /logs/verifier' in command:
+            return ExecResult(1, 'read-only file system')
         return grader_exec(command, **kwargs)
 
     monkeypatch.setattr(grader, 'exec', fail_command)

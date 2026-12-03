@@ -530,7 +530,8 @@ export type TerminationReason =
   | 'provider_error'
   | 'setup_error'
   | 'output_limit'
-  | 'model_mismatch';
+  | 'model_mismatch'
+  | 'token_limit';
 
 export interface JobCreate {
   name: string;

@@ -251,16 +251,60 @@ def stream_cut(response: dict[str, Any]) -> bool:
     )
 
 
-def anthropic_unfinished_calls(message: dict[str, Any]) -> str | None:
-    """Why a complete *message*'s tool calls must not run, or None if they may.
+_ANTHROPIC_STOPS: dict[str | None, TerminationReason] = {
+    'end_turn': 'completed',
+    'stop_sequence': 'completed',
+    'max_tokens': 'token_limit',
+    'model_context_window_exceeded': 'token_limit',
+    'refusal': 'refusal',
+}
+_ANTHROPIC_CONTINUES = frozenset({'max_tokens', 'pause_turn'})  # no tool call: asked to go on
 
-    Its tool calls are whole only if it stopped for tool use; one cut at max_tokens may
-    hold a call whose input was parsed from a fragment.
+
+def anthropic_stop(stop: str | None) -> TerminationReason:
+    """Return how a complete Anthropic reply that stopped for *stop* ended.
+
+    Args:
+        stop: The reply's ``stop_reason``.
+
+    Returns:
+        ``completed`` if it ended on its own, ``refusal``, ``token_limit`` if the provider
+        ended it at a token limit (the request's output maximum or the model's context
+        window), and ``error`` for any other stop.
+    """
+    return _ANTHROPIC_STOPS.get(stop, 'error')
+
+
+def anthropic_ended(message: dict[str, Any]) -> tuple[TerminationReason, str | None] | None:
+    """How a complete *message* cuts the run short, with the error if it is one, or None if
+    it does not.
+
+    A refusal ends it. Tool calls are whole only if the message stopped for tool use: after
+    any other stop one of them may hold input parsed from a fragment, so none runs. Without
+    tool calls, a reply that stopped at ``max_tokens`` or paused is asked to continue, and
+    what follows one that ended on its own is the agent's choice (the tool agents answer
+    it, the computer agents finish); any other stop leaves nothing to continue from.
+    Such an end is ``token_limit`` when the stop was a token limit (see
+    :func:`anthropic_stop`), else ``error``.
     """
     stop = message.get('stop_reason')
-    if stop == 'tool_use' or not any(part['type'] == 'tool_use' for part in message['content']):
+    reason = anthropic_stop(stop)
+    if reason == 'refusal':
+        return reason, None
+    if any(part['type'] == 'tool_use' for part in message['content']):
+        if stop == 'tool_use':
+            return None
+        error = f'Response stopped ({stop}) before its tool calls were complete'
+    elif stop in _ANTHROPIC_CONTINUES or reason == 'completed':
         return None
-    return f'Response stopped ({stop}) before its tool calls were complete'
+    else:
+        error = f'Response did not complete: {stop or "no stop reason"}'
+    return reason if reason == 'token_limit' else 'error', error
+
+
+OWN_STOPS: frozenset[TerminationReason] = frozenset({'error', 'token_limit'})
+"""What :func:`openai_incomplete` calls a response that stopped on its own account, as
+against the provider's failure or block (``provider_error``, ``safety_check``)."""
 
 
 def openai_incomplete(
@@ -269,8 +313,9 @@ def openai_incomplete(
     """How and why an OpenAI response did not complete, or None if it did.
 
     Never act on, or blindly continue, a partial response; keep its reason. One
-    ``incomplete`` stopped at the model's own output limit or a content filter: the
-    policy's (``error``). Any other status (failed, cancelled) is the provider's
+    ``incomplete`` at the model's output maximum is a bound the run hit
+    (``token_limit``); one ``incomplete`` for any other reason (a content filter, say) is
+    the policy's (``error``). Any other status (failed, cancelled) is the provider's
     (``provider_error``). A response that carries an ``error`` has its code and message
     in the reason: they tell an outage, which is worth a retry, from a content block.
 
@@ -291,18 +336,19 @@ def openai_incomplete(
         return None
     details = response.get('incomplete_details') or {}
     reason = details.get('reason') or response.get('status')
-    policy = response.get('status') == 'incomplete'
     failure = response.get('error')
     parts = (
         (failure.get('code'), failure.get('message')) if isinstance(failure, dict) else (failure,)
     )
     named = ': '.join(str(part) for part in parts if part)
     why = f'Response did not complete: {reason}' + (f' ({named})' if named else '')
-    if not policy and isinstance(failure, dict) and failure.get('code') == 'cyber_policy':
+    if response.get('status') == 'incomplete':
+        return 'token_limit' if reason == 'max_output_tokens' else 'error', why
+    if isinstance(failure, dict) and failure.get('code') == 'cyber_policy':
         if answered or response.get('output'):
             return 'safety_check', why
         return 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {why}'
-    return 'error' if policy else 'provider_error', why
+    return 'provider_error', why
 
 
 def account(

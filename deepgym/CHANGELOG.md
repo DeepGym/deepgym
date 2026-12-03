@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- An agent episode that cannot go on because the provider ended a reply at a token limit
+  is reported as cut short. The API tool and computer agents stop with the new
+  `termination_reason` `token_limit`, and the session grades the state as it stood with
+  `truncated` set, as it does for a spent budget. This covers an OpenAI response
+  `incomplete` for `max_output_tokens` and an Anthropic reply stopped by `max_tokens`
+  with a tool call unfinished, or by the model's context window. These used to end as
+  `error`, graded without `truncated`, so a run cut at a limit read as a plain fail.
+  The run is still scored: a policy that writes until the limit gets the score its work
+  earned. Unchanged: a `Budget` with `stop_on_output_limit` set stops at any cut reply
+  as `output_limit`, a single reply cut at the model's output limit fails as
+  `output_limit`, and an Anthropic reply stopped by `max_tokens` with no tool call is
+  asked to continue.
 - Docker and Apple container sandboxes write empty content without sending it as input. An empty upload went through an `exec --interactive` given no input, which on Docker sometimes never saw the end of it and timed out after 120 seconds. A session's final verifier always gets the agent's reply as a file, empty when the agent gave none, so on Docker an episode in which the agent acted could be graded 0 (`policy_sandbox_failure`) before its verifier ran. The empty solution `deepgym qa` runs on a Harbor task timed out the same way.
 
 - Jobs in the DeepGym UI report token usage and cost. Each row of `GET /api/jobs`, `GET /api/jobs/{id}` and each of its `environment_stats` rows have `usage` (input, output, cache read, cache write and reasoning tokens), `cost_usd` and `usage_complete`. Each episode has `steps`, `usage`, `cost_usd` and `usage_complete`, taken from its trace when it ends, whether it was graded or failed. The totals add up as a trace adds its steps: an episode that reported no usage is left out, never counted as 0. `usage_complete` is false when a finished episode's trace is missing the usage of a model call, or the episode kept no totals at all; the tokens are then a lower bound and `cost_usd` is null, as it is when some usage has no cost. An episode that ended before its agent could ask a model anything (its sandbox never started, or the UI stopped while it was queued) used nothing, so it has 0 `steps` and `usage_complete` true and the job's totals stay whole. A job run from the UI has no token prices, so `cost_usd` is set only for an agent whose CLI reports its own cost (Claude Code). Episodes stored before this have null `steps`, `usage` and `usage_complete`, so their job's `usage_complete` is false; their traces still hold the numbers.

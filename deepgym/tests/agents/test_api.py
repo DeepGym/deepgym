@@ -21,6 +21,9 @@ from tests.sdk_stubs import transport
 
 UNLIMITED = Budget(max_turns=None, max_seconds=None)
 NO_TIMEOUT = {'connect': None, 'read': None, 'write': None, 'pool': None}
+# The ``error_type`` of a session that went on to grading, not abandoned: the app's
+# environment has no final verifier.
+WENT_TO_GRADING = 'no_verifier'
 
 
 def _install(monkeypatch, sdk: str, respond) -> list:
@@ -370,9 +373,13 @@ def test_anthropic_tool_calls_cut_short_never_run(app, monkeypatch, finished):
     session, initial = started(app)
     with session:
         result = AnthropicToolAgent('test').run(session, initial, task='T', budget=UNLIMITED)
+        grade = session.score()
 
-    # Stopped at the model's own output limit: the policy's, scored. Cut: the provider's.
-    assert result.termination_reason == ('error' if finished else 'provider_error')
+    # Ended at the model's output maximum: a bound the run hit, so graded as cut short. Cut
+    # on the way: the provider's, so no verdict.
+    assert result.termination_reason == ('token_limit' if finished else 'provider_error')
+    assert grade.error_type == (WENT_TO_GRADING if finished else 'provider_error')
+    assert grade.truncated is finished
     assert app.requests == [] and not result.trajectory.steps  # the cut call never ran
     payload = json.loads(result.messages[-1].content)
     assert payload['input_json'] == {'0': raw}  # every fragment received, kept
@@ -436,8 +443,55 @@ def test_anthropic_delta_the_sdk_cannot_parse_is_kept_and_never_runs(app, monkey
     assert 'BROKEN_LAST_DELTA_MARKER' in payload['incomplete_details']['detail']
 
 
-@pytest.mark.parametrize('details', [{'reason': 'max_output_tokens'}, None])
-def test_openai_incomplete_response_never_acts(app, monkeypatch, details):
+@pytest.mark.parametrize(
+    ('stop', 'reason'),
+    [('model_context_window_exceeded', 'token_limit'), ('end_turn', 'error')],
+)
+def test_anthropic_tool_calls_of_a_reply_that_did_not_stop_for_them_never_run(
+    app, monkeypatch, stop, reason
+):
+    """A full context window is a token limit too, a bound the run hit; any other stop
+    with a call in the reply is an error."""
+    anthropic(monkeypatch, stream(use('tracker', GET_BUG), stop=stop))
+    session, initial = started(app)
+    with session:
+        result = AnthropicToolAgent('test').run(session, initial, task='T', budget=UNLIMITED)
+        grade = session.score()
+
+    cut = reason == 'token_limit'
+    assert result.termination_reason == reason
+    assert result.error == f'Response stopped ({stop}) before its tool calls were complete'
+    assert grade.error_type == WENT_TO_GRADING and grade.truncated is cut
+    assert app.requests == [] and not result.trajectory.steps
+
+
+@pytest.mark.parametrize(
+    ('stop', 'reason'), [('model_context_window_exceeded', 'token_limit'), ('mystery', 'error')]
+)
+def test_anthropic_reply_with_nothing_to_continue_from_ends_the_run(app, monkeypatch, stop, reason):
+    """Without a tool call, a full context window is a bound the run hit and a stop nobody
+    knows is an error; neither is asked to continue."""
+    sent = anthropic(monkeypatch, stream(text('So far'), stop=stop))
+    session, initial = started(app)
+    with session:
+        result = AnthropicToolAgent('test').run(session, initial, task='T', budget=UNLIMITED)
+        grade = session.score()
+
+    cut = reason == 'token_limit'
+    assert result.termination_reason == reason
+    assert result.error == f'Response did not complete: {stop}'
+    assert grade.error_type == WENT_TO_GRADING and grade.truncated is cut
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    ('details', 'reason'),
+    [({'reason': 'max_output_tokens'}, 'token_limit'),
+     ({'reason': 'content_filter'}, 'error'), (None, 'error')],
+    ids=['max_output_tokens', 'content_filter', 'no_details'],
+)  # fmt: skip
+def test_openai_incomplete_response_never_acts(app, monkeypatch, details, reason):
+    """Only the model's output maximum is a bound the run hit: graded as cut short."""
     body = response(function_call('tracker', GET_BUG), status='incomplete')
     if details:
         body['incomplete_details'] = details
@@ -445,15 +499,39 @@ def test_openai_incomplete_response_never_acts(app, monkeypatch, details):
     session, initial = started(app)
     with session:
         result = OpenAIToolAgent('test').run(session, initial, task='T', budget=UNLIMITED)
+        grade = session.score()
 
-    assert result.termination_reason == 'error'
-    assert (
-        result.error == f'Response did not complete: {(details or {}).get("reason", "incomplete")}'
-    )
+    cut = reason == 'token_limit'
+    error = f'Response did not complete: {(details or {}).get("reason", "incomplete")}'
+    assert result.termination_reason == reason and result.error == error
+    assert grade.error_type == WENT_TO_GRADING and grade.truncated is cut
     assert len(sent) == 1 and not result.trajectory.steps and app.requests == []
     assert result.usage.output_tokens == 10
     payload = json.loads(result.messages[-1].content)  # what arrived is kept, marked incomplete
     assert payload['status'] == 'incomplete' and payload['output'][0]['name'] == 'tracker'
+
+
+@pytest.mark.parametrize('provider', ['anthropic', 'openai'])
+def test_a_budget_that_stops_at_any_cut_reply_ends_as_output_limit(app, monkeypatch, provider):
+    """``stop_on_output_limit`` is the caller's own rule for a cut reply: the run ends as
+    ``output_limit``, which a screen report scores 0, never as ``token_limit``."""
+    if provider == 'anthropic':
+        anthropic(monkeypatch, stream(use('tracker', GET_BUG), stop='max_tokens'))
+        agent = AnthropicToolAgent('test')
+    else:
+        cut = {'reason': 'max_output_tokens'}
+        call = function_call('tracker', GET_BUG)
+        openai(monkeypatch, response(call, status='incomplete', incomplete_details=cut))
+        agent = OpenAIToolAgent('test')
+    budget = Budget(max_turns=None, max_seconds=None, stop_on_output_limit=True)
+    session, initial = started(app)
+    with session:
+        result = agent.run(session, initial, task='T', budget=budget)
+        grade = session.score()
+
+    assert result.termination_reason == 'output_limit'
+    assert grade.error_type == WENT_TO_GRADING and grade.truncated
+    assert not result.trajectory.steps and app.requests == []
 
 
 def test_reply_without_tool_calls_is_reminded_not_completed(app, monkeypatch):

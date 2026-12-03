@@ -24,7 +24,24 @@ provider refused the task before any model output of a Claude Code run,
 (see [Which model answered](#which-model-answered)). The
 session is then abandoned, so `run_episode`, or `score()` under `dg.trace()`, returns
 `has_verdict=False` with that `error_type`, whatever state the policy reached. Every other
-reason is scored, including a response the model itself cut at its output limit.
+reason is scored, including a reply the provider cut at a token limit.
+
+A run that hit a bound is graded as the state stood and marked cut short
+(`truncated=True`):
+
+- `token_limit`: the provider ended a reply at a token limit, and the run could not go
+  on from it. That is an OpenAI response `incomplete` for `max_output_tokens`, an
+  Anthropic reply stopped by `max_tokens` with a tool call unfinished, or an Anthropic
+  reply stopped by `model_context_window_exceeded`. `max_tokens` is the model's maximum
+  unless you give an Anthropic agent a lower one, which is then the limit a reply ends
+  at. A policy that writes until the limit is scored on the state it left, like any
+  other. A cut reply that also used up a budget ends the run with that budget's reason.
+- `turn_budget`, `time_budget`, `cost_budget`: a limit of the caller's `Budget` ran out.
+- `output_limit`: a CLI run printed more than the host keeps, or a `Budget` with
+  `stop_on_output_limit` set, as [`deepgym screen`](screen.md) uses, stopped the run at a
+  reply the provider cut. That run never ends as `token_limit`. A screen report scores an
+  `output_limit` attempt 0 whatever the session's grade was (see
+  [Read the report](screen.md#read-the-report)).
 
 One provider stop depends on what came before it. OpenAI's safety system can block a
 request of `OpenAIToolAgent` or `OpenAIComputerAgent`: the response fails with the error
@@ -255,9 +272,13 @@ model-maximum `max_tokens`, no OpenAI output limit, and only the turn, time and 
 limits the caller's `Budget` sets. `AgentResult.messages` holds every model message, full
 responses with their usage included. A provider response that never completed is kept
 too, as what arrived marked `"status": "incomplete"`, and its tool calls never run. Nor
-do the calls of an Anthropic response that stopped for any reason but tool use
-(`max_tokens` mid-call, say): the run ends with an error, and the response is kept with
-its `stop_reason`, usage and `input_json`, each call's input exactly as it streamed. Under
+do the calls of an Anthropic response that stopped for any reason but tool use: the run
+ends, as `token_limit` when the stop was `max_tokens` or `model_context_window_exceeded`,
+as `refusal` for a refusal and as `error` for any other, and the response is kept with its
+`stop_reason`, usage and `input_json`, each call's input exactly as it streamed. An
+Anthropic reply stopped by `max_tokens` with no tool call is asked to continue, so the run
+goes on. One stopped by `model_context_window_exceeded` has nothing to continue from, so
+it ends the run as `token_limit` with or without a tool call. Under
 `dg.trace`, each step also carries the messages that produced it, with the token usage of
 the responses among them and, given `prices`, its cost: a reply's on its first action. The
 computer agents record messages and usage the same way: each full response, with its

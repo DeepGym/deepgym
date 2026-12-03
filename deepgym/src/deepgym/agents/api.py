@@ -33,16 +33,18 @@ from deepgym.agents.base import (
 from deepgym.agents.episode import Episode
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
+    OWN_STOPS,
     SDK_RETRIES,
     AnthropicEffort,
     OpenAIEffort,
     OpenAIMaximum,
     account,
     anthropic_client,
+    anthropic_ended,
     anthropic_incomplete,
     anthropic_message,
+    anthropic_stop,
     anthropic_thinking,
-    anthropic_unfinished_calls,
     api_error,
     openai_incomplete,
     openai_response,
@@ -199,19 +201,13 @@ class AnthropicToolAgent:
                 content = response['content']
                 messages.append({'role': 'assistant', 'content': content})
                 text = ' '.join(part['text'] for part in content if part['type'] == 'text')
-                stop = response.get('stop_reason')
-                if stop == 'refusal':
-                    return episode.result('refusal', text)
-                if error := anthropic_unfinished_calls(response):
-                    return episode.result('error', text, error=error)
+                if ended := anthropic_ended(response):
+                    reason, error = ended
+                    return episode.result(reason, text, error=error)
                 calls = [part for part in content if part['type'] == 'tool_use']
                 if not calls:
-                    if stop in {'max_tokens', 'pause_turn'}:
-                        note = 'Continue from the output limit.'
-                    elif stop in {'end_turn', 'stop_sequence'}:
-                        note = _NO_CALL
-                    else:
-                        return episode.result('error', error='Response did not complete')
+                    finished = anthropic_stop(response.get('stop_reason')) == 'completed'
+                    note = _NO_CALL if finished else 'Continue from the output limit.'
                     messages.append({'role': 'user', 'content': note})
                     episode.say('user', note)
                     continue
@@ -322,7 +318,7 @@ class OpenAIToolAgent:
                 tracker.served_models.append(response.get('model'))
                 episode.say('assistant', response)
                 incomplete = openai_incomplete(response, answered=previous is not None)
-                if incomplete and incomplete[0] != 'error':
+                if incomplete and incomplete[0] not in OWN_STOPS:
                     # The provider's failure or block whatever else the response holds, which
                     # may be no usage at all: classified before accounting can fail on that.
                     unresolved_usage(tracker, response.get('usage'), 'openai')

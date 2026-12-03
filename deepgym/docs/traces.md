@@ -133,7 +133,7 @@ in the trace depends on the agent:
   agent's reply from another model than the one requested ends the episode with no
   verdict (`error_type` `model_mismatch`). The one exception is a safety reroute after
   the first model output (any reasoning, message or action), which is scored; see
-  [Which model answered](agents.md#which-model-answered).
+  [Which model answered](agent-harnesses.md#which-model-answered).
 
 Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.5); schema 1.0
 to 1.4 traces still load and export, without the models that answered, 1.0 to 1.3 traces

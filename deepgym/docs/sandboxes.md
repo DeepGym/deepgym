@@ -83,7 +83,7 @@ one for anything shared or untrusted.
   rather than run online without it. A session whose environment sets
   `cli_provider_egress` is the one exception on Modal and E2B: the provider then allows
   only the model API hosts, and untrusted code gets the same offline namespace (see
-  [agents](agents.md#cli-isolation-and-its-exposure)).
+  [agents](agent-harnesses.md#cli-isolation-and-its-exposure)).
 - **Locally:** the answer runs under `sandbox-exec` (macOS) or `bwrap` (Linux) and can
   read only the operating system, the software trees a Python links against, the Python
   installation and its own run's files: not your home directory, temp directories

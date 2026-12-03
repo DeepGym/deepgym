@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { NameLine } from '@/components/ui/name-column';
 import { LoadError, TableLoadError } from '@/components/ui/not-loaded';
 import { PageHeader } from '@/components/ui/page-header';
 import { ScoreChip } from '@/components/ui/status-badge';
@@ -27,20 +28,16 @@ const columns: ColumnDef<TaskSetSummary>[] = [
   {
     id: 'name',
     header: 'Task set',
-    // One line: the name, then the description in quiet text in the room the name leaves. Either
-    // is cut where it does not fit, with its full text on hover; a narrow table shows the name alone.
+    // One line: the name (a `NameLine`), then the description in quiet text in the room the name
+    // leaves, cut where it does not fit with its full text on hover. A narrow table shows the name alone.
     cell: ({ row }) => (
       <span className="flex items-baseline gap-2">
-        <span title={row.original.name} className="min-w-0 truncate text-body-2-medium text-text-primary">
-          {row.original.name}
-        </span>
+        <NameLine text={row.original.name} className="min-w-0 text-body-2-medium text-text-primary" />
         {row.original.description && (
-          <span
-            title={row.original.description}
-            className="hidden w-0 max-w-96 grow truncate text-caption-1-regular text-text-tertiary @2xl:block"
-          >
-            {row.original.description}
-          </span>
+          <NameLine
+            text={row.original.description}
+            className="hidden w-0 max-w-96 grow text-caption-1-regular text-text-tertiary @2xl:block"
+          />
         )}
       </span>
     ),
@@ -71,7 +68,8 @@ const columns: ColumnDef<TaskSetSummary>[] = [
         </span>
       );
     },
-    // A least width, since the name column takes all the spare room, and padding for the two lines.
+    // A least width, since the name column takes all the spare room, and padding for the model and
+    // its agent: a line each, or wrapped where `NameLine` wraps, which leaves the set its name there.
     meta: { className: 'min-w-44 py-1.5' },
   },
   {

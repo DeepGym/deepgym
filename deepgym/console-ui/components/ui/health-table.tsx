@@ -7,6 +7,7 @@ import { ColumnHead } from '@/components/ui/column-head';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { NameLine } from '@/components/ui/name-column';
 import { formatDuration, formatPercent, formatScore } from '@/lib/format';
 import { judgedPassRate } from '@/lib/stats';
 import type { RunTotals } from '@/lib/types';
@@ -107,7 +108,7 @@ export function HealthTable({ title, subject, rows, error, empty, onOpen }: Heal
         id: 'name',
         accessorKey: 'id',
         header: subject,
-        cell: ({ row }) => <span title={row.original.id}>{row.original.id}</span>,
+        cell: ({ row }) => <NameLine text={row.original.id} className="block" />,
         meta: { className: `${NAME_CELL} font-mono text-text-primary` },
       },
       ...TOTALS,

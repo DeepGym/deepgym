@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { traceHref } from '@/components/jobs/results-grid';
 import { Dash } from '@/components/ui/dash';
 import { DataTable, NAME_CELL, type Paging } from '@/components/ui/data-table';
+import { NameLine } from '@/components/ui/name-column';
 import { ScoreBar } from '@/components/ui/score-bar';
 import { TraceStatusBadge } from '@/components/ui/status-badge';
 import { formatDuration, timeAgo } from '@/lib/format';
@@ -24,15 +25,12 @@ import { NoVerdictType, TraceVerdictBadge } from './trace-verdict';
 const AGENT_ROOM = 'max-w-[calc((100cqw-45rem)*0.45)]';
 const MODEL_ROOM = 'max-w-[calc(100cqw-32rem)] @min-[56rem]:max-w-[calc((100cqw-45rem)*0.55)]';
 
-/** A name on one line, cut with an ellipsis at `room`; hover shows the whole of it. */
+/**
+ * A name cut with an ellipsis at `room`, hover showing the whole of it: a `NameLine`, whose column
+ * is gone before a table is narrow enough to wrap it.
+ */
 const mono = (value: string | null, room: string) =>
-  value === null ? (
-    <Dash />
-  ) : (
-    <span title={value} className={cx('block truncate font-mono', room)}>
-      {value}
-    </span>
-  );
+  value === null ? <Dash /> : <NameLine text={value} className={cx('block font-mono', room)} />;
 
 /**
  * The name takes the room the other columns leave. A table short of room keeps the name and the

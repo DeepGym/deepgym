@@ -7,6 +7,7 @@ import { ColumnHead } from '@/components/ui/column-head';
 import { CountFilter } from '@/components/ui/count-filter';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
+import { NameLine } from '@/components/ui/name-column';
 import { formatScore, plural } from '@/lib/format';
 import type { CompareFlip, CompareTask, CompareTaskSide } from '@/lib/types';
 import {
@@ -96,9 +97,7 @@ const columns: ColumnDef<Row>[] = [
     header: 'Task',
     cell: ({ row }) => (
       <>
-        <span title={row.original.key} className="block truncate">
-          {row.original.key}
-        </span>
+        <NameLine text={row.original.key} className="block" />
         {/* A table too narrow for the two Solved columns says them here, no verdict counts included. */}
         <span className="hidden flex-wrap gap-x-3 font-sans text-caption-1-regular whitespace-normal text-text-secondary tabular-nums @max-[40rem]:flex">
           <span>
@@ -111,7 +110,7 @@ const columns: ColumnDef<Row>[] = [
       </>
     ),
     meta: {
-      className: `${NAME_CELL} font-mono text-body-2-medium text-text-primary @max-[40rem]:py-1.5`,
+      className: `${NAME_CELL} font-mono text-body-2-medium text-text-primary`,
     },
   },
   ...sideColumns('a'),

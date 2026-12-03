@@ -8,6 +8,7 @@ import { Dash } from '@/components/ui/dash';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { NameLine } from '@/components/ui/name-column';
 import { TableLoadError } from '@/components/ui/not-loaded';
 import { Notice } from '@/components/ui/notice';
 import { ScoreBar } from '@/components/ui/score-bar';
@@ -39,19 +40,14 @@ const columns: ColumnDef<BoardRow>[] = [
         <span className="flex items-start gap-2">
           <span className="w-5 shrink-0 text-caption-1-regular tabular-nums text-text-tertiary">{rank}</span>
           <span className="flex min-w-0 flex-col">
-            <span
-              title={solverLabel(solver)}
-              // Mono for a model's id; a solution run is named in words.
-              className={cx(
-                'truncate text-body-2-medium text-text-primary',
-                solver.kind === 'model' && 'font-mono',
-              )}
-            >
-              {solverLabel(solver)}
-            </span>
+            {/* Mono for a model's id; a solution run is named in words. */}
+            <NameLine
+              text={solverLabel(solver)}
+              className={cx('text-body-2-medium text-text-primary', solver.kind === 'model' && 'font-mono')}
+            />
             {/* The no-verdict count rides with the name, so it shows at every width. */}
-            <span className="truncate text-caption-1-regular text-text-tertiary">
-              {[
+            <NameLine
+              text={[
                 // The agent, unless it already names the row (a trace without a model).
                 solver.kind === 'model' && solver.model ? solver.agent : null,
                 plural(attempts, 'attempt'),
@@ -59,7 +55,8 @@ const columns: ColumnDef<BoardRow>[] = [
               ]
                 .filter(Boolean)
                 .join(' · ')}
-            </span>
+              className="text-caption-1-regular text-text-tertiary"
+            />
           </span>
         </span>
       );
@@ -133,12 +130,10 @@ const attemptColumns: ColumnDef<AttemptRow>[] = [
     header: 'Model',
     enableSorting: false,
     cell: ({ row: { original: attempt } }) => (
-      <span
-        title={solverLabel(attempt.solver)}
-        className={cx(attempt.solver.kind === 'model' && 'font-mono')}
-      >
-        {solverLabel(attempt.solver)}
-      </span>
+      <NameLine
+        text={solverLabel(attempt.solver)}
+        className={cx('block', attempt.solver.kind === 'model' && 'font-mono')}
+      />
     ),
     meta: { className: `${NAME_CELL} text-text-primary` },
   },

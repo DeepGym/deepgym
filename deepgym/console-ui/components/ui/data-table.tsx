@@ -68,9 +68,10 @@ function narrowClasses<T>(columns: Column<T>[]): Record<string, string> {
 /**
  * Classes for the cells of a table's name column: it takes the room the other columns leave, and
  * a name that does not fit is cut with an ellipsis instead of pushing them out of view. The other
- * columns get no spare room, so each needs a least width (`min-w-*`) or text that cannot wrap.
+ * columns get no spare room, so each needs a least width (`min-w-*`) or text that cannot wrap. A
+ * narrow table pads it, so a name wrapped to two lines (`NameLine`) keeps clear of the row's borders.
  */
-export const NAME_CELL = 'w-full max-w-0 truncate';
+export const NAME_CELL = 'w-full max-w-0 truncate @max-[40rem]:py-1.5';
 
 /** Keep an event inside the control it happened in. */
 const contain = (event: SyntheticEvent) => event.stopPropagation();

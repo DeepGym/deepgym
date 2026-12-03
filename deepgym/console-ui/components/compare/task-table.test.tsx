@@ -9,6 +9,7 @@ import {
   cleanup,
   click,
   columnHead,
+  isNameLine,
   render,
   bodyRows as rows,
   pageText as text,
@@ -83,6 +84,8 @@ test('a table too narrow for the Solved columns says both under the name, no ver
   expect(narrow('two_sum')?.textContent).toBe('A 1 of 1B 1 of 1, 1 no verdict');
   expect(narrow('house_robber')?.textContent).toBe('A 1 of 1B 1 no verdict');
   expect(narrow('matrix_spiral')?.textContent).toBe('A 1 of 1B -');
+  // The name above that line wraps whole there, as every name in a table does.
+  expect(isNameLine('merge_intervals')).toBe(true);
   const heads = [...document.querySelectorAll('[role="columnheader"]')];
   const dropped = heads.filter((head) => head.className.includes('@max-[40rem]:hidden'));
   expect(dropped.map((head) => head.textContent)).toEqual(['A solved', 'B solved']);

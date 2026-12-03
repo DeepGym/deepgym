@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
-import { cleanup, render, settle } from '@/test/dom';
+import { cleanup, isNameLine, render, settle } from '@/test/dom';
 import { EPISODES, JOB, serve } from '@/test/job-detail';
 import { navigation } from '@/test/navigation';
 
@@ -100,6 +100,9 @@ test('a narrow results grid drops the run columns and the mean, never pass@1 or 
   // The chips under the name show only there: in a card with the room, each run has its column.
   const under = document.querySelector('tbody th[scope="row"] > span:last-child');
   expect(under?.className.split(' ')).toEqual(expect.arrayContaining(['hidden', '@max-[40rem]:flex']));
+  // The name above them wraps whole there, as every name in a table does.
+  const name = document.querySelector('tbody th[scope="row"] > [title]')?.getAttribute('title') ?? '';
+  expect(isNameLine(name)).toBe(true);
   // Every body cell of a dropped column is dropped with its header.
   const row = [...document.querySelectorAll('tbody tr:first-child > *')].map((cell) =>
     cell.className.split(' ').includes('@max-[40rem]:hidden'),

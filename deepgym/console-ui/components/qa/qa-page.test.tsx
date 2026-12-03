@@ -223,7 +223,7 @@ test('a table short of room keeps the environment and its status, with the reaso
     ['Checked', true],
   ]);
   // The line a narrow table shows under the name, which a table with room hides.
-  const under = rowCells(bodyRows()[0])[0].querySelector('.hidden');
+  const under = rowCells(bodyRows()[0])[0].querySelector('[class~="@max-[40rem]:block"]');
   expect(under?.textContent).toBe('4 of 5 checks passed, 1 failed');
   expect(under?.className).toContain('@max-[40rem]:block');
 });

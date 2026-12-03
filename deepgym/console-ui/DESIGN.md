@@ -80,7 +80,7 @@ part itself:
 | `Card` | `card-clean` | a section of a page: `title`, `actions`, `flush` for an edge-to-edge table or list |
 | `PageHeader` | `breadcrumb-clean` | the top bar: `title`, `breadcrumb`, `description`, `actions`, `tabs` |
 | `DataTable`, `RowControl` | BoardUI table, `pagination-clean` | every table: sorting, paging, row actions, which columns a narrow table keeps (section 4), and `currentId` for the row that is open beside it; `RowControl` goes around a button inside a row that has an action, so pressing the button does not also open the row |
-| `environmentColumn`, `nameWithDetails` | `DataTable` | a name column that several tables share: the environment of a run, in mono, with the spare room and the whole name in its tooltip; and the name beside a Details column of long text (section 4) |
+| `environmentColumn`, `nameWithDetails`, `NameLine` | `DataTable` | a name column that several tables share: the environment of a run, in mono, with the spare room and the whole name in its tooltip; the name beside a Details column of long text; and a line of a name cell that a narrow table shows whole (section 4) |
 | `TextLink` | tokens | a link inside a sentence or a table cell: the accent, underlined on hover, with the focus ring |
 | `AllLink` | `TextLink` | a summary card's link to the page with every row, with how many of how many the card lists |
 | `MetricStrip`, `Metric`, `Stat` | `card-clean` | headline facts as a row of small cards; a `Stat` is a label, the value with its change at the end of the line, and one line under it. While a strip's data loads, `untilLoaded` gives each value a dash and no line under it; `DELTA_TONE` is the color of a change wherever one stands alone |
@@ -282,6 +282,16 @@ used in the app. Hierarchy comes from weight and color before size.
   Details cells from `DETAILS_CELL`: with
   room the details have the spare width, and where that column is left out the name takes the
   room and says the details under it, whole and wrapped.
+  Every line of a name in a table is a `NameLine`: a row's name (`environmentColumn`,
+  `nameWithDetails` and every name cell written by hand), who made attempts (`SolverName`, and an
+  environment's leaderboard) and the environments under a leaderboard row. It is cut with room,
+  and wrapped and whole in a table from 20rem to 40rem wide, since cut names that start alike read
+  alike and a phone has no hover to read the tooltip. Wrapped, a line breaks after a `_`, `-` or
+  `/` before it breaks inside a word. The lower bound is the leaderboard's, whose line has room for
+  a few letters below 20rem. Below it every such line stays on one line: a leaderboard's rows that
+  start the same read the same there, and the Task sets list scrolls sideways under a long name. A
+  short id (section 5) is not a name, and neither is the catalog's second line, which sets the id
+  in mono among words. A name that is a link has its `NameLine` inside a block `TextLink`.
   A table that sets neither still scrolls inside its own box. Only a table given `pageSize` or
   `serverPaging` has a pager.
 

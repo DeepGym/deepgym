@@ -4,6 +4,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { NameLine } from '@/components/ui/name-column';
 import { TableLoadError } from '@/components/ui/not-loaded';
 import { SCORE_FILL, ScoreBar } from '@/components/ui/score-bar';
 import { NoVerdictCount } from '@/components/ui/status-badge';
@@ -80,10 +81,9 @@ const columns: ColumnDef<Row>[] = [
       <>
         <TextLink
           href={`/environments/?env=${encodeURIComponent(row.original.environment)}`}
-          title={row.original.environment}
-          className="text-text-primary"
+          className="block text-text-primary"
         >
-          {row.original.environment}
+          <NameLine text={row.original.environment} className="block" />
         </TextLink>
         {/* A table too narrow for the Solutions column says them here: they show whether the gym works. */}
         {(row.original.reference || row.original.pasted) && (

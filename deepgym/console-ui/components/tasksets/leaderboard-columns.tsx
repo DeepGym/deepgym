@@ -3,6 +3,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Amount } from '@/components/jobs/spend';
 import { ColumnHead } from '@/components/ui/column-head';
 import { NAME_CELL } from '@/components/ui/data-table';
+import { NameLine } from '@/components/ui/name-column';
 import { ScoreBar } from '@/components/ui/score-bar';
 import { NoVerdictCount } from '@/components/ui/status-badge';
 import { formatCost, formatPercent, formatScore, plural } from '@/lib/format';
@@ -68,12 +69,10 @@ const columns: ColumnDef<BoardRow>[] = [
       if (board.kind === 'environment') {
         return (
           // Indented to start under the solver's name: past the mark, the rank and their gaps.
-          <span
-            title={board.environment}
-            className="block truncate ps-10.5 font-mono text-caption-1-medium text-text-secondary"
-          >
-            {board.environment}
-          </span>
+          <NameLine
+            text={board.environment}
+            className="block ps-10.5 font-mono text-caption-1-medium text-text-secondary"
+          />
         );
       }
       const expanded = row.getIsExpanded();
@@ -104,7 +103,8 @@ const columns: ColumnDef<BoardRow>[] = [
         </>
       );
     },
-    // Two lines, the model and its agent, and a third in a narrow table: the cell pads them.
+    // The model and its agent, a line each or wrapped (`NameLine`), and in a narrow table the mean
+    // under them. The cell pads them.
     meta: { className: cx(NAME_CELL, 'py-1.5') },
   },
   ...passAtColumns,

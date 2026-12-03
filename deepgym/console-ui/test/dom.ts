@@ -85,6 +85,17 @@ export const rowText = (text: string) => row(text)?.textContent;
 /** Everything the page says, as one string. */
 export const pageText = () => document.body.textContent ?? '';
 
+/**
+ * Whether every line titled `text` is a `NameLine`: cut where its table has room, wrapped whole in
+ * a table 20rem to 40rem wide. Read by its classes, since a test has no layout. False with none.
+ */
+export function isNameLine(text: string): boolean {
+  const lines = [...document.querySelectorAll(`[title="${text}"]`)];
+  const wraps = (line: Element) =>
+    line.className.split(' ').includes('@min-[20rem]:@max-[40rem]:whitespace-normal');
+  return lines.length > 0 && lines.every(wraps);
+}
+
 /** What each column head on the page says, in order. */
 export const columnHeaders = () =>
   [...document.querySelectorAll('[role="columnheader"]')].map((cell) => cell.textContent);

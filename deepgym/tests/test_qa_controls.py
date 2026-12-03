@@ -267,6 +267,10 @@ def test_builder_regressions_require_clean_zero_on_every_replay(
     # A run that ends with an error earned nothing, but is no evidence either.
     count = 'wrong' if status == 'fail' else 'not counted'
     assert f'must_fail/{name}: 1 of 3 runs {count}' in check.details
+    # Only a judged run has a score to name. A patch that does not apply is judged, a real
+    # 0; a verifier error judged nothing, so its 0.0 is no score.
+    said = {None: 'score 0.50', 'patch_apply_failed': 'score 0.00', 'verifier_error': 'no score'}
+    assert check.details.endswith(f': {said[error_type]} (wrong answer)')
 
     monkeypatch.setattr(local_dg, 'run_batch', lambda *args: build_batch_result([zero], 0))
     assert controls_check(_env(_VERIFIER), folder, local_dg, 1).passed

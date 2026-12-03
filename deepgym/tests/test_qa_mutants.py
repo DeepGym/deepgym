@@ -224,6 +224,23 @@ def test_a_mutant_without_a_verdict_never_counts_as_surviving(local_dg: DeepGym)
 
 
 @needs_sandbox
+def test_a_reference_without_a_verdict_is_given_no_score(local_dg: DeepGym) -> None:
+    # Full marks beside its own error: nothing judged the reference, so 1.00 is no score of it.
+    verifier = (
+        'def verify(solution_path, test_cases_path=None):\n'
+        "    return {'score': 1.0, 'passed': True, 'error_type': 'runtime_error'}\n"
+    )
+    env = Environment(task='t', verifier_code=verifier)
+
+    check = mutation_check(env, 'def f(x):\n    return x + 1\n', local_dg)
+
+    assert check.status == 'inconclusive'
+    assert check.details.startswith(
+        'the reference does not score full marks in a confined run: no score;'
+    )
+
+
+@needs_sandbox
 def test_a_verifier_that_grades_only_a_comment_fails_the_gate(local_dg: DeepGym) -> None:
     verifier = (
         'from deepgym_solution import solution_source\n\n'
@@ -312,6 +329,10 @@ def test_mutants_stay_contained_when_the_verifier_runs_them_in_process(
 
     assert not marker.exists()
     assert check.status == 'inconclusive'
+    # Judged, a zero: the write the solution tried was refused.
+    assert check.details.startswith(
+        'the reference does not score full marks in a confined run: score 0.00 ('
+    )
     assert 'cannot be judged' in check.details
 
 

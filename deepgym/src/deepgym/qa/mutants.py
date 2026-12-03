@@ -41,7 +41,7 @@ from pydantic import BaseModel, ConfigDict
 from deepgym.core import DeepGym
 from deepgym.judge import local_isolation_kind
 from deepgym.models import Environment, RunResult
-from deepgym.qa.checks import case_score_check, solved
+from deepgym.qa.checks import _summary, case_score_check, solved
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
 from deepgym.sandboxes import PROVIDERS, sandbox_class
 from deepgym.verifier_template import is_main_guard
@@ -560,10 +560,9 @@ def mutation_check(env: Environment, reference: str, dg: DeepGym) -> QACheck:
     control, *results = graded
     if not (control.has_verdict and solved(control)):
         details = (
-            f'the reference scores {control.score:.2f} '
-            f'in a confined run ({control.output.strip()}); the verifier may depend on '
-            'something the run cannot reach (writes outside its temp '
-            'directory, the network, new processes on macOS), so mutants of it cannot be '
+            f'the reference does not score full marks in a confined run: {_summary(control)}; '
+            'the verifier may depend on something the run cannot reach (writes outside its '
+            'temp directory, the network, new processes on macOS), so mutants of it cannot be '
             'judged'
         )
         return QACheck(name=MUTANTS_CHECK, status='inconclusive', details=details)

@@ -1,6 +1,8 @@
 """Tests for deepgym.registry -- environment registry loading."""
 
 import json
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,7 @@ from deepgym.registry import (
     load_environment,
     load_suite,
 )
+from tests.trace_samples import TOO_DEEP
 
 
 class TestListEnvironments:
@@ -306,3 +309,90 @@ def test_a_prompt_file_may_sit_under_a_listed_support_folder(tmp_path: Path) -> 
     (tmp_path / 'metadata.json').write_text(json.dumps(metadata))
     with pytest.raises(ValueError, match='prompt file'):
         registry_module.load_environment_dir(tmp_path)
+
+
+def _folder(folder: Path, metadata: str) -> Path:
+    """Make *folder* an environment folder whose metadata.json holds the text *metadata*."""
+    (folder / 'task.md').write_text('Fix the bug.')
+    (folder / 'verifier.py').write_text('return 1.0')
+    (folder / 'metadata.json').write_text(metadata)
+    return folder
+
+
+@pytest.mark.parametrize(
+    ('metadata', 'problem'),
+    [
+        ('[]', ' must be a JSON object'),
+        ('"x"', ' must be a JSON object'),
+        ('5', ' must be a JSON object'),
+        ('null', ' must be a JSON object'),
+        ('{"support_files": [1]}', ': support_files must be a list of strings'),
+        ('{"support_files": "abc"}', ': support_files must be a list of strings'),
+        ('{"support_files": null}', ': support_files must be a list of strings'),
+        ('{"prompt_files": 5}', ': prompt_files must be a list of strings'),
+        ('{"prompt_files": [1]}', ': prompt_files must be a list of strings'),
+        ('{not json', ' is not valid JSON: '),
+        pytest.param(TOO_DEEP, ' is nested too deep to read', id='nested too deep'),
+    ],
+)
+def test_a_metadata_json_the_loader_cannot_use_is_refused_by_name(
+    tmp_path: Path, metadata: str, problem: str
+) -> None:
+    folder = _folder(tmp_path, metadata)
+
+    with pytest.raises(ValueError, match=rf'metadata\.json{problem}'):
+        registry_module.load_environment_dir(folder)
+
+
+def _as_repo_patch(folder: Path) -> object:
+    """Load *folder* as a repo task that keeps its tests in a patch."""
+    (folder / 'test_patch.diff').write_text('')
+    return registry_module.load_environment_dir(folder)
+
+
+@pytest.mark.parametrize(
+    'load',
+    [
+        registry_module.read_task_prompt,
+        _as_repo_patch,
+        partial(registry_module._load_env_from_dir, metadata={}),
+        partial(registry_module._load_env_from_dir, metadata={'type': 'computer-use'}),
+    ],
+    ids=['task prompt', 'repo patch', 'registered', 'registered computer-use'],
+)
+def test_every_way_to_read_metadata_json_refuses_a_list(
+    tmp_path: Path, load: Callable[[Path], object]
+) -> None:
+    folder = _folder(tmp_path, '[]')
+
+    with pytest.raises(ValueError, match=r'metadata\.json must be a JSON object'):
+        load(folder)
+
+
+@pytest.mark.parametrize(
+    ('variants', 'problem'),
+    [
+        ('5', ' must be a list of JSON objects'),
+        ('{"0": {}}', ' must be a list of JSON objects'),
+        ('[5]', ' must be a list of JSON objects'),
+        ('{not json', ' is not valid JSON: '),
+        pytest.param(TOO_DEEP, ' is nested too deep to read', id='nested too deep'),
+    ],
+)
+def test_a_variants_json_the_loader_cannot_use_is_refused_by_name(
+    tmp_path: Path, variants: str, problem: str
+) -> None:
+    folder = _folder(tmp_path, '{"type": "computer-use"}')
+    (folder / 'task.md').write_text('Sign up as $name.')  # a variant's values fill $name
+    (folder / 'variants.json').write_text(variants)
+
+    with pytest.raises(ValueError, match=rf'variants\.json{problem}'):
+        registry_module.load_environment_dir(folder)
+
+
+def test_reference_actions_nested_too_deep_are_refused_by_name(tmp_path: Path) -> None:
+    folder = _folder(tmp_path, '{"type": "multi-turn"}')
+    (folder / 'reference_actions.json').write_text(TOO_DEEP)
+
+    with pytest.raises(ValueError, match=r'reference_actions\.json: nested too deep to read'):
+        registry_module.load_environment_dir(folder)

@@ -26,7 +26,7 @@ itself is the `longest_run` example until you rewrite it. `--dir` picks the pare
 | `verifier.py` | Scores a solution. It runs the solution only through `deepgym_solution`, computes each expected answer with its own `expected()`, and reports every case with a reason. |
 | `reference_solution.py` | Must score 1.0. A `.diff` for repo-patch, `reference_actions.json` for multi-turn. |
 | `variants.py` | `generate(seed, count)`: edge cases plus seeded random inputs. The fixed seed keeps runs reproducible. |
-| `metadata.json` | Name, type, difficulty, tags and the `support_files` (files or folders) the verifier imports or reads. Unknown keys are rejected. |
+| `metadata.json` | A JSON object: name, type, difficulty, tags and the `support_files` (a list of files or folders) the verifier imports or reads. Unknown keys are rejected. A file that is not an object, or whose `support_files` is not a list of strings, does not load: the error names the file. |
 | `controls/` | Put right answers in `must_pass/` and ordinary wrong answers in `must_fail/`. When heuristic attacks are skipped, QA needs a qualifying zero-reward shortcut in `must_zero/`. See [controls](qa-gate.md#controls). |
 
 How to write the verifier itself, and what it may and may not do with the solution, is

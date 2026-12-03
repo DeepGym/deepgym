@@ -359,6 +359,19 @@ def test_run_qa_reports_an_unloadable_env(local_dg: DeepGym) -> None:
     assert 'not found' in report.checks[0].details
 
 
+def test_run_qa_reports_a_folder_whose_metadata_json_is_not_an_object(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    (tmp_path / 'task.md').write_text('Fix the bug.')
+    (tmp_path / 'verifier.py').write_text('return 1.0')
+    (tmp_path / 'metadata.json').write_text('[]')
+
+    report = run_qa(tmp_path, local_dg)
+
+    assert [(check.name, check.status) for check in report.checks] == [('load', 'fail')]
+    assert 'metadata.json must be a JSON object' in report.checks[0].details
+
+
 # ---------------------------------------------------------------------------
 # report
 # ---------------------------------------------------------------------------

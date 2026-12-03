@@ -1,15 +1,18 @@
 Version compatibility streams live at `<command>/<version>/stream.jsonl`. Tests
 resolve the command and version through `deepgym.agents.SUPPORTED_CLIS`; a version
-bump fails until its fixture exists. The directory names identify compatibility
-targets, not evidence that the CLI produced these initial samples. The separate
+bump fails until its fixture exists. The streams of the two pinned releases,
+`claude/2.1.334/stream.jsonl` and `codex/0.173.0/stream.jsonl`, are sanitized
+recordings of one completed run each, made on 2026-12-03. The `PROVENANCE.md` beside
+each gives the command, the capture date and what was sanitized. The separate
 `claude.jsonl` and `codex.jsonl` schema samples remain fixed inputs for detailed
 accounting and malformed-event unit tests, so new recordings need not reproduce
 their particular token counts, identifiers, or text.
 
-The initial JSONL samples are hand-authored from the documented CLI event shapes
-and published reference parser schemas. They are **schema-derived fixtures**, not
-captured model runs. No SDK or provider API is used to replay them. Authentic
-recordings remain required before claiming end-to-end compatibility for a release.
+`claude.jsonl`, `codex.jsonl` and the two Codex error scenarios are hand-authored
+from the documented CLI event shapes and published reference parser schemas. They are
+**schema-derived fixtures**, not captured model runs. No SDK or provider API is used
+to replay any fixture. A recording covers the one release and the one kind of run it
+was made from: a new release needs its own before end-to-end compatibility is claimed.
 
 - `claude/*/stream.jsonl`: stream-json assistant/tool/result lifecycle, cumulative usage.
 - `codex/*/stream.jsonl`: exec --json command/message/task lifecycle, cached input usage.
@@ -39,7 +42,11 @@ model call:
 - `codex-rs/exec/src/exec_events.rs` and `event_processor_with_jsonl_output.rs` are the
   same at the release tags `rust-v0.172.0` and `rust-v0.173.0`.
 
-The samples moved over unchanged. They are still schema-derived, not recordings.
+The samples moved over unchanged, still schema-derived. Later that day a recording of one
+completed run on each pinned release replaced the two `stream.jsonl` files; the
+`PROVENANCE.md` beside each says how it was made. The Codex recording has both usage
+counts the 0.172.0 note below describes. The two Codex error scenarios are still
+schema-derived.
 
 ## Claude Code subagents (2026-12-03)
 

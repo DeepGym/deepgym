@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from deepgym.console.deps import LabelStoreDep, strict_query
+from deepgym.console.deps import NO_QUERY, LabelStoreDep, strict_query
 from deepgym.console.label_store import LabelStore
 from deepgym.console.schemas import LabelPage, LabelQuery
 from deepgym.labels import SQLITE_MAX_INT, Label, LabelCreate, LabelTarget, TargetKind
@@ -15,10 +15,7 @@ from deepgym.labels import SQLITE_MAX_INT, Label, LabelCreate, LabelTarget, Targ
 router = APIRouter(prefix='/labels', tags=['labels'])
 
 
-_NO_QUERY = [Depends(strict_query())]
-
-
-@router.post('', response_model=Label, status_code=status.HTTP_201_CREATED, dependencies=_NO_QUERY)
+@router.post('', response_model=Label, status_code=status.HTTP_201_CREATED, dependencies=NO_QUERY)
 def create_label(body: LabelCreate, labels: LabelStoreDep) -> Label:
     """Store one label; a retry with the same client id and body returns the stored one."""
     return _add(labels, [body])[0]
@@ -26,7 +23,7 @@ def create_label(body: LabelCreate, labels: LabelStoreDep) -> Label:
 
 @router.post(
     '/batch', response_model=list[Label], status_code=status.HTTP_201_CREATED,
-    dependencies=_NO_QUERY,
+    dependencies=NO_QUERY,
 )  # fmt: skip
 def create_labels(body: list[LabelCreate], labels: LabelStoreDep) -> list[Label]:
     """Store every label of *body* in order, or none of them if any is refused."""
@@ -74,7 +71,7 @@ def get_current(target_kind: TargetKind, target_id: str, labels: LabelStoreDep) 
     '/excluded',
     response_model=list[LabelTarget],
     response_model_exclude_none=True,
-    dependencies=_NO_QUERY,
+    dependencies=NO_QUERY,
 )
 def get_excluded(labels: LabelStoreDep) -> list[LabelTarget]:
     """Return the targets a current invalidation excludes, as ``{"kind": ..., "id": ...}``."""

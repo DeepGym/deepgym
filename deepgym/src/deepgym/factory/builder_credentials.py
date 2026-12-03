@@ -7,6 +7,7 @@ from typing import Literal
 from urllib.parse import unquote, unquote_plus, urlsplit
 
 from deepgym.factory.builder_git import ENV as GIT_ENV
+from deepgym.qa.report import QA_DIR_ENV
 from deepgym.redaction import Scrub, redactor
 
 _RUNTIME = (
@@ -31,6 +32,8 @@ _RUNTIME = (
     'PATHEXT',
 )
 _KEYS = ('ANTHROPIC_API_KEY', 'CODEX_API_KEY', 'OPENAI_API_KEY')
+TMP_DIR = '.tmp'
+"""The folder at the top of a Codex build's workspace that holds its temporary files."""
 
 
 def authoring_env(agent: Literal['claude', 'codex'], workspace: Path) -> dict[str, str]:
@@ -53,11 +56,11 @@ def authoring_env(agent: Literal['claude', 'codex'], workspace: Path) -> dict[st
         child['CLAUDE_CODE_SUBPROCESS_ENV_SCRUB'] = '1'
         child.update(GIT_ENV)
     else:
-        tmp = workspace / '.tmp'
+        tmp = workspace / TMP_DIR
         tmp.mkdir(mode=0o700, exist_ok=True)
         child.update(dict.fromkeys(('TMPDIR', 'TMP', 'TEMP'), str(tmp)))
     child['GIT_CEILING_DIRECTORIES'] = str(workspace.parent)
-    child['DEEPGYM_QA_DIR'] = str(workspace / 'qa')
+    child[QA_DIR_ENV] = str(workspace / 'qa')
     return child
 
 

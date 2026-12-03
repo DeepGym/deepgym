@@ -8,8 +8,10 @@ import stat
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from typing import BinaryIO
 
 from deepgym.core import DeepGym
+from deepgym.exceptions import SandboxDiedError, SandboxError, is_infrastructure_failure
 from deepgym.factory.approval import APPROVAL_FILE, content_hashes, missing_evidence, snapshot
 from deepgym.factory.patch_controls import isolated_hunk_controls
 from deepgym.factory.scaffold_controls import SCAFFOLD_CONTROL_PREFIX, scaffold_zero_controls
@@ -29,6 +31,45 @@ from deepgym.solution_runtime import apply_patch
 _BASELINE = Path('controls', 'must_fail', BUILDER_BASELINE)
 _UNRELATED_EDIT = _BASELINE.with_name(BUILDER_UNRELATED_EDIT)
 ARTIFACT_COVERAGE = 'wrong_artifact_coverage'
+
+
+class GateNotRunError(Exception):
+    """The QA backend failed: its client could not be made, or its SDK, sandbox, provider or
+    network failed, so the gate never judged the gym. The build ends as ``gate_not_run``,
+    with no verdict. Every other error after the agent left its gym is the gym's, and the
+    build fails."""
+
+
+def _qa_client(mode: str) -> DeepGym:
+    """Return the QA client of *mode*; it reads nothing of the gym, so any error is the
+    backend's (a missing SDK or key, say).
+
+    Raises:
+        GateNotRunError: If the client could not be made.
+    """
+    try:
+        return DeepGym(mode=mode)
+    except Exception as exc:
+        raise GateNotRunError(str(exc)) from exc
+
+
+@contextlib.contextmanager
+def _qa_backend() -> Iterator[None]:
+    """Raise a failure of the QA backend inside as a :class:`GateNotRunError`: an SDK it
+    imports when first used, a sandbox that could not start or answer (but not one the
+    gym's own code stopped, :class:`SandboxDiedError`), or what
+    :func:`~deepgym.exceptions.is_infrastructure_failure` calls the network or provider.
+    Anything else, such as a control file of the gym that can't be read, passes through:
+    it is the gym's, and fails the build."""
+    try:
+        yield
+    except Exception as exc:
+        backend = isinstance(exc, (ImportError, SandboxError)) and not isinstance(
+            exc, SandboxDiedError
+        )
+        if backend or is_infrastructure_failure(exc):
+            raise GateNotRunError(str(exc)) from exc
+        raise
 
 
 @contextlib.contextmanager
@@ -66,16 +107,33 @@ def _gitdir_pointer(path: Path) -> bool:
         return stat.S_ISREG(os.fstat(fd).st_mode) and handle.read(7) == b'gitdir:'
 
 
+def is_single_regular_file(info: os.stat_result) -> bool:
+    """Return whether *info* is of a regular file that no second name links to."""
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+
+
+@contextlib.contextmanager
+def open_regular_file(name: str, parent: int) -> Iterator[BinaryIO]:
+    """Open the file *name* in the open folder *parent* without following a link or
+    blocking on a pipe.
+
+    Raises:
+        OSError: If it cannot be opened: it is missing, say, or is a symbolic link.
+        ValueError: If it is not a regular file, or a second name links to it.
+    """
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(name, flags, dir_fd=parent), 'rb') as file:
+        if not is_single_regular_file(os.fstat(file.fileno())):
+            raise ValueError(f'{name} must be a regular file without links to other files')
+        yield file
+
+
 def copy_file(parent: int, name: str, target: Path) -> None:
     """Copy one regular, single-link file without following a link or blocking on a pipe."""
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(name, flags, dir_fd=parent), 'rb') as source:
-        info = os.fstat(source.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError(f'{name} must be a regular file without links to other files')
+    with open_regular_file(name, parent) as source:
         with target.open('xb') as out:
             shutil.copyfileobj(source, out)
-        target.chmod(stat.S_IMODE(info.st_mode))
+        target.chmod(stat.S_IMODE(os.fstat(source.fileno()).st_mode))
 
 
 def copy_tree(source: int, dest: Path) -> None:
@@ -249,7 +307,8 @@ def _evidence(
         if not patch:
             required.add('hack_resistant')
         if patch or (path is not None and env.language == 'python'):
-            mutants = reference_mutation_check(env, dg)
+            with _qa_backend():
+                mutants = reference_mutation_check(env, dg)
             checks.append(mutants)
             if mutants.status == 'skip':
                 missing.append(mutants.name)
@@ -318,9 +377,10 @@ def gate_build(gym: Path, mode: str, source_note: Path) -> QAReport:
                     _persist(private, answer, path)
                     _persist(output, answer, path)
         tested = content_hashes(copy)
-        dg = DeepGym(mode=mode)
-        # An episode that writes code has its code mutated, one that writes data its data.
-        report = run_qa(copy, dg, QAOptions(mutants=episode))
+        dg = _qa_client(mode)
+        with _qa_backend():
+            # An episode that writes code has its code mutated, one that writes data its data.
+            report = run_qa(copy, dg, QAOptions(mutants=episode))
         if report.passed:
             if not shortcuts:
                 checks = [*report.checks, unavailable]

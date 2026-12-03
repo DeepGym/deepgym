@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 
-from deepgym.console.deps import QueueStoreDep, TraceIndexDep, strict_query
+from deepgym.console.deps import NO_QUERY, QueueStoreDep, TraceIndexDep, strict_query
 from deepgym.console.item_content import UnreadableRecordingError
 from deepgym.console.queue_store import NotReviewerError, QueueInputError, QueueNotFoundError
 from deepgym.console.schemas import ReviewerBody, ReviewSubmit
@@ -28,7 +28,6 @@ from deepgym.review_queues import (
 )
 
 router = APIRouter(prefix='/queues', tags=['queues'])
-_NO_QUERY = [Depends(strict_query())]
 
 
 @contextmanager
@@ -59,27 +58,27 @@ def _refusals() -> Iterator[None]:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
-@router.post('', response_model=Queue, status_code=status.HTTP_201_CREATED, dependencies=_NO_QUERY)
+@router.post('', response_model=Queue, status_code=status.HTTP_201_CREATED, dependencies=NO_QUERY)
 def create_queue(body: QueueCreate, queues: QueueStoreDep) -> Queue:
     """Create an open queue; a retry with the same client id and settings returns it."""
     with _refusals():
         return queues.create(body)
 
 
-@router.get('', response_model=list[Queue], dependencies=_NO_QUERY)
+@router.get('', response_model=list[Queue], dependencies=NO_QUERY)
 def list_queues(queues: QueueStoreDep) -> list[Queue]:
     """List every queue, oldest first."""
     return queues.queues()
 
 
-@router.get('/{queue_id}', response_model=Queue, dependencies=_NO_QUERY)
+@router.get('/{queue_id}', response_model=Queue, dependencies=NO_QUERY)
 def get_queue(queue_id: str, queues: QueueStoreDep) -> Queue:
     """Return one queue."""
     with _refusals():
         return queues.get(queue_id)
 
 
-@router.patch('/{queue_id}', response_model=Queue, dependencies=_NO_QUERY)
+@router.patch('/{queue_id}', response_model=Queue, dependencies=NO_QUERY)
 def update_queue(queue_id: str, body: QueueUpdate, queues: QueueStoreDep) -> Queue:
     """Close or reopen a queue, add reviewers, or change its description, instructions,
     reservation time or (until a review is submitted) reveal policy; fields left out keep
@@ -90,7 +89,7 @@ def update_queue(queue_id: str, body: QueueUpdate, queues: QueueStoreDep) -> Que
 
 @router.post(
     '/{queue_id}/items', response_model=list[QueueItem], status_code=status.HTTP_201_CREATED,
-    dependencies=_NO_QUERY,
+    dependencies=NO_QUERY,
 )  # fmt: skip
 def add_items(queue_id: str, body: list[ItemCreate], queues: QueueStoreDep) -> list[QueueItem]:
     """Add items in order, or none if any is refused; a target already queued is kept."""
@@ -114,14 +113,14 @@ def list_items(
         return queues.items(queue_id, offset, limit)
 
 
-@router.get('/{queue_id}/progress', response_model=QueueProgress, dependencies=_NO_QUERY)
+@router.get('/{queue_id}/progress', response_model=QueueProgress, dependencies=NO_QUERY)
 def get_progress(queue_id: str, queues: QueueStoreDep) -> QueueProgress:
     """Report how far a queue's reviews are, overall and per reviewer."""
     with _refusals():
         return queues.progress(queue_id)
 
 
-@router.post('/{queue_id}/next', response_model=ReviewView | None, dependencies=_NO_QUERY)
+@router.post('/{queue_id}/next', response_model=ReviewView | None, dependencies=NO_QUERY)
 def next_item(queue_id: str, body: ReviewerBody, queues: QueueStoreDep) -> ReviewView | None:
     """Reserve the next item for a reviewer (or extend the one they hold); null if none."""
     with _refusals():
@@ -175,7 +174,7 @@ def item_screenshot(
 
 @router.post(
     '/{queue_id}/items/{item_id}/submit', response_model=ReviewView,
-    status_code=status.HTTP_201_CREATED, dependencies=_NO_QUERY,
+    status_code=status.HTTP_201_CREATED, dependencies=NO_QUERY,
 )  # fmt: skip
 def submit_review(
     queue_id: str, item_id: str, body: ReviewSubmit, queues: QueueStoreDep
@@ -186,7 +185,7 @@ def submit_review(
 
 
 @router.post(
-    '/{queue_id}/items/{item_id}/release', response_model=Assignment, dependencies=_NO_QUERY
+    '/{queue_id}/items/{item_id}/release', response_model=Assignment, dependencies=NO_QUERY
 )
 def release_item(
     queue_id: str, item_id: str, body: ReviewerBody, queues: QueueStoreDep
@@ -196,7 +195,7 @@ def release_item(
         return queues.release(queue_id, item_id, body.reviewer)
 
 
-@router.post('/{queue_id}/items/{item_id}/skip', response_model=Assignment, dependencies=_NO_QUERY)
+@router.post('/{queue_id}/items/{item_id}/skip', response_model=Assignment, dependencies=NO_QUERY)
 def skip_item(queue_id: str, item_id: str, body: ReviewerBody, queues: QueueStoreDep) -> Assignment:
     """Hand back a held item, never to be handed to the same reviewer again."""
     with _refusals():

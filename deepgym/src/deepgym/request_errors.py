@@ -13,6 +13,17 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 
 
+def ascii_json(content: object) -> str:
+    """Serialize *content* as compact JSON escaped to ASCII, so text that isn't valid Unicode
+    (a lone surrogate) is still written.
+
+    Raises:
+        ValueError: *content* holds NaN or an infinity, which JSON has no number for.
+        RecursionError: *content* is nested too deep to write.
+    """
+    return json.dumps(content, allow_nan=False, separators=(',', ':'))
+
+
 def _body(errors: Sequence[dict[str, object]]) -> str:
     """Serialize *errors* as FastAPI's 422 body, compact and escaped to ASCII.
 
@@ -24,7 +35,7 @@ def _body(errors: Sequence[dict[str, object]]) -> str:
             that are not UTF-8.
         RecursionError: An input is nested too deep to write.
     """
-    return json.dumps({'detail': jsonable_encoder(errors)}, allow_nan=False, separators=(',', ':'))
+    return ascii_json({'detail': jsonable_encoder(errors)})
 
 
 async def validation_error(_request: Request, exc: RequestValidationError) -> Response:

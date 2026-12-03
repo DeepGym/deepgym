@@ -89,6 +89,9 @@ def _read_controls(folder: Path) -> tuple[list[Control], list[str]]:
 
     Returns:
         The controls, sorted by path, and the stray paths relative to controls/.
+
+    Raises:
+        ValueError: If a control file can't be read as UTF-8 text.
     """
     root = folder / CONTROLS_DIR
     controls: list[Control] = []
@@ -100,7 +103,14 @@ def _read_controls(folder: Path) -> tuple[list[Control], list[str]]:
         if rel.parts[0] not in _KINDS or path.is_file() != (len(rel.parts) == 2):
             stray.append(rel.as_posix())
         elif path.is_file():
-            text = path.read_text(encoding='utf-8')
+            try:
+                text = path.read_text(encoding='utf-8')
+            except (OSError, UnicodeDecodeError) as exc:
+                why = (
+                    'it is not UTF-8 text' if isinstance(exc, UnicodeDecodeError) else exc.strerror
+                )
+                label = f'{CONTROLS_DIR}/{rel.as_posix()}'
+                raise ValueError(f'{label} could not be read: {why}') from exc
             first, _, rest = text.partition('\n')
             expect = first.removeprefix(_EXPECT).strip() if first.startswith(_EXPECT) else None
             answer = text if expect is None else rest
@@ -192,7 +202,10 @@ def controls_check(
         return QACheck(name=CONTROLS_CHECK, status='fail', details=str(exc))
     if not canaries and not (folder / CONTROLS_DIR).is_dir():
         return missing
-    controls, stray = _read_controls(folder)
+    try:
+        controls, stray = _read_controls(folder)
+    except ValueError as exc:
+        return QACheck(name=CONTROLS_CHECK, status='fail', details=str(exc))
     controls.extend(canaries)
     if stray:
         details = (

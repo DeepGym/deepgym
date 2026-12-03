@@ -1,0 +1,274 @@
+"""Where build records live: the builder writes one as it runs, the DeepGym UI reads them.
+
+A build keeps up to three files in :func:`builds_dir`, each named by the build's id:
+
+- ``<id>.json`` is the :class:`~deepgym.factory.build_record.BuildRecord`. It is written
+  whole each time, so a reader sees the old record or the new one, never half of one.
+- ``<id>.jsonl`` is a headless build's session: one JSON object per stdout line of the agent
+  CLI, appended as the lines arrive.
+- ``<id>.lock`` is locked by the building process for as long as it lives. The kernel drops
+  the lock when that process ends, however it ends, so a record that still says running
+  while nobody holds the lock was left by a build that was stopped.
+
+The record and the session are ASCII JSON: text an agent printed that is not valid Unicode
+(half of an emoji) is kept as its escape, where UTF-8 could not hold it.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import sys
+import threading
+from collections.abc import Callable, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from types import TracebackType
+from uuid import uuid4
+
+from pydantic import ConfigDict, JsonValue, TypeAdapter
+
+from deepgym.factory.build_record import BUILD_ID_PATTERN, BuildRecord
+from deepgym.qa.report import QAReport, write_atomically
+
+logger = logging.getLogger(__name__)
+
+BUILDS_DIR_ENV = 'DEEPGYM_BUILDS_DIR'
+BUILD_ID_ENV = 'DEEPGYM_BUILD_ID'
+"""Set by the DeepGym UI for a build it starts, so it knows which record to wait for."""
+
+_ID = re.compile(BUILD_ID_PATTERN)
+
+
+def builds_dir() -> Path:
+    """Directory build records live in: ``$DEEPGYM_BUILDS_DIR``, default ``~/.deepgym/builds``."""
+    return Path(os.environ.get(BUILDS_DIR_ENV) or Path.home() / '.deepgym' / 'builds')
+
+
+def new_build_id() -> str:
+    """Return the id of a build that starts now: ``$DEEPGYM_BUILD_ID``, else a fresh one.
+
+    Raises:
+        ValueError: If ``$DEEPGYM_BUILD_ID`` is not 32 lowercase hex digits. It names files.
+    """
+    chosen = os.environ.get(BUILD_ID_ENV)
+    if chosen is None:
+        return uuid4().hex
+    if not _ID.fullmatch(chosen):
+        raise ValueError(f'{BUILD_ID_ENV} must be 32 lowercase hex digits')
+    return chosen
+
+
+def build_file(directory: Path, build_id: str, suffix: str) -> Path:
+    """Return the path of one of a build's files in *directory*: ``.json``, ``.jsonl``, ..."""
+    return directory / f'{build_id}{suffix}'
+
+
+_EVENT = TypeAdapter(dict[str, JsonValue], config=ConfigDict(allow_inf_nan=False))
+"""What a line must be to count as an event: a JSON object any reader can be sent."""
+
+
+def session_events(text: str) -> list[dict[str, JsonValue]]:
+    """Read session text as events: a JSON object line as it is, any other as ``{'stdout': line}``.
+
+    The agent CLI's stdout is read this way, and so is the session file kept from it. A line
+    Python reads as an object but JSON cannot carry (it holds NaN or an infinity, or is nested
+    deeper than can be followed) is one of the others: it is kept whole, as text.
+    """
+    events: list[dict[str, JsonValue]] = []
+    for line in text.split('\n'):
+        if not line:
+            continue
+        try:
+            events.append(_EVENT.validate_python(json.loads(line)))
+        except (ValueError, RecursionError):
+            events.append({'stdout': line})
+    return events
+
+
+def _line(event: JsonValue) -> str:
+    return json.dumps(event, separators=(',', ':')) + '\n'
+
+
+def _hold(path: Path) -> int:
+    """Create *path* and lock it until this process closes it or ends.
+
+    Raises:
+        FileExistsError: If *path* exists: another build has its id.
+    """
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    if os.name == 'posix':  # Elsewhere a build ends at its launch (see run_cli), record written.
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
+
+
+def _held(path: Path) -> bool:
+    """Whether a living process holds the lock at *path*."""
+    if os.name != 'posix':
+        return False
+    import fcntl
+
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
+class BuildLog:
+    """Keep one build's record current while the build runs.
+
+    Use it as a context manager around the build: an error that leaves it is written as how
+    the build ended. Only the first write can fail the build. A later one that fails is said
+    once on stderr and the build goes on: a finished gate is worth more than its record.
+    """
+
+    def __init__(self, record: BuildRecord, directory: Path, lock: int) -> None:
+        self.record = record
+        self._directory = directory
+        self._lock = lock
+        self._warned = False
+        # The agent CLI's lines arrive on their own thread, the final session on the main one.
+        self._session = threading.Lock()
+        self._live = True
+
+    @classmethod
+    def start(cls, record: BuildRecord) -> BuildLog:
+        """Lock and write *record* in :func:`builds_dir`, before the agent starts.
+
+        Raises:
+            ValueError: If the record cannot be written, or its id is taken.
+        """
+        directory = builds_dir()
+        try:
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            log = cls(record, directory, _hold(build_file(directory, record.id, '.lock')))
+            try:
+                log._save()
+            except OSError:
+                os.close(log._lock)
+                raise
+        except OSError as exc:
+            raise ValueError(f'Cannot write the build record in {directory}: {exc}') from exc
+        return log
+
+    def __enter__(self) -> BuildLog:
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Write what stopped the build, if anything did, then let go of the lock."""
+        if error is not None:
+            self._replace(self.record.stopped(error, datetime.now(timezone.utc)))
+        os.close(self._lock)
+
+    def update(self, **changes: str) -> None:
+        """Change fields of the record and write it."""
+        self._replace(self.record.model_copy(update=changes))
+
+    def gated(self, report: QAReport, environment_sha256: str | None) -> None:
+        """Write the gate's *report* on the gym with that hash: the build ends with it."""
+        self._replace(self.record.gated(report, environment_sha256, datetime.now(timezone.utc)))
+
+    def event(self, event: JsonValue) -> None:
+        """Append one stdout event of the agent CLI to the session, until that is final."""
+        with self._session:
+            if self._live:
+                self._write(lambda: self._append(event))
+
+    def session(self, events: Sequence[JsonValue]) -> None:
+        """Replace the session with *events*, the whole stream redacted as one. It is final."""
+        path = build_file(self._directory, self.record.id, '.jsonl')
+        with self._session:
+            self._live = False
+            self._write(lambda: write_atomically(path, ''.join(map(_line, events))))
+
+    def failed(self, error: Exception) -> None:
+        """Say on stderr, the first time only, that the record is missing something."""
+        if not self._warned:
+            self._warned = True
+            print(f'Build record could not be written: {error}', file=sys.stderr)
+
+    def _replace(self, record: BuildRecord) -> None:
+        self.record = record
+        self._write(self._save)
+
+    def _save(self) -> None:
+        text = json.dumps(self.record.model_dump(mode='json'), indent=2) + '\n'
+        write_atomically(build_file(self._directory, self.record.id, '.json'), text)
+
+    def _append(self, event: JsonValue) -> None:
+        path = build_file(self._directory, self.record.id, '.jsonl')
+        with open(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), 'ab') as session:
+            session.write(_line(event).encode('ascii'))
+
+    def _write(self, action: Callable[[], None]) -> None:
+        try:
+            action()
+        except OSError as exc:
+            self.failed(exc)
+
+
+def _stored(path: Path) -> BuildRecord | None:
+    """Return the record in the file at *path*, or None if there is none to read."""
+    try:
+        return BuildRecord.model_validate(json.loads(path.read_text(encoding='utf-8')))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        logger.warning('Skipping build record %s: %s', path, exc)
+        return None
+
+
+def _read(path: Path) -> BuildRecord | None:
+    """Read the record at *path* as it stands now, or None if there is none to read."""
+    record = _stored(path)
+    if record is None or record.status != 'running' or _held(path.with_suffix('.lock')):
+        return record
+    # Nobody holds the lock, so the build is over. It writes how it ended before it lets go
+    # of the lock, and it may have done both since the read above: read again.
+    record = _stored(path)
+    if record is None or record.status != 'running':
+        return record
+    # Its process is gone. Ctrl-C writes this status itself; a kill or a crash cannot.
+    return record.model_copy(update={'status': 'interrupted'})
+
+
+def load_build(directory: Path, build_id: str) -> BuildRecord | None:
+    """Return the record of *build_id* in *directory*, or None if it has none.
+
+    An id that is not 32 lowercase hex digits has none: it never becomes part of a path.
+    """
+    return _read(build_file(directory, build_id, '.json')) if _ID.fullmatch(build_id) else None
+
+
+def load_builds(directory: Path) -> list[BuildRecord]:
+    """Read every record in *directory*, newest first; an unreadable one is logged and skipped."""
+    # ponytail: reads every record on each call. Index them if a folder reaches thousands.
+    paths = (path for path in directory.glob('*.json') if _ID.fullmatch(path.stem))
+    records = [record for path in paths if (record := _read(path)) is not None]
+    return sorted(records, key=lambda record: (record.started_at, record.id), reverse=True)
+
+
+def read_events(directory: Path, build_id: str) -> list[dict[str, JsonValue]]:
+    """Return the session of a headless build so far: every whole line of it, in order."""
+    try:
+        text = build_file(directory, build_id, '.jsonl').read_text(encoding='utf-8')
+    except FileNotFoundError:
+        return []
+    # What follows the last newline is a line still being written.
+    return session_events(text.rpartition('\n')[0])

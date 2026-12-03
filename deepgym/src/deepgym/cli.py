@@ -756,12 +756,11 @@ def _exit_for(status: QAStatus | Literal['error']) -> None:
 
 
 def _exit_for_build(report: QAReport) -> None:
-    """Exit 3 for an inconclusive build missing independent wrong-artifact coverage."""
-    from deepgym.factory.builder_gate import ARTIFACT_COVERAGE
+    """Exit with the build's code for *report*, unless it passed."""
+    from deepgym.factory.build_record import build_exit_code
 
-    if report.status == 'inconclusive' and any(c.name == ARTIFACT_COVERAGE for c in report.checks):
-        sys.exit(3)
-    _exit_for(report.status)
+    if code := build_exit_code(report):
+        sys.exit(code)
 
 
 def _cmd_new(args: argparse.Namespace) -> None:

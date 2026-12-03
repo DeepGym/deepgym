@@ -1,0 +1,122 @@
+"""A headless authoring session: what the agent CLI prints, kept as events.
+
+The events go into the build record line by line while the CLI runs, and into the console
+as one authoring trace once it has exited.
+"""
+
+from __future__ import annotations
+
+import shlex
+import sqlite3
+import subprocess
+import sys
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from pydantic import JsonValue
+
+from deepgym import __version__
+from deepgym.console import record_episode
+from deepgym.factory.build_store import BuildLog, session_events
+from deepgym.models import Action, MultiTurnEnvironment, Observation
+from deepgym.redaction import Scrub, redact_json
+from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, Trace, TraceStep
+from deepgym.traces.checkout import deepgym_checkout
+
+
+class Session:
+    """Keep what a headless agent CLI prints: in the build record, then as a trace too."""
+
+    def __init__(self, log: BuildLog, scrub: Scrub) -> None:
+        self._log = log
+        self._scrub = scrub
+
+    def line(self, line: str) -> None:
+        """Append one stdout line's event to the build record as it arrives.
+
+        This runs on the thread that drains the CLI's stdout. If it raised, that thread
+        would end, the pipe would fill and the CLI would block, so a line it cannot keep is
+        said on stderr and left to :meth:`store`.
+        """
+        # ponytail: a line is redacted on its own, so a credential printed over two lines,
+        # or one only another line shows to be a credential, stays in the record until the
+        # CLI exits and store() redacts the stream as one. Redact a window of lines here if
+        # that gap ever matters.
+        try:
+            for event in redact_json(session_events(line), self._scrub):
+                self._log.event(event)
+        except Exception as exc:
+            self._log.failed(exc)
+
+    def store(
+        self,
+        result: subprocess.CompletedProcess[str],
+        started: datetime,
+        prompt: str,
+        source: str,
+        guide: str,
+    ) -> None:
+        """Keep the whole stream, redacted as one, as the build's session and its trace.
+
+        Every stdout event becomes one ungraded CLI action for console replay. A trace that
+        cannot be stored is said on stderr and the build goes on.
+        """
+        record = self._log.record
+        task, shown_source, workspace = self._scrub([prompt, source, record.workspace])
+        env = MultiTurnEnvironment(name='gym-builder', task=task, files={record.guide: guide})
+        initial = Observation(
+            step=0, content=task, metadata={'source': shown_source, 'workspace': workspace}
+        )
+        try:
+            events = redact_json(session_events(result.stdout), self._scrub)
+            self._log.session(events)
+            trace = self._trace(env, initial, result, events, started)
+            record_episode(trace)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            print(f'Authoring trace could not be recorded: {exc}', file=sys.stderr)
+            return
+        print(f'Authoring trace: {trace.trace_id}')
+        self._log.update(trace_id=trace.trace_id)
+
+    def _trace(
+        self,
+        env: MultiTurnEnvironment,
+        initial: Observation,
+        result: subprocess.CompletedProcess[str],
+        events: list[JsonValue],
+        started: datetime,
+    ) -> Trace:
+        agent = self._log.record.agent
+        commit, dirty = deepgym_checkout()
+        finished = datetime.now(timezone.utc)
+        outcome = f'{agent} exited with code {result.returncode}'
+        return Trace(
+            trace_id=uuid4().hex,
+            task=env.task,
+            provenance=Provenance(
+                env=EnvFingerprint.of(env),
+                agent=AgentMeta(name=agent),
+                provider='local',
+                deepgym_version=__version__,
+                deepgym_commit=commit,
+                deepgym_dirty=dirty,
+                started_at=started,
+            ),
+            initial_observation=initial,
+            steps=(
+                TraceStep(
+                    index=1,
+                    action=Action(
+                        action_type='cli',
+                        content=shlex.join(self._scrub(result.args)),
+                        events=events,
+                    ),
+                    observation=Observation(step=1, done=True, content=outcome),
+                    timestamp=started,
+                    duration_ms=(finished - started).total_seconds() * 1000,
+                ),
+            ),
+            finished_at=finished,
+            usage_complete=False,
+            error=outcome if result.returncode else None,
+        )

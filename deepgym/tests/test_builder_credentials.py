@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from deepgym.console.episode_store import read_held_traces
-from deepgym.factory.builder import AgentName, build
+from deepgym.factory.builder import build
+from deepgym.factory.builder_sandbox import AgentName
 
 _SOURCE = 'https://example.org/project?download=query%2Bsecret#access_token=fragment%2Bsecret'
 # Fake values only. The CLI prints each as a .env or credential file would show it.

@@ -192,3 +192,44 @@ and the single-draw case from the same change. Its shortcut returns the
 single-draw success rate for every value of k. A fake CLI writes the gym, and
 the real local gate checks both the reference and the shortcut.
 [Source change and tests](https://github.com/DeepGym/deepgym/commit/3a5f086e950453e56389d8c5f673b007f7900e96)
+
+## The build record
+
+Every build keeps a record of itself in `~/.deepgym/builds/` (set `DEEPGYM_BUILDS_DIR` to
+choose another folder). The DeepGym UI reads the records through its
+[build routes](../console.md#builds). A record is written when the build starts and again
+as it goes on: the source, agent and mode, the workspace, the gym the agent left, the copy
+the gate checked and the gate's report. A headless build also keeps the CLI's stdout events
+there as they arrive.
+
+| Status | Meaning | Exit code |
+|---|---|---|
+| `running` | The agent is writing, or the gate is checking | |
+| `gate_passed` | The gate passed | 0 |
+| `gate_failed` | The gate failed, or the gym the agent left could not be read, copied or checked: a link or a pipe in it, a file it may not read, Git metadata, an approval file, a stale builder control, a support file outside it, or files its own verifier changed during QA | 1 |
+| `gate_inconclusive` | The gate could not decide, or was skipped | 2 or 3 |
+| `gate_not_run` | The QA backend failed before the gate reported: its client, SDK, sandbox, provider or network (no Modal SDK, Docker down, no Daytona key, a dropped connection); `error` says which. There is no verdict | 1 |
+| `agent_crashed` | The agent stopped without leaving exactly one gym, so the gate did not run | 1 |
+| `interrupted` | The build was stopped before the gate reported | 130 |
+
+Once the gate has reported, the build keeps the gate's status whatever happens after: an
+error saving the QA report, or Ctrl-C, changes only the exit code and the error.
+
+Ctrl-C writes `interrupted` before the command exits with 130. In an interactive build
+only the agent CLI hears Ctrl-C, because it has the terminal. So an agent that ends on an
+interrupt, killed by SIGINT or exiting with 130 itself, stops the build the same way, and
+the gate does not run. A build that is killed cannot write anything, so a record that
+still says `running` after its process is gone reads as `interrupted`, with no end time
+and no exit code.
+
+Only your user can read the record's files. The source is stored the way the authoring
+trace stores it: without a URL's query and fragment, and without values that look like
+credentials. Each stdout line is redacted on its own as it arrives. When the CLI exits,
+the whole stream is redacted as one and replaces those lines. Until then, a credential
+the CLI printed over two lines is in the record, and it stays there if the build is
+stopped first. Two things are kept as they were printed: the error that ended a build, in
+its record, and the `<id>.log` of a build started from the DeepGym UI, which holds what
+the command printed and what the agent CLI printed on stderr.
+
+If the record cannot be written when the build starts, the build stops before the agent
+starts. A later write that fails is reported once on stderr and the build goes on.

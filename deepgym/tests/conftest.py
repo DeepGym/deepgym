@@ -66,6 +66,15 @@ def no_daytona_key(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPat
         monkeypatch.delenv('DAYTONA_API_KEY', raising=False)
 
 
+@pytest.fixture(autouse=True)
+def builds_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Keep the record of every build a test runs in the test's own folder, never in the
+    developer's ``~/.deepgym/builds``, and return that folder."""
+    directory = tmp_path / 'builds'
+    monkeypatch.setenv('DEEPGYM_BUILDS_DIR', str(directory))
+    return directory
+
+
 @pytest.fixture
 def digit_limit() -> Iterator[None]:
     """Python's default limit on printing ints in decimal, which importing deepgym's

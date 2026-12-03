@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import ValidationError
 
 from deepgym.console.deps import (
+    NO_QUERY,
     DatasetsDirDep,
     EpisodeStoreDep,
     LabelStoreDep,
@@ -57,12 +58,11 @@ from deepgym.traces import load_trace
 DEFAULT_DATASETS_DIR = Path.home() / '.deepgym' / 'datasets'
 
 router = APIRouter(prefix='/datasets', tags=['datasets'])
-_NO_QUERY = [Depends(strict_query())]
 
 
 @router.post(
     '/build', response_model=DatasetBuilt, status_code=status.HTTP_201_CREATED,
-    dependencies=_NO_QUERY,
+    dependencies=NO_QUERY,
 )  # fmt: skip
 def build(
     body: DatasetBuild,
@@ -213,7 +213,7 @@ def _listing(root: Path, name: str) -> DatasetListing:
     return DatasetListing(dataset=name, sha256=sha256, manifest=None, error=error)
 
 
-@router.post('/verify', response_model=DatasetVerification, dependencies=_NO_QUERY)
+@router.post('/verify', response_model=DatasetVerification, dependencies=NO_QUERY)
 def verify(body: DatasetVerify, root: DatasetsDirDep) -> DatasetVerification:
     """Check a dataset folder against its manifest, and the manifest against ``sha256``
     when given; a mismatch is a result (``valid`` false, with every problem), not an error.

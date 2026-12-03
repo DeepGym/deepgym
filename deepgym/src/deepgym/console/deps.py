@@ -47,6 +47,10 @@ def strict_query(*names: str, repeatable: Collection[str] = ()) -> Callable[[Req
     return check
 
 
+NO_QUERY = (Depends(strict_query()),)
+"""The dependencies of a route that takes no query parameters."""
+
+
 def get_run_store(request: Request) -> RunStore:
     """Return the app's run store."""
     return request.app.state.runs
@@ -107,6 +111,11 @@ def get_datasets_dir(request: Request) -> Path:
     return request.app.state.datasets_dir
 
 
+def get_builds_dir(request: Request) -> Path:
+    """Return the directory build records are read from."""
+    return request.app.state.builds_dir
+
+
 RunStoreDep = Annotated[RunStore, Depends(get_run_store)]
 EpisodeStoreDep = Annotated[EpisodeStore, Depends(get_episode_store)]
 LabelStoreDep = Annotated[LabelStore, Depends(get_label_store)]
@@ -119,3 +128,4 @@ JobRunnerDep = Annotated[JobRunner, Depends(get_job_runner)]
 TraceFilesDep = Annotated[TraceFiles, Depends(get_trace_files)]
 QADirDep = Annotated[Path, Depends(get_qa_dir)]
 DatasetsDirDep = Annotated[Path, Depends(get_datasets_dir)]
+BuildsDirDep = Annotated[Path, Depends(get_builds_dir)]

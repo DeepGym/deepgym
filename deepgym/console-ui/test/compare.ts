@@ -11,6 +11,7 @@ import type {
   CompareTaskSide,
   CompareTaskStatus,
   RunDetail,
+  RunGroupPage,
   RunPage,
 } from '@/lib/types';
 import {
@@ -19,11 +20,14 @@ import {
   EVAL_BUSY,
   EVAL_DEAD_A,
   EVAL_DEAD_B,
+  GROUPS,
   RUNS,
   runsPage,
   runsPath,
 } from './compare-runs';
 
+/** The first page of the evals to choose from, which the page requests while it has no pair. */
+export const GROUPS_PATH = '/api/runs/groups?offset=0&limit=25';
 export const COMPARE_PATH = `/api/runs/compare?a=${EVAL_A}&b=${EVAL_B}`;
 export const NOTHING_PATH = `/api/runs/compare?a=${EVAL_DEAD_A}&b=${EVAL_DEAD_B}`;
 
@@ -119,10 +123,11 @@ export const NOTHING_COMPARED = {
 
 /**
  * Screenshot scene: each API path the compare page can request for evals A and B, and its JSON,
- * so opening any task of the report is covered. The last entry is a comparison in which nothing
- * was judged on either side.
+ * so choosing the two and opening any task of the report are covered. The last entry is a
+ * comparison in which nothing was judged on either side.
  */
 export const scene = {
+  [GROUPS_PATH]: { groups: GROUPS, total: GROUPS.length },
   [COMPARE_PATH]: REPORT,
   ...Object.fromEntries(
     REPORT.tasks.flatMap((task) =>
@@ -131,7 +136,7 @@ export const scene = {
   ),
   ...Object.fromEntries(RUNS.map((run) => [`/api/runs/${run.id}`, run])),
   [NOTHING_PATH]: NOTHING_COMPARED,
-} satisfies Record<string, CompareReport | RunPage | RunDetail>;
+} satisfies Record<string, CompareReport | RunGroupPage | RunPage | RunDetail>;
 
 export const BUSY_PATH = `/api/runs/compare?a=${EVAL_A}&b=${EVAL_BUSY}`;
 /** The server's own wording while an eval still has a run queued. */

@@ -1,12 +1,6 @@
 import Link from 'next/link';
-import {
-  byAttention,
-  gateVerdict,
-  reportHref,
-  shortcutGapReason,
-  skippedShortcutChecks,
-} from '@/components/qa/gate';
-import { SkippedChecks } from '@/components/qa/gate-rows';
+import { byAttention, gateVerdict, reportHref, shortcutGapReason } from '@/components/qa/gate';
+import { ShortcutGap } from '@/components/qa/gate-rows';
 import { AllLink } from '@/components/ui/all-link';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -25,7 +19,6 @@ const LISTED = 10;
 function SkippedShortcuts({ report }: { report: QAReport }) {
   const reason = shortcutGapReason(report);
   if (reason === null) return null;
-  const names = skippedShortcutChecks(report);
   return (
     // It takes the room the name leaves, up against the badge: cut with an ellipsis where that is
     // too little, whole on hover, and never so short that its first word is lost.
@@ -33,7 +26,7 @@ function SkippedShortcuts({ report }: { report: QAReport }) {
       title={reason}
       className="min-w-16 flex-1 truncate text-end text-caption-1-regular text-text-secondary"
     >
-      {names.length ? <SkippedChecks names={names} /> : reason}
+      <ShortcutGap report={report} />
     </span>
   );
 }
@@ -53,7 +46,7 @@ interface QAGateCardProps {
  * column and across the page.
  */
 export function QAGateCard({ reports, error }: QAGateCardProps) {
-  // In the order of the QA page (`byAttention`), so the card names the first reports of that page.
+  // By `gateRank`, as the QA page sorts its table, so the card names the first rows of that page.
   const rows = reports
     ? byAttention(reports)
         .slice(0, LISTED)

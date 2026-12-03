@@ -4,7 +4,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Card } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
-import { nameWithDetails } from '@/components/ui/name-column';
+import { DETAILS_CELL, nameWithDetails } from '@/components/ui/name-column';
 import { LoadError, NotLoaded } from '@/components/ui/not-loaded';
 import { Notice, type NoticeTone } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
@@ -41,12 +41,7 @@ const COLUMNS: ColumnDef<CheckRow>[] = [
     accessorKey: 'details',
     header: 'Details',
     enableSorting: false,
-    // Wide enough to read, so the cell does not wrap to a word a line, and as wide as the table allows.
-    // A path or a URL has no space to wrap at: it breaks where the line ends, so it never widens the table.
-    meta: {
-      className: 'w-full min-w-64 wrap-anywhere whitespace-pre-wrap text-text-secondary',
-      hideBelow: '40rem',
-    },
+    meta: DETAILS_CELL,
   },
 ];
 

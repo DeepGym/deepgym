@@ -186,6 +186,11 @@ export function QAStatusBadge({ status }: { status: QAStatus }) {
   return <Badge tone={QA[status].tone}>{QA[status].label}</Badge>;
 }
 
+/** Where an environment's QA badge would stand when no report names it: one quiet word, not a verdict. */
+export function QANotChecked() {
+  return <span className="text-caption-1-regular text-text-tertiary">not checked</span>;
+}
+
 const SCORE_TONE: Record<Tone, BadgeTone> = { good: 'success', warn: 'warning', bad: 'danger' };
 
 /**

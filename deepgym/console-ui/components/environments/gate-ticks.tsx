@@ -5,8 +5,8 @@ import {
   RiQuestionLine,
   RiSubtractLine,
 } from '@remixicon/react';
-import { type GateGroup, gateGroups, shortcutGapReason } from '@/components/qa/gate';
-import { QAStatusBadge } from '@/components/ui/status-badge';
+import { type GateGroup, gateGroups, gateReason, shortcutGapReason } from '@/components/qa/gate';
+import { QANotChecked, QAStatusBadge } from '@/components/ui/status-badge';
 import type { QAReport, QAStatus } from '@/lib/types';
 import { cx } from '@/utils/cx';
 
@@ -71,10 +71,10 @@ const markTitle = ({ group, reason }: ShownGroup, word: string): string =>
  * readers), for a table column; a skipped or missing report is one quiet word either way.
  */
 export function GateTicks({ report, compact = false }: { report: QAReport | undefined; compact?: boolean }) {
-  if (!report) return <span className="text-caption-1-regular text-text-tertiary">not checked</span>;
+  if (!report) return <QANotChecked />;
   if (report.status === 'skip') {
     return (
-      <span title={`QA skipped: ${report.checks.map((check) => check.details).join('; ')}`}>
+      <span title={`QA skipped: ${gateReason(report)}`}>
         <QAStatusBadge status="skip" />
       </span>
     );

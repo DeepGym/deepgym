@@ -13,10 +13,19 @@ import { Notice } from '@/components/ui/notice';
 import { ScoreBar } from '@/components/ui/score-bar';
 import { VerdictBadge } from '@/components/ui/status-badge';
 import { formatPercent, formatScore, plural, timeAgo } from '@/lib/format';
+import { sharedRanks } from '@/lib/rank';
 import { cx } from '@/utils/cx';
 import { type Attempt, rankSolvers, type SolverTotals, solverLabel, tracesQuery } from './evidence';
 
-type BoardRow = SolverTotals & { rank: number };
+/** A solver's totals with its rank; none for a solver with nothing judged. */
+type BoardRow = SolverTotals & { rank: number | null };
+
+/** The solvers of `attempts`, best judged score first; those with the same score share a rank. */
+function boardRows(attempts: Attempt[]): BoardRow[] {
+  const solvers = rankSolvers(attempts);
+  const ranks = sharedRanks(solvers.map((solver) => solver.mean_score));
+  return solvers.map((solver, index) => ({ ...solver, rank: ranks[index] }));
+}
 
 /** One list at every width: a table short of room keeps who and the judged score. */
 const columns: ColumnDef<BoardRow>[] = [
@@ -172,19 +181,36 @@ const attemptColumns: ColumnDef<AttemptRow>[] = [
   },
 ];
 
+/**
+ * How many attempts took more steps than the environment's step limit, when any did. A trace counts
+ * its steps and not the limit it ran under, so the environment's may not be the one a run was held to.
+ */
+function OverLimitNote({ attempts, stepLimit }: { attempts: Attempt[]; stepLimit: number }) {
+  const over = attempts.filter((attempt) => (attempt.steps ?? 0) > stepLimit).length;
+  if (over === 0) return null;
+  return (
+    <p className="text-caption-1-regular text-text-tertiary">
+      {plural(over, 'attempt')} took more steps than this environment's step limit of {stepLimit}. A run can
+      be started with another limit or none, and a trace does not record which.
+    </p>
+  );
+}
+
 interface RunsTabProps {
   id: string;
   /** Newest first; undefined while loading. */
   attempts: Attempt[] | undefined;
   error: string | undefined;
   unreadable: number;
+  /** The environment's step limit; null without one. */
+  stepLimit: number | null;
 }
 
 /**
  * Who has attempted this environment, ranked by judged score, then every attempt, newest first,
  * each opening its trace or its run. Attempts without a verdict are counted, never scored.
  */
-export function RunsTab({ id, attempts, error, unreadable }: RunsTabProps) {
+export function RunsTab({ id, attempts, error, unreadable, stepLimit }: RunsTabProps) {
   const router = useRouter();
   const judged = attempts?.filter((attempt) => attempt.has_verdict).length ?? 0;
   return (
@@ -219,7 +245,7 @@ export function RunsTab({ id, attempts, error, unreadable }: RunsTabProps) {
         <Card title="Leaderboard" flush>
           <DataTable
             label="Leaderboard"
-            data={attempts ? rankSolvers(attempts).map((row, index) => ({ ...row, rank: index + 1 })) : []}
+            data={attempts ? boardRows(attempts) : []}
             columns={columns}
             empty={
               attempts ? (
@@ -236,8 +262,10 @@ export function RunsTab({ id, attempts, error, unreadable }: RunsTabProps) {
         </Card>
         <p className="text-caption-1-regular text-text-tertiary">
           Judged score and pass@1 count judged attempts only. An attempt the verifier or sandbox failed to
-          judge is counted as no verdict, never scored. Steps are the mean actions per traced attempt.
+          judge is counted as no verdict, never scored. Rows with the same judged score share a rank, and the
+          order among them is not a ranking. Steps are the mean actions per traced attempt.
         </p>
+        {attempts && stepLimit !== null && <OverLimitNote attempts={attempts} stepLimit={stepLimit} />}
       </div>
       {attempts && attempts.length > 0 && (
         <Card title="Attempts" flush>

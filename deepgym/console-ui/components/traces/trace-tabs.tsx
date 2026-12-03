@@ -25,7 +25,7 @@ interface TraceTabsProps {
   panelClassName?: string;
 }
 
-/** Screen (only when the trace has screenshots), Files, Logs, Timing, Grade, QA and Info for the selected step and trace. */
+/** Screen (only when the trace has screenshots), Files, Logs, Timing, Grade, Trace audit and Info for the selected step and trace. */
 export function TraceTabs({ detail, selected, onSelect, panelClassName }: TraceTabsProps) {
   const { trace } = detail;
   const hasScreens = useMemo(() => screenFrames(trace).length > 0, [trace]);
@@ -38,7 +38,8 @@ export function TraceTabs({ detail, selected, onSelect, panelClassName }: TraceT
     { value: 'logs', label: 'Logs' },
     { value: 'timing', label: 'Timing' },
     { value: 'grade', label: 'Grade' },
-    { value: 'qa', label: 'QA' },
+    // Not "QA": that is the gate an environment passes, and this checks one trace.
+    { value: 'qa', label: 'Trace audit' },
     { value: 'info', label: 'Info' },
   ];
   return (

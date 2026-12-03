@@ -1,8 +1,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { reportHref, shortcutGapReason, skippedShortcutChecks } from '@/components/qa/gate';
-import { SkippedChecks } from '@/components/qa/gate-rows';
+import { reportHref, shortcutGapReason } from '@/components/qa/gate';
+import { ShortcutGap } from '@/components/qa/gate-rows';
 import { ENV_HASHES } from '@/components/traces/info-tab';
 import { Card } from '@/components/ui/card';
 import { CopyButton } from '@/components/ui/copy-button';
@@ -84,11 +84,14 @@ function GateLine({
   if (error) return <span className="text-verdict-fail">Could not load QA reports: {error}</span>;
   if (report === undefined) return <span className={quiet}>Loading</span>;
   const reason = report && shortcutGapReason(report);
-  const skipped = report ? skippedShortcutChecks(report) : [];
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       <GateTicks report={report ?? undefined} />
-      {reason && <span className={quiet}>{skipped.length ? <SkippedChecks names={skipped} /> : reason}</span>}
+      {report && reason && (
+        <span className={quiet}>
+          <ShortcutGap report={report} />
+        </span>
+      )}
       {report && <span className={quiet}>checked {timeAgo(report.created_at)}</span>}
       {report ? (
         <TextLink href={reportHref(id)}>Every check</TextLink>
@@ -152,7 +155,7 @@ export function OverviewTab({ env, sample, error, report, reportError }: Overvie
           {agent && (
             <Fact label="Agent">
               <span className="font-mono">{env.allowed_actions.join(', ') || 'no actions declared'}</span>
-              <span className={quiet}>, step limit {env.max_steps ?? 'none'}</span>
+              <span className={quiet}>, default step limit {env.max_steps ?? 'none'}</span>
             </Fact>
           )}
           {sample?.trace_id && (

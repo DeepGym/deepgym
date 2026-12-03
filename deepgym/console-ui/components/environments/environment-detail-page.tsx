@@ -123,7 +123,13 @@ export function EnvironmentDetailPage() {
         )}
         {tab.value === 'tasks' && <TasksTab env={env} />}
         {tab.value === 'runs' && (
-          <RunsTab id={env.id} attempts={mine} error={attemptsError} unreadable={unreadable} />
+          <RunsTab
+            id={env.id}
+            attempts={mine}
+            error={attemptsError}
+            unreadable={unreadable}
+            stepLimit={env.max_steps}
+          />
         )}
         {tab.value === 'qa' && <QATab id={env.id} report={report} error={qa.error} />}
         {tab.value === 'files' && <FilesTab env={env} />}

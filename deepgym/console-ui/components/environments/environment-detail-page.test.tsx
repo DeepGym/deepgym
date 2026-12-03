@@ -96,7 +96,7 @@ test('a computer-use environment lists every task, its actions and its reference
   expect(button('New run')).toBeUndefined();
   await click(button('Episodes'));
   expect(navigation.router.push.mock.calls).toEqual([['/episodes/?environment=signup_form']]);
-  expect(panel()).toContain('Agentclick, done, type, step limit 20');
+  expect(panel()).toContain('Agentclick, done, type, default step limit 20');
   expect(pageText()).toContain('None yet. Run a job on this environment to record one.');
   expect(pageText()).toContain('not checked');
   // With no report there is no check to list: the link leads to the tab that says how to get one.

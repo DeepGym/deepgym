@@ -3,7 +3,7 @@
  * compared. `test/compare.ts` holds the report the library's own `compare()` returns for these runs.
  */
 
-import type { CaseResult, RunDetail, RunPage, RunSummary } from '@/lib/types';
+import type { CaseResult, RunDetail, RunGroup, RunPage, RunSummary } from '@/lib/types';
 
 /** The baseline eval and the one compared against it. */
 export const EVAL_A = '4b8e0c61d2f7';
@@ -160,6 +160,16 @@ export function runsPage(group_id: string, environment: string): RunPage {
   );
   return { runs, total: runs.length };
 }
+
+/** Both evals as the list of evals answers: each one's runs counted, the newest eval first. */
+export const GROUPS: RunGroup[] = [...Map.groupBy(RUNS, (run) => run.group_id)]
+  .map(([group_id, runs]) => ({
+    group_id,
+    created_at: runs.map((run) => run.created_at).toSorted()[0],
+    run_count: runs.length,
+    environments: [...new Set(runs.map((run) => run.environment))].toSorted(),
+  }))
+  .toSorted((one, other) => other.created_at.localeCompare(one.created_at));
 
 /** The path the page requests for one side's runs of one task. */
 export const runsPath = (group_id: string, environment: string): string =>

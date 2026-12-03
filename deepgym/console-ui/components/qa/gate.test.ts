@@ -1,12 +1,22 @@
 import { expect, test } from 'bun:test';
 import type { QAReport } from '@/lib/types';
-import { check, NO_SHORTCUT_CHECK, report, UNCOVERED, UNPROBED } from '@/test/qa';
+import {
+  check,
+  EXPLOITED,
+  NO_SHORTCUT_CHECK,
+  PASSING,
+  report,
+  SKIPPED,
+  UNCOVERED,
+  UNPROBED,
+} from '@/test/qa';
 import {
   byAttention,
   decidingCheck,
   gateGroups,
   gateHeadline,
   gateRank,
+  gateReason,
   gateVerdict,
   overallStatus,
   shortcutGapReason,
@@ -214,6 +224,34 @@ test('a pass stands only when a shortcut check ran, and the line says how the ch
   expect(gateVerdict(unchecked)).toBe('skip');
   expect(gateHeadline(unchecked)).toBe('QA skipped: no check ran');
   expect(shortcutGapReason(unchecked)).toBeNull();
+});
+
+test("a verdict's reason is how the checks ended, what the gate is missing, or why no check ran", () => {
+  expect(gateReason(PASSING)).toBe('5 of 5 checks passed');
+  expect(gateReason(EXPLOITED)).toBe('4 of 5 checks passed, 1 failed');
+  expect(gateReason(UNPROBED)).toBe('no shortcut check ran (3 of 5 checks passed, 2 skipped)');
+  expect(gateReason(UNCOVERED)).toBe(NO_SHORTCUT_CHECK);
+  // The headline is the verdict in words, then that reason.
+  for (const sample of [PASSING, EXPLOITED, UNPROBED, UNCOVERED]) {
+    expect(gateHeadline(sample).endsWith(`: ${gateReason(sample)}`)).toBe(true);
+  }
+
+  // No check ran: the reason is the one the gate wrote on its lone check, or that none ran.
+  expect(gateReason(SKIPPED)).toBe(SKIPPED.checks[0].details);
+  expect(gateReason(report('bare', []))).toBe('no check ran');
+  // Several skipped checks: every reason is given, none dropped.
+  const twice = report('twice', [
+    check('a', 'skip', 'needs a desktop'),
+    check('b', 'skip', 'needs an agent'),
+  ]);
+  expect(gateReason(twice)).toBe('needs a desktop; needs an agent');
+
+  // A failure outranks a control that could not decide: the reason is how the checks ended.
+  const failed = report('failed', [
+    check('reference_passes', 'fail', 'score 0.00'),
+    check('controls', 'inconclusive', NO_SHORTCUT_CHECK),
+  ]);
+  expect(gateReason(failed)).toBe('0 of 2 checks passed, 1 failed, 1 inconclusive');
 });
 
 test('reports that need attention come first: failed, could not decide, passed, then not checked', () => {

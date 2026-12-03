@@ -309,16 +309,55 @@ def _read_text_files(root: Path, prefix: str = '') -> dict[str, str]:
     return files
 
 
+def _read_json(path: Path) -> object:
+    """Parse *path*, a JSON file in an environment folder.
+
+    Raises:
+        ValueError: Naming the file, if it is not JSON or is nested too deep to read.
+        OSError: If the file cannot be read.
+    """
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except RecursionError as exc:
+        raise ValueError(f'{path} is nested too deep to read') from exc
+    except ValueError as exc:
+        raise ValueError(f'{path} is not valid JSON: {exc}') from exc
+
+
+def _read_metadata(path: Path) -> dict:
+    """Read the metadata.json at *path*, refusing a shape no loader here can use.
+
+    Only the shape is checked, so a registered environment with keys of its own still
+    loads; ``deepgym check`` holds a folder to all of :class:`~deepgym.models.EnvMetadata`.
+
+    Raises:
+        ValueError: Naming the file, if it is not a JSON object, or its ``support_files``
+            or ``prompt_files`` is not a list of strings.
+        OSError: If the file cannot be read.
+    """
+    metadata = _read_json(path)
+    if not isinstance(metadata, dict):
+        raise ValueError(f'{path} must be a JSON object')
+    for key in ('support_files', 'prompt_files'):
+        listed = metadata.get(key, [])
+        if not isinstance(listed, list) or not all(isinstance(rel, str) for rel in listed):
+            raise ValueError(f'{path}: {key} must be a list of strings')
+    return metadata
+
+
 def parse_actions(text: str, variant: int = 0) -> list[Action]:
     """Parse *text*, a scripted episode in the form of reference_actions.json.
 
     A computer-use env keeps one per variant: a list of episodes in variants.json order.
 
     Raises:
-        ValueError: If *text* isn't a JSON list of actions (or of episodes), or has no
-            episode for *variant*.
+        ValueError: If *text* isn't a JSON list of actions (or of episodes), is nested too
+            deep to read, or has no episode for *variant*.
     """
-    data = json.loads(text)
+    try:
+        data = json.loads(text)
+    except RecursionError as exc:
+        raise ValueError('nested too deep to read') from exc
     if isinstance(data, list) and data and all(isinstance(item, list) for item in data):
         if not 0 <= variant < len(data):
             raise ValueError(f'no episode for variant {variant}')
@@ -369,12 +408,13 @@ def _load_computer_use_env(env_dir: Path, metadata: dict, variant: int) -> Compu
     time. ``$name`` placeholders in task.md are filled from the same params.
 
     Raises:
-        ValueError: If *variant* is out of range.
+        ValueError: If variants.json is not a list of JSON objects, or *variant* is out of
+            range.
     """
     variants_path = env_dir / 'variants.json'
-    variants = (
-        json.loads(variants_path.read_text(encoding='utf-8')) if variants_path.exists() else [{}]
-    )
+    variants = _read_json(variants_path) if variants_path.exists() else [{}]
+    if not isinstance(variants, list) or not all(isinstance(item, dict) for item in variants):
+        raise ValueError(f'{variants_path} must be a list of JSON objects')
     if not 0 <= variant < len(variants):
         raise ValueError(f'{env_dir.name} has {len(variants)} variants, got variant={variant}')
     params = variants[variant]
@@ -484,7 +524,7 @@ def read_task_prompt(env_dir: Path, metadata: dict | None = None) -> str:
     task = (env_dir / 'task.md').read_bytes().decode('utf-8')
     if metadata is None:
         path = env_dir / 'metadata.json'
-        metadata = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+        metadata = _read_metadata(path) if path.is_file() else {}
     prompt_files = metadata.get('prompt_files', [])
     if not prompt_files:
         return task
@@ -518,7 +558,8 @@ def _load_env_from_dir(
         Configured Environment ready for dg.run().
 
     Raises:
-        ValueError: If required files are missing.
+        ValueError: If required files are missing, or one of the folder's files cannot be
+            used.
     """
     _refuse_linked_controls(env_dir)
     if (env_dir / 'task.toml').is_file():
@@ -541,7 +582,7 @@ def _load_env_from_dir(
 
     # Merge metadata from file if no registry metadata provided.
     if metadata is None and metadata_path.exists():
-        metadata = json.loads(metadata_path.read_text(encoding='utf-8'))
+        metadata = _read_metadata(metadata_path)
 
     difficulty = 'medium'
     domain = 'coding'
@@ -555,14 +596,12 @@ def _load_env_from_dir(
         env_type = metadata.get('type', env_type)
 
     if env_type == 'computer-use':
-        file_metadata = json.loads(metadata_path.read_text(encoding='utf-8'))
+        file_metadata = _read_metadata(metadata_path)
         return _load_computer_use_env(env_dir, {**file_metadata, **(metadata or {})}, variant)
     if variant:
         raise ValueError(f'{env_dir.name} has no variants; only computer-use envs do')
 
-    file_metadata = (
-        json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.exists() else {}
-    )
+    file_metadata = _read_metadata(metadata_path) if metadata_path.exists() else {}
     settings = {**file_metadata, **(metadata or {})}
     if env_type == 'multi-turn':
         return _load_multi_turn_env(env_dir, settings)
@@ -603,7 +642,7 @@ def _load_repo_patch_env(
     """
     from deepgym.benchmark_envs import RepoPatchEnvironment
 
-    file_metadata = json.loads((env_dir / 'metadata.json').read_text(encoding='utf-8'))
+    file_metadata = _read_metadata(env_dir / 'metadata.json')
     settings = {**file_metadata, **(metadata or {})}
     return RepoPatchEnvironment(
         name=env_dir.name,

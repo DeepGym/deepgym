@@ -21,6 +21,7 @@ except ImportError as _exc:
 
 from deepgym import __version__
 from deepgym.console import (
+    attempts,
     calibration,
     datasets,
     environments,
@@ -160,6 +161,7 @@ def create_app(
     api = APIRouter(prefix='/api', dependencies=[Depends(require_console_access)])
     for module in (
         environments,
+        attempts,
         runs,
         jobs,
         episodes,

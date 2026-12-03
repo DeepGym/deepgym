@@ -2,6 +2,7 @@
 
 import type { ColumnDef } from '@tanstack/react-table';
 import { useRouter } from 'next/navigation';
+import { envHref } from '@/components/environments/link';
 import { AllLink } from '@/components/ui/all-link';
 import { Card } from '@/components/ui/card';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
@@ -83,7 +84,7 @@ export function EnvironmentList({ environments, error }: EnvironmentListProps) {
           label="Environments"
           data={listed}
           columns={columns}
-          onRowAction={(env) => router.push(`/environments/?env=${encodeURIComponent(env.id)}`)}
+          onRowAction={(env) => router.push(envHref(env.id))}
         />
       ) : error || environments ? (
         <EmptyState title={error ? 'Could not load environments' : 'No environments yet'}>

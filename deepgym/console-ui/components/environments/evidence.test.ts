@@ -1,0 +1,168 @@
+import { expect, test } from 'bun:test';
+import type { TraceRow } from '@/lib/types';
+import { referenceRun } from '@/test/environment-detail';
+import { noVerdict } from '@/test/runs';
+import { row } from '@/test/traces';
+import {
+  attemptsByEnvironment,
+  idsByName,
+  isControl,
+  lastJudged,
+  rankSolvers,
+  sampleTrace,
+} from './evidence';
+
+const trace = (id: string, environment: string, at: string, extra: Partial<TraceRow> = {}): TraceRow =>
+  row(id, { environment, model: 'model-a', started_at: at, ...extra });
+
+const NO_VERDICT = { has_verdict: false, verdict: 'no_verdict', score: null, passed: null } as const;
+
+test('a trace counts for the registry id it names or its unique folder; a shared folder counts for neither', () => {
+  const ids = ['cyber/web_path', 'a/twin', 'b/twin', 'coin_change'];
+  const attempts = attemptsByEnvironment(
+    ids,
+    [
+      trace('t1', 'web_path', '2026-12-01T01:00:00Z'),
+      trace('t2', 'twin', '2026-12-01T02:00:00Z'),
+      trace('t3', 'a/twin', '2026-12-01T03:00:00Z'),
+      trace('t4', 'unknown', '2026-12-01T04:00:00Z'),
+    ],
+    [],
+  );
+  expect(attempts.get('cyber/web_path')?.map((a) => a.trace_id)).toEqual(['t1']);
+  expect(attempts.get('a/twin')?.map((a) => a.trace_id)).toEqual(['t3']);
+  expect(attempts.get('b/twin')).toEqual([]);
+  expect(attempts.get('coin_change')).toEqual([]);
+
+  // A link reads the same way: the folder alone stands for the one id that owns it.
+  const named = idsByName(ids);
+  expect(named.get('web_path')).toBe('cyber/web_path');
+  expect(named.get('a/twin')).toBe('a/twin');
+  expect(named.get('twin')).toBeUndefined();
+  expect(named.get('unknown')).toBeUndefined();
+});
+
+test('attempts are newest first; unfinished runs are left out and a run without a verdict has no score', () => {
+  const attempts =
+    attemptsByEnvironment(
+      ['coin_change'],
+      [trace('t1', 'coin_change', '2026-12-01T01:00:00Z')],
+      [
+        referenceRun('r1', { created_at: '2026-12-01T02:00:00Z', ...noVerdict('sandbox_error') }),
+        referenceRun('r2', {
+          created_at: '2026-12-01T03:00:00Z',
+          status: 'running',
+          passed: null,
+          score: null,
+          has_verdict: null,
+        }),
+      ],
+    ).get('coin_change') ?? [];
+  expect(attempts.map((a) => a.href)).toEqual(['/runs/detail/?id=r1', '/traces/detail/?id=t1']);
+  expect(attempts[0]).toMatchObject({ has_verdict: false, score: null, error_type: 'sandbox_error' });
+  expect(lastJudged(attempts)?.trace_id).toBe('t1');
+  expect(sampleTrace(attempts)?.trace_id).toBe('t1');
+});
+
+test('the sample trace prefers a pass, then a judged trace, then any trace, never a console run', () => {
+  const attempts =
+    attemptsByEnvironment(
+      ['coin_change'],
+      [
+        trace('pass', 'coin_change', '2026-12-01T01:00:00Z'),
+        trace('fail', 'coin_change', '2026-12-01T02:00:00Z', { score: 0, passed: false }),
+        trace('none', 'coin_change', '2026-12-01T03:00:00Z', NO_VERDICT),
+      ],
+      [referenceRun('r1', { created_at: '2026-12-01T04:00:00Z' })],
+    ).get('coin_change') ?? [];
+  expect(sampleTrace(attempts)?.trace_id).toBe('pass');
+  const failed = attempts.filter((a) => a.trace_id !== 'pass');
+  expect(sampleTrace(failed)?.trace_id).toBe('fail');
+  const unjudged = failed.filter((a) => a.trace_id !== 'fail');
+  expect(sampleTrace(unjudged)?.trace_id).toBe('none');
+  expect(sampleTrace(unjudged.filter((a) => a.trace_id === null))).toBeUndefined();
+});
+
+test('the leaderboard averages judged attempts only, never counting a missing verdict as 0', () => {
+  const attempts =
+    attemptsByEnvironment(
+      ['coin_change'],
+      [
+        trace('a1', 'coin_change', '2026-12-01T01:00:00Z', { score: 0.5, passed: false, steps: 2 }),
+        trace('a2', 'coin_change', '2026-12-01T02:00:00Z', { ...NO_VERDICT, error_type: 'provider_error' }),
+        trace('b1', 'coin_change', '2026-12-01T03:00:00Z', { ...NO_VERDICT, model: 'model-b' }),
+      ],
+      [referenceRun('r1', { created_at: '2026-12-01T04:00:00Z' })],
+    ).get('coin_change') ?? [];
+  const rows = rankSolvers(attempts);
+  expect(rows.map((row) => [row.solver.kind, row.solver.model, row.mean_score])).toEqual([
+    ['reference', null, 1],
+    ['model', 'model-a', 0.5],
+    ['model', 'model-b', null],
+  ]);
+  expect(rows[1]).toMatchObject({
+    attempts: 2,
+    judged: 1,
+    passed: 0,
+    pass_rate: 0,
+    no_verdict: 1,
+    mean_steps: 3,
+  });
+  expect(rows[2]).toMatchObject({ attempts: 1, judged: 0, pass_rate: null, no_verdict: 1 });
+});
+
+test('a placeholder 0 on a trace or run without a verdict is never scored, and a pass beside it rates 1', () => {
+  const attempts =
+    attemptsByEnvironment(
+      ['coin_change'],
+      [
+        trace('pass', 'coin_change', '2026-12-01T01:00:00Z'),
+        trace('broken', 'coin_change', '2026-12-01T02:00:00Z', { ...NO_VERDICT, score: 0 }),
+      ],
+      [referenceRun('r0', { created_at: '2026-12-01T03:00:00Z', ...noVerdict('sandbox_error'), score: 0 })],
+    ).get('coin_change') ?? [];
+  expect(attempts.map((attempt) => attempt.score)).toEqual([null, null, 1]);
+  const [model] = rankSolvers(attempts).filter((row) => row.solver.kind === 'model');
+  expect(model).toMatchObject({
+    attempts: 2,
+    judged: 1,
+    passed: 1,
+    mean_score: 1,
+    pass_rate: 1,
+    no_verdict: 1,
+  });
+});
+
+test('the last judged run is an agent run: never a QA control trace or a console solution run', () => {
+  const control = { agent: 'QA control: shortcut', model: null, score: 0, passed: false };
+  const attempts =
+    attemptsByEnvironment(
+      ['coin_change'],
+      [
+        trace('agent', 'coin_change', '2026-12-01T01:00:00Z', { score: 0.5, passed: false }),
+        trace('control', 'coin_change', '2026-12-01T02:00:00Z', control),
+      ],
+      [referenceRun('r1', { created_at: '2026-12-01T03:00:00Z' })],
+    ).get('coin_change') ?? [];
+  expect(attempts.filter(isControl).map((a) => a.trace_id)).toEqual(['control']);
+  expect(lastJudged(attempts)?.trace_id).toBe('agent');
+  expect(lastJudged(attempts.filter((a) => a.trace_id !== 'agent'))).toBeUndefined();
+});
+
+test('the sample trace is an agent trace when there is one, else a QA control trace', () => {
+  const reference = { agent: 'QA control: reference', model: null };
+  const attempts =
+    attemptsByEnvironment(
+      ['coin_change'],
+      [
+        trace('agent', 'coin_change', '2026-12-01T01:00:00Z', { score: 0, passed: false }),
+        trace('control', 'coin_change', '2026-12-01T02:00:00Z', reference),
+      ],
+      [],
+    ).get('coin_change') ?? [];
+  // The agent's failing trace beats the control's pass.
+  expect(sampleTrace(attempts)?.trace_id).toBe('agent');
+  const controlsOnly = attempts.filter((a) => a.trace_id === 'control');
+  expect(sampleTrace(controlsOnly)?.trace_id).toBe('control');
+  expect(isControl(controlsOnly[0])).toBe(true);
+});

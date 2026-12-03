@@ -268,6 +268,14 @@ test('a new install names fourteen environments and links to the rest, with no p
   expect(card('Environments')?.querySelector('nav')).toBeNull();
 });
 
+test('an environment of a new install opens as its own page', async () => {
+  serve({ ever: stats(null, NO_RUNS), environments: [environment('cyber/web_path')] });
+  await open();
+
+  await click(card('Environments')?.querySelector('tbody tr'));
+  expect(navigation.router.push.mock.calls).toEqual([['/environments/detail/?id=cyber%2Fweb_path']]);
+});
+
 test('the pass rate is of the judged runs, with the no verdict count next to it and never red', async () => {
   serve({
     ever: stats(null, totals(10, 6, 2)),

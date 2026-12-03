@@ -4,6 +4,7 @@ import { RiSearchLine } from '@remixicon/react';
 import { Command } from 'cmdk';
 import { useRouter } from 'next/navigation';
 import { Kbd } from '@/components/affect/kbd-clean';
+import { envHref } from '@/components/environments/link';
 import { useApi } from '@/lib/api';
 import { plural, timeAgo } from '@/lib/format';
 import { NAV } from '@/lib/nav';
@@ -115,7 +116,7 @@ export function CommandPalette({
               value={`env ${env.id} ${env.name}`}
               label={env.name}
               hint={env.id}
-              onSelect={() => go(`/environments/?env=${encodeURIComponent(env.id)}`)}
+              onSelect={() => go(envHref(env.id))}
             />
           ))}
         </Command.Group>

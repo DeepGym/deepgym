@@ -95,6 +95,8 @@ part itself:
 | `LoadError`, `TableLoadError` | `Notice`, `EmptyState` | why a page does not show the latest of something: it never loaded, or a refresh failed and the page shows what loaded last. A table whose rows never loaded says so in its own empty state, with `TableLoadError`: one line, announced like the notice |
 | `FilterSelect`, `FilterChip`, `RangeControl` | `select-clean`, `button-clean`, `segmented-control-clean` | the filter row; `RangeControl` takes `options` when a page also offers all time, and `fullWidth` where it is a row of a phone's page |
 | `CountFilter` | `segmented-control-clean`, `select-clean` | a list's filter with a few choices and a count on each: chips where they fit, and one select with the same choices and counts on a phone, where the chips would scroll out of view |
+| `ChoiceChips` | `button-clean` | one choice out of a list too long, or too wordy, for one line: a button each, the pressed one is the choice, and they wrap, so none is cut. Up to six short options that fit their row stay a segmented filter |
+| `Dash` | tokens | a value that is not there: not loaded, not recorded or not judged. Quiet, and never a 0 |
 | `InfoTip`, `CopyButton`, `CommandLine` | `tooltip-clean`, `icon-button-clean` | a short explanation; copy an id; one shell command on a quiet line with its copy button. `COPIED_MS` is how long any control says that it copied |
 | `ColumnHead` | `InfoTip` | a column head that explains itself: its label with what it measures in a tip beside it. A press or Enter on the tip sorts the column, and a narrow table leaves the tip out |
 | `ConfirmDialog` | `dialog-clean` | ask before a destructive action |

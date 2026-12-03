@@ -14,6 +14,15 @@ interface Fact {
 const shown = (value: Fact['value']) =>
   value === null || value === undefined || value === '' ? null : String(value);
 
+/** The file hashes a trace records of its environment, each with the label it is listed under. */
+export const ENV_HASHES = [
+  ['environment_sha256', 'environment'],
+  ['task_sha256', 'task'],
+  ['verifier_sha256', 'verifier'],
+  ['step_verifier_sha256', 'step verifier'],
+  ['reference_sha256', 'reference'],
+] as const;
+
 function Facts({ title, facts }: { title: string; facts: Fact[] }) {
   return (
     <section>
@@ -75,11 +84,7 @@ export function InfoTab({ detail }: { detail: TraceDetail }) {
           { label: 'name', value: env.name },
           { label: 'variant', value: env.variant },
           { label: 'seed', value: env.seed },
-          { label: 'environment', value: env.environment_sha256, copy: true },
-          { label: 'task', value: env.task_sha256, copy: true },
-          { label: 'verifier', value: env.verifier_sha256, copy: true },
-          { label: 'step verifier', value: env.step_verifier_sha256, copy: true },
-          { label: 'reference', value: env.reference_sha256, copy: true },
+          ...ENV_HASHES.map(([key, label]) => ({ label, value: env[key], copy: true })),
           { label: 'image', value: env.image, copy: true },
           {
             label: 'image digest',

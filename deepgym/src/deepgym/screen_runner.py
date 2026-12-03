@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from datetime import datetime, timezone
 from functools import cache
@@ -16,6 +17,7 @@ from deepgym.agents import (
     CodexAgent,
     OpenAIComputerAgent,
     OpenAIToolAgent,
+    TokenPrices,
 )
 from deepgym.agents.base import play_episode, provider_failed
 from deepgym.agents.completion import anthropic_reply, openai_reply
@@ -43,10 +45,26 @@ def _anthropic_maximum(model: str) -> tuple[str, AnthropicEffort, int]:
 
 
 def make_runner(
-    dg: DeepGym, agent_kind: AgentKind, *, allow_model_credentials: bool = False
+    dg: DeepGym,
+    agent_kind: AgentKind,
+    *,
+    allow_model_credentials: bool = False,
+    prices: TokenPrices | None = None,
 ) -> Callable[[Task, str, int], ScreenAttempt]:
-    """Build a sequential screen runner. Capability discovery is scoped to this screen."""
+    """Build the runner of a screen's attempts. Capability discovery is scoped to this screen.
+
+    Args:
+        dg: The client that grades and traces each attempt.
+        agent_kind: The harness that drives the model.
+        allow_model_credentials: Let a CLI agent's commands read the provider key.
+        prices: The model's list prices. The harness costs its replies with them, and an
+            attempt's cost is the one its trace records.
+
+    Returns:
+        A function that runs one attempt of a task with a model and returns what it recorded.
+    """
     anthropic_maximum = cache(_anthropic_maximum)
+    looking_up = threading.Lock()
     openai_maxima: dict[str, OpenAIMaximum] = {}
     provider = AGENTS[agent_kind].provider
     budget = Budget(max_turns=None, max_seconds=None, stop_on_output_limit=True)
@@ -61,7 +79,8 @@ def make_runner(
         try:
             effort = openai_maxima.setdefault(model, OpenAIMaximum())
             if provider == 'anthropic':
-                resolved_model, level, tokens = anthropic_maximum(model)
+                with looking_up:  # attempts that start together share one lookup
+                    resolved_model, level, tokens = anthropic_maximum(model)
                 selected_effort = level
                 meta = meta.model_copy(
                     update={'sampling': {**meta.sampling, 'effort': level, 'max_tokens': tokens}}
@@ -78,12 +97,15 @@ def make_runner(
                         update={'sampling': {**meta.sampling, 'effort': effort.selected}}
                     )
                     provenance = provenance.model_copy(update={'agent': meta})
-                trace, grade = grade_and_trace(dg, env, provenance, answer, provider)
+                trace, grade = grade_and_trace(dg, env, provenance, answer, provider, prices)
                 served = observed_models(agent_kind, response=answer.response)
                 reason, trace_id = answer.termination, trace.trace_id
             else:
                 harness = session_agent(
-                    agent_kind, model, allow_model_credentials=allow_model_credentials
+                    agent_kind,
+                    model,
+                    allow_model_credentials=allow_model_credentials,
+                    prices=prices,
                 )
                 if isinstance(harness, ClaudeCodeAgent):
                     harness = harness.model_copy(
@@ -121,7 +143,12 @@ def make_runner(
             )
             grade = grade.model_copy(update={'error_type': reason})
             if traced is not None and traced.path.is_file():
-                return ScreenAttempt.from_result(grade, traced.trace_id, termination_reason=reason)
+                return ScreenAttempt.from_result(
+                    grade,
+                    traced.trace_id,
+                    termination_reason=reason,
+                    cost_usd=traced.trace.cost_usd,
+                )
             trace = Trace(
                 trace_id=uuid4().hex,
                 task=env.task,
@@ -134,6 +161,8 @@ def make_runner(
             return ScreenAttempt.from_result(grade, trace.trace_id, termination_reason=reason)
         if traced is None:
             write_trace(trace)
+        else:
+            trace = traced.trace
         return ScreenAttempt.from_result(
             grade,
             trace_id,
@@ -142,6 +171,7 @@ def make_runner(
             requested_model=model,
             resolved_model=resolved_model,
             effort=selected_effort or effort.selected,
+            cost_usd=trace.cost_usd,
         )
 
     return run_attempt

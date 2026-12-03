@@ -4,10 +4,19 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Collection
 from contextlib import ExitStack
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from deepgym.sandboxes import PROVIDERS
+
+if TYPE_CHECKING:
+    from deepgym.agents import TokenPrices
+
+DEFAULT_CONCURRENCY = 10
+"""Attempts running at once unless the caller says otherwise, as ``run-batch`` starts with.
+A provider answers a wider burst on one key with rate-limit errors."""
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -46,6 +55,86 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         action='store_true',
         help='Allow the CLI agent to read its model provider credential in the sandbox',
     )
+    parser.add_argument(
+        '--concurrency',
+        type=int,
+        default=DEFAULT_CONCURRENCY,
+        help=f'Attempts running at once (default: {DEFAULT_CONCURRENCY})',
+    )
+    parser.add_argument(
+        '--prices', type=Path, help='JSON file of list prices by model ID, to cost each attempt'
+    )
+    parser.add_argument(
+        '--max-spend',
+        type=float,
+        metavar='USD',
+        help='Start no further attempt once the attempts have cost this much (default: no limit)',
+    )
+
+
+def _list_prices(path: Path, models: Collection[str]) -> dict[str, TokenPrices]:
+    """Read the list prices of the screened *models* from the caller's JSON file."""
+    from pydantic import TypeAdapter
+
+    from deepgym.agents import TokenPrices
+
+    listed = TypeAdapter(dict[str, TokenPrices]).validate_json(path.read_bytes())
+    if missing := [model for model in models if model not in listed]:
+        raise ValueError(f'{path} lists no prices for {", ".join(missing)}')
+    return {model: listed[model] for model in models}
+
+
+def _usd(cost: float | None) -> str:
+    """Write a cost to the millionth of a dollar; an unknown cost never reads as 0."""
+    if cost is None:
+        return 'unknown'
+    dollars, fraction = f'{cost:.6f}'.split('.')
+    return f'${dollars}.{fraction.rstrip("0").ljust(2, "0")}'
+
+
+def _task_line(row: dict, *, priced: bool) -> str:
+    """Sum up a finished task: its band and counts, then attempt costs and attempts not run."""
+    fields = [
+        row['task_id'],
+        row['band'],
+        f'{row["valid"]} valid',
+        f'{row["no_verdict"]} without verdict',
+        f'pass_rate={row["pass_rate"]}',
+        f'reward_variance={row["reward_variance"]}',
+    ]
+    costs = [attempt['cost_usd'] for attempt in row['attempts']]
+    if costs and (priced or any(cost is not None for cost in costs)):
+        fields.append('costs=' + ','.join(_usd(cost) for cost in costs))
+    if row['not_run']:
+        fields.append(f'{len(row["not_run"])} {row["not_run"][0]["reason"]}')
+    return '\t'.join(fields)
+
+
+def _cost_lines(summary: dict, *, priced: bool, max_spend: float | None) -> list[str]:
+    """Say what the screen cost and, when its spend limit kept attempts from starting, why."""
+    ran, unknown = summary['attempts'], summary['unknown_cost_attempts']
+    known = _usd(summary['known_cost_usd'])
+    if not unknown:
+        total = f'{known} (attempts: {ran})'
+    elif unknown < ran:
+        total = f'unknown (attempts: {ran}, without a known cost: {unknown}, the others: {known})'
+    elif priced:
+        total = f'unknown (attempts: {ran}, without a known cost: {unknown})'
+    else:
+        total = f'unknown (attempts: {ran}, no --prices file)'
+    lines = [f'Total cost: {total}']
+    if summary['not_run']:
+        limit = f'the limit of {_usd(max_spend)}'
+        reached = _usd(summary['limit_reached_at_usd'])
+        if unknown:
+            why = f'an attempt has no known cost, so {limit} could not be checked'
+        elif reached == known:
+            why = f'{limit} was reached at {known}'
+        else:
+            running = f'with the attempts that were running, the total is {known}'
+            why = f'{limit} was reached at {reached}; {running}'
+        lines.append(f'Not run (spend limit): {summary["not_run"]} ({why})')
+    return lines
 
 
 def run(args: argparse.Namespace) -> None:
@@ -55,7 +144,8 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.console.schemas import CLI_AGENTS
     from deepgym.harbor import HarborEnvironment
     from deepgym.models import MultiTurnEnvironment
-    from deepgym.screen import screen_task, validate_screen_config
+    from deepgym.screen import validate_screen_config
+    from deepgym.screen_batch import Spend, screen_batch
     from deepgym.screen_runner import make_runner
     from deepgym.screen_tasks import resolve_screen_tasks
     from deepgym.traces.checkout import deepgym_checkout
@@ -80,6 +170,13 @@ def run(args: argparse.Namespace) -> None:
             raise ValueError(f'Unknown agent {kind!r}; choose from {", ".join(AGENTS)}')
     if bool(set(models.values()) & CLI_AGENTS) != args.allow_model_credentials:
         raise ValueError('CLI agents require --allow-model-credentials; other agents do not use it')
+    if args.concurrency < 1:
+        raise ValueError(f'--concurrency must be at least 1, got {args.concurrency}')
+    if args.max_spend is not None and args.prices is None:
+        raise ValueError('--max-spend needs --prices: without list prices no cost is known')
+    prices = _list_prices(args.prices, models) if args.prices else None
+    priced = prices is not None
+    spend = Spend(args.max_spend)
     if args.mode == 'local':
         _guard_local_model_code(args.mode, args.allow_local_exec)
     tasks = resolve_screen_tasks(args.tasks, suite=args.suite, harbor=args.harbor)
@@ -103,14 +200,19 @@ def run(args: argparse.Namespace) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
     dg = DeepGym(mode=args.mode)
     runners = {
-        model: make_runner(dg, kind, allow_model_credentials=kind in CLI_AGENTS)
+        model: make_runner(
+            dg,
+            kind,
+            allow_model_credentials=kind in CLI_AGENTS,
+            prices=prices[model] if prices else None,
+        )
         for model, kind in models.items()
     }
     revision, dirty = deepgym_checkout()
     manifest = {name: environment_sha256(env) for name, env in tasks.items()}
     header = {
         'type': 'header',
-        'schema_version': 1,
+        'schema_version': 2,
         'protocol': 'rule17-screen' if args.gate else 'reward-spread',
         'models': models,
         'primary_model': args.model,
@@ -118,28 +220,39 @@ def run(args: argparse.Namespace) -> None:
         'attempts_per_model': attempts,
         'min_valid': config['min_valid'],
         'sampling': {'effort': 'maximum', 'output': 'provider maximum'},
+        'concurrency': args.concurrency,
+        'max_spend_usd': args.max_spend,
+        'prices': {model: rates.model_dump() for model, rates in prices.items()}
+        if prices
+        else None,
         'deepgym_version': __version__,
         'deepgym_commit': revision,
         'dirty_checkout': dirty,
         'tasks': manifest,
     }
-    # Flush each completed task so an interrupted batch retains its finished rows.
     with ExitStack() as stack:
         report = stack.enter_context(args.out.open('x', encoding='utf-8'))
         keep = stack.enter_context(args.keep.open('x', encoding='utf-8')) if args.keep else None
-        print(json.dumps(header, allow_nan=False), file=report, flush=True)
-        for name, env in tasks.items():
-            row = screen_task(
-                name,
-                env,
-                lambda task, model, number: runners[model](task, model, number),
-                expected_sha256=manifest[name],
-                **config,
-            )
+
+        def record(row: dict) -> None:
+            # Flush each finished task so an interrupted screen retains its finished rows.
             print(json.dumps({'type': 'task', **row}, allow_nan=False), file=report, flush=True)
             if keep is not None and row['band'] == 'learnable':
-                print(name, file=keep, flush=True)
-            print(
-                f'{name}\t{row["band"]}\t{row["valid"]} valid\t{row["no_verdict"]} without verdict'
-                f'\tpass_rate={row["pass_rate"]}\treward_variance={row["reward_variance"]}'
+                print(row['task_id'], file=keep, flush=True)
+            print(_task_line(row, priced=priced))
+
+        print(json.dumps(header, allow_nan=False), file=report, flush=True)
+        try:
+            screen_batch(
+                tasks,
+                lambda task, model, number: runners[model](task, model, number),
+                record,
+                spend=spend,
+                concurrency=args.concurrency,
+                manifest=manifest,
+                **config,
             )
+            summary = {'type': 'summary', **spend.summary()}
+            print(json.dumps(summary, allow_nan=False), file=report, flush=True)
+        finally:  # a screen that stopped early has spent money too
+            print(*_cost_lines(spend.summary(), priced=priced, max_spend=args.max_spend), sep='\n')

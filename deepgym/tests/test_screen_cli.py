@@ -20,8 +20,9 @@ def test_screen_cli_writes_graded_and_missing_attempts(
     monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: tmp_path / 'cache')
     scores = {'coin_change': [None, 0.25, 0.75], 'two_sum': [1.0, 1.0, 1.0]}
 
-    def fake_runner(dg, kind, *, allow_model_credentials):
+    def fake_runner(dg, kind, *, allow_model_credentials, prices):
         assert dg.backend == 'local' and kind == 'openai-completion' and not allow_model_credentials
+        assert prices is None
 
         def attempt(env, model, number):
             assert model == 'test-model'
@@ -52,11 +53,14 @@ def test_screen_cli_writes_graded_and_missing_attempts(
         '--allow-local-exec',
         '--keep',
         'keep.txt',
+        '--concurrency',  # one attempt at a time finishes the tasks in the order given
+        '1',
     ]
     monkeypatch.setattr(sys, 'argv', argv)
     main()
-    header, mixed, solved = map(json.loads, Path('screen.jsonl').read_text().splitlines())
+    header, mixed, solved, summary = map(json.loads, Path('screen.jsonl').read_text().splitlines())
     assert header['type'] == 'header' and header['provider'] == 'local'
+    assert (summary['type'], summary['attempts'], summary['not_run']) == ('summary', 6, 0)
     assert header['tasks']['coin_change'] == mixed['environment_sha256']
     assert mixed['band'] == 'learnable' and mixed['reward_variance'] == 0.0625
     assert mixed['valid'] == 2 and mixed['no_verdict'] == 1 and mixed['pass_rate'] == 0
@@ -75,7 +79,7 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
     monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: tmp_path / 'cache')
     calls = []
 
-    def fake_runner(dg, kind, *, allow_model_credentials):
+    def fake_runner(dg, kind, *, allow_model_credentials, prices):
         def attempt(env, model, number):
             calls.append((kind, model, number))
             return ScreenAttempt(
@@ -109,7 +113,7 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
         ],
     )
     main()
-    header, row = map(json.loads, Path('screen.jsonl').read_text().splitlines())
+    header, row, summary = map(json.loads, Path('screen.jsonl').read_text().splitlines())
     assert set(header) == {
         'type',
         'schema_version',
@@ -120,12 +124,24 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
         'attempts_per_model',
         'min_valid',
         'sampling',
+        'concurrency',
+        'max_spend_usd',
+        'prices',
         'deepgym_version',
         'deepgym_commit',
         'dirty_checkout',
         'tasks',
     }
-    assert header['schema_version'] == 1 and header['type'] == 'header'
+    assert set(summary) == {
+        'type',
+        'attempts',
+        'cost_usd',
+        'known_cost_usd',
+        'unknown_cost_attempts',
+        'not_run',
+        'limit_reached_at_usd',
+    }
+    assert header['schema_version'] == 2 and header['type'] == 'header'
     assert header['sampling'] == {'effort': 'maximum', 'output': 'provider maximum'}
     assert header['models'] == {'first': 'openai-completion', 'second': 'anthropic-completion'}
     assert header['tasks'] == {'coin_change': row['environment_sha256']}
@@ -149,6 +165,7 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
         'environment_sha256',
         'min_valid',
         'attempts',
+        'not_run',
         'second_model',
         'gate',
     }
@@ -171,6 +188,7 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
             'served_models',
             'model_identity',
             'effort',
+            'cost_usd',
             'truncated',
         }
     assert (first['model'], first['score'], first['passed'], first['truncated']) == (
@@ -210,7 +228,7 @@ def test_cli_samples_grades_and_writes_a_trace(
         ],
     )
     main()
-    header, row = map(json.loads, Path('screen.jsonl').read_text().splitlines())
+    header, row, _ = map(json.loads, Path('screen.jsonl').read_text().splitlines())
     assert row['pass_rate'] == 1 and row['band'] == 'solved' and len(requests) == 1
     trace = load_trace(tmp_path / 'traces' / (row['attempts'][0]['trace_id'] + '.jsonl'))
     assert trace.provenance.env.environment_sha256 == header['tasks']['coin_change']

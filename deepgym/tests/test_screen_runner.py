@@ -3,7 +3,9 @@
 import json
 import math
 import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,7 +21,7 @@ from deepgym.exceptions import SandboxError
 from deepgym.models import MultiTurnEnvironment, Observation
 from deepgym.traces import Trace, Usage, load_trace
 from tests.agents.test_cli import RecordingSession
-from tests.sdk_stubs import install, openai_sse
+from tests.sdk_stubs import anthropic_sse, install, openai_sse
 
 
 def step_times(trace: Trace) -> list[datetime]:
@@ -132,6 +134,33 @@ def test_provider_metadata_sets_anthropic_real_ceiling(monkeypatch: pytest.Monke
     assert constructor.call_args.kwargs['default_headers']['anthropic-workspace-id'] == (
         'screen-workspace'
     )
+
+
+def test_attempts_that_start_together_look_the_model_up_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
+    env = load_environment('coin_change')
+    install(monkeypatch, 'anthropic', 200, anthropic_sse(env.reference_solution))
+    together = threading.Barrier(4)
+    lookups: list[str] = []
+
+    def look_up(model: str) -> tuple[str, str, int]:
+        lookups.append(model)
+        try:
+            together.wait(timeout=0.5)  # returns at once if every attempt looks it up itself
+        except threading.BrokenBarrierError:
+            together.reset()
+        return 'test', 'max', 333333
+
+    monkeypatch.setattr(screen_runner, '_anthropic_maximum', look_up)
+    runner = screen_runner.make_runner(DeepGym(mode='local'), 'anthropic-completion')
+
+    with ThreadPoolExecutor(4) as pool:
+        attempts = list(pool.map(lambda number: runner(env, 'test', number), range(1, 5)))
+
+    assert [attempt.score for attempt in attempts] == [1, 1, 1, 1]
+    assert lookups == ['test']
 
 
 @pytest.mark.parametrize('stop', ['max_tokens', 'model_context_window_exceeded'])

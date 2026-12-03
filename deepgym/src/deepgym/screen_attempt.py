@@ -1,0 +1,120 @@
+"""One screen attempt: its verdict, its cost, and whether the model asked for served it."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from deepgym.agents.providers import SNAPSHOT_DATE
+from deepgym.models import RunResult
+from deepgym.traces.schema import Usd
+
+_POLICY_FAILURES = frozenset({'output_limit', 'refusal', 'safety_check', 'error'})
+
+
+def _model_identity(
+    requested: str | None, resolved: str | None, served: tuple[str | None, ...]
+) -> str:
+    names = {name for name in served if name is not None}
+    if not names:
+        return 'unreported'
+    # Some APIs echo an alias and others return its dated snapshot.
+    snapshots = {name for name in names if SNAPSHOT_DATE.search(name)}
+    aliases = {SNAPSHOT_DATE.sub('', name) for name in snapshots}
+    if resolved in names and requested:
+        aliases.add(requested)
+    concrete = names - (aliases - snapshots)
+    if len(concrete) > 1:
+        return 'changed'
+    reported = next(iter(concrete or names))
+    expected = resolved or requested
+    if expected and SNAPSHOT_DATE.search(expected) and snapshots and expected != reported:
+        return 'mismatch'
+    if resolved and reported not in (resolved, requested) and resolved not in aliases:
+        return 'mismatch'
+    if None in served:
+        return 'partially_reported'
+    if reported == expected:
+        return 'matched'
+    if expected in aliases and snapshots:
+        return 'resolved_alias'
+    return 'unverified_alias'
+
+
+class ScreenAttempt(BaseModel):
+    """One traced episode. An absent reward always carries the reason it could not count."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra='forbid')
+
+    trace_id: str = Field(min_length=1)
+    score: float | None = Field(ge=0, le=1)
+    passed: bool | None
+    reason: str | None = Field(default=None, min_length=1)
+    truncated: bool = False
+    served_models: tuple[str | None, ...] = ()
+    model_identity: str = 'unreported'
+    effort: str | None = None
+    cost_usd: Usd | None = None
+    """The cost its trace records; None when unknown."""
+
+    @model_validator(mode='after')
+    def check_verdict(self) -> ScreenAttempt:
+        if (self.score is None) != (self.passed is None):
+            raise ValueError('score and pass flag must both be present or both be absent')
+        if self.score is None and (self.reason is None or self.reason in _POLICY_FAILURES):
+            raise ValueError('an unjudged attempt needs a no-verdict reason')
+        if self.score is not None and self.reason is not None:
+            if self.reason not in _POLICY_FAILURES or self.score != 0.0 or self.passed:
+                raise ValueError(
+                    'a judged policy failure must have zero reward and a failed verdict'
+                )
+        return self
+
+    @classmethod
+    def from_result(
+        cls,
+        result: RunResult | None,
+        trace_id: str,
+        *,
+        termination_reason: str | None = None,
+        requested_model: str | None = None,
+        resolved_model: str | None = None,
+        served_models: tuple[str | None, ...] = (),
+        effort: str | None = None,
+        cost_usd: float | None = None,
+    ) -> ScreenAttempt:
+        """Use the verifier's verdict unless a policy-ended attempt must score zero.
+
+        A verifier failure takes precedence even if the policy ended early. A cutoff
+        flag records what happened independently of whether the verifier could judge.
+        """
+        reason = None
+        if result is None:
+            reason = (
+                termination_reason
+                if termination_reason in ('provider_error', 'setup_error')
+                else 'no_result'
+            )
+        elif not result.has_verdict:
+            reason = result.error_type or 'verifier_error'
+        elif termination_reason in ('provider_error', 'setup_error'):
+            reason = termination_reason
+        identity = _model_identity(requested_model, resolved_model, served_models)
+        if identity in ('changed', 'mismatch'):
+            reason = reason or f'model_{identity}'
+        score = passed = None
+        if result is not None and reason is None:
+            if termination_reason in _POLICY_FAILURES:
+                score, passed, reason = 0.0, False, termination_reason
+            else:
+                score, passed = result.score, result.passed
+        return cls(
+            trace_id=trace_id,
+            score=score,
+            passed=passed,
+            reason=reason,
+            truncated=termination_reason == 'output_limit' or bool(result and result.truncated),
+            served_models=served_models,
+            model_identity=identity,
+            effort=effort,
+            cost_usd=cost_usd,
+        )

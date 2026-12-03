@@ -107,6 +107,8 @@ class TestValidation:
          {'environments': ['two_sum'], 'agent': 'anthropic-completion', 'model': 'm',
           'repeats': 0},
          {'environments': ['two_sum'], 'agent': 'anthropic-completion', 'model': 'm',
+          'repeats': 2**63},  # SQLite, which stores it, holds integers up to 2**63 - 1.
+         {'environments': ['two_sum'], 'agent': 'anthropic-completion', 'model': 'm',
           'max_seconds': 30},
          {'environments': ['x'], **CLI_JOB, 'max_seconds': None},
          {'environments': ['x'], **CLI_JOB, 'allow_model_credentials': False}],

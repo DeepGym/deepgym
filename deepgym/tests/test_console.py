@@ -323,6 +323,41 @@ class TestRuns:
         assert detail['error'] == 'The DeepGym UI stopped before this run finished.'
 
 
+class TestPageBounds:
+    """An offset, a limit or a frame number goes to SQLite, whose integers end at 2**63 - 1."""
+
+    ROUTES = ['runs', 'jobs', 'episodes', 'tasksets']
+
+    @pytest.mark.parametrize('route', ROUTES)
+    @pytest.mark.parametrize('param', ['offset', 'limit'])
+    def test_an_offset_or_limit_past_sqlite_is_refused(
+        self, tmp_path: Path, route: str, param: str
+    ) -> None:
+        response = make_client(tmp_path).get(f'/api/{route}', params={param: 2**63})
+
+        assert response.status_code == 422
+
+    @pytest.mark.parametrize('route', ROUTES)
+    def test_the_largest_offset_and_limit_are_accepted(self, tmp_path: Path, route: str) -> None:
+        bound = 2**63 - 1
+
+        response = make_client(tmp_path).get(
+            f'/api/{route}', params={'offset': bound, 'limit': bound}
+        )
+
+        assert (response.status_code, response.json()['total']) == (200, 0)
+
+    @pytest.mark.parametrize(
+        ('frame', 'code'), [(2**63, 422), (-(2**63) - 1, 422), (-1, 422), (2**63 - 1, 404)]
+    )
+    def test_an_episode_frame_number_is_checked_before_sqlite(
+        self, tmp_path: Path, frame: int, code: int
+    ) -> None:
+        response = make_client(tmp_path).get(f'/api/episodes/nope/frames/{frame}/screenshot')
+
+        assert response.status_code == code
+
+
 def _seed_runs(db: Path) -> None:
     """Five finished runs: three in the last day, one the day before, one four days ago."""
     store = RunStore(db)

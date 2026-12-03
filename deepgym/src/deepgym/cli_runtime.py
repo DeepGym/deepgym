@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import codecs
 import json
+import logging
 import math
 import re
 import shlex
@@ -36,6 +37,7 @@ from deepgym.redaction import Scrub, redact_json, redact_output, redact_text, re
 if TYPE_CHECKING:
     from deepgym.session import SandboxBackend
 
+logger = logging.getLogger(__name__)
 EventObserver = Callable[[dict[str, JsonValue]], str | None]
 _WORKER = Path(__file__).with_name('_cli_worker.py')
 CLI_EGRESS_HOSTS: tuple[str, ...] = tuple(PROVIDER_HOSTS.values())
@@ -217,6 +219,8 @@ def execute_cli(
 
     Raises:
         SandboxError: If opt-in, namespace support, supervision, or cleanup is unavailable.
+            A cleanup failure is not raised when an interrupt or the end of the sandbox's
+            lifetime ended the run: the run keeps that ending.
         ValueError: If the request changed since it was made and no longer passes
             :meth:`CliRequest.check_credentials`; nothing is staged then.
     """
@@ -364,13 +368,16 @@ def execute_cli(
         except Exception as exc:
             failures.append(f'CLI credential staging cleanup failed: {type(exc).__name__}')
         try:
+            summary = '; '.join(failures)
+            if failures and ended is not None and not isinstance(ended, Exception):
+                # An interrupt on the host is the caller's to see: an error raised here would
+                # take its place and be graded as the run's own ending.
+                logger.warning('Interrupted CLI run on %s: %s', backend.sandbox_id, summary)
             # A sandbox retired at the end of its lifetime answers nothing, cleanup included:
             # the run keeps that ending, which the lifetime rule reads as it is.
-            if failures and not isinstance(ended, SandboxExpiredError):
+            elif failures and not isinstance(ended, SandboxExpiredError):
                 # What ended the run stays the cause: it, not the cleanup, decides the verdict.
-                raise CliExecutionError(
-                    '; '.join(failures), (status or {}).get('cli_version')
-                ) from ended
+                raise CliExecutionError(summary, (status or {}).get('cli_version')) from ended
         finally:
             # An error holds this frame. Left in a name here it would hold itself, and with
             # it the caller's session, until a garbage collection.

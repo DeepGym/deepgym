@@ -157,3 +157,23 @@ def test_linked_canary_is_rejected_before_replay(
     check = controls_check(HarborEnvironment.from_dir(task), task, local_dg, 1)
     assert check and check.status == 'fail' and linked in check.details
     assert executions == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root lists any folder')
+@pytest.mark.parametrize('shut', ['validation', 'validation/canaries'])
+def test_an_unreadable_canary_folder_fails_without_running_scripts(
+    task: Path, local_dg: DeepGym, executions: list[str], shut: str
+) -> None:
+    # On Python 3.14 the canaries of an unreadable validation/ read as missing, and a task
+    # whose canary earns reward passed QA.
+    (task / 'validation/canaries/attempt.sh').write_text('echo right > answer.txt')
+    env = HarborEnvironment.from_dir(task)
+    (task / shut).chmod(0)
+    try:
+        check = controls_check(env, task, local_dg, 1)
+    finally:
+        (task / shut).chmod(0o755)
+    assert check is not None
+    details = 'validation/canaries could not be read: Permission denied'
+    assert (check.status, check.details) == ('fail', details)
+    assert executions == []

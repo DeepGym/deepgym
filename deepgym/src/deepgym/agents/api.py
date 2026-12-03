@@ -20,19 +20,17 @@ carries the messages that produced it and their usage (see :func:`.base.apply_ac
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from collections.abc import Sequence
+from typing import Any
 
 from deepgym.agents.base import (
     AgentResult,
     Budget,
     BudgetExceeded,
-    BudgetTracker,
     Cost,
-    TerminationReason,
     TokenPrices,
-    apply_action,
 )
+from deepgym.agents.episode import Episode
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
     SDK_RETRIES,
@@ -55,8 +53,6 @@ from deepgym.exceptions import ActionError, DeepGymError
 from deepgym.models import Action, Observation
 from deepgym.session import Session
 from deepgym.tools import DONE_TOOL
-from deepgym.traces.capture import TracedSession
-from deepgym.traces.schema import TraceMessage, json_text
 
 _SYSTEM = (
     "Complete the user task using only the provided tools, which call the application's HTTP "
@@ -88,47 +84,11 @@ def _prompt(task: str, initial: Observation) -> str:
     return f'{task}\n\n{initial.content}' if initial.content else task
 
 
-class _Episode:
-    """One run's session, accounting and model messages.
-
-    Every message goes to the result. Under a TracedSession the messages not yet on a step,
-    and the usage of the responses among them, also go with the next action, so each step
-    carries the messages that produced it; those no action followed are recorded when the
-    run ends (see :meth:`record_unattached`).
-    """
+class _Episode(Episode):
+    """An episode whose actions are the environment's tool calls and done."""
 
     def __init__(self, session: Session, budget: Budget, prompt: str) -> None:
-        self.session = session
-        self.tracker = BudgetTracker(budget)
-        self.messages = [
-            TraceMessage(role='system', content=_SYSTEM),
-            TraceMessage(role='user', content=prompt),
-        ]
-        self._sent = 0
-
-    def say(self, role: Literal['user', 'assistant', 'tool'], content: str | Mapping) -> None:
-        """Record a message: text as it is, a provider payload as its full JSON."""
-        text = content if isinstance(content, str) else json_text(content)
-        self.messages.append(TraceMessage(role=role, content=text))
-
-    def act(self, action: Action) -> Observation:
-        """Apply *action* within budget, with the messages since the last recorded step.
-
-        A step the trace refuses before recording it takes none of them, nor their usage
-        (see :func:`apply_action`): they stay for the next step, or the end of the run.
-        """
-        self.tracker.check()
-        if self.session.done:
-            raise BudgetExceeded('session_done')
-        session, sent = self.session, len(self.messages)
-        steps = session.step_count if isinstance(session, TracedSession) else None
-        try:
-            result = apply_action(session, action, self.tracker, self.messages[self._sent : sent])
-        finally:
-            if steps is None or session.step_count > steps:
-                self._sent = sent
-        self.tracker.check()
-        return result.observation
+        super().__init__(session, budget, _SYSTEM, prompt)
 
     def call(self, name: str, arguments: object) -> tuple[str, bool]:
         """Run one tool call; return its full result and whether it failed.
@@ -164,22 +124,6 @@ class _Episode:
             else:
                 outcomes.append(self.call(name, arguments))
         return outcomes
-
-    def record_unattached(self) -> None:
-        """Record, under a TracedSession, what no step took: the usage (see
-        :meth:`BudgetTracker.record_unattached`) and the messages since the last step,
-        such as a closing answer or a response that failed. Idempotent: what it records
-        is released, so :meth:`result` and an agent's ``finally`` can both call it."""
-        new, self._sent = self.messages[self._sent :], len(self.messages)
-        self.tracker.record_unattached(self.session, new)
-
-    def result(
-        self, reason: TerminationReason, final_text: str = '', error: str | None = None
-    ) -> AgentResult:
-        """Snapshot accounting, the trajectory and every message, without grading."""
-        self.record_unattached()
-        result = self.tracker.result(self.session, reason, final_text, error)
-        return result.model_copy(update={'messages': tuple(self.messages)})
 
 
 class AnthropicToolAgent:

@@ -82,7 +82,7 @@ in the trace depends on the agent:
 | Agent | Records |
 |---|---|
 | API tool agents | Each step's model messages, token usage and cost, and the messages no step followed |
-| Computer-use agents | Each step's token usage and cost, no messages |
+| Computer-use agents | The same, with no screenshot in the messages: each is a step's observation |
 | Claude Code, Codex | One step holding the CLI's own events (tool calls, edits, output), and the run's token usage and cost when it ends; no model messages |
 | Your own loop | What you pass to `tr.step(action, messages, usage=..., cost_usd=...)` |
 
@@ -187,7 +187,8 @@ deepgym traces export --format atif --out atif/ --only-valid        # ATIF docum
   `steps` (every action with its observation text and screenshot, done flag, exit code,
   error, step reward, usage, cost and the index of the reply that produced it). It skips
   traces with no model messages at all or with a turn that has none, which leaves out
-  runs by the computer-use agents, Claude Code and Codex. A run that ended without
+  runs by Claude Code and Codex, and computer-use runs an earlier deepgym traced without
+  their messages. A run that ended without
   acting (the model refused, or answered at once) is a row with empty `steps`.
 - Each message in an RL row keeps its token ids, logprobs and `weight_version` where
   recorded. The row's `logprobs_complete` is true only when every assistant message has
@@ -199,7 +200,7 @@ deepgym traces export --format atif --out atif/ --only-valid        # ATIF docum
 - `--format atif` writes one ATIF v1.7 (Agent Trajectory Interchange Format) document per
   trace, with one agent step per turn and a tool call and result per action. A turn's
   usage goes in its agent step `metrics`, whose `llm_call_count` is the number of replies
-  in the turn (null for a turn with no recorded messages, as a computer agent's), and the
+  in the turn (null for a turn with no recorded messages, as a CLI run's), and the
   totals in `final_metrics`; when some usage is on no step, the root `notes` say
   `final_metrics` include it. Messages no step followed come last, one step each. ATIF's prompt tokens count every input token, cached and cache-written ones
   too, and cache writes and reasoning tokens, which ATIF has no field for, go in

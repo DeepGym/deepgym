@@ -4,9 +4,13 @@ USD enforcement uses returned usage and caller-supplied prices, so one response
 can overshoot the cap. SDK retries are disabled and request timeouts use remaining
 wall time. Session propagates remaining deadlines through actions and screenshots;
 SDK transport timeouts do not guarantee an absolute response deadline. These agents
-do not score, close, or acknowledge provider safety checks automatically. Under a
-TracedSession, the first action of each reply carries that reply's usage (see
-:func:`.base.apply_action`).
+do not score, close, or acknowledge provider safety checks automatically.
+
+Every model message goes to ``AgentResult.messages``: the system prompt, the task, each
+full response (with its reasoning, text and actions, and its usage) and what was sent
+back. Under a TracedSession, the first action of each reply also carries the messages
+since the last step and the reply's usage (see :class:`.episode.Episode`). A screenshot
+sent to the model is left out of the messages: it is the observation of the step before.
 """
 
 from __future__ import annotations
@@ -18,11 +22,10 @@ from deepgym.agents.base import (
     AgentResult,
     Budget,
     BudgetExceeded,
-    BudgetTracker,
     Cost,
     TokenPrices,
-    apply_action,
 )
+from deepgym.agents.episode import Episode
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
     SDK_RETRIES,
@@ -55,17 +58,6 @@ def _image(screenshot: str | None) -> str:
     if not screenshot:
         raise ValueError('Computer agents require a desktop observation with a screenshot')
     return screenshot
-
-
-def _step(session: Session, action: Action, tracker: BudgetTracker) -> Observation:
-    tracker.check()
-    if session.done:
-        raise BudgetExceeded('session_done')
-    if action.action_type == 'wait' and action.amount > tracker.remaining_seconds:
-        raise BudgetExceeded('time_budget')
-    observation = apply_action(session, action, tracker).observation
-    tracker.check()
-    return observation
 
 
 class AnthropicComputerAgent:
@@ -104,7 +96,8 @@ class AnthropicComputerAgent:
         screenshot = _image(initial.screenshot)
         import anthropic
 
-        tracker = BudgetTracker(budget)
+        episode = Episode(session, budget, _SYSTEM, task)
+        tracker = episode.tracker
         messages: list[dict[str, Any]] = [
             {
                 'role': 'user',
@@ -121,7 +114,7 @@ class AnthropicComputerAgent:
         try:
             while True:
                 if session.done:
-                    return tracker.result(session, 'session_done')
+                    return episode.result('session_done')
                 tracker.before_turn()
                 # Cache the growing prefix: without it every turn re-bills all earlier
                 # screenshots.
@@ -144,31 +137,30 @@ class AnthropicComputerAgent:
                     timeout=tracker.request_timeout,
                 )
                 tracker.served_models.append(response.get('model'))
+                episode.say('assistant', response)
                 if incomplete := anthropic_incomplete(response):
                     reason, error = incomplete
-                    return tracker.result(session, reason, error=error)
+                    return episode.result(reason, error=error)
                 account(tracker, response.get('usage'), self.prices, 'anthropic')
                 if tracker.cut_at_output_limit(response.get('stop_reason')):
-                    return tracker.result(
-                        session, 'output_limit', error='Provider cut off this response'
-                    )
+                    return episode.result('output_limit', error='Provider cut off this response')
                 content = response['content']
                 messages.append({'role': 'assistant', 'content': content})
                 text = ' '.join(part['text'] for part in content if part['type'] == 'text')
                 if response.get('stop_reason') == 'refusal':
-                    return tracker.result(session, 'refusal', text)
+                    return episode.result('refusal', text)
                 if error := anthropic_unfinished_calls(response):
-                    return tracker.result(session, 'error', text, error=error)
+                    return episode.result('error', text, error=error)
                 calls = [part for part in content if part['type'] == 'tool_use']
                 if not calls:
                     if response.get('stop_reason') in {'max_tokens', 'pause_turn'}:
-                        messages.append(
-                            {'role': 'user', 'content': 'Continue from the output limit.'}
-                        )
+                        note = 'Continue from the output limit.'
+                        messages.append({'role': 'user', 'content': note})
+                        episode.say('user', note)
                         continue
                     if response.get('stop_reason') not in {'end_turn', 'stop_sequence'}:
-                        return tracker.result(session, 'error', error='Response did not complete')
-                    return tracker.result(session, 'completed', text)
+                        return episode.result('error', error='Response did not complete')
+                    return episode.result('completed', text)
                 results = []
                 observation: Observation | None = None
                 failed = False
@@ -183,15 +175,19 @@ class AnthropicComputerAgent:
                         if failed:
                             raise ValueError('Not executed: an earlier action in this batch failed')
                         for action in anthropic_actions(call['name'], call.get('input') or {}):
-                            observation = _step(session, action, tracker)
+                            observation = episode.act(action)
                     except (ValueError, ActionError) as exc:
                         failed = True
                         result.update(is_error=True, content=f'Action rejected: {exc}')
                     results.append(result)
+                if not session.done and (observation is None or not observation.screenshot):
+                    observation = episode.act(Action(action_type='screenshot'))
+                # Said after every action of this reply, so they go with the next reply's
+                # step, and before the screenshot joins one: it is the last step's observation.
+                for result in results:
+                    episode.say('tool', result)
                 if session.done:
-                    return tracker.result(session, 'session_done')
-                if observation is None or not observation.screenshot:
-                    observation = _step(session, Action(action_type='screenshot'), tracker)
+                    return episode.result('session_done')
                 image = {
                     'type': 'image',
                     'source': {
@@ -209,21 +205,19 @@ class AnthropicComputerAgent:
                 else:
                     messages.append({'role': 'user', 'content': [*results, image]})
         except BudgetExceeded as exc:
-            return tracker.result(session, exc.reason)
+            return episode.result(exc.reason)
         except DeepGymError as exc:
             reason = tracker.failure(exc)
-            return tracker.result(
-                session, reason, error=f'Session step failed: {type(exc).__name__}'
-            )
+            return episode.result(reason, error=f'Session step failed: {type(exc).__name__}')
         except anthropic.APIError as exc:
             tracker.add_usage(None, Cost(provenance='Anthropic failed request; billing unknown'))
             reason = tracker.failure(exc)
-            return tracker.result(session, reason, error=f'Anthropic {api_error(exc)}')
+            return episode.result(reason, error=f'Anthropic {api_error(exc)}')
         except (ValueError, KeyError, TypeError) as exc:
-            return tracker.result(session, 'error', error=f'Invalid Anthropic response: {exc}')
+            return episode.result('error', error=f'Invalid Anthropic response: {exc}')
         finally:
             client.close()
-            tracker.record_unattached(session)
+            episode.record_unattached()
 
 
 class OpenAIComputerAgent:
@@ -259,7 +253,8 @@ class OpenAIComputerAgent:
         screenshot = _image(initial.screenshot)
         import openai
 
-        tracker = BudgetTracker(budget)
+        episode = Episode(session, budget, _SYSTEM, task)
+        tracker = episode.tracker
         items: list[dict[str, Any]] = [
             {
                 'role': 'user',
@@ -274,7 +269,7 @@ class OpenAIComputerAgent:
         try:
             while True:
                 if session.done:
-                    return tracker.result(session, 'session_done')
+                    return episode.result('session_done')
                 tracker.before_turn()
                 response = openai_response(
                     client,
@@ -287,19 +282,18 @@ class OpenAIComputerAgent:
                     timeout=tracker.request_timeout,
                 ).model_dump(exclude_none=True)
                 tracker.served_models.append(response.get('model'))
+                episode.say('assistant', response)
                 incomplete = openai_incomplete(response)
                 if incomplete and incomplete[0] == 'provider_error':
                     # The provider's failure whatever else the response holds, which may be
                     # no usage at all: classified before accounting can fail on that.
                     unresolved_usage(tracker, response.get('usage'), 'openai')
-                    return tracker.result(session, 'provider_error', error=incomplete[1])
+                    return episode.result('provider_error', error=incomplete[1])
                 account(tracker, response.get('usage'), self.prices, 'openai')
                 if tracker.cut_at_output_limit(
                     (response.get('incomplete_details') or {}).get('reason')
                 ):
-                    return tracker.result(
-                        session, 'output_limit', error='Provider cut off this response'
-                    )
+                    return episode.result('output_limit', error='Provider cut off this response')
                 previous = response['id']
                 output = response['output']
                 parts = [
@@ -310,20 +304,19 @@ class OpenAIComputerAgent:
                 ]
                 refusal = ' '.join(part['refusal'] for part in parts if part['type'] == 'refusal')
                 if refusal:
-                    return tracker.result(session, 'refusal', refusal)
+                    return episode.result('refusal', refusal)
                 text = ' '.join(part['text'] for part in parts if part['type'] == 'output_text')
                 calls = [item for item in output if item['type'] == 'computer_call']
                 if any(call.get('pending_safety_checks') for call in calls):
-                    return tracker.result(
-                        session,
+                    return episode.result(
                         'safety_check',
                         error=('Provider safety checks require approval; no actions executed'),
                     )
                 if incomplete:
                     reason, error = incomplete
-                    return tracker.result(session, reason, error=error)
+                    return episode.result(reason, error=error)
                 if not calls:
-                    return tracker.result(session, 'completed', text)
+                    return episode.result('completed', text)
                 items = []
                 notes = []
                 for call in calls:
@@ -336,15 +329,15 @@ class OpenAIComputerAgent:
                     try:
                         for data in actions:
                             for action in openai_actions(data):
-                                observation = _step(session, action, tracker)
+                                observation = episode.act(action)
                     except (ValueError, ActionError) as exc:
                         notes.append(
                             f'Action rejected: {exc}. Remaining actions in this call skipped.'
                         )
                     if session.done:
-                        return tracker.result(session, 'session_done')
+                        break
                     if observation is None or not observation.screenshot:
-                        observation = _step(session, Action(action_type='screenshot'), tracker)
+                        observation = episode.act(Action(action_type='screenshot'))
                     screenshot = _image(observation.screenshot)
                     items.append(
                         {
@@ -356,21 +349,27 @@ class OpenAIComputerAgent:
                             },
                         }
                     )
+                # Said after every action of this reply, so they go with the next reply's
+                # step, without the screenshot: it is the last step's observation.
+                for item in items:
+                    episode.say('tool', {**item, 'output': {'type': 'computer_screenshot'}})
                 if notes:
-                    items.append({'role': 'user', 'content': ' '.join(notes)})
+                    note = ' '.join(notes)
+                    items.append({'role': 'user', 'content': note})
+                    episode.say('user', note)
+                if session.done:
+                    return episode.result('session_done')
         except BudgetExceeded as exc:
-            return tracker.result(session, exc.reason)
+            return episode.result(exc.reason)
         except DeepGymError as exc:
             reason = tracker.failure(exc)
-            return tracker.result(
-                session, reason, error=f'Session step failed: {type(exc).__name__}'
-            )
+            return episode.result(reason, error=f'Session step failed: {type(exc).__name__}')
         except openai.APIError as exc:
             tracker.add_usage(None, Cost(provenance='OpenAI failed request; billing unknown'))
             reason = tracker.failure(exc)
-            return tracker.result(session, reason, error=f'OpenAI {api_error(exc)}')
+            return episode.result(reason, error=f'OpenAI {api_error(exc)}')
         except (ValueError, KeyError, TypeError) as exc:
-            return tracker.result(session, 'error', error=f'Invalid OpenAI response: {exc}')
+            return episode.result('error', error=f'Invalid OpenAI response: {exc}')
         finally:
             client.close()
-            tracker.record_unattached(session)
+            episode.record_unattached()

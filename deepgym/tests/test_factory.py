@@ -570,6 +570,19 @@ def test_protocol_check_flags_broken_output_and_silent_failures() -> None:
     assert protocol_check([good, _result(cases=[])]).status == 'pass'
 
 
+def test_protocol_check_names_every_failed_case_without_a_reason_once() -> None:
+    good = _result(score=1.0, passed=True, exit_code=0, cases=[CaseResult(id='a', passed=True)])
+    silent = [CaseResult(id=f'c{n}', passed=False) for n in range(7)]
+    failed = _result(cases=[*silent, CaseResult(id='told', passed=False, error='boom')])
+
+    check = protocol_check([good, failed, failed])  # two runs fail the same seven cases
+
+    assert check.details == (
+        'failed cases without a reason: c0, c1, c2, c3, c4, c5, c6; '
+        "set 'error' (or 'actual_summary') on every failed case"
+    )
+
+
 def test_multi_turn_verifiers_keep_future_imports_first(tmp_path: Path, local_dg: DeepGym) -> None:
     path = scaffold('env', 'multi-turn', tmp_path)
     verifier = path / 'verifier.py'

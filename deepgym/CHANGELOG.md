@@ -109,6 +109,8 @@
   credit. Rerun QA before using an approval from the previous rules. Agent builds
   test partial reference hunks and packaged scaffold wrong answers independently.
 
+- `deepgym qa --mutants` names every surviving mutant of those it ran in the details of `mutants_killed`, where it named the first 8 and counted the rest. `deepgym check` names every failed case that gives no reason in the details of `protocol`, each once, where it named the first 5, repeating a case for each run that failed it, and did not say there were more.
+
 - Designated zero-reward controls must change a graded outcome from the starting
   state. QA checks the executed actions and their outcomes for multi-turn controls.
   Any judged step reward above tolerance fails the shortcut check, including when

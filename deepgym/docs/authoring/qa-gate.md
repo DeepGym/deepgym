@@ -253,8 +253,9 @@ For single-turn Python answers, `--mutants` edits the reference one small step a
 with the `ast` module (an integer off by one, `<` for `<=`, a computed return replaced by a constant, an if/else
 swapped, a statement dropped) and runs each mutant like a model solution. A mutant
 survives if it passes or scores full marks, and one survivor fails the check: it points at
-behavior the verifier never checks. The report gives the mutation score and the first 8
-survivors by line, then how many more. A mutant
+behavior the verifier never checks. The report gives the mutation score and every
+survivor by line. Above 100 mutants it runs an evenly spaced sample of them, and the
+score and the survivors are of that sample. A mutant
 that behaves exactly like the reference (a redundant guard dropped, say) can't fail; mark
 its line `# pragma: no mutate`.
 

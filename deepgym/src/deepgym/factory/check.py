@@ -273,15 +273,16 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
             '(id, passed, error) so every failure says why'
         )
         return QACheck(name='protocol', status='fail', details=details)
-    silent = [
+    # Keyed by id, so a case that several runs failed without a reason is named once.
+    silent = dict.fromkeys(
         case.id or '?'
         for result in results
         for case in result.cases or []
         if not case.passed and not (case.error or case.actual_summary)
-    ]
+    )
     if silent:
         details = (
-            f'failed cases without a reason: {", ".join(silent[:5])}; '
+            f'failed cases without a reason: {", ".join(silent)}; '
             "set 'error' (or 'actual_summary') on every failed case"
         )
         return QACheck(name='protocol', status='fail', details=details)

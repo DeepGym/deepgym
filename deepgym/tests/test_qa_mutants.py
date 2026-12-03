@@ -145,6 +145,23 @@ def test_a_weak_verifier_fails_the_mutation_check(tmp_path: Path, local_dg: Deep
 
 
 @needs_sandbox
+def test_every_surviving_mutant_is_named(local_dg: DeepGym) -> None:
+    verifier = 'def verify(solution_path, test_cases_path=None):\n    return 1.0\n'
+    env = Environment(task='t', verifier_code=verifier)  # full marks for any answer
+    found = mutants(_REFERENCE)
+    count = len(found)
+
+    check = mutation_check(env, _REFERENCE, local_dg)
+
+    assert count > 8
+    assert (check.status, check.details) == (
+        'fail',
+        f'mutation score 0/{count} (0%) of {count} mutants; survived: '
+        + '; '.join(mutant.description for mutant in found),
+    )
+
+
+@needs_sandbox
 def test_a_strong_verifier_kills_every_mutant(tmp_path: Path, local_dg: DeepGym) -> None:
     env, reference = _function_env(tmp_path)
 

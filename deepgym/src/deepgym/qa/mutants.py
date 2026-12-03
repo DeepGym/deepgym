@@ -577,9 +577,7 @@ def mutation_check(env: Environment, reference: str, dg: DeepGym) -> QACheck:
         + f' of {len(found)} mutants'
     ]
     if survivors:
-        listed = '; '.join(mutant.description for mutant in survivors[:8])
-        more = f' (+{len(survivors) - 8} more)' if len(survivors) > 8 else ''
-        parts.append(f'survived: {listed}{more}')
+        parts.append('survived: ' + '; '.join(mutant.description for mutant in survivors))
     if unjudged:
         parts.append(f'{len(unjudged)} got no verdict (verifier error)')
     status = 'fail' if survivors else 'inconclusive' if unjudged else 'pass'

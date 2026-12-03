@@ -41,6 +41,15 @@ model call:
 
 The samples moved over unchanged. They are still schema-derived, not recordings.
 
+## Claude Code subagents (2026-12-03)
+
+`claude/2.1.334/subagent/` has three recordings of what the pinned Claude Code prints when
+the model starts a subagent: two the CLI ran in the background, as it does unless the model
+asks otherwise, and one in the foreground. A stand-in answered the CLI's requests, so no
+model was called. The note beside them, `PROVENANCE.md`, says how each was made, what was
+sanitized, what they show and what they do not. `tests/agents/test_cli_subagents.py`
+replays them.
+
 ## Codex 0.172.0 (2026-12-02)
 
 The pin moved from 0.162.1 to 0.172.0. This was checked without a model call:

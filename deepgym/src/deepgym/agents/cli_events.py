@@ -1,7 +1,8 @@
 """Interpret CLI JSON events as observations, never executable Session actions.
 
-Claude usage is per assistant message until its cumulative result arrives. Codex
-reports usage only at ``turn.completed`` (the entire user task, not one model call).
+Claude usage is per assistant message until a result arrives with the run's totals so far
+(see :func:`_result_usage`). Codex reports usage only at ``turn.completed`` (the entire
+user task, not one model call).
 Unknown event types remain in the Session's raw nested events for forward fidelity.
 """
 
@@ -106,6 +107,33 @@ def _usage(data: dict[str, JsonValue], provider: str) -> Usage:
             if codex and 'reasoning_output_tokens' in data
             else None
         ),
+    )
+
+
+def _result_usage(result: dict[str, JsonValue]) -> Usage | None:
+    """Read the run's token totals so far from a Claude Code result; None when it has none.
+
+    ``modelUsage`` counts every model call of the run by model, a subagent's included.
+    ``usage`` is one turn of the main thread, and a run whose subagent ran in the background
+    has a result for each of its turns, so it is read only from a result without
+    ``modelUsage``.
+    """
+    by_model = result.get('modelUsage')
+    if by_model is None:
+        usage = result.get('usage')
+        return None if usage is None else _usage(_object(usage, 'result usage'), 'anthropic')
+    models = (_object(model, 'model usage') for model in _object(by_model, 'modelUsage').values())
+    return sum(
+        (
+            Usage(
+                input_tokens=_tokens(model, 'inputTokens'),
+                output_tokens=_tokens(model, 'outputTokens'),
+                cache_read_tokens=_tokens(model, 'cacheReadInputTokens', optional=True),
+                cache_write_tokens=_tokens(model, 'cacheCreationInputTokens', optional=True),
+            )
+            for model in models
+        ),
+        Usage(),
     )
 
 
@@ -351,11 +379,9 @@ class CliEvents:
                 self.completed = True
                 if isinstance(event.get('result'), str):
                     self.final_text = event['result']
-            if event.get('usage') is not None:
-                self._record_usage(
-                    _usage(_object(event['usage'], 'result usage'), self.provider),
-                    cumulative=True,
-                )
+            usage = _result_usage(event)
+            if usage is not None:
+                self._record_usage(usage, cumulative=True)
             if event.get('total_cost_usd') is not None:
                 self.tracker.cost = Cost(
                     usd=event['total_cost_usd'],

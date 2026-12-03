@@ -1275,8 +1275,9 @@ class TestSessionGuards:
             lambda session: session.run_cli(CLI_REQUEST, lambda event: None),
             lambda session: session.finalize_cli(),
             lambda session: session.score(),
+            lambda session: session.list_files(),
         ],
-        ids=['start', 'step', 'run_cli', 'finalize_cli', 'score'],
+        ids=['start', 'step', 'run_cli', 'finalize_cli', 'score', 'list_files'],
     )
     def test_a_closed_session_refuses_to_touch_its_sandbox(
         self, dg: DeepGym, operation: Callable[[Session], object]
@@ -1296,6 +1297,11 @@ class TestSessionGuards:
         with dg.session(ComputerUseEnvironment(task='t')) as session:
             with pytest.raises(DeepGymError, match='Daytona'):
                 session.start()
+
+    def test_a_backend_that_lists_no_files_says_so(self, dg: DeepGym) -> None:
+        with dg.session(MultiTurnEnvironment(task='t')) as session:
+            with pytest.raises(DeepGymError, match='does not list files'):
+                session.list_files()
 
     def test_run_rejects_multi_turn_env(self, dg: DeepGym) -> None:
         with pytest.raises(DeepGymError, match='run_episode'):

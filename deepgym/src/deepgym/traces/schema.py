@@ -11,7 +11,8 @@ there is none) and every grade but the last. Schema 1.2 added each step's provid
 usage and its cost, and the usage of model calls that led to no action. Schema 1.3 added
 the agent's final reply. Schema 1.4 added the model messages no step followed. Schema 1.5
 added the models a CLI agent's replies came from. Schema 1.6 added which weight version
-wrote each message. Traces written under an earlier schema still load, with the later
+wrote each message. Schema 1.7 added the files a desktop episode changed on disk. Traces
+written under an earlier schema still load, with the later
 fields empty.
 """
 
@@ -38,6 +39,7 @@ from pydantic import (
 )
 from pydantic_core import to_json
 
+from deepgym.file_listing import ChangedFile
 from deepgym.models import (
     FINGERPRINT,
     Action,
@@ -49,7 +51,7 @@ from deepgym.models import (
 )
 from deepgym.sandboxes import SandboxImage
 
-TRACE_SCHEMA_VERSION = '1.6'
+TRACE_SCHEMA_VERSION = '1.7'
 
 NOT_RESOLVED = 'not resolved: no sandbox reported which image it booted'
 
@@ -385,7 +387,9 @@ class Trace(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    schema_version: Literal['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6'] = TRACE_SCHEMA_VERSION
+    schema_version: Literal['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7'] = (
+        TRACE_SCHEMA_VERSION
+    )
     trace_id: str = Field(pattern=TRACE_ID_PATTERN)
     task: str
     provenance: Provenance
@@ -428,6 +432,18 @@ class Trace(BaseModel):
     usage, or only part of it (a failed request, a response cut off, an error that ended
     the run mid-call, an interrupted CLI run): token totals then count only what was
     reported, a lower bound, and the cost total is None."""
+
+    files_changed: tuple[ChangedFile, ...] | None = None
+    """The regular files under the agent's home and the work directory that were created,
+    changed (another size or modification time) or deleted between the end of setup and the
+    first scoring, sorted by path. Desktop episodes only. Empty when nothing changed; None
+    when the files were not compared: not a desktop episode, never scored, a trace before
+    schema 1.7, or the listing failed (see :attr:`files_unlisted`). No file contents are
+    recorded."""
+
+    files_unlisted: str | None = None
+    """Why a desktop episode has no :attr:`files_changed`: the error that kept its files from
+    being listed, after setup or before the first scoring. None when no listing failed."""
 
     finished_at: AwareDatetime | None = None
 

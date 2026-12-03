@@ -32,6 +32,7 @@ from deepgym.exceptions import (
     VerifierError,
     is_infrastructure_failure,
 )
+from deepgym.file_listing import LISTING_SCRIPT, FileStat
 from deepgym.judge import RUNTIME_FILE, SANDBOX_ROOT, JudgeJob, sandbox_judge, sandbox_uploads
 from deepgym.models import Action, Environment, MultiTurnEnvironment
 from deepgym.sandbox import (
@@ -933,6 +934,48 @@ def test_session_write_file_is_staged_then_written_as_agent() -> None:
     assert box.commands[-1].startswith('/usr/bin/env -i ')
     assert '/usr/bin/setpriv --reuid=997' in box.commands[-1]
     assert f'< {staged}' in box.commands[-1] and '/tmp/deepgym/a/b.py' in box.commands[-1]
+
+
+# What LISTING_SCRIPT prints for two files, before its count line.
+_LISTED = '["/tmp/deepgym/out.txt", 6, 17]\n["/home/dgagent/Desktop/sheet.xlsx", 2048, 18]\n'
+
+
+def test_session_lists_the_work_directory_and_the_agents_home_as_root() -> None:
+    listing = ('os.fwalk', f'{_LISTED}{{"files": 2}}\n')
+    box = FakeSandbox(network_blocked=True, answers=[_USERS, listing])
+    backend = SandboxBackend(box)
+
+    files = backend.list_files()
+
+    assert files == {
+        '/tmp/deepgym/out.txt': FileStat(6, 17),
+        '/home/dgagent/Desktop/sheet.xlsx': FileStat(2048, 18),
+    }
+    assert Session(MultiTurnEnvironment(task='t'), backend).list_files() == files
+    assert box.commands[-1].startswith('/usr/bin/env -i ')
+    assert shlex.split(box.commands[-1])[-1] == (
+        f'python3 -I -S -c {shlex.quote(LISTING_SCRIPT)} /tmp/deepgym /home/dgagent'
+    )
+
+
+@pytest.mark.parametrize(
+    ('exit_code', 'output', 'message'),
+    [
+        (1, 'PermissionError: [Errno 13] Permission denied', 'The file listing exited 1'),
+        (0, _LISTED, 'Could not read the file listing'),
+    ],
+    ids=['failed', 'cut'],
+)
+def test_a_file_listing_that_failed_or_came_back_cut_is_an_error(
+    exit_code: int, output: str, message: str
+) -> None:
+    """A listing without its count line lost files on the way: an error, never a short list."""
+    box = FakeSandbox(network_blocked=True, answers=[_USERS])
+    backend = SandboxBackend(box)
+    box.exec = lambda command, **kwargs: ExecResult(exit_code, output)  # type: ignore[method-assign]
+
+    with pytest.raises(SandboxError, match=message):
+        backend.list_files()
 
 
 @pytest.mark.parametrize('status', [401, 403])

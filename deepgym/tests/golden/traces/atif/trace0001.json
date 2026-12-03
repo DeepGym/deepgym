@@ -212,7 +212,7 @@
   },
   "extra": {
     "deepgym": {
-      "schema_version": "1.6",
+      "schema_version": "1.7",
       "trace_id": "trace0001",
       "provenance": {
         "env": {
@@ -275,6 +275,8 @@
       },
       "unattached_cost_usd": 0.0008,
       "usage_complete": true,
+      "files_changed": null,
+      "files_unlisted": null,
       "finished_at": "2026-10-01T12:00:04Z",
       "usage": {
         "input_tokens": 1330,

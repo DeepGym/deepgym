@@ -3,9 +3,10 @@
 Each trace is an append-only JSONL file of events: ``start`` (provenance and task),
 ``reset`` (the first observation), one ``step`` per action, ``messages`` and ``usage`` for
 model messages and usage on no step, ``usage_incomplete`` once a model call reported
-none, the agent's ``final_reply`` before each grade, one ``result`` per grade (the last is
-the verdict) and ``end``. Every event is flushed when it happens, so a crash loses at most
-the record being written.
+none, the agent's ``final_reply`` before each grade, for a desktop episode the
+``files_changed`` on disk before its first grade (or ``files_unlisted``, why they are not
+known), one ``result`` per grade (the last is the verdict) and ``end``. Every event is
+flushed when it happens, so a crash loses at most the record being written.
 :func:`load_trace` rebuilds a :class:`Trace` from whatever reached the disk; a trace that
 was never scored is incomplete.
 """
@@ -28,6 +29,7 @@ from pydantic import BaseModel, ConfigDict
 
 from deepgym.cli_runtime import CliExecution, CliExecutionError, CliRequest, EventObserver
 from deepgym.exceptions import DeepGymError, SandboxError, SessionClosedError
+from deepgym.file_listing import ChangedFile, FileStat, changed_files
 from deepgym.models import (
     Action,
     MultiTurnEnvironment,
@@ -128,6 +130,10 @@ class TracedSession:
         self._unattached_messages: list[TraceMessage] = []
         self._unattached: list[tuple[Usage, float | None]] = []
         self._usage_complete = True
+        # A desktop episode's files as start() listed them, until the first score() compares.
+        self._files_before: dict[str, FileStat] | None = None
+        self._files_changed: tuple[ChangedFile, ...] | None = None
+        self._files_unlisted: str | None = None
         self._error: str | None = None
         self._finished_at: datetime | None = None
         self._file: TextIO | None = None
@@ -175,13 +181,17 @@ class TracedSession:
                 unattached_usage=usage,
                 unattached_cost_usd=cost_usd,
                 usage_complete=self._usage_complete,
+                files_changed=self._files_changed,
+                files_unlisted=self._files_unlisted,
                 finished_at=self._finished_at,
             ).model_copy(deep=True)
 
     def start(self) -> Observation:
         """Start the session and record its first observation.
 
-        The trace file is created first, so even a failed setup leaves a trace.
+        The trace file is created first, so even a failed setup leaves a trace. A desktop
+        episode's files are listed once setup is done, for the first :meth:`score` to tell
+        which ones changed (see :attr:`Trace.files_changed`).
 
         Raises:
             DeepGymError: If the trace is closed, or as :meth:`Session.start` (the error
@@ -194,6 +204,8 @@ class TracedSession:
             observation = self._recorded(self._session.start)
             self._initial = observation.model_copy(deep=True)
             self._write({'event': 'reset', 'observation': self._initial})
+            if self._env.desktop:
+                self._files_before = self._list_files()
             return observation
 
     def step(
@@ -451,7 +463,8 @@ class TracedSession:
         Calling it again grades the same final state again. Every result is kept: the
         last is the trace's verdict, the others its ``prior_results``. The agent's final
         reply is recorded before each grade (see :attr:`Trace.final_reply`), so the trace
-        has it even when the grade fails.
+        has it even when the grade fails. A desktop episode's changed files are recorded
+        before its first grade (see :attr:`Trace.files_changed`).
 
         Raises:
             DeepGymError: If the trace is closed or the episode never started.
@@ -463,6 +476,7 @@ class TracedSession:
                 raise DeepGymError('The episode never started; call start() first')
             self._final_reply = self._session.final_reply
             self._write({'event': 'final_reply', 'text': self._final_reply})
+            self._compare_files()
             result = self._recorded(self._session.score)
             self._results.append(result.model_copy(deep=True))
             self._write({'event': 'result', 'result': self._results[-1]})
@@ -532,6 +546,31 @@ class TracedSession:
         except Exception as exc:
             self._error = _describe(exc)
             raise
+
+    def _list_files(self) -> dict[str, FileStat] | None:
+        """Return the session's files, or None once the trace says why it has no listing.
+
+        A listing is extra to the episode, so nothing it raises may fail :meth:`start` or
+        :meth:`score` or change the result: a provider's own error, which is no
+        DeepGymError, is recorded like any other.
+        """
+        try:
+            return self._session.list_files()
+        except Exception as exc:
+            self._files_unlisted = _describe(exc)
+            self._write({'event': 'files_unlisted', 'reason': self._files_unlisted})
+            return None
+
+    def _compare_files(self) -> None:
+        """Record which files changed since :meth:`start` listed them. Only the first call
+        compares: later grades judge the same final state."""
+        before, self._files_before = self._files_before, None
+        if before is None:
+            return
+        after = self._list_files()
+        if after is not None:
+            self._files_changed = changed_files(before, after)
+            self._write({'event': 'files_changed', 'files': self._files_changed})
 
     def _add_step(self, step: TraceStep) -> None:
         self._steps.append(step)
@@ -607,6 +646,10 @@ def load_trace(path: Path) -> Trace:
                 unattached.append((record.usage, record.cost_usd))
             case 'usage_incomplete':
                 fields['usage_complete'] = False
+            case 'files_changed':
+                fields['files_changed'] = event['files']
+            case 'files_unlisted':
+                fields['files_unlisted'] = event['reason']
             case 'end':
                 fields['error'] = event['error']
                 fields['finished_at'] = event['finished_at']
@@ -654,7 +697,14 @@ def read_summary(path: Path) -> TraceSummary:
                 steps += 1
             case 'reset':
                 started = True
-            case 'messages' | 'usage' | 'usage_incomplete' | 'final_reply':
+            case (
+                'messages'
+                | 'usage'
+                | 'usage_incomplete'
+                | 'final_reply'
+                | 'files_changed'
+                | 'files_unlisted'
+            ):
                 pass
             case 'agent_version':
                 provenance['agent']['version'] = event['version']
@@ -730,6 +780,8 @@ def write_trace(trace: Trace, path: Path | None = None) -> Path:
         () if usage is None else (_UsageEvent(usage=usage, cost_usd=trace.unattached_cost_usd),)
     )
     closing = trace.unattached_messages
+    changed = () if trace.files_changed is None else (trace.files_changed,)
+    unlisted = () if trace.files_unlisted is None else (trace.files_unlisted,)
     events = [
         {'event': 'start', **head},
         *({'event': 'reset', 'observation': observation} for observation in reset),
@@ -738,6 +790,8 @@ def write_trace(trace: Trace, path: Path | None = None) -> Path:
         *({'event': 'usage', **record.model_dump()} for record in unattached),
         *(() if trace.usage_complete else ({'event': 'usage_incomplete'},)),
         *({'event': 'final_reply', 'text': reply} for reply in final_reply),
+        *({'event': 'files_changed', 'files': files} for files in changed),
+        *({'event': 'files_unlisted', 'reason': reason} for reason in unlisted),
         *({'event': 'result', 'result': result} for result in grades),
         {'event': 'end', 'error': trace.error, 'finished_at': trace.finished_at},
     ]

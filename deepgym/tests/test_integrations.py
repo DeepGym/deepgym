@@ -630,14 +630,16 @@ class _ScriptedDeepGym(DeepGym):
     """A client that runs nothing: each run of an output does the next step of its script.
 
     A step that is an exception is raised, a RunResult returned; a number is seconds to
-    wait before judging.
+    wait before judging, and an event is waited for (10 s at most) before judging.
     Every run first waits *seconds*. A judged output scores 1.0 if it says 'right', else
     0.0. The client records each run's output, the most runs going at once, and when the
     first run started.
     """
 
     def __init__(
-        self, script: dict[str, list[BaseException | float]] | None = None, seconds: float = 0.0
+        self,
+        script: dict[str, list[BaseException | float | threading.Event]] | None = None,
+        seconds: float = 0.0,
     ) -> None:
         super().__init__(mode='local')
         self.script = {output: list(steps) for output, steps in (script or {}).items()}
@@ -661,7 +663,10 @@ class _ScriptedDeepGym(DeepGym):
                 raise step
             if isinstance(step, RunResult):
                 return step
-            time.sleep(step)
+            if isinstance(step, threading.Event):
+                step.wait(10)
+            else:
+                time.sleep(step)
             judged = 'right' in model_output
             return RunResult(
                 score=float(judged),
@@ -1039,8 +1044,14 @@ class TestOpenRLHFIntegration:
         assert dg.calls == ['right']
 
     async def test_a_cancelled_request_starts_none_of_its_waiting_runs(self) -> None:
-        """A request cancelled while it's graded, as at shutdown, leaves no run queued."""
-        dg = _ScriptedDeepGym(seconds=0.2)
+        """A request cancelled while it's graded, as at shutdown, leaves no run queued.
+
+        'first' keeps the one slot until the cancel has landed, so 'waiting' is still queued
+        then, however late a busy loop delivers it. The next request's run queues behind
+        'waiting', so once it is graded the slot has passed 'waiting' by.
+        """
+        release = threading.Event()
+        dg = _ScriptedDeepGym({'first': [release]})
         app = FastAPI()
         app.include_router(
             create_openrlhf_router(MIXED, dg, infra_failure_score='nan', max_parallel=1)
@@ -1054,9 +1065,13 @@ class TestOpenRLHFIntegration:
             reply.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await reply
-            await asyncio.sleep(0.4)
+            release.set()
+            after = await client.post(
+                '/reward/score', json={'prompts': ['p'], 'outputs': ['right']}
+            )
 
-        assert dg.calls == ['first']
+        assert after.json()['rewards'] == [1.0]
+        assert dg.calls == ['first', 'right']
 
     def test_score_endpoint_empty(self, env: Environment, local_dg: DeepGym) -> None:
         router = create_openrlhf_router(env, local_dg, infra_failure_score='zero')

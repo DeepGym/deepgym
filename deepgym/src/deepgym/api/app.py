@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 
 try:
     from fastapi import Depends, FastAPI, HTTPException, Security
+    from fastapi.exceptions import RequestValidationError
     from fastapi.responses import JSONResponse
     from fastapi.security import APIKeyHeader
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -22,6 +23,7 @@ except ImportError as _exc:
 
 from deepgym import __version__
 from deepgym.api.routes import health_router, sweep_sessions, sweep_sessions_forever, v1_router
+from deepgym.request_errors import validation_error
 
 logger = logging.getLogger(__name__)
 
@@ -190,5 +192,6 @@ app = FastAPI(
 )
 
 app.add_middleware(_LimitBodySize)
+app.add_exception_handler(RequestValidationError, validation_error)
 app.include_router(health_router)
 app.include_router(v1_router, dependencies=[Depends(verify_api_key)])

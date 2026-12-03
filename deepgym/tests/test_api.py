@@ -847,6 +847,27 @@ class TestRequestLimits:
         assert client.post('/v1/run', json=RUN_BODY).status_code == 200
 
 
+class TestRefusedRequests:
+    """A request that fails validation gets 422, whatever its body holds."""
+
+    @pytest.mark.parametrize(
+        ('raw', 'content_type'),
+        [
+            (b'{"model_output": NaN}', 'application/json'),
+            # Not sent as JSON, so the refused input is the bytes, and these are not UTF-8.
+            (b'\xff\xfe', 'application/octet-stream'),
+        ],
+    )
+    def test_a_body_json_cannot_write_back_as_it_is_gets_422(
+        self, client: TestClient, raw: bytes, content_type: str
+    ) -> None:
+        response = client.post('/v1/run', content=raw, headers={'content-type': content_type})
+
+        assert response.status_code == 422
+        # Read as a browser reads JSON: a bare NaN in the answer fails the test.
+        assert json.loads(response.content, parse_constant=pytest.fail)['detail']
+
+
 class TestVersion:
     """F7: every version the API reports is the package's."""
 

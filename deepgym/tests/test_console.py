@@ -279,6 +279,17 @@ class TestRuns:
         assert client.post('/api/runs', json=body).status_code == code
         assert client.get('/api/runs').json() == {'runs': [], 'total': 0}
 
+    def test_a_refused_body_that_holds_nan_gets_422(self, client: TestClient) -> None:
+        raw = '{"environments": ["fizzbuzz"], "mode": NaN}'
+
+        response = client.post(
+            '/api/runs', content=raw, headers={'Content-Type': 'application/json'}
+        )
+
+        assert response.status_code == 422
+        # Read as a browser reads JSON: a bare NaN in the answer fails the test.
+        assert json.loads(response.content, parse_constant=pytest.fail)['detail']
+
     def test_unknown_run_is_404(self, client: TestClient) -> None:
         assert client.get('/api/runs/nope').status_code == 404
 

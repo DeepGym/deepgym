@@ -61,7 +61,8 @@ transport error, a provider call timing out, a provider HTTP 5xx or 429, the pro
 refusing our credentials with 401 or 403, or the provider evicting the sandbox), a
 verifier that couldn't run or timed out before it read the agent's output, or the
 provider retiring the sandbox at the end of its lifetime (`SandboxExpiredError`), unless the
-agent's own actions took at least half the session's time. Anything else, a
+agent's own actions took at least half the session's time (then it is the agent's 0, marked
+`truncated`: its run was cut short). Anything else, a
 `SandboxDiedError` or a failed write included, is the agent's 0, and so is a failure the
 rule can't read. Sessions, verl's
 multi-turn agent loop and Harbor's agent phase use this rule; the OpenRLHF endpoint

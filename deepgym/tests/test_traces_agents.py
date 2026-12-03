@@ -31,6 +31,7 @@ class RecordedBackend(SandboxBackend):
     """Return recorded output without launching a process, sandbox, or provider call."""
 
     sandbox_id = 'recorded'
+    sandbox_lifetime_s = None
 
     def __init__(self) -> None:
         self.executions = 0

@@ -15,6 +15,7 @@ import re
 import shlex
 import threading
 import time
+import weakref
 from collections.abc import Mapping
 from types import ModuleType
 from typing import TYPE_CHECKING
@@ -54,6 +55,16 @@ _SUDO = '/usr/bin/sudo -n -E '
 # create keeps looking for its labelled sandbox this long, every LEAK_SWEEP_EVERY_S.
 LEAK_SWEEP_S = 300.0
 LEAK_SWEEP_EVERY_S = 10.0
+# Daytona stops a sandbox that gets no call for 15 minutes (its default auto-stop) and
+# deletes an ephemeral one when it stops. A session's host can wait longer than that on one
+# model reply, so an open session reports activity this often. A report that fails is made
+# once more at once, so one dead connection does not cost a round. A request that gets no
+# answer is given up after KEEP_ALIVE_REQUEST_S: two such rounds in a row can fail and the
+# third still starts inside the 15 minutes. A connect that gets no answer is tried four
+# times by the client, so such a round can last four minutes and the next starts four
+# minutes after it ends.
+KEEP_ALIVE_EVERY_S = 240.0
+KEEP_ALIVE_REQUEST_S = 30.0
 
 
 def _sdk() -> ModuleType:
@@ -176,6 +187,24 @@ def sweep_labelled(
     if outcome is False:
         logger.warning('Could not delete a sandbox labelled %s; Daytona auto-stops it', label)
     return outcome
+
+
+def _keep_alive(sandbox: Sandbox, closed: threading.Event) -> None:
+    """Report activity for *sandbox* to Daytona every KEEP_ALIVE_EVERY_S until *closed* is set.
+
+    A report that fails is made once more at once: a pooled connection that the other end
+    closed while it sat idle fails the first request sent on it. A round that fails twice is
+    logged, and the next round tries again. This holds no reference to the session's own
+    object, so that object can be collected while this runs.
+    """
+    while not closed.wait(KEEP_ALIVE_EVERY_S):
+        for last in (False, True):
+            try:
+                sandbox.refresh_activity(request_timeout=KEEP_ALIVE_REQUEST_S)
+                break
+            except Exception as exc:
+                if last and not closed.is_set():
+                    logger.warning('Could not report activity for sandbox %s: %s', sandbox.id, exc)
 
 
 def _clean_up_failed_create(daytona: Daytona, label: dict[str, str]) -> None:
@@ -312,6 +341,7 @@ class DaytonaSandbox:
     """
 
     network_blocked = False
+    lifetime_s = None
 
     def __init__(self, daytona: Daytona, env: Environment | MultiTurnEnvironment) -> None:
         """Create a sandbox for *env*.
@@ -320,7 +350,8 @@ class DaytonaSandbox:
         gets its image or Daytona's default snapshot, which has the desktop, with the
         network blocked unless CLI provider egress is requested, and ``setup_timeout``
         to boot; deleting it waits until Daytona
-        confirms it is gone, because the HTTP API frees a session slot on close.
+        confirms it is gone, because the HTTP API frees a session slot on close. While it
+        is open it reports activity to Daytona (see ``KEEP_ALIVE_EVERY_S``).
 
         Raises:
             SandboxError: If creation fails or the sandbox can't be reached.
@@ -328,6 +359,7 @@ class DaytonaSandbox:
         self._daytona = daytona
         self._image = env.image
         self._session = isinstance(env, MultiTurnEnvironment)
+        self._closed = threading.Event()
         params = _session_params(env) if self._session else create_params(env)
         # Daytona sometimes boots its default snapshot as a busybox rootfs with no coreutils,
         # where the first command can't start. Nothing of the policy has run yet, so that
@@ -360,6 +392,19 @@ class DaytonaSandbox:
             logger.warning('Replacing sandbox %s, which could not run: %s', self.id, stage)
         if stage != 'root':
             self._sudo, self._stage = _SUDO, stage
+        if self._session:
+            # A new event: deleting a sandbox that was replaced above set the first one.
+            closed = self._closed = threading.Event()
+            # The reports stop when the session is deleted, when it is dropped without that,
+            # and (a daemon thread) when the process ends. Daytona's auto-stop then removes
+            # a sandbox that was left behind, so none of the three leaks one.
+            weakref.finalize(self, closed.set)
+            threading.Thread(
+                target=_keep_alive,
+                args=(self._sandbox, closed),
+                name=f'daytona-keep-alive-{self.id}',
+                daemon=True,
+            ).start()
 
     @property
     def computer_use(self) -> ComputerUse:
@@ -457,4 +502,5 @@ class DaytonaSandbox:
 
     def delete(self) -> bool:
         """Delete the sandbox; errors are logged. Return False if Daytona reported a failure."""
+        self._closed.set()
         return cleanup_sandbox(self._sandbox, self._daytona, wait=self._session)

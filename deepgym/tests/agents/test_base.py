@@ -21,6 +21,25 @@ def test_invalid_budget(field, value):
         Budget(**{field: value})
 
 
+def test_a_budget_limits_nothing_unless_told():
+    budget = Budget()
+
+    assert (budget.max_turns, budget.max_seconds, budget.max_cost_usd) == (None, None, None)
+
+
+def test_an_unlimited_run_is_never_stopped_for_turns_or_time(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr('deepgym.agents.base.time.monotonic', lambda: clock[0])
+    tracker = BudgetTracker(Budget())
+
+    clock[0] += 7 * 24 * 60 * 60  # a week on
+    for _ in range(1_000):
+        tracker.before_turn()
+
+    assert tracker.reason is None
+    assert tracker.request_timeout is None
+
+
 def test_turn_budget():
     tracker = BudgetTracker(Budget(max_turns=1))
     tracker.before_turn()

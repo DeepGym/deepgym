@@ -15,6 +15,7 @@ from deepgym.agents.base import Budget, BudgetTracker
 from deepgym.agents.cli import ClaudeCodeAgent, CodexAgent
 from deepgym.agents.cli_events import CliEvents
 from deepgym.agents.versions import SUPPORTED_CLIS, cli_install_command
+from deepgym.cli_runtime import CliRequest, without_web_search
 
 
 def test_install_command_uses_supported_releases() -> None:
@@ -54,7 +55,15 @@ def test_installed_cli_supports_adapter_flags(provider: str, tmp_path: Path) -> 
     )
     agent = (ClaudeCodeAgent if provider == 'anthropic' else CodexAgent)(model='compat-only')
     budget = Budget(max_cost_usd=1 if provider == 'anthropic' else None)
-    argv = agent._argv('compat-only', budget)
+    request = CliRequest(
+        argv=agent._argv('compat-only', budget),
+        env={'ANTHROPIC_API_KEY' if provider == 'anthropic' else 'CODEX_API_KEY': 'fixture-key'},
+        provider=provider,
+        timeout=None,
+        allow_model_credentials=True,
+    )
+    # The session adds the web search switch unless the environment allows the tool.
+    argv = without_web_search(request).argv
     subcommand = list(argv[1:2]) if provider == 'openai' else []
     help_result = subprocess.run(
         [executable, *subcommand, '--help'],

@@ -59,6 +59,7 @@ class CliContainer:
     delete_args: ClassVar[tuple[str, ...]]
     list_args: ClassVar[tuple[str, ...]]
     network_blocked: ClassVar[bool]
+    lifetime_s = None
 
     def __init__(self, image: str | None = None) -> None:
         self.id = f'{_NAME_PREFIX}{uuid4().hex[:12]}'

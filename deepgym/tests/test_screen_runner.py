@@ -222,7 +222,8 @@ def test_codex_catalogue_selection_is_keyless_and_model_specific(
         'cwd': '/work',
         'version_env': {'PATH': '/usr/bin'},
     }
-    assert _cli_worker._codex_maximum(request) == 'ultra'
-    assert request['argv'][-4:] == ['--config', 'model_reasoning_effort="ultra"', '--', 'task']
+    # `ultra` is Codex's proactive delegation mode, whose requests can ask for less than `max`.
+    assert _cli_worker._codex_maximum(request) == 'max'
+    assert request['argv'][-4:] == ['--config', 'model_reasoning_effort="max"', '--', 'task']
     assert read.call_args.args[0] == ['drop-uid', 'codex', 'debug', 'models', '--bundled']
     assert read.call_args.kwargs['env'] == {'PATH': '/usr/bin'}

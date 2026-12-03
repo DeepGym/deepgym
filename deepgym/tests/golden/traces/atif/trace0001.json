@@ -260,6 +260,7 @@
         "error_type": null,
         "cases": null,
         "isolation": null,
+        "sandbox_lifetime_s": null,
         "has_verdict": true
       },
       "prior_results": [],

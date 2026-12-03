@@ -50,6 +50,22 @@ def test_harness_runner_returns_agent_result_and_grade() -> None:
     assert grade.score == 0
 
 
+def test_an_omitted_budget_limits_nothing() -> None:
+    seen: list[Budget] = []
+
+    class Recorder:
+        def run(
+            self, session: Session, initial: Observation, *, task: str, budget: Budget
+        ) -> AgentResult:
+            seen.append(budget)
+            session.step(Action(action_type='done'))
+            return AgentResult(trajectory=session.trajectory, termination_reason='completed')
+
+    DeepGym(mode='local').run_episode(MultiTurnEnvironment(task='finish'), Recorder())
+
+    assert seen == [Budget(max_turns=None, max_seconds=None, max_cost_usd=None)]
+
+
 def test_legacy_callable_keeps_trajectory_return() -> None:
     result, _ = DeepGym(mode='local').run_episode(
         MultiTurnEnvironment(task='finish'), lambda obs: Action(action_type='done')

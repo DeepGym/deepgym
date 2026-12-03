@@ -22,7 +22,12 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from deepgym._cli_worker import PROVIDER_HOSTS
-from deepgym.exceptions import SandboxError
+from deepgym.exceptions import (
+    ActionError,
+    SandboxError,
+    SandboxExpiredError,
+    SandboxUnreachableError,
+)
 from deepgym.redaction import Scrub, redact_json, redact_output, redact_text, redactor
 
 if TYPE_CHECKING:
@@ -33,6 +38,43 @@ _WORKER = Path(__file__).with_name('_cli_worker.py')
 CLI_EGRESS_HOSTS: tuple[str, ...] = tuple(PROVIDER_HOSTS.values())
 """Every host a CLI agent's transport connects to: what a provider that allowlists egress
 (Modal, E2B) lets a session's sandbox reach when its environment sets ``cli_provider_egress``."""
+
+# Each CLI's command, and what starts it without its web search tool. The provider runs
+# that tool, so a search leaves the sandbox whatever its network rule says.
+_WEB_SEARCH_OFF = {
+    'anthropic': ('claude', ('--disallowedTools', 'WebSearch')),
+    'openai': ('codex', ('--config', 'web_search="disabled"')),
+}
+# Runs in the sandbox on every poll. The supervisor holds its lock from before its launch
+# returns until its process ends, and writes status.json before that. So the lock is
+# probed before the status is read: free with no status means it died, never that it is
+# about to report. The status is read before the output, so a finished run's output is whole.
+# Only the supervisor creates the output file, right before it starts the CLI, so whether
+# the CLI was started is settled once the supervisor is gone, whatever the CLI prints later.
+_POLL = """\
+import base64, fcntl, json, sys
+from pathlib import Path
+
+directory, offset = Path(sys.argv[1]), int(sys.argv[2])
+(directory / 'request.json').touch(exist_ok=True)
+try:
+    with (directory / 'alive').open('rb') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    alive = False
+except BlockingIOError:
+    alive = True
+except FileNotFoundError:
+    alive = False
+report, output = directory / 'status.json', directory / 'output'
+status = json.loads(report.read_text()) if report.exists() else None
+data = b''
+if output.exists():
+    with output.open('rb') as stream:
+        stream.seek(offset)
+        data = stream.read()
+packet = {'status': status, 'alive': alive, 'started': output.exists()}
+print(json.dumps({'data': base64.b64encode(data).decode(), **packet}))
+"""
 
 
 class CliRequest(BaseModel):
@@ -78,6 +120,34 @@ class CliExecution(BaseModel):
     cli_version: str | None = None
     version_error: str | None = None
     reasoning_effort: str | None = None
+
+
+def without_web_search(request: CliRequest) -> CliRequest:
+    """Return *request* with its CLI's web search tool switched off.
+
+    The switch goes last among the options: before the ``--`` that ends them, which also
+    closes the list Claude Code's flag takes, or at the end of a command line without one.
+
+    Args:
+        request: The CLI process to start.
+
+    Returns:
+        The same request with the switch added to its command line.
+
+    Raises:
+        ActionError: If the command line does not start the CLI itself (a shell that wraps
+            it, say): there the switch would land among the wrapper's arguments.
+    """
+    command, switch = _WEB_SEARCH_OFF[request.provider]
+    argv = request.argv
+    if Path(argv[0]).name != command:
+        raise ActionError(
+            f'Web search cannot be switched off: {argv[0]!r} does not start {command} itself. '
+            f'Start {command} directly, or set cli_web_search=True on the environment and '
+            'pass the switch in your own command line'
+        )
+    end = argv.index('--') if '--' in argv else len(argv)
+    return request.model_copy(update={'argv': (*argv[:end], *switch, *argv[end:])})
 
 
 class CliExecutionError(SandboxError):
@@ -149,6 +219,7 @@ def execute_cli(
     status = None
     launch_attempted = False
     cleanup_deadline = deadline + 20
+    ended: BaseException | None = None
     try:
         _checked(backend, f'mkdir -m 700 {directory}')
         backend._sandbox.upload(_WORKER.read_bytes(), worker)
@@ -157,9 +228,8 @@ def execute_cli(
         if config['timeout'] is not None and config['timeout'] <= 0:
             return CliExecution(events=(), output='', exit_code=-1, stop_reason='time_budget')
         backend._sandbox.upload(json.dumps(config).encode(), f'{directory}/request.json')
-        command = f'python3 -I {worker} supervise {directory}'
         launch_attempted = True
-        _checked(backend, f'setsid {command} </dev/null >/dev/null 2>&1 &')
+        _start(backend, worker, directory)
         while status is None:
             if reason is None and time.monotonic() >= deadline:
                 reason = 'time_budget'
@@ -190,6 +260,13 @@ def execute_cli(
                         reason = observed_reason
                         cleanup_deadline = min(cleanup_deadline, time.monotonic() + 20)
                         _request_stop(backend, directory, reason)
+            if status is None and not packet['alive']:
+                # No later poll can change this, so the run ends here, deadline or not.
+                # Before the CLI was started the policy had not acted: the failure is
+                # ours. After that the policy may be why (memory, disk), so it is scored.
+                if packet['started']:
+                    raise SandboxError('The CLI supervisor died after it started the CLI')
+                raise SandboxUnreachableError('The CLI supervisor died before it started the CLI')
             if time.monotonic() > cleanup_deadline:
                 raise SandboxError('CLI supervisor did not finish before its cleanup deadline')
             if status is None:
@@ -209,7 +286,8 @@ def execute_cli(
             version_error=status.get('version_error'),
             reasoning_effort=status.get('reasoning_effort'),
         )
-    except BaseException:
+    except BaseException as exc:
+        ended = exc
         _redact_across(events, raw_events, scrub)  # A failed session stores what it observed.
         raise
     finally:
@@ -223,7 +301,9 @@ def execute_cli(
             try:
                 _request_stop(backend, directory, 'cancelled')
                 for _ in range(100):
-                    if _poll(backend, directory, offset)['status'] is not None:
+                    packet = _poll(backend, directory, offset)
+                    # A supervisor that is gone has nothing left to acknowledge.
+                    if packet['status'] is not None or not packet['alive']:
                         break
                     time.sleep(0.1)
                 else:
@@ -234,8 +314,35 @@ def execute_cli(
             _checked(backend, f'rm -rf -- {directory}')
         except Exception as exc:
             failures.append(f'CLI credential staging cleanup failed: {type(exc).__name__}')
-        if failures:
-            raise CliExecutionError('; '.join(failures), (status or {}).get('cli_version'))
+        try:
+            # A sandbox retired at the end of its lifetime answers nothing, cleanup included:
+            # the run keeps that ending, which the lifetime rule reads as it is.
+            if failures and not isinstance(ended, SandboxExpiredError):
+                # What ended the run stays the cause: it, not the cleanup, decides the verdict.
+                raise CliExecutionError(
+                    '; '.join(failures), (status or {}).get('cli_version')
+                ) from ended
+        finally:
+            # An error holds this frame. Left in a name here it would hold itself, and with
+            # it the caller's session, until a garbage collection.
+            ended = None
+
+
+def _start(backend: SandboxBackend, worker: str, directory: str) -> None:
+    """Launch the supervisor: back once it holds its lock and runs on in its own session.
+
+    Raises:
+        SandboxUnreachableError: If the launcher failed, with what it printed. It fails
+            before the supervisor exists, so no CLI ran and the policy cannot be why.
+    """
+    errors = f'{directory}/launch.err'
+    result = backend.exec_trusted(
+        f'python3 -I {worker} supervise {directory} </dev/null >/dev/null 2>{errors}'
+        f' || {{ cat {errors}; exit 1; }}',
+        30,
+    )
+    if result.exit_code:
+        raise SandboxUnreachableError(f'The CLI supervisor did not start: {result.output}')
 
 
 def _checked(backend: SandboxBackend, command: str) -> str:
@@ -262,14 +369,5 @@ def _request_stop(backend: SandboxBackend, directory: str, reason: str) -> None:
 
 
 def _poll(backend: SandboxBackend, directory: str, offset: int) -> dict:
-    script = (
-        'import base64,json; from pathlib import Path; '
-        f'p=Path({directory!r}); (p/"request.json").touch(exist_ok=True); '
-        'f=p/"output"; s=p/"status.json"; '
-        'status=json.loads(s.read_text()) if s.exists() else None; '
-        f'h=f.open("rb") if f.exists() else None; '
-        f'h.seek({offset}) if h else None; d=h.read() if h else b""; '
-        'print(json.dumps({"data":base64.b64encode(d).decode(),'
-        '"status":status}))'
-    )
-    return json.loads(_checked(backend, f'python3 -I -c {shlex.quote(script)}'))
+    command = f'python3 -I -c {shlex.quote(_POLL)} {shlex.quote(directory)} {offset}'
+    return json.loads(_checked(backend, command))

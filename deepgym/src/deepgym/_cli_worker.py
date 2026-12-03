@@ -107,6 +107,24 @@ def _bridge(directory: Path) -> None:
         server.serve_forever()
 
 
+def _detach(directory: Path) -> None:
+    """Take the lock that marks the supervisor alive, then let the launch command return.
+
+    The host reads a free lock with no status as a dead supervisor. So the lock is held
+    before the launcher returns and until this process ends: the kernel releases it
+    however that happens. The processes the supervisor starts do not inherit it.
+    """
+    # Unix only, like the sandbox this runs in. The host imports this module too, for
+    # PROVIDER_HOSTS, and may have no fcntl (Windows).
+    import fcntl
+
+    lock = os.open(directory / 'alive', os.O_CREAT | os.O_WRONLY, 0o600)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    if os.fork():
+        os._exit(0)
+    os.setsid()
+
+
 def _supervise(directory: Path) -> None:
     config = json.loads((directory / 'request.json').read_text())
     host = PROVIDER_HOSTS[config['provider']]
@@ -311,7 +329,9 @@ def _codex_maximum(config: dict) -> str:
     for row in json.loads(raw)['models']:
         if row['slug'] == model:
             supported = [level['effort'] for level in row['supported_reasoning_levels']]
-            ranked = ('ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none')
+            # `ultra` is proactive delegation: Codex may start agents of its own unasked, and
+            # its requests ask for the model's multi-agent level, which can be under `max`.
+            ranked = ('max', 'ultra', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none')
             if set(supported).difference(ranked):
                 raise ValueError(f'unknown reasoning levels for {model}: {supported!r}')
             for level in ranked:
@@ -338,4 +358,5 @@ if __name__ == '__main__':
     if operation == 'bridge':
         _bridge(Path(target))
     else:
+        _detach(Path(target))
         _supervise(Path(target))

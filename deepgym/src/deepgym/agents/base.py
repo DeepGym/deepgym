@@ -76,13 +76,14 @@ def provider_failed(exc: BaseException) -> bool:
 class Budget(BaseModel):
     """Bound episode work; USD limits stop new calls after reported spend reaches the cap.
 
-    An in-flight response can exceed the USD limit. Provider billing and model-readable
-    CLI credentials cannot be hard-capped by this local accounting mechanism.
+    Nothing is limited unless you set it. An in-flight response can exceed the USD limit.
+    Provider billing and model-readable CLI credentials cannot be hard-capped by this
+    local accounting mechanism.
     """
 
     model_config = ConfigDict(frozen=True, allow_inf_nan=False)
-    max_turns: int | None = Field(default=30, ge=1)  # None: no turn limit
-    max_seconds: float | None = Field(default=300, gt=0)  # None: no wall-clock limit
+    max_turns: int | None = Field(default=None, ge=1)  # None: no turn limit
+    max_seconds: float | None = Field(default=None, gt=0)  # None: no wall-clock limit
     max_cost_usd: float | None = Field(default=None, ge=0)
     stop_on_output_limit: bool = False
     """Stop before acting on any response cut short by the provider, even mid-episode."""

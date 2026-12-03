@@ -8,6 +8,7 @@ The default template's user is ``user``; every call here passes ``user='root'``.
 from __future__ import annotations
 
 import logging
+import re
 import shlex
 import time
 from collections.abc import Mapping, Sequence
@@ -15,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from e2b import (
     ALL_TRAFFIC,
     CommandExitException,
+    SandboxException,
     SandboxNotRunningException,
     SandboxUnreachableException,
     TimeoutException,
@@ -32,19 +34,29 @@ from deepgym.sandboxes.protocol import (
 
 logger = logging.getLogger(__name__)
 
-# E2B deletes a sandbox this long after creation even if delete() never runs.
-LIFETIME_S = 3600
+# The lifetime asked for: E2B deletes a sandbox this long after creation even if delete()
+# never runs. 24 hours is the longest E2B keeps one running on a Pro plan (its Sandbox.create
+# docs), so a long run is not cut short by a limit of ours.
+LIFETIME_S = 24 * 3600
+# E2B refuses a lifetime the account's plan does not allow, and its message names the plan's
+# own limit in whole hours (one on a Hobby plan).
+_PLAN_LIMIT = re.compile(r'Timeout cannot be greater than (\d+) hours')
 # How much longer than the command's own deadline the SDK waits for it to end.
 _WAIT_GRACE_S = 15
 
 
 class E2BSandbox:
-    """A running E2B sandbox with no network, or one that reaches only its *egress* hosts."""
+    """A running E2B sandbox with no network, or one that reaches only its *egress* hosts.
+
+    E2B keeps it for ``lifetime_s`` seconds: LIFETIME_S, or the longest the account's plan
+    allows where that is less.
+    """
 
     network_blocked = True
 
     def __init__(self, template: str | None = None, egress: Sequence[str] = ()) -> None:
-        """Create the sandbox.
+        """Create the sandbox, asking once more for the plan's own lifetime if E2B refuses
+        LIFETIME_S because of the plan.
 
         Args:
             template: The E2B template to boot, or None for E2B's default.
@@ -54,17 +66,35 @@ class E2BSandbox:
                 blocks all egress.
         """
         self._template = template
-        self._expires_at = time.monotonic() + LIFETIME_S
+        try:
+            self._create(LIFETIME_S, egress)
+        except SandboxException as exc:
+            allowed = _PLAN_LIMIT.search(str(exc))
+            if allowed is None:
+                raise
+            hours = int(allowed[1])
+            logger.warning(
+                'This E2B plan limits sandboxes to %d h, not the %d h asked for: a run that '
+                'takes longer ends when E2B retires its sandbox',
+                hours,
+                LIFETIME_S // 3600,
+            )
+            self._create(hours * 3600, egress)
+        # With egress the sandbox is online, so sessions isolate untrusted code themselves.
+        self.network_blocked = not egress
+        self.id = self._sandbox.sandbox_id
+
+    def _create(self, lifetime_s: int, egress: Sequence[str]) -> None:
+        """Ask E2B for the sandbox, to be kept for *lifetime_s* seconds."""
+        self.lifetime_s = lifetime_s
+        self._expires_at = time.monotonic() + lifetime_s
         self._sandbox = E2BClient.create(
-            template=template,
-            timeout=LIFETIME_S,
+            template=self._template,
+            timeout=lifetime_s,
             # False denies all egress, which an allowlist states itself.
             allow_internet_access=None if egress else False,
             network={'allow_out': list(egress), 'deny_out': [ALL_TRAFFIC]} if egress else None,
         )
-        # With egress the sandbox is online, so sessions isolate untrusted code themselves.
-        self.network_blocked = not egress
-        self.id = self._sandbox.sandbox_id
 
     def booted_image(self) -> SandboxImage:
         """Return the template the sandbox booted (E2B's default if none was given); no digest."""
@@ -101,7 +131,7 @@ class E2BSandbox:
                 user='root',
                 cwd=cwd,
                 envs=dict(env) if env else None,
-                timeout=timeout + _WAIT_GRACE_S if timeout else LIFETIME_S,
+                timeout=timeout + _WAIT_GRACE_S if timeout else self.lifetime_s,
             )
         except CommandExitException as exc:
             # E2B raises on any non-zero exit; that's an ordinary result here.

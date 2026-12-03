@@ -61,8 +61,7 @@ agent = ClaudeCodeAgent(model='claude-opus-5-5', allow_model_credentials=True)
 # env: a MultiTurnEnvironment whose image has the Claude Code CLI, with 'cli' in
 # allowed_actions and cli_provider_egress=True (see the examples)
 with dg.trace(env, AgentMeta(name='claude-code', model='claude-opus-5-5')) as tr:
-    agent.run(tr, tr.start(), task=env.task,
-              budget=Budget(max_turns=None, max_seconds=4 * 3600))  # CLI runs need a deadline
+    agent.run(tr, tr.start(), task=env.task, budget=Budget())  # no turn, time or USD limit
     tr.score()
 
 print(tr.trace.has_verdict, tr.trace.usage, tr.trace.cost_usd)

@@ -169,7 +169,7 @@ def test_claude_estimated_spend_stops_on_observed_usage() -> None:
 
 
 def test_deadline_is_checked_while_events_arrive() -> None:
-    events = parser('openai')
+    events = parser('openai', max_seconds=300)
     events.tracker.started -= 301
     assert events.consume({'type': 'thread.started'}) == 'time_budget'
 
@@ -656,6 +656,62 @@ def test_claude_native_dollar_budget() -> None:
     assert 0 < request.timeout <= 22
 
 
+@pytest.mark.parametrize('agent_type,name', [(ClaudeCodeAgent, 'claude'), (CodexAgent, 'codex')])
+def test_a_default_budget_gives_the_cli_no_deadline(agent_type: type, name: str) -> None:
+    session = RecordingSession(name)
+    agent = agent_type(model='m', api_key='secret-fixture', allow_model_credentials=True)
+
+    result = agent.run(
+        cast(Session, session), Observation(content='', step=0), task='task', budget=Budget()
+    )
+
+    assert result.termination_reason == 'completed'
+    assert session.requests[0].timeout is None
+
+
+def test_claude_gets_its_full_tool_set_without_local_configuration() -> None:
+    """--bare left only Bash, Read and Edit. Safe mode keeps every built-in tool and still
+    loads none of the sandbox's user, project or local configuration."""
+    argv = ClaudeCodeAgent(model='m')._argv('task', Budget())
+
+    assert '--bare' not in argv
+    assert '--safe-mode' in argv
+    assert argv[argv.index('--setting-sources') + 1] == ''
+    assert '--strict-mcp-config' in argv
+
+
+def test_cli_agents_ask_for_maximum_effort_by_default() -> None:
+    """Claude Code by its flag; Codex by the top level of its own catalog, which the
+    supervisor reads in the sandbox."""
+    claude, codex = RecordingSession('claude'), RecordingSession('codex')
+    start = {'task': 'task', 'budget': Budget()}
+    options = {'model': 'm', 'api_key': 'secret-fixture', 'allow_model_credentials': True}
+
+    ClaudeCodeAgent(**options).run(cast(Session, claude), Observation(content='', step=0), **start)
+    CodexAgent(**options).run(cast(Session, codex), Observation(content='', step=0), **start)
+
+    argv = claude.requests[0].argv
+    assert ('--effort', 'max') in zip(argv, argv[1:])
+    assert codex.requests[0].codex_maximum_effort
+
+
+def test_maximum_effort_can_be_switched_off() -> None:
+    """Each CLI then runs at its own default effort."""
+    claude, codex = RecordingSession('claude'), RecordingSession('codex')
+    start = {'task': 'task', 'budget': Budget()}
+    options = {'model': 'm', 'api_key': 'secret-fixture', 'allow_model_credentials': True}
+
+    ClaudeCodeAgent(**options, maximum_effort=False).run(
+        cast(Session, claude), Observation(content='', step=0), **start
+    )
+    CodexAgent(**options, maximum_effort=False).run(
+        cast(Session, codex), Observation(content='', step=0), **start
+    )
+
+    assert '--effort' not in claude.requests[0].argv
+    assert not codex.requests[0].codex_maximum_effort
+
+
 def test_claude_finite_budget_requires_prices_before_launch() -> None:
     session = RecordingSession('claude')
     agent = ClaudeCodeAgent(model='m', api_key='k', allow_model_credentials=True)
@@ -783,7 +839,7 @@ def test_failure_retains_partial_accounting_and_safe_error(
         cast(Session, session),
         Observation(content='', step=0),
         task='task',
-        budget=Budget(),
+        budget=Budget(max_seconds=300),
     )
     assert result.termination_reason == reason
     assert result.error == 'SandboxError'
@@ -799,6 +855,7 @@ class SetupWriterBackend(SandboxBackend):
 
     def __init__(self, *, cleanup_fails: bool = False) -> None:
         self.sandbox_id = 'setup-writer-fixture'
+        self.sandbox_lifetime_s = None
         self.events: list[str] = []
         self.writer_alive = False
         self.cleanup_fails = cleanup_fails

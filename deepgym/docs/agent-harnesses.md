@@ -29,7 +29,11 @@ An Anthropic key that belongs to a user, not to one workspace, is accepted only 
 request names the workspace. Set `ANTHROPIC_WORKSPACE_ID` and every Anthropic client the
 library makes on the host sends it as the `anthropic-workspace-id` header: the computer and
 API tool agents, single-turn replies, the LLM attack testers, exploit discovery, and the
-rubric judge when its `base_url` is Anthropic's own API (another endpoint is not sent it).
+rubric judge. A client that signs in with an API key does not send it to another endpoint:
+one named by the judge's `base_url` or by the SDK's own `ANTHROPIC_BASE_URL`, when its host
+is not `api.anthropic.com`. A client that signs in with an SDK login profile also gets a
+workspace header from the SDK itself, wherever it points: the profile's workspace or, when
+the profile names none, `ANTHROPIC_WORKSPACE_ID`.
 Leave it unset for a workspace key. The Claude Code CLI makes its own requests inside the
 sandbox and is not given this header.
 
@@ -42,18 +46,87 @@ Pending OpenAI safety checks stop the run without executing their actions.
 
 ```python
 from deepgym import DeepGym
-from deepgym.agents import AnthropicComputerAgent, Budget
+from deepgym.agents import AnthropicComputerAgent
 
 # env is an already-defined ComputerUseEnvironment.
 result, grade = DeepGym(mode='daytona').run_episode(
     env,
     AnthropicComputerAgent(model='your-computer-capable-model'),
-    budget=Budget(max_turns=30, max_seconds=300),
 )
 ```
 
-`Budget` defaults to `max_turns=30` and `max_seconds=300`. `None` removes either limit.
-Console jobs with a CLI agent still require an explicit deadline. For computer agents,
+The harness limits nothing unless you ask. With no `budget`, or a plain `Budget()`, a run
+has no turn, time or USD limit, and a CLI gets no deadline. Pass
+`budget=Budget(max_turns=..., max_seconds=..., max_cost_usd=...)` to set any of the three.
+Each is on its own: setting one no longer brings a default for another. A run that
+`max_turns` or `max_cost_usd` stops is graded as it stands, with `truncated` set. So is a
+CLI run that `max_seconds` stops, and a computer or API tool agent that `max_seconds` stops
+between two actions. If one of those agents has an action still running when `max_seconds`
+runs out, the action fails and the run ends there, also with `truncated` set. An API tool
+agent is then graded 0 (`policy_sandbox_failure`). So is a computer agent whose desktop
+answers after the deadline; when the deadline cuts the request to the desktop itself, the
+run has no verdict (`sandbox_error`). Console jobs with a CLI agent still require an
+explicit deadline.
+
+With no budget, these still end or hold a run:
+
+- The environment's `max_steps`, where it sets one (by default there is no step limit).
+  The episode ends there and is graded as it stands, marked `truncated` unless the agent
+  ended it at that step itself. A CLI run is one step, so this never ends it.
+- The sandbox's lifetime. A Modal sandbox lives 24 hours, the longest Modal allows. An E2B
+  sandbox lives 24 hours where the account's plan allows it, as a Pro plan does. A plan
+  that allows less (a Hobby plan allows one hour) gets its own limit: E2B refuses the 24
+  hours and names that limit, the sandbox is opened with it, and a warning in the log says
+  so. A session's result records the lifetime in `sandbox_lifetime_s`, in seconds, and a
+  trace keeps it with the result. A run still going at the end of the lifetime ends as
+  `error`: graded 0 and marked
+  `truncated` if the agent's own actions took at least half of the session's time,
+  otherwise with no verdict. A CLI run's time counts as the agent's own, from its start to
+  its end. Where the provider reports that end as a lost connection, the run has no verdict
+  either way. Neither provider can host a desktop, so no computer agent runs there.
+- Daytona's idle stop, when the host cannot reach Daytona. A Daytona sandbox has no fixed
+  lifetime, but Daytona stops one that gets no call for 15 minutes and deletes a session's
+  when it stops. An open session reports activity every four minutes, so a wait on one
+  long model reply does not cost the run its sandbox. If no report reaches Daytona for 15
+  minutes, the sandbox is removed all the same, and the next action that finds it gone is
+  graded 0 (`policy_sandbox_failure`). The reports stop when the session is closed, when
+  the host process dies and when it drops the session without closing it, and Daytona
+  then removes a sandbox that was left behind.
+- A CLI that prints more than 256 MiB stops as `output_limit` and is graded with
+  `truncated` set.
+- A CLI run with no deadline stops as `provider_error`, with no verdict, once the host has
+  not polled the sandbox for two minutes (a laptop that went to sleep, say).
+- A CLI whose supervisor process in the sandbox does not start, or dies before it starts
+  the CLI, ends there with no verdict. One that dies after it started the CLI is graded 0
+  (`policy_sandbox_failure`): from then on the model's own commands may be why (memory,
+  disk), and the host cannot tell a death before the model's first reply from a later one.
+- Provider calls are sent with no timeout, so a connection that stalls without closing
+  holds a host-side agent until it returns.
+- An API tool agent reminds a model that replies without a tool call and asks again, and
+  the Anthropic computer agent asks a model to continue after a reply cut at its output
+  limit. A model that keeps doing either is asked without end: set `max_turns` or
+  `max_cost_usd` where that can happen.
+
+Every agent asks for its top reasoning effort by default. The computer and API tool agents
+send `max` as Anthropic's `output_config.effort` or OpenAI's `reasoning.effort`; `effort`
+sets another level and `effort=None` sends no setting. For a model that does not accept
+`max`, give the highest level it has, or for OpenAI `effort=OpenAIMaximum()` (in
+`deepgym.agents.providers`), which tries `ultra`, then `max`, then each lower level, and
+keeps the first the model accepts. Claude Code is started with `--effort max`;
+`anthropic_effort` sets another level. Codex is started at the top level that its own
+bundled catalog lists for the model. The supervisor reads the catalog inside the sandbox
+and adds the level to the command line there, so the action's recorded command line does
+not show it: the step's observation metadata records it as `reasoning_effort`. For Codex
+`max` ranks first, then `ultra`, then `xhigh`. `ultra` is Codex's proactive delegation
+mode: Codex may then start agents of its own without being asked, and for a model whose
+catalog entry sets `multi_agent_reasoning_effort` its requests ask for that level, which
+can be lower than `max`. So it is chosen only for a model that lists no `max`. At `max`
+Codex still has its agent tools, and is told to use them only where the task, an
+`AGENTS.md` or a skill asks for agents. A model the catalog does not list ends as
+`setup_error`.
+`maximum_effort=False` leaves either CLI its own default effort.
+
+For computer agents,
 a turn is one provider request. For Claude Code it is a unique assistant message;
 for Codex it is a completed activity item (message, reasoning, or tool), because
 Codex's JSON `turn` covers the entire invocation. These units are deliberately
@@ -76,7 +149,7 @@ does not rely on undocumented CLI flags. Interrupted accounting may be incomplet
 Codex standalone `error` frames do not terminate a run: an older local exec exporter
 forwards retry notifications without their retry flag. The exact pinned release's
 retry emission is **not confirmed**. Terminal events/process exit decide failure,
-with the existing wall deadline as the bound. Terminal failures with recognized
+with the wall deadline, where one is set, as the bound. Terminal failures with recognized
 structured provider codes use `provider_error`; message-only or unknown-code errors
 remain `error`, regardless of their prose. Evidence and fixture limits are recorded
 in `tests/agents/fixtures/README.md`.
@@ -178,6 +251,9 @@ and its cost total null. So an incomplete CLI run keeps its partial CLI cost in
 ## CLI isolation and its exposure
 
 CLIs must already be installed in the sandbox image; the library installs nothing.
+The image's `python3` must be 3.10 or newer: the supervisor that starts the CLI runs on
+it. With an older one the run ends with no verdict, and its error is
+`The CLI supervisor did not start:` followed by that interpreter's own `TypeError`.
 The tested releases are in `deepgym.agents.SUPPORTED_CLIS`. Each run checks the
 installed version inside the sandbox before launching the task: the tested release or a
 later one in its major version (below 1.0, its minor version) runs; anything else is
@@ -187,6 +263,33 @@ provenance. Their flags must match the adapters. The environment
 must allow `bash` or `cli`, and its backend must retain a separate network
 namespace. LocalBackend and provider-only network blocking without that namespace
 are refused. GUI-only environments cannot gain shell access via an agent adapter.
+
+Claude Code runs with its full built-in tool set, less WebSearch unless the environment
+turns web search on (see below). It starts with `--safe-mode`,
+`--setting-sources ''` and `--strict-mcp-config`, so the sandbox's own customizations are
+not loaded: no user, project or local settings, none of their hooks, no `CLAUDE.md` files,
+no auto-memory and no MCP servers. A managed policy settings file on the machine still
+applies. Codex starts with `--ignore-user-config`, which skips only its `config.toml`:
+`AGENTS.md` files and skills in the sandbox, the user's and the work folder's, are still
+loaded.
+
+Web search is off unless the environment asks for it. Claude Code's WebSearch tool and
+Codex's web tool (`web.run`, or `web_search` for some models) are run by the provider, not
+in the sandbox, so the network rule below does not stop them, and a search can find an
+answer that is on the web: the later fix of a real bug, say. The session therefore starts
+Claude Code with `--disallowedTools WebSearch` and Codex with
+`--config web_search="disabled"`. `MultiTurnEnvironment.cli_web_search=True` leaves the
+tool on for a task that needs the web; it requires `cli_provider_egress`. The CLI step
+records which it was: the switch is on the command line in its action, and its observation
+metadata has `web_search`, the environment's setting. The switch needs a command line that
+starts the CLI itself, as both agents' do. While web search is off, `Session.run_cli`
+refuses a command line whose first word is not a file named `claude` or `codex` (a shell
+that wraps the CLI, say) with an `ActionError`: there the switch would land among the
+wrapper's arguments. Only that name is checked. Claude Code's WebFetch tool
+stays: the CLI fetches the page itself, from inside the sandbox, where the network rule
+applies. The switch removes a tool, it is not a network block: the model can read the
+provider key (see below), so a command it runs can still call the provider's API and ask
+for a search there.
 
 ### Which model answered
 

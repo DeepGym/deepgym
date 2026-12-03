@@ -233,7 +233,7 @@ class DeepGym:
         Args:
             env: The multi-turn or computer-use environment.
             agent: An agent harness, or a callable mapping observations to actions.
-            budget: Harness limits; omitted uses Budget defaults.
+            budget: Harness limits; omitted, the harness limits nothing.
 
         Returns:
             Tuple of (AgentResult, final_result) for a harness, or

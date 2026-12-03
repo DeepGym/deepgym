@@ -451,6 +451,11 @@ class RunResult(_GradingRun, BaseModel):
     always run unsandboxed (``none``). None for a run in a sandbox provider, where the
     solution and the agent always run as a separate user."""
 
+    sandbox_lifetime_s: int | None = None
+    """How many seconds after its creation the provider retires a session's sandbox, as the
+    provider granted it: E2B grants what the account's plan allows, 24 hours at most. None
+    for a single run, and where the provider sets no lifetime."""
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def has_verdict(self) -> bool:
@@ -633,6 +638,12 @@ class MultiTurnEnvironment(BaseModel):
     Other trusted root processes outside that namespace also gain network access.
     """
 
+    cli_web_search: bool = Field(default=False, strict=True)
+    """Let a CLI agent keep its web search tool (Claude Code's WebSearch, Codex's web tool).
+    The provider runs the search, so it passes the sandbox's network rule and can find an
+    answer that is on the web. Left off, the session starts the CLI without the tool.
+    """
+
     setup_code: str = ''
     """Python run after setup_script. Its output is the first observation."""
 
@@ -700,11 +711,14 @@ class MultiTurnEnvironment(BaseModel):
 
     @model_validator(mode='after')
     def check_desktop_actions(self) -> MultiTurnEnvironment:
-        """Reject GUI actions without a desktop and CLI egress without shell actions."""
+        """Reject GUI actions without a desktop, CLI egress without shell actions, and web
+        search without CLI egress."""
         if not self.desktop and self.allowed_actions & GUI_ACTIONS:
             raise ValueError('GUI actions need desktop=True')
         if self.cli_provider_egress and not self.allowed_actions & {'bash', 'cli'}:
             raise ValueError('cli_provider_egress requires bash or cli in allowed_actions')
+        if self.cli_web_search and not self.cli_provider_egress:
+            raise ValueError('cli_web_search requires cli_provider_egress')
         return self
 
     @model_validator(mode='after')

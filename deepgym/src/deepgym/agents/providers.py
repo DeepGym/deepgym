@@ -26,7 +26,7 @@ from deepgym.agents.base import (
 )
 
 if TYPE_CHECKING:
-    import anthropic
+    from anthropic import Anthropic
 
 # The SDK retries connection drops, 429s and 5xx with backoff; one blip shouldn't end an
 # hours-long episode. A retried request may be billed twice; usage counts only answers.
@@ -57,14 +57,19 @@ def same_model(requested: str, served: str) -> bool:
     return wanted in (served, SNAPSHOT_DATE.sub('', served))
 
 
-def anthropic_client(**options: Any) -> anthropic.Anthropic:
+def anthropic_client(**options: Any) -> Anthropic:
     """Make an Anthropic client that names the configured workspace on every request.
 
     A key that belongs to a user, not to one workspace, is accepted only with the
     workspace named: when ``ANTHROPIC_WORKSPACE_ID`` is set, the client sends it as the
-    ``anthropic-workspace-id`` header, next to any ``default_headers`` given. A client made
-    for another endpoint (a ``base_url`` that is not Anthropic's API) does not send it:
-    the workspace goes with the Anthropic key and is no business of that endpoint.
+    ``anthropic-workspace-id`` header, next to any ``default_headers`` given; a workspace
+    named there is the one sent. A client for another endpoint is not given it here: the
+    workspace goes with the Anthropic key and is no business of that endpoint. The
+    endpoint looked at is the ``base_url`` given or, without one, the ``ANTHROPIC_BASE_URL``
+    the SDK reads; the endpoint an SDK login profile names is not looked at. A client that
+    signs in with such a profile also gets a workspace header from the SDK itself,
+    wherever it points: the profile's workspace or, when it names none,
+    ``ANTHROPIC_WORKSPACE_ID``. Where this helper adds the header too, its value is sent.
 
     Args:
         **options: ``anthropic.Anthropic`` keyword arguments.
@@ -75,16 +80,19 @@ def anthropic_client(**options: Any) -> anthropic.Anthropic:
     Raises:
         ImportError: If the optional anthropic extra is absent.
     """
-    import anthropic
+    from anthropic import Anthropic
 
-    workspace = os.getenv('ANTHROPIC_WORKSPACE_ID')
+    # Stripped: padding, which a .env loader can leave, is no legal header value.
+    workspace = os.getenv('ANTHROPIC_WORKSPACE_ID', '').strip()
     base_url = options.get('base_url')
+    if base_url is None:  # as the SDK does
+        base_url = os.getenv('ANTHROPIC_BASE_URL')
     if workspace and (base_url is None or urlsplit(str(base_url)).hostname == ANTHROPIC_HOST):
         options['default_headers'] = {
             'anthropic-workspace-id': workspace,
             **(options.get('default_headers') or {}),
         }
-    return anthropic.Anthropic(**options)
+    return Anthropic(**options)
 
 
 class OpenAIMaximum:

@@ -10,6 +10,7 @@ import pytest
 from deepgym.agents.actions import anthropic_actions, openai_actions
 from deepgym.agents.base import Budget, BudgetTracker, Cost, TokenPrices, Usage, apply_action
 from deepgym.agents.computer import AnthropicComputerAgent, OpenAIComputerAgent
+from deepgym.agents.providers import ANTHROPIC_MAX_TOKENS
 from deepgym.exceptions import DeepGymError
 from deepgym.models import Action, MultiTurnEnvironment, Observation, Trajectory
 from deepgym.session import StepResult
@@ -105,6 +106,7 @@ class FakeSession:
         self.trajectory = Trajectory()
         self.observation = Observation(content='', step=0, screenshot='aW1hZ2U=')
         self.abandoned: list[tuple[str, str]] = []
+        self.timeouts: list[float | None] = []
 
     def abandon(self, error_type: str, detail: str) -> None:
         self.abandoned.append((error_type, detail))
@@ -117,7 +119,8 @@ class FakeSession:
         self.final_reply = text
 
     def step(self, action: Action, *, timeout=None):
-        assert timeout > 0
+        assert timeout is None or timeout > 0  # None: the budget has no time limit
+        self.timeouts.append(timeout)
         self.trajectory.steps.append((self.observation, action))
         step = self.observation.step + 1
         self.done = self.max_steps is not None and step >= self.max_steps
@@ -402,7 +405,7 @@ def test_anthropic_real_loop_tracks_actions_and_usage(sdk):
     )
     session = FakeSession()
     result = AnthropicComputerAgent('test-model').run(
-        session, session.observation, task='Do it', budget=Budget()
+        session, session.observation, task='Do it', budget=Budget(max_seconds=300)
     )
     assert result.termination_reason == 'completed'
     assert result.final_text == 'Finished'
@@ -412,6 +415,7 @@ def test_anthropic_real_loop_tracks_actions_and_usage(sdk):
     assert [action.action_type for _, action in result.trajectory.steps] == ['click']
     assert client.closed
     assert 0 < client.requests[0]['timeout'] <= 300
+    assert len(session.timeouts) == 1 and 0 < session.timeouts[0] <= 300
 
 
 def test_anthropic_bad_action_skips_rest_of_batch_and_reports_error(sdk):
@@ -1002,6 +1006,17 @@ def test_anthropic_requests_cache_the_prefix_and_set_thinking(sdk, effort):
         assert request['output_config'] == {'effort': 'high'}
     else:
         assert 'thinking' not in request and 'output_config' not in request
+
+
+def test_anthropic_requests_default_to_maximum_effort_and_output(sdk):
+    client = sdk('anthropic', [anthropic_response([])])
+    session = FakeSession()
+
+    AnthropicComputerAgent('test').run(session, session.observation, task='Task', budget=Budget())
+
+    request = client.requests[0]
+    assert request['max_tokens'] == ANTHROPIC_MAX_TOKENS
+    assert request['output_config'] == {'effort': 'max'}
 
 
 def _sse(*events: dict) -> bytes:

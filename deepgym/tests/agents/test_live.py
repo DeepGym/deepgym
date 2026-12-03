@@ -23,7 +23,7 @@ pytestmark = pytest.mark.live_agents
 def test_anthropic_itop_snapshot() -> None:
     """Create a unique organization through the GUI and verify the live iTop database."""
     from deepgym import DeepGym
-    from deepgym.agents import AnthropicComputerAgent, Budget
+    from deepgym.agents import AnthropicComputerAgent
     from deepgym.computer_use import ComputerUseEnvironment
 
     organization = f'DeepGym smoke {uuid4().hex[:12]}'
@@ -62,9 +62,7 @@ print(json.dumps({{'score': float(found), 'passed': found}}))
         setup_timeout=600,
     )
     agent = AnthropicComputerAgent(model=os.environ['DEEPGYM_AGENT_MODEL'])
-    result, grade = DeepGym(mode='daytona').run_episode(
-        env, agent, budget=Budget(max_turns=30, max_seconds=300)
-    )
+    result, grade = DeepGym(mode='daytona').run_episode(env, agent)
     assert result.termination_reason == 'completed', result.termination_reason
     assert result.usage.output_tokens > 0
     assert grade.passed and grade.score == 1.0, grade.output
@@ -80,7 +78,7 @@ def test_cli_snapshot_roundtrip(provider: str) -> None:
         pytest.skip(f'set DEEPGYM_LIVE_CLI_AGENTS=1 and {", ".join(required)}')
 
     from deepgym import DeepGym
-    from deepgym.agents import Budget, ClaudeCodeAgent, CodexAgent
+    from deepgym.agents import ClaudeCodeAgent, CodexAgent
     from deepgym.models import MultiTurnEnvironment
 
     filename = f'cli-smoke-{uuid4().hex}.txt'
@@ -106,9 +104,7 @@ print(json.dumps({{'score': float(passed), 'passed': passed}}))
     )
     agent_type = ClaudeCodeAgent if provider == 'anthropic' else CodexAgent
     agent = agent_type(model=os.environ[model], allow_model_credentials=True)
-    result, grade = DeepGym(mode='daytona').run_episode(
-        env, agent, budget=Budget(max_turns=20, max_seconds=120)
-    )
+    result, grade = DeepGym(mode='daytona').run_episode(env, agent)
     assert result.termination_reason == 'completed', result.error or result.termination_reason
     assert result.usage.output_tokens > 0
     assert [action.action_type for _, action in result.trajectory.steps] == ['cli']

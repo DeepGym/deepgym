@@ -895,11 +895,12 @@ def _generate_llm_exploits(
     from deepgym.agents.providers import anthropic_client
 
     try:
-        client = anthropic_client(api_key=resolved_key)
+        import anthropic  # noqa: F401 - only the import: a client that fails to build is not this
     except ImportError as exc:
         raise DeepGymError(
             'anthropic package is required for LLM attacks. Install with: pip install anthropic'
         ) from exc
+    client = anthropic_client(api_key=resolved_key)
 
     verifier_source = env.verifier_source
     prompt = _LLM_PROMPT_TEMPLATE.format(
@@ -1155,12 +1156,13 @@ class BlackBoxAdversarialTester:
         from deepgym.agents.providers import anthropic_client
 
         try:
-            client = anthropic_client(api_key=resolved_key)
+            import anthropic  # noqa: F401 - only the import is checked here
         except ImportError as exc:
             raise DeepGymError(
                 'anthropic package is required for black-box attacks. '
                 'Install with: pip install anthropic'
             ) from exc
+        client = anthropic_client(api_key=resolved_key)
 
         rounds: list[BlackBoxRound] = []
         all_attempts: list[dict] = []

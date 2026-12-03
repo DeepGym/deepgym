@@ -6,6 +6,7 @@ Live runs on real providers are in test_sandboxes_live.py.
 import asyncio
 import base64
 import contextlib
+import gc
 import importlib
 import json
 import os
@@ -13,6 +14,7 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
 import time
 import types
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -70,6 +72,7 @@ class FakeSandbox:
     def __init__(self, network_blocked: bool, answers: list[tuple[str, str]]) -> None:
         self.id = 'fake'
         self.network_blocked = network_blocked
+        self.lifetime_s = None
         self.answers = [_SEALED, *answers]
         self.commands: list[str] = []
         self.uploads: list[str] = []
@@ -487,6 +490,7 @@ def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatc
         'ALL_TRAFFIC': '0.0.0.0/0',
         'Sandbox': Client,
         'CommandExitException': ExitError,
+        'SandboxException': type('SandboxException', (Exception,), {}),
         'TimeoutException': SlowError,
         'SandboxNotRunningException': GoneError,
         'SandboxUnreachableException': UnreachableError,
@@ -558,6 +562,7 @@ def test_e2b_timeout_kills_the_command_and_its_children(
         'ALL_TRAFFIC': '0.0.0.0/0',
         'Sandbox': Client,
         'CommandExitException': ExitError,
+        'SandboxException': type('SandboxException', (Exception,), {}),
         'TimeoutException': SlowError,
         'SandboxNotRunningException': type('NotRunningError', (SlowError,), {}),
         'SandboxUnreachableException': type('UnreachableError', (SlowError,), {}),
@@ -632,6 +637,7 @@ def provider_box(
     if provider == 'e2b':
         client = types.SimpleNamespace(
             sandbox_id='e2b-1',
+            kill=lambda: True,
             commands=types.SimpleNamespace(run=lambda cmd, **kwargs: ran(cmd)),
             files=types.SimpleNamespace(
                 write=lambda path, content, user: fake.upload(content, path)
@@ -639,6 +645,7 @@ def provider_box(
         )
         errors = (
             'CommandExitException',
+            'SandboxException',
             'TimeoutException',
             'SandboxNotRunningException',
             'SandboxUnreachableException',
@@ -1459,6 +1466,7 @@ def test_e2b_sandbox_that_dies(monkeypatch: pytest.MonkeyPatch, phase: str) -> N
         'ALL_TRAFFIC': '0.0.0.0/0',
         'Sandbox': Client,
         'CommandExitException': type('ExitError', (Exception,), {}),
+        'SandboxException': type('SandboxException', (Exception,), {}),
         'TimeoutException': SlowError,
         'SandboxNotRunningException': NotRunningError,
         'SandboxUnreachableException': type('UnreachableError', (SlowError,), {}),
@@ -1537,6 +1545,7 @@ def test_e2b_sandbox_stopped_past_its_lifetime_expired_rather_than_died(
         'ALL_TRAFFIC': '0.0.0.0/0',
         'Sandbox': Client,
         'CommandExitException': type('ExitError', (Exception,), {}),
+        'SandboxException': type('SandboxException', (Exception,), {}),
         'TimeoutException': type('SlowError', (Exception,), {}),
         'SandboxNotRunningException': NotRunningError,
         'SandboxUnreachableException': type('UnreachableError', (Exception,), {}),
@@ -1564,6 +1573,15 @@ def test_modal_sandbox_stopped_past_its_lifetime_expired_rather_than_died(
 
     with pytest.raises(SandboxExpiredError, match='lifetime'):
         box.exec('gone')
+
+
+@pytest.mark.parametrize('provider', ['e2b', 'modal'])
+def test_a_provider_sandbox_gets_the_longest_lifetime_its_provider_allows(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    box, _, created = provider_box(monkeypatch, provider)
+    # 24 hours: E2B's limit on a Pro plan, and Modal's own. Less would cut a long run short.
+    assert box.lifetime_s == created['timeout'] == 24 * 3600
 
 
 def test_a_daytona_timeout_keeps_what_the_command_printed(
@@ -1676,6 +1694,84 @@ def test_daytona_upload_to_a_stopped_sandbox_is_a_death() -> None:
 
     with pytest.raises(SandboxDiedError):
         box.upload(b'x', '/opt/x')
+
+
+@pytest.mark.parametrize(
+    ('session', 'dropped'),
+    [(True, False), (True, True), (False, False)],
+    ids=['session-deleted', 'session-dropped', 'single-run'],
+)
+def test_an_open_daytona_session_reports_activity_until_it_is_closed(
+    monkeypatch: pytest.MonkeyPatch, session: bool, dropped: bool
+) -> None:
+    daytona_sdk = pytest.importorskip('daytona')
+    from deepgym.sandboxes.daytona import DaytonaSandbox
+    from deepgym.sandboxes.daytona import sandbox as provider
+
+    monkeypatch.setattr(provider, 'KEEP_ALIVE_EVERY_S', 0.01)
+    box = _dying_daytona_box('never runs', daytona_sdk.DaytonaError('unused'))
+    reports: list[float] = []
+    twice = threading.Event()
+
+    def refresh_activity(request_timeout: float) -> None:
+        reports.append(request_timeout)
+        if len(reports) == 2:
+            twice.set()
+
+    box.refresh_activity = refresh_activity
+    daytona = types.SimpleNamespace(
+        create=lambda params, timeout: box, delete=lambda sandbox, wait=False: None
+    )
+    env = (
+        MultiTurnEnvironment(task='t')
+        if session
+        else Environment(task='t', verifier_code='return 1.0')
+    )
+    opened = DaytonaSandbox(daytona, env)
+    keepers = [t for t in threading.enumerate() if t.name == 'daytona-keep-alive-daytona-dies']
+
+    # Daytona stops a sandbox that gets no call for 15 minutes and deletes a session's. The
+    # host of a session can wait longer than that on one model reply; a single run cannot.
+    assert twice.wait(30 if session else 0.1) is session
+    assert len(keepers) == session
+    # Each report gives up on its own: one that hangs on a dead connection would end them.
+    assert set(reports) <= {provider.KEEP_ALIVE_REQUEST_S}
+    if dropped:
+        # Left behind without a delete: the reports stop, so Daytona's auto-stop removes it.
+        del opened
+        gc.collect()
+    else:
+        opened.delete()
+    for keeper in keepers:
+        keeper.join(30)
+        assert not keeper.is_alive()
+
+
+@pytest.mark.parametrize('failures', [1, 2], ids=['once', 'twice'])
+def test_a_failed_daytona_activity_report_is_made_again_at_once(
+    caplog: pytest.LogCaptureFixture, failures: int
+) -> None:
+    daytona_sdk = pytest.importorskip('daytona')
+    from deepgym.sandboxes.daytona import sandbox as provider
+
+    reports: list[float] = []
+
+    def refresh_activity(request_timeout: float) -> None:
+        reports.append(request_timeout)
+        if len(reports) <= failures:
+            raise daytona_sdk.DaytonaError('Remote end closed connection without response')
+
+    box = types.SimpleNamespace(id='daytona-quiet', refresh_activity=refresh_activity)
+    rounds = iter([False, True])  # one round of reports, then the session is closed
+    closed = types.SimpleNamespace(wait=lambda seconds: next(rounds), is_set=lambda: False)
+
+    provider._keep_alive(box, closed)
+
+    # A pooled connection that the other end closed while it sat idle fails the first request
+    # sent on it (seen live after 240 idle seconds), so a round makes a failed report again.
+    # Only a round that fails twice is logged, and the next round tries again.
+    assert reports == [provider.KEEP_ALIVE_REQUEST_S] * 2
+    assert ('Could not report activity' in caplog.text) is (failures == 2)
 
 
 def test_cli_upload_to_a_stopped_container_is_a_death(monkeypatch: pytest.MonkeyPatch) -> None:

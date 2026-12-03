@@ -149,19 +149,17 @@ never pixels (`pip install "deepgym[daytona,anthropic]"`, plus `DAYTONA_API_KEY`
 
 ```python
 from deepgym import DeepGym, load_environment
-from deepgym.agents import AnthropicComputerAgent, Budget
+from deepgym.agents import AnthropicComputerAgent
 
 dg = DeepGym(mode='daytona')
 env = load_environment('settings_tabs', variant=3)
 
-result, grade = dg.run_episode(
-    env,
-    AnthropicComputerAgent(model='claude-opus-5-5'),
-    budget=Budget(max_turns=60, max_seconds=1800),
-)
+result, grade = dg.run_episode(env, AnthropicComputerAgent(model='claude-opus-5-5'))
 print(grade.score, result.termination_reason, result.turns)
 ```
 
+The run has no turn, time or USD limit unless you pass `budget=Budget(...)` (from
+`deepgym.agents`); the environment's own `max_steps` still ends the episode.
 `OpenAIComputerAgent` works the same way. Your own agent can be any callable that maps an
 observation (`obs.screenshot` is a base64 PNG) to an `Action`: clicks, typing, keys,
 scrolls and drags in screenshot pixels. More in [computer use][computer-use].
@@ -174,7 +172,7 @@ the state it leaves:
 
 ```python
 from deepgym import DeepGym, MultiTurnEnvironment
-from deepgym.agents import Budget, ClaudeCodeAgent
+from deepgym.agents import ClaudeCodeAgent
 
 env = MultiTurnEnvironment(
     task='Fix the failing test in the repo, then stop.',
@@ -184,15 +182,15 @@ env = MultiTurnEnvironment(
     final_verifier_code=verifier,
 )
 agent = ClaudeCodeAgent(model='claude-opus-5-5', allow_model_credentials=True)
-result, grade = DeepGym(mode='daytona').run_episode(
-    env, agent, budget=Budget(max_turns=100, max_seconds=1800)
-)
+result, grade = DeepGym(mode='daytona').run_episode(env, agent)
 ```
 
 The agent's network reaches only the provider's API host, through a proxy outside its
 namespace, and every process it started is stopped before grading. The provider key is
 readable by the model, which is why `allow_model_credentials` must be set. `CodexAgent`
-works the same way. Supported CLI versions live in one place
+works the same way. No turn, time or USD limit applies unless you pass
+`budget=Budget(...)`, and both CLIs start at their top reasoning effort.
+Supported CLI versions live in one place
 (`deepgym.agents.SUPPORTED_CLIS`), and `cli_install_command()` gives the install line for
 your image. More in [agents][agents].
 

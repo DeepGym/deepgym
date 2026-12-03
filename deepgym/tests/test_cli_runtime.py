@@ -2,9 +2,19 @@
 
 import base64
 import errno
+import fcntl
+import gc
 import json
 import os
+import shlex
+import signal
 import socket
+import subprocess
+import sys
+import time
+import weakref
+from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.request import proxy_bypass_environment
 
@@ -12,8 +22,16 @@ import pytest
 from pydantic import ValidationError
 
 from deepgym import _cli_worker, cli_runtime
+from deepgym.agents.base import Budget
+from deepgym.agents.cli import ClaudeCodeAgent, CodexAgent
 from deepgym.cli_runtime import CliExecution, CliRequest
-from deepgym.exceptions import ActionError, SandboxError, VerifierError
+from deepgym.exceptions import (
+    ActionError,
+    SandboxError,
+    SandboxExpiredError,
+    SandboxUnreachableError,
+    VerifierError,
+)
 from deepgym.models import Action, MultiTurnEnvironment
 from deepgym.sandboxes import ExecResult, SandboxTimeoutError
 from deepgym.session import LocalBackend, SandboxBackend, Session
@@ -172,7 +190,11 @@ def test_callback_budget_stop_reaches_root_supervisor(monkeypatch) -> None:
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
     packets = iter(
         [
-            {'data': base64.b64encode(b'{"type":"assistant"}\n').decode(), 'status': None},
+            {
+                'data': base64.b64encode(b'{"type":"assistant"}\n').decode(),
+                'status': None,
+                'alive': True,
+            },
             {'data': '', 'status': {'exit_code': -9, 'stop_reason': 'turn_budget'}},
         ]
     )
@@ -183,13 +205,356 @@ def test_callback_budget_stop_reaches_root_supervisor(monkeypatch) -> None:
     assert any('/stop' in command for command in backend._sandbox.commands)
 
 
+class _Shell:
+    """Run the runtime's own trusted command in this machine's shell, as the sandbox would."""
+
+    def exec_trusted(self, command: str, timeout: int) -> ExecResult:
+        done = subprocess.run(
+            ['sh', '-c', command], capture_output=True, text=True, timeout=timeout
+        )
+        return ExecResult(done.returncode, done.stdout + done.stderr)
+
+
+def _eventually(check: Callable[[], bool]) -> bool:
+    for _ in range(100):
+        if check():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _pid_written(directory: Path) -> int:
+    """Return the pid a stand-in worker wrote to *directory*, once the file has its text."""
+    written = directory / 'pid'
+    # The file exists a moment before its text does.
+    assert _eventually(lambda: written.exists() and written.read_text() != '')
+    return int(written.read_text())
+
+
+# What the worker does when the host launches it, with a sleep in place of the supervision.
+_HELD = """
+import os, sys, time
+from pathlib import Path
+from deepgym import _cli_worker
+
+directory = Path(sys.argv[1])
+_cli_worker._detach(directory)
+(directory / 'pid').write_text(str(os.getpid()))
+time.sleep(60)
+"""
+
+
+def test_a_poll_sees_the_supervisor_alive_until_its_process_ends(tmp_path: Path) -> None:
+    launch = subprocess.run(
+        [sys.executable, '-c', _HELD, str(tmp_path)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=60,
+    )
+    # The launcher is back while the supervisor runs on, and the lock was taken first.
+    assert launch.returncode == 0
+    assert cli_runtime._poll(_Shell(), str(tmp_path), 0)['alive'] is True
+    os.kill(_pid_written(tmp_path), signal.SIGKILL)
+    assert _eventually(lambda: not cli_runtime._poll(_Shell(), str(tmp_path), 0)['alive'])
+
+
+def test_a_supervisor_that_crashes_leaves_its_lock_free_and_no_status(tmp_path: Path) -> None:
+    # No request.json: the real supervisor dies at its first line.
+    launch = subprocess.run(
+        [sys.executable, '-I', _cli_worker.__file__, 'supervise', str(tmp_path)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=60,
+    )
+    assert launch.returncode == 0
+    gone = {'data': '', 'status': None, 'alive': False, 'started': False}
+    assert _eventually(lambda: cli_runtime._poll(_Shell(), str(tmp_path), 0) == gone)
+
+
+def test_the_package_imports_on_a_host_without_fcntl() -> None:
+    # The host reads the provider hosts from the worker's module, and only the sandbox,
+    # where the worker runs, has to be Unix.
+    blocked = "import sys; sys.modules['fcntl'] = None; import deepgym"
+    run = subprocess.run(
+        [sys.executable, '-c', blocked], capture_output=True, text=True, timeout=60
+    )
+    assert run.returncode == 0, run.stderr
+
+
+def test_a_supervisor_that_reports_while_it_is_probed_is_not_read_as_dead(
+    monkeypatch, capsys, tmp_path: Path
+) -> None:
+    (tmp_path / 'alive').touch()
+    probe = fcntl.flock
+
+    def report_then_probe(lock: object, operation: int) -> None:
+        # The supervisor writes its status and ends just as the poll reaches its lock.
+        (tmp_path / 'status.json').write_text('{"exit_code": 0}')
+        probe(lock, operation)
+
+    monkeypatch.setattr(fcntl, 'flock', report_then_probe)
+    monkeypatch.setattr(sys, 'argv', ['poll', str(tmp_path), '0'])
+    exec(cli_runtime._POLL, {})
+    packet = json.loads(capsys.readouterr().out)
+    assert packet['alive'] is False
+    assert packet['status'] == {'exit_code': 0}
+
+
+@pytest.mark.parametrize('supervisor', [False, True], ids=['launcher', 'supervisor'])
+def test_the_lock_is_held_before_the_launcher_returns(
+    monkeypatch, tmp_path: Path, supervisor: bool
+) -> None:
+    seen = []
+    opened = []
+    real_open = os.open
+
+    def open_recorded(*args: object, **kwargs: object) -> int:
+        opened.append(real_open(*args, **kwargs))
+        return opened[-1]
+
+    def fork() -> int:
+        # The launcher returns right after the fork, so a poll may probe from here on.
+        with (tmp_path / 'alive').open('rb') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                seen.append('free')
+            except BlockingIOError:
+                seen.append('held')
+        return 0 if supervisor else 1
+
+    def leave(code: int) -> None:
+        raise SystemExit(code)
+
+    monkeypatch.setattr(os, 'open', open_recorded)
+    monkeypatch.setattr(os, 'fork', fork)
+    monkeypatch.setattr(os, '_exit', leave)
+    monkeypatch.setattr(os, 'setsid', lambda: seen.append('own session'))
+    try:
+        if supervisor:
+            _cli_worker._detach(tmp_path)
+        else:
+            with pytest.raises(SystemExit) as left:
+                _cli_worker._detach(tmp_path)
+            assert left.value.code == 0
+    finally:
+        for descriptor in opened:
+            os.close(descriptor)
+    assert seen == (['held', 'own session'] if supervisor else ['held'])
+
+
+# A stand-in worker that detaches as the real one does and holds on to its stderr.
+_DETACHES = """
+import os, sys, time
+from pathlib import Path
+
+if os.fork():
+    os._exit(0)
+(Path(sys.argv[2]) / 'pid').write_text(str(os.getpid()))
+time.sleep(60)
+"""
+
+
+def test_the_launch_returns_while_the_supervisor_runs_on(tmp_path: Path) -> None:
+    (tmp_path / 'worker.py').write_text(_DETACHES)
+    began = time.monotonic()
+    cli_runtime._start(_Shell(), f'{tmp_path}/worker.py', str(tmp_path))
+    waited = time.monotonic() - began
+    os.kill(_pid_written(tmp_path), signal.SIGKILL)
+    assert waited < 30
+
+
+def test_a_supervisor_that_fails_to_start_says_why(tmp_path: Path) -> None:
+    # It dies before it detaches, as the real worker does where python3 is too old for it.
+    (tmp_path / 'worker.py').write_text("raise SystemExit('unsupported operand type')")
+    with pytest.raises(SandboxUnreachableError, match='did not start: unsupported operand'):
+        cli_runtime._start(_Shell(), f'{tmp_path}/worker.py', str(tmp_path))
+    # It never took the lock, and the cleanup's poll reads that as gone, not as an error.
+    gone = {'data': '', 'status': None, 'alive': False, 'started': False}
+    assert cli_runtime._poll(_Shell(), str(tmp_path), 0) == gone
+
+
+def _session(backend: SandboxBackend) -> Session:
+    session = Session(
+        MultiTurnEnvironment(task='task', final_verifier_code='print(1)', cli_provider_egress=True),
+        backend,
+    )
+    session.start()
+    return session
+
+
+def test_a_supervisor_that_does_not_start_ends_the_run_with_no_verdict(monkeypatch) -> None:
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+    original = backend.exec_trusted
+
+    def execute(command: str, timeout: int) -> ExecResult:
+        if ' supervise ' in command:
+            return ExecResult(1, 'TypeError: unsupported operand type')
+        return original(command, timeout)
+
+    monkeypatch.setattr(backend, 'exec_trusted', execute)
+    gone = {'data': '', 'status': None, 'alive': False, 'started': False}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: gone)
+    monkeypatch.setattr(backend, 'verify', lambda *args, **kwargs: pytest.fail('graded a dead run'))
+    session = _session(backend)
+    # No CLI ran, so the policy cannot be why.
+    with pytest.raises(SandboxUnreachableError, match='did not start: TypeError'):
+        session.run_cli(request(timeout=None), lambda event: None)
+    result = session.score()
+    assert not result.has_verdict
+    assert result.error_type == 'sandbox_error'
+    assert 'unsupported operand type' in result.stderr + result.output
+
+
+@pytest.mark.parametrize(
+    ('started', 'printed', 'verdict'),
+    [(False, b'', False), (True, b'', True), (True, b'{"type":"system"}\n', True)],
+    ids=['before-the-cli-started', 'cli-started-and-silent', 'while-the-cli-ran'],
+)
+def test_a_dead_supervisor_ends_a_run_that_has_no_deadline(
+    monkeypatch, started: bool, printed: bytes, verdict: bool
+) -> None:
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+    polls = []
+
+    def poll(*args: object) -> dict:
+        polls.append(args)
+        if len(polls) > 2:
+            pytest.fail('kept polling a supervisor that is gone')
+        data = base64.b64encode(printed if len(polls) == 1 else b'').decode()
+        return {'data': data, 'status': None, 'alive': False, 'started': started}
+
+    monkeypatch.setattr(cli_runtime, '_poll', poll)
+    monkeypatch.setattr(cli_runtime.time, 'sleep', lambda seconds: None)
+    monkeypatch.setattr(backend, 'verify', lambda *args, **kwargs: pytest.fail('graded a dead run'))
+    session = _session(backend)
+    with pytest.raises(SandboxError, match='CLI supervisor died') as raised:
+        session.run_cli(request(timeout=None), lambda event: None)
+    # Ours when no CLI had started. Once one has, the policy's doing can't be ruled out,
+    # whatever the CLI had printed by the time the host looked.
+    assert isinstance(raised.value, SandboxUnreachableError) is not verdict
+    result = session.score()
+    assert result.has_verdict is verdict
+    assert result.score == 0 and not result.passed
+    assert (result.error_type == 'policy_sandbox_failure') is verdict
+    assert 'CLI supervisor died' in result.stderr + result.output
+    assert session.trajectory.steps[0][1].events == (({'type': 'system'},) if printed else ())
+
+
+@pytest.mark.parametrize(
+    ('outage', 'verdict'), [(True, False), (False, True)], ids=['outage', 'died-with-the-cli']
+)
+def test_a_failed_cleanup_keeps_what_ended_the_run(
+    monkeypatch, outage: bool, verdict: bool
+) -> None:
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+    original = backend.exec_trusted
+
+    def execute(command: str, timeout: int) -> ExecResult:
+        if 'rm -rf' in command:
+            return ExecResult(1, 'busy')
+        return original(command, timeout)
+
+    def poll(*args: object) -> dict:
+        if outage:
+            raise ConnectionError('sandbox unreachable')
+        return {'data': '', 'status': None, 'alive': False, 'started': True}
+
+    monkeypatch.setattr(backend, 'exec_trusted', execute)
+    monkeypatch.setattr(cli_runtime, '_poll', poll)
+    session = _session(backend)
+    with pytest.raises(cli_runtime.CliExecutionError, match='staging cleanup failed') as raised:
+        session.run_cli(request(timeout=None), lambda event: None)
+    # The cleanup's failure is reported, and what ended the run still decides the verdict.
+    ended = ConnectionError if outage else SandboxError
+    assert type(raised.value.__cause__) is ended
+    assert session.score().has_verdict is verdict
+
+
+@pytest.mark.parametrize(
+    ('gone', 'waited', 'verdict'),
+    [(False, 0, True), (True, 0, True), (True, 7200, False)],
+    ids=['cleanup-answers', 'sandbox-gone', 'host-took-longer'],
+)
+def test_a_cli_run_still_going_at_the_end_of_its_sandbox_lifetime(
+    monkeypatch, gone: bool, waited: int, verdict: bool
+) -> None:
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+    session = _session(backend)
+    clock, passed = time.monotonic, [float(waited)]  # the host took *waited* seconds first
+    monkeypatch.setattr(time, 'monotonic', lambda: clock() + passed[0])
+    expired = SandboxExpiredError('the sandbox reached the end of its lifetime')
+    answered = backend.exec_trusted
+
+    def execute(command: str, timeout: int) -> ExecResult:
+        if gone and passed[0] > waited:  # a retired sandbox answers nothing, cleanup included
+            raise expired
+        return answered(command, timeout)
+
+    def poll(*args: object) -> dict:
+        if gone or passed[0] == waited:
+            passed[0] = waited + 3600.0  # the CLI works until the provider retires the sandbox
+            raise expired
+        return {'data': '', 'status': None, 'alive': False, 'started': True}
+
+    monkeypatch.setattr(backend, 'exec_trusted', execute)
+    monkeypatch.setattr(cli_runtime, '_poll', poll)
+    with pytest.raises(SandboxExpiredError):
+        session.run_cli(request(timeout=None), lambda event: None)
+    session.finalize_cli()  # as a CLI agent does once its run is over
+    result = session.score()
+    # The CLI's own time ran the lifetime out: graded, and marked as cut short. Where the
+    # host took most of it, the provider ending the sandbox is not the policy's doing.
+    assert (result.has_verdict, result.truncated) == (verdict, verdict)
+    assert result.error_type == ('policy_sandbox_failure' if verdict else 'sandbox_error')
+    assert result.score == 0
+
+
+@pytest.mark.parametrize('cleanup_fails', [False, True], ids=['cleaned-up', 'cleanup-failed'])
+def test_a_run_that_failed_frees_its_session_once_dropped(monkeypatch, cleanup_fails: bool) -> None:
+    checked = cli_runtime._checked
+
+    def check(backend: SandboxBackend, command: str) -> str:
+        if cleanup_fails and command.startswith('rm -rf'):
+            raise SandboxError('busy')
+        return checked(backend, command)
+
+    def run() -> weakref.ref[Session]:
+        session = _session(SandboxBackend(FakeSandbox(False, [_USERS])))
+        with pytest.raises(SandboxError):
+            session.run_cli(request(timeout=None), lambda event: None)
+        return weakref.ref(session)
+
+    died = {'data': '', 'status': None, 'alive': False, 'started': True}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: died)
+    monkeypatch.setattr(cli_runtime, '_checked', check)
+    # An error holds every frame it passed through. Kept in a name on one of them, it would
+    # hold itself, and with it the session, until a garbage collection: a Daytona session
+    # that was dropped would go on reporting activity for its sandbox.
+    gc.disable()
+    try:
+        assert run()() is None
+    finally:
+        gc.enable()
+
+
+def test_the_host_waits_for_the_supervisor_launch(monkeypatch) -> None:
+    box = FakeSandbox(False, [_USERS])
+    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
+    SandboxBackend(box).run_cli(request(), lambda event: None)
+    (launch,) = [command for command in box.commands if ' supervise ' in command]
+    # A poll reads a free lock as a dead supervisor, so the lock is taken before this returns.
+    assert not launch.rstrip().endswith('&')
+    assert 'setsid' not in launch
+
+
 def test_launch_then_rpc_failure_independently_destroys_containment(monkeypatch) -> None:
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
     operations = []
     original = backend.exec_trusted
 
     def execute(command: str, timeout: int) -> ExecResult:
-        if 'supervise' in command and 'setsid' in command:
+        if 'supervise' in command:
             operations.append('launch-took-effect')
             raise SandboxError('launch RPC response lost')
         if 'control.py stop' in command:
@@ -354,6 +719,83 @@ def test_cli_is_one_action_and_never_replays_commands(monkeypatch) -> None:
     assert action.events == (event,)
     assert len(backend._sandbox.commands) == count
     assert 'test-key' not in action.model_dump_json()
+
+
+@pytest.mark.parametrize('allowed', [False, True], ids=['default', 'opted-in'])
+@pytest.mark.parametrize(
+    ('agent_type', 'provider', 'credential', 'switch'),
+    [
+        (ClaudeCodeAgent, 'anthropic', 'ANTHROPIC_API_KEY', ('--disallowedTools', 'WebSearch')),
+        (CodexAgent, 'openai', 'CODEX_API_KEY', ('--config', 'web_search="disabled"')),
+    ],
+    ids=['claude', 'codex'],
+)
+def test_a_cli_keeps_web_search_only_where_the_environment_allows_it(
+    monkeypatch,
+    agent_type: type,
+    provider: str,
+    credential: str,
+    switch: tuple[str, str],
+    allowed: bool,
+) -> None:
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+    launched = []
+
+    def run(request: CliRequest, observer: object) -> CliExecution:
+        launched.append(request.argv)
+        return CliExecution(events=(), output='', exit_code=0)
+
+    monkeypatch.setattr(backend, 'run_cli', run)
+    environment = MultiTurnEnvironment(
+        task='task', cli_provider_egress=True, cli_web_search=allowed
+    )
+    session = Session(environment, backend)
+    session.start()
+    argv = agent_type(model='fixture-model')._argv('find the fix', Budget())
+    session.run_cli(
+        request(argv=argv, provider=provider, env={credential: 'test-key'}), lambda event: None
+    )
+    (sent,) = launched
+    # Last among the options: Claude Code's flag takes a list, which only `--` closes.
+    assert sent == (argv if allowed else (*argv[:-2], *switch, '--', 'find the fix'))
+    # The trace holds the command line that ran, and says it in so many words.
+    assert session.trajectory.steps[0][1].content == shlex.join(sent)
+    assert session.trajectory.final_observation.metadata['web_search'] is allowed
+
+
+def test_the_web_search_switch_ends_a_command_line_without_a_separator() -> None:
+    switched = cli_runtime.without_web_search(request())
+    assert switched.argv == ('claude', '-p', 'task', '--disallowedTools', 'WebSearch')
+
+
+def test_the_web_search_switch_takes_the_cli_by_its_path() -> None:
+    argv = ('/usr/local/bin/claude', '-p', 'task')
+    assert cli_runtime.without_web_search(request(argv=argv)).argv[-2:] == (
+        '--disallowedTools',
+        'WebSearch',
+    )
+
+
+@pytest.mark.parametrize(
+    'argv',
+    [
+        ('bash', '-c', 'claude --print "$1"', '--', 'task'),
+        ('sh', '-c', 'claude --print "$0"', 'task'),
+    ],
+    ids=['with-a-separator', 'without-one'],
+)
+def test_a_session_refuses_a_wrapped_cli_while_web_search_is_off(argv: tuple[str, ...]) -> None:
+    # On a wrapper the switch would be the shell's own arguments: the CLI would take
+    # `WebSearch` as its task, or start with web search on under a trace that says off.
+    session = _session(SandboxBackend(FakeSandbox(False, [_USERS])))
+    with pytest.raises(ActionError, match='does not start claude itself'):
+        session.run_cli(request(argv=argv), lambda event: None)
+    assert not session.trajectory.steps
+
+
+def test_web_search_needs_cli_provider_egress() -> None:
+    with pytest.raises(ValidationError, match='cli_web_search requires cli_provider_egress'):
+        MultiTurnEnvironment(task='task', cli_web_search=True)
 
 
 def test_cli_action_cannot_be_replayed_through_step() -> None:

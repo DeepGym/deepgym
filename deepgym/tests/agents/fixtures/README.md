@@ -86,5 +86,5 @@ The versioned `retry-then-success.jsonl` is a source-derived regression scenario
 not a captured run. `terminal-provider-error.jsonl` tests retained structured fields;
 their presence in the pinned `exec --json` output is **not confirmed**. Message-only
 terminal failures stay generic `error`. Standalone errors cannot prove terminality,
-so the parser waits for a terminal event or process exit, bounded by the existing
-wall-time budget. Neither success nor provider attribution is inferred from prose.
+so the parser waits for a terminal event or process exit, bounded by the wall-time
+budget where one is set. Neither success nor provider attribution is inferred from prose.

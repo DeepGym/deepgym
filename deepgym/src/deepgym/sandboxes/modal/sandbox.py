@@ -26,8 +26,10 @@ from deepgym.sandboxes.protocol import (
 logger = logging.getLogger(__name__)
 
 APP_NAME = 'deepgym'
-# Modal deletes a sandbox this long after creation even if delete() never runs.
-LIFETIME_S = 3600
+# Modal deletes a sandbox this long after creation even if delete() never runs. 24 hours is
+# the longest lifetime Modal accepts (https://modal.com/docs/guide/sandboxes), so a long run
+# is not cut short by a limit of ours.
+LIFETIME_S = 24 * 3600
 
 
 def _network(egress: Sequence[str]) -> dict[str, object]:
@@ -51,6 +53,7 @@ class ModalSandbox:
     """A running Modal sandbox with no network, or one that reaches only its *egress* hosts."""
 
     network_blocked = True
+    lifetime_s = LIFETIME_S
 
     def __init__(self, image: str | None = None, egress: Sequence[str] = ()) -> None:
         """Create the sandbox.

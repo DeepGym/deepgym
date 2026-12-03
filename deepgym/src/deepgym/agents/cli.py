@@ -29,7 +29,8 @@ class _CliAgent(BaseModel):
     api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     allow_model_credentials: bool = False
     prices: TokenPrices | None = None
-    maximum_effort: bool = False
+    maximum_effort: bool = True
+    """Start the CLI at its top reasoning effort; False leaves the CLI its own default."""
     anthropic_effort: AnthropicEffort = 'max'
     anthropic_output_tokens: int | None = Field(default=None, gt=0)
     provider: ClassVar[Literal['anthropic', 'openai']]
@@ -48,7 +49,7 @@ class _CliAgent(BaseModel):
             session: Started sandbox Session with supervised CLI support.
             initial: Observation returned by Session.start.
             task: Task supplied as one literal CLI argument.
-            budget: Wall deadline, activity cap, and optional USD bound.
+            budget: Optional wall deadline, activity cap and USD bound.
 
         Returns:
             Trajectory and reported usage/cost, including interruption or errors.
@@ -147,7 +148,10 @@ class _CliAgent(BaseModel):
                 '--verbose',
                 '--output-format',
                 'stream-json',
-                '--bare',
+                # No user, project or local settings, hooks, CLAUDE.md files, auto-memory
+                # or MCP servers are loaded. Unlike --bare, which left only Bash, Read and
+                # Edit, safe mode keeps every built-in tool.
+                '--safe-mode',
                 '--setting-sources',
                 '',
                 '--strict-mcp-config',
@@ -189,6 +193,12 @@ class ClaudeCodeAgent(_CliAgent):
     CLI-reported USD takes precedence over optional caller-rate estimates.
     A finite USD budget requires ``prices`` to stop on per-message reported usage;
     missing usage fails closed. In-flight calls can still exceed the dollar cap.
+
+    The CLI has its full built-in tool set, less WebSearch unless the environment sets
+    ``cli_web_search`` (the session adds that switch). It starts in safe mode with no
+    user, project or local settings, so none of the sandbox's hooks, CLAUDE.md files,
+    auto-memory or MCP servers are loaded. It runs at ``anthropic_effort``, ``max`` unless
+    you set another; ``maximum_effort=False`` leaves the CLI its own default.
     """
 
     provider: ClassVar[Literal['anthropic']] = 'anthropic'
@@ -204,6 +214,11 @@ class CodexAgent(_CliAgent):
     usage only after the whole task; finite USD limits therefore fail closed before
     launching. Optional ``prices`` estimate cost from reported usage with provenance.
     Interrupted runs can have unavailable usage/cost. Capped relay support is phase 2.
+
+    The CLI runs at the top reasoning level its own bundled catalog lists for the model,
+    which the supervisor reads in the sandbox; the step's metadata records the level as
+    ``reasoning_effort``. A model the catalog does not list cannot start that way
+    (``setup_error``): pass ``maximum_effort=False`` to run it at the CLI's own default.
     """
 
     provider: ClassVar[Literal['openai']] = 'openai'

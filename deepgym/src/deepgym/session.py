@@ -33,7 +33,13 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
-from deepgym.cli_runtime import CliExecution, CliRequest, EventObserver, execute_cli
+from deepgym.cli_runtime import (
+    CliExecution,
+    CliRequest,
+    EventObserver,
+    execute_cli,
+    without_web_search,
+)
 from deepgym.exceptions import (
     ActionError,
     DeepGymError,
@@ -190,6 +196,8 @@ class SessionBackend(Protocol):
     """Where a session's actions actually run."""
 
     sandbox_id: str
+    sandbox_lifetime_s: int | None
+    """The sandbox's ``lifetime_s`` (see :class:`~deepgym.sandboxes.Sandbox`)."""
     python: str
 
     def exec(self, command: str, timeout: int, env: dict[str, str] | None = None) -> ExecResult:
@@ -258,6 +266,7 @@ class LocalBackend:
     """Run actions in a host temp directory. Dev/testing only: no isolation, no desktop."""
 
     sandbox_id = 'local-session'
+    sandbox_lifetime_s = None
     python = shlex.quote(sys.executable)
 
     def __init__(self) -> None:
@@ -471,6 +480,7 @@ class SandboxBackend:
         self._reserved = reserved
         self._desktop = desktop
         self.sandbox_id = sandbox.id
+        self.sandbox_lifetime_s = sandbox.lifetime_s
         try:
             try:
                 self._workdir = check_workdir(workdir, reserved, allow_tmp=allow_tmp)
@@ -1349,6 +1359,9 @@ class Session:
         CLI agents require shell access and SandboxBackend. Completion is explicit:
         stdout DONE lines do not stop supervision. All dgagent processes, including its
         desktop, are killed before returning, so the final observation is text-only.
+        Unless the environment sets ``cli_web_search``, the CLI is started without its web
+        search tool: the recorded action holds the command line with that switch, and the
+        observation's metadata says whether web search was on.
 
         Args:
             request: CLI process and opt-in for model-readable provider credentials.
@@ -1359,7 +1372,8 @@ class Session:
 
         Raises:
             DeepGymError: If the session is not running or is closed.
-            ActionError: If the environment disallows shell execution or CLI provider egress.
+            ActionError: If the environment disallows shell execution or CLI provider egress,
+                or web search is off and the command line does not start the CLI itself.
             SandboxError: If the backend cannot isolate or supervise the CLI safely.
         """
         with self._lock:
@@ -1375,6 +1389,8 @@ class Session:
                 )
             if not isinstance(self._backend, SandboxBackend):
                 raise SandboxError('CLI agents require an isolated SandboxBackend')
+            if not self._env.cli_web_search:
+                request = without_web_search(request)
             action = Action(action_type='cli', content=shlex.join(request.argv))
             self._step += 1
             self._step_verdict = None
@@ -1386,7 +1402,10 @@ class Session:
                 return on_event(event)
 
             try:
-                result = self._backend.run_cli(request, observe)
+                try:
+                    result = self._backend.run_cli(request, observe)
+                finally:  # counted before a failure is judged: the lifetime rule reads it
+                    self._acting_s += time.monotonic() - started
                 self._cli_finalized = True
                 action = action.model_copy(update={'events': result.events})
                 observation = Observation(
@@ -1404,6 +1423,7 @@ class Session:
                         ),
                         'version_source': 'sandbox CLI --version',
                         'version_error': result.version_error,
+                        'web_search': self._env.cli_web_search,
                     },
                 )
                 reward = self._step_reward(result.output) if self._env.step_verifier_code else 0.0
@@ -1413,8 +1433,6 @@ class Session:
                 action = action.model_copy(update={'events': tuple(events)})
                 self._end(action, None, exc)
                 raise
-            finally:
-                self._acting_s += time.monotonic() - started
 
     def finalize_cli(self) -> None:
         """Stop the CLI episode's agent population even when no CLI was launched.
@@ -1428,6 +1446,8 @@ class Session:
             DeepGymError: If the session is closed.
             SandboxError: If containment is unavailable or cannot be stopped.
                 The stored failure has no verdict and prevents subsequent verification.
+                An episode a failed run already ended keeps that run's result instead, and
+                the failure is logged: nothing more is verified in its sandbox.
         """
         with self._lock:
             self._check_open()
@@ -1440,8 +1460,13 @@ class Session:
                     raise SandboxError('CLI finalization requires an isolated SandboxBackend')
                 self._backend.stop_agent()
             except BaseException as exc:
-                self._failed_result = error_result(exc, self.sandbox_id)
-                raise
+                if self._failed_result is None or not isinstance(exc, Exception):
+                    self._failed_result = error_result(exc, self.sandbox_id)
+                    raise
+                # A failed run fixed the result already and nothing more is verified here,
+                # so a teardown that fails too (its sandbox is gone, say) leaves it as it is.
+                logger.warning('Could not stop an ended episode: %s', type(exc).__name__)
+                return
             self._cli_finalized = True
             if not was_done and self._obs is not None:
                 self._obs = self._obs.model_copy(update={'done': True})
@@ -1572,11 +1597,15 @@ class Session:
         return result
 
     def _stamped(self, result: RunResult) -> RunResult:
-        """*result*, with how the agent's actions were isolated: a :class:`LocalBackend`
+        """*result*, with the lifetime the provider granted the sandbox, if it sets one, and
+        with how the agent's actions were isolated: a :class:`LocalBackend`
         runs them as plain host processes (``none``), whatever its verifier isolates. A
         sandbox provider's result keeps None: there they run as a separate user."""
         if self._cut_short:
             result = result.model_copy(update={'truncated': True})
+        if self._backend.sandbox_lifetime_s is not None:
+            lifetime = {'sandbox_lifetime_s': self._backend.sandbox_lifetime_s}
+            result = result.model_copy(update=lifetime)
         if isinstance(self._backend, LocalBackend):
             return result.model_copy(update={'isolation': 'none'})
         return result
@@ -1978,7 +2007,8 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
     Anything else follows from the agent's actions (its sandbox died, its files blocked a
     harness write, a write failed on a disk it fills or a path it controls, a command that
     hung): a judged 0 (``policy_sandbox_failure``), or breaking the sandbox would dodge the
-    score. So is a failure the rule can't read.
+    score. So is a failure the rule can't read. A lifetime the agent ran out (*exhausted*)
+    cut its run short, so that 0 is marked ``truncated``.
     """
     if not isinstance(exc, Exception):
         return error_result(exc, sandbox_id)
@@ -1991,7 +2021,8 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
         result = error_result(SandboxError(type(exc).__name__), sandbox_id)
     if ours:
         return result
-    return result.model_copy(update={'error_type': 'policy_sandbox_failure'})
+    judged = {'error_type': 'policy_sandbox_failure', 'truncated': exhausted}
+    return result.model_copy(update=judged)
 
 
 def _joined(output: VerifierOutput) -> ExecResult:

@@ -88,6 +88,11 @@ def test_the_scan_finds_the_sdk_imports() -> None:
     assert {'daytona', 'e2b', 'modal'} <= {module.split('.')[0] for module in IMPORTED}
 
 
+def test_the_scan_covers_the_anthropic_client() -> None:
+    """The one Anthropic name every client the library makes depends on."""
+    assert 'Anthropic' in IMPORTED.get('anthropic', ())
+
+
 @pytest.mark.parametrize('module', sorted(IMPORTED))
 def test_the_installed_sdk_has_what_deepgym_imports(module: str) -> None:
     root = module.split('.')[0]

@@ -11,7 +11,12 @@ from typing import get_args
 import pytest
 
 from deepgym.agents.base import TerminationReason
-from deepgym.exceptions import ActionError, DeepGymError, error_type_for
+from deepgym.exceptions import (
+    DeepGymError,
+    IncompatibleTaskError,
+    VerifierError,
+    error_type_for,
+)
 from deepgym.glossary import (
     MODEL_FAULT_WORDS,
     NO_VERDICT_REASONS,
@@ -114,9 +119,23 @@ def test_a_model_fault_without_a_verdict_reads_as_a_verifier_error() -> None:
     ('raised', 'named'),
     [
         # LocalBackend.start_desktop: a desktop task on a backend with no display.
-        (DeepGymError('Desktop environments need the Daytona backend'), 'a desktop task'),
+        (IncompatibleTaskError('Desktop environments need the Daytona backend'), 'a desktop task'),
         # Session.run_cli: a CLI agent on a task whose allowed actions have no shell.
-        (ActionError('CLI agents require bash or cli in allowed_actions'), 'allows no shell'),
+        (
+            IncompatibleTaskError('CLI agents require bash or cli in allowed_actions'),
+            'allows no shell',
+        ),
+        # Session.run_cli: a CLI agent on a task that keeps it from its model provider.
+        (IncompatibleTaskError('CLI provider egress is disabled'), 'no calls to its model'),
+        # DeepGym.run: a multi-turn task given one output.
+        (IncompatibleTaskError('Multi-turn environments need an agent'), 'instead of an agent'),
+        # build_image, Session.run_cli's web search switch, the HTTP API: the rest of the kind.
+        (
+            IncompatibleTaskError('daytona sandboxes boot registry images only'),
+            "can't run on the backend or with the agent",
+        ),
+        # A verifier's own failure reads as a verifier error.
+        (VerifierError('Verifier output is not valid JSON'), 'printed no valid verdict'),
         # SandboxBackend.stop_agent, through finalize_cli: the teardown command timed out.
         (SandboxTimeoutError('Command exceeded 30s timeout'), "a CLI agent's processes"),
         # Session.start, through the backend's exec: the setup script outran setup_timeout.

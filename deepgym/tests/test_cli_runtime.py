@@ -28,6 +28,7 @@ from deepgym.agents.cli import ClaudeCodeAgent, CodexAgent
 from deepgym.cli_runtime import CliExecution, CliRequest
 from deepgym.exceptions import (
     ActionError,
+    IncompatibleTaskError,
     SandboxError,
     SandboxExpiredError,
     SandboxUnreachableError,
@@ -940,7 +941,7 @@ def test_a_session_refuses_a_wrapped_cli_while_web_search_is_off(argv: tuple[str
     # On a wrapper the switch would be the shell's own arguments: the CLI would take
     # `WebSearch` as its task, or start with web search on under a trace that says off.
     session = _session(SandboxBackend(FakeSandbox(False, [_USERS])))
-    with pytest.raises(ActionError, match='does not start claude itself'):
+    with pytest.raises(IncompatibleTaskError, match='does not start claude itself'):
         session.run_cli(request(argv=argv), lambda event: None)
     assert not session.trajectory.steps
 

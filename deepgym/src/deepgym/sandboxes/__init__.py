@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
-from deepgym.exceptions import DeepGymError, SandboxDiedError
+from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxDiedError
 from deepgym.sandboxes.protocol import (
     TRUSTED_PATH,
     ExecResult,
@@ -96,11 +96,12 @@ def build_image(backend: str, context: Path) -> str:
         context: The build context, holding the Dockerfile.
 
     Raises:
-        DeepGymError: If *backend* boots registry images only (everything but apple and
-            docker), or the build fails.
+        IncompatibleTaskError: If *backend* boots registry images only (everything but apple
+            and docker).
+        SandboxError: If the build fails.
     """
     if backend not in ('apple', 'docker'):
-        raise DeepGymError(
+        raise IncompatibleTaskError(
             f'{backend} sandboxes boot registry images only; give the task a prebuilt image'
         )
     from deepgym.sandboxes.apple import AppleContainer

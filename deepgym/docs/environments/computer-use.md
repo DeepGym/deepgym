@@ -3,7 +3,8 @@
 This page covers desktop environments: how an episode runs, the actions an agent can
 take, seeded variants, how verifiers score the result, and how the desktop is locked
 down. Computer-use environments need Daytona (`pip install "deepgym[daytona]"` and
-`DAYTONA_API_KEY`).
+`DAYTONA_API_KEY`). On any other backend `Session.start` refuses them with an
+`IncompatibleTaskError` (`incompatible_task`, no verdict).
 
 ## An episode
 

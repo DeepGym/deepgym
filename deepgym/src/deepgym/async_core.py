@@ -20,7 +20,7 @@ from deepgym.benchmark_envs import (
     route_single_run,
 )
 from deepgym.core import build_batch_result, build_eval_result
-from deepgym.exceptions import DeepGymError, SandboxError
+from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxError
 from deepgym.judge import DEADLINE_GRACE_S, SANDBOX_SETUP, JudgeJob, sandbox_judge, sandbox_uploads
 from deepgym.models import (
     BatchResult,
@@ -150,15 +150,17 @@ class AsyncDeepGym:
             SandboxError: If sandbox operations fail.
             VerifierError: If verifier output is invalid.
             TimeoutError: If execution exceeds the timeout.
-            DeepGymError: If *env* is multi-turn (it needs an agent, not one output),
-                or benchmark-backed while using the HTTP API.
+            IncompatibleTaskError: If *env* is multi-turn (it needs an agent, not one
+                output), or benchmark-backed while using the HTTP API.
         """
         if isinstance(env, MultiTurnEnvironment):
-            raise DeepGymError('Multi-turn environments need an agent: use dg.run_episode()')
+            raise IncompatibleTaskError(
+                'Multi-turn environments need an agent: use dg.run_episode()'
+            )
         env = route_single_run(env, kwargs)
         if hasattr(env, 'run_with_deepgym'):
             if self._api_url is not None:
-                raise DeepGymError(
+                raise IncompatibleTaskError(
                     'Benchmark-backed environments run their own scoring and cannot go '
                     'through the HTTP API; use a local or Daytona client.'
                 )
@@ -539,5 +541,7 @@ class AsyncDeepGym:
 
         envs = load_suite(suite)
         if any(isinstance(env, MultiTurnEnvironment) for env in envs):
-            raise DeepGymError(f'Suite {suite!r} needs an agent: use dg.run_episode() per env')
+            raise IncompatibleTaskError(
+                f'Suite {suite!r} needs an agent: use dg.run_episode() per env'
+            )
         return envs

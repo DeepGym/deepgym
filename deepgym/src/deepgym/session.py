@@ -41,6 +41,7 @@ from deepgym.cli_runtime import (
 from deepgym.exceptions import (
     ActionError,
     DeepGymError,
+    IncompatibleTaskError,
     SandboxDiedError,
     SandboxError,
     SandboxExpiredError,
@@ -387,11 +388,11 @@ class LocalBackend:
 
     def start_desktop(self) -> None:
         """Refuse: the local backend has no display."""
-        raise DeepGymError('Desktop environments need the Daytona backend')
+        raise IncompatibleTaskError('Desktop environments need the Daytona backend')
 
     def act(self, action: Action) -> None:
         """Refuse: the local backend has no display."""
-        raise DeepGymError('GUI actions need the Daytona backend')
+        raise IncompatibleTaskError('GUI actions need the Daytona backend')
 
     def list_files(self) -> dict[str, FileStat]:
         """Refuse: only a sandbox lists files; the local backend runs no desktop episode."""
@@ -399,7 +400,7 @@ class LocalBackend:
 
     def screenshot(self) -> str:
         """Refuse: the local backend has no display."""
-        raise DeepGymError('Screenshots need the Daytona backend')
+        raise IncompatibleTaskError('Screenshots need the Daytona backend')
 
     def booted_image(self) -> SandboxImage:
         """Return :data:`LOCAL_IMAGE`: there is no image."""
@@ -1067,7 +1068,7 @@ class SandboxBackend:
         """Start the desktop with its session and apps running as the agent, offline.
 
         Raises:
-            DeepGymError: If this provider has no desktop.
+            IncompatibleTaskError: If this provider has no desktop.
             SandboxError: If the desktop doesn't start.
         """
         self._need_desktop('Desktop environments').start(
@@ -1082,7 +1083,7 @@ class SandboxBackend:
         """Apply a GUI action.
 
         Raises:
-            DeepGymError: If this provider has no desktop.
+            IncompatibleTaskError: If this provider has no desktop.
         """
         if timeout is None:
             self._need_desktop('GUI actions').act(action)
@@ -1093,7 +1094,7 @@ class SandboxBackend:
         """Return the screen as a base64 PNG.
 
         Raises:
-            DeepGymError: If this provider has no desktop.
+            IncompatibleTaskError: If this provider has no desktop.
         """
         if timeout is None:
             return self._need_desktop('Screenshots').screenshot()
@@ -1115,7 +1116,7 @@ class SandboxBackend:
     def _need_desktop(self, what: str) -> DaytonaDesktop:
         """Return the desktop, or refuse *what* if this provider has none."""
         if self._desktop is None:
-            raise DeepGymError(f'{what} need the Daytona backend')
+            raise IncompatibleTaskError(f'{what} need the Daytona backend')
         return self._desktop
 
 
@@ -1319,6 +1320,7 @@ class Session:
 
         Raises:
             DeepGymError: If the session was already started or is closed.
+            IncompatibleTaskError: If the environment needs a desktop and the backend has none.
             SandboxError: If setup exits non-zero.
             TimeoutError: If setup exceeds ``setup_timeout``.
         """
@@ -1474,8 +1476,8 @@ class Session:
 
         Raises:
             DeepGymError: If the session is not running or is closed.
-            ActionError: If the environment disallows shell execution or CLI provider egress,
-                or web search is off and the command line does not start the CLI itself.
+            IncompatibleTaskError: If the environment disallows shell execution or CLI provider
+                egress, or web search is off and the command line does not start the CLI itself.
             SandboxError: If the backend cannot isolate or supervise the CLI safely. A run
                 refused before it starts (:meth:`SandboxBackend.check_cli`) records no step
                 and leaves the session running.
@@ -1487,9 +1489,9 @@ class Session:
             if self._obs is None or self._done:
                 raise DeepGymError('Session is not running; call start() or open a new session')
             if not {'bash', 'cli'} & self._env.allowed_actions:
-                raise ActionError('CLI agents require bash or cli in allowed_actions')
+                raise IncompatibleTaskError('CLI agents require bash or cli in allowed_actions')
             if not self._env.cli_provider_egress:
-                raise ActionError(
+                raise IncompatibleTaskError(
                     'CLI provider egress is disabled; set cli_provider_egress=True on the '
                     'environment before creating the session'
                 )

@@ -67,9 +67,13 @@ NO_VERDICT_REASONS: dict[str, str] = {
     ),
     'verifier_error': (
         "The verifier crashed, timed out before it read the agent's answer, could not be "
-        'uploaded, or printed no valid verdict, or DeepGym stopped the run with an error of its '
-        "own, such as a task the backend or the agent can't run (a desktop task on a backend "
-        'with no display, a CLI agent on a task that allows no shell), so nothing was judged.'
+        'uploaded, or printed no valid verdict, so it judged nothing.'
+    ),
+    'incompatible_task': (
+        "The task can't run on the backend or with the agent it was given (a desktop task on a "
+        'backend with no display, a CLI agent on a task that allows no shell or no calls to its '
+        'model provider, a multi-turn task given one answer instead of an agent), so DeepGym '
+        'refused it before the agent acted and nothing was judged.'
     ),
     'runtime_error': "The verifier's own code raised an error, so it judged nothing.",
     'import_error': 'The verifier could not import a module it needs, so it judged nothing.',

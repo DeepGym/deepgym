@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from deepgym._cli_worker import PROVIDER_HOSTS
 from deepgym.exceptions import (
-    ActionError,
+    IncompatibleTaskError,
     SandboxError,
     SandboxExpiredError,
     SandboxUnreachableError,
@@ -194,13 +194,13 @@ def without_web_search(request: CliRequest) -> CliRequest:
         The same request with the switch added to its command line.
 
     Raises:
-        ActionError: If the command line does not start the CLI itself (a shell that wraps
-            it, say): there the switch would land among the wrapper's arguments.
+        IncompatibleTaskError: If the command line does not start the CLI itself (a shell that
+            wraps it, say): there the switch would land among the wrapper's arguments.
     """
     command, switch = _WEB_SEARCH_OFF[request.provider]
     argv = request.argv
     if Path(argv[0]).name != command:
-        raise ActionError(
+        raise IncompatibleTaskError(
             f'Web search cannot be switched off: {argv[0]!r} does not start {command} itself. '
             f'Start {command} directly, or set cli_web_search=True on the environment and '
             'pass the switch in your own command line'

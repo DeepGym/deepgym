@@ -17,7 +17,7 @@ from deepgym.agents.cli_events import CliEvents
 from deepgym.agents.providers import same_model
 from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.cli_runtime import CliExecution, CliRequest
-from deepgym.exceptions import ActionError, SandboxError
+from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.models import Action, MultiTurnEnvironment, Observation, Trajectory
 from deepgym.sandboxes import ExecResult
 from deepgym.screen import ScreenAttempt
@@ -974,7 +974,7 @@ def test_cli_agent_requires_explicit_environment_egress(agent_type) -> None:
     session = Session(MultiTurnEnvironment(task='task', setup_script='start writer'), backend)
     initial = session.start()
     agent = agent_type(model='m', api_key='fixture-key', allow_model_credentials=True)
-    with pytest.raises(ActionError, match='set cli_provider_egress=True.*before creating'):
+    with pytest.raises(IncompatibleTaskError, match='set cli_provider_egress=True.*before'):
         agent.run(session, initial, task='task', budget=Budget())
     assert backend.events == ['setup', 'stop']
     assert session.trajectory.steps == []

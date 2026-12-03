@@ -374,8 +374,8 @@ records which it was: the switch is on the command line in its action, and its o
 metadata has `web_search`, the environment's setting. The switch needs a command line that
 starts the CLI itself, as both agents' do. While web search is off, `Session.run_cli`
 refuses a command line whose first word is not a file named `claude` or `codex` (a shell
-that wraps the CLI, say) with an `ActionError`: there the switch would land among the
-wrapper's arguments. Only that name is checked. Claude Code's WebFetch tool
+that wraps the CLI, say) with an `IncompatibleTaskError`: there the switch would land
+among the wrapper's arguments. Only that name is checked. Claude Code's WebFetch tool
 stays: the CLI fetches the page itself, from inside the sandbox, where the network rule
 applies. The switch removes a tool, it is not a network block: the model can read the
 provider key (see below), so a command it runs can still call the provider's API and ask
@@ -456,8 +456,10 @@ Daytona's sandbox-wide network block so the trusted proxy can connect outward.
 **Trusted root processes outside the offline namespace then have unrestricted
 egress**, not provider-only or HTTPS-route-limited access. The agent still runs in
 its loopback-only network namespace and PID containment; root service startup and
-the verifier remain inside the offline network namespace. Missing opt-in is
-rejected before CLI launch, and inline API environment specs reject the override.
+the verifier remain inside the offline network namespace. Missing opt-in is rejected
+before CLI launch, as is a task that allows neither `bash` nor `cli`, with an
+`IncompatibleTaskError` (`incompatible_task`, no verdict), and inline API environment
+specs reject the override.
 Use it only on trusted CLI snapshots.
 
 On Modal and E2B the same flag opens less. Without it those sandboxes have no network

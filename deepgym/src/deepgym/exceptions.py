@@ -109,6 +109,13 @@ class ActionError(DeepGymError):
     """Raise when the environment rejects an agent's action (not allowed, unknown key)."""
 
 
+class IncompatibleTaskError(DeepGymError):
+    """Raise when the task can't run on the backend or with the agent chosen for it (a
+    desktop task on a backend with no display, a CLI agent on a task that allows no shell).
+    DeepGym refuses it before the agent acts, so it is never the policy's doing: no verdict.
+    """
+
+
 class NoVerdictError(DeepGymError):
     """Raise when a run got no verdict (its sandbox or verifier failed), so it has no reward.
 
@@ -130,6 +137,8 @@ def error_type_for(exc: BaseException) -> str:
         return 'invalid_score'
     if isinstance(exc, SandboxError):
         return 'sandbox_error'
+    if isinstance(exc, IncompatibleTaskError):
+        return 'incompatible_task'
     if isinstance(exc, DeepGymError):
         return 'verifier_error'
     return 'unknown_error'

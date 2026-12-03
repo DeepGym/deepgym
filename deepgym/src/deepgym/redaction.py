@@ -24,6 +24,8 @@ from typing import Protocol
 
 from pydantic import JsonValue
 
+from deepgym.json_reading import read_json
+
 MARK = '[REDACTED]'
 # Shorter values also occur in ordinary text, so they are replaced only as written.
 _MIN_STREAM = 8
@@ -266,7 +268,7 @@ def _unique_keys(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
 def _json_object(line: str) -> dict[str, JsonValue] | None:
     """The JSON object on *line*, or None when it is not one or a duplicate key hides text."""
     try:
-        value = json.loads(line, object_pairs_hook=_unique_keys)
+        value = read_json(line, object_pairs_hook=_unique_keys)
     except ValueError:
         return None
     return value if isinstance(value, dict) else None

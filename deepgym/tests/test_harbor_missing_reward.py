@@ -10,12 +10,12 @@ import pytest
 
 from deepgym import DeepGym
 from deepgym.exceptions import SandboxDiedError, SandboxError, SandboxUnreachableError
-from deepgym.harbor import HarborEnvironment
-from deepgym.harbor.grading import read_reward_command
+from deepgym.harbor import HarborEnvironment, HarborTask
+from deepgym.harbor.grading import grade, read_reward_command
 from deepgym.harbor.task import HarborArtifact
 from deepgym.sandboxes import ExecResult, SandboxTimeoutError
 from tests.test_harbor import HELLO
-from tests.test_harbor_isolation import _ENCODED, _box
+from tests.test_harbor_isolation import _ENCODED, _WORKSPACE, _box
 
 
 @pytest.mark.parametrize('script,score', [('mkdir -p .git', 0.0), ('touch finished', 1.0)])
@@ -97,6 +97,46 @@ def test_workspace_junk_cannot_mask_a_harbor_run(
     assert result.exit_code == (1 if score == 0 else 0)
     assert result.error_type == ('policy_sandbox_failure' if score == 0 else None)
     assert agent.deleted and grader.deleted
+
+
+@pytest.mark.parametrize(
+    'listing',
+    [
+        'reward.txt\npassed',
+        'reward.txt\nnan',
+        'reward.txt\n1.5',
+        'reward.json\n[1]',
+        'reward.json\n{"a": "x"}',
+        'reward.json\n{"reward": 1, "style": NaN}',
+        'reward.json\n{"a": ' + '[' * 100_000 + ']' * 100_000 + '}',
+        f'reward.json\n{{"reward": 1{"0" * 400}}}',
+        'reward.json\n{"a": 1e308, "b": 1e308}',
+    ],
+    ids=[
+        'not_a_number',
+        'nan',
+        'out_of_range',
+        'not_an_object',
+        'not_numbers',
+        'bad_component',
+        'too_deep',
+        'too_large_for_a_float',
+        'mean_overflows',
+    ],
+)
+def test_a_reward_the_tests_wrote_unusable_is_judged(listing: str) -> None:
+    """Tests run on the agent's submission, so its code can make them write garbage (a
+    crash that turns passed/total into a division by zero) as well as nothing: a judged 0
+    either way, or garbage would dodge the 0 a missing reward gets."""
+    box = _box(('for name in reward.json', listing))
+
+    result = grade(box, HarborTask.from_dir(HELLO), _WORKSPACE, '/app')
+
+    verdict = result.verifier_result
+    assert (result.exit_code, verdict.score, verdict.passed) == (1, 0.0, False)
+    assert verdict.error_type == 'policy_sandbox_failure'
+    assert verdict.details.startswith('tests/test.sh wrote no usable reward: ')
+    assert box.deleted
 
 
 @pytest.mark.parametrize(

@@ -149,6 +149,10 @@ Verifiers print JSON to stdout:
 - An uncaught exception overrides anything printed before it, in every verifier shape:
   before the solution's output is in play it is a verifier error with no verdict (such
   as `runtime_error`), after it a judged 0 (`solution_error`).
+- A printed `score` that is NaN, infinite, outside [0, 1] or a whole number too large for
+  a float, an `error_type` of `invalid_score`, or a last JSON line Python can't read (nested
+  too deep, say) follows the same rule: no verdict before the solution's output is in
+  play, a judged 0 (`solution_error`) after.
 - Only stdout counts, so a JSON line on stderr can't replace the verdict; stderr is kept
   in `RunResult.stderr`.
 

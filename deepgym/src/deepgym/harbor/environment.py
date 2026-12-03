@@ -104,7 +104,8 @@ class HarborEnvironment(Environment):
         Raises:
             DeepGymError: If no image can be booted for the task on this backend.
             SandboxError: In local mode, or if a sandbox fails.
-            VerifierError: If tests/test.sh writes an unreadable or invalid reward.
+            VerifierError: If tests/test.sh's exit code doesn't back its reward (see
+                :func:`~deepgym.sandbox.check_exit`).
         """
         start = time.perf_counter()
         agent_env = self._agent_environment(dg)

@@ -119,7 +119,7 @@ _REPORT = textwrap.dedent('''\
             if _dg_consulted():  # the solution's output made the result invalid: its fault
                 report = {"details": f"Invalid result from the solution: {e}"}
                 report, exit_code = {**report, "error_type": "solution_error"}, 1
-            elif isinstance(e, _DgInvalidScore):
+            elif isinstance(e, (_DgInvalidScore, OverflowError)):  # a score no float holds
                 report = {"details": f"Verifier error: {e}", "error_type": "invalid_score"}
                 exit_code = 2
             else:

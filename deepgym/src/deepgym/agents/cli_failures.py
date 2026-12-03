@@ -8,7 +8,6 @@ first output, since the task itself set it off. Anything else is scored.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Literal
 
@@ -17,6 +16,7 @@ from pydantic import JsonValue
 from deepgym.agents.base import TASK_TRIGGERS_SAFETY
 from deepgym.agents.providers import SAFETY_BLOCK_CODE
 from deepgym.exceptions import is_provider_fault_status
+from deepgym.json_reading import read_json
 
 CallFailure = Literal['error', 'provider_error', 'setup_error', 'safety_check']
 """How a failed model call ends a CLI run (see :func:`failed_call`)."""
@@ -145,8 +145,8 @@ def _error_body(message: str) -> dict[str, JsonValue] | None:
     """Return the provider's error when *message* is an error body as the provider sent it,
     which is all Codex prints of an HTTP 400."""
     try:
-        body = json.loads(message)
-    except (ValueError, RecursionError):
+        body = read_json(message)
+    except ValueError:
         return None
     error = body.get('error') if isinstance(body, dict) else None
     return error if isinstance(error, dict) else None

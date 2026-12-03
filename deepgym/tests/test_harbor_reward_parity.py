@@ -91,7 +91,8 @@ LINES = [
     '{"score": 1.0, "passed": true, "cases": [{"score": 1.0}]}',
     '{"score": 1.0, "passed": true, "cases": [{"passed": true, "error": 5}]}',
     '{"score": 1.0, "passed": true, "cases": {"a": 1}}',
-    # Scores that are no reward.
+    '{"a": ' + '[' * 5000 + ']' * 5000 + '}',  # too deep to read on Python 3.10 and 3.11
+    # Scores that are no reward: no verdict before the read, the agent's 0 after.
     '{"score": "abc", "passed": false}',
     '{"score": "", "passed": true}',
     '{"score": [1], "passed": true}',
@@ -99,6 +100,7 @@ LINES = [
     '{"score": "NaN", "passed": true}',
     '{"score": Infinity, "passed": true}',
     '{"score": 1e400, "passed": true}',
+    '{"score": 1' + '0' * 400 + ', "passed": true}',  # a whole number no float holds
     '{"score": 2.0, "passed": true}',
     '{"score": null, "passed": true}',
     '{"passed": true, "error_type": "invalid_score"}',

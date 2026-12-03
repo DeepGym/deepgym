@@ -32,6 +32,7 @@ from deepgym.exceptions import (
     SandboxExpiredError,
     SandboxUnreachableError,
 )
+from deepgym.json_reading import read_json
 from deepgym.redaction import Scrub, redact_json, redact_output, redact_text, redactor
 
 if TYPE_CHECKING:
@@ -304,7 +305,7 @@ def execute_cli(
                 pending = ''
             for line in lines:
                 try:
-                    event = json.loads(line)
+                    event = read_json(line)
                 except ValueError:
                     continue
                 if isinstance(event, dict):

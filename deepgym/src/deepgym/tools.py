@@ -27,6 +27,7 @@ from urllib.parse import quote, quote_plus, unquote, urlencode, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr, field_validator
 
+from deepgym.json_reading import read_json
 from deepgym.redaction import base64_forms
 
 HttpMethod = Literal['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
@@ -445,7 +446,7 @@ def redact(text: str, tools: Iterable[HttpTool], *, plain: bool = False) -> str:
         return value
 
     try:
-        record = None if plain else json.loads(text)
+        record = None if plain else read_json(text)
     except ValueError:
         record = None
     if not isinstance(record, dict):

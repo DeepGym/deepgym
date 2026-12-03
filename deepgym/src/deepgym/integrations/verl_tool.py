@@ -61,7 +61,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
-import json
 import logging
 import threading
 from contextvars import ContextVar
@@ -80,6 +79,7 @@ from deepgym.exceptions import ActionError, DeepGymError, SandboxError
 from deepgym.integrations.reward import MaskedRate
 from deepgym.integrations.verl import reward_metrics
 from deepgym.integrations.verl_mask import exclude_unscored
+from deepgym.json_reading import read_json
 from deepgym.models import Action, ActionType, MultiTurnEnvironment, Observation, RunResult
 from deepgym.registry import load_environment
 from deepgym.sandbox import error_result
@@ -376,7 +376,7 @@ class DeepGymAgentLoop(ToolAgentLoop):
                     f'Unknown function {tool_call.name!r}. Available tools: {list(active)}'
                 )
             try:
-                json.loads(tool_call.arguments)
+                read_json(tool_call.arguments)
             except (ValueError, TypeError) as exc:
                 return _reject(f'Invalid JSON in arguments for {tool_call.name!r}: {exc}')
         return await super()._call_tool(tool_call, tools_kwargs, agent_data)

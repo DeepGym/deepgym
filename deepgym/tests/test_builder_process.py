@@ -1,12 +1,18 @@
 """run_cli ends every process the CLI leaves in its group, on any POSIX Python."""
 
+import contextlib
 import os
+import signal
+import subprocess
 import sys
+import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+import deepgym
 from deepgym.factory.builder_process import run_cli
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='process groups are POSIX')
@@ -16,6 +22,29 @@ subprocess.Popen([sys.executable, '-c',
                   'import pathlib, sys, time; time.sleep(3); pathlib.Path(sys.argv[1]).touch()',
                   sys.argv[1]])
 sys.exit(3)
+"""
+# A CLI that does not exit by itself. The process it starts writes a dot every 20 ms. Both
+# end after 30 s, so a test that fails leaves nothing behind for long.
+_CLI_THAT_STAYS = """import subprocess, sys, time
+tick = 'open(sys.argv[1], "a").write("."); time.sleep(0.02)'
+ticker = f'import sys, time\\nfor _ in range(1500): {tick}'
+subprocess.Popen([sys.executable, '-c', ticker, sys.argv[1]])
+time.sleep(30)
+"""
+_STOPS = ('SIGTERM', 'SIGHUP', 'SIGQUIT')
+# A headless builder: it runs the CLI in argv[1] and exits as `deepgym build` does when it is
+# interrupted. It starts as a shell starts a command, with the stop signals at their default,
+# but for the one argv[3] names: that one it ignores, as a command under nohup ignores SIGHUP.
+_BUILDER = f"""import os, signal, sys
+from pathlib import Path
+from deepgym.factory.builder_process import run_cli
+for stop in {_STOPS}:
+    signal.signal(getattr(signal, stop), signal.SIG_IGN if stop == sys.argv[3] else signal.SIG_DFL)
+argv = [sys.executable, '-c', sys.argv[1], sys.argv[2]]
+try:
+    run_cli(argv, Path.cwd(), dict(os.environ), headless=True)
+except KeyboardInterrupt:
+    sys.exit(130)
 """
 
 
@@ -29,3 +58,103 @@ def test_the_cli_group_is_killed_when_the_cli_exits(tmp_path: Path, headless: bo
     assert result.stdout == ('event\n' if headless else None)
     time.sleep(max(0.0, started + 5 - time.monotonic()))
     assert not marker.exists()  # Killed with the group before its write at 3 s.
+
+
+@contextlib.contextmanager
+def a_builder_with_its_cli_running(
+    ticks: Path, ignored: str = ''
+) -> Iterator[subprocess.Popen[bytes]]:
+    """Start a headless builder that ignores the signal *ignored*; wait for its CLI's *ticks*."""
+    with subprocess.Popen(
+        [sys.executable, '-c', _BUILDER, _CLI_THAT_STAYS, str(ticks), ignored],
+        cwd=ticks.parent,
+        # The builder imports the deepgym this test does.
+        env={**os.environ, 'PYTHONPATH': str(Path(deepgym.__file__).parents[1])},
+        stdout=subprocess.DEVNULL,
+    ) as builder:
+        started = time.monotonic()
+        while not (ticks.exists() and ticks.stat().st_size):
+            assert time.monotonic() < started + 20, 'the CLI never started'
+            time.sleep(0.02)
+        yield builder
+
+
+@pytest.mark.parametrize('stop', _STOPS)
+def test_a_headless_builder_told_to_stop_kills_the_cli_group_first(
+    tmp_path: Path, stop: str
+) -> None:
+    ticks = tmp_path / 'ticks'
+
+    with a_builder_with_its_cli_running(ticks) as builder:
+        builder.send_signal(getattr(signal, stop))
+        code = builder.wait(timeout=10)
+
+    written = ticks.stat().st_size
+    time.sleep(0.5)
+    assert ticks.stat().st_size == written  # What the CLI left running is dead, not writing.
+    assert code == 130  # The builder raised KeyboardInterrupt, as Ctrl-C does.
+
+
+def test_a_builder_started_to_ignore_a_hangup_builds_on_after_one(tmp_path: Path) -> None:
+    with a_builder_with_its_cli_running(tmp_path / 'ticks', ignored='SIGHUP') as builder:
+        builder.send_signal(signal.SIGHUP)
+        time.sleep(1)  # A builder that a hangup stops is gone in half of this.
+        building = builder.poll() is None
+        builder.send_signal(signal.SIGTERM)  # Ends the build, and its CLI with it.
+        code = builder.wait(timeout=10)
+
+    assert building
+    assert code == 130
+
+
+@pytest.fixture
+def default_stops() -> Iterator[list[signal.Signals]]:
+    """Put the stop signals at their default for one test, whatever pytest was started with."""
+    stops = [getattr(signal, stop) for stop in _STOPS]
+    before = [signal.signal(stop, signal.SIG_DFL) for stop in stops]
+    yield stops
+    for stop, handler in zip(stops, before, strict=True):
+        signal.signal(stop, handler)
+
+
+@pytest.mark.usefixtures('default_stops')
+@pytest.mark.parametrize(
+    ('headless', 'handler'), [(True, signal.default_int_handler), (False, signal.SIG_DFL)]
+)
+def test_only_a_headless_builder_takes_sigterm_while_its_cli_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, headless: bool, handler: object
+) -> None:
+    seen = []
+    wait = subprocess.Popen.wait
+
+    def look_and_wait(process: subprocess.Popen[str]) -> int:
+        seen.append(signal.getsignal(signal.SIGTERM))
+        return wait(process)
+
+    monkeypatch.setattr(subprocess.Popen, 'wait', look_and_wait)
+
+    run_cli([sys.executable, '-c', 'pass'], tmp_path, dict(os.environ), headless=headless)
+
+    assert set(seen) == {handler}  # The handler in place each time the builder waited.
+
+
+@pytest.mark.usefixtures('default_stops')
+def test_a_builder_off_the_main_thread_still_runs_its_cli(tmp_path: Path) -> None:
+    argv = [sys.executable, '-c', 'print("event")']
+    results = []
+    builder = threading.Thread(
+        target=lambda: results.append(run_cli(argv, tmp_path, dict(os.environ), headless=True))
+    )
+
+    builder.start()
+    builder.join(30)
+
+    assert [result.stdout for result in results] == ['event\n']
+
+
+def test_stop_signals_are_at_their_default_again_once_the_cli_has_exited(
+    tmp_path: Path, default_stops: list[signal.Signals]
+) -> None:
+    run_cli([sys.executable, '-c', 'pass'], tmp_path, dict(os.environ), headless=True)
+
+    assert [signal.getsignal(stop) for stop in default_stops] == [signal.SIG_DFL] * 3

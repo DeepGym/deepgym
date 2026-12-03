@@ -10,7 +10,6 @@ Use a sandbox provider (Daytona for desktops) for untrusted agents.
 from __future__ import annotations
 
 import base64
-import contextlib
 import errno
 import functools
 import json
@@ -20,7 +19,6 @@ import os
 import posixpath
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -70,6 +68,7 @@ from deepgym.models import (
     checked_score,
     is_verdict,
 )
+from deepgym.process_groups import Held, kill_group
 from deepgym.sandbox import (
     ExecutionResult,
     _extract_json_line,
@@ -303,23 +302,27 @@ class LocalBackend:
             SandboxTimeoutError: If the command exceeds *timeout* seconds, with its stdout.
         """
         proc_env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin', **(env or {})}
-        # Own process group, so background children die with the command or the session.
-        proc = subprocess.Popen(
-            ['bash', '-c', command],
-            stdin=None if data is None else subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            errors='replace',
-            cwd=self._dir,
-            env=proc_env,
-            start_new_session=True,
-        )
-        self._groups.add(proc.pid)
+        # Own process group, so background children die with the command, the session or
+        # this process.
+        with Held(['bash', '-c', command]) as held:
+            proc = subprocess.Popen(
+                held.argv,
+                stdin=None if data is None else subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors='replace',
+                cwd=self._dir,
+                env=proc_env,
+                start_new_session=True,
+                pass_fds=held.pass_fds,
+            )
+            self._groups.add(proc.pid)
+            held.release(proc.pid)
         try:
             stdout, stderr = proc.communicate(data, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
-            _kill_group(proc.pid)
+            kill_group(proc.pid)
             stdout, _ = proc.communicate()
             raise SandboxTimeoutError(f'Command exceeded {timeout}s timeout', stdout) from exc
         return VerifierOutput(proc.returncode, stdout, stderr)
@@ -387,7 +390,7 @@ class LocalBackend:
     def close(self) -> None:
         """Kill leftover background processes and delete the temp directory."""
         for group in self._groups:
-            _kill_group(group)
+            kill_group(group)
         shutil.rmtree(self._dir, ignore_errors=True)
         shutil.rmtree(self._runtime.parent, ignore_errors=True)
 
@@ -2033,13 +2036,6 @@ def _joined(output: VerifierOutput) -> ExecResult:
     """Return a command's *output* as one text: stdout, then stderr."""
     exit_code, stdout, stderr = output
     return ExecResult(exit_code, stdout + ('\n' + stderr if stderr else ''))
-
-
-def _kill_group(group: int) -> None:
-    """SIGKILL a process group; it may already be gone."""
-    # ponytail: a group id could be reused within one session's lifetime; accepted, low risk.
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(group, signal.SIGKILL)
 
 
 def _checked(what: str, result: ExecResult) -> str:

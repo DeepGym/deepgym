@@ -13,10 +13,8 @@ import binascii
 import contextlib
 import json
 import logging
-import os
 import re
 import shlex
-import signal
 import subprocess
 from uuid import uuid4
 
@@ -37,6 +35,7 @@ from deepgym.judge import (
     sandbox_uploads,
 )
 from deepgym.models import RunResult, VerifierResult, checked_score
+from deepgym.process_groups import Held, kill_group
 from deepgym.sandboxes import TRUSTED_PATH, Sandbox, SandboxDiedError, SandboxTimeoutError
 
 logger = logging.getLogger(__name__)
@@ -423,31 +422,33 @@ class LocalExecutor:
     def run(self, job: JudgeJob) -> ExecutionResult:
         """Run *job*'s verifier as a local subprocess.
 
-        If the run times out or is interrupted, the verifier and its process group are
-        killed, and the verifier reaped, as :class:`AsyncLocalExecutor` does. A timeout
-        after the judge announced the solution's start is a judged 0 (see
-        :func:`solution_timeout`).
+        However the run ends, the verifier's process group is killed, with what the
+        verifier left running, as :class:`AsyncLocalExecutor` does. So it is if this
+        process dies first (see :func:`~deepgym.process_groups.watch_group`). If the run
+        times out or is interrupted, the verifier is also reaped. A timeout after the
+        judge announced the solution's start is a judged 0 (see :func:`solution_timeout`).
 
         Raises:
             TimeoutError: If the verifier outruns its time budget before the solution starts.
             VerifierError: If the verifier prints no protocol JSON.
         """
         _validate_env_vars(job.env_vars)
-        with local_judge(job, confined=self.confined) as (argv, env, cwd):
+        with local_judge(job, confined=self.confined) as (argv, env, cwd), Held(argv) as held:
             proc = subprocess.Popen(
-                argv,
+                held.argv,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
                 cwd=cwd,
                 env=env,
                 start_new_session=True,
+                pass_fds=held.pass_fds,
             )
             try:
+                held.release(proc.pid)
                 stdout, stderr = proc.communicate(timeout=job.timeout + DEADLINE_GRACE_S)
             except BaseException as exc:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
+                kill_group(proc.pid)
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     proc.wait(timeout=DEADLINE_GRACE_S)
                 if not isinstance(exc, subprocess.TimeoutExpired):
@@ -455,6 +456,7 @@ class LocalExecutor:
                 if job.consulted_mark in _printed(exc.stdout):
                     return solution_timeout(job.timeout)
                 raise TimeoutError(f'Local verifier exceeded {job.timeout}s') from exc
+            kill_group(proc.pid)
         return judge_verdict(stdout, stderr.strip(), proc.returncode, job.consulted_mark)
 
 
@@ -464,23 +466,26 @@ class AsyncLocalExecutor:
     async def run(self, job: JudgeJob) -> ExecutionResult:
         """Run *job*'s verifier as a local subprocess without blocking the event loop.
 
-        If the run times out or is cancelled, the verifier and its process group are killed
-        first, and the verifier reaped. A timeout after the judge announced the solution's
-        start is a judged 0 (see :func:`solution_timeout`).
+        However the run ends, the verifier's process group is killed, with what the
+        verifier left running. So it is if this process dies first (see
+        :func:`~deepgym.process_groups.watch_group`). If the run times out or is
+        cancelled, the group is killed first, and the verifier reaped. A timeout after the
+        judge announced the solution's start is a judged 0 (see :func:`solution_timeout`).
 
         Raises:
             TimeoutError: If the verifier outruns its time budget before the solution starts.
             VerifierError: If the verifier prints no protocol JSON.
         """
         _validate_env_vars(job.env_vars)
-        with local_judge(job) as (argv, env, cwd):
+        with local_judge(job) as (argv, env, cwd), Held(argv) as held:
             proc = await asyncio.create_subprocess_exec(
-                *argv,
+                *held.argv,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=cwd,
                 env=env,
                 start_new_session=True,
+                pass_fds=held.pass_fds,
             )
             # Read as it comes, so what the judge printed is at hand if it times out.
             stdout, stderr = bytearray(), bytearray()
@@ -490,6 +495,7 @@ class AsyncLocalExecutor:
                     into += chunk
 
             try:
+                held.release(proc.pid)
                 reads = read(proc.stdout, stdout), read(proc.stderr, stderr)
                 await asyncio.wait_for(
                     asyncio.gather(*reads, proc.wait()), timeout=job.timeout + DEADLINE_GRACE_S
@@ -498,8 +504,7 @@ class AsyncLocalExecutor:
                 # The whole group: a child still holding the verifier's output pipes would
                 # keep the reads pending. One that left the group can still hold them, so
                 # the wait is bounded; the verifier itself is reaped as soon as it dies.
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
+                kill_group(proc.pid)
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(proc.wait(), DEADLINE_GRACE_S)
                 if not isinstance(exc, asyncio.TimeoutError):
@@ -507,6 +512,7 @@ class AsyncLocalExecutor:
                 if job.consulted_mark in _printed(bytes(stdout)):
                     return solution_timeout(job.timeout)
                 raise TimeoutError(f'Async local verifier exceeded {job.timeout}s') from exc
+            kill_group(proc.pid)
         return judge_verdict(
             stdout.decode('utf-8', errors='replace'),
             stderr.decode('utf-8', errors='replace').strip(),

@@ -1749,6 +1749,7 @@ def _watch() -> None:
     groups: set[int] = set()
     seen = False
     pending = b''
+    own = os.getpgrp()
     with selectors.DefaultSelector() as selector:
         selector.register(0, selectors.EVENT_READ)
         while True:
@@ -1757,7 +1758,10 @@ def _watch() -> None:
                 if not data:
                     break
                 *lines, pending = (pending + data).split(b'\n')
-                groups.update(int(line) for line in lines if line)
+                named = (int(line) for line in lines if line)
+                # Never its own group, nor 0 (the same), 1 (on Linux every process it may
+                # signal) or a negative id: only a group it was given.
+                groups.update(group for group in named if group > 1 and group != own)
                 seen = seen or bool(groups)
             groups = {group for group in groups if _group_exists(group)}
     if seen:  # a child that left its group (setsid) is still the sandbox user's

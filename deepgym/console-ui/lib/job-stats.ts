@@ -4,7 +4,15 @@
  */
 
 import { formatCost, formatTokens, matches, totalTokens } from './format';
-import type { JobDetail, JobEnvironmentStats, JobEpisode, JobSummary, JobTotals, Spend } from './types';
+import type {
+  ErrorTypeCount,
+  JobDetail,
+  JobEnvironmentStats,
+  JobEpisode,
+  JobSummary,
+  JobTotals,
+  Spend,
+} from './types';
 import { isActive, scoreTenth } from './verdict';
 
 /** Whether a job still has runs queued or running. */
@@ -61,14 +69,12 @@ export function outcome(episode: JobEpisode): Outcome {
 export const NO_REASON = 'no reason recorded';
 
 /** Why episodes have no verdict: each error type and how many, most frequent first. */
-function noVerdictReasons(episodes: JobEpisode[]): Record<string, number> {
+function noVerdictReasons(episodes: JobEpisode[]): ErrorTypeCount[] {
   const unjudged = episodes.filter((episode) => outcome(episode) === 'no-verdict');
   const groups = Object.groupBy(unjudged, (episode) => episode.error_type ?? NO_REASON);
-  return Object.fromEntries(
-    Object.entries(groups)
-      .map(([reason, group]) => [reason, group?.length ?? 0] as const)
-      .toSorted(([a, x], [b, y]) => y - x || a.localeCompare(b)),
-  );
+  return Object.entries(groups)
+    .map(([error_type, group]) => ({ error_type, count: group?.length ?? 0 }))
+    .toSorted((a, b) => b.count - a.count || a.error_type.localeCompare(b.error_type));
 }
 
 /**
@@ -116,8 +122,8 @@ const OUTCOME_WORDS: Record<Outcome, string> = {
  * every judged run that did not pass, so it says that: the job's own page may call some partial.
  */
 export function stripLabel(totals: JobTotals): string {
-  const why = Object.entries(totals.no_verdict_reasons ?? {})
-    .map(([reason, count]) => `${reason} ${count}`)
+  const why = (totals.no_verdict_reasons ?? [])
+    .map(({ error_type, count }) => `${error_type} ${count}`)
     .join(', ');
   return verdictSegments(totals)
     .map(({ kind, count }) => {

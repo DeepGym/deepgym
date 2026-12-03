@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
@@ -36,6 +37,7 @@ _EPISODE_COLUMNS = (
 )
 _KEY = 'job_id = ? AND environment = ? AND repeat = ?'
 _FINISHED = "status IN ('completed', 'failed')"
+_NO_VERDICT = f'{_FINISHED} AND score IS NULL'
 # An episode whose trace reported usage. Its token columns are all NULL without usage; with
 # it, only a part the provider left out (the reasoning tokens) is.
 _REPORTED = f'COALESCE({_TOKENS}) IS NOT NULL'
@@ -49,6 +51,8 @@ _GAPS = f'SUM({_FINISHED} AND usage_complete IS NOT 1)'
 # usage adds up as sum_usage adds a trace's steps: over the episodes that reported usage,
 # with a part unknown once one of them left it out, and no cost once one of them has none.
 # As on a trace, there is no cost either while some usage is missing.
+# no_verdict_reasons is the error type of each episode without a verdict, as a JSON list
+# that _totals counts: GROUP_CONCAT leaves out the NULL every other episode gives.
 _TOTALS = (
     'COUNT(*) AS episode_count, '
     f'SUM({_FINISHED}) AS finished, '
@@ -57,7 +61,10 @@ _TOTALS = (
     "SUM(status = 'cancelled') AS cancelled, "
     f'SUM({_FINISHED} AND score IS NOT NULL) AS judged, '
     'SUM(passed IS 1) AS passed, '
-    f'SUM({_FINISHED} AND score IS NULL) AS no_verdict, '
+    'SUM(passed IS 0 AND score > 0) AS partial, '
+    f'SUM({_NO_VERDICT}) AS no_verdict, '
+    f"'[' || IFNULL(GROUP_CONCAT(CASE WHEN {_NO_VERDICT} THEN json_quote(error_type) END), '') "
+    "|| ']' AS no_verdict_reasons, "
     'AVG(score) AS mean_score, '
     + ''.join(
         f'CASE WHEN SUM({_REPORTED} AND {name} IS NULL) = 0 THEN SUM({name}) END AS {name}, '
@@ -266,7 +273,7 @@ class JobStore:
             **job.model_dump(),
             episodes=[JobEpisode.model_validate(_fields(row)) for row in episodes],
             environment_stats=sorted(
-                (JobEnvironmentStats.model_validate(_fields(row)) for row in stats),
+                (JobEnvironmentStats.model_validate(_totals(row)) for row in stats),
                 key=lambda row: order[row.environment],
             ),
         )
@@ -285,7 +292,7 @@ def _summaries(
     return [
         JobSummary.model_validate(
             {
-                **_fields(row),
+                **_totals(row),
                 'environments': json.loads(row['environments']),
                 'prices': None if row['prices'] is None else json.loads(row['prices']),
             }
@@ -300,3 +307,12 @@ def _fields(row: sqlite3.Row) -> dict[str, object]:
     tokens = {name: fields.pop(name) for name in JOB_TOKEN_COLUMNS}
     fields['usage'] = tokens if any(count is not None for count in tokens.values()) else None
     return fields
+
+
+def _totals(row: sqlite3.Row) -> dict[str, object]:
+    """Return a ``_TOTALS`` row as model fields, ``no_verdict_reasons`` counted per error
+    type: most frequent first, then by error type, as ``RunStats.error_types`` is ordered."""
+    counts = Counter(json.loads(row['no_verdict_reasons']))
+    ordered = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+    reasons = [{'error_type': error_type, 'count': count} for error_type, count in ordered]
+    return {**_fields(row), 'no_verdict_reasons': reasons}

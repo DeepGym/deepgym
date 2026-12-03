@@ -86,12 +86,12 @@ export const WAITING = job({
 const without = <T extends object>(from: T, fields: readonly string[]): T =>
   Object.fromEntries(Object.entries(from).filter(([field]) => !fields.includes(field))) as T;
 
-const TOTALS_NOT_SENT = ['usage', 'cost_usd', 'usage_complete', 'partial', 'no_verdict_reasons'];
+const TOTALS_NOT_SENT = ['usage', 'cost_usd', 'usage_complete'];
 const EPISODE_NOT_SENT = ['steps', 'usage', 'cost_usd', 'usage_complete'];
 
 /**
- * A job as the server sends it today: without the step counts, usage, cost, partial count and no
- * verdict reasons the jobs above carry for the day it sends them (`lib/types.ts` marks each).
+ * A job as a server sends it that records no usage: without the step counts, usage and cost the
+ * jobs above carry (`lib/types.ts` marks each). Its partial count and no verdict reasons are sent.
  */
 export const asSent = (job: JobDetail): JobDetail => ({
   ...without(job, TOTALS_NOT_SENT),

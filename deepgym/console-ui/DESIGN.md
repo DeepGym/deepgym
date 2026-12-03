@@ -106,6 +106,9 @@ Rules for the vendored parts:
 
 - Use only the props in the part's file. Do not edit a vendored file and do not restyle a part from
   outside with classes. A look that needs changing changes in the tokens (section 2).
+- One fault of a part is switched off from outside, in `app/globals.css`: a button's label and icon
+  show at once. The part blurs them in on every first paint, which it does not mean to, and a first
+  paint cannot be told from a changed label out there. The rule goes when the part stops.
 - Do not import `components/base/*` for anything in the tables above.
 - One file per type. A part comes in with its first importer and goes with its last, and a clean
   variant that comes in for a type with a plain file takes that file out in the same change.

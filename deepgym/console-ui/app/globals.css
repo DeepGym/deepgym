@@ -358,6 +358,18 @@ body {
   --ui-icbc-icon: var(--color-text-secondary);
 }
 
+/*
+ * A button's label and icon show at once. The part fades and blurs them in when they change and
+ * means to leave the first paint alone, so it marks itself ready one render after it mounts. But
+ * an animation starts the moment its rule begins to apply, so every label on a page would blur in
+ * for half a second on each load and on each move to another page. A first paint cannot be told
+ * from a change out here, so this is what the part does for the two under reduced motion, for all.
+ * `button` lifts the rule over the part's own, whichever style sheet comes last.
+ */
+button.ui-buttonc[data-ready] :is(.ui-buttonc__label, .ui-buttonc__icon) {
+  animation: none;
+}
+
 .recharts-wrapper {
   direction: ltr;
 }

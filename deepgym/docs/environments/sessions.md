@@ -43,7 +43,9 @@ print(result.score, result.has_verdict)
   graded on the state it reached, with `truncated` set on the result and its trace. Each
   action has `timeout_per_step` seconds (default 30); setup has `setup_timeout`
   (default 120).
-- `trajectory` holds every (observation, action) pair and the step rewards.
+- `trajectory` holds every (observation, action) pair and the step rewards. Without a
+  step verifier each step's reward is a placeholder 0.0, and `trajectory.step_verified`
+  is False to say so.
 - One session runs one episode; open a new one per episode. Concurrent calls on a session
   queue up.
 

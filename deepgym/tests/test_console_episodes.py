@@ -7,11 +7,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from deepgym import DeepGym
 from deepgym.console import record_episode
 from deepgym.console.db import connect
 from deepgym.console.episode_store import EpisodeStore
 from deepgym.console.schemas import EpisodeCreate
-from deepgym.models import Action, Observation, RunResult, Trajectory
+from deepgym.models import Action, MultiTurnEnvironment, Observation, RunResult, Trajectory
 from deepgym.traces import Trace
 from tests.console_client import make_client
 from tests.trace_samples import graded_trace, imported_trace
@@ -135,13 +136,47 @@ def test_trace_a_step_verifier_graded_replays_its_step_rewards(
     assert _rewards(client, episode_id) == [0.5, 0.5, None]
 
 
+@pytest.mark.parametrize(
+    ('step_verified', 'rewards'),
+    [
+        (False, [None, None, None]),  # its step rewards are the session's placeholders
+        (True, [0.25, 0.25, None]),
+        (None, [0.25, 0.25, None]),  # built by hand or by an older deepgym: as recorded
+    ],
+)
+def test_a_trajectory_no_step_verifier_graded_is_stored_without_step_rewards(
+    client: TestClient, step_verified: bool | None, rewards: list[float | None]
+) -> None:
+    trajectory = _trajectory().model_copy(update={'step_verified': step_verified})
+    body = {'environment': 'signup_form', 'trajectory': trajectory.model_dump(mode='json')}
+
+    episode_id = client.post('/api/episodes', json=body).json()['id']
+
+    assert _rewards(client, episode_id) == rewards
+
+
+def test_a_session_without_a_step_verifier_is_recorded_without_step_rewards(
+    client: TestClient, db: Path
+) -> None:
+    env = MultiTurnEnvironment(task='Write hello to out.txt', final_verifier_code='print(1.0)\n')
+    with DeepGym(mode='local').session(env) as session:
+        session.start()
+        session.step(Action(action_type='bash', content='echo hello > out.txt'))
+    assert session.trajectory.step_rewards == [0.0]  # a placeholder: nothing graded the step
+
+    episode_id = record_episode(session.trajectory, environment='write_out', db_path=db)
+
+    assert _rewards(client, episode_id) == [None]
+
+
 def test_an_episode_an_older_deepgym_stored_replays_its_trace_step_rewards(
     client: TestClient, db: Path
 ) -> None:
     """An older deepgym stored placeholder 0s as the step rewards of a trace no step verifier
     graded, and of one imported without its step verifier's fingerprint. The replay takes
     the rewards from the trace stored with the episode instead."""
-    placeholders = _unverified().to_trajectory()
+    # Its trajectories did not say whether a step verifier graded them.
+    placeholders = _unverified().to_trajectory().model_copy(update={'step_verified': None})
     assert placeholders.step_rewards == [0.0, 0.0]
     episode = EpisodeCreate(trajectory=placeholders, result=graded_trace().result)
     store = EpisodeStore(db)

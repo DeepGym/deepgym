@@ -1145,7 +1145,7 @@ class Session:
     def __init__(self, env: MultiTurnEnvironment, backend: SessionBackend) -> None:
         self._env = env
         self._backend = backend
-        self._trajectory = Trajectory()
+        self._trajectory = Trajectory(step_verified=bool(env.step_verifier_code))
         self._obs: Observation | None = None
         self._step = 0
         self._done = False

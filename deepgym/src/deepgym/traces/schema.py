@@ -519,22 +519,22 @@ class Trace(BaseModel):
         the episode never ended, so a replay shows it; a session sets it only at the end.
 
         Rewards match a session's own trajectory: each step counts 0 when no step verifier
-        graded the trace (:attr:`step_verified`), and a step that failed, or whose step
-        verifier failed, has no step reward at all, so nothing is appended for it (it ended
-        the episode without a verdict). Rewards stay on their own steps: older traces could
-        go on past such a step, and their later rewards are left out rather than shifted onto
-        earlier actions.
+        graded the trace (:attr:`step_verified`, which the trajectory carries too), and a
+        step that failed, or whose step verifier failed, has no step reward at all, so
+        nothing is appended for it (it ended the episode without a verdict). Rewards stay on
+        their own steps: older traces could go on past such a step, and their later rewards
+        are left out rather than shifted onto earlier actions.
         """
+        verified = self.step_verified
         applied = [step for step in self.steps if step.applied]
         if self.initial_observation is None or not applied:
-            return Trajectory(final_observation=self.initial_observation)
+            return Trajectory(final_observation=self.initial_observation, step_verified=verified)
         pairs: list[tuple[Observation, Action]] = []
         shown = self.initial_observation
         for step in applied:
             pairs.append((shown, step.action))
             if step.observation is not None:
                 shown = step.observation
-        verified = self.step_verified
         rewards: list[float] = []
         for step in applied:
             reward = step.reward if verified else None if step.error else 0.0
@@ -547,6 +547,7 @@ class Trace(BaseModel):
             # The session's running total: sum() rounds differently from Python 3.12 on.
             total_reward=functools.reduce(operator.add, rewards, 0.0),
             step_rewards=rewards,
+            step_verified=verified,
         )
 
 

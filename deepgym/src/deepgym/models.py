@@ -588,6 +588,12 @@ class Trajectory(BaseModel):
     """Per-step reward values. A step whose verifier gave no verdict ends the episode
     without one, so a failed episode has one reward fewer than steps."""
 
+    step_verified: bool | None = None
+    """Whether the episode had a step verifier to grade its steps. False means it had none:
+    every value in ``step_rewards`` is a placeholder 0, not a reward, and ``total_reward``
+    is their sum. None means the trajectory does not say (built by hand, or by an older
+    deepgym): its rewards are taken as recorded."""
+
 
 class VolumeMount(BaseModel):
     """One provider volume mounted at an absolute path inside the sandbox."""

@@ -93,7 +93,8 @@ class EpisodeStore:
         """Store an episode, and the *trace* it came from if any.
 
         Its screenshots are decoded and kept per frame. A trace no step verifier graded
-        keeps no step rewards: its trajectory's 0s are placeholders, not rewards.
+        keeps no step rewards, and neither does a trajectory that says none graded it
+        (``step_verified`` False): those 0s are placeholders, not rewards.
 
         Raises:
             binascii.Error: If an observation's screenshot isn't valid base64.
@@ -396,7 +397,9 @@ def split_frames(trajectory: Trajectory) -> tuple[list[Frame], dict[int, bytes]]
     """Turn a trajectory into replay frames plus each frame's decoded screenshot.
 
     Frame *i* is the observation the agent acted on at step *i*, that action and its
-    reward; the final observation, if any, is one more frame with no action.
+    reward; the final observation, if any, is one more frame with no action. A trajectory
+    that says no step verifier graded it (``step_verified`` False) gives no frame a reward:
+    its step rewards are placeholder 0s. One that doesn't say keeps them as recorded.
 
     Raises:
         binascii.Error: If a screenshot isn't valid base64.
@@ -404,12 +407,13 @@ def split_frames(trajectory: Trajectory) -> tuple[list[Frame], dict[int, bytes]]
     shown = [*trajectory.steps]
     if trajectory.final_observation is not None:
         shown.append((trajectory.final_observation, None))
+    rewards = [] if trajectory.step_verified is False else trajectory.step_rewards
     frames: list[Frame] = []
     screenshots: dict[int, bytes] = {}
     for index, (observation, action) in enumerate(shown):
         if observation.screenshot:
             screenshots[index] = base64.b64decode(observation.screenshot, validate=True)
-        has_reward = action is not None and index < len(trajectory.step_rewards)
+        has_reward = action is not None and index < len(rewards)
         frames.append(
             Frame(
                 index=index,
@@ -417,7 +421,7 @@ def split_frames(trajectory: Trajectory) -> tuple[list[Frame], dict[int, bytes]]
                 done=observation.done,
                 metadata=observation.metadata,
                 action=action,
-                reward=trajectory.step_rewards[index] if has_reward else None,
+                reward=rewards[index] if has_reward else None,
                 has_screenshot=bool(observation.screenshot),
             )
         )

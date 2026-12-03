@@ -71,7 +71,9 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   without its step verifier's fingerprint; replaying an episode they recorded reads the
   rewards from the trace stored with it. `total_reward` stays the sum as recorded, so it
   is 0.0 for those episodes and for any trace no step verifier graded. An episode recorded
-  from a bare trajectory keeps its rewards as recorded.
+  from a bare trajectory goes by the trajectory's `step_verified`. False, which a session
+  sets for an environment with no step verifier, stores no step reward. A trajectory that
+  doesn't say (built by hand, or by an older version) keeps its rewards as recorded.
 
   `GET /api/episodes/{id}` returns the frames, the result and, under `trace`, the trace
   the episode was recorded from. It is the copy stored with that episode, not the merge of

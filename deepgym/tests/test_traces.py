@@ -1184,6 +1184,23 @@ class TestCapture:
 
         assert load_trace(tr.path).to_trajectory().step_rewards == [0.0]
 
+    @pytest.mark.parametrize(
+        ('verifier', 'verified'),
+        [(STEP_VERIFIER, True), ('', False)],
+        ids=['step-verifier', 'none'],
+    )
+    def test_a_trajectory_says_whether_a_step_verifier_graded_it(
+        self, dg: DeepGym, verifier: str, verified: bool
+    ) -> None:
+        env = WRITE_ENV.model_copy(update={'step_verifier_code': verifier})
+
+        with dg.trace(env, AGENT) as tr:
+            tr.start()
+            tr.step(Action(action_type='bash', content='echo one'))
+
+        assert tr.trajectory.step_verified is verified
+        assert load_trace(tr.path).to_trajectory().step_verified is verified
+
     def test_malformed_step_verifier_error_type_keeps_the_step(self, dg: DeepGym) -> None:
         verifier = 'print(\'{"score": 0.5, "error_type": []}\')\n'
         env = WRITE_ENV.model_copy(update={'step_verifier_code': verifier})

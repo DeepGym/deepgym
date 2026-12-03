@@ -9,6 +9,7 @@ import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FilterSelect } from '@/components/ui/filter-select';
 import { Loading } from '@/components/ui/loading';
+import { NameLine } from '@/components/ui/name-column';
 import { TableLoadError } from '@/components/ui/not-loaded';
 import { PageHeader } from '@/components/ui/page-header';
 import { VerdictBadge } from '@/components/ui/status-badge';
@@ -69,9 +70,7 @@ const columns: ColumnDef<EpisodeSummary>[] = [
     id: 'environment',
     accessorKey: 'environment',
     header: 'Environment',
-    cell: ({ row }) => (
-      <span title={row.original.environment || undefined}>{row.original.environment || 'unnamed'}</span>
-    ),
+    cell: ({ row }) => <NameLine text={row.original.environment || 'unnamed'} className="block" />,
     meta: { className: `${NAME_CELL} font-mono text-text-primary` },
   },
   {

@@ -1,5 +1,6 @@
 import { CopyButton } from '@/components/ui/copy-button';
 import { RowControl } from '@/components/ui/data-table';
+import { NameLine } from '@/components/ui/name-column';
 import { shortId } from '@/lib/trace';
 import type { TraceRow } from '@/lib/types';
 
@@ -33,13 +34,12 @@ export function traceTitle({ model, agent, title }: Pick<TraceRow, 'model' | 'ag
 }
 
 /**
- * A trace's environment in a table row (`environmentName`). Hover shows the whole of a name the
- * column cut. A trace with no name shows the start of its id, and where nothing hovers the button
- * beside it copies the whole of it.
+ * A trace's environment in a table row (`environmentName`), a `NameLine`. A trace with no name
+ * shows the start of its id, and where nothing hovers the button beside it copies the whole of it.
  */
 export function TraceNameCell({ trace }: { trace: Pick<TraceRow, 'id' | 'title'> }) {
   const name = environmentName(trace.title);
-  if (name) return <span title={name}>{name}</span>;
+  if (name) return <NameLine text={name} className="block" />;
   return (
     <span className="inline-flex items-center gap-1 align-middle">
       <span className="font-mono" title={trace.id}>

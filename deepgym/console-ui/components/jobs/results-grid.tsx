@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useId } from 'react';
 import { HoverCard } from '@/components/affect/hover-card-clean';
+import { NameLine } from '@/components/ui/name-column';
 import { JudgedScore, NoVerdictCount, RunVerdictBadge, statusLabel } from '@/components/ui/status-badge';
 import { formatDuration, formatPercent, formatScore } from '@/lib/format';
 import { episodeName, outcome } from '@/lib/job-stats';
@@ -154,7 +155,7 @@ export function ResultsGrid({ job }: { job: JobDetail }) {
               const runs = byEnvironment.get(stats.environment) ?? [];
               return (
                 <tr key={stats.environment} className="border-b border-separator-border last:border-0">
-                  {/* In a narrow card it takes the room the two figures leave, and a long name is cut. */}
+                  {/* In a narrow card it takes the room the two figures leave; the name is a `NameLine`. */}
                   <th
                     scope="row"
                     className={cx(
@@ -163,9 +164,7 @@ export function ResultsGrid({ job }: { job: JobDetail }) {
                       '@max-[40rem]:w-full @max-[40rem]:max-w-0 @max-[40rem]:py-1.5',
                     )}
                   >
-                    <span title={stats.environment} className="block truncate">
-                      {stats.environment}
-                    </span>
+                    <NameLine text={stats.environment} className="block" />
                     <span className="mt-1 hidden flex-wrap gap-x-2 gap-y-1 font-sans text-body-2-regular whitespace-normal @max-[40rem]:flex">
                       {runs.map((episode) => (
                         <EpisodeCell key={episode.repeat} episode={episode} />

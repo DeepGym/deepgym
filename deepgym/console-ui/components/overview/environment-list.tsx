@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { NameLine } from '@/components/ui/name-column';
 import { TableLoadError } from '@/components/ui/not-loaded';
 import { KindBadge } from '@/components/ui/status-badge';
 import type { EnvironmentSummary } from '@/lib/types';
@@ -21,7 +22,7 @@ const columns: ColumnDef<EnvironmentSummary>[] = [
     id: 'id',
     accessorKey: 'id',
     header: 'Environment',
-    cell: ({ row }) => <span title={row.original.id}>{row.original.id}</span>,
+    cell: ({ row }) => <NameLine text={row.original.id} className="block" />,
     meta: { className: `${NAME_CELL} font-mono text-text-primary` },
   },
   {

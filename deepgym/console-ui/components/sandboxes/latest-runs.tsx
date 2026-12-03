@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { AllLink } from '@/components/ui/all-link';
 import { Card } from '@/components/ui/card';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
+import { NameLine } from '@/components/ui/name-column';
 import { TableLoadError } from '@/components/ui/not-loaded';
 import { RunVerdictBadge } from '@/components/ui/status-badge';
 import { formatDuration, timeAgo } from '@/lib/format';
@@ -22,7 +23,7 @@ const columns: ColumnDef<RunSummary>[] = [
     id: 'environment',
     header: 'Environment',
     enableSorting: false,
-    cell: ({ row }) => <span title={row.original.environment}>{row.original.environment}</span>,
+    cell: ({ row }) => <NameLine text={row.original.environment} className="block" />,
     meta: { className: `${NAME_CELL} font-mono text-text-primary` },
   },
   {

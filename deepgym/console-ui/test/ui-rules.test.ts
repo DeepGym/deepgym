@@ -38,6 +38,17 @@ describe('ui rules (DESIGN.md)', () => {
     expect(files.length).toBeGreaterThan(50);
   });
 
+  test('a name in a table is a NameLine, never an element that repeats its text as its own title', () => {
+    // Over whole files of tables (their columns, or a row header written by hand): such an element
+    // often spans lines, and may carry a class or be a link.
+    const repeated = /<(\w+)\s[^>]*?\btitle=\{([^}]+)\}[^>]*>\s*\{\2\}\s*<\/\1>/g;
+    const tables = files.filter(({ lines }) => lines.some((line) => /ColumnDef<|scope="row"/.test(line)));
+    const found = tables.flatMap(({ path, lines }) =>
+      [...lines.join('\n').matchAll(repeated)].map((match) => `${path}: ${match[0].replace(/\s+/g, ' ')}`),
+    );
+    expect(found).toEqual([]);
+  });
+
   test('type sizes come from the tokens, never text-[Npx]', () => {
     expect(violations(/\btext-\[\d/)).toEqual([]);
   });

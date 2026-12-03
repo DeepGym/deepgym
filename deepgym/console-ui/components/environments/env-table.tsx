@@ -9,6 +9,7 @@ import { Dash } from '@/components/ui/dash';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { NameLine } from '@/components/ui/name-column';
 import { TableLoadError } from '@/components/ui/not-loaded';
 import { ScoreChip, VerdictBadge } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
@@ -104,12 +105,10 @@ const columns: ColumnDef<EnvRow>[] = [
     accessorKey: 'name',
     header: 'Environment',
     cell: ({ row }) => (
-      // The name, then the id and facts on a quiet second line. Each takes the room the column
-      // has and ends in an ellipsis past it, with the whole value in its title.
+      // The name (a `NameLine`), then the id and facts on a quiet second line, which takes the room
+      // the column has and ends in an ellipsis past it, with the whole value in its title.
       <span className="flex flex-col">
-        <span title={row.original.name} className="truncate text-body-2-medium text-text-primary">
-          {row.original.name}
-        </span>
+        <NameLine text={row.original.name} className="text-body-2-medium text-text-primary" />
         <span
           title={`${row.original.id} · ${facts(row.original)}`}
           className="truncate text-caption-1-regular text-text-tertiary"

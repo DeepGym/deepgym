@@ -8,6 +8,7 @@ import { Badge } from '@/components/affect/badge-clean';
 import { DropdownMenu } from '@/components/affect/dropdown-menu-clean';
 import { IconButton } from '@/components/affect/icon-button-clean';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
+import { NameLine } from '@/components/ui/name-column';
 import { timeAgo } from '@/lib/format';
 import type { RunningSandbox } from '@/lib/types';
 
@@ -58,14 +59,14 @@ export function SandboxTable({
       id: 'id',
       accessorKey: 'id',
       header: 'Name',
-      cell: ({ row }) => <span title={row.original.id}>{row.original.id}</span>,
+      cell: ({ row }) => <NameLine text={row.original.id} className="block" />,
       meta: { className: `${NAME_CELL} font-mono text-text-primary @min-[56rem]:w-2/5` },
     },
     {
       id: 'image',
       accessorKey: 'image',
       header: 'Image',
-      cell: ({ row }) => <span title={row.original.image}>{row.original.image}</span>,
+      cell: ({ row }) => <NameLine text={row.original.image} className="block" />,
       meta: { className: 'w-1/3 max-w-0 truncate font-mono text-text-secondary', hideBelow: '56rem' },
     },
     {

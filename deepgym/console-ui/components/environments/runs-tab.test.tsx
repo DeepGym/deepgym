@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { TracePage, TraceRow } from '@/lib/types';
-import { cleanup, pageText, render, settle } from '@/test/dom';
+import { cleanup, isNameLine, pageText, render, settle } from '@/test/dom';
 import { serve, TRACES } from '@/test/environment-detail';
 import { navigation } from '@/test/navigation';
 import { row, UNJUDGED } from '@/test/traces';
@@ -93,4 +93,12 @@ test("an environment's page counts the attempts against that environment's own s
   await settle();
 
   expect(pageText()).toContain("1 attempt took more steps than this environment's step limit of 20.");
+});
+
+test('every line of a name on the tab wraps whole in a narrow table, as on a task set board', async () => {
+  await show([trace('t1', 'opus', { score: 1 }), trace('t2', 'opus', UNJUDGED)]);
+
+  // Who, in the leaderboard and in the list of attempts, and the line of facts under the leader.
+  expect(isNameLine('opus')).toBe(true);
+  expect(isNameLine('opus-agent · 2 attempts · 1 no verdict')).toBe(true);
 });

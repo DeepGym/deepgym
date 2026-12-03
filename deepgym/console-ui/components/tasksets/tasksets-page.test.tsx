@@ -9,6 +9,7 @@ import {
   cleanup,
   click,
   fakeFetch,
+  isNameLine,
   phone,
   render,
   rowText,
@@ -66,6 +67,27 @@ test('lists task sets with attempts and the best model, and opens one', async ()
 
   await click(document.querySelector('[role="row"][data-key="t1"]'));
   expect(navigation.router.push.mock.calls).toEqual([['/tasksets/detail/?id=t1']]);
+});
+
+test("a set's name, its best model and that model's agent wrap in a narrow list, like the names of a leaderboard", async () => {
+  const agent = 'react-shell-with-file-tools';
+  const best = taskset('t1', {
+    attempts: 12,
+    best_model: {
+      kind: 'model',
+      agent,
+      model: 'demo-model-a',
+      id: JSON.stringify(['model', agent, 'demo-model-a']),
+    },
+    best_mean_score: 0.75,
+  });
+  fakeFetch((url) => (url.startsWith('/api/tasksets?') ? page([best]) : undefined));
+  await render(<TaskSetsPage />);
+  await settle();
+
+  // In a table from 20rem to 40rem wide: a line that could not wrap would widen its column with a
+  // long name and take the room of the set's own name.
+  for (const name of ['Set t1', 'demo-model-a', agent]) expect(isNameLine(name)).toBe(true);
 });
 
 test('asks for its first page; a set with attempts but nothing judged shows a dash for its best model, never a zero score', async () => {

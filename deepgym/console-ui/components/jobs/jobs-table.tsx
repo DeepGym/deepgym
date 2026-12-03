@@ -4,6 +4,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable, NAME_CELL, type Paging } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { NameLine } from '@/components/ui/name-column';
 import { TableLoadError } from '@/components/ui/not-loaded';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { formatPercent, formatScore, timeAgo } from '@/lib/format';
@@ -28,7 +29,7 @@ const columns: ColumnDef<JobSummary>[] = [
     header: 'Job',
     cell: ({ row }) => {
       const title = jobTitle(row.original);
-      return <span title={title}>{title}</span>;
+      return <NameLine text={title} className="block" />;
     },
     meta: { className: `${NAME_CELL} text-body-2-medium` },
   },

@@ -1,16 +1,52 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { cx } from '@/utils/cx';
 import { NAME_CELL } from './data-table';
 
 /**
- * The environment column of a table of runs: it takes the spare room, and a name that does not
- * fit is cut, whole in its tooltip.
+ * A word of a name with the separators that end it: `web_`, `shell-`, `cyber/`. A dot ends none,
+ * so a version such as 4.1 stays in one piece.
+ */
+const WORD = /[^_\-/]+[_\-/]*|[_\-/]+/g;
+
+/**
+ * A line of a name cell. With room it is cut to one line, whole in its tooltip. A table from 20rem
+ * to 40rem wide wraps it instead and shows it whole: a phone has no hover to read a tooltip, and
+ * two names that start the same would read the same there. Wrapped, it breaks between the words
+ * of the name before it breaks inside one; what the line says stays the same. The lower bound is
+ * the leaderboard's, whose line has room for a few letters in a table narrower than 20rem, too
+ * little to wrap a name in. Every line follows it: below it a line stays on one line, so a
+ * leaderboard's rows that start the same read the same there, and a column as wide as its name,
+ * as in the Task sets list, grows with it.
+ */
+export function NameLine({ text, className }: { text: string; className?: string }) {
+  return (
+    <span
+      title={text}
+      className={cx(
+        'truncate @min-[20rem]:@max-[40rem]:wrap-anywhere @min-[20rem]:@max-[40rem]:whitespace-normal',
+        className,
+      )}
+    >
+      {(text.match(WORD) ?? [text]).map((word, index) => (
+        <Fragment key={index}>
+          {/* A browser breaks at a `wbr` even on a line that is cut, so only a line that wraps has one. */}
+          {index > 0 && <wbr className="hidden @min-[20rem]:@max-[40rem]:inline" />}
+          {word}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The environment column of a table of runs: it takes the spare room, and its name is a `NameLine`.
  */
 export const environmentColumn = <T extends { environment: string }>(): ColumnDef<T> => ({
   id: 'environment',
   accessorKey: 'environment',
   header: 'Environment',
-  cell: ({ row }) => <span title={row.original.environment}>{row.original.environment}</span>,
+  cell: ({ row }) => <NameLine text={row.original.environment} className="block" />,
   meta: { className: `${NAME_CELL} font-mono text-body-2-medium text-text-primary` },
 });
 
@@ -18,7 +54,8 @@ export const environmentColumn = <T extends { environment: string }>(): ColumnDe
  * The name column of a table that has a Details column of long text. With room the details have
  * the spare width, so the name keeps to its own. A table too narrow for the Details column
  * (`hideBelow: '40rem'` on it) is left with the name and the verdict: there the name takes the
- * room, as `NAME_CELL` does, and says the details under it, whole and wrapped.
+ * room, as `NAME_CELL` does, and says the details under it, whole and wrapped. The name is a
+ * `NameLine`.
  */
 export function nameWithDetails<T extends { name: string }>(
   header: string,
@@ -30,7 +67,7 @@ export function nameWithDetails<T extends { name: string }>(
     header,
     cell: ({ row }) => (
       <>
-        <span title={row.original.name}>{row.original.name}</span>
+        <NameLine text={row.original.name} className="block" />
         <span className="hidden font-sans wrap-anywhere whitespace-pre-wrap text-text-secondary @max-[40rem]:block">
           {details(row.original)}
         </span>

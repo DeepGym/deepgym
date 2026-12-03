@@ -1,3 +1,4 @@
+import { NameLine } from '@/components/ui/name-column';
 import type { Solver } from '@/lib/types';
 import { cx } from '@/utils/cx';
 
@@ -12,8 +13,8 @@ export const modelLabel = (solver: Solver): string => solver.model ?? solver.age
 /**
  * Who made attempts: the model, then on a line of its own the agent its traces name, or which
  * directly run solution it is (never a model). The second line always shows: where two rows have
- * the same model, or none was recorded, the agent is all that tells them apart. A line that does
- * not fit is cut, whole in its tooltip.
+ * the same model, or none was recorded, the agent is all that tells them apart. With room a line
+ * that does not fit is cut, whole in its tooltip; a narrow table wraps it (`NameLine`).
  */
 export function SolverName({ solver }: { solver: Solver }) {
   const name = solver.kind === 'model' ? solver.model : SOLUTION[solver.kind];
@@ -21,14 +22,11 @@ export function SolverName({ solver }: { solver: Solver }) {
   const note = direct ? 'direct runs' : solver.agent;
   return (
     <span className={cx('flex min-w-0 flex-col', !direct && 'font-mono')}>
-      <span title={name ?? undefined} className="truncate text-body-2-medium text-text-primary">
-        {name ?? <span className="text-text-tertiary">model not recorded</span>}
-      </span>
-      {note && (
-        <span title={note} className="truncate text-caption-1-regular text-text-tertiary">
-          {note}
-        </span>
-      )}
+      <NameLine
+        text={name ?? 'model not recorded'}
+        className={cx('text-body-2-medium', name === null ? 'text-text-tertiary' : 'text-text-primary')}
+      />
+      {note && <NameLine text={note} className="text-caption-1-regular text-text-tertiary" />}
     </span>
   );
 }

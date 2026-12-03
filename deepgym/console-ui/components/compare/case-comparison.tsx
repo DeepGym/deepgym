@@ -6,6 +6,7 @@ import { Badge } from '@/components/affect/badge-clean';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { NameLine } from '@/components/ui/name-column';
 import { LoadError } from '@/components/ui/not-loaded';
 import { useApi } from '@/lib/api';
 import type { RunDetail, RunSummary } from '@/lib/types';
@@ -40,7 +41,7 @@ const caseColumns: ColumnDef<CaseDiff>[] = [
     id: 'case',
     accessorKey: 'id',
     header: 'Case',
-    cell: ({ row }) => <span title={row.original.id}>{row.original.id}</span>,
+    cell: ({ row }) => <NameLine text={row.original.id} className="block" />,
     meta: { className: `${NAME_CELL} font-mono text-text-primary` },
   },
   sideColumn('a'),

@@ -5,6 +5,7 @@ import {
   bodyRows,
   cellTexts,
   cleanup,
+  click,
   columnHeaders as heads,
   render,
   rowCells,
@@ -60,6 +61,39 @@ test('models with no name recorded are told apart by their agents, each on a lin
     expect(lines?.firstElementChild?.textContent).toBe('model not recorded');
     expect(lines?.className.split(' ')).toContain('flex-col');
     expect(lines?.className).not.toMatch(/overflow-hidden|flex-wrap/);
+  }
+});
+
+test('the name lines of a leaderboard are set to wrap in a narrow table, at their separators first', async () => {
+  const model = 'demo-model-4.1';
+  const agents = ['react-shell-with-file-tools', 'react-shell-with-browser-tools'];
+  const judged = totals({ attempts: 1, judged: 1, passed: 1, mean_score: 1 });
+  const sameModel = (agent: string) =>
+    row({ kind: 'model', agent, model, id: JSON.stringify(['model', agent, model]) }, judged, judged, judged);
+  await render(<LeaderboardTable board={{ rows: agents.map(sameModel), unreadable_traces: 0 }} />);
+  await click(bodyRows()[0]);
+
+  // A phone has no hover to read the tooltip of a cut line, and these two rows are cut alike. This
+  // reads the classes and the break places only, since a test has no layout: that a narrow table
+  // then shows each line whole, and one with room cuts it, is for the screenshots at 390 and 1280.
+  // The table that wraps is under 40rem wide and no narrower than 20rem, where a line has no room.
+  const wrapping = '@min-[20rem]:@max-[40rem]:';
+  for (const name of [model, ...agents, 'coin_change', 'cyber/web_path_traversal_toy']) {
+    const line = document.querySelector(`[title="${name}"]`);
+    expect(line?.textContent).toBe(name);
+    expect(line?.className.split(' ')).toEqual(
+      expect.arrayContaining(['truncate', `${wrapping}whitespace-normal`, `${wrapping}wrap-anywhere`]),
+    );
+  }
+  // A break place after each `-`, `_` and `/` but the last, and none at a dot: 4.1 stays whole.
+  const breaks = (name: string) =>
+    document.querySelector(`[title="${name}"]`)?.querySelectorAll('wbr').length;
+  expect(breaks(model)).toBe(2);
+  expect(breaks('react-shell-with-file-tools')).toBe(4);
+  expect(breaks('cyber/web_path_traversal_toy')).toBe(4);
+  // A break place is there in that table only: anywhere else it would wrap a line that is cut.
+  for (const place of document.querySelectorAll('wbr')) {
+    expect(place.className.split(' ').toSorted()).toEqual([`${wrapping}inline`, 'hidden']);
   }
 });
 
@@ -121,10 +155,10 @@ test('a narrow leaderboard keeps the mean that orders its rows under each name, 
   await render(<LeaderboardTable board={board} />);
 
   /** The line a narrow table shows under the name, hidden while the mean has its own column. */
-  const narrow = (index: number) => cellAt(index, 'Model').querySelector('.hidden');
+  const narrow = (index: number) => cellAt(index, 'Model').querySelector('[class~="@max-[40rem]:block"]');
   expect(narrow(0)?.textContent).toBe('mean 1.00');
   expect(narrow(1)?.textContent).toBe('mean 0.67');
-  expect(narrow(1)?.className).toContain('@max-[40rem]:block');
+  expect(narrow(1)?.className.split(' ')).toContain('hidden');
   // Nothing judged the pasted solution: it has no mean, never "mean 0.00".
   expect(narrow(2)).toBeNull();
 });

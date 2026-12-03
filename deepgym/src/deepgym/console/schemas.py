@@ -692,7 +692,7 @@ class JobEpisode(BaseModel):
     status: EpisodeStatus
     trace_id: str | None = None
     termination: TerminationReason | None = None
-    """Why the agent stopped; None until it did, or when the episode failed before."""
+    """Why the agent stopped; None until the episode is graded, and when it failed."""
 
     score: float | None = None
     """None until judged, and when there is no verdict."""
@@ -1018,6 +1018,10 @@ class TraceDetail(TraceListRow):
     unreadable: list[str]
     """Episodes holding a copy of it (or of an id differing only in case) that doesn't
     read as a trace; the copies that do read are merged without them."""
+    termination: TerminationReason | None
+    """Why the agent stopped, as on the job episode written to this trace
+    (``JobEpisode.termination``); None for a trace no job episode was written to, while
+    that episode runs, and when it failed."""
 
 
 class ScanCreate(BaseModel):

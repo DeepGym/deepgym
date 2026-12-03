@@ -175,6 +175,13 @@ def test_get_trace_with_usage_totals_and_current_labels(client: TestClient, db: 
     assert client.get('/api/traces/nope').status_code == 404
 
 
+def test_a_trace_no_job_ran_has_no_termination(client: TestClient, db: Path) -> None:
+    trace = graded_trace()
+    _record(db, trace)
+
+    assert client.get(f'/api/traces/{trace.trace_id}').json()['termination'] is None
+
+
 def test_trace_detail_has_the_labels_on_its_episodes(client: TestClient, db: Path) -> None:
     trace = _trace('t1')
     first = record_episode(

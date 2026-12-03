@@ -164,11 +164,13 @@ Routes:
   one, so it never ranks as a 0.
 - `GET /api/traces/{trace_id}` merges every copy of that trace id (it reads the database
   rows and the trace files of it and of ids differing from it only in case) and returns
-  the list row with `{"trace", "prior_grades", "labels", "episode_labels", "unreadable"}`:
-  the whole trace with its `usage` and `cost_usd` totals; its earlier grades, oldest first;
-  its current labels, its steps' included, as `/api/labels/current` returns them; the
-  current labels on the episodes recorded from it, in `seq` order; and the episodes holding
-  a copy that doesn't parse, which is merged without them. Screenshots are inline base64;
+  the list row with `{"trace", "prior_grades", "labels", "episode_labels", "unreadable",
+  "termination"}`: the whole trace with its `usage` and `cost_usd` totals; its earlier
+  grades, oldest first; its current labels, its steps' included, as `/api/labels/current`
+  returns them; the current labels on the episodes recorded from it, in `seq` order; the
+  episodes holding a copy that doesn't parse, which is merged without them; and why the
+  agent stopped, for the trace of a job episode (the episode's `termination`; null for any
+  other trace, while that episode runs, and when it failed). Screenshots are inline base64;
   `?screenshots=url` puts in their place the URL of
   `GET /api/traces/{trace_id}/steps/{n}/screenshot`, which serves the PNG (0 the initial
   observation, n what step n produced). An episode numbers its replay frames, not the

@@ -116,7 +116,11 @@ evidence and a detected mismatch.
 An attempt with a judged model failure earns zero. For example, if the model
 refuses or reaches its output limit, the report records `score: 0`, `passed: false`,
 and the termination reason. A cutoff also sets `truncated` to true. These zeros
-count toward the pass rate, reward variance and gate. A session trace can retain
+count toward the pass rate, reward variance and gate. To tell them from wrong
+answers, each model's counts give `policy_failures`, the zeros per reason
+(`refusal`, `safety_check`, `output_limit` or `error`), and `truncated`, the attempts
+cut off with or without a verdict. The task's line shows both when they are not zero,
+and the summary record adds them up over every task and model. A session trace can retain
 a verifier grade for the workspace the agent left behind. Use the screen row for
 the attempt's reward under the screening protocol.
 
@@ -134,7 +138,8 @@ task's `not_run` lists it with its model, its number and the reason
 
 ```json
 {"type": "summary", "attempts": 14, "cost_usd": null, "known_cost_usd": 3.52,
- "unknown_cost_attempts": 1, "not_run": 2, "limit_reached_at_usd": null}
+ "unknown_cost_attempts": 1, "not_run": 2, "limit_reached_at_usd": null,
+ "policy_failures": {"refusal": 2, "output_limit": 1}, "truncated": 1}
 ```
 
 `attempts` counts the attempts that ran. `cost_usd` is their total, null when any of

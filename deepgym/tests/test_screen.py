@@ -34,6 +34,7 @@ def test_masked_attempts_and_fractional_variance() -> None:
     assert row['band'] == 'learnable'
     assert (row['attempted'], row['valid'], row['no_verdict'], row['solved']) == (4, 3, 1, 1)
     assert row['no_verdict_reasons'] == {'provider_error': 1}
+    assert (row['policy_failures'], row['truncated']) == ({}, 0)
     assert row['pass_rate'] == pytest.approx(1 / 3)
     assert row['pass_rate_ci95'] == pytest.approx((0.06149, 0.79234), abs=1e-5)
     assert row['reward_variance'] == pytest.approx(1 / 18)
@@ -147,6 +148,9 @@ def test_screen_counts_a_policy_stop_as_zero_and_masks_a_verifier_failure(stop: 
     assert row['valid'] == 2 and row['no_verdict'] == 1 and row['band'] == 'learnable'
     assert row['pass_rate'] == 0.5 and row['reward_variance'] == 0.25
     assert row['no_verdict_reasons'] == {'sandbox_error': 1}
+    # The zero stays in the rate; the reason says it was a policy stop, not a wrong answer.
+    assert row['policy_failures'] == {stop: 1}
+    assert row['truncated'] == (2 if stop == 'output_limit' else 0)  # with or without a verdict
     _, policy, infra = row['attempts']
     assert policy['score'] == 0.0 and policy['passed'] is False and policy['reason'] == stop
     assert policy['truncated'] is (stop == 'output_limit')

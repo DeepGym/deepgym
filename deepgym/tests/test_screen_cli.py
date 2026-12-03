@@ -8,7 +8,7 @@ import pytest
 
 from deepgym import load_environment
 from deepgym.cli import main
-from deepgym.screen import ScreenAttempt
+from deepgym.screen import ScreenAttempt, policy_outcomes
 from deepgym.traces import load_trace
 from tests.sdk_stubs import install, openai_sse
 
@@ -73,7 +73,7 @@ def test_screen_cli_writes_graded_and_missing_attempts(
 
 
 def test_screen_gate_dispatches_second_model_with_its_harness(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: tmp_path / 'cache')
@@ -140,6 +140,8 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
         'unknown_cost_attempts',
         'not_run',
         'limit_reached_at_usd',
+        'policy_failures',
+        'truncated',
     }
     assert header['schema_version'] == 2 and header['type'] == 'header'
     assert header['sampling'] == {'effort': 'maximum', 'output': 'provider maximum'}
@@ -153,6 +155,8 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
         'valid',
         'no_verdict',
         'no_verdict_reasons',
+        'policy_failures',
+        'truncated',
         'solved',
         'pass_rate',
         'pass_rate_ci95',
@@ -200,6 +204,15 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
     assert first['reason'] == 'output_limit'
     assert row['valid'] == 1 and row['no_verdict'] == 0 and row['no_verdict_reasons'] == {}
     assert second['model'] == 'second' and second['score'] == 0.9 and not second['truncated']
+    # The cut-off zero counts in the rate, and every reader can tell it from a wrong answer.
+    assert (row['pass_rate'], row['policy_failures'], row['truncated']) == (
+        0,
+        {'output_limit': 1},
+        1,
+    )
+    assert (row['second_model']['policy_failures'], row['second_model']['truncated']) == ({}, 0)
+    assert (summary['policy_failures'], summary['truncated']) == ({'output_limit': 1}, 1)
+    assert '\tpolicy_failures=output_limit:1\ttruncated=1' in capsys.readouterr().out
 
 
 def test_cli_samples_grades_and_writes_a_trace(
@@ -233,3 +246,14 @@ def test_cli_samples_grades_and_writes_a_trace(
     trace = load_trace(tmp_path / 'traces' / (row['attempts'][0]['trace_id'] + '.jsonl'))
     assert trace.provenance.env.environment_sha256 == header['tasks']['coin_change']
     assert trace.result and trace.result.has_verdict and trace.result.score == 1
+
+
+def test_the_summary_adds_up_the_policy_stops_of_every_model_and_task() -> None:
+    one_model = {'policy_failures': {'refusal': 1}, 'truncated': 1, 'second_model': None}
+    second = {'policy_failures': {'refusal': 2, 'error': 1}, 'truncated': 2}
+    gated = {'policy_failures': {}, 'truncated': 0, 'second_model': second}
+
+    assert policy_outcomes([one_model, gated]) == {
+        'policy_failures': {'refusal': 3, 'error': 1},
+        'truncated': 3,
+    }

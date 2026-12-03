@@ -93,7 +93,7 @@ def _usd(cost: float | None) -> str:
 
 
 def _task_line(row: dict, *, priced: bool) -> str:
-    """Sum up a finished task: its band and counts, then attempt costs and attempts not run."""
+    """Sum up a finished task: its band, counts and policy stops, costs and attempts not run."""
     fields = [
         row['task_id'],
         row['band'],
@@ -102,6 +102,11 @@ def _task_line(row: dict, *, priced: bool) -> str:
         f'pass_rate={row["pass_rate"]}',
         f'reward_variance={row["reward_variance"]}',
     ]
+    if failures := row['policy_failures']:
+        stops = ','.join(f'{reason}:{count}' for reason, count in sorted(failures.items()))
+        fields.append(f'policy_failures={stops}')
+    if row['truncated']:
+        fields.append(f'truncated={row["truncated"]}')
     costs = [attempt['cost_usd'] for attempt in row['attempts']]
     if costs and (priced or any(cost is not None for cost in costs)):
         fields.append('costs=' + ','.join(_usd(cost) for cost in costs))
@@ -144,7 +149,7 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.console.schemas import CLI_AGENTS
     from deepgym.harbor import HarborEnvironment
     from deepgym.models import MultiTurnEnvironment
-    from deepgym.screen import validate_screen_config
+    from deepgym.screen import policy_outcomes, validate_screen_config
     from deepgym.screen_batch import Spend, screen_batch
     from deepgym.screen_runner import make_runner
     from deepgym.screen_tasks import resolve_screen_tasks
@@ -234,9 +239,12 @@ def run(args: argparse.Namespace) -> None:
         report = stack.enter_context(args.out.open('x', encoding='utf-8'))
         keep = stack.enter_context(args.keep.open('x', encoding='utf-8')) if args.keep else None
 
+        rows: list[dict] = []
+
         def record(row: dict) -> None:
             # Flush each finished task so an interrupted screen retains its finished rows.
             print(json.dumps({'type': 'task', **row}, allow_nan=False), file=report, flush=True)
+            rows.append(row)
             if keep is not None and row['band'] == 'learnable':
                 print(row['task_id'], file=keep, flush=True)
             print(_task_line(row, priced=priced))
@@ -252,7 +260,7 @@ def run(args: argparse.Namespace) -> None:
                 manifest=manifest,
                 **config,
             )
-            summary = {'type': 'summary', **spend.summary()}
+            summary = {'type': 'summary', **spend.summary(), **policy_outcomes(rows)}
             print(json.dumps(summary, allow_nan=False), file=report, flush=True)
         finally:  # a screen that stopped early has spent money too
             print(*_cost_lines(spend.summary(), priced=priced, max_spend=args.max_spend), sep='\n')

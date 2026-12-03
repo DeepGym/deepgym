@@ -58,6 +58,18 @@ test('steps and time put the most first, and a trace with no time yet after the 
   expect(shape(sections(list, 'longest', 'none'))).toEqual([[undefined, ['long', 'short', 'running']]]);
 });
 
+test('grouped by agent, a library agent is one heading in plain words, whether recorded by class or kind', () => {
+  const list = [
+    row('byClass', { agent: 'deepgym.agents.AnthropicComputerAgent' }),
+    row('own'),
+    row('byKind', { agent: 'anthropic-computer' }),
+  ];
+  expect(shape(sections(list, 'newest', 'agent'))).toEqual([
+    ['Anthropic computer use', ['byClass', 'byKind']],
+    ['react-shell', ['own']],
+  ]);
+});
+
 test('a trace with no name or model, or an empty one, is under a heading that says so', () => {
   const list = [
     row('none', { environment: null, model: null }),

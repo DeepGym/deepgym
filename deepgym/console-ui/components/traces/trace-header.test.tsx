@@ -221,14 +221,19 @@ test('the environment goes by the title the server gives the run, and a raw id n
   expect(requested).toEqual(['/api/qa?environment=write_notes']);
 });
 
-test('a run with no model goes by its agent, and an agent recorded as a class path by its class alone', async () => {
+test('a run with no model goes by its agent in plain words, never its class path', async () => {
   await show(detail('scripted', { model: null, agent: 'scripted-shell' }));
   expect(document.querySelector('h1')?.textContent).toBe('scripted-shell');
 
   cleanup();
   await show(detail('classed', { model: null, agent: 'deepgym.agents.OpenAIComputerAgent' }));
-  expect(document.querySelector('h1')?.textContent).toBe('OpenAIComputerAgent');
+  expect(document.querySelector('h1')?.textContent).toBe('OpenAI computer use');
   expect(pageText()).not.toContain('deepgym.agents');
+
+  // A class the library does not know goes by its class alone.
+  cleanup();
+  await show(detail('own', { model: null, agent: 'my_pkg.agents.ReactAgent' }));
+  expect(document.querySelector('h1')?.textContent).toBe('ReactAgent');
 
   // With a model the page is named for it, and the class path stays in Provenance and Info.
   cleanup();

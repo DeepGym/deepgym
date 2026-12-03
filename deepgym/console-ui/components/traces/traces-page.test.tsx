@@ -88,6 +88,36 @@ test('a row with no name shows the start of its id, and the button beside it cop
   expect(navigation.router.push).not.toHaveBeenCalled();
 });
 
+test('a row names its agent in plain words: never the class path, which only the Info tab shows', async () => {
+  navigation.reset('/traces/', 'view=list');
+  const agents = [
+    'deepgym.agents.AnthropicComputerAgent',
+    'anthropic-computer',
+    'my_pkg.agents.ReactAgent',
+    'react-shell',
+  ];
+  fakeFetch(() => page(agents.map((agent, at) => row(`t${at}`, { agent }))));
+  await render(<TracesPage />);
+  await settle();
+
+  // The agent column, second in the row: its words, and what a hover shows.
+  const agent = (at: number) => document.querySelectorAll(`[role="row"][data-key="t${at}"] td`)[1];
+  expect(agents.map((_, at) => agent(at)?.textContent)).toEqual([
+    // A library agent reads as the new job dialog names it, whether recorded by class or by kind.
+    'Anthropic computer use',
+    'Anthropic computer use',
+    // Any other class path by its class alone; a plain name as it was recorded.
+    'ReactAgent',
+    'react-shell',
+  ]);
+  expect(agents.map((_, at) => agent(at)?.querySelector('[title]')?.getAttribute('title'))).toEqual([
+    'Anthropic computer use',
+    'Anthropic computer use',
+    'ReactAgent',
+    'react-shell',
+  ]);
+});
+
 test('the table keeps the order the Sort control gave it: no header sorts', async () => {
   // Every trace at once, which the table gets with no paging: a paged table never sorts.
   navigation.reset('/traces/', 'view=list&sort=oldest');

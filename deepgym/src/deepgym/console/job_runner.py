@@ -102,7 +102,9 @@ class JobRunner:
         """Drive one traced session with the job's harness, then grade it. Whether it ends
         or raises, the episode keeps what its trace counted. One that got no session, such
         as one whose sandbox never started, is recorded as having asked no model anything."""
-        budget = Budget(max_turns=None, max_seconds=spec.max_seconds)
+        budget = Budget(
+            max_turns=spec.max_turns, max_seconds=spec.max_seconds, max_cost_usd=spec.max_cost_usd
+        )
         try:
             harness = build_agent(spec)
             traced = dg.trace(env, agent, variant=0)

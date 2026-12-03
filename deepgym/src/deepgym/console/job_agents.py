@@ -1,7 +1,8 @@
 """The agent kinds a job can run: what each fits, whether it can run here, how to start it.
 
 Every harness runs at its defaults, which never cap the model: maximum output and effort,
-no turn, time or spend limit. CLI agents alone get a deadline, the job's ``max_seconds``.
+and no turn, time or spend limit but the ones the job sets. CLI agents alone get a deadline,
+the job's ``max_seconds``.
 """
 
 from __future__ import annotations
@@ -19,9 +20,11 @@ from deepgym.agents import (
     CodexAgent,
     OpenAIComputerAgent,
     OpenAIToolAgent,
+    TokenPrices,
 )
 from deepgym.agents.completion import Reply, anthropic_reply, openai_reply
 from deepgym.console.schemas import (
+    AGENT_LIMITS,
     CLI_AGENTS,
     AgentKind,
     AgentOption,
@@ -74,10 +77,15 @@ def provider_statuses() -> list[ProviderStatus]:
 
 
 def agent_options() -> list[AgentOption]:
-    """Every agent kind, the environments it fits and whether it can run here."""
+    """Every agent kind, the environments it fits, the limits a job can set for it and
+    whether it can run here."""
     return [
         AgentOption(
-            kind=kind, **spec.model_dump(), cli=kind in CLI_AGENTS, unavailable=unavailable(kind)
+            kind=kind,
+            **spec.model_dump(),
+            cli=kind in CLI_AGENTS,
+            limits=AGENT_LIMITS[kind],
+            unavailable=unavailable(kind),
         )
         for kind, spec in AGENTS.items()
     ]
@@ -123,25 +131,51 @@ def build_agent(spec: JobCreate) -> Agent:
         ValueError: If the job's agent replies once instead of driving a session.
     """
     return session_agent(
-        spec.agent, spec.model, allow_model_credentials=spec.allow_model_credentials
+        spec.agent,
+        spec.model,
+        allow_model_credentials=spec.allow_model_credentials,
+        prices=spec.prices,
     )
 
 
-def session_agent(kind: AgentKind, model: str, *, allow_model_credentials: bool) -> Agent:
-    """Construct a session harness for a console job or a screen."""
+def session_agent(
+    kind: AgentKind,
+    model: str,
+    *,
+    allow_model_credentials: bool,
+    prices: TokenPrices | None = None,
+) -> Agent:
+    """Construct a session harness for a console job or a screen.
+
+    Args:
+        kind: The agent kind.
+        model: Provider model id.
+        allow_model_credentials: Let a CLI agent's commands read the provider key.
+        prices: The model's token rates, which price the usage and measure a spend limit.
+
+    Returns:
+        The harness.
+
+    Raises:
+        ValueError: If *kind* replies once instead of driving a session.
+    """
     match kind:
         case 'anthropic-tool':
-            return AnthropicToolAgent(model)
+            return AnthropicToolAgent(model, prices=prices)
         case 'openai-tool':
-            return OpenAIToolAgent(model)
+            return OpenAIToolAgent(model, prices=prices)
         case 'anthropic-computer':
-            return AnthropicComputerAgent(model)
+            return AnthropicComputerAgent(model, prices=prices)
         case 'openai-computer':
-            return OpenAIComputerAgent(model)
+            return OpenAIComputerAgent(model, prices=prices)
         case 'claude-code':
-            return ClaudeCodeAgent(model=model, allow_model_credentials=allow_model_credentials)
+            return ClaudeCodeAgent(
+                model=model, allow_model_credentials=allow_model_credentials, prices=prices
+            )
         case 'codex':
-            return CodexAgent(model=model, allow_model_credentials=allow_model_credentials)
+            return CodexAgent(
+                model=model, allow_model_credentials=allow_model_credentials, prices=prices
+            )
     raise ValueError(f'{kind} replies once; it drives no session')
 
 

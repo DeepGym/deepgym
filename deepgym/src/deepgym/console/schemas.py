@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import (
     AfterValidator,
@@ -18,7 +18,7 @@ from pydantic import (
     model_validator,
 )
 
-from deepgym.agents.base import TerminationReason
+from deepgym.agents.base import TerminationReason, TokenPrices
 from deepgym.dataset import DatasetCounts, DatasetManifest, DatasetSpec
 from deepgym.dataset.manifest import MAX_FOLDER_BYTES
 from deepgym.labels import SQLITE_MAX_INT, Label, LabelSource, LabelType, Name, TargetKind
@@ -29,6 +29,7 @@ from deepgym.sandboxes.cli import RunningSandbox
 from deepgym.scanners import RuleScanner, ScanReport
 from deepgym.traces import Trace, Usage
 from deepgym.traces.export import ExportFormat
+from deepgym.traces.schema import Usd
 
 RunMode = Literal['local', 'daytona', 'auto', 'apple', 'docker', 'modal', 'e2b']
 RunStatus = Literal['queued', 'running', 'completed', 'failed']
@@ -55,6 +56,23 @@ EpisodeStatus = Literal['queued', 'running', 'completed', 'failed', 'cancelled']
 CLI_AGENTS: frozenset[AgentKind] = frozenset({'claude-code', 'codex'})
 """Agents that run a CLI in the sandbox: each episode needs an explicit wall-clock deadline,
 and the model's commands can read the provider key."""
+JobLimit = Literal['max_turns', 'max_cost_usd']
+"""A limit a job can set on each of its episodes, named as its :class:`JobCreate` field."""
+_TURNS_AND_SPEND: tuple[JobLimit, ...] = get_args(JobLimit)
+AGENT_LIMITS: dict[AgentKind, tuple[JobLimit, ...]] = {
+    'anthropic-completion': (),
+    'openai-completion': (),
+    'anthropic-tool': _TURNS_AND_SPEND,
+    'openai-tool': _TURNS_AND_SPEND,
+    'claude-code': _TURNS_AND_SPEND,
+    'codex': ('max_turns',),
+    'anthropic-computer': _TURNS_AND_SPEND,
+    'openai-computer': _TURNS_AND_SPEND,
+}
+"""The limits each agent takes. One that asks the model once takes none, and no prices
+either: there is no second call to stop, and its one reply is not priced. Codex takes no
+spend limit: it reports what it used only when its task ends, so ``CodexAgent``
+(``agents/cli.py``) refuses one."""
 TraceStatus = Literal['complete', 'incomplete']
 TraceVerdict = Literal['pass', 'fail', 'no_verdict']
 TraceSort = Literal['newest', 'oldest', 'score-high', 'score-low', 'steps', 'longest']
@@ -607,7 +625,12 @@ limit is per job, so the queued episodes of jobs waiting at once add up."""
 
 
 class JobCreate(BaseModel):
-    """Run one agent and model over environments, each environment *repeats* times."""
+    """Run one agent and model over environments, each environment *repeats* times.
+
+    An unknown key is refused: a misspelled limit would otherwise be no limit.
+    """
+
+    model_config = ConfigDict(extra='forbid')
 
     name: str = ''
     environments: list[str] = Field(min_length=1)
@@ -622,10 +645,43 @@ class JobCreate(BaseModel):
     mode: RunMode = 'local'
     max_seconds: float | None = Field(default=None, gt=0)
     """Wall-clock deadline of each CLI agent episode; required for CLI agents and refused for
-    the others, which run with no time, turn or spend limit."""
+    the others, which get no deadline."""
+
+    max_turns: int | None = Field(default=None, ge=1, le=SQLITE_MAX_INT)
+    """Most turns the agent takes in each episode, counted as its harness counts them; None
+    sets no limit. Refused for an agent whose :data:`AGENT_LIMITS` leave it out."""
+
+    max_cost_usd: Usd | None = Field(default=None, gt=0)
+    """Spend at which the agent stops asking the model in each episode, measured with
+    *prices*; the reply in flight can pass it. None sets no limit; 0 is refused, as it
+    would let the agent ask nothing and still grade the episode. Refused for an agent
+    whose :data:`AGENT_LIMITS` leave it out."""
+
+    prices: TokenPrices | None = None
+    """The model's token rates. They measure *max_cost_usd*, which needs them, and they
+    price each episode's usage in its trace. Claude Code is the exception: once the CLI
+    ends and reports its own cost, the trace keeps that one. Refused for an agent that asks
+    the model once: its reply is not priced."""
 
     allow_model_credentials: bool = False
     """CLI agents only, and required for them: the model's commands can read the API key."""
+
+    @model_validator(mode='after')
+    def check_limits(self) -> JobCreate:
+        """Require only limits and prices the agent takes, and prices with a spend limit."""
+        limits = AGENT_LIMITS[self.agent]
+        untaken = [
+            limit
+            for limit in _TURNS_AND_SPEND
+            if getattr(self, limit) is not None and limit not in limits
+        ]
+        if untaken:
+            raise ValueError(f'{self.agent} takes no {" or ".join(untaken)} limit')
+        if self.prices is not None and not limits:
+            raise ValueError(f'{self.agent} takes no prices: its one reply is not priced')
+        if self.max_cost_usd is not None and self.prices is None:
+            raise ValueError('max_cost_usd needs prices: they measure the spend')
+        return self
 
     @model_validator(mode='after')
     def check_agent_options(self) -> JobCreate:
@@ -713,6 +769,9 @@ class JobSummary(JobTotals):
     """Where the episodes run: 'local', 'daytona' or a sandbox provider."""
 
     max_seconds: float | None = None
+    max_turns: int | None = None
+    max_cost_usd: float | None = None
+    prices: TokenPrices | None = None
     created_at: str
     cancelled_at: str | None = None
 
@@ -815,6 +874,10 @@ class AgentOption(BaseModel):
     env_kind: EnvKind
     cli: bool
     """Needs max_seconds and allow_model_credentials (see :class:`JobCreate`)."""
+
+    limits: tuple[JobLimit, ...]
+    """The limits a job can set for it (:data:`AGENT_LIMITS`); one that sets another is
+    refused. An agent with none takes no prices either."""
 
     unavailable: str | None = None
     """Why it can't run here (a missing key or SDK); None when it can."""

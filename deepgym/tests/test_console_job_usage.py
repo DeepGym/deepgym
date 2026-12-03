@@ -22,9 +22,9 @@ from deepgym.models import Action, MultiTurnEnvironment, Observation
 from deepgym.session import Session
 from deepgym.traces import Trace, TracedSession, Usage, load_trace, traces_dir
 from deepgym.traces.schema import sum_usage
-from tests.console_client import make_client
-from tests.sdk_stubs import FAKE_KEY, anthropic_sse, install
-from tests.test_console_jobs import CLI_JOB, NO_TOTALS, SORTING, _cli_env, _env, _start, _wait
+from tests.console_jobs_support import serve_env, start_job, wait_job
+from tests.sdk_stubs import anthropic_sse, install
+from tests.test_console_jobs import CLI_JOB, NO_TOTALS, SORTING, _cli_env
 from tests.trace_samples import crashed_trace, graded_trace
 
 CALL = Usage(input_tokens=900, output_tokens=60, cache_read_tokens=400, reasoning_tokens=20)
@@ -60,35 +60,20 @@ INSERT INTO job_episodes VALUES ('old', 'two_sum', 0, 'completed', 'trace0001', 
 """
 
 
-@pytest.fixture()
-def keys(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Fake provider keys, and traces written under the test's directory."""
-    monkeypatch.setenv('ANTHROPIC_API_KEY', FAKE_KEY)
-    monkeypatch.setenv('OPENAI_API_KEY', FAKE_KEY)
-    monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))
-
-
-@pytest.fixture()
-def client(tmp_path: Path, keys: None) -> TestClient:
-    """Console allowed to run model output locally."""
-    with make_client(tmp_path, allow_local_exec=True) as test_client:
-        yield test_client
-
-
 class TestUsage:
     def test_episodes_and_totals_carry_what_the_traces_counted(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         install(monkeypatch, 'anthropic', 200, anthropic_sse(f'```python\n{SORTING}```'))
 
-        job = _start(
+        job = start_job(
             client,
             environments=['python_sorting'],
             agent='anthropic-completion',
             model='m',
             repeats=2,
         )
-        done = _wait(client, job['id'])
+        done = wait_job(client, job['id'])
 
         reply = Usage(input_tokens=10, output_tokens=5)
         # No prices reach a job's agent, so its tokens have no cost.
@@ -103,10 +88,10 @@ class TestUsage:
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(job_runner, 'build_agent', lambda spec: PricedAgent())
-        _env(monkeypatch, _cli_env())
+        serve_env(monkeypatch, _cli_env())
 
-        job = _start(client, environments=['shell'], **CLI_JOB, repeats=2)
-        done = _wait(client, job['id'])
+        job = start_job(client, environments=['shell'], **CLI_JOB, repeats=2)
+        done = wait_job(client, job['id'])
 
         counted = {'steps': 1, 'usage': CALL.model_dump(), 'cost_usd': 0.25, 'usage_complete': True}
         assert all(episode | counted == episode for episode in done['episodes'])
@@ -118,7 +103,7 @@ class TestUsage:
     ) -> None:
         """It asked no model anything, so it is not a gap in what the job used."""
         monkeypatch.setattr(job_runner, 'build_agent', lambda spec: PricedAgent())
-        _env(monkeypatch, _cli_env())
+        serve_env(monkeypatch, _cli_env())
         open_session, opened = DeepGym.session, itertools.count()
 
         def session(dg: DeepGym, env: MultiTurnEnvironment) -> Session:
@@ -128,8 +113,8 @@ class TestUsage:
 
         monkeypatch.setattr(DeepGym, 'session', session)
 
-        job = _start(client, environments=['shell'], **CLI_JOB, repeats=2)
-        done = _wait(client, job['id'])
+        job = start_job(client, environments=['shell'], **CLI_JOB, repeats=2)
+        done = wait_job(client, job['id'])
 
         (failed,) = (episode for episode in done['episodes'] if episode['status'] == 'failed')
         assert failed['error'] == 'docker daemon not reachable' and failed['trace_id'] is None
@@ -159,10 +144,10 @@ class TestUsage:
     ) -> None:
         monkeypatch.setattr(JobStore, 'record_totals', _locked)
         monkeypatch.setattr(job_runner, 'build_agent', lambda spec: PricedAgent(agent_error))
-        _env(monkeypatch, _cli_env())
+        serve_env(monkeypatch, _cli_env())
 
-        job = _start(client, environments=['shell'], **CLI_JOB)
-        done = _wait(client, job['id'])
+        job = start_job(client, environments=['shell'], **CLI_JOB)
+        done = wait_job(client, job['id'])
 
         (episode,) = done['episodes']
         assert episode | kept | NO_TOTALS == episode
@@ -175,10 +160,10 @@ class TestUsage:
         monkeypatch.setattr(JobStore, 'record_totals', _locked)
         install(monkeypatch, 'anthropic', 200, anthropic_sse(f'```python\n{SORTING}```'))
 
-        job = _start(
+        job = start_job(
             client, environments=['python_sorting'], agent='anthropic-completion', model='m'
         )
-        done = _wait(client, job['id'])
+        done = wait_job(client, job['id'])
 
         (episode,) = done['episodes']
         assert episode | {'status': 'completed', 'passed': True} | NO_TOTALS == episode

@@ -23,6 +23,7 @@ from deepgym.registry import load_environment
 from deepgym.session import Session
 from deepgym.traces import AgentMeta, Usage, load_trace, traces_dir
 from tests.console_client import make_client
+from tests.console_jobs_support import serve_env, start_job, wait_job
 from tests.http_app import App, app_env
 from tests.sdk_stubs import FAKE_KEY, anthropic_sse, anthropic_tool_sse, install, openai_sse
 from tests.test_screen_runner import step_times
@@ -33,42 +34,6 @@ CLI_JOB = {'agent': 'claude-code', 'model': 'claude-test', 'max_seconds': 60,
            'allow_model_credentials': True}  # fmt: skip
 NO_TOTALS = {'steps': None, 'usage': None, 'cost_usd': None, 'usage_complete': None}
 """What an episode row shows when it kept nothing of what its trace counted."""
-
-
-@pytest.fixture()
-def keys(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Fake provider keys, and traces written under the test's directory."""
-    monkeypatch.setenv('ANTHROPIC_API_KEY', FAKE_KEY)
-    monkeypatch.setenv('OPENAI_API_KEY', FAKE_KEY)
-    monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))
-
-
-@pytest.fixture()
-def client(tmp_path: Path, keys: None) -> TestClient:
-    """Console allowed to run model output locally."""
-    with make_client(tmp_path, allow_local_exec=True) as test_client:
-        yield test_client
-
-
-def _wait(client: TestClient, job_id: str, until: str = 'completed', timeout_s: float = 60) -> dict:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        job = client.get(f'/api/jobs/{job_id}').json()
-        if job['status'] == until:
-            return job
-        time.sleep(0.05)
-    raise AssertionError(f'job {job_id} did not reach {until} in {timeout_s}s')
-
-
-def _start(client: TestClient, **body: object) -> dict:
-    response = client.post('/api/jobs', json=body)
-    assert response.status_code == 202, response.text
-    return response.json()
-
-
-def _env(monkeypatch: pytest.MonkeyPatch, env: MultiTurnEnvironment) -> None:
-    """Serve *env* under any name the job asks for."""
-    monkeypatch.setattr('deepgym.console.jobs.load_or_404', lambda name: env)
 
 
 class TestProviders:
@@ -178,7 +143,7 @@ class TestValidation:
     def test_session_agents_need_what_they_drive(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _env(monkeypatch, MultiTurnEnvironment(task='t'))
+        serve_env(monkeypatch, MultiTurnEnvironment(task='t'))
 
         tools = client.post(
             '/api/jobs', json={'environments': ['shell'], 'agent': 'openai-tool', 'model': 'm'}
@@ -231,8 +196,10 @@ class TestSingleTurn:
             termination='completed',
         )
         monkeypatch.setattr(job_runner, 'reply', lambda spec, prompt: answer)
-        job = _start(client, environments=['python_sorting'], agent='openai-completion', model='m')
-        (episode,) = _wait(client, job['id'])['episodes']
+        job = start_job(
+            client, environments=['python_sorting'], agent='openai-completion', model='m'
+        )
+        (episode,) = wait_job(client, job['id'])['episodes']
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
         (step,) = trace.steps
         expected = Usage(input_tokens=13, output_tokens=8, cache_read_tokens=7, reasoning_tokens=3)
@@ -244,14 +211,14 @@ class TestSingleTurn:
         reply = f'Here it is:\n```python\n{SORTING}```\n'
         sent = install(monkeypatch, 'anthropic', 200, anthropic_sse(reply))
 
-        job = _start(
+        job = start_job(
             client,
             environments=['python_sorting'],
             agent='anthropic-completion',
             model='claude-test',
             repeats=2,
         )
-        done = _wait(client, job['id'])
+        done = wait_job(client, job['id'])
 
         assert len(sent) == 2
         assert done | {'judged': 2, 'passed': 2, 'no_verdict': 0, 'pass_at_1': 1.0} == done
@@ -283,10 +250,10 @@ class TestSingleTurn:
     ) -> None:
         install(monkeypatch, 'anthropic', 200, anthropic_sse(f'```python\n{SORTING}', 'max_tokens'))
 
-        job = _start(
+        job = start_job(
             client, environments=['python_sorting'], agent='anthropic-completion', model='m'
         )
-        (episode,) = _wait(client, job['id'])['episodes']
+        (episode,) = wait_job(client, job['id'])['episodes']
 
         assert episode | {'termination': 'output_limit', 'has_verdict': True, 'passed': False} == (
             episode
@@ -308,8 +275,8 @@ class TestSingleTurn:
         reasons = {}
         for provider, termination in (('anthropic', 'output_limit'), ('openai', 'completed')):
             agent = f'{provider}-completion'
-            job = _start(client, environments=['python_sorting'], agent=agent, model='m')
-            (episode,) = _wait(client, job['id'])['episodes']
+            job = start_job(client, environments=['python_sorting'], agent=agent, model='m')
+            (episode,) = wait_job(client, job['id'])['episodes']
             reasons[episode['trace_id']] = termination
 
         found = {
@@ -324,10 +291,10 @@ class TestSingleTurn:
     ) -> None:
         install(monkeypatch, 'anthropic', 200, anthropic_sse(SORTING, finished=False))
 
-        job = _start(
+        job = start_job(
             client, environments=['python_sorting'], agent='anthropic-completion', model='m'
         )
-        (episode,) = _wait(client, job['id'])['episodes']
+        (episode,) = wait_job(client, job['id'])['episodes']
 
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
         (step,) = trace.steps
@@ -339,8 +306,10 @@ class TestSingleTurn:
     ) -> None:
         install(monkeypatch, 'openai', 200, openai_sse(f'```python\n{SORTING}```'))
 
-        job = _start(client, environments=['python_sorting'], agent='openai-completion', model='m')
-        (episode,) = _wait(client, job['id'])['episodes']
+        job = start_job(
+            client, environments=['python_sorting'], agent='openai-completion', model='m'
+        )
+        (episode,) = wait_job(client, job['id'])['episodes']
 
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
         assert trace.steps[0].usage == Usage(input_tokens=10, output_tokens=5)
@@ -354,8 +323,10 @@ class TestSingleTurn:
         cut_off = openai_sse(f'```python\n{SORTING}', 'incomplete', 'max_output_tokens')
         install(monkeypatch, 'openai', 200, cut_off)
 
-        job = _start(client, environments=['python_sorting'], agent='openai-completion', model='m')
-        (episode,) = _wait(client, job['id'])['episodes']
+        job = start_job(
+            client, environments=['python_sorting'], agent='openai-completion', model='m'
+        )
+        (episode,) = wait_job(client, job['id'])['episodes']
 
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
         assert (episode['termination'], episode['passed']) == ('output_limit', False)
@@ -368,8 +339,8 @@ class TestSingleTurn:
         error = {'type': 'error', 'error': {'type': 'overloaded_error', 'message': 'busy'}}
         install(monkeypatch, 'anthropic', 529, json.dumps(error).encode())
 
-        job = _start(client, environments=['two_sum'], agent='anthropic-completion', model='m')
-        done = _wait(client, job['id'])
+        job = start_job(client, environments=['two_sum'], agent='anthropic-completion', model='m')
+        done = wait_job(client, job['id'])
 
         (episode,) = done['episodes']
         no_verdict = {'termination': 'provider_error', 'error_type': 'provider_error'}
@@ -388,11 +359,13 @@ class TestSessions:
     def test_tool_harness_runs_a_traced_local_session(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch, app: App
     ) -> None:
-        _env(monkeypatch, app_env(app.url, name='triage', final_verifier_code=PASSES))
+        serve_env(monkeypatch, app_env(app.url, name='triage', final_verifier_code=PASSES))
         install(monkeypatch, 'anthropic', 200, anthropic_tool_sse('done', {}))
 
-        job = _start(client, environments=['triage'], agent='anthropic-tool', model='claude-test')
-        (episode,) = _wait(client, job['id'])['episodes']
+        job = start_job(
+            client, environments=['triage'], agent='anthropic-tool', model='claude-test'
+        )
+        (episode,) = wait_job(client, job['id'])['episodes']
 
         assert episode | {'termination': 'completed', 'passed': True, 'score': 1.0} == episode
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
@@ -407,14 +380,14 @@ class TestSessions:
     ) -> None:
         agent = BlockingAgent()
         monkeypatch.setattr(job_runner, 'build_agent', lambda spec: agent)
-        _env(monkeypatch, _cli_env())
+        serve_env(monkeypatch, _cli_env())
 
-        job = _start(client, environments=['shell'], **CLI_JOB, repeats=6)
+        job = start_job(client, environments=['shell'], **CLI_JOB, repeats=6)
         _wait_until(lambda: agent.started == 4)
         time.sleep(0.2)  # a fifth episode would start now if the pool allowed it
         cancelled = client.post(f'/api/jobs/{job["id"]}/cancel', json={}).json()
         agent.release.set()
-        done = _wait(client, job['id'], until='cancelled')
+        done = wait_job(client, job['id'], until='cancelled')
 
         assert agent.started == 4 and agent.most_at_once == 4
         assert cancelled | {'status': 'cancelling', 'running': 4, 'cancelled': 2} == cancelled
@@ -427,26 +400,13 @@ class TestSessions:
                 trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
                 assert trace.provenance.agent == AgentMeta(name='claude-code', model='claude-test')
 
-    def test_session_agents_get_no_limits(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, app: App
-    ) -> None:
-        agent = BlockingAgent()
-        agent.release.set()
-        monkeypatch.setattr(job_runner, 'build_agent', lambda spec: agent)
-        _env(monkeypatch, app_env(app.url, final_verifier_code=PASSES))
-
-        job = _start(client, environments=['triage'], agent='openai-tool', model='gpt-test')
-        _wait(client, job['id'])
-
-        assert agent.budgets == [Budget(max_turns=None, max_seconds=None)]
-
     def test_a_failed_setup_fails_the_episode_with_no_verdict(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _env(monkeypatch, _cli_env(setup_script='exit 3'))
+        serve_env(monkeypatch, _cli_env(setup_script='exit 3'))
 
-        job = _start(client, environments=['shell'], **CLI_JOB)
-        done = _wait(client, job['id'])
+        job = start_job(client, environments=['shell'], **CLI_JOB)
+        done = wait_job(client, job['id'])
 
         (episode,) = done['episodes']
         assert episode['status'] == 'failed' and episode['has_verdict'] is False

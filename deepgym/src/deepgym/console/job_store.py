@@ -26,8 +26,8 @@ from deepgym.models import RunResult
 from deepgym.traces import Trace
 
 _JOB_COLUMNS = (
-    'id, name, environments, agent, model, repeats, mode, provider, max_seconds, created_at, '
-    'cancelled_at'
+    'id, name, environments, agent, model, repeats, mode, provider, max_seconds, max_turns, '
+    'max_cost_usd, prices, created_at, cancelled_at'
 )
 _TOKENS = ', '.join(JOB_TOKEN_COLUMNS)
 _EPISODE_COLUMNS = (
@@ -95,11 +95,14 @@ class JobStore:
             The queued job.
         """
         job_id = uuid4().hex[:12]
+        prices = None if spec.prices is None else spec.prices.model_dump_json()
         with connect(self._path) as conn:
             conn.execute(
-                f'INSERT INTO jobs ({_JOB_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
+                f'INSERT INTO jobs ({_JOB_COLUMNS}) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
                 (job_id, spec.name, json.dumps(spec.environments), spec.agent, spec.model,
-                 spec.repeats, spec.mode, provider, spec.max_seconds, utc_now()),
+                 spec.repeats, spec.mode, provider, spec.max_seconds, spec.max_turns,
+                 spec.max_cost_usd, prices, utc_now()),
             )  # fmt: skip
             conn.executemany(
                 'INSERT INTO job_episodes (job_id, environment, repeat, status) '
@@ -280,7 +283,13 @@ def _summaries(
         params,
     ).fetchall()
     return [
-        JobSummary.model_validate({**_fields(row), 'environments': json.loads(row['environments'])})
+        JobSummary.model_validate(
+            {
+                **_fields(row),
+                'environments': json.loads(row['environments']),
+                'prices': None if row['prices'] is None else json.loads(row['prices']),
+            }
+        )
         for row in rows
     ]
 

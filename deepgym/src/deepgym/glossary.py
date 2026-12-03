@@ -79,10 +79,11 @@ NO_VERDICT_REASONS: dict[str, str] = {
     ),
     'judge_error': "The judge model's call failed or gave no usable grade, so it judged nothing.",
     'timeout': (
-        "The environment's setup ran out of time, or stopping a CLI agent's processes did, or "
-        'the verifier (or a call in its own code) did before it was seen to read the '
-        "agent's answer, so nothing was judged. Running out of time after that read is the "
-        "agent's fault (solution_timeout)."
+        "The environment's setup ran out of time, or stopping a CLI agent's processes did "
+        'before the agent acted, or the verifier (or a call in its own code) did before it was '
+        "seen to read the agent's answer, so nothing was judged. Later it is the agent's "
+        'fault: stopping its processes after it acted (policy_sandbox_failure) or the verifier '
+        'after that read (solution_timeout).'
     ),
     'no_verifier': 'The environment has no final verifier, so nothing could judge the episode.',
     'missing_archive': "The task's code archive was missing, so nothing was judged.",

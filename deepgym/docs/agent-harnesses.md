@@ -544,7 +544,11 @@ persistent namespace's pinned init through a pidfd and waits for kernel destruct
 before verifying that no live agent-UID process remains. The UID scan never serves
 as the termination mechanism. Root services and verifiers stay outside containment.
 CLI finalization also covers zero-dollar budgets and expired preflight deadlines,
-before returning a result for grading; failed cleanup leaves the session ungradable.
+before returning a result for grading. When that teardown fails, nothing is verified.
+Before the agent acted, the episode has no verdict. After it acted (a CLI run, or
+steps taken before the CLI agent's turn), the episode is the agent's judged 0
+(`policy_sandbox_failure`), a timeout included, since its own processes may be why.
+It has no verdict only when the sandbox provider or the network failed.
 Ordinary GUI scoring does not finalize CLI containment or stop the desktop.
 Linux pidfds and util-linux PID/mount namespace support are required; unavailable
 containment fails closed. This avoids relying on unverified cgroup delegation.

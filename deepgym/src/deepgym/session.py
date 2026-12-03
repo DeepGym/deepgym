@@ -1550,12 +1550,17 @@ class Session:
         GUI agents never call this method, so their desktops survive normal scoring.
         Already-ended episodes retain their terminal observation, including unknown state.
 
+        Once the agent has acted, a stop that fails ends the episode as a failed step does
+        (see :func:`failure_result`): with no verdict if the provider or the network failed,
+        else the agent's judged 0, since its own processes may be why. The failure is then
+        logged, not raised, and nothing more is verified in the sandbox. An episode a failed
+        run already ended keeps that run's result the same way.
+
         Raises:
             DeepGymError: If the session is closed.
-            SandboxError: If containment is unavailable or cannot be stopped.
-                The stored failure has no verdict and prevents subsequent verification.
-                An episode a failed run already ended keeps that run's result instead, and
-                the failure is logged: nothing more is verified in its sandbox.
+            SandboxError: If containment is unavailable, or cannot be stopped before the
+                agent acted. The stored failure has no verdict and prevents subsequent
+                verification.
         """
         with self._lock:
             self._check_open()
@@ -1566,19 +1571,29 @@ class Session:
             try:
                 if not isinstance(self._backend, SandboxBackend):
                     raise SandboxError('CLI finalization requires an isolated SandboxBackend')
-                self._backend.stop_agent()
+                self._stop_agent(self._backend)
             except BaseException as exc:
                 if self._failed_result is None or not isinstance(exc, Exception):
                     self._failed_result = error_result(exc, self.sandbox_id)
                     raise
-                # A failed run fixed the result already and nothing more is verified here,
-                # so a teardown that fails too (its sandbox is gone, say) leaves it as it is.
+                # A failed run, or a stop that failed after the agent acted, fixed the result
+                # already, and nothing more is verified here: the stop's failure is logged.
                 logger.warning('Could not stop an ended episode: %s', type(exc).__name__)
                 return
             self._cli_finalized = True
             if not was_done and self._obs is not None:
                 self._obs = self._obs.model_copy(update={'done': True})
                 self._trajectory.final_observation = self._obs
+
+    def _stop_agent(self, backend: SandboxBackend) -> None:
+        """Stop the agent's processes; a stop that fails once the agent has acted fixes the
+        episode's result as a failed step does (see :meth:`finalize_cli`), then raises."""
+        try:
+            backend.stop_agent()
+        except Exception as exc:
+            if self._failed_result is None and self._trajectory.steps:
+                self._failed_result = self._failure(exc)
+            raise
 
     def abandon(
         self, error_type: Literal['provider_error', 'setup_error', 'model_mismatch'], detail: str
@@ -1886,8 +1901,7 @@ class Session:
         The action may have changed the sandbox, so it is recorded, with no step reward.
         *observation* is the one taken after the action, if any.
         """
-        exhausted = self._ran_out_the_clock(exc)
-        self._failed_result = failure_result(exc, self.sandbox_id, exhausted=exhausted)
+        self._failed_result = self._failure(exc)
         if observation is not None:
             observation = observation.model_copy(update={'done': True})
         self._record(action, observation, reward=None, done=True)
@@ -2048,6 +2062,11 @@ class Session:
             return _reported(_judged_zero(details, 'solution_error')), True
         stdout = stdout.replace(consulted, '').replace(started, '')
         return VerifierOutput(exit_code, stdout, stderr), read
+
+    def _failure(self, exc: BaseException) -> RunResult:
+        """The result of an episode that *exc* ended once the agent had acted (see
+        :func:`failure_result`): a failed step, or a failed stop of the agent's processes."""
+        return failure_result(exc, self.sandbox_id, exhausted=self._ran_out_the_clock(exc))
 
     def _ran_out_the_clock(self, exc: BaseException) -> bool:
         """Whether *exc* is a provider lifetime the agent's actions ran out (see

@@ -68,12 +68,13 @@ print(json.dumps({{'score': float(found), 'passed': found}}))
     assert grade.passed and grade.score == 1.0, grade.output
 
 
-# Where the CLI smoke can run. For each sandbox provider: the variable with its key, the
-# variable that names its snapshot or template with the supported CLIs installed, and
-# the environment field that name goes in.
+# Where the CLI smoke can run. For each sandbox provider: the variables with its
+# credentials, the variable that names its snapshot, template or registry image with the
+# supported CLIs installed, and the environment field that name goes in.
 _CLI_SANDBOXES = {
-    'daytona': ('DAYTONA_API_KEY', 'DEEPGYM_CLI_SNAPSHOT', 'snapshot'),
-    'e2b': ('E2B_API_KEY', 'DEEPGYM_CLI_TEMPLATE', 'image'),
+    'daytona': (('DAYTONA_API_KEY',), 'DEEPGYM_CLI_SNAPSHOT', 'snapshot'),
+    'e2b': (('E2B_API_KEY',), 'DEEPGYM_CLI_TEMPLATE', 'image'),
+    'modal': (('MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET'), 'DEEPGYM_CLI_MODAL_IMAGE', 'image'),
 }
 
 
@@ -81,12 +82,12 @@ _CLI_SANDBOXES = {
 @pytest.mark.parametrize('sandbox', list(_CLI_SANDBOXES))
 def test_cli_snapshot_roundtrip(sandbox: str, provider: str) -> None:
     """Require a model/tool file write and verify it after supervised CLI teardown."""
-    sandbox_key, image_name, image_field = _CLI_SANDBOXES[sandbox]
+    sandbox_keys, image_name, image_field = _CLI_SANDBOXES[sandbox]
     key = 'ANTHROPIC_API_KEY' if provider == 'anthropic' else 'OPENAI_API_KEY'
     model = 'DEEPGYM_CLAUDE_MODEL' if provider == 'anthropic' else 'DEEPGYM_CODEX_MODEL'
-    required = (sandbox_key, image_name, key, model)
-    if os.getenv('DEEPGYM_LIVE_CLI_AGENTS') != '1' or not all(os.getenv(name) for name in required):
-        pytest.skip(f'set DEEPGYM_LIVE_CLI_AGENTS=1 and {", ".join(required)}')
+    missing = [name for name in (*sandbox_keys, image_name, key, model) if not os.getenv(name)]
+    if os.getenv('DEEPGYM_LIVE_CLI_AGENTS') != '1' or missing:
+        pytest.skip(f'set DEEPGYM_LIVE_CLI_AGENTS=1; missing: {", ".join(missing) or "none"}')
 
     from deepgym import DeepGym
     from deepgym.agents import ClaudeCodeAgent, CodexAgent

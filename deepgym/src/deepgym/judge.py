@@ -518,38 +518,52 @@ def sandbox_uploads(job: JudgeJob) -> list[tuple[bytes, str]]:
 
 
 def sandbox_judge(
-    job: JudgeJob, setup_output: str, *, require_offline: bool = False
+    job: JudgeJob, setup_output: str, *, require_offline: bool = False, workdir: str | None = None
 ) -> tuple[str, dict[str, str]]:
     """Return (bash command, env) that run the verifier inside the sandbox.
+
+    Args:
+        job: The verifier and its limits.
+        setup_output: What SANDBOX_SETUP printed in the sandbox.
+        require_offline: Refuse a sandbox that can't cut the solution off the network.
+        workdir: The agent's work directory, when the verifier grades the files left there
+            (a session's final verifier) instead of a solution file: it then runs in that
+            folder with no arguments, and reading the folder counts as consulting the
+            agent's output.
 
     Raises:
         SandboxError: If *require_offline* is set but the solution can't be cut off the network.
     """
     isolation, python = sandbox_isolation(setup_output, require_offline=require_offline)
     judge_dir = f'{SANDBOX_ROOT}/judge'
-    solution_path = f'{SANDBOX_ROOT}/solution/solution.py'
+    solution_dir = f'{SANDBOX_ROOT}/solution'
     runtime_path = f'{SANDBOX_ROOT}/runtime/{RUNTIME_FILE}'
-    args = job.verifier_args(judge_dir, solution_path)
+    if workdir is None:
+        args = job.verifier_args(judge_dir, f'{solution_dir}/solution.py')
+    else:
+        args = [f'{judge_dir}/verifier.py']
     # The solver must read its solution and the runtime, whatever umask root moved them in
     # under (a sudoer image's `Defaults umask=0077` leaves them root's alone), even with no
     # solution file (an exported Harbor task whose agent wrote none).
     command = (
-        f'chmod -R a+rX {SANDBOX_ROOT}/runtime {SANDBOX_ROOT}/solution && '
-        f'umask 077 && cd {judge_dir} && DEEPGYM_DEADLINE=$(( $(date +%s) + {job.timeout} )) '
+        f'chmod -R a+rX {SANDBOX_ROOT}/runtime {solution_dir} && umask 077 && '
+        f'cd {shlex.quote(workdir or judge_dir)} && '
+        f'DEEPGYM_DEADLINE=$(( $(date +%s) + {job.timeout} )) '
         f'exec {shlex.quote(python)} {shlex.join(args)}'
     )
-    env = job.runtime_env(isolation, runtime_path, python, f'{SANDBOX_ROOT}/solution')
+    env = job.runtime_env(isolation, runtime_path, python, workdir or solution_dir)
     # Private temp dir + umask 077: the judge's own temp files stay unreadable to the
     # solution; run_solution shares only the directories it hands over.
     env['TMPDIR'] = f'{SANDBOX_ROOT}/tmp'
     return f'bash -c {shlex.quote(command)}', env
 
 
-def sandbox_judge_by_name(job: JudgeJob) -> tuple[str, dict[str, str]]:
+def sandbox_judge_by_name(job: JudgeJob, workdir: str | None = None) -> tuple[str, dict[str, str]]:
     """Return :func:`sandbox_judge`'s (command, env) for a root shell that runs
     SANDBOX_SETUP itself, so its output isn't known here (an exported Harbor task).
 
     The solver is named rather than numbered (setpriv takes either) and gets no network
-    namespace of its own: the sandbox itself must be offline.
+    namespace of its own: the sandbox itself must be offline. *workdir* is as in
+    :func:`sandbox_judge`.
     """
-    return sandbox_judge(job, f'0 {SOLVER_USER} {SOLVER_USER} python3 0')
+    return sandbox_judge(job, f'0 {SOLVER_USER} {SOLVER_USER} python3 0', workdir=workdir)

@@ -14,7 +14,7 @@ from deepgym.exceptions import DeepGymError
 from deepgym.harbor import HarborEnvironment, HarborTask, export_environment
 from deepgym.harbor.export import SOLUTION_PATH
 from deepgym.judge import RUNTIME_SOURCE, JudgeJob
-from deepgym.models import Environment
+from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.registry import load_environment
 from tests.test_harbor import HELLO
 
@@ -83,26 +83,61 @@ def test_exported_scripts_are_valid_bash_and_quote_the_judge_environment(
     assert '> /opt/deepgym/verdict.out' in test_sh
 
 
-def _run_exported_parser(tmp_path: Path, verdict: str, status: int) -> tuple[int, Path]:
-    """Run the exported reward parser as test.sh does, from a work dir with a decoy json.py.
+@pytest.mark.parametrize('kind', ['single-turn', 'multi-turn'])
+def test_exported_test_script_ends_inside_the_time_harbor_gives_it(
+    tmp_path: Path, kind: str
+) -> None:
+    """A step that reads the agent's work can't run on to Harbor's own timeout, which would
+    leave the run with no reward: each has a limit, and together they fit inside it."""
+    if kind == 'multi-turn':
+        env = MultiTurnEnvironment(name='task', task='t', final_verifier_code='raise SystemExit(1)')
+    else:
+        env = load_environment('two_sum')
+    folder = export_environment(env, tmp_path)
 
-    Returns its exit code and the folder it writes reward.json to.
+    test_sh = (folder / 'tests' / 'test.sh').read_text()
+    harbor_limit = tomllib.loads((folder / 'task.toml').read_text())['verifier']['timeout_sec']
+
+    budget = env.timeout_per_step if kind == 'multi-turn' else env.timeout
+    stage = {
+        'single-turn': '\ntimeout --signal=KILL 30 cp -P /app/solution.py ',
+        'multi-turn': " python3 -I - /app 30 > /opt/deepgym/verdict.out <<'EOF'\n",
+    }
+    assert stage[kind] in test_sh
+    assert f'\ntimeout --signal=KILL {budget + 5} \\\n/usr/bin/env -i ' in test_sh
+    assert 30 + budget + 5 < harbor_limit
+
+
+_MARK = '0123456789abcdef0123456789abcdef'
+"""A judge nonce, as test.sh makes one for each grade."""
+
+
+def exported_parser(folder: Path) -> str:
+    """Return the reward parser test.sh runs, from an export of two_sum into *folder*.
+
+    A multi-turn task's test.sh ends with the same parser, so its tests run this one too.
     """
     test_sh = (
-        export_environment(load_environment('two_sum'), tmp_path) / 'tests/test.sh'
+        export_environment(load_environment('two_sum'), folder) / 'tests/test.sh'
     ).read_text()
     invocation, rest = test_sh.split(" <<'EOF'\n", 1)
-    parser = rest.split('\nEOF\n', 1)[0]
     flags = shlex.split(invocation.splitlines()[-1])
-    python_flags = flags[flags.index('python3') + 1 : flags.index('-')]
-    assert python_flags == ['-I']
-    logs, workdir = tmp_path / 'logs', tmp_path / 'app'
-    logs.mkdir()
+    assert flags[flags.index('python3') + 1 : flags.index('-')] == ['-I']
+    return rest.split('\nEOF\n', 1)[0]
+
+
+def run_parser(parser: str, folder: Path, verdict: str, status: int) -> tuple[int, Path]:
+    """Run *parser* as test.sh does, with ``python3 -I`` from a work dir with a decoy
+    json.py. *verdict* is what the grade printed: ``_MARK`` in it says the verifier read
+    the agent's work. Returns the parser's exit code and the folder it writes reward.json
+    to."""
+    logs, workdir = folder / 'logs', folder / 'app'
+    logs.mkdir(parents=True)
     workdir.mkdir()
     (workdir / 'json.py').write_text('raise SystemExit("decoy json imported")\n')
-    (tmp_path / 'verdict.out').write_text(verdict + '\n')
+    (folder / 'verdict.out').write_text(verdict + '\n')
     done = subprocess.run(
-        [sys.executable, *python_flags, '-', str(tmp_path / 'verdict.out'), str(status)],
+        [sys.executable, '-I', '-', str(folder / 'verdict.out'), str(status), _MARK],
         input=parser.replace('/logs/verifier', str(logs)),
         cwd=workdir,
         capture_output=True,
@@ -111,8 +146,13 @@ def _run_exported_parser(tmp_path: Path, verdict: str, status: int) -> tuple[int
     return done.returncode, logs
 
 
+def run_exported_parser(tmp_path: Path, verdict: str, status: int) -> tuple[int, Path]:
+    """Export two_sum into *tmp_path* and run its reward parser (see :func:`run_parser`)."""
+    return run_parser(exported_parser(tmp_path), tmp_path, verdict, status)
+
+
 def test_exported_reward_parser_never_imports_from_the_work_directory(tmp_path: Path) -> None:
-    code, logs = _run_exported_parser(tmp_path, '{"score": 1.0, "passed": true}', 0)
+    code, logs = run_exported_parser(tmp_path, '{"score": 1.0, "passed": true}', 0)
 
     assert code == 0
     assert json.loads((logs / 'reward.json').read_text()) == {'reward': 1.0}
@@ -120,30 +160,6 @@ def test_exported_reward_parser_never_imports_from_the_work_directory(tmp_path: 
     assert test_sh.index('cd / ') < test_sh.index('python3')
     interpreters = [line for line in test_sh.splitlines() if 'python3' in line or 'bash /' in line]
     assert interpreters and all(line.startswith('/usr/bin/env -i ') for line in interpreters)
-
-
-@pytest.mark.parametrize(
-    ('verdict', 'status', 'reward'),
-    [
-        ('{"score": 0.4, "passed": false}', 1, 0.4),
-        ('{"score": 0.0, "passed": false, "error_type": "invalid_patch"}', 2, 0.0),
-        ('{"score": 1.0, "passed": true}', 3, None),
-        ('{"score": 1.0, "passed": true}', 1, None),
-        ('{"score": 0.5, "passed": false}', 2, None),
-        ('{"score": 1.0, "passed": true, "error_type": "sandbox_error"}', 0, None),
-        ('{"score": true, "passed": true}', 0, None),
-        ('no verdict at all', 0, None),
-    ],
-)
-def test_exported_reward_needs_an_exit_code_that_backs_it(
-    tmp_path: Path, verdict: str, status: int, reward: float | None
-) -> None:
-    code, logs = _run_exported_parser(tmp_path, verdict, status)
-
-    if reward is None:
-        assert code != 0 and not (logs / 'reward.json').exists()
-    else:
-        assert code == 0 and json.loads((logs / 'reward.json').read_text()) == {'reward': reward}
 
 
 def test_export_reimports_as_a_runnable_harbor_environment(tmp_path: Path) -> None:

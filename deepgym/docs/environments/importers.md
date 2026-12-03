@@ -260,12 +260,90 @@ zero-reward shortcut coverage.
   variable. As in Harbor, `reward.json` wins over `reward.txt`; tests that run the agent's
   code as root trust it.
 
-Export built-in environments as Harbor tasks. The agent writes `/app/solution.py` as a
-non-root user and a separate offline verifier runs the DeepGym verifier on it:
+Export environments as Harbor tasks. In a single-turn task the agent writes
+`/app/solution.py` as a non-root user and a separate offline verifier runs the DeepGym
+verifier on it:
 
 ```bash
 deepgym harbor export coin_change two_sum --out ./harbor-tasks
 ```
+
+A multi-turn task that an agent CLI or a shell works on exports too. No built-in
+multi-turn task does (each needs a desktop), so give the command a folder, such as one
+made with `deepgym new`:
+
+```bash
+deepgym new fix_runs --kind multi-turn
+deepgym harbor export ./fix_runs --out ./harbor-tasks
+```
+
+The same from Python:
+
+```python
+from pathlib import Path
+
+from deepgym.harbor import export_environment
+from deepgym.registry import load_environment_dir
+
+export_environment(load_environment_dir(Path('fix_runs')), Path('harbor-tasks'))
+```
+
+The agent works in `/app`, in an image that holds the environment's `files` and has run
+its `setup_script` and `setup_code` as the agent. The separate offline verifier gets that
+folder and runs the final verifier in it; its time limit is `timeout_per_step` plus a
+minute for setup. `reference_actions` become `solution/solve.sh`. An agent that changes
+nothing is graded on the folder as the image has it.
+
+- The verifier has an image of its own, `tests/Dockerfile`: the environment's base image
+  with an empty `/app` for the agent's folder to land in, so a file the agent deleted
+  stays deleted. Only `/app` reaches it. What the agent changes elsewhere (its home,
+  `/tmp`, installed packages, running processes) is not graded, and what setup made
+  outside `/app` is not there.
+- Root takes the folder over before the verifier reads it: links that lead out of it (a
+  virtual environment's `bin/python`, for one) are removed, and file owners, setuid, setgid
+  and sticky bits, and write access for group and others, are not kept. DeepGym's own
+  runner skips every link in the folder, as above. A task graded on any of those does not
+  export faithfully.
+- The final verifier runs as root in its sandbox and `deepgym_solution` runs the agent's
+  code as a separate user, as in a single-turn task. A verifier that starts the agent's
+  code itself (`python3 main.py`, `pytest`) runs it as root, which can write the reward.
+- Setup runs once, when the agent's image is built, with the build's network: the files
+  it makes are kept, the processes it starts are not, and its output is not shown to the
+  agent.
+- The Harbor run brings the agent, its limits and its model access, and gives it a shell,
+  so `max_steps`, `setup_timeout`, `allowed_actions`, `cli_provider_egress` and
+  `cli_web_search` are not carried.
+- A task that needs what a Harbor task can't carry is refused: a `snapshot`, a desktop,
+  API `tools`, `root_service_start`, a step verifier, `volumes`, or a final verifier that
+  reads `DEEPGYM_AGENT_HOME` or `DEEPGYM_FINAL_REPLY`.
+
+In both kinds of task, `tests/test.sh` ends inside the time the task gives it, and writes
+reward 0 with the reason when the agent's work is what stopped the grade:
+
+- The verifier gets its own budget (`timeout`, or `timeout_per_step`) plus 5 seconds. Once
+  it has started the agent's solution or read the agent's folder, a verifier that is
+  killed at that limit or for memory, crashes, or prints no verdict gives reward 0, as in
+  a DeepGym run. Before then it is the task's own failure, and no reward is written. The
+  script reads the verdict by DeepGym's own judge rules, ported to the standard library
+  (`deepgym.harbor.reward_script`), so a line without a score or a pass, or with a `passed`
+  the judge can't read, counts as no verdict, and a bad score writes no reward at any point.
+  It reads every field as the judge's model does, text such as `"0.5"` or `"3"` included. A
+  test runs the script and the judge on one table of verdict lines and exit codes, and
+  checks the script's field lists against the judge's models, so the two can't drift apart.
+  No case is meant to differ.
+- Readying the agent's work gets 30 seconds, where a folder of 300,000 files takes about
+  one. A single-turn solution file with no end to read (a FIFO) is given up on, and the
+  verifier then finds no solution. A multi-turn folder that root can't take over because
+  of what the agent left in it gives reward 0: an entry root can't look at (a path too
+  long for the system, say), or more entries than it can check in that time. A sandbox
+  that refuses the takeover itself is not the agent's doing, and no reward is written.
+
+A DeepGym session counts the verifier's read of the folder only once the agent acted or
+replied. An exported task can't tell an agent that did nothing from one that worked, so
+there the rule holds from the verifier's first read.
+
+Import an exported task back and run `deepgym qa` on it, as above, to check that its
+`solve.sh` passes and a no-op fails.
 
 ## CyberGym
 

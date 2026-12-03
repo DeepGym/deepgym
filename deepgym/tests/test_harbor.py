@@ -600,6 +600,19 @@ def test_cli_export_writes_task_folders(tmp_path: Path, capsys: pytest.CaptureFi
     assert HarborTask.from_dir(tmp_path / 'two_sum').solution
 
 
+def test_cli_export_takes_an_environment_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    """No registered multi-turn task can be exported, so a folder is the way in for one."""
+    from deepgym.factory.scaffold import scaffold
+
+    source = scaffold('fix_runs', 'multi-turn', tmp_path / 'source')
+    assert _cli('harbor', 'export', str(source), '--out', str(tmp_path / 'tasks')) == 0
+    assert capsys.readouterr().out.split() == [str(tmp_path / 'tasks/fix_runs')]
+    task = HarborTask.from_dir(tmp_path / 'tasks/fix_runs')
+    assert (task.path / 'tests/Dockerfile').is_file() and task.solution
+
+
 def test_packed_files_are_the_same_bytes_every_time(monkeypatch: pytest.MonkeyPatch) -> None:
     from deepgym.harbor.task import pack_files
 

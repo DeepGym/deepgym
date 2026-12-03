@@ -132,6 +132,18 @@ class JobStore:
                 (error_type, error, duration_ms, utc_now(), *key),
             )
 
+    def termination_of(self, trace_id: str) -> TerminationReason | None:
+        """Return why the agent stopped in the episode written to trace *trace_id*.
+
+        None when no job episode was written to that trace, while that episode runs, and
+        when it failed.
+        """
+        with connect(self._path) as conn:
+            row = conn.execute(
+                'SELECT termination FROM job_episodes WHERE trace_id = ?', (trace_id,)
+            ).fetchone()
+        return row['termination'] if row else None
+
     def cancel(self, job_id: str) -> JobSummary | None:
         """Cancel a job's queued episodes; those already running finish.
 

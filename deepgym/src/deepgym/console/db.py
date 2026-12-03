@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS job_episodes (
     finished_at TEXT,
     PRIMARY KEY (job_id, environment, repeat)
 );
+CREATE INDEX IF NOT EXISTS job_episodes_trace_id ON job_episodes (trace_id);
 CREATE TABLE IF NOT EXISTS labels (
     seq INTEGER PRIMARY KEY,
     id TEXT NOT NULL UNIQUE,

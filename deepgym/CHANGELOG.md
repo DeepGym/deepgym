@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `GET /api/traces/{trace_id}` says why the agent stopped, for the trace of a DeepGym UI job episode: `termination` is the episode's own value (`turn_budget`, `time_budget`, `cost_budget`, `output_limit` and the rest). So a truncated trace names the budget or output limit that ended it, and `session_done` when the environment's `max_steps` did. It is null for a trace no job episode was written to, while that episode runs, and when it failed.
+
 - A QA check carries `no_shortcut_control`, in `deepgym qa --json`, the saved report, `approval.json` and `GET /api/qa`. It is `true` on the `controls` check that says `no shortcut check: hack_resistant skipped and no controls/must_zero ran`, so a reader need not match that text. It is `false` on every other check, a `controls` check whose `must_zero` control ran and could not decide among them. A report or an approval written before this still loads, with the field `false`. The DeepGym UI reads it to name the skipped checks beside such a report's inconclusive verdict, so one saved before this shows the verdict alone until `deepgym qa` runs again. The field adds no QA rule and does not change the rules version.
 - **Host interrupts in a CLI run:** an interrupt on the host (Ctrl-C, an exit or a cancelled call) is no longer replaced by the run's cleanup when that fails too, as it does with the network down. `Session.run_cli` raised the cleanup's `CliExecutionError` in the interrupt's place and the session graded the run 0 (`policy_sandbox_failure`). Now the interrupt is raised as it is, the session's result has no verdict, and the cleanup's failures are logged with the sandbox's id.
 

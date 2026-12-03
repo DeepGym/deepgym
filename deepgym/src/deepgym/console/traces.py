@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 
 from deepgym.console.deps import (
     EpisodeStoreDep,
+    JobStoreDep,
     LabelStoreDep,
     TraceFilesDep,
     TraceIndexDep,
@@ -125,13 +126,15 @@ def get_trace(
     request: Request,
     episodes: EpisodeStoreDep,
     labels: LabelStoreDep,
+    jobs: JobStoreDep,
     index: TraceIndexDep,
     files: TraceFilesDep,
     screenshots: Literal['inline', 'url'] = 'inline',
 ) -> TraceDetail:
     """Return a whole trace, with its usage and cost totals, its earlier grades, its current
-    labels and those on the episodes recorded from it. Its screenshots are inline base64,
-    or with ``screenshots=url`` the URL of ``/traces/{id}/steps/{n}/screenshot``.
+    labels, those on the episodes recorded from it and, for the trace of a job episode, why
+    its agent stopped. Its screenshots are inline base64, or with ``screenshots=url`` the URL
+    of ``/traces/{id}/steps/{n}/screenshot``.
 
     Raises:
         HTTPException: 404 if no copy of it reads as a trace, 409 if its copies disagree or
@@ -158,6 +161,7 @@ def get_trace(
         labels=labels.current('trace', trace_id),
         episode_labels=sorted(episode_labels, key=lambda label: label.seq),
         unreadable=list(held.unreadable),
+        termination=jobs.termination_of(trace_id),
     )
 
 

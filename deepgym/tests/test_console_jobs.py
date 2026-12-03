@@ -257,6 +257,25 @@ class TestSingleTurn:
         assert trace.result.output == 'Not graded: Reply stopped: max_tokens'
         assert step.duration_ms == 0 and step_times(trace) == sorted(step_times(trace))
 
+    def test_the_trace_of_a_job_episode_says_why_its_agent_stopped(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        install(monkeypatch, 'anthropic', 200, anthropic_sse(f'```python\n{SORTING}', 'max_tokens'))
+        install(monkeypatch, 'openai', 200, openai_sse(f'```python\n{SORTING}```'))
+        reasons = {}
+        for provider, termination in (('anthropic', 'output_limit'), ('openai', 'completed')):
+            agent = f'{provider}-completion'
+            job = _start(client, environments=['python_sorting'], agent=agent, model='m')
+            (episode,) = _wait(client, job['id'])['episodes']
+            reasons[episode['trace_id']] = termination
+
+        found = {
+            trace_id: client.get(f'/api/traces/{trace_id}').json()['termination']
+            for trace_id in reasons
+        }
+
+        assert found == reasons  # Each trace has its own episode's reason.
+
     def test_a_reply_cut_off_mid_stream_keeps_its_partial_usage_marked_incomplete(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:

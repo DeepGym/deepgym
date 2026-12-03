@@ -3,7 +3,7 @@ import type { RunPage, TracePage } from '@/lib/types';
 import { alerts, button, cleanup, click, pageText, render, settle } from '@/test/dom';
 import { ENVS, environment, referenceRun, serve, TRACES } from '@/test/environment-detail';
 import { navigation } from '@/test/navigation';
-import { check, PASSING, report, UNPROBED } from '@/test/qa';
+import { check, PASSING, report, UNCOVERED, UNPROBED } from '@/test/qa';
 import { row, detail as traceDetail } from '@/test/traces';
 
 // After the navigation mock, so the page reads ?id= and ?tab= from it.
@@ -181,6 +181,17 @@ test('a stored pass that no shortcut check backs reads inconclusive on the overv
   await render(<EnvironmentDetailPage />);
   await settle();
   expect(panel()).toContain('QA inconclusive: no shortcut check ran (3 of 5 checks passed, 2 skipped)');
+});
+
+test('a report the gate left inconclusive for want of a shortcut check names the skipped checks on the overview', async () => {
+  serve({
+    '/api/qa?environment=coin_change': () => Response.json([{ ...UNCOVERED, environment: 'coin_change' }]),
+  });
+  await render(<EnvironmentDetailPage />);
+  await settle();
+
+  // Only what was skipped: the agent that kept busy ran, and the controls are what could not decide.
+  expect(panel()).toContain('shortcut: inconclusiveSkipped: hack_resistantchecked');
 });
 
 test('a failed QA load is an error on the overview, never an endless load', async () => {

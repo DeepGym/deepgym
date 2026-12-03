@@ -1,5 +1,11 @@
 import Link from 'next/link';
-import { byAttention, gateVerdict, reportHref, shortcutCheckNames, unbackedPass } from '@/components/qa/gate';
+import {
+  byAttention,
+  gateVerdict,
+  reportHref,
+  shortcutGapReason,
+  skippedShortcutChecks,
+} from '@/components/qa/gate';
 import { SkippedChecks } from '@/components/qa/gate-rows';
 import { AllLink } from '@/components/ui/all-link';
 import { Card } from '@/components/ui/card';
@@ -12,14 +18,14 @@ import type { QAReport } from '@/lib/types';
 const LISTED = 10;
 
 /**
- * Why a report stored as a pass is not shown as one (`unbackedPass`): its shortcut checks, all of
- * them skipped, named as a gate row names skipped checks, or that it has none to name. The tooltip
- * says the same in plain text. Nothing for a report whose stored verdict stands.
+ * Why a report reads inconclusive for want of a shortcut check (`shortcutGapReason`): its skipped
+ * shortcut checks, named as a gate row names skipped checks, or that it has none to name. The
+ * tooltip says the same in plain text. Nothing for any other report.
  */
 function SkippedShortcuts({ report }: { report: QAReport }) {
-  const reason = unbackedPass(report);
+  const reason = shortcutGapReason(report);
   if (reason === null) return null;
-  const names = shortcutCheckNames(report);
+  const names = skippedShortcutChecks(report);
   return (
     // It takes the room the name leaves, up against the badge: cut with an ellipsis where that is
     // too little, whole on hover, and never so short that its first word is lost.
@@ -41,9 +47,10 @@ interface QAGateCardProps {
 /**
  * The QA gate's verdict on each environment, the ones that need a look first: a name and one
  * verdict per row, and the row opens the report with its checks. The verdict is the one the gate
- * stands behind (`gateVerdict`): a pass that no shortcut check backs reads inconclusive, with the
- * skipped checks named beside it. The rows sit in as many columns as fit, so the card reads the
- * same in a narrow side column and across the page.
+ * stands behind (`gateVerdict`): a pass that no shortcut check backs reads inconclusive. A report
+ * that is inconclusive for want of a shortcut check has its skipped checks named beside the
+ * verdict. The rows sit in as many columns as fit, so the card reads the same in a narrow side
+ * column and across the page.
  */
 export function QAGateCard({ reports, error }: QAGateCardProps) {
   // In the order of the QA page (`byAttention`), so the card names the first reports of that page.

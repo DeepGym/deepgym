@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { QAReport, QAStatus } from '@/lib/types';
 import { cleanup, render } from '@/test/dom';
-import { check, report } from '@/test/qa';
+import { check, report, UNCOVERED } from '@/test/qa';
 import { GateTicks } from './gate-ticks';
 
 afterEach(cleanup);
@@ -106,4 +106,10 @@ test("where the attacks could not run, the gym's own controls answer the shortcu
     ['controls', 'pass'],
   ]);
   expect(await ticks(ownControls)).toBe('reference: passedempty: passedshortcut: passed');
+
+  // With no control that must earn nothing they cannot, and the mark says which checks were skipped.
+  expect(await ticks(UNCOVERED)).toBe('reference: passedempty: passedshortcut: inconclusive');
+  expect((await titles(UNCOVERED))[2]).toStartWith(
+    'Shortcut answer must earn nothing: inconclusive. Skipped: hack_resistant. ',
+  );
 });

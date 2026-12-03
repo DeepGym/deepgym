@@ -53,8 +53,9 @@ Each single-turn environment must pass:
   (`RepoPatchEnvironment`) such as `mimo_code` get `patch_tampering` attacks instead.
 - `controls` runs the answers you ship. When `hack_resistant` is skipped, the
   environment needs a qualifying shortcut in its own answer format under `controls/must_zero/`.
-  Missing coverage gives `inconclusive: no shortcut check`. A failed control fails
-  the gate.
+  Missing coverage gives `inconclusive: no shortcut check`. In the report that check
+  also has `no_shortcut_control` set to `true` when no `must_zero` control ran at all;
+  it is `false` when one ran and could not decide. A failed control fails the gate.
 - `mutants_killed` (with `--mutants`): no mutant of the reference passes or scores full
   marks (see below).
 - `difficulty` (with `--model`): see below.
@@ -353,7 +354,7 @@ environment, in `--json` output and in an approval.
   "ran": ["reference_passes", "deterministic", "empty_fails", "stub_fails", "hack_resistant"],
   "not_run": [],
   "checks": [
-    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (25/25 passed)", "score": 1.0}
+    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (25/25 passed)", "score": 1.0, "no_shortcut_control": false}
   ],
   "created_at": "2026-10-12T16:45:34Z"
 }
@@ -373,6 +374,12 @@ compares several runs or reports something that is not one run's score: `determi
 `reference_execution`, `controls`, `mutants_killed` and `difficulty` among them. A report
 or an approval saved before checks had scores still loads, with `score` `null`. The field
 adds no QA rule, so it does not change the rules version.
+
+Every check also has `no_shortcut_control`. It is `true` only on the `controls` check
+that reports missing shortcut coverage with no `must_zero` control run (see `controls`
+above), so a reader need not match that check's `details`. A report or an approval saved
+before the field still loads, with `no_shortcut_control` `false`. This field changes no
+QA rule either.
 
 To record that a folder passed, see [approvals](approvals.md). From Python, use
 `deepgym.qa.run_qa(target, dg, QAOptions(...))`.

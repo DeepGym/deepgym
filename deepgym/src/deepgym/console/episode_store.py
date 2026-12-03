@@ -190,6 +190,18 @@ class EpisodeStore:
         """Return :func:`read_held_traces` of this database."""
         return read_held_traces(self._path, trace_id)
 
+    def environments_of(self, held: HeldTraces) -> dict[str, str]:
+        """Return the environment name given to the last episode recorded from each trace of
+        *held* that has one, by trace id."""
+        with connect(self._path) as conn:
+            rows = conn.execute("SELECT id, environment FROM episodes WHERE environment != ''")
+            names = {row['id']: row['environment'] for row in rows}
+        given = {
+            trace_id: [names[episode_id] for episode_id in episodes if episode_id in names]
+            for trace_id, episodes in held.episodes.items()
+        }
+        return {trace_id: found[-1] for trace_id, found in given.items() if found}
+
     def get(self, episode_id: str) -> EpisodeDetail | None:
         """Return one episode with its frames, its result and the trace it was recorded from,
         or None if unknown.

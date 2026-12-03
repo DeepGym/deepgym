@@ -11,6 +11,7 @@ deepgym check word_stats                 # passes as generated
 deepgym check word_stats
 deepgym qa word_stats --mutants          # adds reward-hack attacks and mutation testing
 deepgym qa word_stats --mutants --mode docker --approve --by "Jane Doe"
+deepgym register word_stats              # list it in the DeepGym UI as local/word_stats
 ```
 
 `deepgym new` writes a working example (the longest strictly increasing run in a list)
@@ -156,6 +157,11 @@ env = load_environment_dir(Path('word_stats'))
 result = DeepGym(mode='docker').run(env, Path('word_stats/reference_solution.py').read_text())
 print(result.score)   # 1.0
 ```
+
+To see it in the DeepGym UI and in `deepgym list`, register the folder: `deepgym register
+word_stats` lists it as `local/word_stats` (`--as NAME` for `NAME/word_stats`). The folder
+is linked, not copied, so later edits show at once; `deepgym register --remove
+local/word_stats` takes it out again and leaves the folder alone.
 
 To ship it with the package, add the folder under `src/deepgym/envs/` and an entry in
 `src/deepgym/envs/registry.json`; see the

@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from deepgym import __version__, cli_screen
+from deepgym import __version__, cli_register, cli_screen
 from deepgym.factory.scaffold import KINDS
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
 from deepgym.models import DIFFICULTIES
@@ -36,6 +36,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--version', action='version', version=f'deepgym {__version__}')
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('list', help='List registered environment names')
+    cli_register.add_arguments(
+        sub.add_parser('register', help='List gym folders in DeepGym, or take one out')
+    )
     cli_screen.add_arguments(
         sub.add_parser('screen', help='Measure reward spread across repeated attempts')
     )
@@ -1433,6 +1436,7 @@ _COMMANDS = {
     'list': _cmd_list,
     'new': _cmd_new,
     'qa': _cmd_qa,
+    'register': cli_register.run,
     'run': _cmd_run,
     'run-batch': _cmd_run_batch,
     'eval': _cmd_eval,

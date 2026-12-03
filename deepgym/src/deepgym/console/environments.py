@@ -11,7 +11,13 @@ from pydantic_core import PydanticSerializationError
 from deepgym.console.leaderboard import recorded_names
 from deepgym.console.schemas import EnvironmentDetail, EnvironmentSummary, EnvKind
 from deepgym.models import Environment, MultiTurnEnvironment
-from deepgym.registry import entry_label, list_environments, load_environment, registered_entry
+from deepgym.registry import (
+    ENTRY_FIELDS,
+    entry_label,
+    list_environments,
+    load_environment,
+    registered_entry,
+)
 from deepgym.traces import EnvFingerprint
 
 logger = logging.getLogger(__name__)
@@ -19,8 +25,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix='/environments', tags=['environments'])
 
 _KINDS: dict[str, EnvKind] = {'computer-use': 'computer-use', 'multi-turn': 'multi-turn'}
-# Fields of an environment not in the registry that stand in for its registry entry.
-_ENTRY_FIELDS = {'name', 'type', 'difficulty', 'domain', 'tags'}
 # The fields of a trace's EnvFingerprint that an environment's detail gives for its files.
 _HASH_FIELDS = {
     'environment_sha256',
@@ -78,7 +82,7 @@ def _row(
     entry names, a row from its own fields, named among the registered ones as one more."""
     registered = [entry_label(listed) for listed in list_environments()]
     if entry is None:
-        entry = {'path': name, **env.model_dump(include=_ENTRY_FIELDS)}
+        entry = {'path': name, **env.model_dump(include=ENTRY_FIELDS)}
         registered.append(entry_label(entry))
     return summarize(entry, recorded_names(registered)[entry_label(entry)])
 

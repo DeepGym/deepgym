@@ -102,7 +102,10 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   is per job, and the queued episodes of jobs waiting at once add up in memory.
 - **Task sets:** group environments, or import a local Harbor task folder as one, and rank
   what attempted them: agents and models, and the solutions scored on the Runs page
-  (`/api/tasksets`).
+  (`/api/tasksets`). `GET /api/tasksets/{id}/tasks` totals each environment over every
+  solver, the reference solution's runs included. `reference_score_bins` counts the
+  judged ones of those runs apart, per score tenth, so `score_bins` less these is what
+  models and pasted solutions scored.
 - **Traces:** every trace the server reads, with filters, a step by step inspector and
   per-trace QA checks (see [Traces](#traces) below).
 - **Sandboxes:** live `deepgym-*` containers from Docker and Apple `container`, with kill.

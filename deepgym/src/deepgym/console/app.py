@@ -22,6 +22,7 @@ except ImportError as _exc:
 from deepgym import __version__
 from deepgym.console import (
     attempts,
+    builds,
     calibration,
     datasets,
     environments,
@@ -52,6 +53,7 @@ from deepgym.console.security import TOKEN_HEADER, TokenedStaticFiles, require_c
 from deepgym.console.taskset_store import TaskSetStore
 from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_views import TraceFiles
+from deepgym.factory.build_store import builds_dir as default_builds_dir
 from deepgym.qa.report import report_dir
 from deepgym.request_errors import validation_error
 from deepgym.traces import traces_dir
@@ -85,6 +87,7 @@ def create_app(
     allowed_hosts: Sequence[str] | None = None,
     token: str | None = None,
     static_dir: Path | None = None,
+    builds_dir: Path | None = None,
     datasets_dir: Path | None = None,
     trace_dir: Path | None = None,
 ) -> FastAPI:
@@ -101,6 +104,10 @@ def create_app(
             the served HTML. Defaults to $DEEPGYM_CONSOLE_TOKEN, else a fresh random one.
         static_dir: Folder of a UI build to serve instead of the bundled one, the same way
             (token in every HTML page, never cached). It must hold an index.html.
+        builds_dir: Directory of the records ``deepgym build`` writes, which the ``/builds``
+            routes read and a build started from the UI writes to; defaults to
+            ``builds_dir()`` in ``deepgym.factory.build_store``. The path is resolved once,
+            here: a build started from the UI runs in another folder than the server.
         datasets_dir: Directory /api/datasets builds datasets into and verifies them in;
             defaults to ``~/.deepgym/datasets``. Clients name a folder in it, never a path.
             ``~`` is expanded and the path resolved once, here.
@@ -149,6 +156,7 @@ def create_app(
     app.state.jobs = job_store
     app.state.job_runner = job_runner
     app.state.qa_dir = qa_dir or report_dir()
+    app.state.builds_dir = (builds_dir or default_builds_dir()).resolve()
     app.state.trace_dir = trace_dir or traces_dir()
     app.state.traces = TraceIndex(app.state.trace_dir)
     app.state.trace_files = TraceFiles()
@@ -162,6 +170,7 @@ def create_app(
     for module in (
         environments,
         attempts,
+        builds,
         runs,
         jobs,
         episodes,

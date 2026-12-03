@@ -388,6 +388,57 @@ paths are relative to the directory, which reads `<datasets>`.
   folder is self-consistent. A folder the directory doesn't hold, or a symlink, gets 404,
   and a datasets directory that can't be read 409.
 
+## Builds
+
+The build routes show what `deepgym build` recorded about each build, from
+`~/.deepgym/builds/` (or `$DEEPGYM_BUILDS_DIR`).
+[The build record](authoring/build-with-an-agent.md#the-build-record) says what a record
+holds and what each status means.
+
+- `GET /api/builds` lists the builds newest first as `{"builds", "total", "counts"}`.
+  `?status=` keeps one status, and `offset` and `limit` page the list (every build without
+  `limit`). `total` counts the builds that match the filter. `counts` has the number of
+  builds in each status whatever the filter and the page, with every status as a key.
+- `GET /api/builds/{id}` returns one build: what the list gives, and `command` (a line that
+  starts the same build, without `--out`), `workspace`, `gym_path`, `exit_code`, `error`,
+  `environment`, `session`, `files` and `gate`. A key with nothing to say is null.
+  `gym_path` is the folder of the gym the gate checked. `environment` is what the
+  Environments page opens a gym by, and is null for now: that page opens a registered
+  name, and no registry holds this folder. `session` is null for an interactive build. For
+  a headless one it is `{"trace_id", "events"}` with every stdout line so far, in order: a
+  JSON object as it is, any other line as `{"stdout": line}`. `files` lists every file in
+  the workspace as `{"path", "bytes"}`, without the guide the builder wrote and without
+  its `.deepgym-preview/` and `.tmp/` folders. A file is a regular file with one name: a
+  symbolic link, a hard link and a pipe are left out, and no link is followed. `gate` is
+  null until the gate has reported, then `{"status", "checks", "mode", "checked_at",
+  "environment_sha256"}`. `checks` are the report's checks as `GET /api/qa` sends them,
+  each with its `score`, so a page groups them by the same rule as the QA pages.
+- `GET /api/builds/{id}/files/{path}` returns one file of the workspace whole, as `{"path",
+  "bytes", "text"}`; `text` is null when the file isn't UTF-8. Only a file inside the
+  workspace is served, by the same rule. A path with `..` in it, a symbolic link anywhere
+  on the path, a hard link, a folder or a missing file gets 404. A file that is there but that the
+  server may not read gets 422, which says so.
+- `POST /api/builds/{id}/rerun` starts the same source, agent and mode again as a headless
+  `deepgym build` in a process of its own, which goes on if the server stops. It answers
+  202 with the new build once its record exists. The agent CLI runs on the sign-in of the
+  user the server runs as. The new workspace is made beside the old one, named
+  `deepgym-build-` and the first 8 characters of the new id. If the folder that held the
+  old one is gone, it is made again. The gate's QA report goes where the server reads QA
+  reports. What the command prints goes to `<id>.log` beside the records, and so does what
+  the agent CLI prints on stderr. Nothing in that file is redacted. It answers 409 with
+  the reason when the build can't be started: its source was stored with a part redacted,
+  it uses `--mode local` and the server was started without `--allow-local-exec`, or
+  `deepgym build` refused to start.
+
+A build the folder has no record of gets 404.
+
+Two limits. `files` leaves out what the server cannot read, and the server's log says so,
+once for each kind of error: a folder it may not open, a name in a folder it may list but
+not search, and everything below the depth it can walk. That depth is about 1,000 folders
+on Python 3.10 and 3.11, and on any Python about as many folders as the server may have
+files open. A file whose name has a line break in it is listed, and the file route answers
+404 for it.
+
 ## Judge agreement
 
 `GET /api/calibration/agreement` measures a judge's stored verdicts on runs against the

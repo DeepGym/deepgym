@@ -45,9 +45,16 @@ def _stop_signals() -> list[signal.Signals]:
 
 
 def run_cli(
-    argv: list[str], cwd: Path, env: dict[str, str], *, headless: bool
+    argv: list[str],
+    cwd: Path,
+    env: dict[str, str],
+    *,
+    headless: bool,
+    on_line: Callable[[str], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run *argv* as a new process group and kill that group once the CLI itself exits.
+
+    Each line a headless CLI prints on stdout goes to *on_line* as it arrives.
 
     A headless CLI gets its own session and its stdout is captured. An interactive one keeps
     the terminal: its group becomes the foreground group, as a shell would make it, and the
@@ -90,7 +97,14 @@ def run_cli(
             preexec_fn=None if headless else own_group,
         )
         output: list[str] = []
-        reader = threading.Thread(target=lambda: output.extend(process.stdout or ()), daemon=True)
+
+        def read() -> None:
+            for line in process.stdout or ():
+                output.append(line)
+                if on_line is not None:
+                    on_line(line)
+
+        reader = threading.Thread(target=read, daemon=True)
         reader.start()
         try:
             for stop in stops:

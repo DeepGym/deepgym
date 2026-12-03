@@ -12,9 +12,15 @@ import pytest
 
 from deepgym.cli import main
 from deepgym.console.episode_store import read_held_traces
+from deepgym.factory.build_store import load_builds, read_events
 from deepgym.factory.builder_process import run_cli
+from deepgym.registry import load_environment_dir
+from deepgym.traces.schema import environment_sha256
+from tests.build_records import a_report
 
 _SOURCE = 'https://github.com/DeepGym/deepgym/commit/3a5f086e950453e56389d8c5f673b007f7900e96'
+_NO_SDK = "No module named 'modal'"
+_DISK_FULL = 'No space left on device'
 _CASES = [[10, 3, 1, 0.3], [10, 3, 2, 1 - 21 / 45]]
 _REFERENCE = """from math import comb
 def pass_at_k(n, c, k):
@@ -45,7 +51,7 @@ def verify(solution_path, test_cases_path=None):
     return {'score': score, 'passed': score >= 0.5, 'cases': cases}
 """
 
-_AGENT = """import json, os, shutil, subprocess, sys
+_AGENT = """import json, os, shutil, signal, subprocess, sys
 from pathlib import Path
 config = json.loads(Path(__file__).with_suffix('.json').read_text())
 source = Path(config['source'])
@@ -57,6 +63,11 @@ Path('env.json').write_text(json.dumps(sorted(os.environ)))
 print(json.dumps({'type': 'message', 'text': 'Inspecting recorded cases'}))
 if config['kind'] == 'crash':
     sys.exit(17)
+if config['kind'] == 'killed_by_sigint':  # As Ctrl-C ends a CLI that has the terminal.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.kill(os.getpid(), signal.SIGINT)
+if config['kind'] == 'exits_130':  # A CLI that catches the interrupt and exits for it.
+    sys.exit(130)
 if config['kind'] != 'empty':
     shutil.copytree(source, 'envs/pass_at_k')
     if config['kind'] != 'missing_source':
@@ -166,6 +177,7 @@ def test_build(
     source: Path,
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
+    builds_dir: Path,
 ) -> None:
     _install(agent, source, kind, tmp_path, monkeypatch)
     launch = Mock(wraps=run_cli)
@@ -238,11 +250,27 @@ def test_build(
         assert events == (['message'] if kind == 'crash' else ['message', 'result'])
     else:
         assert not (tmp_path / 'console.db').exists()
+    # The build's own record says the same, for the DeepGym UI.
+    (record,) = load_builds(builds_dir)
+    assert (record.agent, record.headless, record.mode) == (agent, headless, 'local')
+    assert (record.source, record.workspace) == (str(source), str(workspace))
+    assert record.exit_code == code and record.finished_at >= record.started_at
+    session = read_events(builds_dir, record.id)
+    assert session == (list(trace.steps[0].action.events) if headless else [])
+    assert record.trace_id == (trace.trace_id if headless else None)
     if kind in ('crash', 'empty'):
         assert ('exited with code 17' if kind == 'crash' else 'found 0') in err
         assert 'QA did not run' in err and not (tmp_path / 'qa').exists()
+        assert record.status == 'agent_crashed' and f'Error: {record.error}' in err
+        assert record.gym is None and record.report is None
         return
     (delivered,) = tmp_path.glob('output-gym-*')  # QA ran on the copy beside the workspace.
+    gym = delivered / 'envs' / 'pass_at_k'
+    assert record.status == {0: 'gate_passed', 1: 'gate_failed', 2: 'gate_inconclusive'}[code]
+    assert (record.gym, record.gym_path) == ('pass_at_k', str(gym))
+    assert record.environment_sha256 == environment_sha256(load_environment_dir(gym))
+    stored = json.loads((tmp_path / 'qa' / 'pass_at_k.json').read_text())
+    assert record.report.model_dump(mode='json') == stored
     assert f'Gym: {delivered / "envs" / "pass_at_k"}' in out
     assert 'Mutants are a finite set.' in out and 'sum, a count, or a key set' in out
     assert 'review verifier.py before approving with deepgym qa --approve' in out
@@ -333,3 +361,71 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
     assert f'{network}allow_local_binding=false,domains={{"github.com"="allow"}}}}' in codex
     assert 'permissions.deepgym_build.filesystem={":slash_tmp"="read"}' in codex
     assert 'default_permissions="deepgym_build"' in codex and '--sandbox' not in codex
+
+
+@pytest.mark.parametrize(
+    ('patches', 'error', 'status'),
+    [
+        (
+            {'builder_gate.DeepGym': Mock(side_effect=ModuleNotFoundError(_NO_SDK))},
+            _NO_SDK,
+            'gate_not_run',
+        ),
+        (
+            {
+                'builder.gate_build': Mock(return_value=a_report('pass')),
+                'builder.write_report': Mock(side_effect=OSError(_DISK_FULL)),
+            },
+            _DISK_FULL,
+            'gate_passed',
+        ),
+    ],
+    ids=['a QA backend that cannot start', 'the gate passed but its report cannot be saved'],
+)
+def test_an_error_after_the_agent_left_its_gym_keeps_what_the_gate_said(
+    patches: dict[str, Mock],
+    error: str,
+    status: str,
+    tmp_path: Path,
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    builds_dir: Path,
+) -> None:
+    _install('claude', source, 'left_a_gym', tmp_path, monkeypatch)
+    for target, stand_in in patches.items():
+        monkeypatch.setattr(f'deepgym.factory.{target}', stand_in)
+    args = ['deepgym', 'build', str(source), '--agent', 'claude', '--headless', '--mode', 'local']
+    monkeypatch.setattr(sys, 'argv', [*args, '--unsafe-local-qa', '--out', str(tmp_path / 'out')])
+
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+
+    (record,) = load_builds(builds_dir)
+    assert (exit_info.value.code, record.exit_code, record.error) == (1, 1, error)
+    # A QA backend that never started is no verdict; a gate that reported keeps its verdict.
+    assert (record.status, record.gym) == (status, 'pass_at_k')
+
+
+@pytest.mark.parametrize('kind', ['killed_by_sigint', 'exits_130'])
+@pytest.mark.parametrize('headless', [['--headless'], []])
+def test_an_agent_ended_by_an_interrupt_stops_the_build(
+    kind: str,
+    headless: list[str],
+    tmp_path: Path,
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    builds_dir: Path,
+) -> None:
+    """Ctrl-C in an interactive build reaches only the agent CLI, which has the terminal."""
+    _install('claude', source, kind, tmp_path, monkeypatch)
+    args = ['deepgym', 'build', str(source), '--agent', 'claude', *headless, '--mode', 'local']
+    monkeypatch.setattr(sys, 'argv', [*args, '--unsafe-local-qa', '--out', str(tmp_path / 'out')])
+
+    with pytest.raises(SystemExit) as error:
+        main()
+
+    (record,) = load_builds(builds_dir)
+    assert error.value.code == 130 and 'Interrupted.' in capsys.readouterr().err
+    assert (record.status, record.exit_code, record.error) == ('interrupted', 130, None)
+    assert record.gym is None and not (tmp_path / 'qa').exists()

@@ -23,6 +23,9 @@ from deepgym.judge import local_runs_root
 from deepgym.qa import QAReport
 from deepgym.sandboxes import PROVIDERS
 
+PREVIEW_DIR = '.deepgym-preview'
+"""The folder at the top of a headless build's workspace that carries QA preview requests."""
+
 
 def _grade(workspace: Path, root: int, envs: int, name: str, mode: str) -> QAReport:
     if name in {'', '.', '..'} or Path(name).name != name:
@@ -128,7 +131,7 @@ def preview_channel(workspace: Path, mode: str, *, unsafe_local_qa: bool = False
     import fcntl
 
     workspace = workspace.resolve(strict=True)
-    channel = workspace / '.deepgym-preview'
+    channel = workspace / PREVIEW_DIR
     channel.mkdir(mode=0o700)
     with (
         open_directory(workspace) as root,

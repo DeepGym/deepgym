@@ -180,9 +180,13 @@ def write_atomically(path: Path, text: str, *, exclusive: bool = False) -> None:
             temporary.unlink()
 
 
+QA_DIR_ENV = 'DEEPGYM_QA_DIR'
+"""The environment variable that names the directory QA reports live in."""
+
+
 def report_dir() -> Path:
     """Directory QA reports live in: ``$DEEPGYM_QA_DIR``, default ``~/.deepgym/qa``."""
-    return Path(os.environ.get('DEEPGYM_QA_DIR') or Path.home() / '.deepgym' / 'qa')
+    return Path(os.environ.get(QA_DIR_ENV) or Path.home() / '.deepgym' / 'qa')
 
 
 def write_report(report: QAReport) -> Path:

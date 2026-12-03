@@ -1,0 +1,144 @@
+"""What ``deepgym build`` records about one build, and how a build ends.
+
+The builder writes a :class:`BuildRecord` as it runs and the DeepGym UI reads it. The files
+are in :mod:`deepgym.factory.build_store`.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal, get_args
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+from deepgym.factory.builder_gate import ARTIFACT_COVERAGE, GateNotRunError
+from deepgym.factory.builder_sandbox import AgentName
+from deepgym.qa.report import QAReport, QAStatus
+
+BUILD_ID_PATTERN = r'^[0-9a-f]{32}$'
+"""What a build's id is: 32 lowercase hex digits. It names the build's files."""
+
+EXIT_ERROR = 1
+"""What ``deepgym`` exits with when a command raises: it prints ``Error: ...``."""
+
+EXIT_INTERRUPTED = 130
+"""What ``deepgym`` exits with when Ctrl-C stops it."""
+
+BuildStatus = Literal[
+    'running',
+    'gate_passed',
+    'gate_failed',
+    'gate_inconclusive',
+    'gate_not_run',
+    'agent_crashed',
+    'interrupted',
+]
+"""running: the agent is writing or the gate is checking. gate_passed, gate_failed and
+gate_inconclusive: what the gate said about the one gym the agent left; gate_failed is also
+any error in reading, copying or checking that gym, which the agent left so, and then the
+gate has no report. gate_not_run: the QA runner failed before the gate reported
+(:class:`~deepgym.factory.builder_gate.GateNotRunError`), such as a QA backend that could
+not start; ``error`` says why, and there is no verdict. agent_crashed: the agent stopped
+without leaving one gym, so the gate did not run. interrupted: the build was stopped before
+the gate reported."""
+
+BUILD_STATUSES: tuple[BuildStatus, ...] = get_args(BuildStatus)
+
+_GATE_STATUS: dict[QAStatus, BuildStatus] = {
+    'pass': 'gate_passed',
+    'fail': 'gate_failed',
+    'inconclusive': 'gate_inconclusive',
+    'skip': 'gate_inconclusive',
+}
+
+
+def build_exit_code(report: QAReport) -> int:
+    """Return what ``deepgym build`` exits with for the gate's *report*.
+
+    0 on a pass and 1 on a failure. When the gate could not decide: 3 if nothing independent
+    covered what the gym delivers, else 2, which is also the code for a skipped report.
+    """
+    if report.status in ('pass', 'fail'):
+        return int(report.status == 'fail')
+    uncovered = any(check.name == ARTIFACT_COVERAGE for check in report.checks)
+    return 3 if report.status == 'inconclusive' and uncovered else 2
+
+
+class BuildRecord(BaseModel):
+    """What the builder stores about one build."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str = Field(pattern=BUILD_ID_PATTERN)
+    source: str
+    """The resolved source as the authoring trace stores it: a URL without its query and
+    fragment, and no value that looks like a credential."""
+    source_redacted: bool
+    """True when *source* is not the one that was typed, so it cannot start the build again."""
+    agent: AgentName
+    headless: bool
+    mode: str
+    unsafe_local_qa: bool
+    guide: str
+    """The file at the top of the workspace that the builder wrote for the agent."""
+    workspace: str
+    started_at: AwareDatetime
+    """With its zone, as *finished_at* is: builds are put in order by it."""
+    status: BuildStatus = 'running'
+    finished_at: AwareDatetime | None = None
+    exit_code: int | None = None
+    error: str | None = None
+    gym: str | None = None
+    """The one folder under ``envs/``, once the agent has exited and left exactly one."""
+    gym_path: str | None = None
+    """The copy of the gym beside the workspace: what the gate checks and the build delivers."""
+    environment_sha256: str | None = None
+    """The hash a run or a trace of the delivered gym carries, taken once the gate was done."""
+    trace_id: str | None = None
+    report: QAReport | None = None
+
+    def arguments(self, *, headless: bool) -> list[str]:
+        """Return the ``deepgym`` arguments that start this build again.
+
+        ``--out`` is left out: it has to name a folder that does not exist yet.
+        """
+        flags = ['--headless'] if headless else []
+        flags += ['--mode', self.mode]
+        if self.unsafe_local_qa:
+            flags.append('--unsafe-local-qa')
+        return ['build', self.source, '--agent', self.agent, *flags]
+
+    def gated(self, report: QAReport, environment_sha256: str | None, at: datetime) -> BuildRecord:
+        """Return this record ended by the gate's *report* on the gym with that hash."""
+        ending = {
+            'status': _GATE_STATUS[report.status],
+            'exit_code': build_exit_code(report),
+            'report': report,
+            'environment_sha256': environment_sha256,
+        }
+        return self.model_copy(update={'finished_at': at, **ending})
+
+    def stopped(self, error: BaseException, at: datetime) -> BuildRecord:
+        """Return this record ended by *error*: Ctrl-C, or what ``Error: ...`` prints.
+
+        A record the gate already ended keeps the gate's status and report; only its exit
+        code and error change.
+        """
+        if isinstance(error, KeyboardInterrupt):
+            ending = {'status': 'interrupted', 'exit_code': EXIT_INTERRUPTED}
+        else:
+            ending = {
+                'status': self._error_status(error),
+                'exit_code': EXIT_ERROR,
+                'error': str(error),
+            }
+        if self.report is not None:
+            ending['status'] = self.status
+        return self.model_copy(update={'finished_at': at, **ending})
+
+    def _error_status(self, error: BaseException) -> BuildStatus:
+        """The status of a build *error* ended before the gate reported."""
+        if self.gym is None:
+            return 'agent_crashed'  # The agent did not leave its one gym.
+        # After it did, only the QA runner failing is no verdict: anything else is the gym's.
+        return 'gate_not_run' if isinstance(error, GateNotRunError) else 'gate_failed'

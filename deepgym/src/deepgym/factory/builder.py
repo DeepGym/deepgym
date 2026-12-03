@@ -3,38 +3,32 @@
 from __future__ import annotations
 
 import ipaddress
-import json
 import re
-import shlex
 import shutil
-import sqlite3
-import subprocess
-import sys
+import signal
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
-from uuid import uuid4
 
-from pydantic import JsonValue
-
-from deepgym import __version__
 from deepgym.agents.versions import SUPPORTED_CLIS
-from deepgym.console import record_episode
+from deepgym.factory.build_record import EXIT_INTERRUPTED, BuildRecord
+from deepgym.factory.build_store import BuildLog, new_build_id
 from deepgym.factory.builder_credentials import authoring_env, trace_scrubber
 from deepgym.factory.builder_gate import deliver, gate_build
 from deepgym.factory.builder_git import git_prompt, source_history
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_process import run_cli
 from deepgym.factory.builder_sandbox import AgentName, check_agent, sandbox_args
-from deepgym.models import Action, MultiTurnEnvironment, Observation
+from deepgym.factory.builder_session import Session
 from deepgym.qa import QAReport, format_table, write_report
-from deepgym.redaction import Scrub, redact_json
-from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, Trace, TraceStep
-from deepgym.traces.checkout import deepgym_checkout
+from deepgym.registry import load_environment_dir
+from deepgym.traces.schema import environment_sha256
 
 _GUIDE = Path(__file__).with_name('authoring.md')
 _LABEL = re.compile(r'(?!-)[a-z0-9-]{1,63}(?<!-)')
+# How an agent CLI ends when it is interrupted: killed by SIGINT, or exiting for one itself.
+_INTERRUPTED_EXITS = (-signal.SIGINT, EXIT_INTERRUPTED)
 
 
 def _host(host: str) -> bool:
@@ -99,60 +93,31 @@ def _workspace(source: str, out: Path | None) -> Path:
     return workspace.resolve()
 
 
-def _record(
-    agent: AgentName,
-    env: MultiTurnEnvironment,
-    initial: Observation,
-    argv: list[str],
-    result: subprocess.CompletedProcess[str],
-    started: datetime,
-    finished: datetime,
-    scrub: Scrub,
-) -> None:
-    """Store every headless stdout event as one ungraded CLI action for console replay."""
-    events: list[JsonValue] = []
-    for line in result.stdout.split('\n'):
-        if not line:
-            continue
-        try:
-            event = json.loads(line)
-        except ValueError:
-            event = None
-        events.append(event if isinstance(event, dict) else {'stdout': line})
-    commit, dirty = deepgym_checkout()
-    outcome = f'{agent} exited with code {result.returncode}'
-    trace = Trace(
-        trace_id=uuid4().hex,
-        task=env.task,
-        provenance=Provenance(
-            env=EnvFingerprint.of(env),
-            agent=AgentMeta(name=agent),
-            provider='local',
-            deepgym_version=__version__,
-            deepgym_commit=commit,
-            deepgym_dirty=dirty,
-            started_at=started,
-        ),
-        initial_observation=initial,
-        steps=(
-            TraceStep(
-                index=1,
-                action=Action(
-                    action_type='cli',
-                    content=shlex.join(scrub(argv)),
-                    events=redact_json(events, scrub),
-                ),
-                observation=Observation(step=1, done=True, content=outcome),
-                timestamp=started,
-                duration_ms=(finished - started).total_seconds() * 1000,
-            ),
-        ),
-        finished_at=finished,
-        usage_complete=False,
-        error=outcome if result.returncode else None,
-    )
-    record_episode(trace)
-    print(f'Authoring trace: {trace.trace_id}')
+def _only_gym(envs: Path) -> Path:
+    """Return the one gym folder the agent left under *envs*.
+
+    Raises:
+        ValueError: If there is not exactly one, or it is a symlink.
+    """
+    if envs.is_symlink() or not envs.is_dir():
+        raise ValueError(f'Expected a directory at {envs}. QA did not run.')
+    gyms = [p for p in envs.iterdir() if p.is_dir()]
+    if len(gyms) != 1:
+        raise ValueError(
+            f'Expected one gym directory under {envs}, found {len(gyms)}. QA did not run.'
+        )
+    gym = gyms[0]
+    if gym.is_symlink():
+        raise ValueError(f'The gym at {gym} is a symlink. QA needs a self-contained folder.')
+    return gym
+
+
+def _environment_hash(gym: Path) -> str | None:
+    """Return the hash a run or a trace of the gym at *gym* carries, or None if it cannot load."""
+    try:
+        return environment_sha256(load_environment_dir(gym))
+    except (OSError, ValueError):
+        return None
 
 
 def build(
@@ -164,7 +129,13 @@ def build(
     mode: str,
     unsafe_local_qa: bool = False,
 ) -> QAReport:
-    """Create a fresh workspace, run the selected CLI and print the gym path and QA verdict."""
+    """Create a fresh workspace, run the selected CLI and print the gym path and QA verdict.
+
+    The build keeps a record of itself as it runs, for the DeepGym UI to show.
+
+    Raises:
+        KeyboardInterrupt: If the CLI ended on an interrupt, as when Ctrl-C stops the build.
+    """
     check_agent(agent, headless)
     validate_preview_mode(mode, unsafe_local_qa)  # Before the workspace exists.
     source = _source(source)
@@ -172,6 +143,7 @@ def build(
     binary = shutil.which(executable)
     if not binary:
         raise ValueError(f'{executable} is not on PATH. Install and sign in to the CLI first.')
+    build_id = new_build_id()
     workspace = _workspace(source, out)
     print(f'Workspace: {workspace}', flush=True)
     envs = workspace / 'envs'
@@ -181,62 +153,67 @@ def build(
     (workspace / guide_name).write_text(guide, encoding='utf-8')
     remote = urlsplit(source).scheme in {'http', 'https'}
     child_env = authoring_env(agent, workspace)
-    # The history copy lives only while the CLI runs. The sandboxed CLI cannot reach a QA
-    # backend, so in both modes its QA requests go to this process through the channel.
-    with (
-        source_history(source, remote) as history,
-        preview_channel(workspace, mode, unsafe_local_qa=unsafe_local_qa) as channel,
-    ):
-        prompt = (
-            f'Read {guide_name}. Build one gym under envs/ from this source: {source!r}. '
-            f'Run deepgym qa envs/<name> --mode {mode} for every QA check.'
-            + git_prompt(history, remote)
-        )
-        if remote:
-            prompt += (
-                ' To copy from the source host, use git clone -- URL or '
-                'curl -fsSL --proto =http,https -- URL.'
+    scrub = trace_scrubber(source, child_env)
+    shown_source = scrub([source])[0]
+    record = BuildRecord(
+        id=build_id,
+        source=shown_source,
+        source_redacted=shown_source != source,
+        agent=agent,
+        headless=headless,
+        mode=mode,
+        unsafe_local_qa=unsafe_local_qa,
+        guide=guide_name,
+        workspace=str(workspace),
+        started_at=datetime.now(timezone.utc),
+    )
+    with BuildLog.start(record) as log:
+        session = Session(log, scrub) if headless else None
+        # The history copy lives only while the CLI runs. The sandboxed CLI cannot reach a QA
+        # backend, so in both modes its QA requests go to this process through the channel.
+        with (
+            source_history(source, remote) as history,
+            preview_channel(workspace, mode, unsafe_local_qa=unsafe_local_qa) as channel,
+        ):
+            prompt = (
+                f'Read {guide_name}. Build one gym under envs/ from this source: {source!r}. '
+                f'Run deepgym qa envs/<name> --mode {mode} for every QA check.'
+                + git_prompt(history, remote)
             )
-        argv = [
-            str(Path(binary).absolute()),
-            *sandbox_args(agent, source, mode, history, headless),
-        ]
-        if agent == 'claude':
-            argv.extend(['--effort', 'max'])
-        else:
-            argv.extend(['-c', 'model_reasoning_effort="ultra"'])
-        argv.extend(['--', prompt])
-        started = datetime.now(timezone.utc)
-        child_env['DEEPGYM_BUILD_CHANNEL'] = channel
-        result = run_cli(argv, workspace, child_env, headless=headless)
-    if headless:
-        scrub = trace_scrubber(source, child_env)
-        safe_prompt, safe_source, safe_workspace = scrub([prompt, source, str(workspace)])
-        env = MultiTurnEnvironment(name='gym-builder', task=safe_prompt, files={guide_name: guide})
-        initial = Observation(
-            step=0,
-            content=safe_prompt,
-            metadata={'source': safe_source, 'workspace': safe_workspace},
-        )
-        try:
-            _record(agent, env, initial, argv, result, started, datetime.now(timezone.utc), scrub)
-        except (OSError, ValueError, sqlite3.Error) as exc:
-            print(f'Authoring trace could not be recorded: {exc}', file=sys.stderr)
-    if result.returncode:
-        raise ValueError(f'{agent} exited with code {result.returncode}. QA did not run.')
-    if envs.is_symlink() or not envs.is_dir():
-        raise ValueError(f'Expected a directory at {envs}. QA did not run.')
-    gyms = [p for p in envs.iterdir() if p.is_dir()]
-    if len(gyms) != 1:
-        raise ValueError(
-            f'Expected one gym directory under {envs}, found {len(gyms)}. QA did not run.'
-        )
-    gym = gyms[0]
-    if gym.is_symlink():
-        raise ValueError(f'The gym at {gym} is a symlink. QA needs a self-contained folder.')
-    delivered = deliver(workspace, gym.name)
-    print(f'Gym: {delivered}', flush=True)
-    report = gate_build(delivered, mode, delivered.parent.parent / 'SOURCE.md')
-    write_report(report)
-    print(format_table([report]))
+            if remote:
+                prompt += (
+                    ' To copy from the source host, use git clone -- URL or '
+                    'curl -fsSL --proto =http,https -- URL.'
+                )
+            argv = [
+                str(Path(binary).absolute()),
+                *sandbox_args(agent, source, mode, history, headless),
+            ]
+            if agent == 'claude':
+                argv.extend(['--effort', 'max'])
+            else:
+                argv.extend(['-c', 'model_reasoning_effort="ultra"'])
+            argv.extend(['--', prompt])
+            started = datetime.now(timezone.utc)
+            child_env['DEEPGYM_BUILD_CHANNEL'] = channel
+            on_line = session.line if session else None
+            result = run_cli(argv, workspace, child_env, headless=headless, on_line=on_line)
+        if session:
+            session.store(result, started, prompt, source, guide)
+        if result.returncode in _INTERRUPTED_EXITS:
+            # Ctrl-C in an interactive build reaches only the CLI, which has the terminal,
+            # so its ending on an interrupt is the build being stopped.
+            raise KeyboardInterrupt
+        if result.returncode:
+            raise ValueError(f'{agent} exited with code {result.returncode}. QA did not run.')
+        gym = _only_gym(envs)
+        log.update(gym=gym.name)
+        delivered = deliver(workspace, gym.name)
+        print(f'Gym: {delivered}', flush=True)
+        log.update(gym_path=str(delivered))
+        report = gate_build(delivered, mode, delivered.parent.parent / 'SOURCE.md')
+        # Recorded first, so an error saving the report leaves the gate's own status.
+        log.gated(report, _environment_hash(delivered))
+        write_report(report)
+        print(format_table([report]))
     return report

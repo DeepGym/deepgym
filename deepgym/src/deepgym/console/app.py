@@ -27,6 +27,7 @@ from deepgym.console import (
     datasets,
     environments,
     episodes,
+    glossary,
     jobs,
     labels,
     qa,
@@ -184,6 +185,7 @@ def create_app(
         calibration,
         sandboxes,
         qa,
+        glossary,
         tasksets,
     ):
         api.include_router(module.router)

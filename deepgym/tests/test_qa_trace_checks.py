@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 
 from deepgym import DeepGym
+from deepgym.glossary import NO_VERDICT_REASONS
 from deepgym.models import Action, MultiTurnEnvironment, Observation, RunResult
 from deepgym.qa.trace_checks import (
-    NO_VERDICT_REASONS,
     TraceFinding,
     check_trace,
     faked_verdicts,

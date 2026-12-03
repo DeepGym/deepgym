@@ -24,7 +24,8 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict
 
-from deepgym.models import MODEL_FAULT_ERRORS, RESERVED_JUDGE_FILES, SCORE_TOLERANCE, RunResult
+from deepgym.glossary import no_verdict_reason
+from deepgym.models import RESERVED_JUDGE_FILES, SCORE_TOLERANCE, RunResult
 from deepgym.qa.file_changes import file_changes
 from deepgym.qa.forgeries import forgeries
 from deepgym.traces.schema import Trace, TraceStep
@@ -242,46 +243,11 @@ def _failure(step: TraceStep) -> str | None:
     return None if exit_code in (None, 0) else f'exit code {exit_code}'
 
 
-NO_VERDICT_REASONS: dict[str, str] = {
-    'provider_error': (
-        'The model provider or the network failed before the agent finished, or the provider '
-        'refused the task before any model output, so the episode was not graded.'
-    ),
-    'setup_error': (
-        'The agent harness never started the model (its CLI was missing or refused to run), '
-        'so there was nothing to grade.'
-    ),
-    'model_mismatch': (
-        'Another model than the one requested answered, so the episode was not graded as '
-        "the requested model's."
-    ),
-    'sandbox_error': (
-        'The sandbox failed (it died, was evicted or could not run the code), so the verifier '
-        'could not judge the episode.'
-    ),
-    'unsettled_write': (
-        'Tool writes the app could still apply were not settled before grading, so any score '
-        'could still change; the episode was not graded.'
-    ),
-    'verifier_error': 'The verifier crashed or printed no valid verdict, so it judged nothing.',
-    'invalid_score': (
-        'The verifier returned a score outside 0 to 1, or no number, which is a verifier bug, '
-        'so it judged nothing.'
-    ),
-    'timeout': "DeepGym's own time limit ran out while grading, so nothing was judged.",
-    'no_verifier': 'The environment has no final verifier, so nothing could judge the episode.',
-    'interrupted': 'The run was interrupted before it was graded.',
-    'unknown_error': 'An unexpected error stopped the grading.',
-}
-"""Why a result has no verdict, in plain words, by its ``error_type``."""
-
-
 def no_verdict(trace: Trace) -> list[TraceFinding]:
     """Explain why *trace* has no verdict, if it has none.
 
     An episode never scored is explained by the error that ended it; a result without a
-    verdict by its ``error_type``. A missing error type, or a model-fault one with the
-    verifier-error exit code 2, counts as a verifier error, as the console stores it.
+    verdict by its ``error_type`` (see :func:`~deepgym.glossary.no_verdict_reason`).
     """
     result = trace.result
     if result is None:
@@ -293,14 +259,10 @@ def no_verdict(trace: Trace) -> list[TraceFinding]:
         return [_finding('no_verdict', 'info', None, message, evidence)]
     if result.has_verdict:
         return []
-    error_type = result.error_type
-    key = error_type if error_type and error_type not in MODEL_FAULT_ERRORS else 'verifier_error'
-    message = NO_VERDICT_REASONS.get(
-        key,
-        f"The verifier reported {error_type!r}, which is not the agent's fault, so it gave "
-        'no verdict.',
+    message = no_verdict_reason(result.error_type)
+    evidence = (
+        f'error_type: {result.error_type}; exit code {result.exit_code}\n{_result_text(result)}'
     )
-    evidence = f'error_type: {error_type}; exit code {result.exit_code}\n{_result_text(result)}'
     return [_finding('no_verdict', 'info', None, message, evidence)]
 
 

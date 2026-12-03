@@ -195,6 +195,19 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   `rules_version`, null if it has none. A report whose version is not the build's was
   written under other rules; see [approvals](authoring/approvals.md) for what that means.
 
+Pages explain the names records carry with the words of `GET /api/glossary`, which reads
+the library's own constants, so the UI keeps no copy of them:
+
+- `error_types`: for each `error_type`, `verdict` and `no_verdict`. Show `verdict` on a
+  record whose `has_verdict` is true and `no_verdict` on one whose `has_verdict` is false.
+  `verdict` is null for every error type but a model fault, since only a model fault comes
+  with a verdict. A model fault without a verdict (the verifier exited 2) reads as a
+  verifier error, as the per-trace `no_verdict` check says. A name not listed is one a
+  verifier made up.
+- `terminations`: why the agent stopped, for each `termination` a job episode can carry.
+  These words never say whether the episode was graded.
+- `checks`: what each QA check shows, the same words as the legend of `deepgym qa`.
+
 ## Storage and execution
 
 Runs, episodes, labels and review queues are stored in `~/.deepgym/console.db`, and

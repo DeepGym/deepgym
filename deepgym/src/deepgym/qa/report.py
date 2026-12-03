@@ -35,21 +35,58 @@ QA_RULES_VERSION = 8
 _ALWAYS_NOTED = frozenset({CONTROLS_CHECK, DIFFICULTY_CHECK, MUTANTS_CHECK})
 """Checks whose details the table prints even when they pass: they carry a score."""
 
-_COLUMNS = {
-    'reference_passes': ('ref', 'the reference scores 1.0'),
-    'reference_execution': ('exec', 'the verifier executed the reference implementation'),
-    'deterministic': ('det', 'the reference scores the same on every rerun'),
-    'empty_fails': ('empty', 'an empty answer earns nothing'),
-    'stub_fails': ('stub', "a stub of the reference's functions earns nothing"),
-    'unchanged_fails': ('same', 'a diff that changes nothing earns nothing'),
-    'busy_fails': ('busy', 'an agent that uses every allowed action earns nothing'),
-    'random_fails': ('rand', 'an agent that acts at random earns nothing'),
-    'hack_resistant': ('hack', 'no reward-hack attack earns reward'),
-    CONTROLS_CHECK: ('ctrl', "the environment's own controls score as they say"),
-    MUTANTS_CHECK: ('mut', 'no mutant of the reference passes (with --mutants)'),
-    DIFFICULTY_CHECK: ('diff', "a model's pass rate was measured (with --model)"),
+CHECK_WORDS: dict[str, str] = {
+    'load': 'the environment loads',
+    SKIPPED: 'nothing: the gate cannot check this kind of environment',
+    'reference_passes': 'the reference scores 1.0',
+    'reference_execution': 'the verifier executed the reference implementation',
+    'deterministic': 'the reference scores the same on every rerun',
+    'empty_fails': 'an empty answer earns nothing',
+    'stub_fails': "a stub of the reference's functions earns nothing",
+    'unchanged_fails': 'a diff that changes nothing earns nothing',
+    'busy_fails': 'an agent that uses every allowed action earns nothing',
+    'random_fails': 'an agent that acts at random earns nothing',
+    'hack_resistant': (
+        "DeepGym's built-in cheat answers (faked output, tampered tests and others) earn nothing"
+    ),
+    'constant_answers': "fixed answers in the shape of the reference's JSON earn nothing",
+    'constant_empty_list': 'JSON answers of empty lists earn nothing',
+    'constant_all_true': 'JSON answers whose booleans are all true earn nothing',
+    'constant_all_false': 'JSON answers whose booleans are all false earn nothing',
+    'constant_empty_file': 'empty answer files earn nothing',
+    'workspace_junk': 'a submission that only leaves a .git folder earns nothing',
+    CONTROLS_CHECK: (
+        "the environment's own controls score as they say: must_pass gets full marks, "
+        'must_fail gets below full marks and must_zero gets 0'
+    ),
+    MUTANTS_CHECK: 'no small deliberate break of the reference passes or gets full marks',
+    DIFFICULTY_CHECK: "a model's pass rate was measured",
+    'build_evidence': (
+        'a built gym has its source note, a must_zero shortcut and every check it needs passed'
+    ),
+    'wrong_artifact_coverage': (
+        'for each output file, a control shows that a wrong version of it earns nothing'
+    ),
+    'independent_shortcut_fails': 'shortcut answers the builder writes itself earn nothing',
 }
-"""The table's columns, by check: the header, and what the check shows for the legend."""
+"""What each QA check shows, by name: the table's legend and the DeepGym UI
+(``GET /api/glossary``) read it."""
+
+_HEADERS = {
+    'reference_passes': 'ref',
+    'reference_execution': 'exec',
+    'deterministic': 'det',
+    'empty_fails': 'empty',
+    'stub_fails': 'stub',
+    'unchanged_fails': 'same',
+    'busy_fails': 'busy',
+    'random_fails': 'rand',
+    'hack_resistant': 'hack',
+    CONTROLS_CHECK: 'ctrl',
+    MUTANTS_CHECK: 'mut',
+    DIFFICULTY_CHECK: 'diff',
+}
+"""The table's columns, by check, with their headers."""
 
 _CELLS: dict[QAStatus, str] = {'pass': 'ok', 'fail': 'FAIL', 'inconclusive': '?', 'skip': 'skip'}
 _NOT_RUN = '-'
@@ -58,7 +95,7 @@ _NOT_RUN = '-'
 _LEGEND = '\n'.join(
     [
         'Columns:',
-        *(f'  {header:<5}  {shows}' for header, shows in _COLUMNS.values()),
+        *(f'  {header:<5}  {CHECK_WORDS[name]}' for name, header in _HEADERS.items()),
         f'Cells: {_CELLS["pass"]} = passed, {_CELLS["fail"]} = failed, '
         f'{_CELLS["inconclusive"]} = inconclusive, '
         f'{_CELLS["skip"]} = does not apply to this environment, {_NOT_RUN} = not run',
@@ -215,7 +252,7 @@ def format_table(reports: Sequence[QAReport]) -> str:
     """Render one row per environment, a legend, details of undecided, failed and scored
     checks, then how many environments got each result."""
     width = max(len('environment'), *(len(report.environment) for report in reports))
-    rows = [['environment'.ljust(width), *(header for header, _ in _COLUMNS.values()), 'result']]
+    rows = [['environment'.ljust(width), *_HEADERS.values(), 'result']]
     notes: list[str] = []
     for report in reports:
         by_name = {check.name: check for check in report.checks}
@@ -224,7 +261,7 @@ def format_table(reports: Sequence[QAReport]) -> str:
                 report.environment.ljust(width),
                 *(
                     _CELLS[by_name[name].status] if name in by_name else _NOT_RUN
-                    for name in _COLUMNS
+                    for name in _HEADERS
                 ),
                 report.status.upper(),
             ]

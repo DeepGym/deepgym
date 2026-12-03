@@ -412,6 +412,33 @@ class QARules(BaseModel):
     another number, or None, was not written under these rules."""
 
 
+class ErrorTypeWords(BaseModel):
+    """What one ``error_type`` means. Show ``verdict`` on a record whose ``has_verdict`` is
+    true and ``no_verdict`` on one whose ``has_verdict`` is false, so a run nothing judged
+    never reads as graded."""
+
+    model_config = ConfigDict(frozen=True)
+
+    verdict: str | None
+    """None for an error type that never comes with a verdict: any but a model fault."""
+    no_verdict: str
+    """``deepgym.glossary.no_verdict_reason``: a model fault without a verdict reads as a
+    verifier error, as the per-trace ``no_verdict`` check says."""
+
+
+class Glossary(BaseModel):
+    """Plain words for the names records carry, from the library's own constants."""
+
+    model_config = ConfigDict(frozen=True)
+
+    error_types: dict[str, ErrorTypeWords]
+    """By ``error_type``. A name not listed is one a verifier made up: show it as it is."""
+    terminations: dict[TerminationReason, str]
+    """Why the agent stopped, by ``termination``. They never say whether it was graded."""
+    checks: dict[str, str]
+    """What each QA check shows, by name: ``deepgym.qa.report.CHECK_WORDS``."""
+
+
 def _distinct(environments: list[str]) -> list[str]:
     """Reject an environment listed twice in one task set."""
     repeated = sorted(env for env, count in Counter(environments).items() if count > 1)

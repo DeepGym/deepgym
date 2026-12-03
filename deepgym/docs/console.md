@@ -138,6 +138,12 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   or prices its agent does not take, or has a key the server does not know: a misspelled
   limit would otherwise be no limit. What counts as a turn differs by agent: see
   [Agent harnesses](agent-harnesses.md).
+  A job's totals (on its list row, on the job and
+  for each environment) count `partial` beside `passed`: the judged episodes that did not
+  pass and scored above 0. So `judged - passed - partial` failed with a score of 0.
+  `no_verdict_reasons` lists each `error_type` of the episodes without a verdict with its
+  `count`, most frequent first, then by `error_type`:
+  `[{"error_type": "sandbox_error", "count": 2}]`.
 - **Task sets:** group environments, or import a local Harbor task folder as one, and rank
   what attempted them: agents and models, and the solutions scored on the Runs page
   (`/api/tasksets`). `GET /api/tasksets/{id}/tasks` totals each environment over every

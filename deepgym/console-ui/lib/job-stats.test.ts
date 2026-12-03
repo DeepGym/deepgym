@@ -158,7 +158,7 @@ test('partial is split from fail only when its count is known: sent, or counted 
   ];
   expect(verdictSegments(withEpisodes(totals(6, 4, 0), episodes))).toEqual(split);
   // What the server sent wins over what the page counts.
-  const sent = totals(6, 4, 1, { partial: 2, no_verdict_reasons: { setup_error: 1 } });
+  const sent = totals(6, 4, 1, { partial: 2, no_verdict_reasons: [{ error_type: 'setup_error', count: 1 }] });
   expect(withEpisodes(sent, episodes)).toEqual(sent);
 });
 
@@ -173,18 +173,24 @@ test('reasons for no verdict count each error type, most frequent first', () => 
     run({ status: 'running', has_verdict: null, score: null, passed: null }),
   ];
   const reasons = [
-    ['provider_error', 2],
-    ['no reason recorded', 1],
-    ['sandbox_error', 1],
+    { error_type: 'provider_error', count: 2 },
+    { error_type: 'no reason recorded', count: 1 },
+    { error_type: 'sandbox_error', count: 1 },
   ];
-  // The job page fills them into totals the server sent without them.
-  expect(Object.entries(withEpisodes(totals(1, 0, 4), episodes).no_verdict_reasons ?? {})).toEqual(reasons);
+  // The job page fills them into totals an older server sent without them, in the shape the
+  // server sends them.
+  expect(withEpisodes(totals(1, 0, 4), episodes).no_verdict_reasons).toEqual(reasons);
 });
 
 test('the strip reads in words, with the reasons, and never calls a missing verdict failed', () => {
-  expect(
-    stripLabel(totals(6, 4, 3, { partial: 0, no_verdict_reasons: { provider_error: 2, sandbox_error: 1 } })),
-  ).toBe('4 passed, 2 failed, 3 no verdict (provider_error 2, sandbox_error 1), 1 not finished');
+  // The reasons as the server sends them, a list of error types and counts.
+  const sent = [
+    { error_type: 'provider_error', count: 2 },
+    { error_type: 'sandbox_error', count: 1 },
+  ];
+  expect(stripLabel(totals(6, 4, 3, { partial: 0, no_verdict_reasons: sent }))).toBe(
+    '4 passed, 2 failed, 3 no verdict (provider_error 2, sandbox_error 1), 1 not finished',
+  );
   expect(stripLabel(totals(6, 4, 0, { partial: 1 }))).toBe('4 passed, 1 partial, 1 failed, 4 not finished');
   // The jobs list gets no reasons yet: the count still stands on its own.
   expect(stripLabel(totals(0, 0, 2))).toBe('2 no verdict, 8 not finished');

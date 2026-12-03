@@ -297,7 +297,7 @@ class ProviderStats(RunTotals):
 
 
 class ErrorTypeCount(BaseModel):
-    """How many runs ended with one error_type."""
+    """How many runs, or episodes of a job, ended with one error_type."""
 
     error_type: str
     count: int
@@ -736,9 +736,16 @@ class JobTotals(BaseModel):
     """Finished episodes with a verdict."""
 
     passed: int
+    partial: int
+    """Judged episodes that did not pass and scored above 0."""
+
     no_verdict: int
     """Finished episodes without a verdict: the provider or sandbox failed, setup failed, or
     nothing could judge them."""
+
+    no_verdict_reasons: list[ErrorTypeCount]
+    """How many of the ``no_verdict`` episodes each ``error_type`` accounts for, most frequent
+    first, then by ``error_type``. The counts add up to ``no_verdict``."""
 
     mean_score: float | None = None
     """Mean score of the judged episodes."""

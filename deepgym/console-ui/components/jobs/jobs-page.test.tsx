@@ -156,8 +156,8 @@ test('a job nothing judged reads no verdict, with dashes for its score, rate, to
 
   // This job has no name, so its row is titled by its environments.
   const title = 'two_sum +1 more';
-  // The list gets no reasons for a job stored without them; the job page reads them from its episodes.
-  expect(strip(title)).toBe('4 no verdict');
+  // The list names why each has none, as the job page does.
+  expect(strip(title)).toBe('4 no verdict (provider_error 3, sandbox_error 1)');
   // All of its strip is the gray hatch, and no verdict color.
   const fills = [...(row(title)?.querySelectorAll('[role="img"] > span') ?? [])].map(
     (part) => part.className,
@@ -178,8 +178,8 @@ test('a job nothing judged reads no verdict, with dashes for its score, rate, to
   for (const wrong of ['0%', '0.00', '$0.00', 'fail']) expect(row(title)?.textContent).not.toContain(wrong);
 });
 
-test('the list as the server sends it today: no token or cost column, and no run called failed', async () => {
-  // Totals without usage, cost, a partial count or the reasons for no verdict.
+test('the list from a server that records no usage: no token or cost column, no partial run called failed', async () => {
+  // Totals without usage or cost; the partial count and the reasons for no verdict are sent.
   const jobs = [WAITING, MIXED, DESKTOP, UNJUDGED].map((job) => summary(asSent(job)));
   fakeFetch((url) => (url === JOBS_PATH ? Response.json({ ...JOBS, jobs }) : undefined));
   await render(<JobsPage />);
@@ -189,15 +189,17 @@ test('the list as the server sends it today: no token or cost column, and no run
   expect(headers()).toEqual(['Job', 'Model', 'Status', 'Verdicts', 'pass@1', 'Mean', 'Created']);
   expect(cells('nightly coding').Verdicts).toBe('8 graded, 2 no verdict');
   expect(document.body.textContent).not.toContain('$0.00');
-  // Two of these three are partial on the job's own page, so the list does not call them failed.
-  expect(strip('nightly coding')).toBe('5 passed, 3 did not pass, 2 no verdict, 2 not finished');
-  expect(strip('desktop tasks')).toBe('3 passed, 2 did not pass, 1 no verdict');
-  // One red segment holds all three: the list has no count to split a partial run from it.
+  // Two of the three that did not pass scored above 0: partial, not failed.
+  expect(strip('nightly coding')).toBe(
+    '5 passed, 2 partial, 1 failed, 2 no verdict (provider_error 1, sandbox_error 1), 2 not finished',
+  );
+  // A partial run has a segment of its own.
   const fills = [...(row('nightly coding')?.querySelectorAll('[role="img"] > span') ?? [])].map((part) =>
     part.className.split(' ').find((name) => name.startsWith('bg-')),
   );
   expect(fills).toEqual([
     'bg-verdict-pass-solid',
+    'bg-verdict-partial-solid',
     'bg-verdict-fail-solid',
     'bg-hatch',
     'bg-background-tertiary-default',

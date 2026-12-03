@@ -88,14 +88,13 @@ function totals(episodes: JobEpisode[], recorded: boolean): JobTotals {
     no_verdict: unjudged.length,
     mean_score: judged.length ? sum(judged.map((episode) => episode.score ?? 0)) / judged.length : null,
     pass_at_1: judged.length ? passed / judged.length : null,
-    // The fields below are not sent by the server yet; a job stored without them leaves them out.
-    ...(recorded && {
-      partial: judged.filter((episode) => !episode.passed && (episode.score ?? 0) > 0).length,
-      no_verdict_reasons: Object.fromEntries(
-        Object.entries(reasons).map(([reason, group]) => [reason, group?.length ?? 0]),
-      ),
-      ...spend(episodes, finished),
-    }),
+    // Counted from the episodes, so the server sends them for every job.
+    partial: judged.filter((episode) => !episode.passed && (episode.score ?? 0) > 0).length,
+    no_verdict_reasons: Object.entries(reasons)
+      .map(([error_type, group]) => ({ error_type, count: group?.length ?? 0 }))
+      .toSorted((a, b) => b.count - a.count || a.error_type.localeCompare(b.error_type)),
+    // A job stored before usage was recorded leaves these out.
+    ...(recorded && spend(episodes, finished)),
   };
 }
 

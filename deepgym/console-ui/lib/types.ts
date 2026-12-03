@@ -385,6 +385,12 @@ export interface EnvironmentStats extends RunTotals {
   environment: string;
 }
 
+/** How many runs, or episodes of a job, ended with one error type. */
+export interface ErrorTypeCount {
+  error_type: string;
+  count: number;
+}
+
 /** Aggregates of the runs started in the last `hours` (all runs when null). */
 export interface RunStats {
   hours: number | null;
@@ -394,7 +400,7 @@ export interface RunStats {
   /** Finished runs per score tenth, 0.0-0.1 ... 0.9-1.0. */
   score_bins: number[];
   /** Most common first. */
-  error_types: { error_type: string; count: number }[];
+  error_types: ErrorTypeCount[];
   environments: EnvironmentStats[];
 }
 
@@ -558,10 +564,10 @@ export interface JobTotals extends Spend {
   passed: number;
   /** Finished without a verdict: the provider, sandbox or setup failed, or nothing could judge. */
   no_verdict: number;
-  /** Judged, not passed, with a score above 0. Not sent yet: absent reads as unknown, never as 0. */
+  /** Judged, not passed, with a score above 0. An older server leaves it out: absent reads as unknown, never as 0. */
   partial?: number;
-  /** Episodes without a verdict, per error type. Not sent yet. */
-  no_verdict_reasons?: Record<string, number>;
+  /** Episodes without a verdict, per error type, most frequent first. An older server leaves it out. */
+  no_verdict_reasons?: ErrorTypeCount[];
   /** Mean score of the judged episodes. */
   mean_score: number | null;
   /** Share of the judged episodes that passed. */

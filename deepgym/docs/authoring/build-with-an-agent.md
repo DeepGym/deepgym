@@ -69,6 +69,14 @@ controls pass, the builder reports `INCONCLUSIVE`, lists the uncovered output an
 The command exits 1 for a failed gate or agent error, 2 for other skipped or inconclusive
 evidence, and 64 for invalid command-line usage. The workspace remains available after failure.
 
+Stopping a `--headless` build stops its agent. Ctrl-C, SIGTERM, SIGHUP (a closed terminal) and
+SIGQUIT each kill the CLI's process group and end the command with exit code 130. A signal
+the command was started to ignore stays ignored: a build under `nohup` goes on when its
+terminal closes. SIGKILL gives the command no chance to stop its CLI, which then keeps
+running until you stop it. An interactive CLI holds the terminal, so Ctrl-C, a quit and a
+closed terminal reach it directly. SIGTERM to the command of an interactive build still ends
+the command and leaves its CLI running.
+
 A passing gate means the automated checks passed. A verifier can recognize near-reference
 mutants by their text and grade them more strictly than other answers. Mutants are a
 finite set. A verifier that checks only a sum, a count, or a key set can still pass

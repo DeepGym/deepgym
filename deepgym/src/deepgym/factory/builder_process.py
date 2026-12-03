@@ -25,6 +25,19 @@ def _ignoring_ttou(action: Callable[[], None]) -> None:
         signal.signal(signal.SIGTTOU, previous)
 
 
+def _stop_signals() -> list[signal.Signals]:
+    """Return the signals to turn into KeyboardInterrupt while a headless CLI runs.
+
+    SIGTERM, SIGHUP and SIGQUIT end a process at once by default, and no ``finally`` runs.
+    One that is ignored, as a hangup is under nohup, or that the caller handles is left as
+    it is. Only the main thread may set a handler, so off it there are none.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return []
+    stops = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+    return [stop for stop in stops if signal.getsignal(stop) is signal.SIG_DFL]
+
+
 def run_cli(
     argv: list[str], cwd: Path, env: dict[str, str], *, headless: bool
 ) -> subprocess.CompletedProcess[str]:
@@ -60,7 +73,15 @@ def run_cli(
     output: list[str] = []
     reader = threading.Thread(target=lambda: output.extend(process.stdout or ()), daemon=True)
     reader.start()
+    # Ctrl-C raises KeyboardInterrupt, which reaches the kill below. A headless CLI has a
+    # session of its own and hears nothing the builder is sent, so while it runs, the signals
+    # that would end the builder at once raise the same. An interactive CLI holds the
+    # terminal, and killing it there would leave the terminal in its modes: that builder
+    # takes no signal.
+    stops = _stop_signals() if headless else []
     try:
+        for stop in stops:
+            signal.signal(stop, signal.default_int_handler)
         process.wait()
     finally:
         # The kernel keeps a group's id from new processes while any member lives, and gives
@@ -70,6 +91,8 @@ def run_cli(
         code = process.wait()  # Reaps the CLI if an interrupt cut the first wait short.
         if terminal is not None:
             _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
+        for stop in stops:
+            signal.signal(stop, signal.SIG_DFL)
     # Killing the group closes every copy of stdout but one a process outside it holds.
     reader.join(_DRAIN_SECONDS)
     if reader.is_alive():

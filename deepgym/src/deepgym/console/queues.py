@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 
-from deepgym.console.deps import QueueStoreDep, strict_query
+from deepgym.console.deps import QueueStoreDep, TraceIndexDep, strict_query
 from deepgym.console.item_content import UnreadableRecordingError
 from deepgym.console.queue_store import NotReviewerError, QueueInputError, QueueNotFoundError
 from deepgym.console.schemas import ReviewerBody, ReviewSubmit
@@ -144,11 +144,14 @@ def view_item(queue_id: str, item_id: str, reviewer: Name, queues: QueueStoreDep
     response_model=ItemContent,
     dependencies=[Depends(strict_query('reviewer'))],
 )
-def item_content(queue_id: str, item_id: str, reviewer: Name, queues: QueueStoreDep) -> ItemContent:
+def item_content(
+    queue_id: str, item_id: str, reviewer: Name, queues: QueueStoreDep, index: TraceIndexDep
+) -> ItemContent:
     """Return what a reviewer who could submit a review of the item, or has, needs to grade
-    it, and nothing that reveals a grade."""
+    it, and nothing that reveals a grade. A trace item is the trace as the trace routes read
+    it, from the database and the traces directory."""
     with _refusals():
-        return queues.content(queue_id, item_id, reviewer)
+        return queues.content(queue_id, item_id, reviewer, index)
 
 
 @router.get(

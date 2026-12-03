@@ -24,8 +24,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from deepgym.console.deps import EpisodeStoreDep, LabelStoreDep, strict_query
+from deepgym.console.deps import EpisodeStoreDep, LabelStoreDep, TraceIndexDep, strict_query
 from deepgym.console.schemas import ScanCreate, ScanResult
+from deepgym.console.trace_source import merge_sources, unreadable_files, whole_traces
 from deepgym.scanners import (
     PatternScanner,
     ProtectedPathScanner,
@@ -34,7 +35,7 @@ from deepgym.scanners import (
     finding_labels,
     scan_traces,
 )
-from deepgym.traces import Trace
+from deepgym.traces import Trace, load_trace
 
 router = APIRouter(prefix='/scans', tags=['scans'])
 
@@ -59,24 +60,39 @@ CLIENT_CLOSED = 499
 
 @router.post('', response_model=ScanResult, dependencies=[Depends(strict_query())])
 async def scan(
-    body: ScanCreate, request: Request, episodes: EpisodeStoreDep, labels: LabelStoreDep
+    body: ScanCreate,
+    request: Request,
+    episodes: EpisodeStoreDep,
+    index: TraceIndexDep,
+    labels: LabelStoreDep,
 ) -> ScanResult:
-    """Scan the traces asked for (every one that reads by default) and return the report
+    """Scan the traces asked for (every one that reads by default), each as the trace list
+    shows it: the copies in the database and the traces directory merged. Return the report
     with the stored traces left out; with ``write_labels``, also store its labels in one
     transaction.
 
     Raises:
         HTTPException: 404 for a trace the console doesn't hold, 409 for one named whose
             stored copies don't read as one trace, or if the label store refuses a label,
-            and see :func:`scan_in_process`.
+            422 for one named whose only copy is a trace file that doesn't read in full, or
+            that holds another trace by the time it is read, and see :func:`scan_in_process`.
     """
+    # ponytail: reads every trace in full even when trace_ids names a few, so what is left
+    # out is reported whatever was asked; narrow the reads by id if named scans get slow.
     held = await run_in_threadpool(episodes.held_traces)
-    traces = list(held.traces)
+    files = await run_in_threadpool(index.scan)
+    merged = await run_in_threadpool(merge_sources, held, files, load_trace)
+    found, failed = await run_in_threadpool(whole_traces, merged, files, load_trace)
+    traces = list(found.values())
     if body.trace_ids is not None:
         wanted = list(dict.fromkeys(body.trace_ids))
-        if bad := [conflict.detail for conflict in held.conflicts if conflict.trace_id in wanted]:
+        if bad := [conflict.detail for conflict in merged.conflicts if conflict.trace_id in wanted]:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='; '.join(bad))
-        found = {trace.trace_id: trace for trace in traces}
+        if broken := [trace_id for trace_id in wanted if trace_id in failed]:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f'Traces {broken} could not be read in full',
+            )
         if missing := [trace_id for trace_id in wanted if trace_id not in found]:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail=f'Traces {missing} not found'
@@ -91,7 +107,10 @@ async def scan(
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return ScanResult(
-        **report.model_dump(), conflicts=list(held.conflicts), unreadable=list(held.unreadable)
+        **report.model_dump(),
+        conflicts=list(merged.conflicts),
+        unreadable=list(held.unreadable),
+        unreadable_files=unreadable_files(files, merged, failed),
     )
 
 

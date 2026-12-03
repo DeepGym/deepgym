@@ -9,10 +9,9 @@ out and reported: copies that disagree, and ids that differ only in case.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-
-from pydantic import BaseModel, ConfigDict
 
 from deepgym.console.episode_store import HeldTraces, case_collisions
 from deepgym.console.schemas import TraceConflict, TraceSource
@@ -22,20 +21,27 @@ from deepgym.traces import TRACE_READ_ERRORS, Trace, TraceSummary, merge_copies
 logger = logging.getLogger(__name__)
 
 
-class MergedTraces(BaseModel):
-    """The traces of the console database and of the traces directory, one per trace id."""
+@dataclass(frozen=True)
+class MergedTraces:
+    """The traces of the console database and of the traces directory, one per trace id.
 
-    model_config = ConfigDict(frozen=True)
+    A dataclass, not a model: it holds the exceptions of ``unread`` and is passed between
+    the console's readers, never validated or sent in a response.
+    """
 
     whole: dict[str, Trace]
     """Each trace read in full: one the database holds, or that several trace files hold,
     its copies merged."""
     files: dict[str, TraceSummary]
-    """Each trace one trace file alone holds, as the index summarized it: its steps unparsed."""
+    """Each trace listed from a trace file's summary, its steps unparsed: one a single file
+    alone holds, or one none of whose files read in full (see ``unread``)."""
     sources: dict[str, list[TraceSource]]
     """Where the copies of each trace in ``whole`` and ``files`` were read from."""
     conflicts: tuple[TraceConflict, ...]
     """The ids left out of both, the database's own conflicts first."""
+    unread: dict[str, tuple[Exception, ...]]
+    """By trace id, why each file read for its merge was left out of it: the file doesn't
+    read in full, or holds another trace by now. Such a file is no copy of the trace."""
 
 
 def merge_sources(held: HeldTraces, scan: TraceScan, load: Callable[[Path], Trace]) -> MergedTraces:
@@ -43,8 +49,8 @@ def merge_sources(held: HeldTraces, scan: TraceScan, load: Callable[[Path], Trac
 
     A trace with more than one copy (in the database and a file, or in several files) has
     each of its files read in full and every copy merged. A file that doesn't read in full
-    is logged and left out of the merge. A file never brings back an id the database
-    already left out as a conflict.
+    is logged, left out of the merge and named in ``unread``. A file never brings back an id
+    the database already left out as a conflict.
 
     Args:
         held: The database's traces (``EpisodeStore.held_traces``).
@@ -52,12 +58,14 @@ def merge_sources(held: HeldTraces, scan: TraceScan, load: Callable[[Path], Trac
         load: Read a trace file in full, as :func:`deepgym.traces.load_trace` does.
 
     Returns:
-        The traces by id, where each was read from, and the ids left out.
+        The traces by id, where each was read from, the ids left out, and the files left
+        out of a merge.
     """
     whole = {trace.trace_id: trace for trace in held.traces}
     files: dict[str, TraceSummary] = {}
     sources: dict[str, list[TraceSource]] = {trace_id: ['console'] for trace_id in whole}
     conflicts = {conflict.trace_id: conflict for conflict in held.conflicts}
+    unread: dict[str, tuple[Exception, ...]] = {}
     for summary in scan.traces:
         trace_id = summary.trace_id
         if trace_id in conflicts:
@@ -70,7 +78,11 @@ def merge_sources(held: HeldTraces, scan: TraceScan, load: Callable[[Path], Trac
         # listed from its summary.
         # ponytail: every other file is read in full on each call; cache each merge by the
         # files' stats and the episodes' ids if the list gets slow.
-        copies = _loaded(paths, trace_id, load) if stored or len(paths) > 1 else []
+        copies: list[Trace] = []
+        if stored or len(paths) > 1:
+            copies, errors = _loaded(paths, trace_id, load)
+            if errors:
+                unread[trace_id] = tuple(errors)
         if not copies:
             if not stored:
                 files[trace_id], sources[trace_id] = summary, ['file']
@@ -108,24 +120,87 @@ def merge_sources(held: HeldTraces, scan: TraceScan, load: Callable[[Path], Trac
                 detail=detail,
             )
     return MergedTraces(
-        whole=whole, files=files, sources=sources, conflicts=tuple(conflicts.values())
+        whole=whole,
+        files=files,
+        sources=sources,
+        conflicts=tuple(conflicts.values()),
+        unread=unread,
     )
 
 
-def _loaded(paths: Sequence[Path], trace_id: str, load: Callable[[Path], Trace]) -> list[Trace]:
-    """Return the copies of the trace *trace_id* in the files at *paths*, each read in full.
+def whole_traces(
+    merged: MergedTraces, scan: TraceScan, load: Callable[[Path], Trace]
+) -> tuple[dict[str, Trace], dict[str, Exception]]:
+    """Read every trace of *merged* in full, for a caller that needs more than a list row.
 
-    A file that doesn't read in full is logged and left out. A file that holds another
-    trace by now, replaced since the scan, is left out without a log: the next scan lists
-    it under its own id.
+    A trace of ``merged.whole`` is returned as merged. One that a single trace file holds
+    is read from that file here. A trace with no file that reads in full, or whose file
+    holds another trace by now, is left out.
+
+    Args:
+        merged: What :func:`merge_sources` made of *scan*.
+        scan: The trace files, as *merged* read them.
+        load: Read a trace file in full, as :func:`deepgym.traces.load_trace` does.
+
+    Returns:
+        The traces by id, those of ``merged.whole`` in its order (the database's first, as
+        first stored) and then those one trace file alone holds, oldest first; and, by trace
+        id, why a file of each trace left out could not be read as it.
+    """
+    traces = dict(merged.whole)
+    failed: dict[str, Exception] = {}
+    for trace_id in merged.files:
+        # Several files hold it and the merge read them all: none is read a second time.
+        errors: Sequence[Exception] | None = merged.unread.get(trace_id)
+        if errors is None:
+            # Its one file is the one its summary was read from.
+            copies, errors = _loaded(scan.paths[trace_id][:1], trace_id, load)
+            if copies:
+                traces[trace_id] = copies[0]
+                continue
+        failed[trace_id] = errors[0]
+    return traces, failed
+
+
+def unreadable_files(scan: TraceScan, merged: MergedTraces, failed: Collection[str]) -> int:
+    """Count the trace files left out of a full read of *scan*, each once.
+
+    Args:
+        scan: The trace files.
+        merged: What :func:`merge_sources` made of *scan*.
+        failed: The ids :func:`whole_traces` left out.
+
+    Returns:
+        The files the scan could not summarize, those left out of a merge, and the one
+        file of each trace in *failed* that the merge had not read.
+    """
+    in_merges = sum(len(errors) for errors in merged.unread.values())
+    return scan.unreadable + in_merges + len(set(failed) - merged.unread.keys())
+
+
+def _loaded(
+    paths: Sequence[Path], trace_id: str, load: Callable[[Path], Trace]
+) -> tuple[list[Trace], list[Exception]]:
+    """Read in full the files at *paths* that hold copies of the trace *trace_id*.
+
+    Returns:
+        The copies, and why each file left out is no copy of the trace (each is logged): it
+        could not be read in full, or it holds another trace by now, replaced since the
+        scan. The next scan lists that one under its own id.
     """
     copies: list[Trace] = []
+    errors: list[Exception] = []
     for path in paths:
         try:
             copy = load(path)
         except TRACE_READ_ERRORS as exc:
             logger.warning('Trace file %s could not be read in full; left out: %s', path, exc)
+            errors.append(exc)
             continue
         if copy.trace_id == trace_id:
             copies.append(copy)
-    return copies
+            continue
+        held = copy.trace_id
+        logger.warning('Trace file %s now holds trace %s, not %s; left out', path, held, trace_id)
+        errors.append(ValueError(f'the file now holds trace {held}'))
+    return copies, errors

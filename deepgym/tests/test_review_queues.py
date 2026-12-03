@@ -24,6 +24,7 @@ from deepgym.console.queue_store import (
     QueueStore,
 )
 from deepgym.console.schemas import LabelQuery
+from deepgym.console.trace_index import TraceIndex
 from deepgym.labels import Label, LabelCreate, LabelTarget
 from deepgym.models import Action, Observation
 from deepgym.registry import load_environment
@@ -36,7 +37,7 @@ from deepgym.review_queues import (
     ReviewLabel,
     ReviewView,
 )
-from deepgym.traces import Trace
+from deepgym.traces import Trace, write_trace
 from deepgym.traces.schema import environment_sha256
 from tests.trace_samples import graded_trace
 
@@ -99,6 +100,11 @@ def db(tmp_path: Path) -> Path:
 @pytest.fixture()
 def store(db: Path) -> QueueStore:
     return QueueStore(db)
+
+
+@pytest.fixture()
+def index(tmp_path: Path) -> TraceIndex:
+    return TraceIndex(tmp_path / 'traces')
 
 
 class _Clock:
@@ -986,15 +992,15 @@ def _with_steps(trace: Trace, **changes: dict) -> Trace:
 
 
 class TestContent:
-    def _read(self, store: QueueStore, target: LabelTarget) -> ItemContent:
+    def _read(self, store: QueueStore, index: TraceIndex, target: LabelTarget) -> ItemContent:
         """The content of a one-item queue on *target*, as ana, who holds it."""
         queue = store.create(QueueCreate(name='q'))
         item = store.add_items(queue.id, [ItemCreate(target=target)])[0]
         store.next_item(queue.id, 'ana')
-        return store.content(queue.id, item.id, 'ana')
+        return store.content(queue.id, item.id, 'ana', index)
 
     def test_readable_while_a_review_could_be_submitted(
-        self, store: QueueStore, clock: _Clock
+        self, store: QueueStore, index: TraceIndex, clock: _Clock
     ) -> None:
         record_episode(graded_trace(), db_path=store._path)
         queue = store.create(
@@ -1004,7 +1010,7 @@ class TestContent:
         item = store.add_items(queue.id, [_item('trace0001')])[0]
 
         def read(reviewer: str) -> str:
-            return store.content(queue.id, item.id, reviewer).item.target.id
+            return store.content(queue.id, item.id, reviewer, index).item.target.id
 
         def refused(reviewer: str, match: str) -> None:
             with pytest.raises(ValueError, match=match):
@@ -1031,10 +1037,10 @@ class TestContent:
         with pytest.raises(NotReviewerError):
             read('di')
         with pytest.raises(QueueNotFoundError, match='has no item'):
-            store.content(queue.id, 'nope', 'ana')
+            store.content(queue.id, 'nope', 'ana', index)
 
     def test_a_steps_error_is_cut_to_its_name_where_the_step_verifier_ran(
-        self, store: QueueStore
+        self, store: QueueStore, index: TraceIndex
     ) -> None:
         died = 'SandboxDiedError: Container c1 stopped: {"score": 0.2, "passed": false}'
         rejected = "ActionError: Action 'write_file' not allowed here."
@@ -1054,7 +1060,10 @@ class TestContent:
             record_episode(trace.model_copy(update={'trace_id': key}), db_path=store._path)
 
         errors_by = {
-            key: [step.error for step in self._read(store, LabelTarget(kind='trace', id=key)).steps]
+            key: [
+                step.error
+                for step in self._read(store, index, LabelTarget(kind='trace', id=key)).steps
+            ]
             for key in traces
         }
 
@@ -1062,10 +1071,10 @@ class TestContent:
         assert errors_by == {
             'fingerprint': cut, 'none': [died, rejected, unnamed], 'reward': cut, 'output': cut,
         }  # fmt: skip
-        shown = self._read(store, LabelTarget(kind='trace', id='fingerprint'))
+        shown = self._read(store, index, LabelTarget(kind='trace', id='fingerprint'))
         assert '0.2' not in json.dumps([step.model_dump() for step in shown.steps])
 
-    def test_cli_output_loses_usage_and_cost(self, store: QueueStore) -> None:
+    def test_cli_output_loses_usage_and_cost(self, store: QueueStore, index: TraceIndex) -> None:
         events = [
             {'type': 'assistant', 'message': {'id': 'm1', 'content': [
                 {'type': 'text', 'text': 'Writing hello'}],
@@ -1086,8 +1095,8 @@ class TestContent:
         )  # fmt: skip
         episode_id = record_episode(trace, db_path=store._path)
 
-        recorded = self._read(store, LabelTarget(kind='trace', id=trace.trace_id))
-        episode = self._read(store, LabelTarget(kind='episode', id=episode_id))
+        recorded = self._read(store, index, LabelTarget(kind='trace', id=trace.trace_id))
+        episode = self._read(store, index, LabelTarget(kind='episode', id=episode_id))
 
         for content, cli, done in ((recorded, 0, 2), (episode, 1, 2)):
             shown = content.steps[cli].observation or ''
@@ -1103,7 +1112,9 @@ class TestContent:
             for spent in ('913', '1913', '0.0173', 'tokens', 'Tokens', 'cost'):
                 assert spent not in text
 
-    def test_an_episodes_exit_code_is_its_own_actions(self, store: QueueStore) -> None:
+    def test_an_episodes_exit_code_is_its_own_actions(
+        self, store: QueueStore, index: TraceIndex
+    ) -> None:
         trace = _with_steps(
             graded_trace(),
             s3={'observation': Observation(content='', step=2, done=True,
@@ -1111,15 +1122,15 @@ class TestContent:
         )  # fmt: skip
         episode_id = record_episode(trace, db_path=store._path)
 
-        recorded = self._read(store, LabelTarget(kind='trace', id=trace.trace_id))
-        episode = self._read(store, LabelTarget(kind='episode', id=episode_id))
+        recorded = self._read(store, index, LabelTarget(kind='trace', id=trace.trace_id))
+        episode = self._read(store, index, LabelTarget(kind='episode', id=episode_id))
 
         acted = [step.exit_code for step in episode.steps if step.action is not None]
         assert acted == [step.exit_code for step in recorded.steps if step.applied] == [0, 3]
         assert episode.steps[-1].exit_code is None
 
     def test_a_trace_stored_twice_is_read_as_the_trace_routes_read_it(
-        self, store: QueueStore
+        self, store: QueueStore, index: TraceIndex
     ) -> None:
         trace = graded_trace()
         cut_short = trace.model_copy(
@@ -1129,13 +1140,23 @@ class TestContent:
             record_episode(copy, db_path=store._path)
         record_episode(trace.model_copy(update={'trace_id': 'OTHER'}), db_path=store._path)
 
-        merged = self._read(store, LabelTarget(kind='trace', id='trace0001'))
+        merged = self._read(store, index, LabelTarget(kind='trace', id='trace0001'))
 
         assert [step.index for step in merged.steps] == [1, 2, 3]  # the copy that got furthest
         record_episode(trace.model_copy(update={'task': 'Another task'}), db_path=store._path)
         for trace_id, match in (('trace0001', 'disagree'), ('other', 'differ only in case')):
             with pytest.raises(ConflictingRecordingError, match=match):
-                self._read(store, LabelTarget(kind='trace', id=trace_id))
+                self._read(store, index, LabelTarget(kind='trace', id=trace_id))
+
+    def test_a_trace_kept_only_as_a_trace_file_is_read(
+        self, store: QueueStore, index: TraceIndex
+    ) -> None:
+        trace = graded_trace()
+        write_trace(trace, index.directory / 'trace.jsonl')
+
+        content = self._read(store, index, LabelTarget(kind='trace', id=trace.trace_id))
+
+        assert [step.index for step in content.steps] == [1, 2, 3]
 
     def test_a_trace_is_found_through_its_index(self, store: QueueStore) -> None:
         with connect(store._path) as conn:
@@ -1162,19 +1183,21 @@ class TestContent:
 
     # Recording the trace warns that its exit_code isn't an int: that odd value is the point.
     @pytest.mark.filterwarnings('ignore:Pydantic serializer warnings')
-    def test_an_odd_exit_code_is_left_out(self, store: QueueStore) -> None:
+    def test_an_odd_exit_code_is_left_out(self, store: QueueStore, index: TraceIndex) -> None:
         odd = Observation(content='', step=1, metadata={'exit_code': 'killed'})
         trace = _with_steps(graded_trace(), s1={'observation': odd})
         episode_id = record_episode(trace, db_path=store._path)
 
-        recorded = self._read(store, LabelTarget(kind='trace', id=trace.trace_id))
-        episode = self._read(store, LabelTarget(kind='episode', id=episode_id))
+        recorded = self._read(store, index, LabelTarget(kind='trace', id=trace.trace_id))
+        episode = self._read(store, index, LabelTarget(kind='episode', id=episode_id))
 
         assert recorded.steps[0].exit_code is None
         assert episode.steps[0].exit_code is None
         assert recorded.steps[0].action == episode.steps[0].action
 
-    def test_an_unreadable_copy_counts_only_under_its_exact_id(self, store: QueueStore) -> None:
+    def test_an_unreadable_copy_counts_only_under_its_exact_id(
+        self, store: QueueStore, index: TraceIndex
+    ) -> None:
         record_episode(
             graded_trace().model_copy(update={'trace_id': 'TRACE0001'}), db_path=store._path
         )
@@ -1182,9 +1205,9 @@ class TestContent:
             conn.execute('UPDATE episodes SET trace = \'{"trace_id": "TRACE0001"}\'')
 
         with pytest.raises(QueueNotFoundError, match='holds no trace trace0001'):
-            self._read(store, LabelTarget(kind='trace', id='trace0001'))
+            self._read(store, index, LabelTarget(kind='trace', id='trace0001'))
         with pytest.raises(item_content.UnreadableRecordingError):
-            self._read(store, LabelTarget(kind='trace', id='TRACE0001'))
+            self._read(store, index, LabelTarget(kind='trace', id='TRACE0001'))
 
 
 def test_an_older_database_gets_the_default_reveal_and_the_trace_index(db: Path) -> None:

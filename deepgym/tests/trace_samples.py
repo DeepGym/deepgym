@@ -20,6 +20,8 @@ PNG = b'\x89PNG\r\n\x1a\n sample screenshot'
 STARTED = datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc)
 TOO_DEEP = '[' * 3_000_000 + ']' * 3_000_000
 """JSON nested deeper than the json module reads on any stack: it raises RecursionError."""
+BAD_STEP = '{"event": "step", "step": {"index": "x"}}\n'
+"""A trace file line its summary counts as a step, and reading the file in full refuses."""
 
 
 def png(width: int = 64, height: int = 40) -> bytes:

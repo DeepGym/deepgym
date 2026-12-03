@@ -35,8 +35,14 @@ export interface CoverageRow {
  * list its environment, and an environment with several reports shows its newest.
  */
 export function coverageRows(envs: EnvironmentSummary[], reports: QAReport[]): CoverageRow[] {
-  const latest = latestReports(reports);
-  const checked = reports.filter((report) => latest.get(report.environment) === report);
+  const latest = latestReports(
+    reports,
+    envs.map((env) => env.id),
+  );
+  // A gym's report may name its folder (`latestReports`): its row is the report's, never a second
+  // row of the id that reads unchecked.
+  const newest = new Set(latest.values());
+  const checked = reports.filter((report) => newest.has(report));
   const unchecked = envs.filter((env) => !latest.has(env.id));
   return [
     ...checked.map((report): CoverageRow => {

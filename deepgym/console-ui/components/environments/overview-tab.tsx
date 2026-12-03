@@ -94,7 +94,7 @@ function GateLine({
       )}
       {report && <span className={quiet}>checked {timeAgo(report.created_at)}</span>}
       {report ? (
-        <TextLink href={reportHref(id)}>Every check</TextLink>
+        <TextLink href={reportHref(report.environment)}>Every check</TextLink>
       ) : (
         <TextLink href={`${envHref(id)}&tab=qa`}>How to check it</TextLink>
       )}

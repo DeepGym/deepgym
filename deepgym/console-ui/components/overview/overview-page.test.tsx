@@ -223,12 +223,12 @@ test('the period sits in the top bar on a desktop and is a row of the page on a 
   expect(document.querySelector('header')?.textContent).toContain('New run');
 });
 
-test('a new install shows three commands to copy and the environments it has, with no stats', async () => {
+test('a new install shows four commands to copy and the environments it has, with no stats', async () => {
   serve({ ever: stats(null, NO_RUNS), environments: [environment('reverse_string')] });
   await open();
 
-  // What its three steps say is in first-gym.test.tsx.
-  expect(card('Build your first gym')?.querySelectorAll('li').length).toBe(3);
+  // What its four steps say is in environments/gym-steps.test.tsx.
+  expect(card('Build a gym')?.querySelectorAll('li').length).toBe(4);
   expect(rows('Environments')).toEqual([
     ['reverse_string', 'reverse_string', 'single-turn', 'coding', 'easy', '1'],
   ]);
@@ -248,7 +248,7 @@ test('with a trace but no run yet the environments stand where their runs will b
   await open();
 
   // The first trace ends the new install: what was recorded takes the place of the first steps.
-  expect(card('Build your first gym')).toBeUndefined();
+  expect(card('Build a gym')).toBeUndefined();
   expect(rows('Recent traces')[0][0]).toBe('hello_notes');
   // No run in any period: nothing to pick, and no empty table that asks for a longer range.
   expect(period()).toBeUndefined();

@@ -147,7 +147,7 @@ test('a failed check outside the three controls shows as a fourth mark, so the g
       item.name === 'deterministic' ? check(item.name, 'fail', item.details) : item,
     ),
   );
-  serve({ '/api/qa?environment=coin_change': () => Response.json([failing]) });
+  serve({ '/api/qa': () => Response.json([failing]) });
   await render(<EnvironmentDetailPage />);
   await settle();
 
@@ -167,7 +167,7 @@ test('an unknown environment says why in an alert, under the breadcrumb back to 
 
 test('a stored pass that no shortcut check backs reads inconclusive on the overview and the QA gate tab', async () => {
   const unbacked = {
-    '/api/qa?environment=coin_change': () => Response.json([{ ...UNPROBED, environment: 'coin_change' }]),
+    '/api/qa': () => Response.json([{ ...UNPROBED, environment: 'coin_change' }]),
   };
   serve(unbacked);
   await render(<EnvironmentDetailPage />);
@@ -185,7 +185,7 @@ test('a stored pass that no shortcut check backs reads inconclusive on the overv
 
 test('a report the gate left inconclusive for want of a shortcut check names the skipped checks on the overview', async () => {
   serve({
-    '/api/qa?environment=coin_change': () => Response.json([{ ...UNCOVERED, environment: 'coin_change' }]),
+    '/api/qa': () => Response.json([{ ...UNCOVERED, environment: 'coin_change' }]),
   });
   await render(<EnvironmentDetailPage />);
   await settle();
@@ -196,7 +196,7 @@ test('a report the gate left inconclusive for want of a shortcut check names the
 
 test('a failed QA load is an error on the overview, never an endless load', async () => {
   serve({
-    '/api/qa?environment=coin_change': () => Response.json({ detail: 'qa dir unreadable' }, { status: 500 }),
+    '/api/qa': () => Response.json({ detail: 'qa dir unreadable' }, { status: 500 }),
   });
   await render(<EnvironmentDetailPage />);
   await settle();
@@ -220,7 +220,7 @@ test('the runs tab says how many trace files the server could not read', async (
 test('a gym outside the registry finishes loading, with the traces and runs that name it', async () => {
   const served = {
     '/api/environments/two_sum': () => Response.json(environment('two_sum')),
-    '/api/qa?environment=two_sum': () => Response.json([]),
+    '/api/qa': () => Response.json([]),
     '/api/trace-files?environment=two_sum': () =>
       Response.json({
         ...TRACES,
@@ -249,24 +249,29 @@ test('a gym outside the registry finishes loading, with the traces and runs that
   expect(panel()).toContain('2 attempts, 2 judged, 0 without a verdict.');
 });
 
-test('a link that names an environment by its folder opens it under its full id', async () => {
+test('a link that names an environment by its folder opens it under its full id, with the report of its folder', async () => {
   const toy = environment('cyber/web_path_traversal_toy');
   navigation.reset('/environments/detail/', 'id=web_path_traversal_toy&tab=qa');
-  // Nothing answers the folder name: the page has to ask by the id the registry lists.
+  // Nothing answers the folder name: the page has to ask by the id the registry lists. The report
+  // names the folder, as an approval of the folder does, and is the id's all the same.
   serve({
     '/api/environments': () => Response.json([...ENVS, toy]),
     '/api/environments/cyber/web_path_traversal_toy': () => Response.json(toy),
-    '/api/qa?environment=cyber%2Fweb_path_traversal_toy': () =>
-      Response.json([{ ...PASSING, environment: 'cyber/web_path_traversal_toy' }]),
+    '/api/qa': () => Response.json([{ ...PASSING, environment: 'web_path_traversal_toy' }]),
     '/api/trace-files?environment=cyber%2Fweb_path_traversal_toy&environment=web_path_traversal_toy': () =>
       Response.json({ ...TRACES, traces: [], total: 0 } satisfies TraceFilePage),
   });
-  await render(<EnvironmentDetailPage />);
+  const { rerender } = await render(<EnvironmentDetailPage />);
   await settle();
 
   expect(document.querySelector('h1')?.textContent).toBe('cyber/web_path_traversal_toy');
   expect(panel()).toContain('Reference solution must pass');
   expect(panel()).not.toContain('Not checked yet.');
+  // The report's page asks for it under the name it was saved by, from either tab.
+  expect(href('Every check')).toBe('/qa/detail?env=web_path_traversal_toy');
+  navigation.reset('/environments/detail/', 'id=web_path_traversal_toy');
+  await rerender(<EnvironmentDetailPage />);
+  expect(href('Every check')).toBe('/qa/detail?env=web_path_traversal_toy');
 });
 
 test('the runs tab lists every attempt under the leaderboard, newest first, and a row opens it', async () => {

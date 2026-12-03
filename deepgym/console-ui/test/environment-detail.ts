@@ -75,8 +75,7 @@ export function serve(overrides: Record<string, () => Response> = {}) {
     '/api/environments/signup_form': () => Response.json(SIGNUP),
     '/api/environments/signup_form?variant=1': () =>
       Response.json({ ...SIGNUP, variant: 1, task: 'Sign up as Bob.' }),
-    '/api/qa?environment=coin_change': () => Response.json([PASSING]),
-    '/api/qa?environment=signup_form': () => Response.json([]),
+    '/api/qa': () => Response.json([PASSING]),
     '/api/trace-files?environment=coin_change': () => Response.json(TRACES),
     '/api/trace-files?environment=signup_form': () =>
       Response.json({ ...TRACES, traces: [], total: 0 } satisfies TraceFilePage),

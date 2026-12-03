@@ -40,7 +40,8 @@ export function QATab({ id, report, error }: QATabProps) {
         <QAStatusBadge status={gateVerdict(report)} />
         <span className="min-w-0 break-words">{gateHeadline(report)}</span>
         <span className="text-text-tertiary">checked {timeAgo(report.created_at)}</span>
-        <TextLink href={reportHref(id)} className="ms-auto">
+        {/* The report's own name, which its page asks for: a folder's, for a gym approved as a folder. */}
+        <TextLink href={reportHref(report.environment)} className="ms-auto">
           Every check
         </TextLink>
       </p>

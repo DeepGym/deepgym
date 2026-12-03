@@ -8,10 +8,12 @@ import { ChoiceChips } from '@/components/ui/choice-chips';
 import { FilterSelect } from '@/components/ui/filter-select';
 import { Notice } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
+import { TextLink } from '@/components/ui/text-link';
 import { useApi } from '@/lib/api';
 import { matches } from '@/lib/format';
 import { ENV_KINDS, type EnvironmentSummary, type QAReport } from '@/lib/types';
 import { useHotkey } from '@/lib/use-hotkey';
+import { usePhone } from '@/lib/use-phone';
 import { useQueryParam } from '@/lib/use-query-param';
 import { type EnvRow, EnvTable } from './env-table';
 import { latestReports } from './evidence';
@@ -63,7 +65,12 @@ export function EnvironmentsPage() {
 
   const envs = data ?? [];
   const rows = useMemo((): EnvRow[] => {
-    const reports = qa.data && latestReports(qa.data);
+    const reports =
+      qa.data &&
+      latestReports(
+        qa.data,
+        (data ?? []).map((env) => env.id),
+      );
     return (data ?? [])
       .filter(
         (env) =>
@@ -85,10 +92,20 @@ export function EnvironmentsPage() {
     router.replace('/environments/', { scroll: false });
   };
 
+  // A link, so it opens in a new tab too. A phone's top bar has room for one short button, and this
+  // is long: there it leads the page.
+  const phone = usePhone();
+  const add = <TextLink href="/environments/add/">Add environment</TextLink>;
+
   return (
     <>
-      <PageHeader title="Environments" description="Tasks, QA gate and the latest judged run of each" />
+      <PageHeader
+        title="Environments"
+        description="Tasks, QA gate and the latest judged run of each"
+        actions={!phone && add}
+      />
       <div className="flex flex-col gap-3">
+        {phone && <div>{add}</div>}
         {/* One line where it all fits. The categories wrap, however many there are; the selects,
             the search and the count stay together and drop under them once their line is short. */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

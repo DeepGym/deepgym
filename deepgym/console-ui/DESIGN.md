@@ -308,8 +308,8 @@ used in the app. Hierarchy comes from weight and color before size.
   else goes in the header.
 - **No announcements.** No announcement or changelog card, no stack of notices and no
   getting-started progress widget, in the sidebar or anywhere else. A new install gets its first
-  steps as the Overview page itself (three commands), and they give way to data as soon as there
-  is any.
+  steps as the Overview page itself (four commands, `GymSteps`), and they give way to data as soon
+  as there is any. The same steps stay one press away under Environments, Add environment.
 - **Every detail is a page.** A run, trace, job, environment, QA report, build or sandbox opens as
   its own page with its own URL. Back, forward, refresh and a pasted link all work. No drawers and
   no side sheets, on any screen size. A popover is fine for a small fact.
@@ -387,7 +387,7 @@ wordmark. Do not rebuild it in markup, and do not use "DG" anywhere on a page.
 | `<Tooltip content="Overview" shortcut="G O">` on the row | `g o` printed on every sidebar row |
 | `<IconButton icon={<RiFileCopyLine />} label="Copy id" />` | a bare icon inside a `div` with `onClick` |
 | `className="grid gap-3"` between cards | `mx-auto max-w-[1440px] px-8` around the page |
-| three first commands on a new install's Overview | a "Getting started, 13% done" card, a changelog card or a stack of notices |
+| four first commands on a new install's Overview | a "Getting started, 13% done" card, a changelog card or a stack of notices |
 | four stat cards in an even row | six numbers squeezed into one strip, or three cards and one alone under them |
 | ten rows, `10 of 31` and `All reports` on a summary card | a pager inside a card that sums up another page, or a short list that passes for the whole |
 | on a phone, the name cut with an ellipsis and its verdict beside it | a table that scrolls sideways to reach the verdict |

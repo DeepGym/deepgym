@@ -7,7 +7,7 @@ accounting and malformed-event unit tests, so new recordings need not reproduce
 their particular token counts, identifiers, or text.
 
 The initial JSONL samples are hand-authored from the documented CLI event shapes
-and the HUD reference parser schemas. They are **schema-derived fixtures**, not
+and published reference parser schemas. They are **schema-derived fixtures**, not
 captured model runs. No SDK or provider API is used to replay them. Authentic
 recordings remain required before claiming end-to-end compatibility for a release.
 

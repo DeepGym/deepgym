@@ -88,7 +88,8 @@ class Sandbox(Protocol):
     network_blocked: bool
     lifetime_s: int | None
     """How many seconds after its creation the provider retires the sandbox, whatever runs
-    in it; None if the provider sets no such lifetime."""
+    in it; None if the provider sets no such lifetime or it is not known. A session reads a
+    sandbox class that leaves the attribute out as None."""
 
     def booted_image(self) -> SandboxImage:
         """Return the image the sandbox booted and its digest; never raises.

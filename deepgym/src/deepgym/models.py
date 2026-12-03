@@ -454,7 +454,7 @@ class RunResult(_GradingRun, BaseModel):
     sandbox_lifetime_s: int | None = None
     """How many seconds after its creation the provider retires a session's sandbox, as the
     provider granted it: E2B grants what the account's plan allows, 24 hours at most. None
-    for a single run, and where the provider sets no lifetime."""
+    for a single run, and where the provider sets no lifetime or none is known."""
 
     @computed_field  # type: ignore[prop-decorator]
     @property

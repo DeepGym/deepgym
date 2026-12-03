@@ -14,8 +14,9 @@ import pytest
 from deepgym import DeepGym
 from deepgym.exceptions import SandboxDiedError, SandboxExpiredError
 from deepgym.models import MultiTurnEnvironment
+from deepgym.session import SandboxBackend, Session, SessionBackend
 from deepgym.traces import AgentMeta, load_trace
-from tests.test_sandboxes import _past_lifetime, provider_box
+from tests.test_sandboxes import _USERS, FakeSandbox, _past_lifetime, provider_box
 
 HOUR = 3600
 E2B_LOGGER = 'deepgym.sandboxes.e2b.sandbox'
@@ -152,3 +153,44 @@ def test_a_session_records_the_lifetime_its_sandbox_was_granted(
 
     assert result.sandbox_lifetime_s == HOUR
     assert load_trace(traced.path).result.sandbox_lifetime_s == HOUR
+
+
+class OwnSandbox:
+    """A caller's own sandbox class, written before the protocol had ``lifetime_s``."""
+
+    id = 'own'
+    network_blocked = True
+
+    def __init__(self) -> None:
+        answers = FakeSandbox(True, [_USERS])  # a session's setup commands need their answers
+        self.exec, self.upload, self.delete = answers.exec, answers.upload, answers.delete
+
+
+class OwnTimedSandbox(OwnSandbox):
+    lifetime_s = HOUR  # named on the class, as the Modal provider names its own
+
+
+class OwnBackend(SandboxBackend):
+    """A caller's own backend class, written before the protocol had ``sandbox_lifetime_s``."""
+
+    sandbox_id = 'own'
+
+    def __init__(self) -> None:  # it opens no sandbox
+        pass
+
+
+@pytest.mark.parametrize(
+    ('backend', 'lifetime'),
+    [
+        (lambda: SandboxBackend(OwnSandbox()), None),
+        (lambda: SandboxBackend(OwnTimedSandbox()), HOUR),
+        (OwnBackend, None),
+    ],
+    ids=['sandbox-class-without-one', 'sandbox-class-with-one', 'backend-class-without-one'],
+)
+def test_a_session_records_the_lifetime_that_a_callers_own_class_names(
+    backend: Callable[[], SessionBackend], lifetime: int | None
+) -> None:
+    session = Session(MultiTurnEnvironment(task='task'), backend())
+
+    assert session.score().sandbox_lifetime_s == lifetime

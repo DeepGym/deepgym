@@ -197,7 +197,8 @@ class SessionBackend(Protocol):
 
     sandbox_id: str
     sandbox_lifetime_s: int | None
-    """The sandbox's ``lifetime_s`` (see :class:`~deepgym.sandboxes.Sandbox`)."""
+    """The sandbox's ``lifetime_s`` (see :class:`~deepgym.sandboxes.Sandbox`). A session reads
+    a backend class that leaves the attribute out as None."""
     python: str
 
     def exec(self, command: str, timeout: int, env: dict[str, str] | None = None) -> ExecResult:
@@ -480,7 +481,8 @@ class SandboxBackend:
         self._reserved = reserved
         self._desktop = desktop
         self.sandbox_id = sandbox.id
-        self.sandbox_lifetime_s = sandbox.lifetime_s
+        # A sandbox class of the caller's own may be older than the protocol's `lifetime_s`.
+        self.sandbox_lifetime_s: int | None = getattr(sandbox, 'lifetime_s', None)
         try:
             try:
                 self._workdir = check_workdir(workdir, reserved, allow_tmp=allow_tmp)
@@ -1603,9 +1605,10 @@ class Session:
         sandbox provider's result keeps None: there they run as a separate user."""
         if self._cut_short:
             result = result.model_copy(update={'truncated': True})
-        if self._backend.sandbox_lifetime_s is not None:
-            lifetime = {'sandbox_lifetime_s': self._backend.sandbox_lifetime_s}
-            result = result.model_copy(update=lifetime)
+        # A backend class of the caller's own may be older than `sandbox_lifetime_s`.
+        lifetime: int | None = getattr(self._backend, 'sandbox_lifetime_s', None)
+        if lifetime is not None:
+            result = result.model_copy(update={'sandbox_lifetime_s': lifetime})
         if isinstance(self._backend, LocalBackend):
             return result.model_copy(update={'isolation': 'none'})
         return result

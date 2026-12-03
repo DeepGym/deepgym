@@ -106,14 +106,20 @@ class OpenAIMaximum:
     def __init__(self) -> None:
         self.selected: str | None = None
 
-    def request(self, create: Callable[..., Any], **kwargs: Any) -> Any:
+    def request(
+        self, create: Callable[..., Any], *, asked: dict[str, str] | None = None, **kwargs: Any
+    ) -> Any:
+        """Call *create* at the highest effort the model takes, with any other reasoning
+        settings *asked* beside it."""
         import openai
 
+        asked = asked or {}
+
         if self.selected:
-            return create(**kwargs, reasoning={'effort': self.selected})
+            return create(**kwargs, reasoning={'effort': self.selected, **asked})
         for effort in ('ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal'):
             try:
-                response = create(**kwargs, reasoning={'effort': effort})
+                response = create(**kwargs, reasoning={'effort': effort, **asked})
             except openai.BadRequestError as exc:
                 if exc.param != 'reasoning.effort' or exc.code not in {
                     'unsupported_value',
@@ -128,12 +134,37 @@ class OpenAIMaximum:
         raise AssertionError('unreachable')
 
 
-def openai_response(client: Any, effort: OpenAIEffort | OpenAIMaximum | None, **kwargs: Any) -> Any:
+def openai_response(
+    client: Any,
+    effort: OpenAIEffort | OpenAIMaximum | None,
+    *,
+    summary: bool = False,
+    **kwargs: Any,
+) -> Any:
+    """Ask OpenAI for a response at *effort*, with a summary of its reasoning if *summary*.
+
+    A summary is off by default: an organization OpenAI has not verified gets a 400 for one
+    (see :func:`summary_refused`).
+    """
+    asked = {'summary': 'auto'} if summary else {}
     if isinstance(effort, OpenAIMaximum):
-        return effort.request(client.responses.create, **kwargs)
-    if effort:
-        kwargs['reasoning'] = {'effort': effort}
+        return effort.request(client.responses.create, asked=asked, **kwargs)
+    if effort or asked:
+        kwargs['reasoning'] = {**({'effort': effort} if effort else {}), **asked}
     return client.responses.create(**kwargs)
+
+
+def summary_refused(exc: BaseException) -> bool:
+    """Whether OpenAI refused the reasoning summary a request asked for, as it does for an
+    organization it has not verified: a 400 whose ``param`` is ``reasoning.summary``, the
+    provider's own field for it. That is the harness's setting, not the policy's doing, so
+    a run it ends, at whatever turn, has no verdict. Any other 400 keeps its ending, even one
+    whose message mentions a summary.
+    """
+    return (
+        getattr(exc, 'status_code', None) == 400
+        and getattr(exc, 'param', None) == 'reasoning.summary'
+    )
 
 
 def anthropic_thinking(effort: AnthropicEffort | None) -> dict[str, Any]:

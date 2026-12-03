@@ -43,6 +43,7 @@ from deepgym.agents.providers import (
     api_error,
     openai_incomplete,
     openai_response,
+    summary_refused,
     unresolved_usage,
     validate_budget,
 )
@@ -227,6 +228,9 @@ class OpenAIComputerAgent:
         prices: Explicit model-specific rates, required for a USD budget.
         effort: Reasoning effort; None sends no reasoning setting. No output limit is sent,
             so the model may use its full output allowance.
+        reasoning_summary: Ask for a summary of the model's reasoning, which the trace then
+            holds in each response. Off by default: OpenAI refuses it to an organization
+            it has not verified, and such a run ends as ``setup_error``, with no verdict.
     """
 
     def __init__(
@@ -234,10 +238,12 @@ class OpenAIComputerAgent:
         model: str,
         prices: TokenPrices | None = None,
         effort: OpenAIEffort | OpenAIMaximum | None = 'max',
+        reasoning_summary: bool = False,
     ) -> None:
         self.model = model
         self.prices = prices
         self.effort = effort
+        self.reasoning_summary = reasoning_summary
 
     def run(
         self, session: Session, initial: Observation, *, task: str, budget: Budget
@@ -273,6 +279,7 @@ class OpenAIComputerAgent:
                 response = openai_response(
                     client,
                     self.effort,
+                    summary=self.reasoning_summary,
                     model=self.model,
                     instructions=_SYSTEM,
                     tools=[{'type': 'computer'}],
@@ -365,7 +372,8 @@ class OpenAIComputerAgent:
             return episode.result(reason, error=f'Session step failed: {type(exc).__name__}')
         except openai.APIError as exc:
             tracker.add_usage(None, Cost(provenance='OpenAI failed request; billing unknown'))
-            reason = tracker.failure(exc)
+            refused = self.reasoning_summary and summary_refused(exc)
+            reason = 'setup_error' if refused else tracker.failure(exc)
             return episode.result(reason, error=f'OpenAI {api_error(exc)}')
         except (ValueError, KeyError, TypeError) as exc:
             return episode.result('error', error=f'Invalid OpenAI response: {exc}')

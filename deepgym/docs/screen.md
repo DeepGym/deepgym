@@ -66,6 +66,9 @@ a verifier grade for the workspace the agent left behind. Use the screen row for
 the attempt's reward under the screening protocol.
 
 A setup, provider or verifier failure can leave the attempt without a verdict.
+So does a Claude Code run the model refused before its first output: the task itself
+set that off, and the attempt counts as a `provider_error` (see
+[Which model answered](agent-harnesses.md#which-model-answered)).
 Its `score` and `passed` are null and its reason is counted in `no_verdict_reasons`.
 The rate and variance use only the `valid` attempts.
 

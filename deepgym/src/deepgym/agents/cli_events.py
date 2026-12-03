@@ -31,8 +31,9 @@ _CODEX_REROUTE = re.compile(
 )
 # The reasons Codex gives for a reroute the provider's safety system made.
 _SAFETY_REROUTES = frozenset({'HighRiskCyberActivity'})
-# How the first reply another model than the one requested wrote ends the run, and why.
-_Mismatch = tuple[Literal['model_mismatch', 'safety_check'], str]
+# How a run ends that another model than the one requested answered, or that the requested
+# model refused, and why. No later event changes it.
+_Outcome = tuple[Literal['model_mismatch', 'safety_check', 'refusal', 'provider_error'], str]
 
 _PROVIDER_CODES = frozenset(
     {
@@ -152,6 +153,9 @@ class CliEvents:
     a stop was already requested. A reroute the provider's safety system made after the
     first model output stops it as ``safety_check`` instead (see :meth:`_rerouted`).
 
+    A Claude Code run the requested model refused stops as ``refusal`` after the first
+    model output, and with no verdict before it (see :meth:`_refused`).
+
     Args:
         provider: CLI event dialect.
         tracker: Episode accounting and monotonic deadline.
@@ -171,7 +175,7 @@ class CliEvents:
         self.tracker = tracker
         self.prices = prices
         self.model = model
-        self.mismatch: _Mismatch | None = None
+        self.outcome: _Outcome | None = None
         self.completed = False
         self.final_text = ''
         self.error: str | None = None
@@ -204,8 +208,8 @@ class CliEvents:
         except (ValueError, TypeError) as exc:
             self.error = f'Invalid {self.provider} CLI event: {exc}'
             self._error_reason = 'error'
-        if self.mismatch:  # whatever follows, this run is not the requested model's
-            self.stop_reason, self.error = self.mismatch
+        if self.outcome:  # another model answered or the model refused: nothing changes that
+            self.stop_reason, self.error = self.outcome
             return self.stop_reason
         if first_stop is not None:
             self.stop_reason = first_stop
@@ -240,7 +244,7 @@ class CliEvents:
         """
         reason = self.stop_reason or stop_reason
         passthrough = ('turn_budget', 'time_budget', 'cost_budget', 'output_limit')
-        decided = ('provider_error', 'error', 'model_mismatch', 'safety_check')
+        decided = ('provider_error', 'error', 'model_mismatch', 'safety_check', 'refusal')
         if reason not in (*passthrough, *decided):
             if self.error is None and exit_code != 0:
                 self.error = f'{self.provider} CLI exited with code {exit_code}'
@@ -269,7 +273,7 @@ class CliEvents:
         complete = completed and not self._unreported_messages
         self.tracker.hold(usage, self.tracker.cost.usd, complete=complete)
 
-    def _served(self, model: JsonValue, rerouted: _Mismatch | None = None) -> None:
+    def _served(self, model: JsonValue, rerouted: _Outcome | None = None) -> None:
         """Note the model a reply names (None when it names none), and the first reply that
         another model than the one requested wrote: *rerouted* is the CLI's own word for
         it, else the name decides. A stop already requested outranks a reply that follows
@@ -279,9 +283,9 @@ class CliEvents:
         if rerouted is None and name and self.model and not same_model(self.model, name):
             rerouted = 'model_mismatch', f'Requested model {self.model}, but {name} answered'
         if self.stop_reason is None:
-            self.mismatch = rerouted
+            self.outcome = rerouted
 
-    def _rerouted(self, requested: str, served: str, why: str) -> _Mismatch:
+    def _rerouted(self, requested: str, served: str, why: str) -> _Outcome:
         """Say how a reroute Codex reports ends the run.
 
         The boundary is the first model output: any reasoning, message or action. After it
@@ -297,6 +301,25 @@ class CliEvents:
         if self._answered:
             return 'safety_check', notice
         return 'model_mismatch', f'{TASK_TRIGGERS_SAFETY}: {notice}'
+
+    def _refused(self, said: JsonValue) -> None:
+        """End the run on a refusal of the requested model; *said* is the CLI's text for it.
+
+        Claude Code asks the same model once more after a refusal, so what it reports is a
+        refusal that ended the run. The boundary is the first model output, as for a safety
+        reroute (see :meth:`_rerouted`). After it the run is scored as it stands
+        (``refusal``). Before it the task itself set the refusal off, so the run keeps no
+        verdict (``provider_error``, since no other model answered) and its error says so.
+        A stop this reader already asked for outranks it, and so does another model
+        answering: a refusal in that model's reply is not the requested model's.
+        """
+        if self.stop_reason is not None or self.outcome:
+            return
+        text = said if isinstance(said, str) and said else 'The model refused'
+        if self._answered:
+            self.outcome = 'refusal', text
+        else:
+            self.outcome = 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {text}'
 
     def _record_usage(self, usage: Usage, *, cumulative: bool = False) -> None:
         if cumulative:
@@ -367,12 +390,18 @@ class CliEvents:
                 self.final_text = '\n'.join(texts)
             if self.tracker.cut_at_output_limit(message.get('stop_reason')):
                 self.stop_reason = 'output_limit'
+            # The CLI writes this message when a refusal ends the run. A subagent's is
+            # under the call that started it, and the main thread goes on.
+            if message.get('stop_reason') == 'refusal' and event.get('parent_tool_use_id') is None:
+                self._refused('\n'.join(texts))
         elif kind == 'result':
             subtype = event.get('subtype')
             if subtype == 'error_max_turns':
                 self.stop_reason = 'turn_budget'
             elif subtype == 'error_max_budget_usd':
                 self.stop_reason = 'cost_budget'
+            elif event.get('stop_reason') == 'refusal':
+                self._refused(event.get('result'))
             elif event.get('is_error') is True or subtype != 'success':
                 self.error = str(event.get('errors') or event.get('result') or subtype)
             else:

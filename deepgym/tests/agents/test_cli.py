@@ -406,7 +406,7 @@ def test_claude_replies_name_the_models_that_answered() -> None:
         None,
         'claude-opus-5-5-20261101',
     ]
-    assert events.mismatch is None
+    assert events.outcome is None
 
 
 def test_a_reply_from_another_model_stops_the_run_as_a_mismatch() -> None:

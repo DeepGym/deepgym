@@ -244,8 +244,8 @@ def _failure(step: TraceStep) -> str | None:
 
 NO_VERDICT_REASONS: dict[str, str] = {
     'provider_error': (
-        'The model provider or the network failed before the agent finished, so the episode '
-        'was not graded.'
+        'The model provider or the network failed before the agent finished, or the provider '
+        'refused the task before any model output, so the episode was not graded.'
     ),
     'setup_error': (
         'The agent harness never started the model (its CLI was missing or refused to run), '

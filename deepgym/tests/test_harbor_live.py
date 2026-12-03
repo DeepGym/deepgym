@@ -3,6 +3,8 @@
 Opt in by naming each provider in DEEPGYM_LIVE_PROVIDERS, e.g. docker,apple or modal.
 """
 
+import json
+import shlex
 import shutil
 from pathlib import Path
 
@@ -11,11 +13,14 @@ import pytest
 from deepgym import registry as registry_module
 from deepgym.benchmark_envs import TerminalBenchEnvironment
 from deepgym.core import DeepGym
-from deepgym.harbor import HarborEnvironment, export_environment
+from deepgym.factory.scaffold import scaffold
+from deepgym.harbor import HarborEnvironment, export_environment, export_parts
+from deepgym.models import MultiTurnEnvironment
 from deepgym.qa import QAOptions, run_qa
-from deepgym.registry import load_environment, register_benchmark
+from deepgym.registry import load_environment, load_environment_dir, register_benchmark
 from tests.live_providers import needs_live
 from tests.test_harbor import HELLO, TASKS
+from tests.test_harbor_export_takeover import MAKE_DEEP_TREE
 
 pytestmark = pytest.mark.xdist_group('live-containers')
 
@@ -123,6 +128,98 @@ def test_exported_reward_parser_ignores_modules_in_the_work_directory(
     decoy = "printf 'raise SystemExit(3)\\n' > /app/json.py\n"
 
     assert dg.run(env, env.reference_solution + decoy).score == 1.0
+
+
+def test_exported_multi_turn_task_round_trips_through_built_images(
+    dg: DeepGym, tmp_path: Path
+) -> None:
+    if dg.backend not in ('apple', 'docker'):
+        pytest.skip('only the container CLIs build Dockerfiles')
+    source = load_environment_dir(scaffold('fix_runs', 'multi-turn', tmp_path / 'source'))
+    env = HarborEnvironment.from_dir(export_environment(source, tmp_path))
+
+    assert dg.run(env, env.reference_solution).score == 1.0
+    assert dg.run(env, '').score == 0.0
+
+
+_READS_ANSWER = """import json
+
+right = open('answer.txt').read().strip() == 'right'
+print(json.dumps({'score': float(right), 'passed': right}))
+raise SystemExit(0 if right else 1)
+"""
+
+
+def _grade_as_harbor(dg: DeepGym, task_dir: Path, left: str) -> tuple[str, str]:
+    """Run an exported task's tests/test.sh as Harbor does: as root, in a fresh sandbox
+    whose /app holds what the shell *left* made there. DeepGym's own Harbor runner refuses
+    to hand such folders over (see :mod:`deepgym.harbor.artifacts`), so the tests are staged
+    here.
+
+    Returns the script's output and what it wrote to reward.json.
+    """
+    env = HarborEnvironment.from_dir(task_dir)
+    sandbox = dg.open_sandbox(env)
+    try:
+        for path, content in env.harbor_task.tests.items():
+            sandbox.upload(content, f'/tests/{path}')
+        made = sandbox.exec(f'mkdir -p /app && cd /app && {left}', timeout=60)
+        assert made.exit_code == 0, made.output
+        graded = sandbox.exec('bash /tests/test.sh 2>&1', timeout=120)
+        return graded.output, sandbox.exec('cat /logs/verifier/reward.json', timeout=30).output
+    finally:
+        sandbox.delete()
+
+
+@pytest.mark.parametrize(
+    ('left', 'reward', 'says'),
+    [
+        pytest.param('echo right > answer.txt', 1.0, '', id='right'),
+        pytest.param('echo wrong > answer.txt', 0.0, '', id='wrong'),
+        # The verifier's read of the file never ends: it is killed at its own time limit.
+        pytest.param(
+            'mkfifo answer.txt',
+            0.0,
+            "reward 0: the verifier ended with exit 137 after it read the agent's work",
+            id='fifo',
+        ),
+        pytest.param(
+            f'echo right > answer.txt && python3 -c {shlex.quote(MAKE_DEEP_TREE)}',
+            0.0,
+            'File name too long',
+            id='deep-tree',
+        ),
+    ],
+)
+def test_exported_multi_turn_test_script_writes_a_reward_whatever_the_agent_left(
+    dg: DeepGym, tmp_path: Path, left: str, reward: float, says: str
+) -> None:
+    """What the agent left in its folder can cost it the reward, and never the run its
+    reward file."""
+    env = MultiTurnEnvironment(
+        name='answer',
+        task='Write right to answer.txt.',
+        final_verifier_code=_READS_ANSWER,
+        timeout_per_step=5,
+    )
+
+    graded, written = _grade_as_harbor(dg, export_environment(env, tmp_path), left)
+
+    assert json.loads(written) == {'reward': reward}, graded
+    assert says in graded
+
+
+def test_exported_test_script_gives_up_on_a_solution_with_no_end_to_read(
+    dg: DeepGym, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A FIFO where the solution file should be: the copy would wait on it for as long as
+    Harbor lets tests/test.sh run, and the run would end with no reward."""
+    monkeypatch.setattr(export_parts, '_STAGE_LIMIT_S', 2)  # the wait, kept short here
+    task_dir = export_environment(load_environment('coin_change'), tmp_path)
+
+    graded, written = _grade_as_harbor(dg, task_dir, 'mkfifo solution.py')
+
+    assert json.loads(written) == {'reward': 0.0}, graded
 
 
 def test_image_startup_variable_does_not_run_agent_code_as_root(

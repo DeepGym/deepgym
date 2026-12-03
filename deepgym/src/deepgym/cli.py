@@ -250,7 +250,7 @@ def _build_parser() -> argparse.ArgumentParser:
         'export', help='Write environments as Harbor task folders'
     )
     harbor_export_p.add_argument(
-        'envs', nargs='+', metavar='ENV', help='Registered environment names'
+        'envs', nargs='+', metavar='ENV', help='Registered environment names or folders'
     )
     harbor_export_p.add_argument(
         '--out', required=True, help='Folder to write the task folders into'
@@ -892,10 +892,16 @@ def _harbor_import(args: argparse.Namespace) -> None:
 
 def _harbor_export(args: argparse.Namespace) -> None:
     from deepgym.harbor import export_environment
-    from deepgym.registry import load_environment
+    from deepgym.registry import load_environment, load_environment_dir
 
-    for name in args.envs:
-        print(export_environment(load_environment(name), Path(args.out)))
+    try:
+        targets = [_env_target(name) for name in args.envs]
+    except ValueError as exc:
+        print(f'Error: {exc}', file=sys.stderr)
+        sys.exit(1)
+    for target in targets:
+        load = load_environment_dir if isinstance(target, Path) else load_environment
+        print(export_environment(load(target), Path(args.out)))
 
 
 def _cmd_benchmark_audit(args: argparse.Namespace) -> None:

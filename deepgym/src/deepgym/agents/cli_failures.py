@@ -1,0 +1,171 @@
+"""Whose failure a CLI agent's failed model call is, from what the CLI printed about it.
+
+The provider's own failures, refused credentials and an account the provider turned down
+(out of credit, over a spend limit) are never the policy's, whenever they come: the run
+gets no verdict. So does a request the provider's safety system blocked before the model's
+first output, since the task itself set it off. Anything else is scored.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Literal
+
+from pydantic import JsonValue
+
+from deepgym.agents.base import TASK_TRIGGERS_SAFETY
+from deepgym.agents.providers import SAFETY_BLOCK_CODE
+from deepgym.exceptions import is_provider_fault_status
+
+CallFailure = Literal['error', 'provider_error', 'setup_error', 'safety_check']
+"""How a failed model call ends a CLI run (see :func:`failed_call`)."""
+
+# What Claude Code names a call refused because the account is out of credit, in `error` of
+# the message it writes itself about the failed call. The result that follows has the HTTP
+# status and the provider's error type, which are those of any other bad request.
+CLAUDE_BILLING = 'billing_error'
+
+_PROVIDER_CODES = frozenset(
+    {
+        'usageLimitExceeded',
+        'rateLimitExceeded',
+        'serverOverloaded',
+        'internalServerError',
+        'unauthorized',
+    }
+)
+_PROVIDER_TRANSPORT_CODES = frozenset(
+    {
+        'httpConnectionFailed',
+        'responseStreamConnectionFailed',
+        'responseStreamDisconnected',
+        'responseTooManyFailedAttempts',
+    }
+)
+
+# `codex exec --json` gives a failed turn a message and nothing else. These are the two ways
+# the pinned release words the HTTP status of a failed model call (protocol/src/error.rs).
+_CODEX_HTTP_STATUS = re.compile(
+    r'(?:unexpected status|exceeded retry limit, last status:) (\d{3})\b'
+)
+# Three failures it gives a sentence of its own in place of the status they came with
+# (codex-api/src/api_bridge.rs): an HTTP 500, a 503 whose code says the model is at
+# capacity, and a rate limit the provider sends as a 503 or inside a stream. The first
+# has a typographic apostrophe.
+_CODEX_STATUS_SENTENCES = (
+    ('We’re currently experiencing high demand, which may cause temporary errors.', 500),
+    ('Selected model is at capacity. Please try a different model.', 503),
+    ('rate limit exceeded: ', 429),
+)
+
+# What the provider names a call refused for the account's credit or a spend limit, in the
+# `type` or `code` of the error body. Codex prints the body of an HTTP 400 as it came.
+_ACCOUNT_CODES = frozenset(
+    {
+        'insufficient_quota',
+        'credit_balance_exhausted',
+        'billing_hard_limit_reached',
+        'organization_usage_limit_exceeded',
+        'organization_spend_limit_exceeded',
+        'project_spend_limit_exceeded',
+        'api_key_spend_limit_exceeded',
+    }
+)
+# Where a pinned CLI gives such a refusal no status, category or code, its words are all
+# there is to read. Codex puts one of its own two sentences in place of the codes it knows
+# (protocol/src/error.rs), and `exec --json` drops the code. Claude Code prints a spend
+# limit the account's owner set as an HTTP 400 like any other, with the provider's words.
+_ACCOUNT_REFUSAL = re.compile(
+    r'Quota exceeded\. Check your plan and billing details\.'
+    r'|Your API (?:key|project|organization) has reached its spend limit\.'
+    r'|API Error: 400 You have reached your specified (?:workspace )?API usage limits'
+)
+
+
+def codex_error_reason(detail: dict[str, JsonValue]) -> Literal['error', 'provider_error']:
+    """Classify the explicit provider codes; a message alone says nothing here."""
+    code = detail.get('codexErrorInfo')
+    if isinstance(code, str) and code in _PROVIDER_CODES:
+        return 'provider_error'
+    if isinstance(code, dict) and len(code) == 1:
+        name, metadata = next(iter(code.items()))
+        if name in _PROVIDER_TRANSPORT_CODES and isinstance(metadata, dict):
+            status = metadata.get('httpStatusCode')
+            if status is None or _provider_status(status):
+                return 'provider_error'
+    return 'error'
+
+
+def codex_status(message: str) -> int | None:
+    """Return the HTTP status of the failed model call that Codex's *message* for it names
+    or stands for, or None when it tells none."""
+    named = _CODEX_HTTP_STATUS.match(message)
+    if named:
+        return int(named[1])
+    if _error_body(message) is not None:
+        return 400
+    return next(
+        (status for words, status in _CODEX_STATUS_SENTENCES if message.startswith(words)), None
+    )
+
+
+def failed_call(
+    message: str, status: JsonValue, *, answered: bool, out_of_credit: bool
+) -> tuple[CallFailure, str]:
+    """Name whose failure a model call is that ended in *message*, the CLI's words for it,
+    and HTTP *status* (None when the CLI gave none). Return how it ends the run and its
+    error.
+
+    The provider's own failures, refused credentials and an account it turned down (out
+    of credit, over a spend limit, or *out_of_credit* as the CLI said earlier) are never
+    the policy's, whenever they come. A request the provider's safety system blocked is
+    scored as it stands (``safety_check``) once the model's first output arrived
+    (*answered*); before it the task itself set the block off, so it gets no verdict and
+    its error starts with :data:`~deepgym.agents.base.TASK_TRIGGERS_SAFETY`. Another
+    status before the model's first output is a request the provider turned down as it
+    was set up (a bad model name or header); after it, the conversation the policy built
+    may be the reason.
+    """
+    if out_of_credit or _provider_status(status) or _account_refused(message):
+        return 'provider_error', message
+    if _safety_blocked(message):
+        if answered:
+            return 'safety_check', message
+        return 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {message}'
+    return ('setup_error' if type(status) is int and not answered else 'error'), message
+
+
+def _provider_status(status: JsonValue) -> bool:
+    """Whether *status*, as a CLI printed it, is an HTTP status never the policy's doing."""
+    return type(status) is int and is_provider_fault_status(status)
+
+
+def _error_body(message: str) -> dict[str, JsonValue] | None:
+    """Return the provider's error when *message* is an error body as the provider sent it,
+    which is all Codex prints of an HTTP 400."""
+    try:
+        body = json.loads(message)
+    except (ValueError, RecursionError):
+        return None
+    error = body.get('error') if isinstance(body, dict) else None
+    return error if isinstance(error, dict) else None
+
+
+def _account_refused(message: str) -> bool:
+    """Whether *message*, a CLI's own words for a failed model call, says the provider
+    refused the account: it is out of credit, or over a limit on what it may spend."""
+    if _ACCOUNT_REFUSAL.match(message):
+        return True
+    error = _error_body(message)
+    return error is not None and any(
+        isinstance(name, str) and name in _ACCOUNT_CODES
+        for name in (error.get('type'), error.get('code'))
+    )
+
+
+def _safety_blocked(message: str) -> bool:
+    """Whether *message* is an error body for a request the provider's safety system
+    blocked."""
+    error = _error_body(message)
+    return error is not None and error.get('code') == SAFETY_BLOCK_CODE

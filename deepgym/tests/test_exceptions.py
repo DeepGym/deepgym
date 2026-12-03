@@ -49,6 +49,7 @@ class _SdkError(Exception):
         _SdkError(429),
         _status(401),  # our credentials
         _SdkError(403),
+        _status(402),  # our payment
         # DeepGym wraps provider errors; the cause decides.
         _caused_by(SandboxError('click failed'), ConnectionRefusedError()),
     ],
@@ -62,6 +63,7 @@ class _SdkError(Exception):
         'rate_limit',
         'unauthorized',
         'forbidden',
+        'payment_required',
         'wrapped',
     ],
 )
@@ -77,6 +79,7 @@ def test_network_and_provider_failures_are_infrastructure(error: BaseException) 
         _SdkError(404),
         _SdkError(409),
         _status(400),
+        _SdkError(408),  # Daytona's answer to a command call that timed out
         DeepGymTimeout('Command exceeded 30s timeout'),
         # A command that ran out of time hung on the policy, even when a transport timeout
         # is what noticed.
@@ -91,6 +94,7 @@ def test_network_and_provider_failures_are_infrastructure(error: BaseException) 
         'sdk_404',
         'sdk_409',
         '400',
+        'sdk_408',
         'command_timeout',
         'command_timeout_over_transport',
         'verifier_error',

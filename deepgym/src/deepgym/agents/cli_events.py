@@ -21,6 +21,13 @@ from deepgym.agents.base import (
     TokenPrices,
     Usage,
 )
+from deepgym.agents.cli_failures import (
+    CLAUDE_BILLING,
+    CallFailure,
+    codex_error_reason,
+    codex_status,
+    failed_call,
+)
 from deepgym.agents.providers import same_model
 
 # What Claude Code names as the model of a message it wrote itself, such as an API error.
@@ -34,40 +41,6 @@ _SAFETY_REROUTES = frozenset({'HighRiskCyberActivity'})
 # How a run ends that another model than the one requested answered, or that the requested
 # model refused, and why. No later event changes it.
 _Outcome = tuple[Literal['model_mismatch', 'safety_check', 'refusal', 'provider_error'], str]
-
-_PROVIDER_CODES = frozenset(
-    {
-        'usageLimitExceeded',
-        'rateLimitExceeded',
-        'serverOverloaded',
-        'internalServerError',
-        'unauthorized',
-    }
-)
-_PROVIDER_TRANSPORT_CODES = frozenset(
-    {
-        'httpConnectionFailed',
-        'responseStreamConnectionFailed',
-        'responseStreamDisconnected',
-        'responseTooManyFailedAttempts',
-    }
-)
-
-
-def _codex_error_reason(detail: dict[str, JsonValue]) -> Literal['error', 'provider_error']:
-    """Classify only explicit provider codes; message-only exec errors stay generic."""
-    code = detail.get('codexErrorInfo')
-    if isinstance(code, str) and code in _PROVIDER_CODES:
-        return 'provider_error'
-    if isinstance(code, dict) and len(code) == 1:
-        name, metadata = next(iter(code.items()))
-        if name in _PROVIDER_TRANSPORT_CODES and isinstance(metadata, dict):
-            status = metadata.get('httpStatusCode')
-            if status is None or (
-                type(status) is int and (status in (401, 403, 408, 429) or 500 <= status <= 599)
-            ):
-                return 'provider_error'
-    return 'error'
 
 
 def _object(value: JsonValue, label: str) -> dict[str, JsonValue]:
@@ -179,8 +152,9 @@ class CliEvents:
         self.completed = False
         self.final_text = ''
         self.error: str | None = None
-        self._error_reason: Literal['error', 'provider_error'] = 'error'
+        self._error_reason: CallFailure = 'error'
         self._answered = False  # the model's own output arrived in this run
+        self._out_of_credit = False  # Claude Code said the account could not pay for a call
         self.stop_reason: TerminationReason | None = None
         self._seen: set[str] = set()
         self._messages: dict[str, Usage | None] = {}
@@ -244,7 +218,14 @@ class CliEvents:
         """
         reason = self.stop_reason or stop_reason
         passthrough = ('turn_budget', 'time_budget', 'cost_budget', 'output_limit')
-        decided = ('provider_error', 'error', 'model_mismatch', 'safety_check', 'refusal')
+        decided = (
+            'provider_error',
+            'setup_error',
+            'error',
+            'model_mismatch',
+            'safety_check',
+            'refusal',
+        )
         if reason not in (*passthrough, *decided):
             if self.error is None and exit_code != 0:
                 self.error = f'{self.provider} CLI exited with code {exit_code}'
@@ -358,6 +339,8 @@ class CliEvents:
                     self._served(model)
             if message.get('model') != _SYNTHETIC_MODEL:  # the CLI words its own notices as one
                 self._answered = True
+            if event.get('error') == CLAUDE_BILLING:
+                self._out_of_credit = True
             if message.get('usage') is None:
                 self._messages.setdefault(identity, None)
                 self._unreported_messages.add(identity)
@@ -403,7 +386,10 @@ class CliEvents:
             elif event.get('stop_reason') == 'refusal':
                 self._refused(event.get('result'))
             elif event.get('is_error') is True or subtype != 'success':
-                self.error = str(event.get('errors') or event.get('result') or subtype)
+                self._failed(
+                    str(event.get('errors') or event.get('result') or subtype),
+                    event.get('api_error_status'),
+                )
             else:
                 self.completed = True
                 if isinstance(event.get('result'), str):
@@ -448,5 +434,14 @@ class CliEvents:
         elif kind == 'turn.failed':
             detail = event.get('error', event)
             detail = _object(detail, 'CLI error')
-            self.error = str(detail.get('message') or 'CLI turn failed')
-            self._error_reason = _codex_error_reason(detail)
+            message = str(detail.get('message') or 'CLI turn failed')
+            if codex_error_reason(detail) == 'provider_error':
+                self.error, self._error_reason = message, 'provider_error'
+            else:  # no code: the message is all there is
+                self._failed(message, codex_status(message))
+
+    def _failed(self, message: str, status: JsonValue) -> None:
+        """Keep the error of a model call that failed with *message* and HTTP *status*."""
+        self._error_reason, self.error = failed_call(
+            message, status, answered=self._answered, out_of_credit=self._out_of_credit
+        )

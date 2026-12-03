@@ -41,6 +41,10 @@ OpenAIEffort = Literal['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max
 
 ANTHROPIC_HOST = 'api.anthropic.com'
 
+SAFETY_BLOCK_CODE = 'cyber_policy'
+"""The error code OpenAI gives a request its safety system blocked, in a failed response
+and in the error body Codex prints for an HTTP 400."""
+
 # The date a dated snapshot of a model ends in: 'claude-x-20260101', 'gpt-x-2026-01-01'.
 SNAPSHOT_DATE = re.compile(r'-\d{4}(?:-\d{2}-\d{2}|\d{4})$')
 
@@ -344,7 +348,7 @@ def openai_incomplete(
     why = f'Response did not complete: {reason}' + (f' ({named})' if named else '')
     if response.get('status') == 'incomplete':
         return 'token_limit' if reason == 'max_output_tokens' else 'error', why
-    if isinstance(failure, dict) and failure.get('code') == 'cyber_policy':
+    if isinstance(failure, dict) and failure.get('code') == SAFETY_BLOCK_CODE:
         if answered or response.get('output'):
             return 'safety_check', why
         return 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {why}'

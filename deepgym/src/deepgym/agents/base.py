@@ -70,7 +70,7 @@ def provider_failed(exc: BaseException) -> bool:
     """Whether *exc* is the provider's or the network's failure rather than the policy's.
 
     That is a failure :func:`~deepgym.exceptions.is_infrastructure_failure` names (transport,
-    5xx, 429, our credentials refused), or a provider error body naming one of its own
+    5xx, 429, our credentials or payment refused), or a provider error body naming one of its own
     failures (overloaded, say), which a stream reports mid-way under a 200 status.
     """
     body = getattr(exc, 'body', None)

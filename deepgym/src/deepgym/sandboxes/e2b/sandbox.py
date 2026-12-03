@@ -26,6 +26,7 @@ from e2b import Sandbox as E2BClient
 from deepgym.exceptions import SandboxError
 from deepgym.sandboxes.protocol import (
     TIMEOUT_EXIT_CODES,
+    TRUSTED_PATH,
     ExecResult,
     SandboxImage,
     SandboxTimeoutError,
@@ -43,6 +44,16 @@ LIFETIME_S = 24 * 3600
 _PLAN_LIMIT = re.compile(r'Timeout cannot be greater than (\d+) hours')
 # How much longer than the command's own deadline the SDK waits for it to end.
 _WAIT_GRACE_S = 15
+# E2B ends every template build by making /usr/local writable by every user, and puts its
+# own daemon in /usr/bin the same way. Root runs programs from both, so each sandbox takes
+# group and other write access off /usr/local and every folder on root's PATH as it boots,
+# before anything else runs in it. A sandbox that can't be sealed is deleted, not used.
+_SEAL_ROOT_PATH = (
+    f'for folder in /usr/local {TRUSTED_PATH.replace(":", " ")}; do '
+    'if [ -e "$folder" ]; then chmod -R go-w "$folder" || exit 1; fi; done'
+)
+# Sealing the default template takes under a second; this only ends a boot that hangs.
+_SEAL_TIMEOUT_S = 600
 
 
 class E2BSandbox:
@@ -83,6 +94,13 @@ class E2BSandbox:
         # With egress the sandbox is online, so sessions isolate untrusted code themselves.
         self.network_blocked = not egress
         self.id = self._sandbox.sandbox_id
+        try:
+            sealed = self.exec(_SEAL_ROOT_PATH, timeout=_SEAL_TIMEOUT_S)
+            if sealed.exit_code != 0:
+                raise SandboxError(f'Could not seal E2B sandbox {self.id}: {sealed.output}')
+        except BaseException:
+            self.delete()
+            raise
 
     def _create(self, lifetime_s: int, egress: Sequence[str]) -> None:
         """Ask E2B for the sandbox, to be kept for *lifetime_s* seconds."""
@@ -124,13 +142,19 @@ class E2BSandbox:
         """
         if timeout:
             command = f'/usr/bin/timeout --kill-after=2 {timeout} /bin/sh -c {shlex.quote(command)}'
+        envs = dict(env) if env else None
+        if envs and envs.get('PATH') == '':
+            # E2B starts each command from a login shell, whose /etc/profile runs id(1).
+            # With the empty PATH a session passes to clear the image's, that fails and
+            # its errors join the command's output. Root's profile sets this PATH anyway.
+            envs['PATH'] = TRUSTED_PATH
         start = time.monotonic()
         try:
             result = self._sandbox.commands.run(
                 command,
                 user='root',
                 cwd=cwd,
-                envs=dict(env) if env else None,
+                envs=envs,
                 timeout=timeout + _WAIT_GRACE_S if timeout else self.lifetime_s,
             )
         except CommandExitException as exc:

@@ -501,6 +501,11 @@ def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatc
     box = module.E2BSandbox()
     assert seen['create']['allow_internet_access'] is False
     assert box.exec('ok') == ExecResult(0, 'ok') and seen['user'] == 'root'
+    # E2B's login shell can't start on the empty PATH a session clears the image's with.
+    box.exec('ok', env={'PATH': '', 'LANG': ''})
+    assert seen['envs'] == {'PATH': TRUSTED_PATH, 'LANG': ''}
+    box.exec('ok', env={'PATH': '/opt/bin'})
+    assert seen['envs'] == {'PATH': '/opt/bin'}
     assert box.exec('fail') == ExecResult(2, 'oe')
     with pytest.raises(SandboxTimeoutError):
         box.exec('slow', timeout=1)
@@ -519,6 +524,63 @@ def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatc
     assert box.delete() is True
     seen['kill_fails'] = True
     assert box.delete() is False
+
+
+def test_e2b_takes_write_access_off_roots_path_as_it_boots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """E2B's template build leaves /usr/local, and its own daemon in /usr/bin, writable by
+    every user. Sessions refuse such a PATH, so the sandbox closes it before anything runs."""
+
+    class ExitError(Exception):
+        exit_code, stdout, stderr = 1, '', "chmod: changing permissions of '/usr/bin': denied"
+
+    ran: list[tuple[object, str]] = []
+    state = {'seal_fails': False, 'killed': 0}
+
+    class Commands:
+        def run(self, cmd: str, **kwargs: object) -> object:
+            ran.append((kwargs['user'], cmd))
+            if state['seal_fails']:
+                raise ExitError()
+            return types.SimpleNamespace(exit_code=0, stdout='', stderr='')
+
+    class Client:
+        sandbox_id = 'e2b-1'
+        commands = Commands()
+
+        @staticmethod
+        def create(**kwargs: object) -> 'Client':
+            return Client()
+
+        def kill(self) -> bool:
+            state['killed'] += 1
+            return True
+
+    _install(monkeypatch, 'e2b', {
+        'Sandbox': Client,
+        'ALL_TRAFFIC': '0.0.0.0/0',
+        'CommandExitException': ExitError,
+        'SandboxException': type('SandboxException', (Exception,), {}),
+        'TimeoutException': type('SlowError', (Exception,), {}),
+        'SandboxNotRunningException': type('NotRunningError', (Exception,), {}),
+        'SandboxUnreachableException': type('UnreachableError', (Exception,), {}),
+    })  # fmt: skip
+    monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.e2b.sandbox', raising=False)
+    module = importlib.import_module('deepgym.sandboxes.e2b.sandbox')
+
+    module.E2BSandbox().exec('ls')
+
+    (user, seal), (_, first_command) = ran
+    assert user == 'root' and 'chmod -R go-w "$folder" || exit 1' in seal
+    assert f'for folder in /usr/local {" ".join(TRUSTED_PATH.split(":"))};' in seal
+    assert first_command == 'ls' and state['killed'] == 0
+
+    # A sandbox that can't be sealed is deleted, never handed out.
+    state['seal_fails'] = True
+    with pytest.raises(SandboxError, match='Could not seal E2B sandbox e2b-1: chmod: .*denied'):
+        module.E2BSandbox()
+    assert state['killed'] == 1
 
 
 @pytest.mark.skipif(not Path('/usr/bin/timeout').exists(), reason='needs /usr/bin/timeout')
@@ -569,6 +631,8 @@ def test_e2b_timeout_kills_the_command_and_its_children(
     })  # fmt: skip
     monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.e2b.sandbox', raising=False)
     module = importlib.import_module('deepgym.sandboxes.e2b.sandbox')
+    # These commands run on this machine: the boot command must not change its folders.
+    monkeypatch.setattr(module, '_SEAL_ROOT_PATH', 'true')
     marker = shlex.quote(str(tmp_path / 'still-running'))
 
     with pytest.raises(SandboxTimeoutError):
@@ -1534,7 +1598,9 @@ def test_e2b_sandbox_stopped_past_its_lifetime_expired_rather_than_died(
 
     class Client:
         sandbox_id = 'e2b-old'
-        commands = types.SimpleNamespace(run=gone)
+        commands = types.SimpleNamespace(
+            run=lambda *args, **kwargs: types.SimpleNamespace(exit_code=0, stdout='', stderr='')
+        )
         files = types.SimpleNamespace(write=gone)
 
         @staticmethod
@@ -1553,6 +1619,7 @@ def test_e2b_sandbox_stopped_past_its_lifetime_expired_rather_than_died(
     monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.e2b.sandbox', raising=False)
     module = importlib.import_module('deepgym.sandboxes.e2b.sandbox')
     box = module.E2BSandbox()
+    Client.commands = types.SimpleNamespace(run=gone)  # it booted, then stopped
     calls = (lambda: box.exec('ls', timeout=5), lambda: box.upload(b'x', '/opt/x'))
 
     for call in calls:

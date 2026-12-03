@@ -75,6 +75,10 @@ def create(directory: Path, uid: int) -> None:
         if len(children) != 1:
             raise RuntimeError('Cannot identify the agent namespace init')
         init = int(children[0])
+        # A mount namespace can be pinned only on a mount that is not shared, and a sandbox
+        # that boots systemd shares its root mount: the directory gets a private one.
+        for change in (['--bind', str(directory)], ['--make-private']):
+            subprocess.run(['mount', *change, str(directory)], check=True, timeout=10)
         for namespace in ('pid', 'mnt'):
             target = directory / namespace
             target.touch(mode=0o600)

@@ -128,9 +128,27 @@ def test_session_shell_episode(dg: DeepGym) -> None:
 
 
 _PY311 = 'python:3.11-slim'  # not the 3.12 default, so the version shows which image ran
+# Online means an answer came back. A connection alone proves nothing: an E2B sandbox with
+# no network completes the handshake to any address, then passes no bytes either way.
+_ONLINE_PROBE = (
+    'import socket\n'
+    'try:\n'
+    '    with socket.create_connection(("1.1.1.1", 80), timeout=3) as sock:\n'
+    '        sock.settimeout(5)\n'
+    '        sock.sendall(b"GET / HTTP/1.0\\r\\nHost: 1.1.1.1\\r\\n\\r\\n")\n'
+    '        print("ONLINE" if sock.recv(1) else "offline")\n'
+    'except OSError:\n'
+    '    print("offline")\n'
+)
+
+
+def _skip_registry_image_on_e2b(dg: DeepGym, image: str | None) -> None:
+    if image and dg.backend == 'e2b':
+        pytest.skip('E2B boots its own templates, not registry images')
 
 
 def test_env_image_boots_runs_and_sessions(dg: DeepGym) -> None:
+    _skip_registry_image_on_e2b(dg, _PY311)
     env = _env(
         """
 version = sol.version()
@@ -151,6 +169,7 @@ return {'score': float(version == [3, 11]), 'passed': version == [3, 11], 'detai
 def test_trace_records_the_booted_image(
     dg: DeepGym, image: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _skip_registry_image_on_e2b(dg, image)
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
     env = MultiTurnEnvironment(task='t', final_verifier_code='print(1.0)', image=image)
 
@@ -181,14 +200,9 @@ def test_session_is_offline_but_keeps_local_servers(dg: DeepGym) -> None:
         setup_script='(setsid python3 -m http.server 8123 >/dev/null 2>&1 &) && sleep 1',
     )
     fetch = (
-        'import socket, urllib.request\n'
+        'import urllib.request\n'
         'print(urllib.request.urlopen("http://127.0.0.1:8123/", timeout=5).status)\n'
-        'try:\n'
-        '    socket.create_connection(("1.1.1.1", 80), timeout=3)\n'
-        '    print("ONLINE")\n'
-        'except OSError:\n'
-        '    print("offline")\n'
-    )
+    ) + _ONLINE_PROBE
     escape = 'nsenter --net=/proc/1/ns/net -- true && echo ESCAPED || echo stayed'
     with dg.session(env) as session:
         session.start()
@@ -226,18 +240,10 @@ def test_session_write_file_cannot_follow_symlinks_out(dg: DeepGym) -> None:
 
 def test_session_cannot_kill_the_network_holder(dg: DeepGym) -> None:
     kill_all = 'for p in /proc/[0-9]*; do kill -9 "${p#/proc/}" 2>/dev/null; done; echo swept'
-    probe = (
-        'import socket\n'
-        'try:\n'
-        '    socket.create_connection(("1.1.1.1", 80), timeout=3)\n'
-        '    print("ONLINE")\n'
-        'except OSError:\n'
-        '    print("offline")\n'
-    )
     with dg.session(MultiTurnEnvironment(task='t', max_steps=5)) as session:
         session.start()
         session.step(Action(action_type='bash', content=kill_all))
-        after = session.step(Action(content=probe)).observation.content
+        after = session.step(Action(content=_ONLINE_PROBE)).observation.content
     assert 'offline' in after, after
 
 

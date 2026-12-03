@@ -75,7 +75,9 @@ one for anything shared or untrusted.
   namespace, and verifiers as another user, from a file only that user can read (see
   [sessions](environments/sessions.md)). Setup refuses an image where anyone but root can
   change a folder on root's PATH (`/usr/local/sbin` to `/bin`), a folder above one, or a
-  program in one.
+  program in one. E2B ends every template build by opening `/usr/local` to every user, so
+  each E2B sandbox takes group and other write access off `/usr/local` and those folders
+  as it boots. A program on the PATH that another user owns is still refused.
 - **Network:** Docker, Modal and E2B take the whole sandbox offline. Apple container
   doesn't block egress, and Daytona, though it blocks the network, serves its toolbox API
   (run any command as its sudoer) on loopback, so on both DeepGym gives untrusted code its

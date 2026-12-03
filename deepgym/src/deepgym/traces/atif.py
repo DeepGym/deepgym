@@ -37,7 +37,7 @@ Mapping, one ATIF document per trace:
   and ``extra`` the cache writes and reasoning tokens, which ATIF has no field for. That
   usage covers every reply in the turn, those that issued no action included, so the
   agent step's ``llm_call_count`` is the number of assistant messages in the turn (None
-  when the turn records no messages, as a computer agent's steps don't), and their own
+  when the turn records no messages, as a CLI run's step doesn't), and their own
   steps carry neither ``completion_tokens`` nor ``llm_call_count``: step sums never count
   a call twice. The trace's totals go in ``final_metrics`` the same way
   (``total_prompt_tokens``, ...), so they include :attr:`Trace.unattached_usage`, which

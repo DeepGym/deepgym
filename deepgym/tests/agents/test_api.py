@@ -529,6 +529,7 @@ def test_traced_steps_and_result_carry_every_message(app, monkeypatch, tmp_path)
     assert trace.provenance.agent.served_models == ('test',)
     first, done = trace.steps
     assert [m.role for m in first.messages] == ['system', 'user', 'assistant']
+    assert first.messages[0].content == api._SYSTEM
     assert json.loads(first.messages[-1].content)['usage']['input_tokens'] == 100
     assert first.action.tool == 'tracker' and first.action.arguments == GET_BUG
     assert BIG in first.observation.content

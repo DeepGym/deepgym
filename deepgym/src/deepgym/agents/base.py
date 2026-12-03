@@ -140,8 +140,9 @@ class AgentResult(BaseModel):
     """API model identifier on each response, including missing identifiers."""
     messages: tuple[TraceMessage, ...] = ()
     """Every model message as exchanged with the provider, for agents that record them (the
-    API tool agents): the system prompt, the task, each full response with its usage, and
-    each tool result. Complete however the run ended; empty for other agents."""
+    API tool and computer agents): the system prompt, the task, each full response with its
+    usage, and each tool result, without screenshots. Complete however the run ended; empty
+    for other agents."""
 
 
 @runtime_checkable

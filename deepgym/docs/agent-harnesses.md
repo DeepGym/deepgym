@@ -246,7 +246,10 @@ do the calls of an Anthropic response that stopped for any reason but tool use
 its `stop_reason`, usage and `input_json`, each call's input exactly as it streamed. Under
 `dg.trace`, each step also carries the messages that produced it, with the token usage of
 the responses among them and, given `prices`, its cost: a reply's on its first action. The
-computer agents record usage on traced steps the same way, without messages. A response
+computer agents record messages and usage the same way: each full response, with its
+reasoning (Anthropic's summarized thinking) and actions, and each result sent back. A
+screenshot sent to the model is left out of the messages, since it is the observation of
+the step before. A response
 that led to no action, such as a closing answer or one the provider failed, is kept in
 the trace's `unattached_messages` when the run ends, with what was sent since the last
 action, so the trace holds every message in `AgentResult.messages`. Its usage is recorded

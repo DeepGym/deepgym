@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import statistics
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Literal, TypedDict
 
 from deepgym.agents.providers import SNAPSHOT_DATE
@@ -68,6 +68,10 @@ class ScreenStats(TypedDict):
     valid: int
     no_verdict: int
     no_verdict_reasons: dict[str, int]
+    policy_failures: dict[str, int]
+    """Zeros the policy earned by stopping, per reason: counted in the rate, not wrong answers."""
+    truncated: int
+    """Attempts cut off, with or without a verdict."""
     solved: int
     pass_rate: float | None
     pass_rate_ci95: tuple[float, float] | None
@@ -119,17 +123,31 @@ def _stats(model: str, attempts: list[ScreenAttempt], min_valid: int) -> ScreenS
             band = 'out_of_reach'
         else:
             band = 'flat_partial'
+    # A judged attempt has a reason only when the policy stopped it (see ScreenAttempt).
+    stopped = Counter(a.reason for a in attempts if a.score is not None and a.reason)
     return {
         'model': model,
         'attempted': len(attempts),
         'valid': valid,
         'no_verdict': len(attempts) - valid,
         'no_verdict_reasons': dict(Counter(a.reason for a in attempts if a.score is None)),
+        'policy_failures': dict(stopped),
+        'truncated': sum(attempt.truncated for attempt in attempts),
         'solved': solved,
         'pass_rate': task_difficulty(valid, solved).solve_rate if valid else None,
         'pass_rate_ci95': _wilson(solved, valid) if valid else None,
         'reward_variance': statistics.pvariance(scores) if valid else None,
         'band': band,
+    }
+
+
+def policy_outcomes(rows: Iterable[Mapping]) -> dict[str, dict[str, int] | int]:
+    """Add up the policy failures and cut-off attempts of every model in task *rows*."""
+    per_model = [stats for row in rows for stats in (row, row['second_model']) if stats]
+    failures = sum((Counter(stats['policy_failures']) for stats in per_model), Counter())
+    return {
+        'policy_failures': dict(failures),
+        'truncated': sum(stats['truncated'] for stats in per_model),
     }
 
 

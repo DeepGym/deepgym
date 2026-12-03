@@ -90,6 +90,8 @@ def test_screen_shows_what_each_attempt_cost_and_the_total(
         'unknown_cost_attempts': 0,
         'not_run': 0,
         'limit_reached_at_usd': None,
+        'policy_failures': {},
+        'truncated': 0,
     }
     shown = capsys.readouterr().out
     assert '\tcosts=$0.000105,$0.000105\n' in shown
@@ -286,6 +288,7 @@ def test_a_cost_the_harness_reported_shows_without_list_prices() -> None:
     attempt = {'cost_usd': 0.4}
     row = {'task_id': 't', 'band': 'solved', 'valid': 1, 'no_verdict': 0, 'pass_rate': 1.0}
     row |= {'reward_variance': 0.0, 'attempts': [attempt], 'not_run': []}
+    row |= {'policy_failures': {}, 'truncated': 0}
     summary = Spend().summary() | {'attempts': 1, 'cost_usd': 0.4, 'known_cost_usd': 0.4}
 
     assert _task_line(row, priced=False).endswith('\tcosts=$0.40')

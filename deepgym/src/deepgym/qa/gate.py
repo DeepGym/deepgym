@@ -11,6 +11,8 @@ from deepgym.harbor.environment import HarborEnvironment
 from deepgym.integrations.zai import ZaiChatClient
 from deepgym.models import REFERENCE_ACTIONS, Environment, MultiTurnEnvironment, RunResult
 from deepgym.qa.agents import do_everything, no_room, random_agent
+from deepgym.qa.artifact_checks import artifact_episode_check
+from deepgym.qa.artifact_mutants import json_mutants
 from deepgym.qa.checks import (
     earns_nothing,
     episode,
@@ -25,7 +27,7 @@ from deepgym.qa.difficulty import difficulty_check
 from deepgym.qa.episode_mutants import coding_episode, episode_code_checks
 from deepgym.qa.mutants import mutation_check
 from deepgym.qa.patch_mutants import patch_mutation_check
-from deepgym.qa.report import DIFFICULTY_CHECK, MUTANTS_CHECK, SKIPPED, QACheck, QAReport
+from deepgym.qa.report import DIFFICULTY_CHECK, SKIPPED, QACheck, QAReport
 from deepgym.qa.single_turn import single_turn_checks_with_empty
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
 
@@ -49,12 +51,15 @@ class QAOptions(BaseModel):
 
 
 def reference_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
-    """Mutate a native patch's fixed files, or a single-turn Python answer."""
+    """Mutate a native patch's fixed files, or a single-turn answer: Python code or JSON data."""
     path = env.reference_solution_path
     if path is not None and path.suffix == '.diff':
         return patch_mutation_check(env, dg)
-    reference = env.reference_solution if env.language == 'python' else ''
-    return mutation_check(env, reference or '', dg)
+    reference = (env.reference_solution if env.language == 'python' else '') or ''
+    data = json_mutants(reference)
+    # ponytail: every mutant of a JSON answer is in memory at once, each as long as the
+    # answer. Grade them in batches if one answer holds thousands of values.
+    return mutation_check(env, reference, dg, None if data is None else list(data))
 
 
 def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) -> QAReport:
@@ -160,7 +165,8 @@ def _multi_turn_checks(
     empty_fails is an agent that quits at once, busy_fails one that uses every
     allowed action in turn and random_fails one that acts at random (seeded), the last
     two for a fixed number of actions (see :mod:`deepgym.qa.agents`) without working
-    on the task.
+    on the task. With mutants, an episode that writes code has that code mutated, and
+    any other has the data files it writes.
     """
     actions = env.reference_actions or []
     results = episode_results(env, actions, dg, options.reruns)
@@ -184,7 +190,7 @@ def _multi_turn_checks(
             episode_code_checks(env, dg, results[:runs], runs, run_mutants=options.mutants)
         )
     elif options.mutants:
-        skipped[MUTANTS_CHECK] = 'a multi-turn reference is a list of actions, not code'
+        checks.append(artifact_episode_check(env, dg, results[0]))
     if options.client is not None:
         skipped[DIFFICULTY_CHECK] = 'the probe samples single-turn answers; this env needs an agent'
     checks += [QACheck(name=name, status='skip', details=why) for name, why in skipped.items()]

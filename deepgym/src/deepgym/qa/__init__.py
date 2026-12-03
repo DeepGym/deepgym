@@ -9,6 +9,8 @@ Modules:
     checks: reference, determinism, empty/stub and reward-hack checks.
     controls: the answers an env folder ships that its verifier must pass or fail.
     mutants: mutation testing of the verifier with AST mutants of the reference.
+    artifact_mutants: wrong versions of a data answer. mutants grades those of a JSON
+        answer, and artifact_checks those of the files an episode writes.
     difficulty: pass@k / pass^k from an OpenAI-compatible model endpoint.
     report: QAReport model, per-environment JSON files, CLI table.
     gate: run_qa, which runs every check on one environment.

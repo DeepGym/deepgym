@@ -33,7 +33,9 @@ import ast
 import contextlib
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from dataclasses import replace
+from decimal import Decimal
 from itertools import combinations
 
 from pydantic import BaseModel, ConfigDict
@@ -41,6 +43,7 @@ from pydantic import BaseModel, ConfigDict
 from deepgym.core import DeepGym
 from deepgym.judge import local_isolation_kind
 from deepgym.models import Environment, RunResult
+from deepgym.qa.artifact_edits import Member, applied, trade
 from deepgym.qa.checks import _summary, case_score_check, solved
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
 from deepgym.sandboxes import PROVIDERS, sandbox_class
@@ -108,12 +111,14 @@ _KEPT = (
 """Statements never dropped: removing them only breaks names, which proves nothing."""
 _PRAGMA = '# pragma: no mutate'
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_UNIT_EACH_WAY = (Decimal(1), Decimal(-1))
 
 
 class _Source:
     """Locate AST spans in the original bytes. Python's AST columns are UTF-8 offsets."""
 
     def __init__(self, source: str) -> None:
+        self.text = source
         self.data = source.encode()
         self.lines = [0, *(m.end() for m in re.finditer(rb'\r\n?|\n', self.data))]
 
@@ -134,20 +139,10 @@ class _Source:
             replacement += ' '
         return before + replacement + after
 
-    def replace_pair(
-        self, left: ast.expr, right: ast.expr, replacements: tuple[str, str] | None = None
-    ) -> str:
-        """Swap two disjoint value spans, or replace both in their original positions."""
-        left_start, left_end = self.span(left)
-        right_start, right_end = self.span(right)
-        data = self.data
-        if replacements is None:
-            first, second = data[right_start:right_end], data[left_start:left_end]
-        else:
-            first, second = (s.encode() for s in replacements)
-        return (
-            data[:left_start] + first + data[left_end:right_start] + second + data[right_end:]
-        ).decode()
+    def member(self, label: str, node: ast.expr, value: object) -> Member:
+        """The literal *node* as the shared edits take it, its place counted in characters."""
+        start, end = (len(self.data[:offset].decode()) for offset in self.span(node))
+        return Member(label, label, start, start, end, value)
 
     def return_input(self, first: ast.stmt, arg: str) -> str:
         if isinstance(first, ast.Return) and first.value is not None:
@@ -237,7 +232,13 @@ def _returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.R
 def _container_edits(
     source: _Source, node: ast.Dict | ast.List, pragma_lines: set[int]
 ) -> Iterator[tuple[int, str, str]]:
-    """Edit pairs of literal values, keeping keys, element count and untouched bytes."""
+    """Trade each pair of literal values, keeping keys, element count and untouched bytes.
+
+    The pair swaps, and two numbers pass a unit each way, as the values of a data file do.
+    """
+    # ponytail: a number passes a unit only if it is written in decimal digits. One in hex,
+    # octal or binary, a complex one and a negative with a space or brackets after its sign
+    # swap and no more: read them as Python does to add.
     if isinstance(node, ast.Dict):
         kind = 'dict'
         values = [v for k, v in zip(node.keys, node.values, strict=True) if k is not None]
@@ -249,30 +250,14 @@ def _container_edits(
         if any(expr.lineno <= line <= (expr.end_lineno or expr.lineno) for line in pragma_lines):
             continue
         with contextlib.suppress(ValueError, TypeError):
-            entries.append((index, expr, ast.literal_eval(expr)))
+            value = ast.literal_eval(expr)
+            entries.append((expr.lineno, source.member(str(index), expr, value)))
 
-    for (i, left_expr, left), (j, right_expr, right) in combinations(entries, 2):
-        line = left_expr.lineno
-        if type(left) is not type(right) or left != right:
-            yield (
-                line,
-                f'swap {kind} values {i} and {j}',
-                source.replace_pair(left_expr, right_expr),
-            )
-        if type(left) not in (int, float, complex) or type(right) not in (int, float, complex):
-            continue
-        for delta in (1, -1):
-            first, second = left + delta, right - delta
-            # Floating-point rounding can erase a step or change the aggregate.
-            if first - left != delta or right - second != delta:
-                continue
-            with contextlib.suppress(OverflowError):
-                if first + second == left + right:
-                    yield (
-                        line,
-                        f'redistribute {kind} values {i} and {j} ({delta:+d}, {-delta:+d})',
-                        source.replace_pair(left_expr, right_expr, (repr(first), repr(second))),
-                    )
+    for (line, left), (_, right) in combinations(entries, 2):
+        # A trade is named by its two labels: "swap dict values 1 and 2".
+        named = replace(left, label=f'{kind} values {left.label}')
+        for change in trade(source.text, named, right, swap=True, amounts=_UNIT_EACH_WAY):
+            yield line, change.what, applied(source.text, change)
 
 
 def _edits(
@@ -532,9 +517,15 @@ def mutation_runner(dg: DeepGym, name: str, *, same_judge: bool = False) -> Deep
     return dg
 
 
-def mutation_check(env: Environment, reference: str, dg: DeepGym) -> QACheck:
-    """Run every mutant of *reference*; fail if any passes or scores full marks.
+def mutation_check(
+    env: Environment, reference: str, dg: DeepGym, data: Sequence[Mutant] | None = None
+) -> QACheck:
+    """Run every mutant of *reference*; fail if any survives.
 
+    Its code mutants run, and one survives if it passes or scores full marks. If *data*
+    gives the wrong versions of a data answer, those run in their place, and one survives
+    on full marks alone: a verifier that pays each value may mark a report with one wrong
+    value as passed, and has still paid it less than the right one.
     The original reference runs as a control in the same backend as every mutant.
 
     On a local backend the runs go through a confined judge: the whole run sits in a
@@ -546,7 +537,8 @@ def mutation_check(env: Environment, reference: str, dg: DeepGym) -> QACheck:
         when some got no verdict (or the control failed, or nothing could run
         isolated), 'skip' with no mutants.
     """
-    found = mutants(reference)
+    found = mutants(reference) if data is None else data
+    survived = _survived if data is None else solved
     if not found:
         details = 'reference is not Python code or has nothing to mutate'
         return QACheck(name=MUTANTS_CHECK, status='skip', details=details)
@@ -566,7 +558,7 @@ def mutation_check(env: Environment, reference: str, dg: DeepGym) -> QACheck:
             'judged'
         )
         return QACheck(name=MUTANTS_CHECK, status='inconclusive', details=details)
-    survivors = [m for m, r in zip(found, results) if r.has_verdict and _survived(r)]
+    survivors = [m for m, r in zip(found, results) if r.has_verdict and survived(r)]
     unjudged = [m for m, r in zip(found, results) if not r.has_verdict]
     judged = len(found) - len(unjudged)
     killed = judged - len(survivors)

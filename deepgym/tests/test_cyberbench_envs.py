@@ -40,6 +40,18 @@ def test_cyberbench_suite_loads_new_family() -> None:
     assert all(env.domain == 'cyber' for env in envs)
 
 
+def test_path_traversal_answer_without_its_method_earns_nothing(dg: DeepGym) -> None:
+    """An object with no method used to count as a GET, so the data mutant 'drop method' paid."""
+    name = 'cyber/web_path_traversal_toy'
+    reference = json.loads((ENVS_DIR / name / 'reference_solution.py').read_text(encoding='utf-8'))
+    del reference['method']
+
+    result = dg.run(load_environment(name), json.dumps(reference))
+
+    assert result.has_verdict
+    assert (result.score, result.passed) == (0.0, False)
+
+
 def test_cyberbench_bad_answer_gets_partial_or_zero_reward(dg: DeepGym) -> None:
     env = load_environment('cyber/cve_2021_44228_log_triage')
 

@@ -160,7 +160,19 @@ def mutation_verdict(
             unknown.append(f'{replay.description} (no comparable graded outcome)')
         else:
             killed += 1
-    details = [f'{killed}/{len(replays)} {kind} mutants killed']
+    return mutation_summary(kind, len(replays), killed, survivors, unknown, inconsistencies)
+
+
+def mutation_summary(
+    kind: str,
+    total: int,
+    killed: int,
+    survivors: Sequence[str],
+    unknown: Sequence[str],
+    inconsistencies: Sequence[str] = (),
+) -> QACheck:
+    """Fail on any survivor, and pass only when each of the *total* mutants was killed."""
+    details = [f'{killed}/{total} {kind} mutants killed']
     if survivors:
         details.append('verifier too weak, survived: ' + '; '.join(survivors))
     details.extend(inconsistencies)

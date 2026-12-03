@@ -234,7 +234,7 @@ deepgym qa word_stats --mutants --mode docker --approve --by "Jane Doe"
 
 `deepgym new` writes a working example that passes every check, so you start green and
 change one thing at a time. `--mutants` fails a verifier that passes any small mutation
-of the reference (locally it runs under `sandbox-exec` on macOS or `bwrap` on Linux;
+of the reference (locally a code mutant runs under `sandbox-exec` on macOS or `bwrap` on Linux;
 elsewhere use `docker`, `modal` or `e2b`). `--approve` writes a read-only `approval.json` with the QA report and a hash of
 every file, and `deepgym check` fails once the folder changes. More in
 [authoring][authoring], [the QA gate][qa-gate] and [approvals][approvals].

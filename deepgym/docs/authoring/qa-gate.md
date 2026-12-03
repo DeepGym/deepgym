@@ -156,6 +156,10 @@ desktop, so they run with `--mode daytona` and are skipped elsewhere. Multi-turn
 without a reference, and benchmark-backed ones such as `swebench_pro`, are skipped:
 neither passed nor failed.
 
+For an episode that writes data and no code, `qa --mutants` grades wrong versions of
+each data file the reference writes, if `write_file` is all it uses to act (see
+[mutation testing](#mutation-testing)).
+
 For a coding episode, `reference_execution` requires the final verifier to execute
 each changed Python implementation on every reference replay. The builder also runs
 `mutants_killed`, available separately with `qa --mutants`. It replaces one final
@@ -329,6 +333,135 @@ the cases. A kill requires execution of the mutated target and a changed grade.
 Ordinary grading and QA use the same runtime to record which files ran, with a
 fresh nonce for each run. QA matches those records to the expected file after grading.
 Missing execution evidence and unsupported changed files leave coverage inconclusive.
+
+For data, `--mutants` makes wrong versions of the file itself. That covers a single-turn
+answer that is a JSON object or array, and each file a multi-turn reference writes with
+`write_file`, when the episode writes no code and the reference takes no action other
+than `write_file`, `wait`, `screenshot` and `done`. Each mutant changes one thing and
+keeps every other byte of the file:
+
+- Swap: two values trade places, between two keys of a JSON object or between two rows
+  in one field. Rows are the lines of a `.csv` or `.tsv` file, or the objects or arrays
+  of a JSON list or object. Counts, totals and the set of values stay as they were.
+- Redistribute: two numbers that cannot swap pass one step from one to the other, so
+  their total stays. That is the case for two equal numbers, for the numbers of a JSON
+  array (its order may not matter) and for one field of two rows that differ in nothing
+  else.
+- Perturb: one number goes up by one in its first digit, and by at least one: `7`
+  becomes `8`, `5120` becomes `6120`, `48211.37` becomes `58211.37` and `0.25` becomes
+  `1.25`. The wrong number is at least 1 away and more than 9% away, measured against
+  the larger of the two, so a verifier with a smaller tolerance does not pay it. One
+  with a larger tolerance fails the check. In JSON a `true` or `false` is flipped.
+- Respell: one string, in JSON or in a cell of a table, has each ASCII letter and digit
+  replaced by the next one: `alice` becomes `bmjdf`, `z` becomes `a` and `9` becomes `0`.
+  The wrong string keeps its length and shape and shares no ASCII letter or digit in
+  place with the right one. Every other character stays as it is: `café` becomes `dbgé`.
+- Drop: one key, list item, row or line is removed, and in JSON a string is emptied. A
+  `null`, `0`, `false` or empty value is never dropped, since a verifier may read a
+  missing key as that value, nor is a row of a table whose cells are all empty or `0`.
+  A line of text is dropped only when QA changes a number on it other than `0`: a title
+  may be read by no verifier.
+
+QA reads a JSON object or array under any file name, a `.csv` or `.tsv` file as a table,
+and a `.json`, `.jsonl`, `.txt` or `.md` file as lines of text, where each number goes up
+and each line that holds one is dropped. A number in text is named by its line and the
+column it starts at.
+
+A data mutant must miss full marks. One that earns them fails the check as
+`verifier too weak`, and the report lists it. Only the score counts. A code mutant also
+survives when the verifier marks it as passed, and a data mutant does not: a verifier
+that pays each value on its own may mark a report with one wrong value as passed, and
+has still paid it less than the right one. So such a verifier passes. So does a
+verifier that raises on a wrong report, or reports it as the answer's own error: the
+run ends with a grade of 0. A replay that got no verdict, because the sandbox failed,
+say, leaves the check inconclusive. Every value in the file has to matter to the grade.
+Leave out of the reference what the verifier does not grade.
+
+Every mutant is graded, with no sampling, and each is one more run: two to five for
+each value. A `.csv` table of 100 rows and 8 columns has about 1,700. The same rows as
+JSON objects have about 3,200 when they hold numbers and about 4,000 when they hold
+strings. An episode holds one mutant in memory at a time. A single-turn answer is
+graded in one batch that holds them all, each as long as the answer: about 360 MB for a
+36 KB answer of 300 such objects of numbers, which has about 9,600 mutants.
+
+A verifier can be sound and still fail this check:
+
+- The reference file holds a value it does not grade, such as a note in free text. QA
+  respells the note, and the verifier still pays full marks.
+- It skips the first row of a table, and that row holds a number. QA reads such a row as
+  data and changes a title such as `2024`.
+- It ignores the order of a list, and two keys hold the same items in another order. QA
+  swaps the two lists, which changes nothing for that verifier. Write both in one order.
+- It reads a table of name and value rows as keys with a default, as in
+  `counts.get('errors', 0)`, and a row holds a name and that default, such as
+  `errors,0`. QA drops the row, or respells or swaps the name, which changes nothing for
+  that verifier. Leave the row out of the reference, or have the verifier ask for it.
+
+What data mutants leave out:
+
+- A file in which QA can only drop or empty values has no mutants, since none of those
+  would put a wrong value in front of the verifier: a text with no number, a string
+  with no ASCII letter or digit, an empty JSON object or array.
+- A key or list item that holds `null`, `0`, `false`, `""`, `[]` or `{}` is never
+  dropped, nor is a line of text whose numbers are all `0` or a row of a table whose
+  cells are all empty or `0`. A verifier may read a missing key as that value, as in
+  `report.get('retries', 0)` or `not report.get('errors')`, and then the answer is as
+  right as before. A verifier that wants such a key, line or row to be there is not
+  caught.
+- A `null` has no wrong version. Neither has a word in a `.jsonl`, `.txt` or `.md` file,
+  nor a line there with no number. A verifier that only wants such a value to be there
+  is not caught.
+- A string changes in every ASCII letter and digit at once. A verifier that takes a near
+  match, or any value from a fixed set, is not caught by the respelled string. Only a
+  swap between two keys or rows puts a likely wrong value in its place.
+- A cell that holds a number among other text, such as `12 Main St`, is respelled whole.
+  The number in it does not go up on its own.
+- A `.csv` or `.tsv` file with one cell of text on each row is read as lines of text, so
+  a list of names has no mutants. A table with one row is read as data, so a lone header
+  row is respelled.
+- A number only goes up. A verifier that accepts any lower number, such as a cost under
+  a bound, is not caught.
+- QA never reorders a JSON array and never adds a key, a row or a line. A verifier that
+  ignores the order, or accepts more than it asked for, is not caught.
+- Nothing trades places in a `.jsonl`, `.txt` or `.md` file. The same rows as one JSON
+  array or as a `.csv` table do trade.
+- A file of any other type has no mutants. It may be a program, and a wrong version of a
+  program is not a wrong answer.
+- QA cannot make a wrong version of what a command, a click or a tool call writes, and a
+  command could run a changed file. A reference with such an action gets no data
+  mutants.
+- Each value trades with the next one of its type, and each row with the row after it,
+  not with every other. A verifier that checks every second key and the total is not
+  caught.
+- A first row with no number in it is taken for a table's header and left alone, when
+  the table has a second row.
+- A `.csv` or `.tsv` file with a quote inside a plain cell, a line break inside a cell or
+  another delimiter is read as lines of text, so its cells do not trade.
+- In text, a number is left alone when it has thousands separators or an exponent,
+  touches a letter (`12kg`, `v2`), is part of a date, a time, a range, a fraction, a path
+  or a dotted version or address, or only counts its line (`1.` or `2)` at the start).
+- A verifier that accepts a number less than one step off is not caught: for `5120` the
+  wrong number is `6120`, never `5121`.
+- A number no float can hold, such as `1e400` or `NaN`, does not go up and passes no
+  step. It can still swap with another value, and its key can be dropped.
+- Two numbers pass no step when one is a float too large to hold it: `1e18` and one
+  more reads as `1e18`.
+- Two cells of a table that differ only in their quotes or in the spaces around them do
+  not swap. A reader that strips its cells takes them for one value.
+
+When a file is left out, `mutants_killed` is inconclusive and names it, or is skipped if
+no file has a mutant. For an episode, `deepgym build` then reports the output as
+uncovered and exits 3, as it does when a replay got no verdict. For a single-turn
+answer it reports `Missing: mutants_killed` and exits 2, as it does for every answer
+that is not Python code.
+
+QA takes these files for data, so the episode check replays each mutant on the backend
+that ran the reference, with no sandbox of its own. It cannot know what a verifier does
+with a file. If yours runs an answer file as a program, such as a list of commands in a
+`.txt` file or the scripts of a `package.json`, a wrong version of it runs too, and in
+`--mode local` that is on your machine. Give such a gym the domain `coding`: QA then
+treats what it writes as code and replays no changed file on a local backend. A
+single-turn JSON answer goes through the confined judge described next.
 
 Where mutants can run:
 

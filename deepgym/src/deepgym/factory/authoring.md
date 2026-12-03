@@ -27,7 +27,13 @@
    failure reason when possible.
 6. Run `deepgym qa envs/NAME --mode MODE`, using the mode in your launch prompt.
    For Python functions, scripts and native repo patches, add `--mutants`.
-   Each mutation should lose full credit. For repo patches, execute the fixed
+   Each mutation should lose full credit. Add it for a task whose answer is data
+   too: a JSON answer, or a multi-turn episode that writes a report. There, make
+   the reference `write_file` actions and nothing else, name each answer file
+   `.json`, `.csv`, `.tsv`, `.txt` or `.md`, and keep in it only what the verifier
+   grades. QA changes one value at a time, a number or a string, and each wrong
+   version must lose full credit too.
+   For repo patches, execute the fixed
    code and report its graded cases or observed test-driver exit on every
    reference replay. Include the pre-fix files in
    `support_files`. The builder independently grades two valid diffs: one leaves

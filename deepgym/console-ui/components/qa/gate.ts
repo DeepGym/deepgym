@@ -96,24 +96,37 @@ const shortcutChecked = (report: QAReport): boolean =>
 export const gateVerdict = (report: QAReport): QAStatus =>
   report.status === 'pass' && !shortcutChecked(report) ? 'inconclusive' : report.status;
 
-/** The names of the report's shortcut checks, in its order: the checks that have to back a pass. */
-export const shortcutCheckNames = (report: QAReport): string[] =>
+/** The names of the report's shortcut checks that were skipped, in its order. */
+export const skippedShortcutChecks = (report: QAReport): string[] =>
   gateGroups(report).flatMap((group) =>
-    group.key === 'shortcut' ? group.checks.map((check) => check.name) : [],
+    group.key === 'shortcut'
+      ? group.checks.filter((check) => check.status === 'skip').map((check) => check.name)
+      : [],
   );
 
 /** What stands before the names of skipped checks, in a sentence and where a part draws the names. */
 export const SKIPPED = 'Skipped:';
 
 /**
- * Why a report stored as a pass reads inconclusive (`gateVerdict`), as a row says it beside the
- * verdict: the names of its shortcut checks, all of them skipped, or that it has none, as a report
- * from before the gate ran such checks. Null when the stored verdict stands. The report's
- * headline states the same fact in its own sentence (`gateHeadline`).
+ * Whether `deepgym qa` itself left the report inconclusive for want of a shortcut check: the
+ * attacks were skipped and no control that must earn nothing ran in their place, which the gate
+ * marks on the controls check. A control that ran and could not decide is not that, and neither
+ * is a report that failed: its verdict is the failure.
  */
-export function unbackedPass(report: QAReport): string | null {
-  if (gateVerdict(report) === report.status) return null;
-  const names = shortcutCheckNames(report).join(', ');
+const uncovered = (report: QAReport): boolean =>
+  report.status === 'inconclusive' && report.checks.some((check) => check.no_shortcut_control);
+
+/**
+ * Why a report reads inconclusive for want of a shortcut check, as a row says it beside the
+ * verdict: the names of its shortcut checks that were skipped, or that it has none, as a report
+ * from before the gate ran such checks. Two kinds of report read so: one stored as a pass that no
+ * shortcut check backs (`gateVerdict`), and one the gate itself withheld the pass from
+ * (`uncovered`). Null for any other report. The report's headline states the same fact in its own
+ * sentence (`gateHeadline`).
+ */
+export function shortcutGapReason(report: QAReport): string | null {
+  if (gateVerdict(report) === report.status && !uncovered(report)) return null;
+  const names = skippedShortcutChecks(report).join(', ');
   return names ? `${SKIPPED} ${names}` : 'No shortcut check ran';
 }
 

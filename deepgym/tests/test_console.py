@@ -629,6 +629,7 @@ class TestQA:
             'passed': False,
             'details': '0.00',
             'score': None,
+            'no_shortcut_control': False,
         }
         assert [r['environment'] for r in fizzbuzz] == ['fizzbuzz']
 

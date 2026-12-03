@@ -9,7 +9,7 @@ import {
   gateRank,
   gateVerdict,
   overallStatus,
-  unbackedPass,
+  shortcutGapReason,
 } from './gate';
 
 const group = (from: QAReport, key: string) => {
@@ -190,16 +190,16 @@ test('a pass stands only when a shortcut check ran, and the line says how the ch
     'QA inconclusive: no shortcut check ran (3 of 5 checks passed, 2 skipped)',
   );
   // The reason every screen gives for it names the skipped checks.
-  expect(unbackedPass(UNPROBED)).toBe('Skipped: stub_fails, hack_resistant');
+  expect(shortcutGapReason(UNPROBED)).toBe('Skipped: stub_fails, hack_resistant');
   // A report with no check for the row at all is no different, and has none to name.
   expect(gateVerdict(report('legacy', ran))).toBe('inconclusive');
-  expect(unbackedPass(report('legacy', ran))).toBe('No shortcut check ran');
+  expect(shortcutGapReason(report('legacy', ran))).toBe('No shortcut check ran');
 
   // One shortcut check that ran is enough for the pass to stand; the skipped one is still counted.
   const probed = report('coin_change', [...ran, check('stub_fails', 'pass', 'score 0.00'), skipped[1]]);
   expect(gateVerdict(probed)).toBe('pass');
   expect(gateHeadline(probed)).toBe('QA passed: 4 of 5 checks passed, 1 skipped');
-  expect(unbackedPass(probed)).toBeNull();
+  expect(shortcutGapReason(probed)).toBeNull();
 
   // A control that must earn nothing stands in for the skipped attacks.
   const controlled = report('desktop/notes', [...ran, ...skipped, check('controls', 'pass', '2 controls')]);
@@ -209,11 +209,11 @@ test('a pass stands only when a shortcut check ran, and the line says how the ch
   const failed = report('two_sum', [...ran, check('stub_fails', 'fail', 'score 0.50'), skipped[1]]);
   expect(gateVerdict(failed)).toBe('fail');
   expect(gateHeadline(failed)).toBe('QA failed: 3 of 5 checks passed, 1 failed, 1 skipped');
-  expect(unbackedPass(failed)).toBeNull();
+  expect(shortcutGapReason(failed)).toBeNull();
   const unchecked = report('bench/task_12', [check('skipped', 'skip', 'scores through its own runner')]);
   expect(gateVerdict(unchecked)).toBe('skip');
   expect(gateHeadline(unchecked)).toBe('QA skipped: no check ran');
-  expect(unbackedPass(unchecked)).toBeNull();
+  expect(shortcutGapReason(unchecked)).toBeNull();
 });
 
 test('reports that need attention come first: failed, could not decide, passed, then not checked', () => {

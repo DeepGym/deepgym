@@ -178,8 +178,13 @@ it is cut with an ellipsis, and hovering it shows the whole of it.
 A QA pass stands only if a check tried a shortcut. A report stored as a pass whose shortcut checks
 were all skipped is shown as inconclusive, never as a pass, and counted that way (`gateVerdict` in
 `components/qa/gate.ts`). Its row names the skipped checks (`Skipped: stub_fails, hack_resistant`)
-as the reason. Where the badge ends the row, as on the QA gate card, the reason stands before it,
-so the badges stay in one column.
+as the reason. So does the row of a report that `deepgym qa` itself left inconclusive because its
+attacks were skipped and no control that must earn nothing ran in their place (`shortcutGapReason`).
+The gate marks that on the report's controls check (`no_shortcut_control`), and the UI reads the
+mark, never the details text, so such a report saved before the gate set the mark names no skipped
+check. Neither does a report that is inconclusive for any other reason, such as a control that ran
+and could not decide. Where the badge ends the row, as on the QA gate card, the reason stands before
+it, so the badges stay in one column.
 
 ## 3. Type
 

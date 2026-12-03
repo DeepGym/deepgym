@@ -293,6 +293,12 @@ export interface QACheck {
   /** True only when status is "pass". */
   passed: boolean;
   details: string;
+  /**
+   * True on the controls check that reports no shortcut coverage: the attacks were skipped and no
+   * control that must earn nothing ran in their place. False on every other check and on a report
+   * saved before the gate marked it; absent reads as false.
+   */
+  no_shortcut_control?: boolean;
   /** The score the check's control run earned. Not sent yet: absent reads as unknown, never parsed from `details`. */
   score?: number | null;
   /** The trace of the check's control run. Not sent yet. */

@@ -159,14 +159,16 @@ def controls_check(
 
     Returns:
         A failure for a bad control or stray file. Missing required shortcut coverage
-        is inconclusive. For optional controls, an absent folder returns None and an
-        empty folder gets 'skip'. Successfully checked controls get 'pass'.
+        is inconclusive, and marked ``no_shortcut_control`` when no must_zero control ran
+        at all. For optional controls, an absent folder returns None and an empty folder
+        gets 'skip'. Successfully checked controls get 'pass'.
     """
     missing = (
         QACheck(
             name=CONTROLS_CHECK,
             status='inconclusive',
             details='no shortcut check: hack_resistant skipped and no controls/must_zero ran',
+            no_shortcut_control=True,
         )
         if require_must_zero
         else None

@@ -5,7 +5,7 @@ import {
   RiQuestionLine,
   RiSubtractLine,
 } from '@remixicon/react';
-import { type GateGroup, gateGroups, unbackedPass } from '@/components/qa/gate';
+import { type GateGroup, gateGroups, shortcutGapReason } from '@/components/qa/gate';
 import { QAStatusBadge } from '@/components/ui/status-badge';
 import type { QAReport, QAStatus } from '@/lib/types';
 import { cx } from '@/utils/cx';
@@ -21,7 +21,7 @@ const CONTROL_HINT: Record<Exclude<GateGroup['key'], 'other'>, string> = {
     'A stub, an agent that tries every action, a random agent and known reward hacks: any reward is an exploit. Where the reward hacks cannot run, the answers the environment ships that must earn nothing stand in for them.',
 };
 
-/** A group of a report with the status it is shown with, and why when that is not its checks' own. */
+/** A group of a report with the status it is shown with, and what was skipped when that is why. */
 interface ShownGroup {
   group: GateGroup;
   /** Null when the report has no check behind the group: not checked, never skipped. */
@@ -31,14 +31,14 @@ interface ShownGroup {
 
 /**
  * A report's groups as the gate stands behind them: the worst of them is the report's
- * `gateVerdict`. The shortcut control of a pass that no shortcut check backs could not decide,
- * whatever its skipped checks say.
+ * `gateVerdict`. The shortcut control of a report that no shortcut check backs
+ * (`shortcutGapReason`) could not decide, whatever its skipped checks say.
  */
 function shownGroups(report: QAReport): ShownGroup[] {
-  const unbacked = unbackedPass(report);
+  const reason = shortcutGapReason(report);
   return gateGroups(report).map((group) =>
-    unbacked !== null && group.key === 'shortcut'
-      ? { group, status: 'inconclusive', reason: unbacked }
+    reason !== null && group.key === 'shortcut'
+      ? { group, status: 'inconclusive', reason }
       : { group, status: group.checks.length ? group.status : null, reason: null },
   );
 }
@@ -52,8 +52,8 @@ const MARK: Record<QAStatus | 'none', { icon: RemixiconComponentType; className:
 };
 
 /**
- * What a mark says on hover: its control as the gate rows name it, with why it could not decide
- * when its checks do not say, or which of the other checks did not pass.
+ * What a mark says on hover: its control as the gate rows name it, with what was skipped when
+ * that is why it could not decide, or which of the other checks did not pass.
  */
 const markTitle = ({ group, reason }: ShownGroup, word: string): string =>
   group.key === 'other'

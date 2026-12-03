@@ -85,6 +85,8 @@ def test_invalid_required_control_prevents_a_pass(
     # The runs earned zero, as they should: they are not wrong, they are no evidence.
     assert 'must_zero/review: 2 of 2 runs not counted' in controls.details
     assert reason in controls.details
+    # A shortcut control did stand in for the skipped attacks: it is undecided, not missing.
+    assert not controls.no_shortcut_control
 
 
 def test_crashing_shortcut_is_not_a_judged_zero(tmp_path: Path, local_dg: DeepGym) -> None:
@@ -404,6 +406,7 @@ def test_multi_turn_controls_replay_as_episodes_and_never_reach_the_agent(
     assert broken['controls'].details.startswith(
         'no shortcut check: must_zero/input_length.json is not an episode'
     )
+    assert not broken['controls'].no_shortcut_control  # the control is there, and unusable
 
 
 def test_a_named_env_runs_the_controls_in_its_registered_folder(
@@ -442,6 +445,8 @@ def test_skipped_attacks_require_a_designated_zero_reward_control(
 
     assert report.status == 'inconclusive'
     assert any('no shortcut check' in check.details for check in report.checks)
+    # The controls check is marked, so a reader need not match its details.
+    assert [c.no_shortcut_control for c in report.checks if c.name == 'controls'] == [True]
     assert 'hack_resistant' in report.not_run
 
 

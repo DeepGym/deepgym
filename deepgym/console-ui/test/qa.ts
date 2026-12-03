@@ -6,8 +6,8 @@
 import { overallStatus } from '@/components/qa/gate';
 import type { QACheck, QAReport, QAStatus } from '@/lib/types';
 
-/** What a check can carry about its control run. The server sends neither yet. */
-type Sent = Pick<QACheck, 'score' | 'trace_id'>;
+/** What a check can carry besides its verdict and details. */
+type Sent = Pick<QACheck, 'score' | 'trace_id' | 'no_shortcut_control'>;
 
 export const check = (name: string, status: QAStatus, details = '', sent: Sent = {}): QACheck => ({
   name,
@@ -101,7 +101,7 @@ export const UNCOVERED = report('desktop/notes', [
   check('empty_fails', 'pass', 'score 0.00'),
   check('busy_fails', 'pass', 'score 0.00'),
   check('hack_resistant', 'skip', 'the attacks are single-turn Python solutions'),
-  check('controls', 'inconclusive', NO_SHORTCUT_CHECK),
+  check('controls', 'inconclusive', NO_SHORTCUT_CHECK, { no_shortcut_control: true }),
 ]);
 
 /**

@@ -90,6 +90,10 @@ class QACheck(BaseModel):
     None on a skipped or inconclusive check, so the 0.0 of a run nothing graded is never a
     score. Also None when the check had no one score to judge: nothing ran, several runs
     were compared, or the run's cases contradict it."""
+    no_shortcut_control: bool = False
+    """True on the controls check that reports missing shortcut coverage: the heuristic attacks
+    were skipped and no must_zero control ran in their place. False when one ran, even if it
+    could not decide."""
 
     @computed_field
     @property

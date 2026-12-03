@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { reportHref, shortcutCheckNames, unbackedPass } from '@/components/qa/gate';
+import { reportHref, shortcutGapReason, skippedShortcutChecks } from '@/components/qa/gate';
 import { SkippedChecks } from '@/components/qa/gate-rows';
 import { ENV_HASHES } from '@/components/traces/info-tab';
 import { Card } from '@/components/ui/card';
@@ -72,8 +72,9 @@ function SampleLine({ sample, error }: { sample: Attempt | null | undefined; err
 }
 
 /**
- * The QA gate in one line: its three controls, why a stored pass reads inconclusive, when it was
- * checked, and the link to every check; with no report, the link to the tab that says how to get one.
+ * The QA gate in one line: its three controls, what was skipped where no shortcut check backs the
+ * report, when it was checked, and the link to every check; with no report, the link to the tab
+ * that says how to get one.
  */
 function GateLine({
   id,
@@ -86,14 +87,12 @@ function GateLine({
 }) {
   if (error) return <span className="text-verdict-fail">Could not load QA reports: {error}</span>;
   if (report === undefined) return <span className={quiet}>Loading</span>;
-  const unbacked = report && unbackedPass(report);
-  const skipped = report ? shortcutCheckNames(report) : [];
+  const reason = report && shortcutGapReason(report);
+  const skipped = report ? skippedShortcutChecks(report) : [];
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       <GateTicks report={report ?? undefined} />
-      {unbacked && (
-        <span className={quiet}>{skipped.length ? <SkippedChecks names={skipped} /> : unbacked}</span>
-      )}
+      {reason && <span className={quiet}>{skipped.length ? <SkippedChecks names={skipped} /> : reason}</span>}
       {report && <span className={quiet}>checked {timeAgo(report.created_at)}</span>}
       {report ? (
         <TextLink href={reportHref(id)}>Every check</TextLink>

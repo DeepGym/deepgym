@@ -1,18 +1,24 @@
 import { Card } from '@/components/ui/card';
 import { CommandLine } from '@/components/ui/command-line';
 
-/** The way to a first verdict, in the order to take it: what each command is for, then the command. */
-// TODO(#4): make step 1 `deepgym build <source> --agent claude` once the gym builder is merged.
+/** The way to a first approved gym, in the order to take it: what each command is for, then the command. */
 const STEPS = [
-  { title: 'Build your first gym', command: 'deepgym new my_gym --kind function' },
-  { title: 'Check it as you edit', command: 'deepgym check ./my_gym' },
-  { title: 'Run the QA gate', command: 'deepgym qa ./my_gym' },
+  { title: 'Build your first gym', command: 'deepgym build ./repo --agent claude' },
+  { title: 'Read the verifier it wrote', command: 'less GYM/verifier.py' },
+  // The approval as docs/authoring/approvals.md gives it. Docker is named because a gym built from
+  // a repository has a diff for its reference, and local mode leaves the mutation check of a diff
+  // inconclusive, which approves nothing.
+  {
+    title: 'Approve the gym',
+    command: 'deepgym qa GYM --mutants --mode docker --approve --by "Your Name"',
+  },
 ];
 
 /**
- * What a new install shows in place of empty stats: the three commands that take a gym from
- * nothing to a QA report, on one row where the page is wide enough for all three. Each command is
- * one line to copy; what it does is in its title and in the docs, not in a paragraph here.
+ * What a new install shows in place of empty stats: the three commands that take a gym from a
+ * repository to an approval, side by side where the page is wide enough for all three. A step is
+ * a title and one command to copy; what the command does is in the docs, not in a paragraph here.
+ * The one line under the steps says what the placeholder in the last two stands for.
  */
 export function FirstGym() {
   return (
@@ -25,6 +31,10 @@ export function FirstGym() {
           </li>
         ))}
       </ol>
+      <p className="mt-3 text-caption-1-regular text-text-secondary">
+        <code className="font-mono">GYM</code> is the folder the build prints on its{' '}
+        <code className="font-mono">Gym:</code> line.
+      </p>
     </Card>
   );
 }

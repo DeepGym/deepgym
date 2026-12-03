@@ -223,14 +223,8 @@ test('a new install shows three commands to copy and the environments it has, wi
   serve({ ever: stats(null, NO_RUNS), environments: [environment('reverse_string')] });
   await open();
 
-  const steps = card('Build your first gym');
-  expect([...(steps?.querySelectorAll('code') ?? [])].map((code) => code.textContent)).toEqual([
-    'deepgym new my_gym --kind function',
-    'deepgym check ./my_gym',
-    'deepgym qa ./my_gym',
-  ]);
-  // A title and a command per step: nothing to read through before the first one.
-  expect(steps?.querySelector('p')).toBeNull();
+  // What its three steps say is in first-gym.test.tsx.
+  expect(card('Build your first gym')?.querySelectorAll('li').length).toBe(3);
   expect(rows('Environments')).toEqual([
     ['reverse_string', 'reverse_string', 'single-turn', 'coding', 'easy', '1'],
   ]);

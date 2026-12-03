@@ -11,6 +11,7 @@ import {
   render,
   bodyRows as rows,
   settle,
+  wideCellTexts,
   ZERO_OR_FAIL,
 } from '@/test/dom';
 import { navigation } from '@/test/navigation';
@@ -53,7 +54,7 @@ test('a task set opens on its tasks, as a full page with a breadcrumb and tabs',
   const panel = document.querySelector('[role="tabpanel"]');
   expect(panel?.getAttribute('aria-label')).toBe('Environments');
   expect(tabs.map((tab) => tab.getAttribute('aria-controls'))).toEqual(Array(3).fill(panel?.id));
-  expect(rows().map((row) => cells(row)[0])).toEqual(TASKSET.environments);
+  expect(rows().map((row) => wideCellTexts(row)[0])).toEqual(TASKSET.environments);
   // The actions are words alone.
   expect(button('Edit')?.querySelector('svg')).toBeNull();
   expect(button('Delete')?.querySelector('svg')).toBeNull();
@@ -77,14 +78,14 @@ test("an environment's rate leaves the reference solution out, and never shows b
   await render(<TaskSetDetailPage />);
   await settle();
   // coin_change: six runs, one of them the reference's. Five attempts, four passed.
-  expect(cells(rows()[0]).slice(0, 7)).toEqual([
+  expect(wideCellTexts(rows()[0]).slice(0, 7)).toEqual([
     'coin_change',
     '5',
     '0',
     '0.92',
     '80%4 of 5',
     '',
-    '1 of 1 passed',
+    'reference 1 of 1 passed',
   ]);
 
   cleanup();

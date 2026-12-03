@@ -11,7 +11,7 @@ import { TextLink } from '@/components/ui/text-link';
 import { useApi } from '@/lib/api';
 import { formatScore, plural, timeAgo } from '@/lib/format';
 import type { EnvironmentDetail, QAReport, TraceDetail } from '@/lib/types';
-import { type Attempt, isControl, solverLabel } from './evidence';
+import { type Attempt, solverLabel } from './evidence';
 import { GateTicks } from './gate-ticks';
 import { envHref } from './link';
 import { TaskText } from './task-text';
@@ -63,10 +63,6 @@ function SampleLine({ sample, error }: { sample: Attempt | null | undefined; err
           .join(', ')}
       </span>
       <TextLink href={sample.href}>Open trace</TextLink>
-      {/* Only picked when no agent has a trace here yet, and said so. */}
-      {isControl(sample) && (
-        <span className={quiet}>A QA control run: no agent has a trace of this environment yet.</span>
-      )}
     </span>
   );
 }

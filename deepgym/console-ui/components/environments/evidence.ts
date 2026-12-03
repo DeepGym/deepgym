@@ -112,41 +112,26 @@ export function attemptsByEnvironment(
 }
 
 /**
- * The agent name the traces of the QA gate's control answers carry (reference, empty, shortcut),
- * as scripts/console_demo.py records them. ponytail: no API field marks a control yet
- * (api-requests.md); match a field once the server sends one.
+ * An agent's own attempt: one a trace recorded. Console solution runs (the reference or a pasted
+ * answer) are left out, since no agent made them; they stay on the Runs tab.
  */
-const CONTROL_AGENT = /^QA control(?::|$)/;
-
-/** A traced run of one of the QA gate's control answers, not an agent attempting the task. */
-export const isControl = (attempt: Attempt): boolean =>
-  attempt.trace_id !== null && CONTROL_AGENT.test(attempt.solver.agent ?? '');
-
-/**
- * An agent's own attempt: a trace that is not a QA control. Console solution runs (the reference
- * or a pasted answer) are left out, since the API cannot tell a pasted control answer from any
- * other; they stay on the Runs tab.
- */
-const agentRun = (attempt: Attempt) => attempt.trace_id !== null && !isControl(attempt);
+const agentRun = (attempt: Attempt) => attempt.trace_id !== null;
 
 /** An environment's agent attempts, newest first: what its last judged run is drawn from. */
 export const agentRuns = (attempts: Attempt[]): Attempt[] => attempts.filter(agentRun);
 
-/** The newest judged agent attempt, if any was judged; never a QA control or a console solution run. */
+/** The newest judged agent attempt, if any was judged; never a console solution run. */
 export const lastJudged = (attempts: Attempt[]): Attempt | undefined =>
   attempts.find((a) => agentRun(a) && a.has_verdict);
 
-/** The newest passing trace, else the newest judged one, else the newest. */
-const bestOf = (traces: Attempt[]): Attempt | undefined =>
-  traces.find((a) => a.passed) ?? traces.find((a) => a.has_verdict) ?? traces[0];
-
 /**
- * The trace that shows the environment solved, an agent's before a QA control's (check with
- * isControl to label one): the newest passing, else judged, else newest. Every attempt stays on
- * the Runs tab whichever this picks.
+ * The trace that shows the environment solved: the newest passing agent attempt, else the newest
+ * judged, else the newest. Every attempt stays on the Runs tab whichever this picks.
  */
-export const sampleTrace = (attempts: Attempt[]): Attempt | undefined =>
-  bestOf(agentRuns(attempts)) ?? bestOf(attempts.filter(isControl));
+export function sampleTrace(attempts: Attempt[]): Attempt | undefined {
+  const traces = agentRuns(attempts);
+  return traces.find((a) => a.passed) ?? traces.find((a) => a.has_verdict) ?? traces[0];
+}
 
 /** One solver's attempts at an environment; those without a verdict are counted, never scored. */
 export interface SolverTotals {

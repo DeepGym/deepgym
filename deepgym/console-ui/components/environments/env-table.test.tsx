@@ -18,10 +18,9 @@ test('a row shows its QA gate, its newest judged score with who made it, and its
   await settle();
 
   const coin = row('coin_change');
-  // The newest judged agent run: never the newer QA control trace or the reference console run.
+  // The newest judged agent run: never the newer console run of the reference.
   expect(coin?.textContent).toContain('0.25');
   expect(coin?.textContent).toContain('Qwen/Qwen3-8B');
-  expect(coin?.textContent).not.toContain('QA control');
   expect(coin?.textContent).not.toContain('reference solution');
   expect(coin?.querySelector('[title^="Shortcut answer must earn nothing: failed"]')).not.toBeNull();
   // Next drops the trailing slash outside the static build.

@@ -68,7 +68,7 @@ const trace = (
 ): TraceRow => ({
   id,
   environment,
-  agent: 'QA control: reference',
+  agent: 'react-shell',
   model: null,
   provider: 'local',
   status: 'complete',
@@ -418,9 +418,9 @@ test('a recent trace shows its environment, or the start of its id without one, 
 
   const recent = card('Recent traces');
   expect(rows('Recent traces').map((cells) => cells.slice(0, 3))).toEqual([
-    ['0b9f6c1e', 'QA control: reference', 'pass'],
-    ['reverse_string', 'QA control: reference', 'fail'],
-    ['reverse_string', 'QA control: reference', 'no verdicttimeout'],
+    ['0b9f6c1e', 'react-shell', 'pass'],
+    ['reverse_string', 'react-shell', 'fail'],
+    ['reverse_string', 'react-shell', 'no verdicttimeout'],
   ]);
   expect(recent?.querySelector('td [title]')?.getAttribute('title')).toBe(id);
   // Where nothing hovers, the whole id is one tap away: the cut id has a button that copies it,

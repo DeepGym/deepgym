@@ -5,6 +5,7 @@ import { CodeBlock } from '@/components/primitives/code-block';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/ui/page-header';
+import { plural } from '@/lib/format';
 import type { TracePage } from '@/lib/types';
 import { usePagedApi } from '@/lib/use-paged-api';
 import { useQueryLists } from '@/lib/use-query-param';
@@ -55,7 +56,7 @@ export function TracesPage() {
           <div className="flex flex-wrap items-center gap-2 p-3">
             <TraceFilters value={filters} onChange={setFilters} facets={data?.facets} />
             <span className="ms-auto font-mono text-caption-1-medium text-text-tertiary">
-              {data?.total ?? 0} traces
+              {plural(data?.total ?? 0, 'trace')}
             </span>
           </div>
           {data && data.unreadable > 0 && (

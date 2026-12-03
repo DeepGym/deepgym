@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import {
-  cellTexts as cells,
+  wideCellTexts as cells,
   cleanup,
   columnHeaders,
   render,
@@ -9,12 +9,12 @@ import {
 } from '@/test/dom';
 import { LEADERBOARD, TASKS } from '@/test/tasksets';
 import { TasksTable } from './tasks-table';
-import { type TaskResults, withoutReference } from './without-reference';
+import { type TaskResults, withoutSolutions } from './without-solutions';
 
 afterEach(cleanup);
 
 /** The made-up task set's environments, as the page hands them to the table. */
-const TASK_ROWS = withoutReference(TASKS.environments, LEADERBOARD);
+const TASK_ROWS = withoutSolutions(TASKS.environments, LEADERBOARD);
 
 test('each environment shows its attempts, and rates and means over the judged ones only', async () => {
   await render(<TasksTable tasks={TASK_ROWS} />);
@@ -26,19 +26,19 @@ test('each environment shows its attempts, and rates and means over the judged o
     'Mean score',
     'Pass rate',
     'Scores',
-    'Reference',
+    'Solutions',
     'Last run',
     'Open',
   ]);
-  // The pass rate carries its counts, passed of judged. The reference solution's run is in none of
-  // them: it has a column of its own. The two cells after it are how long ago the last run was, and
-  // the links.
+  // The pass rate carries its counts, passed of judged, of the models' attempts. The reference's and
+  // the pasted solution's runs are in none of them: they have a column of their own. The two cells
+  // after it are how long ago the last run was, and the links.
   expect(rows().map((row) => cells(row).slice(0, 7))).toEqual([
-    ['coin_change', '5', '0', '0.92', '80%4 of 5', '', '1 of 1 passed'],
-    ['two_sum', '5', '0', '0.80', '60%3 of 5', '', '1 of 1 passed'],
-    // Two of its six attempts got no verdict: the mean and the rate are over the other four.
-    ['merge_intervals', '6', '2', '0.45', '25%1 of 4', '', '1 of 1 passed'],
-    ['file_manager', '1', '0', '1.00', '100%1 of 1', '', '1 of 1 passed'],
+    ['coin_change', '5', '0', '0.92', '80%4 of 5', '', 'reference 1 of 1 passed'],
+    ['two_sum', '4', '0', '0.88', '75%3 of 4', '', 'reference 1 of 1 passedpasted 0 of 1 passed'],
+    // One of its five attempts got no verdict: the mean and the rate are over the other four.
+    ['merge_intervals', '5', '1', '0.45', '25%1 of 4', '', 'reference 1 of 1 passedpasted 1 no verdict'],
+    ['file_manager', '1', '0', '1.00', '100%1 of 1', '', 'reference 1 of 1 passed'],
     // Attempted twice, never judged: a dash for the mean, the rate and the distribution.
     ['api_request', '2', '2', '-', '-', '-', '-'],
     ['valid_parentheses', '0', '0', '-', '-', '-', '-'],
@@ -50,30 +50,52 @@ const row = (fields: Partial<TaskResults>): TaskResults => ({
   environment: 'echo',
   totals: { attempts: 0, judged: 0, passed: 0, no_verdict: 0, mean_score: null },
   reference: null,
+  pasted: null,
   score_bins: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  bins_hold_reference: false,
+  bins_hold_solutions: false,
   last_attempt_at: null,
   ...fields,
 });
 
-test('a passing reference run beside one wrong answer is no 50% pass rate: the reference stands apart', async () => {
+/** The line of a row's solutions that starts with `kind`, in the Solutions column or under the name. */
+const solutionLine = (cell: Element, kind: string) =>
+  [...cell.querySelectorAll('span')].findLast((line) => line.textContent?.startsWith(kind));
+
+test('a passing reference and a wrong pasted answer are no model attempts: no rate, no red, the reference in green', async () => {
   await render(
     <TasksTable
       tasks={[
         row({
-          totals: { attempts: 1, judged: 1, passed: 0, no_verdict: 0, mean_score: 0 },
           reference: { attempts: 1, judged: 1, passed: 1, no_verdict: 0, mean_score: 1 },
-          score_bins: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          pasted: { attempts: 2, judged: 2, passed: 0, no_verdict: 0, mean_score: 0 },
         }),
       ]}
     />,
   );
 
-  expect(cells(rows()[0]).slice(0, 7)).toEqual(['echo', '1', '0', '0.00', '0%0 of 1', '', '1 of 1 passed']);
-  expect(rows()[0].querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Scores: 1 at 0.0 to 0.1');
+  const [echo] = rows();
+  expect(cells(echo).slice(0, 7)).toEqual([
+    'echo',
+    '0',
+    '0',
+    '-',
+    '-',
+    '-',
+    'reference 1 of 1 passedpasted 0 of 2 passed',
+  ]);
+  expect(cells(echo).slice(1, 6).join(' ')).not.toMatch(ZERO_OR_FAIL);
+  expect(echo.querySelector('[role="img"]')).toBeNull();
+  const [name, , , , , , solutions] = [...echo.querySelectorAll('[role="rowheader"], [role="gridcell"]')];
+  expect(solutionLine(solutions, 'reference')?.className).toContain('text-verdict-pass');
+  // A pasted answer may be meant to fail: its line takes no verdict color.
+  expect(solutionLine(solutions, 'pasted')?.className).not.toContain('verdict');
+  // A table too narrow for the column says the same under the name, so a phone shows the reference passing.
+  const narrow = [...name.children].find((child) => child.classList.contains('hidden'));
+  expect(narrow?.className).toContain('@max-[56rem]:block');
+  expect(narrow?.textContent).toBe('reference 1 of 1 passedpasted 0 of 2 passed');
 });
 
-test('the reference column counts the runs that got no verdict apart, and says when the bars still hold its runs', async () => {
+test('the solutions column counts the runs that got no verdict apart, and says when the bars still hold their runs', async () => {
   await render(
     <TasksTable
       tasks={[
@@ -83,18 +105,25 @@ test('the reference column counts the runs that got no verdict apart, and says w
           totals: { attempts: 1, judged: 1, passed: 1, no_verdict: 0, mean_score: 1 },
           reference: { attempts: 3, judged: 2, passed: 1, no_verdict: 1, mean_score: 0.5 },
           score_bins: [1, 0, 0, 0, 0, 0, 0, 0, 0, 2],
-          bins_hold_reference: true,
+          bins_hold_solutions: true,
+        }),
+        row({
+          environment: 'pasted_only',
+          pasted: { attempts: 1, judged: 0, passed: 0, no_verdict: 1, mean_score: null },
         }),
       ]}
     />,
   );
 
-  const [unjudged, flaky] = rows();
-  expect(cells(unjudged)[6]).toBe('1 no verdict');
+  const [unjudged, flaky, pastedOnly] = rows();
+  expect(cells(pastedOnly)[6]).toBe('pasted 1 no verdict');
+  expect(cells(unjudged)[6]).toBe('reference 1 no verdict');
   expect(cells(unjudged)[5]).toBe('-');
-  expect(cells(flaky)[6]).toBe('1 of 2 passed, 1 no verdict');
+  expect(cells(flaky)[6]).toBe('reference 1 of 2 passed, 1 no verdict');
+  // Not every judged run of the reference passed: no pass color.
+  expect(solutionLine(flaky, 'reference')?.className).not.toContain('verdict');
   // Its two judged reference runs cannot be told apart from the attempt in the bars, so the bars say so.
-  expect(cells(flaky)[5]).toBe('with reference');
+  expect(cells(flaky)[5]).toBe('with solutions');
 });
 
 test('an environment links to its page, its traces and its runs', async () => {

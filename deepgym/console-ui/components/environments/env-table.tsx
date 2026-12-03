@@ -15,7 +15,7 @@ import { TextLink } from '@/components/ui/text-link';
 import { plural, timeAgo } from '@/lib/format';
 import type { EnvironmentSummary, QAReport } from '@/lib/types';
 import { cx } from '@/utils/cx';
-import { type Attempt, agentRuns, isControl, lastJudged, sampleTrace, solverLabel } from './evidence';
+import { type Attempt, agentRuns, lastJudged, sampleTrace, solverLabel } from './evidence';
 import { GateTicks } from './gate-ticks';
 
 /** A catalog row: an environment with its QA report and attempts, each undefined until loaded. */
@@ -34,20 +34,20 @@ const caption = (text: ReactNode, className?: string) => (
   <span className={cx('text-caption-1-regular text-text-tertiary', className)}>{text}</span>
 );
 
-/** A link to the sample trace, when there is one, named a control trace when it is one; the row itself opens the environment. */
-function SampleLink({ attempts, first }: { attempts: Attempt[]; first?: boolean }) {
+/** A link to the sample trace, when there is one; the row itself opens the environment. */
+function SampleLink({ attempts }: { attempts: Attempt[] }) {
   const sample = sampleTrace(attempts);
   if (!sample) return null;
   return (
     <>
-      {!first && ' · '}
+      {' · '}
       {/* Clicks and Enter stay on the link, so they never also open the row's environment. */}
       <TextLink
         href={sample.href}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        {isControl(sample) ? 'QA control trace' : 'sample trace'}
+        sample trace
       </TextLink>
     </>
   );
@@ -55,20 +55,14 @@ function SampleLink({ attempts, first }: { attempts: Attempt[]; first?: boolean 
 
 /**
  * The newest judged agent run's score and who made it, then when, and the sample trace; never a 0
- * for runs without a verdict. QA controls are in the QA gate column, so they never count here. A
- * table short of room keeps the score, or the verdict without its reason, and nothing else.
+ * for runs without a verdict. A console run of the reference or a pasted solution is no agent's,
+ * so it never counts here. A table short of room keeps the score, or the verdict without its
+ * reason, and nothing else.
  */
 function LastRun({ attempts }: { attempts: Attempt[] }) {
   const runs = agentRuns(attempts);
   const last = lastJudged(attempts);
-  if (!runs.length) {
-    return (
-      <span className="flex flex-col items-start whitespace-nowrap">
-        {caption('not yet run')}
-        {caption(<SampleLink attempts={attempts} first />, WIDE_ONLY)}
-      </span>
-    );
-  }
+  if (!runs.length) return caption('not yet run', 'whitespace-nowrap');
   const [newest] = runs;
   // Two lines, like the name beside it: the verdict and who, then when and the sample trace.
   return (

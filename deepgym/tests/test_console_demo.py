@@ -37,30 +37,27 @@ def test_seed_records_controls_a_no_verdict_drill_and_the_fixture(tmp_path: Path
     reports = [json.loads(path.read_text('utf-8')) for path in (tmp_path / 'qa').glob('*.json')]
     runs = RunStore(tmp_path / 'console.db').page({}, 0, None).runs
     traces = [load_trace(path) for path in (tmp_path / 'traces').glob('*.jsonl')]
-    passed = {
-        (trace.provenance.env.name, trace.provenance.agent.name): trace.result
-        and trace.result.passed
-        for trace in traces
-    }
     # One line per gym, then the drill, the fixture and the totals.
     assert len(lines) == len(GYMS) + 3
     assert {qa['environment']: qa['status'] for qa in reports} == dict.fromkeys(GYMS, 'pass')
-    # A run and a trace per control and one more of each for the drill, then the fixture's trace.
+    # A run per control, and one more for the drill.
     assert len(runs) == len(GYMS) * len(CONTROLS) + 1
-    assert len(traces) == len(runs) + 1
+    expected = sorted((control == 'reference', passes) for control, passes in CONTROLS.items())
     for gym in GYMS:
-        # Of the gym's runs only the reference's passed, and each trace is named after its control.
+        # Of the gym's runs only the reference's passed.
         outcomes = sorted((run.reference, run.passed) for run in runs if run.environment == gym)
-        assert outcomes == [(False, False), (False, False), (True, True)]
-        for control, passes in CONTROLS.items():
-            assert passed[gym, f'QA control: {control}'] is passes
+        assert outcomes == expected
     # The stalled verifier leaves its run with no score and no verdict: never a 0, never a fail.
     (drill,) = (run for run in runs if run.environment == DRILL)
     assert (drill.score, drill.passed, drill.error_type) == (None, None, 'timeout')
-    assert passed[DRILL, 'QA control: reference'] is None
+    # A scored answer is a run and nothing else, so no page lists it twice: the one trace is the
+    # fixture's, and the totals say so.
+    (fixture,) = traces
+    assert (fixture.provenance.env.name, fixture.provenance.agent.name) == (FIXTURE, FIXTURE_AGENT)
+    assert fixture.result is not None and fixture.result.passed
+    assert f'{len(runs)} runs, {len(reports)} QA reports and 1 trace, ' in lines[-1]
     # The computer-use fixture says what it is in both its gym name and its agent name, in
     # different words: a row that shows both must not read as the same label twice.
-    assert passed[FIXTURE, FIXTURE_AGENT] is True
     assert 'demo fixture' in FIXTURE and 'demo' in FIXTURE_AGENT
     assert 'demo fixture' not in FIXTURE_AGENT
 
@@ -77,11 +74,12 @@ def test_seed_replays_recorded_episodes_in_place_of_the_fixture(tmp_path: Path) 
     assert len(lines) == 4
     assert lines[1] == 'A real run: 3 recorded steps from graded.jsonl, score 1.00'
     assert lines[2] == 'write_notes: 3 recorded steps from unjudged.jsonl, no verdict'
-    # Each log is copied byte for byte, and the fixture is not played beside a real episode.
+    # Each log is copied byte for byte. They are the only traces: the fixture is not played beside
+    # a real episode, and the drill is a run alone.
     for log in (named, unnamed):
         assert (out / 'traces' / log.name).read_bytes() == log.read_bytes()
-    gyms = {load_trace(path).provenance.env.name for path in (out / 'traces').glob('*.jsonl')}
-    assert gyms == {DRILL, 'write_notes'}
+    copied = sorted(path.name for path in (out / 'traces').iterdir())
+    assert copied == ['graded.jsonl', 'unjudged.jsonl']
     # Newest first: each is listed under the name given, or the log's gym name without one.
     episodes = EpisodeStore(out / 'console.db').page(None, None, 0, None).episodes
     assert [(episode.environment, episode.has_verdict) for episode in episodes] == [

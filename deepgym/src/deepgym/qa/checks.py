@@ -87,9 +87,14 @@ def stub_solution(reference: str) -> str:
 
 
 def _summary(result: RunResult) -> str:
-    """Score plus the verifier's details, whole, for a check's details."""
+    """Score plus the verifier's details, whole, for a check's details.
+
+    A result without a verdict has no score to name: the number it carries is whatever the
+    failed verifier left there, 0.0 or not.
+    """
     details = (result.output or result.stderr).strip()
-    return f'score {result.score:.2f}' + (f' ({details})' if details else '')
+    score = f'score {result.score:.2f}' if result.has_verdict else 'no score'
+    return score + (f' ({details})' if details else '')
 
 
 def earns_nothing(name: str, result: RunResult) -> QACheck:

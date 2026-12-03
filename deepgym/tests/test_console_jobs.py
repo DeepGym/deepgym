@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from deepgym.agents.base import AgentResult, Budget
 from deepgym.agents.completion import Reply
 from deepgym.console import job_runner
-from deepgym.console.job_store import JobStore
+from deepgym.console.job_store import EpisodeKey, JobStore
 from deepgym.console.schemas import MAX_JOB_EPISODES, JobCreate
 from deepgym.models import Action, MultiTurnEnvironment, Observation
 from deepgym.registry import load_environment
@@ -31,6 +31,8 @@ PASSES = 'import json\nprint(json.dumps({"score": 1.0, "passed": True}))'
 SORTING = load_environment('python_sorting').reference_solution
 CLI_JOB = {'agent': 'claude-code', 'model': 'claude-test', 'max_seconds': 60,
            'allow_model_credentials': True}  # fmt: skip
+NO_TOTALS = {'steps': None, 'usage': None, 'cost_usd': None, 'usage_complete': None}
+"""What an episode row shows when it kept nothing of what its trace counted."""
 
 
 @pytest.fixture()
@@ -378,6 +380,8 @@ class TestSingleTurn:
         assert trace.steps == () and not trace.has_verdict
         # A request that got no reply reported no usage: unknown, never 0.
         assert (trace.usage, trace.usage_complete) == (None, False)
+        assert episode | {'steps': 0, 'usage': None, 'usage_complete': False} == episode
+        assert done | {'usage': None, 'cost_usd': None, 'usage_complete': False} == done
 
 
 class TestSessions:
@@ -450,6 +454,9 @@ class TestSessions:
         assert done['no_verdict'] == 1
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
         assert 'Setup script' in trace.error
+        # No model was called before the setup failed, so nothing is missing from the usage.
+        assert episode | {'steps': 0, 'usage': None, 'usage_complete': True} == episode
+        assert done | {'usage': None, 'usage_complete': True} == done
 
 
 class TestStore:
@@ -470,10 +477,16 @@ class TestStore:
         store = JobStore(tmp_path / 'console.db')
         spec = JobCreate(environments=['two_sum'], agent='anthropic-completion', model='m')
         job = store.create(spec.model_copy(update={'repeats': 2}), 'local')
+        store.claim(EpisodeKey(job.id, 'two_sum', 0))  # running when the UI stopped
         with make_client(tmp_path) as client:
             done = client.get(f'/api/jobs/{job.id}').json()
 
         assert done['status'] == 'completed' and done['no_verdict'] == 2
+        was_running, was_queued = done['episodes']
+        # What the running one's agent had used is not known, so the job's totals are not whole.
+        assert was_running | NO_TOTALS == was_running and done['usage_complete'] is False
+        # The queued one never started: it asked no model anything.
+        assert was_queued | {**NO_TOTALS, 'steps': 0, 'usage_complete': True} == was_queued
         assert {e['error_type'] for e in done['episodes']} == {'interrupted'}
         assert {e['error'] for e in done['episodes']} == {
             'The DeepGym UI stopped before this episode finished.'

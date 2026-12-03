@@ -9,6 +9,7 @@ the solution as the action, and the grade.
 from __future__ import annotations
 
 import logging
+import sqlite3
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -21,7 +22,7 @@ from deepgym.console.schemas import JobCreate, JobSummary
 from deepgym.core import DeepGym
 from deepgym.exceptions import error_type_for
 from deepgym.models import Environment, MultiTurnEnvironment, RunResult
-from deepgym.traces import AgentMeta, write_trace
+from deepgym.traces import AgentMeta, Trace, write_trace
 from deepgym.traces.completion import grade_and_trace
 
 logger = logging.getLogger(__name__)
@@ -98,12 +99,22 @@ class JobRunner:
         env: MultiTurnEnvironment,
         agent: AgentMeta,
     ) -> Outcome:
-        """Drive one traced session with the job's harness, then grade it."""
-        harness = build_agent(spec)
+        """Drive one traced session with the job's harness, then grade it. Whether it ends
+        or raises, the episode keeps what its trace counted. One that got no session, such
+        as one whose sandbox never started, is recorded as having asked no model anything."""
         budget = Budget(max_turns=None, max_seconds=spec.max_seconds)
-        with dg.trace(env, agent, variant=0) as traced:
-            self._jobs.attach_trace(key, traced.trace_id)
-            result, grade = play_episode(traced, harness, task=env.task, budget=budget)
+        try:
+            harness = build_agent(spec)
+            traced = dg.trace(env, agent, variant=0)
+        except Exception:
+            self._record_totals(key, None)
+            raise
+        with traced:
+            try:
+                self._jobs.attach_trace(key, traced.trace_id)
+                result, grade = play_episode(traced, harness, task=env.task, budget=budget)
+            finally:
+                self._record_totals(key, traced.trace)
         return grade, result.termination_reason, result.error
 
     def _attempt(
@@ -120,4 +131,18 @@ class JobRunner:
         trace, grade = grade_and_trace(dg, env, provenance, answer, AGENTS[spec.agent].provider)
         write_trace(trace)
         self._jobs.attach_trace(key, trace.trace_id)
+        self._record_totals(key, trace)
         return grade, answer.termination, answer.error
+
+    def _record_totals(self, key: EpisodeKey, trace: Trace | None) -> None:
+        """Store what *trace* counted on its episode; without a trace, that the episode
+        asked no model anything. A write that fails is logged, never raised: it runs as the
+        episode ends, where its error would replace the episode's own grade or error. The
+        episode then keeps no totals, and its trace, if it has one, still has them."""
+        try:
+            if trace is None:
+                self._jobs.record_no_model_call(key)
+            else:
+                self._jobs.record_totals(key, trace)
+        except sqlite3.Error as exc:
+            logger.warning('Totals of job episode %s were not stored: %s', key, exc)

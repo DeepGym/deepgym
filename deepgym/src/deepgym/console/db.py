@@ -13,7 +13,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from deepgym.models import RunResult, is_verdict
-from deepgym.traces import Trace
+from deepgym.traces import Trace, Usage
 
 DEFAULT_DB_PATH = Path.home() / '.deepgym' / 'console.db'
 
@@ -25,6 +25,21 @@ TRACE_KEY = f'lower({TRACE_ID})'
 """:data:`TRACE_ID` ignoring case, which the ``episodes_trace_id`` index holds: a lookup
 by trace id compares this exact expression (``episode_store.select_held_traces``), so
 SQLite finds the copies through the index, and a case collision shows."""
+
+JOB_TOKEN_COLUMNS = tuple(Usage.model_fields)
+"""The token columns of ``job_episodes``: one per :class:`~deepgym.traces.Usage` field, named
+as it. The table below and every query of the job store are built from this one list, so a
+field added to ``Usage`` is stored, read and totalled with no other change."""
+
+_EPISODE_TOTALS = (
+    'steps INTEGER',
+    *(f'{name} INTEGER' for name in JOB_TOKEN_COLUMNS),
+    'cost_usd REAL',
+    'usage_complete INTEGER',
+)
+"""Columns of ``job_episodes`` that hold what the episode's trace counted
+(``JobStore.record_totals``). :func:`init_db` adds each one that is missing, to a new
+database and an older one alike, so they are listed once."""
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -109,7 +124,7 @@ CREATE TABLE IF NOT EXISTS job_episodes (
     started_at TEXT,
     finished_at TEXT,
     PRIMARY KEY (job_id, environment, repeat)
-);
+);  -- and the _EPISODE_TOTALS columns, which init_db adds
 CREATE INDEX IF NOT EXISTS job_episodes_trace_id ON job_episodes (trace_id);
 CREATE TABLE IF NOT EXISTS labels (
     seq INTEGER PRIMARY KEY,
@@ -210,6 +225,10 @@ def init_db(path: Path) -> None:
             conn.execute(
                 "ALTER TABLE queues ADD COLUMN reveal TEXT NOT NULL DEFAULT 'after_submit'"
             )
+        columns = table_columns(conn, 'job_episodes')
+        for column in _EPISODE_TOTALS:
+            if column.split()[0] not in columns:
+                conn.execute(f'ALTER TABLE job_episodes ADD COLUMN {column}')
         # After the migrations: an older episodes table may only now have its trace column.
         conn.execute(f'CREATE INDEX IF NOT EXISTS episodes_trace_id ON episodes ({TRACE_KEY})')
 

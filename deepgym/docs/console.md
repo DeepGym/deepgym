@@ -107,7 +107,22 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   environments times its repeats, and a larger request is refused with 422. The server
   holds a job whole: every episode is queued when the job starts and is sent with each
   read of the job. Run a larger experiment as several jobs, one after another: the limit
-  is per job, and the queued episodes of jobs waiting at once add up in memory.
+  is per job, and the queued episodes of jobs waiting at once add up in memory. An
+  episode's row has what its trace counted when
+  it ended: `steps`, `usage` (input, output, cache read, cache write and reasoning
+  tokens), `cost_usd` and `usage_complete`. The job, and each of its `environment_stats`
+  rows, has the totals of the last three, added up as a trace adds its steps: an episode
+  that reported no usage is left out, never counted as 0, and `usage` is null when none
+  reported any. `usage_complete` is false when a finished episode's trace is missing the
+  usage of a model call, or the episode kept no totals at all (a single-turn attempt
+  failed outside its trace, the UI stopped while the episode ran, the totals could not be
+  stored, or an older version stored it; its own `usage_complete` is then null). The
+  tokens are then a lower bound and `cost_usd` is null, as it is when some usage has no
+  cost. An episode that ended before its agent could ask a model anything, because its
+  sandbox never started or the UI stopped while it was queued, used nothing: it has 0
+  `steps`, no `usage` and `usage_complete` true, and the job's totals stay whole. A job
+  run from the UI has no token prices, so `cost_usd` is set only for an agent whose CLI
+  reports its own cost (Claude Code).
 - **Task sets:** group environments, or import a local Harbor task folder as one, and rank
   what attempted them: agents and models, and the solutions scored on the Runs page
   (`/api/tasksets`). `GET /api/tasksets/{id}/tasks` totals each environment over every

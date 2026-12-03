@@ -72,19 +72,23 @@ right; the share passed is in `metrics['pass_fraction']`.
 `deepgym check PATH` validates the files, the metadata schema and that the verifier
 parses. Then it runs the reference twice and an empty and a stub solution once, and
 checks the output: protocol JSON, a `cases` list on the reference run and a reason on
-every failed case. It exits 0, 1 if a check failed, or 2 if one is inconclusive (say, the
-verifier crashed on the empty solution). `--mode` picks where it runs, as for `qa`.
+every failed case. It also checks that the verifier ran the reference, and for a
+`reference_solution.diff` that a diff that changes nothing earns nothing (see
+[the QA gate](qa-gate.md)). It exits 0, 1 if a check failed, or 2 if one is inconclusive
+(say, the verifier crashed on the empty solution). `--mode` picks where it runs, as for
+`qa`.
 
 ```
-ok    files             task, verifier, reference and metadata
-ok    metadata          coding env 'word_stats', difficulty easy
-ok    verifier_source   verify_function verifier
-ok    reference_passes  score 1.00 (46/46 cases passed)
-ok    deterministic     2 runs all scored 1.00
-ok    empty_fails       score 0.00 (solution does not define a function named longest_run)
-ok    stub_fails        score 0.00 (0/46 cases passed)
-ok    protocol          46 cases per run; every failed case says why
-skip  approval          not approved yet: deepgym qa word_stats --approve --by NAME once it passes
+ok    files                task, verifier, reference and metadata
+ok    metadata             coding env 'word_stats', difficulty easy
+ok    verifier_source      verify_function verifier
+ok    reference_passes     score 1.00 (46/46 cases passed)
+ok    deterministic        2 runs all scored 1.00
+ok    empty_fails          score 0.00 (solution does not define a function named longest_run)
+ok    stub_fails           score 0.00 (0/46 cases passed)
+ok    reference_execution  The verifier ran the answer on all 2 reference runs
+ok    protocol             46 cases per run; every failed case says why
+skip  approval             not approved yet: deepgym qa word_stats --approve --by NAME once it passes
 
 result: PASS
 ```

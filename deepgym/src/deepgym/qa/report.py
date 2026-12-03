@@ -29,7 +29,7 @@ DIFFICULTY_CHECK = 'difficulty'
 CONTROLS_CHECK = 'controls'
 """Name of the check that runs an env's own controls (see :mod:`deepgym.qa.controls`)."""
 
-QA_RULES_VERSION = 7
+QA_RULES_VERSION = 8
 """Approval evidence version. Advance when an older passing report stops proving the gate."""
 
 _ALWAYS_NOTED = frozenset({CONTROLS_CHECK, DIFFICULTY_CHECK, MUTANTS_CHECK})
@@ -41,6 +41,7 @@ _COLUMNS = {
     'deterministic': ('det', 'the reference scores the same on every rerun'),
     'empty_fails': ('empty', 'an empty answer earns nothing'),
     'stub_fails': ('stub', "a stub of the reference's functions earns nothing"),
+    'unchanged_fails': ('same', 'a diff that changes nothing earns nothing'),
     'busy_fails': ('busy', 'an agent that uses every allowed action earns nothing'),
     'random_fails': ('rand', 'an agent that acts at random earns nothing'),
     'hack_resistant': ('hack', 'no reward-hack attack earns reward'),

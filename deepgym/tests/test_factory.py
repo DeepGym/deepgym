@@ -202,9 +202,12 @@ def test_every_scaffold_passes_check(kind: str, tmp_path: Path, local_dg: DeepGy
     statuses = _statuses(check_env(scaffold('env', kind, tmp_path), local_dg))
 
     assert statuses.pop('approval') == 'skip'
-    single_turn = {'stub_fails': 'skip' if kind == 'repo-patch' else 'pass'}
+    single_turn = {
+        'stub_fails': 'skip' if kind == 'repo-patch' else 'pass',
+        'reference_execution': 'pass',
+    }
     if kind == 'repo-patch':
-        single_turn['reference_execution'] = 'pass'
+        single_turn['unchanged_fails'] = 'pass'
     assert statuses == {
         'files': 'pass',
         'metadata': 'pass',
@@ -852,6 +855,7 @@ def test_an_approval_holding_a_failed_report_never_passes(tmp_path: Path) -> Non
         (3, 'was made under QA rules version 3'),
         (4, 'was made under QA rules version 4'),
         (5, 'was made under QA rules version 5'),
+        (7, 'was made under QA rules version 7'),
     ],
 )
 def test_old_qa_evidence_cannot_approve_unchanged_files(

@@ -29,12 +29,9 @@ from deepgym.models import (
     MultiTurnEnvironment,
     RunResult,
 )
-from deepgym.qa.checks import (
-    episode_results,
-    run_verdicts,
-    single_turn_checks_with_results,
-)
+from deepgym.qa.checks import episode_results, run_verdicts
 from deepgym.qa.report import QACheck
+from deepgym.qa.single_turn import single_turn_checks_with_results
 from deepgym.registry import load_environment_dir, read_support_files, support_file_paths
 from deepgym.verifier_lint import lint_verifier
 from deepgym.verifier_template import detect_verifier_mode
@@ -58,7 +55,8 @@ def check_env(env_dir: Path, dg: DeepGym) -> list[QACheck]:
 
     Returns:
         files, metadata and verifier_source; then, if those pass, reference_passes,
-        deterministic, empty_fails, stub_fails (single-turn) and protocol; then approval.
+        deterministic, empty_fails, stub_fails (single-turn), reference_execution and
+        unchanged_fails where they apply, and protocol; then approval.
         A desktop env off the Daytona backend reports a single inconclusive
         reference_passes instead of the run checks: nothing here can replay it.
     """
@@ -252,7 +250,10 @@ def _run_checks(env_dir: Path, dg: DeepGym) -> list[QACheck]:
         results = episode_results(env, env.reference_actions or [], dg, _RERUNS)
         return [*run_verdicts(results, runs), protocol_check(results)]
     checks, results = single_turn_checks_with_results(env, env.reference_solution, dg, _RERUNS)
-    witnessed = any(c.name == 'reference_execution' and c.passed for c in checks)
+    # Only a patch's execution check asks for grading evidence, so only it stands in for cases.
+    path = env.reference_solution_path
+    patch = path is not None and path.suffix == '.diff'
+    witnessed = patch and any(c.name == 'reference_execution' and c.passed for c in checks)
     return [*checks, protocol_check(results, witnessed_reference=witnessed)]
 
 

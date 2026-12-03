@@ -7,7 +7,6 @@ import shutil
 import stat
 import tempfile
 from collections.abc import Iterator
-from difflib import unified_diff
 from pathlib import Path
 
 from deepgym.core import DeepGym
@@ -23,6 +22,7 @@ from deepgym.qa.episode_mutants import coding_episode
 from deepgym.qa.file_changes import file_changes
 from deepgym.qa.gate import reference_mutation_check
 from deepgym.qa.report import MUTANTS_CHECK
+from deepgym.qa.unchanged import cosmetic_patch, fixed_file
 from deepgym.registry import load_environment_dir
 from deepgym.solution_runtime import apply_patch
 
@@ -148,10 +148,7 @@ def _patch_shortcuts(env: Environment) -> dict[Path, str]:
     """Produce an identity patch and a cosmetic change to a file the reference fixes."""
     files = env.patch_files
     reference = env.reference_solution or ''
-    fixed = apply_patch(reference, files)
-    target = next((path for path in files if fixed[path] != files[path]), None)
-    if target is None:
-        raise ValueError('the reference leaves the baseline unchanged')
+    fixed, target = fixed_file(reference, files)
     # Keep the persisted identity patch stable across builder versions.
     line, ending, _ = files[target].partition('\n')
     marker = '' if ending else '\\ No newline at end of file\n'
@@ -161,29 +158,7 @@ def _patch_shortcuts(env: Environment) -> dict[Path, str]:
     patch = f'--- a/{target}\n+++ b/{target}\n{hunk}'
     if apply_patch(patch, files) != files:
         raise ValueError('the generated control changed the baseline')
-    original = files[target]
-    newline = '\r\n' if line.endswith('\r') else '\n'
-    suffix = Path(target).suffix.lower()
-    if suffix in {'.py', '.sh', '.rb', '.toml', '.yaml', '.yml'}:
-        extra = '# No implementation change.'
-    elif suffix in {'.c', '.h', '.cpp', '.go', '.java', '.js', '.rs', '.ts'}:
-        extra = '// No implementation change.'
-    else:
-        extra = ''  # Use a blank line in formats with no known comment syntax.
-    separator = newline if original and not original.endswith('\n') else ''
-    edited = original + separator + extra + newline
-    delta = unified_diff(
-        original.splitlines(keepends=True),
-        edited.splitlines(keepends=True),
-        fromfile=f'a/{target}',
-        tofile=f'b/{target}',
-    )
-    cosmetic = ''.join(
-        part if part.endswith('\n') else f'{part}\n\\ No newline at end of file\n' for part in delta
-    )
-    expected = {**files, target: edited}
-    if expected == fixed or apply_patch(cosmetic, files) != expected:
-        raise ValueError('cannot establish an unrelated edit distinct from the reference fix')
+    cosmetic = cosmetic_patch(files, fixed, target)
     return {_BASELINE: patch, _UNRELATED_EDIT: cosmetic, **isolated_hunk_controls(reference, files)}
 
 

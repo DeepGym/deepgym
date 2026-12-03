@@ -26,6 +26,20 @@
 - A QA check's details no longer say `score 0.00` for a run that got no verdict, or whatever number the failed verifier left, such as `score 1.00` for a reference it never judged. They say `no score`. This is the details text of `reference_passes`, of the checks where an answer that does nothing must earn nothing (`empty_fails`, `stub_fails`, `busy_fails`, `random_fails`, the `constant_` checks and `workspace_junk`), and of a `controls` run without a verdict, whether it counts as wrong or is not counted. `deepgym check` prints the same lines for `reference_passes`, `empty_fails` and `stub_fails`. `mutants_killed` follows: for a reference that does not score full marks in its confined run it said `the reference scores 0.00 in a confined run`, and now says `the reference does not score full marks in a confined run: score 0.00`, or `no score` when nothing judged it. The details of every other judged run, each check's status and its `score` field are unchanged. So is `hack_resistant`: for an attack without a verdict it still quotes the verifier's raw fields, `score=0.0` among them, after `Verifier gave no verdict`.
 
 - A request that fails validation gets its 422 also when the refused body can't be written back as JSON, on `deepgym serve` and on the DeepGym UI's API. Such a body answered 500 when it held `NaN` or an infinity (`1e400` reads as one), and on Python 3.12 and later when it was nested deeper than Python recurses, about 1,000 levels (on 3.10 and 3.11 nearly every body that deep fails to parse and gets 400, as before). On `deepgym serve` so did one that held a lone surrogate, or was not sent as JSON and was not UTF-8 text. Each error of a 422 still carries the refused `input`, escaped to ASCII. When one input can't be written as JSON (it holds `NaN` or an infinity, it is nested too deep, or it is bytes that are not UTF-8), every error of that answer comes without `input`.
+- QA checks that a verifier runs a Python answer, and that a diff that changes nothing
+  earns nothing. `reference_execution` now also covers a Python reference that defines a
+  function or a class: a verifier that reads the answer with `solution_source` and
+  grades its text fails. The check is skipped, not failed, when the verifier ran only
+  code QA cannot match to the answer, such as a script of its own that imports it. It
+  is inconclusive when the verifier ran the reference's contents also for the empty and
+  stub answers, as a copy of the reference shipped as a support file does, and it does
+  not run for an environment whose `language` is not `python`.
+  `unchanged_fails` grades two diffs for a `reference_solution.diff`: a hunk of zero
+  lines, and one line added to the end of a file the reference changes (a comment
+  where QA knows the language's comment syntax, a blank line elsewhere). A verifier
+  that pays the unfixed code for the cases it already passed fails, also when it pays
+  nothing for a patch that changes no bytes. `deepgym check` runs both. Existing QA
+  approvals need a fresh run under the updated rules.
 
 ## 0.7.0 (2026-12-03)
 

@@ -64,7 +64,7 @@ export function CommandPalette({
   const envs = useApi<EnvironmentSummary[]>(open ? '/environments' : null);
   const runs = useApi<RunPage>(open ? '/runs?limit=20' : null);
   const episodes = useApi<EpisodePage>(open ? '/episodes?limit=20' : null);
-  const traces = useApi<TracePage>(open ? '/trace-files?limit=20' : null);
+  const traces = useApi<TracePage>(open ? '/traces?limit=20' : null);
   const jobs = useApi<JobPage>(open ? '/jobs?limit=20' : null);
   const tasksets = useApi<TaskSetPage>(open ? '/tasksets' : null);
 

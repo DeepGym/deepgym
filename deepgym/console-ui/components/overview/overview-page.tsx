@@ -50,7 +50,7 @@ export function OverviewPage() {
   const ever = useApi<RunStats>('/runs/stats', 5000);
   const recent = useApi<RunStats>(chosen === 'all' ? null : statsPath(chosen ?? DEFAULT_RANGE), 5000);
   const qa = useApi<QAReport[]>('/qa', 15_000);
-  const traces = useApi<TracePage>(`/trace-files?limit=${COUNTED_TRACES}`, 5000);
+  const traces = useApi<TracePage>(`/traces?limit=${COUNTED_TRACES}`, 5000);
 
   const emptyDefault = chosen === null && recent.data?.current.runs === 0;
   const period: StatsWindow = chosen ?? (emptyDefault && ever.data?.current.runs ? 'all' : DEFAULT_RANGE);

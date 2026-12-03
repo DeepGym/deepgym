@@ -44,7 +44,12 @@ const row = (text: string) =>
 const rowText = (text: string) => row(text)?.textContent;
 
 /** A stored episode with nothing to replay: enough for the page around the replay. */
-const stored = (summary: EpisodeSummary): EpisodeDetail => ({ ...summary, frames: [], result: null });
+const stored = (summary: EpisodeSummary): EpisodeDetail => ({
+  ...summary,
+  frames: [],
+  result: null,
+  trace: null,
+});
 
 /** The list for every request but the one for `open`, which gets that episode. Notes each URL asked for. */
 function serve(open: EpisodeSummary, list: () => Response, requested: string[] = []) {
@@ -248,6 +253,7 @@ test('replaying an episode without a verdict shows its error and result output, 
       has_verdict: false,
       cases: null,
     },
+    trace: null,
   };
   fakeFetch((url) => (url === '/api/episodes/crashed' ? Response.json(detail) : page([crashed], 1)));
   await render(<EpisodesPage />);

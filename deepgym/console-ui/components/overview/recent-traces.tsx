@@ -2,15 +2,15 @@
 
 import type { ColumnDef } from '@tanstack/react-table';
 import { useRouter } from 'next/navigation';
+import { TraceNameCell } from '@/components/traces/trace-name';
 import { AllLink } from '@/components/ui/all-link';
 import { Card } from '@/components/ui/card';
-import { CopyButton } from '@/components/ui/copy-button';
-import { DataTable, NAME_CELL, RowControl } from '@/components/ui/data-table';
+import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
 import { VerdictBadge } from '@/components/ui/status-badge';
 import { VerdictBar, type VerdictTone } from '@/components/ui/verdict-bar';
-import { timeAgo } from '@/lib/format';
+import { plural, timeAgo } from '@/lib/format';
 import type { TracePage, TraceRow, TraceVerdict } from '@/lib/types';
 
 /** How many of the newest traces the overview asks for: the bar counts every one of them. */
@@ -34,19 +34,7 @@ const columns: ColumnDef<TraceRow>[] = [
     id: 'environment',
     header: 'Environment',
     enableSorting: false,
-    // The environment's name; a trace without one shows the start of its id. Hover shows the whole
-    // of either, and where nothing hovers the button beside a cut id copies the whole of it.
-    cell: ({ row: { original: trace } }) =>
-      trace.environment ? (
-        <span title={trace.environment}>{trace.environment}</span>
-      ) : (
-        <span className="inline-flex items-center gap-1 align-middle">
-          <span title={trace.id}>{trace.id.slice(0, 8)}</span>
-          <RowControl>
-            <CopyButton text={trace.id} label="Copy trace id" />
-          </RowControl>
-        </span>
-      ),
+    cell: ({ row }) => <TraceNameCell trace={row.original} />,
     meta: { className: `${NAME_CELL} font-mono text-text-primary` },
   },
   {
@@ -122,10 +110,10 @@ export function RecentTraces({ page, error }: RecentTracesProps) {
             columns={columns}
             onRowAction={(trace) => router.push(`/traces/detail/?id=${encodeURIComponent(trace.id)}`)}
           />
-          {page && page.unreadable > 0 && (
+          {page && page.unreadable_files > 0 && (
             <p className="border-t border-separator-border px-4 py-2 text-caption-1-regular text-text-secondary">
-              {page.unreadable} trace {page.unreadable === 1 ? 'file' : 'files'} could not be read and{' '}
-              {page.unreadable === 1 ? 'is' : 'are'} not counted here.
+              {plural(page.unreadable_files, 'trace file')} could not be read and{' '}
+              {page.unreadable_files === 1 ? 'is' : 'are'} not counted here.
             </p>
           )}
         </>

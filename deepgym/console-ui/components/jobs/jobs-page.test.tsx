@@ -6,6 +6,7 @@ import {
   click,
   fakeFetch,
   columnHeaders as headers,
+  pageText,
   render,
   row,
   rowCells,
@@ -25,7 +26,7 @@ import {
 } from '@/test/jobs';
 import { job, serve } from '@/test/jobs-page';
 import { navigation } from '@/test/navigation';
-import { row as trace, UNJUDGED as UNJUDGED_TRACE } from '@/test/traces';
+import { row as trace, tracePage, UNJUDGED as UNJUDGED_TRACE } from '@/test/traces';
 
 // After the navigation mock, so the page gets the recording router.
 const { JobsPage } = await import('./jobs-page');
@@ -46,7 +47,7 @@ const tip = (title: string, start: string) =>
 /** What each card of the headline says, its label first. */
 const stats = () => [...document.querySelectorAll('.metric-strip > *')].map((card) => card.textContent);
 /** The newest traces, as the Overview asks for them. */
-const TRACES_PATH = '/api/trace-files?limit=40';
+const TRACES_PATH = '/api/traces?limit=40';
 
 test('each row draws its verdicts as a strip, with runs without a verdict counted apart', async () => {
   const held = fakeFetch();
@@ -121,12 +122,7 @@ test('the headline adds up every job, with the runs nothing judged apart from th
 });
 
 test('the newest traces are listed under the jobs, whose runs they are, and a row opens its trace', async () => {
-  const traces = {
-    traces: [trace('t-2', UNJUDGED_TRACE), trace('t-1')],
-    total: 2,
-    facets: { environments: [], agents: [], models: [] },
-    unreadable: 0,
-  };
+  const traces = tracePage([trace('t-2', UNJUDGED_TRACE), trace('t-1')], { unreadable_files: 2 });
   const held = fakeFetch((url) => (url === JOBS_PATH ? Response.json(JOBS) : undefined));
   await render(<JobsPage />);
   await settle();
@@ -135,6 +131,8 @@ test('the newest traces are listed under the jobs, whose runs they are, and a ro
   const rows = [...document.querySelectorAll('[aria-label="Latest traces"] tbody tr')];
   expect(rows).toHaveLength(2);
   expect(rows[0].textContent).toContain('no verdictprovider_error');
+  // The card counts the traces the list it links to holds, and says what that list left out.
+  expect(pageText()).toContain('2 trace files could not be read and are not counted here.');
   await click(rows[0]);
   expect(navigation.router.push.mock.calls).toEqual([['/traces/detail/?id=t-2']]);
 });

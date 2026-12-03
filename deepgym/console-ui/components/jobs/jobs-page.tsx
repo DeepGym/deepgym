@@ -28,7 +28,7 @@ export function JobsPage() {
   // thousand jobs that wants a totals route on the server.
   const all = useApi<JobPage>('/jobs', 5000);
   // Asked for once there is a job to have made a trace: before the first job the page is one line.
-  const traces = useApi<TracePage>(data?.total ? `/trace-files?limit=${COUNTED_TRACES}` : null, 5000);
+  const traces = useApi<TracePage>(data?.total ? `/traces?limit=${COUNTED_TRACES}` : null, 5000);
 
   return (
     <>

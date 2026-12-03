@@ -31,15 +31,15 @@ export function stepZoom(zoom: number, direction: 1 | -1): number {
   return ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, Math.max(0, at + direction))];
 }
 
-/** A step's colour: its reward band, an error, a step verifier that gave no verdict, or nothing to say. */
-export type StepTone = 'good' | 'warn' | 'bad' | 'error' | 'unscored' | 'neutral';
+/** A step's colour: what its exit code, its reward or the episode's verdict says of it, or nothing to say. */
+export type StepTone = 'good' | 'bad' | 'neutral';
 
 /** One block of the step timeline. */
 export interface TimelineMark {
   key: string;
   /** Shown inside the block when it fits, e.g. the step number. */
   label: string;
-  /** Tooltip and screen-reader text, e.g. "Step 3: click (10, 20), reward 0.50". */
+  /** Tooltip and screen-reader text, e.g. "Step 3: Click at (10, 20), reward 0.50". */
   title: string;
   tone: StepTone;
 }
@@ -64,6 +64,7 @@ export function stepTone(frames: Frame[], index: number, passed: boolean | null)
  */
 export function scrollToShow(scroll: number, viewport: number, start: number, size: number): number {
   if (start < scroll) return start;
-  if (start + size > scroll + viewport) return start + size - viewport;
+  // An item longer than the viewport shows from its start, not from its end.
+  if (start + size > scroll + viewport) return Math.min(start, start + size - viewport);
   return scroll;
 }

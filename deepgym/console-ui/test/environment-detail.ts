@@ -10,7 +10,7 @@ import type {
   EnvKind,
   RunPage,
   RunSummary,
-  TracePage,
+  TraceFilePage,
 } from '@/lib/types';
 import { fakeFetch } from '@/test/dom';
 import { PASSING } from '@/test/qa';
@@ -49,7 +49,7 @@ const SIGNUP = environment('signup_form', 'computer-use', {
 export const ENVS: EnvironmentSummary[] = [COIN, SIGNUP];
 
 /** coin_change's two agent attempts: the newer has no verdict, the older failed at 0.50. */
-export const TRACES: TracePage = {
+export const TRACES: TraceFilePage = {
   traces: [
     row('t2', { environment: 'coin_change', started_at: '2026-12-01T02:00:00Z', ...UNJUDGED }),
     row('t1', { environment: 'coin_change', started_at: '2026-12-01T01:00:00Z', score: 0.5, passed: false }),
@@ -79,7 +79,7 @@ export function serve(overrides: Record<string, () => Response> = {}) {
     '/api/qa?environment=signup_form': () => Response.json([]),
     '/api/trace-files?environment=coin_change': () => Response.json(TRACES),
     '/api/trace-files?environment=signup_form': () =>
-      Response.json({ ...TRACES, traces: [], total: 0 } satisfies TracePage),
+      Response.json({ ...TRACES, traces: [], total: 0 } satisfies TraceFilePage),
     '/api/trace-files/t1': () => Response.json(traceDetail('t1', { environment: 'coin_change' })),
     '/api/runs': () => Response.json({ runs: [referenceRun('r1')], total: 1 } satisfies RunPage),
     ...overrides,

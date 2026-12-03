@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import type { RunPage, TracePage } from '@/lib/types';
+import type { RunPage, TraceFilePage } from '@/lib/types';
 import { alerts, button, cleanup, click, pageText, render, settle } from '@/test/dom';
 import { ENVS, environment, referenceRun, serve, TRACES } from '@/test/environment-detail';
 import { navigation } from '@/test/navigation';
@@ -204,6 +204,19 @@ test('a failed QA load is an error on the overview, never an endless load', asyn
   expect(panel()).toContain('QA gateCould not load QA reports: qa dir unreadable');
 });
 
+test('the runs tab says how many trace files the server could not read', async () => {
+  navigation.reset('/environments/detail/', 'id=coin_change&tab=runs');
+  // The count as the route of the trace files sends it: a number under `unreadable`.
+  serve({
+    '/api/trace-files?environment=coin_change': () =>
+      Response.json({ ...TRACES, unreadable: 2 } satisfies TraceFilePage),
+  });
+  await render(<EnvironmentDetailPage />);
+  await settle();
+
+  expect(panel()).toContain('2 trace files could not be read and are left out');
+});
+
 test('a gym outside the registry finishes loading, with the traces and runs that name it', async () => {
   const served = {
     '/api/environments/two_sum': () => Response.json(environment('two_sum')),
@@ -213,7 +226,7 @@ test('a gym outside the registry finishes loading, with the traces and runs that
         ...TRACES,
         traces: [row('t9', { environment: 'two_sum' })],
         total: 1,
-      } satisfies TracePage),
+      } satisfies TraceFilePage),
     '/api/trace-files/t9': () => Response.json(traceDetail('t9', { environment: 'two_sum' })),
     '/api/runs': () =>
       Response.json({
@@ -246,7 +259,7 @@ test('a link that names an environment by its folder opens it under its full id'
     '/api/qa?environment=cyber%2Fweb_path_traversal_toy': () =>
       Response.json([{ ...PASSING, environment: 'cyber/web_path_traversal_toy' }]),
     '/api/trace-files?environment=cyber%2Fweb_path_traversal_toy&environment=web_path_traversal_toy': () =>
-      Response.json({ ...TRACES, traces: [], total: 0 } satisfies TracePage),
+      Response.json({ ...TRACES, traces: [], total: 0 } satisfies TraceFilePage),
   });
   await render(<EnvironmentDetailPage />);
   await settle();

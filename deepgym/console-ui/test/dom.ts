@@ -12,6 +12,11 @@ export function phone() {
   window.innerWidth = 390;
 }
 
+/** Give the window a wide desktop's width until `cleanup`: past `xl`, where a page has room to split. */
+export function wideWindow() {
+  window.innerWidth = 1440;
+}
+
 /** Render `ui` into a fresh container and run its effects. */
 export async function render(ui: ReactNode) {
   const container = document.body.appendChild(document.createElement('div'));
@@ -49,6 +54,13 @@ export const button = (text: string) =>
 /** The button whose text starts with `text`, such as a filter that ends in its count. */
 export const buttonStartingWith = (text: string) =>
   [...document.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(text));
+
+/** The option of a segmented control whose text starts with `label`, if one is on the page. */
+export const radio = (label: string) =>
+  [...document.querySelectorAll('[role="radio"]')].find((item) => item.textContent?.startsWith(label));
+
+/** The cells of the grid of a verifier's checks, in order. */
+export const checkCells = () => [...document.querySelectorAll('ul[aria-label="Checks"] button')];
 
 /** The alert on the page, if one is shown. */
 export const alert = () => document.querySelector('[role="alert"]');
@@ -128,6 +140,17 @@ export async function click(target: Element | null | undefined) {
   await settle();
 }
 
+/**
+ * Press `key` on `target`, then settle: on the page itself unless a control is named. The key
+ * bubbles and can be cancelled, as a browser sends it.
+ */
+export async function press(key: string, target?: EventTarget | null) {
+  await act(async () => {
+    (target ?? window).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  await settle();
+}
+
 /** Type `value` into a React-controlled input, as a user would. */
 export async function type(input: Element | null | undefined, value: string) {
   if (!(input instanceof HTMLInputElement)) throw new Error('no input');
@@ -169,3 +192,6 @@ export function fakeFetch(
   spyOn(globalThis, 'fetch').mockImplementation(fake as typeof fetch);
   return held;
 }
+
+/** Stand in for the clipboard until `cleanup`; the calls of the spy it returns hold what was copied. */
+export const fakeClipboard = () => spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);

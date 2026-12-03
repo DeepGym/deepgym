@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { EpisodeDetail, Frame } from '@/lib/types';
-import { cleanup, fakeFetch, render } from '@/test/dom';
+import { cleanup, click, fakeFetch, pageText, render } from '@/test/dom';
+import { fakeObjectUrls, png } from '@/test/screenshots';
+import { action, detail, step } from '@/test/traces';
 import { EpisodeReplay } from './episode-replay';
 
 afterEach(cleanup);
@@ -36,6 +38,7 @@ const episode = (frames: Frame[]): EpisodeDetail => ({
   created_at: '2026-10-23T10:00:00Z',
   frames,
   result: null,
+  trace: null,
 });
 
 /** The replay's main grid: the screenshot (or the observation in its place), then the side panes. */
@@ -48,16 +51,56 @@ test('an episode without any screenshot gives the screenshot space to the observ
   await render(<EpisodeReplay episode={episode([frame(0, false), frame(1, false)])} />);
 
   expect(document.body.textContent).not.toContain('No screenshot');
-  expect(grid()?.firstElementChild?.textContent).toContain('observation 0');
-  expect(document.body.textContent?.match(/observation 0/g)).toHaveLength(1);
+  expect(grid()?.firstElementChild?.textContent).toContain('observation before step 1');
+  expect(document.body.textContent?.match(/observation before step 1/g)).toHaveLength(1);
 });
 
 test('a text step reads top to bottom, the observation then the action, with the steps beside it', async () => {
   await render(<EpisodeReplay episode={episode([frame(0, false), frame(1, false)])} />);
 
   const [shown, beside] = columns();
-  expect(shown).toMatch(/observation 0.*Actionbash: ls/s);
+  expect(shown).toMatch(/observation before step 1.*ActionRun ls/s);
   expect(beside).toStartWith('Ran 2 steps');
+});
+
+test('a step has the number its trace gives it: the first action is step 1 and the last frame is the end', async () => {
+  fakeObjectUrls();
+  fakeFetch(png);
+  const ended: Frame = { ...frame(2, true), action: null };
+  await render(<EpisodeReplay episode={{ ...episode([frame(0, true), frame(1, true), ended]), steps: 2 }} />);
+  const blocks = () => [...document.querySelectorAll('[data-step]')];
+  const screens = () => [...document.querySelectorAll('img')].map((img) => img.alt);
+
+  expect(blocks().map((block) => block.textContent)).toEqual(['1', '2', 'end']);
+  expect(blocks().map((block) => block.getAttribute('title'))).toEqual([
+    'Step 1: Run ls',
+    'Step 2: Run ls',
+    'Final observation',
+  ]);
+  expect(pageText()).toContain('Step 1 of 2');
+  expect(pageText()).toContain('observation before step 1');
+  expect(screens()).toEqual(['Screen before step 1']);
+
+  await click(blocks()[2]);
+  expect(pageText()).toContain('observation at the end');
+  expect(pageText()).not.toMatch(/Step \d of 2/);
+  expect(screens()).toContain('Screen at the end');
+});
+
+test('after a rejected step the replay keeps the numbers its trace gives the steps', async () => {
+  // The session rejected step 2, so the replay has no frame for it: its frames are steps 1 and 3.
+  const steps = [step(1), step(2, { applied: false }), step(3, { action: action({ action_type: 'done' }) })];
+  const trace = detail('t', {}, steps).trace;
+  const done: Frame = { ...frame(1, false), action: { ...trace.steps[2].action } };
+  const ended: Frame = { ...frame(2, false), action: null };
+  await render(<EpisodeReplay episode={{ ...episode([frame(0, false), done, ended]), steps: 2, trace }} />);
+  const blocks = () => [...document.querySelectorAll('[data-step]')];
+
+  expect(blocks().map((block) => block.textContent)).toEqual(['1', '3', 'end']);
+  expect(blocks()[1].getAttribute('title')).toBe('Step 3: Finish');
+  await click(blocks()[1]);
+  expect(pageText()).toContain('Step 3 of 3');
+  expect(pageText()).toContain('observation before step 3');
 });
 
 test('an episode of one step counts it in the singular', async () => {
@@ -85,8 +128,8 @@ test('a step without a reward shows none, while a judged 0 reads 0.00', async ()
   await render(<EpisodeReplay episode={episode([frame(0, false), judged])} />);
 
   const title = (step: number) => document.querySelector(`[data-step="${step}"]`)?.getAttribute('title');
-  expect(title(0)).toBe('Step 0: bash: ls');
-  expect(title(1)).toBe('Step 1: bash: ls, reward 0.00');
+  expect(title(0)).toBe('Step 1: Run ls');
+  expect(title(1)).toBe('Step 2: Run ls, reward 0.00');
   // The first step is the one shown, and its action names no reward.
   expect(document.body.textContent).not.toContain('reward');
 });
@@ -96,8 +139,8 @@ test('an episode with screenshots keeps the screenshot pane, saying when a step 
   await render(<EpisodeReplay episode={episode([frame(0, false), frame(1, true)])} />);
 
   expect(grid()?.firstElementChild?.textContent).toContain('No screenshot at this step');
-  expect(grid()?.textContent).not.toContain('observation 0');
-  expect(document.body.textContent).toContain('observation 0');
+  expect(grid()?.textContent).not.toContain('observation before step 1');
+  expect(document.body.textContent).toContain('observation before step 1');
   // Beside a screen the action leads the side column, above the steps.
-  expect(columns()[1]).toStartWith('Actionbash: ls');
+  expect(columns()[1]).toStartWith('ActionRun ls');
 });

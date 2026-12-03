@@ -179,6 +179,10 @@ export function sortEpisodes<T extends JobEpisode>(episodes: T[], sort: TraceSor
 /** Whether a job's agent drives a desktop, so its traces hold screenshots. */
 export const isComputerUse = (job: Pick<JobSummary, 'agent'>): boolean => job.agent.endsWith('-computer');
 
+/** API path of the screen trace `traceId` showed after step `step` (step 0: its first screen). */
+export const stepScreenPath = (traceId: string, step: number): string =>
+  `/traces/${encodeURIComponent(traceId)}/steps/${step}/screenshot`;
+
 /**
  * API path of the screenshot that stands for an episode: its last screen when the step count is
  * known, else its first (step 0 is the first screen). Null without a trace, and while a run of
@@ -186,7 +190,7 @@ export const isComputerUse = (job: Pick<JobSummary, 'agent'>): boolean => job.ag
  */
 export const thumbnailPath = (episode: JobEpisode): string | null =>
   episode.trace_id && (typeof episode.steps === 'number' || !isActive(episode))
-    ? `/traces/${encodeURIComponent(episode.trace_id)}/steps/${episode.steps ?? 0}/screenshot`
+    ? stepScreenPath(episode.trace_id, episode.steps ?? 0)
     : null;
 
 /**

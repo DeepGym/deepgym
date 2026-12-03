@@ -1,125 +1,133 @@
 'use client';
 
-import { CopyButton } from '@/components/ui/copy-button';
-import { formatDuration } from '@/lib/format';
-import type { TraceDetail } from '@/lib/types';
+import { formatCost, formatCount, formatDuration, totalTokens } from '@/lib/format';
+import { reportedMs } from '@/lib/timing';
+import type { RunResult, TraceDetail } from '@/lib/types';
+import { type Fact, FactList } from './fact-list';
+import { LogsTab } from './logs-tab';
+import { judgedAgainst } from './provenance-facts';
+import { SECTION, SECTION_TITLE } from './styles';
+import { Timing } from './timing';
 
-interface Fact {
-  label: string;
-  value: string | number | boolean | null | undefined;
-  /** Offer a copy button (ids, hashes, digests). */
-  copy?: boolean;
-}
+const ISOLATION: Record<NonNullable<RunResult['isolation']>, string> = {
+  macos: 'sandbox-exec',
+  bwrap: 'bwrap',
+  none: 'none (unsandboxed)',
+};
 
-const shown = (value: Fact['value']) =>
-  value === null || value === undefined || value === '' ? null : String(value);
+/** How the run was isolated: a local isolation, else the provider's sandbox. */
+const isolation = (result: RunResult): string =>
+  result.isolation === null ? 'provider sandbox' : ISOLATION[result.isolation];
 
-/** The file hashes a trace records of its environment, each with the label it is listed under. */
-export const ENV_HASHES = [
-  ['environment_sha256', 'environment'],
-  ['task_sha256', 'task'],
-  ['verifier_sha256', 'verifier'],
-  ['step_verifier_sha256', 'step verifier'],
-  ['reference_sha256', 'reference'],
-] as const;
+/** A token count in full, or nothing when the trace has none. */
+const tokenCount = (tokens: number | null | undefined) =>
+  tokens === null || tokens === undefined ? null : formatCount(tokens);
 
 function Facts({ title, facts }: { title: string; facts: Fact[] }) {
   return (
-    <section>
-      <h3 className="mb-2 text-section-label text-text-tertiary">{title}</h3>
-      <dl className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-caption-1-medium">
-        {facts.map(({ label, value, copy }) => {
-          const text = shown(value);
-          return (
-            <div key={label} className="group col-span-2 grid grid-cols-subgrid items-start">
-              <dt className="pt-0.5 text-text-tertiary">{label}</dt>
-              <dd className="flex min-w-0 items-start gap-1">
-                <span
-                  className={
-                    text === null
-                      ? 'pt-0.5 text-text-tertiary'
-                      : 'pt-0.5 font-mono break-all text-text-primary'
-                  }
-                >
-                  {text ?? '-'}
-                </span>
-                {copy && text !== null && (
-                  <CopyButton
-                    text={text}
-                    label={`Copy ${label}`}
-                    className="shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                  />
-                )}
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
+    <section className={SECTION}>
+      <h2 className={SECTION_TITLE}>{title}</h2>
+      <FactList facts={facts} />
     </section>
   );
 }
 
-/** Every provenance and result fact of the trace, as labelled values with ids and hashes copyable. */
-export function InfoTab({ detail }: { detail: TraceDetail }) {
+interface InfoTabProps {
+  detail: TraceDetail;
+  /** 0-based position of the selected step, which the timing's list of steps marks. */
+  selected: number;
+  onSelect: (position: number) => void;
+  /** The trace's logs go at the end: set where the page has no Logs tab to hold them. */
+  withLogs: boolean;
+}
+
+/**
+ * Every provenance, result and usage fact of the trace, as labelled values with ids and hashes
+ * copyable, then where its time went. Token counts are exact here; the header leaves them out.
+ */
+export function InfoTab({ detail, selected, onSelect, withLogs }: InfoTabProps) {
   const { trace } = detail;
   const { env, agent, ...run } = trace.provenance;
-  const result = trace.result;
+  const { result, usage } = trace;
   const sampling = Object.entries(agent.sampling).map(([key, value]) => `${key}=${value}`);
+  const verifierMs = result ? reportedMs(result.execution_time_ms) : null;
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <Facts
         title="Trace"
         facts={[
-          { label: 'trace id', value: trace.trace_id, copy: true },
-          { label: 'schema', value: trace.schema_version },
-          { label: 'status', value: trace.status },
-          { label: 'started', value: run.started_at },
-          { label: 'finished', value: trace.finished_at },
-          { label: 'episode error', value: trace.error },
+          { label: 'Trace id', value: trace.trace_id, copy: true },
+          { label: 'Schema', value: trace.schema_version },
+          { label: 'Status', value: trace.status },
+          { label: 'Started', value: run.started_at },
+          { label: 'Finished', value: trace.finished_at },
+          // Without an end event the error is the trace reader's guess that the process died, which
+          // a running episode would be wrongly charged with.
+          { label: 'Episode error', value: trace.finished_at === null ? null : trace.error },
         ]}
       />
       <Facts
         title="Environment"
         facts={[
-          { label: 'name', value: env.name },
-          { label: 'variant', value: env.variant },
-          { label: 'seed', value: env.seed },
-          ...ENV_HASHES.map(([key, label]) => ({ label, value: env[key], copy: true })),
-          { label: 'image', value: env.image, copy: true },
-          {
-            label: 'image digest',
-            value: env.image_digest ?? env.digest_unavailable,
-            copy: env.image_digest !== null,
-          },
-          { label: 'snapshot', value: env.snapshot, copy: true },
+          // As the trace recorded it, which can be an id: the page's top bar never shows one.
+          { label: 'Name', value: env.name, copy: true },
+          { label: 'Variant', value: env.variant },
+          { label: 'Seed', value: env.seed },
+          { label: 'Image', value: env.image, copy: true },
+          ...judgedAgainst(trace.provenance),
         ]}
       />
       <Facts
         title="Agent"
         facts={[
-          { label: 'name', value: agent.name },
-          { label: 'version', value: agent.version },
-          { label: 'model', value: agent.model, copy: true },
-          { label: 'sampling', value: sampling.join(', ') },
+          { label: 'Name', value: agent.name },
+          { label: 'Version', value: agent.version },
+          { label: 'Model', value: agent.model, copy: true },
+          { label: 'Sampling', value: sampling.join(', ') },
         ]}
       />
       <Facts
         title="Run"
         facts={[
-          { label: 'provider', value: run.provider },
-          { label: 'deepgym', value: run.deepgym_version },
-          { label: 'commit', value: run.deepgym_commit, copy: true },
-          { label: 'uncommitted changes', value: run.deepgym_dirty },
-          { label: 'sandbox', value: result?.sandbox_id, copy: true },
-          { label: 'isolation', value: result?.isolation },
-          { label: 'exit code', value: result?.exit_code },
-          { label: 'verifier time', value: result ? formatDuration(result.execution_time_ms) : null },
-          { label: 'verifier seed', value: result?.seed },
-          { label: 'truncated', value: result?.truncated },
-          { label: 'error type', value: result?.error_type },
-          { label: 'metrics', value: result?.metrics ? JSON.stringify(result.metrics) : null },
+          { label: 'Provider', value: run.provider },
+          { label: 'DeepGym', value: run.deepgym_version },
+          { label: 'Commit', value: run.deepgym_commit, copy: true },
+          { label: 'Uncommitted changes', value: run.deepgym_dirty },
+          { label: 'Sandbox', value: result?.sandbox_id, copy: true },
+          { label: 'Isolation', value: result && isolation(result) },
+          { label: 'Exit code', value: result?.exit_code },
+          {
+            label: 'Verifier time',
+            value: verifierMs === null ? null : formatDuration(verifierMs),
+            missing: result ? 'not reported' : undefined,
+          },
+          { label: 'Verifier seed', value: result?.seed },
+          { label: 'Truncated', value: result?.truncated },
+          { label: 'Error type', value: result?.error_type },
+          { label: 'Metrics', value: result?.metrics ? JSON.stringify(result.metrics) : null },
         ]}
       />
+      <Facts
+        title="Usage"
+        facts={[
+          { label: 'Input tokens', value: tokenCount(usage?.input_tokens) },
+          { label: 'Output tokens', value: tokenCount(usage?.output_tokens) },
+          { label: 'Of them reasoning', value: tokenCount(usage?.reasoning_tokens) },
+          { label: 'Cache read tokens', value: tokenCount(usage?.cache_read_tokens) },
+          { label: 'Cache write tokens', value: tokenCount(usage?.cache_write_tokens) },
+          { label: 'Tokens outside steps', value: tokenCount(totalTokens(trace.unattached_usage)) },
+          // Without any usage the flag only means no call was marked incomplete, not that all reported.
+          { label: 'Every call reported', value: usage && trace.usage_complete },
+          { label: 'Cost', value: trace.cost_usd === null ? null : formatCost(trace.cost_usd) },
+        ]}
+      />
+      <Timing trace={trace} selected={selected} onSelect={onSelect} />
+      {withLogs && (
+        <section aria-label="Logs" className={SECTION}>
+          <h2 className={SECTION_TITLE}>Logs</h2>
+          <LogsTab trace={trace} />
+        </section>
+      )}
     </div>
   );
 }

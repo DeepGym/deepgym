@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { useApi } from '@/lib/api';
-import type { EnvironmentSummary, RunPage, TracePage } from '@/lib/types';
+import type { EnvironmentSummary, RunPage, TraceFilePage } from '@/lib/types';
 import { type Attempt, attemptsByEnvironment, tracesQuery } from './evidence';
 
 interface AttemptsState {
@@ -22,7 +22,7 @@ interface AttemptsState {
  * counts for neither.
  */
 export function useAttempts(envs: EnvironmentSummary[] | undefined, only?: string | null): AttemptsState {
-  const traces = useApi<TracePage>(
+  const traces = useApi<TraceFilePage>(
     only === null ? null : `/trace-files${only ? `?${tracesQuery(only)}` : ''}`,
   );
   // Every run: one may name its environment by folder, which the server's filter would miss.

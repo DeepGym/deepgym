@@ -3,7 +3,7 @@
  * the traces of two and one run of a reference solution; and the ids its table lists.
  */
 
-import type { EnvironmentSummary, RunPage, TracePage } from '@/lib/types';
+import type { EnvironmentSummary, RunPage, TraceFilePage } from '@/lib/types';
 import { bodyRows, fakeFetch } from '@/test/dom';
 import { referenceRun } from '@/test/environment-detail';
 import { check, report } from '@/test/qa';
@@ -25,7 +25,7 @@ export const REPORT = report('coin_change', [
 /** QA can't check a computer-use environment without an agent: it skips it, which is never a pass. */
 const SKIPPED = report('todo_list', [check('skipped', 'skip', 'needs an agent')]);
 
-export const TRACES: TracePage = {
+export const TRACES: TraceFilePage = {
   traces: [
     // The newest attempt at signup_form has no verdict, and its only other one neither.
     row('t2', { environment: 'signup_form', started_at: '2026-12-01T02:00:00Z', ...UNJUDGED }),

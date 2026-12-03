@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { formatCount, plural } from '@/lib/format';
 import { cx } from '@/utils/cx';
 
 /** Text longer than this many lines or characters starts folded to COLLAPSED_LINES lines. */
@@ -41,8 +42,8 @@ export function ExpandableText({ text, mono, className }: ExpandableTextProps) {
           {open
             ? 'Show less'
             : lines > COLLAPSED_LINES
-              ? `Show all ${lines} lines`
-              : `Show all ${text.length.toLocaleString('en')} characters`}
+              ? `Show all ${plural(lines, 'line')}`
+              : `Show all ${formatCount(text.length)} characters`}
         </button>
       )}
     </div>

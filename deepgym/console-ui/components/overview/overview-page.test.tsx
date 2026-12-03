@@ -68,6 +68,8 @@ const trace = (
 ): TraceRow => ({
   id,
   environment,
+  // As the server titles a run of no registered environment: by its recorded name.
+  title: environment ?? '',
   agent: 'react-shell',
   model: null,
   provider: 'local',
@@ -88,7 +90,9 @@ const traces = (rows: TraceRow[]): TracePage => ({
   traces: rows,
   total: rows.length,
   facets: { environments: [], agents: [], models: [] },
-  unreadable: 0,
+  conflicts: [],
+  unreadable: [],
+  unreadable_files: 0,
 });
 
 const environment = (id: string): EnvironmentSummary => ({
@@ -119,7 +123,7 @@ function serve({ ever, period = ever, qa = [], traces: page = traces([]), enviro
     if (url === '/api/runs/stats') return Response.json(ever);
     if (url.startsWith('/api/runs/stats?hours=')) return Response.json(period);
     if (url === '/api/qa') return Response.json(qa);
-    if (url.startsWith('/api/trace-files')) return Response.json(page);
+    if (url.startsWith('/api/traces?')) return Response.json(page);
     if (url === '/api/environments') return Response.json(environments);
     return undefined;
   });
@@ -461,6 +465,18 @@ test('a card that lists every trace there is adds no count to its link', async (
   await open();
 
   expect(card('Recent traces')?.textContent).toStartWith('Recent tracesAll traces2 pass');
+});
+
+test('trace files the server could not read are counted under the recent traces', async () => {
+  serve({
+    ever: stats(null, totals(1, 1)),
+    traces: { ...traces([trace('first', 'pass')]), unreadable_files: 2 },
+  });
+  await open();
+
+  expect(card('Recent traces')?.textContent).toContain(
+    '2 trace files could not be read and are not counted here.',
+  );
 });
 
 test('a phone keeps the name and the verdict of a trace, and the no verdict count of an environment', async () => {

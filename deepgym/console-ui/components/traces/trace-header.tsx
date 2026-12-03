@@ -1,88 +1,171 @@
 'use client';
 
+import type { ReactNode } from 'react';
+import { gateVerdict, reportHref } from '@/components/qa/gate';
 import { CopyButton } from '@/components/ui/copy-button';
-import { Metric, MetricStrip } from '@/components/ui/metric-strip';
-import { Notice } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
-import { TraceStatusBadge, VerdictBadge } from '@/components/ui/status-badge';
-import { formatDuration, formatScore, timeAgo } from '@/lib/format';
-import { whyNoVerdict } from '@/lib/trace';
-import type { RunResult, TraceDetail } from '@/lib/types';
+import { JudgedScore, TraceStatusBadge, VerdictBadge } from '@/components/ui/status-badge';
+import { TextLink } from '@/components/ui/text-link';
+import { useApi } from '@/lib/api';
+import { formatCost, formatDuration, plural } from '@/lib/format';
+import { failedSteps, noVerdictReason } from '@/lib/trace';
+import type { QAReport, Trace, TraceDetail } from '@/lib/types';
+import { ProvenancePopover } from './provenance-popover';
+import { traceTitle } from './trace-name';
 
-const ISOLATION: Record<NonNullable<RunResult['isolation']>, string> = {
-  macos: 'sandbox-exec',
-  bwrap: 'bwrap',
-  none: 'none (unsandboxed)',
-};
+/** The trace list, as the first crumb of every trace page. */
+export const TRACES_CRUMB = { label: 'Traces', href: '/traces/' };
 
-/** How the run was isolated: a local isolation, else the provider's sandbox; unknown before a result. */
-function isolation(result: RunResult | null): string {
-  if (result === null) return '-';
-  return result.isolation === null ? 'provider sandbox' : ISOLATION[result.isolation];
+/** A word or two of the headline that reads as it does for a reason, given on hover. */
+interface Said {
+  text: string;
+  why?: string;
 }
 
 /**
- * Breadcrumb, who acted, and the trace's headline facts: status, verdict, score, provider,
- * isolation, time, steps. Without a verdict, one notice under the facts says why; the transcript
- * and the tabs do not repeat it.
+ * The bill, only when all of it is known: a partial sum would read as the whole cost. A trace
+ * with no usage knows of nothing that was billed, and says nothing.
  */
-export function TraceHeader({ detail }: { detail: TraceDetail }) {
-  const { trace } = detail;
-  const { agent } = trace.provenance;
-  const environment = detail.environment;
-  const why = whyNoVerdict(detail);
+function cost({ usage, usage_complete, cost_usd }: Trace): Said | null {
+  if (!usage_complete) {
+    return {
+      text: 'cost incomplete',
+      why: 'Some model calls reported no usage, so part of the bill is unknown',
+    };
+  }
+  if (cost_usd !== null) return { text: formatCost(cost_usd) };
+  return usage === null
+    ? null
+    : { text: 'cost not recorded', why: 'No token prices were supplied for this run' };
+}
+
+interface HeadlineProps {
+  detail: TraceDetail;
+  /** What the environment is called (`traceTitle`). */
+  name: string;
+}
+
+/**
+ * The trace in one line, after the name of what ran it: where it ran, the verdict (never a 0 or a
+ * fail when nothing judged the run), its steps and how many failed, how long it took and what it
+ * cost. A fact the trace does not have is left out, never shown as a zero.
+ */
+function Headline({ detail, name }: HeadlineProps) {
+  const { trace, environment } = detail;
+  const failed = failedSteps(trace.steps).length;
+  const bill = cost(trace);
+  const facts: ReactNode[] = [
+    environment ? (
+      <TextLink key="environment" href={`/traces/?environment=${encodeURIComponent(environment)}`}>
+        {name}
+      </TextLink>
+    ) : (
+      name
+    ),
+    <span key="verdict" className="flex min-w-0 items-center gap-1.5">
+      <VerdictBadge verdict={detail} />
+      <JudgedScore run={detail} className="text-body-2-medium" />
+    </span>,
+    `${plural(detail.steps, 'step')}${failed > 0 ? `, ${failed} failed` : ''}`,
+    // Without an end event nothing says how long the episode ran; the line under the task says why.
+    detail.duration_ms !== null && formatDuration(detail.duration_ms),
+    bill && <span title={bill.why}>{bill.text}</span>,
+  ].filter(Boolean);
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-body-2-regular text-text-secondary">
+      {facts.map((fact, at) => (
+        // The facts keep one order, so a fact's place is its key.
+        <span key={at} className="flex min-w-0 items-center gap-x-2">
+          <span aria-hidden>·</span>
+          {fact}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The newest QA gate verdict of the trace's environment, linked to its report: the verdict the gate
+ * stands behind (`gateVerdict`), so a stored pass that no shortcut check backs reads inconclusive.
+ * In words: the trace's own verdict is the one colored badge of the row.
+ */
+function QAGate({ environment }: { environment: string }) {
+  const { data, error } = useApi<QAReport[]>(`/qa?environment=${encodeURIComponent(environment)}`);
+  if (!data) {
+    // Words alone, with the error on hover: a note takes no icon.
+    return error ? (
+      <span title={error} className="text-caption-1-medium text-text-tertiary">
+        QA gate unavailable
+      </span>
+    ) : null;
+  }
+  return (
+    <TextLink href={reportHref(environment)} className="text-caption-1-medium">
+      QA gate {data[0] ? gateVerdict(data[0]) : 'not run'}
+    </TextLink>
+  );
+}
+
+/** The task the agent was given: its first line, opening to the whole prompt. */
+function Task({ task }: { task: string }) {
+  return (
+    <details className="group text-body-2-regular">
+      {/* A plain summary keeps the browser's own disclosure marker. */}
+      <summary className="cursor-pointer truncate rounded-md text-body-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+        <span className="text-section-label text-text-tertiary">Task</span>{' '}
+        <span className="group-open:hidden">{task}</span>
+      </summary>
+      <div className="mt-1 flex items-start gap-2">
+        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-text-primary">{task}</p>
+        <CopyButton text={task} label="Copy task" />
+      </div>
+    </details>
+  );
+}
+
+interface TraceHeaderProps {
+  detail: TraceDetail;
+  /** The page's tab row. */
+  tabs: ReactNode;
+}
+
+/**
+ * The top of a trace page: the bar that says the run in one line (`Headline`), with the QA gate
+ * of its environment, its provenance and its id to copy, then the task it was given and, when
+ * nothing judged the run, why. Ids and paths stay off the page: they are copied, or read in Info.
+ */
+export function TraceHeader({ detail, tabs }: TraceHeaderProps) {
+  const { trace, environment } = detail;
+  const named = traceTitle(detail);
+  // An unjudged result's score and passed are placeholders; only its account of what failed is read.
+  const noVerdict = noVerdictReason(detail, trace.result?.output);
   return (
     <>
       <PageHeader
-        breadcrumb={[
-          { label: 'Traces', href: '/traces/' },
-          environment
-            ? { label: environment, href: `/traces/?environment=${encodeURIComponent(environment)}` }
-            : { label: 'unnamed environment' },
-        ]}
-        title={detail.id}
-        description={
-          <>
-            <span className="font-mono">
-              {agent.name}
-              {agent.version && ` ${agent.version}`}
-            </span>
-            {' with '}
-            <span className="font-mono">{agent.model ?? 'no model recorded'}</span>, started{' '}
-            {timeAgo(trace.provenance.started_at)}
-          </>
+        breadcrumb={[TRACES_CRUMB, { label: <Headline detail={detail} name={named.environment} /> }]}
+        title={named.runner}
+        actions={
+          // Held to the bar's width on a phone (the window less the panel's padding), so the
+          // group wraps onto a second line instead of pushing the page sideways.
+          <div className="flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-2">
+            {detail.status === 'incomplete' && <TraceStatusBadge status={detail.status} />}
+            {environment && <QAGate environment={environment} />}
+            <ProvenancePopover provenance={trace.provenance} />
+            <CopyButton text={detail.id} label="Copy trace id" />
+          </div>
         }
-        actions={<CopyButton text={detail.id} label="Copy trace id" />}
+        tabs={tabs}
       />
-      <MetricStrip>
-        <Metric label="Status">
-          <TraceStatusBadge status={detail.status} />
-        </Metric>
-        <Metric label="Verdict">
-          <VerdictBadge verdict={detail} />
-        </Metric>
-        <Metric label="Score">
-          <span className="font-mono tabular-nums">{formatScore(detail.score)}</span>
-        </Metric>
-        <Metric label="Provider">
-          <span className="font-mono">{trace.provenance.provider}</span>
-        </Metric>
-        <Metric label="Isolation">
-          <span className={trace.result?.isolation === 'none' ? 'text-status-orange-text' : undefined}>
-            {isolation(trace.result)}
-          </span>
-        </Metric>
-        <Metric label="Duration">
-          <span className="font-mono">{formatDuration(detail.duration_ms)}</span>
-        </Metric>
-        <Metric label="Steps">
-          <span className="font-mono tabular-nums">{detail.steps}</span>
-        </Metric>
-      </MetricStrip>
-      {why && (
-        <Notice tone="neutral" className="mt-3">
-          {why}
-        </Notice>
+      {(trace.task || noVerdict) && (
+        <div className="mb-3 flex flex-col gap-1">
+          {trace.task && <Task task={trace.task} />}
+          {noVerdict && (
+            // What a program printed can hold a path or a hash longer than the page: it breaks inside it.
+            <p className="break-words text-body-2-regular text-text-secondary">
+              <span className="text-section-label text-text-tertiary">No verdict</span> {noVerdict}
+            </p>
+          )}
+        </div>
       )}
     </>
   );

@@ -2,7 +2,8 @@
 
 import { RiZoomInLine, RiZoomOutLine } from '@remixicon/react';
 import { type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
-import { Button } from '@/components/base/buttons/button';
+import { Button } from '@/components/affect/button-clean';
+import { IconButton } from '@/components/affect/icon-button-clean';
 import {
   GAP_PX,
   type StepTone,
@@ -14,13 +15,10 @@ import {
 } from '@/lib/timeline';
 import { cx } from '@/utils/cx';
 
-/** Block colour per tone; also used by legends. */
-export const TONE: Record<StepTone, string> = {
-  good: 'bg-status-lime-background text-status-lime-text',
-  warn: 'bg-status-orange-background text-status-orange-text',
-  bad: 'bg-status-rose-background text-status-rose-text',
-  error: 'bg-status-rose-text text-text-white',
-  unscored: 'bg-status-yellow-background text-status-yellow-text',
+/** Block colour per tone. */
+const TONE: Record<StepTone, string> = {
+  good: 'bg-verdict-pass-soft text-verdict-pass',
+  bad: 'bg-verdict-fail-soft text-verdict-fail',
   neutral: 'bg-background-tertiary-default text-text-tertiary',
 };
 
@@ -82,7 +80,7 @@ export function StepTimeline({ marks, index, onSelect, follow }: StepTimelinePro
         aria-valuetext={marks[index]?.title}
         onKeyDown={onKeyDown}
         onClick={onClick}
-        className="scrollbar-thin min-w-0 flex-1 cursor-pointer overflow-x-auto rounded-lg py-2 outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+        className="scrollbar-thin min-w-0 flex-1 cursor-pointer overflow-x-auto rounded-md py-2 outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
       >
         <div className="relative flex h-7" style={{ width: layout.width, gap: GAP_PX }}>
           {marks.map((mark, step) => (
@@ -91,9 +89,9 @@ export function StepTimeline({ marks, index, onSelect, follow }: StepTimelinePro
               data-step={step}
               title={mark.title}
               className={cx(
-                'flex h-full shrink-0 items-center justify-center rounded-lg font-mono text-caption-2-medium tabular-nums transition-colors hover:brightness-125',
+                'flex h-full shrink-0 items-center justify-center rounded-sm text-caption-2-medium tabular-nums transition-colors hover:brightness-125',
                 TONE[mark.tone],
-                step === index && mark.tone !== 'error' && 'text-text-primary',
+                step === index && 'text-text-primary',
               )}
               style={{ width: layout.block }}
             >
@@ -113,30 +111,20 @@ export function StepTimeline({ marks, index, onSelect, follow }: StepTimelinePro
       </div>
       {zoomable && (
         <>
-          <Button
-            size="small"
+          <IconButton
             variant="secondary"
-            iconOnly
-            leadingIcon={RiZoomOutLine}
-            aria-label="Zoom out"
+            icon={<RiZoomOutLine />}
+            label="Zoom out"
             disabled={zoom === ZOOM_LEVELS[0]}
             onClick={() => setZoom(stepZoom(zoom, -1))}
           />
-          <Button
-            size="small"
-            variant="secondary"
-            aria-label={`Zoom ${zoom}x, reset to 1x`}
-            onClick={() => setZoom(1)}
-            className="min-w-11 font-mono tabular-nums"
-          >
-            {zoom}x
+          <Button variant="secondary" aria-label={`Zoom ${zoom}x, reset to 1x`} onClick={() => setZoom(1)}>
+            {`${zoom}x`}
           </Button>
-          <Button
-            size="small"
+          <IconButton
             variant="secondary"
-            iconOnly
-            leadingIcon={RiZoomInLine}
-            aria-label="Zoom in"
+            icon={<RiZoomInLine />}
+            label="Zoom in"
             disabled={zoom === ZOOM_LEVELS.at(-1)}
             onClick={() => setZoom(stepZoom(zoom, 1))}
           />

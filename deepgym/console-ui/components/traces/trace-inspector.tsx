@@ -1,75 +1,127 @@
 'use client';
 
-import Link from 'next/link';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Loading } from '@/components/ui/loading';
+import { useId, useTransition } from 'react';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/affect/resizable-clean';
+import { Card } from '@/components/ui/card';
+import { LoadError, NotLoaded } from '@/components/ui/not-loaded';
 import { Notice } from '@/components/ui/notice';
 import { useApi } from '@/lib/api';
 import type { TraceDetail } from '@/lib/types';
-import { useQueryParam } from '@/lib/use-query-param';
-import { useStepper } from '@/lib/use-stepper';
-import { TraceHeader } from './trace-header';
-import { TraceTabs } from './trace-tabs';
-import { TraceTimeline } from './trace-timeline';
-import { Transcript } from './transcript';
+import { useMediaQuery } from '@/lib/use-media-query';
+import { oneOf, useQueryParam, useUrlTab } from '@/lib/use-query-param';
+import { STEPS_VIEWS, StepList, type StepsView } from './step-list';
+import { TRACES_CRUMB, TraceHeader } from './trace-header';
+import { TraceTabBar, TraceTabPanel, traceTabs } from './trace-tabs';
+import { useStepInUrl } from './use-step-in-url';
+
+/** How often a trace is asked for again while it loads or has no end event. */
+const POLL_MS = 3000;
+
+/** From this width the step list and the inspector fit side by side. */
+const WIDE = '(min-width: 80rem)';
 
 /**
- * On large screens the transcript and the tab panels are at most the window between the header and
- * the timeline, and scroll on their own past that; shorter content keeps its own height. The panels
- * sit under the tab strip, so they are 3rem shorter.
+ * On a wide window the page is at least as tall as the room the app shell leaves it: the window,
+ * less the panel's margin and hairlines (14px) and its padding (2rem). The split takes what the
+ * top bar, the task and the stats leave of that room, however tall they are, so a long trace
+ * scrolls inside its pane and never scrolls the page.
  */
-const PANE_HEIGHT = 'lg:max-h-[max(24rem,calc(100dvh-25rem))]';
-const PANEL_HEIGHT = 'lg:max-h-[max(21rem,calc(100dvh-28rem))]';
+const FILL = 'flex min-h-[calc(100dvh-2.875rem)] flex-col';
 
+/** A loaded trace: its header, then the step list and the open tab, side by side where they fit. */
 function TraceView({ detail, refreshError }: { detail: TraceDetail; refreshError?: string }) {
-  const stepper = useStepper(detail.trace.steps.length);
+  const { trace } = detail;
+  // A tab or a kind goes to the URL through the router, which asks the server for the route
+  // first. A history write that lands before the answer makes the router drop the change, and
+  // the click with it, so the step waits its turn while the router is navigating.
+  const [navigating, navigate] = useTransition();
+  const stepper = useStepInUrl(trace.steps.length, navigating);
+  const tabs = traceTabs(trace);
+  const [{ value: tab }, writeTab] = useUrlTab('tab', tabs);
+  const setTab = (value: string) => navigate(() => writeTab(value));
+  // The kind of step picked out is a filter, so it is in the URL like the tab and the step.
+  const [kind, writeKind] = useQueryParam('kind');
+  const setKind = (value: string | null) => navigate(() => writeKind(value));
+  // So is the layout of the steps: a link to the grid of screens opens the grid.
+  const [view, writeView] = useQueryParam('view');
+  const setView = (value: StepsView) => navigate(() => writeView(value === STEPS_VIEWS[0] ? null : value));
+  const panelId = useId();
+  // The page is built stacked, then checked: nothing knows the window's width before the browser.
+  const wide = useMediaQuery(WIDE);
+  const list = {
+    detail,
+    stepper,
+    onShowGrade: () => setTab('grade'),
+    kind,
+    onKindChange: setKind,
+    view: oneOf(STEPS_VIEWS, view),
+    onViewChange: setView,
+  };
+  const panel = { detail, stepper, tabs, tab, id: panelId };
   return (
-    <>
-      <TraceHeader detail={detail} />
-      {refreshError && (
-        <Notice tone="error" className="mt-3">
-          Could not refresh this trace: {refreshError}
+    <div className={wide ? FILL : undefined}>
+      <TraceHeader
+        detail={detail}
+        tabs={<TraceTabBar tabs={tabs} selected={tab} onChange={setTab} panelId={panelId} />}
+      />
+      <LoadError what="this trace" error={refreshError} stale className="mt-3" />
+      {detail.unreadable.length > 0 && (
+        <Notice tone="warning" className="mt-3">
+          A stored copy of this trace could not be read (in {detail.unreadable.join(', ')}). This page shows
+          the copies that could.
         </Notice>
       )}
-      {/* Side by side only from xl: below that each column would be too narrow for a step card. */}
-      <div className="mt-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-        <Transcript
-          detail={detail}
-          selected={stepper.index}
-          onSelect={stepper.select}
-          className={PANE_HEIGHT}
-        />
-        <TraceTabs
-          detail={detail}
-          selected={stepper.index}
-          onSelect={stepper.select}
-          panelClassName={PANEL_HEIGHT}
-        />
-      </div>
-      {detail.trace.steps.length > 0 && <TraceTimeline steps={detail.trace.steps} stepper={stepper} />}
-    </>
+      {/* The gaps under here are wrappers' margins: a card takes no margin of its own. */}
+      {wide ? (
+        // One card, split by a line the reader can drag, in the room the page has left. A desktop
+        // trace starts with the wider side on the screen.
+        <div className="relative mt-3 min-h-[22rem] flex-1">
+          {/* A size container: the card is sized to this room, and so is the screen's frame. */}
+          <div className="absolute inset-0 [container-type:size]">
+            <Card flush>
+              <div className="h-[100cqh]">
+                <ResizablePanelGroup>
+                  <ResizablePanel defaultSize={tabs[0].value === 'screen' ? 40 : 50} minSize={25}>
+                    <StepList {...list} className="h-full" />
+                  </ResizablePanel>
+                  <ResizableHandle aria-label="Resize the step list and the inspector" />
+                  <ResizablePanel minSize={30}>
+                    <TraceTabPanel {...panel} className="h-full" />
+                  </ResizablePanel>
+                </ResizablePanelGroup>
+              </div>
+            </Card>
+          </div>
+        </div>
+      ) : (
+        // Stacked: the inspector goes under the step list, on the same page. The list keeps to
+        // most of a screen so the inspector stays in reach.
+        <div className="mt-3 flex flex-col gap-3">
+          <Card flush>
+            <StepList {...list} className="max-h-[70dvh]" />
+          </Card>
+          <Card flush>
+            <TraceTabPanel {...panel} />
+          </Card>
+        </div>
+      )}
+    </div>
   );
 }
 
-/** One trace (?id=): its transcript, screens, files, logs, grade and provenance. Polls until the episode ends. */
+/**
+ * One trace (?id=) as a page: its top bar, the step list (?step=, as a list or as a grid of
+ * screens, ?view=), and the inspector tab the URL names (?tab=). Polls until the episode ends.
+ */
 export function TraceInspector() {
   const [id] = useQueryParam('id');
   const { data, error } = useApi<TraceDetail>(
-    id ? `/trace-files/${encodeURIComponent(id)}` : null,
-    3000,
+    // Screenshots as URLs, fetched a frame at a time, not inline in the answer.
+    id ? `/traces/${encodeURIComponent(id)}?screenshots=url` : null,
+    POLL_MS,
     (trace) => trace.finished_at === null,
   );
 
-  if (!id || (error && !data)) {
-    return (
-      <EmptyState title={id ? 'Could not load this trace' : 'No trace selected'}>
-        {error && <span>{error}</span>}
-        <Link href="/traces/" className="text-body-2-medium text-accent hover:underline">
-          Back to traces
-        </Link>
-      </EmptyState>
-    );
-  }
-  if (!data) return <Loading label={`Loading trace ${id}`} />;
+  if (!data) return <NotLoaded title="Trace" list={TRACES_CRUMB} id={id} error={error} />;
   return <TraceView key={id} detail={data} refreshError={error} />;
 }

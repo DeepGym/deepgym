@@ -55,4 +55,6 @@ test('scrolls only as far as needed to show the item', () => {
   expect(scrollToShow(100, 200, 150, 30)).toBe(100);
   expect(scrollToShow(100, 200, 40, 30)).toBe(40);
   expect(scrollToShow(100, 200, 290, 30)).toBe(120);
+  // A row taller than its box, as one with a screenshot can be: its top is what a reader starts at.
+  expect(scrollToShow(100, 200, 290, 500)).toBe(290);
 });

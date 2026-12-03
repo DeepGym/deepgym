@@ -125,7 +125,9 @@ Routes:
   included. A file that doesn't read in full is left out of the merge: when that leaves
   only the database's copy, the row and the detail are that copy and `sources` is
   `["console"]`. `facets` holds every environment, agent and model across all traces,
-  and `unreadable_files` counts trace files that could not be read. Filters: `environment`,
+  and under `verdicts` how many traces have each verdict (`pass`, `fail`, `no_verdict`,
+  0 for one no trace has). The filters never change the facets.
+  `unreadable_files` counts trace files that could not be read. Filters: `environment`,
   `agent`, `model`, `verdict` and `status`, each repeatable to keep any of its values, and
   `has_verdict`, with `offset` and `limit` (none by default).
 - `GET /api/traces/{trace_id}` merges every copy of that trace id (it reads the database

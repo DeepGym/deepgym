@@ -120,11 +120,29 @@ def test_list_traces_newest_first_with_filters_and_totals(client: TestClient, db
             'environments': ['other', 'write_notes'],
             'agents': ['coder', 'react-shell'],
             'models': ['m1', 'm2'],
+            'verdicts': {'pass': 2, 'fail': 0, 'no_verdict': 1},
         },
         'conflicts': [],
         'unreadable': [],
         'unreadable_files': 0,
     }
+
+
+def test_list_counts_the_traces_of_each_verdict_whatever_the_filters(
+    client: TestClient, db: Path
+) -> None:
+    _three(db)
+    _record(db, _trace('t4', 'd', passed=False, started=4))
+    counts = {'pass': 2, 'fail': 1, 'no_verdict': 1}
+
+    every = client.get('/api/traces').json()
+    failed = client.get('/api/traces', params={'verdict': 'fail', 'limit': 1}).json()
+    nowhere = client.get('/api/traces', params={'environment': 'nowhere'}).json()
+
+    assert every['facets']['verdicts'] == counts
+    # A filter narrows the rows and the total, never the counts a filter chip shows.
+    assert (failed['total'], failed['facets']['verdicts']) == (1, counts)
+    assert (nowhere['total'], nowhere['facets']['verdicts']) == (0, counts)
 
 
 def test_get_trace_with_usage_totals_and_current_labels(client: TestClient, db: Path) -> None:
@@ -519,6 +537,7 @@ def test_a_trace_file_never_brings_back_a_trace_whose_console_copies_disagree(
         'environments': ['write_notes'],
         'agents': ['react-shell'],
         'models': ['m1'],
+        'verdicts': {'pass': 1, 'fail': 0, 'no_verdict': 0},
     }
     (conflict,) = listed['conflicts']
     assert [conflict[name] for name in ('trace_id', 'reason', 'episodes', 'sources')] == [

@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import base64
 import threading
+from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import get_args
 
 from deepgym.console.db import verdict_columns
 from deepgym.console.schemas import (
@@ -21,6 +23,7 @@ from deepgym.console.schemas import (
     TraceListRow,
     TraceRow,
     TraceSource,
+    TraceVerdict,
 )
 from deepgym.console.trace_index import TraceScan
 from deepgym.console.trace_source import MergedTraces
@@ -85,11 +88,13 @@ def trace_page(
 
 
 def facets_of(rows: Sequence[TraceRow]) -> TraceFacets:
-    """Every environment, agent and model *rows* name, sorted."""
+    """Every environment, agent and model *rows* name, sorted, and how many have each verdict."""
+    verdicts = Counter(row.verdict for row in rows)
     return TraceFacets(
         environments=sorted({row.environment for row in rows if row.environment}),
         agents=sorted({row.agent for row in rows}),
         models=sorted({row.model for row in rows if row.model}),
+        verdicts={verdict: verdicts[verdict] for verdict in get_args(TraceVerdict)},
     )
 
 

@@ -760,11 +760,14 @@ class TraceFilters(BaseModel):
 
 
 class TraceFacets(BaseModel):
-    """Every value the environment, agent and model filters can take, across all traces."""
+    """Every value the environment, agent and model filters can take, and how many traces
+    have each verdict, across all traces whatever the filters."""
 
     environments: list[str]
     agents: list[str]
     models: list[str]
+    verdicts: dict[TraceVerdict, int]
+    """Traces per verdict; a verdict no trace has is 0."""
 
 
 class TraceFilePage(BaseModel):
@@ -926,7 +929,7 @@ class TracePage(StoredProblems):
     """Matching traces across every page."""
 
     facets: TraceFacets
-    """Every value the environment, agent and model filters can take, across all traces."""
+    """The filter values and the count per verdict, across all traces whatever the filters."""
 
     unreadable_files: int = 0
     """Trace files in the traces directory that could not be read, so are not listed."""

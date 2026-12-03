@@ -108,6 +108,8 @@
 
 - Approval messages name the QA rules version. `deepgym check` shows it on a passing approval. A stale approval names the version it was made under, or says it has none, and the version this build uses, with the command to run. An approval made under newer rules than this build knows fails and says to upgrade deepgym. `docs/authoring/approvals.md` says what an approval records and that it is unsigned.
 
+- `GET /api/traces` counts the traces of each verdict under `facets.verdicts` (`pass`, `fail`, `no_verdict`), over every listed trace whatever the filters, like the other facets. A verdict no trace has is 0. The deprecated `GET /api/trace-files` sends the same counts.
+
 - The message shown when the DeepGym UI is not built says that `pip install deepgym` already includes the built UI, that bun is a separate tool to install first, and that `bun install` downloads packages from the npm registry, so it needs network access.
 
 - `docs/agents.md` is renamed to `docs/agent-harnesses.md`.

@@ -147,6 +147,7 @@ class TestList:
             'environments': ['other_env', 'write_out'],
             'agents': ['react', 'scripted'],
             'models': ['other-model', 'test-model'],
+            'verdicts': {'pass': 1, 'fail': 1, 'no_verdict': 1},
         }
         assert _ids(client, '?verdict=pass&verdict=no_verdict') == [unjudged, passed]
         assert _ids(client, '?environment=other_env') == [unjudged]
@@ -193,7 +194,12 @@ class TestList:
         assert page == {
             'traces': [],
             'total': 0,
-            'facets': {'environments': [], 'agents': [], 'models': []},
+            'facets': {
+                'environments': [],
+                'agents': [],
+                'models': [],
+                'verdicts': {'pass': 0, 'fail': 0, 'no_verdict': 0},
+            },
             'unreadable': 0,
         }
 

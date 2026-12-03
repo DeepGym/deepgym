@@ -28,14 +28,20 @@ def _ignoring_ttou(action: Callable[[], None]) -> None:
 def _stop_signals() -> list[signal.Signals]:
     """Return the signals to turn into KeyboardInterrupt while a headless CLI runs.
 
-    SIGTERM, SIGHUP and SIGQUIT end a process at once by default, and no ``finally`` runs.
-    One that is ignored, as a hangup is under nohup, or that the caller handles is left as
-    it is. Only the main thread may set a handler, so off it there are none.
+    Ctrl-C's SIGINT, which raises it already, and SIGTERM, SIGHUP and SIGQUIT, which end a
+    process at once by default, so that no ``finally`` runs. One that is ignored, as a
+    hangup is under nohup, or that the caller handles is left as it is. Only the main thread
+    may set a handler, so off it there are none.
     """
     if threading.current_thread() is not threading.main_thread():
         return []
-    stops = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
-    return [stop for stop in stops if signal.getsignal(stop) is signal.SIG_DFL]
+    defaults = {
+        signal.SIGINT: signal.default_int_handler,
+        signal.SIGTERM: signal.SIG_DFL,
+        signal.SIGHUP: signal.SIG_DFL,
+        signal.SIGQUIT: signal.SIG_DFL,
+    }
+    return [stop for stop, default in defaults.items() if signal.getsignal(stop) is default]
 
 
 def run_cli(
@@ -61,40 +67,48 @@ def run_cli(
         if terminal is not None:
             _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
 
-    process = subprocess.Popen(
-        argv,
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.DEVNULL if headless else None,
-        stdout=subprocess.PIPE if headless else None,
-        encoding='utf-8',
-        errors='replace',
-        start_new_session=headless,
-        preexec_fn=None if headless else own_group,
-    )
-    output: list[str] = []
-    reader = threading.Thread(target=lambda: output.extend(process.stdout or ()), daemon=True)
-    reader.start()
-    # Ctrl-C raises KeyboardInterrupt, which reaches the kill below. A headless CLI has a
-    # session of its own and hears nothing the builder is sent, so while it runs, the signals
-    # that would end the builder at once raise the same. An interactive CLI holds the
-    # terminal, and killing it there would leave the terminal in its modes: that builder
-    # takes no signal.
+    # A headless CLI has a session of its own and hears nothing the builder is sent, so
+    # while it runs, Ctrl-C and the signals that would end the builder at once raise
+    # KeyboardInterrupt, which reaches the kill below. One that comes while the CLI starts is
+    # held until there is a group to kill. An interactive CLI holds the terminal, and killing
+    # it there would leave the terminal in its modes: that builder takes no signal.
     stops = _stop_signals() if headless else []
+    previous = {stop: signal.getsignal(stop) for stop in stops}
+    held: list[int] = []
+    for stop in stops:
+        signal.signal(stop, lambda number, _frame: held.append(number))
     try:
-        for stop in stops:
-            signal.signal(stop, signal.default_int_handler)
-        process.wait()
+        process = subprocess.Popen(
+            argv,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL if headless else None,
+            stdout=subprocess.PIPE if headless else None,
+            encoding='utf-8',
+            errors='replace',
+            start_new_session=headless,
+            preexec_fn=None if headless else own_group,
+        )
+        output: list[str] = []
+        reader = threading.Thread(target=lambda: output.extend(process.stdout or ()), daemon=True)
+        reader.start()
+        try:
+            for stop in stops:
+                signal.signal(stop, signal.default_int_handler)
+            if held:
+                raise KeyboardInterrupt
+            process.wait()
+        finally:
+            # The kernel keeps a group's id from new processes while any member lives, and
+            # gives out ids in sequence, so the kill reaches only processes the CLI left.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+            code = process.wait()  # Reaps the CLI if an interrupt cut the first wait short.
+            if terminal is not None:
+                _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
     finally:
-        # The kernel keeps a group's id from new processes while any member lives, and gives
-        # out ids in sequence, so the kill reaches only processes the CLI left behind.
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
-        code = process.wait()  # Reaps the CLI if an interrupt cut the first wait short.
-        if terminal is not None:
-            _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
-        for stop in stops:
-            signal.signal(stop, signal.SIG_DFL)
+        for stop, handler in previous.items():
+            signal.signal(stop, handler)
     # Killing the group closes every copy of stdout but one a process outside it holds.
     reader.join(_DRAIN_SECONDS)
     if reader.is_alive():

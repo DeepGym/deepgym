@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -26,3 +27,37 @@ def read_json(
         return json.loads(text, object_pairs_hook=object_pairs_hook)
     except RecursionError as exc:
         raise ValueError('nested too deep to read') from exc
+
+
+CUT = '<nested too deep>'
+"""What :func:`read_json_cut` puts in place of a list or object nested too deep."""
+# A JSON string (escapes included) or a bracket outside one. The closing quote is optional:
+# a string that never closes (a line cut mid-event) then matches once, to the end, instead
+# of being scanned again from every quote in it, which took time quadratic in its length.
+_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"?|[][{}]', re.DOTALL)
+
+
+def read_json_cut(text: str, deepest: int) -> Any:
+    """Parse *text* as :func:`read_json` does, with each list or object nested deeper than
+    *deepest* levels replaced by :data:`CUT`: the fields above them read as written, however
+    deep the text nests. The brackets are found with a loop, not recursion.
+
+    Raises:
+        ValueError: If *text* isn't JSON.
+    """
+    kept: list[str] = []
+    depth = resume = 0
+    for token in _TOKENS.finditer(text):
+        bracket = token.group()
+        if bracket in ('[', '{'):
+            depth += 1
+            if depth == deepest + 1:
+                kept.append(text[resume : token.start()])
+                resume = token.start()
+        elif bracket in (']', '}'):
+            if depth == deepest + 1:
+                kept.append(json.dumps(CUT))
+                resume = token.end()
+            depth -= 1
+    kept.append(text[resume:])
+    return read_json(''.join(kept))

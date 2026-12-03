@@ -7,8 +7,9 @@ import pytest
 
 from deepgym import DeepGym, cli_runtime
 from deepgym.agents.api import _arguments
+from deepgym.cli_runtime import EVENT_NESTING
 from deepgym.exceptions import VerifierError
-from deepgym.json_reading import read_json
+from deepgym.json_reading import read_json, read_json_cut
 from deepgym.models import Action, MultiTurnEnvironment
 from deepgym.redaction import redact_output, redactor
 from deepgym.screen import observed_models
@@ -88,9 +89,15 @@ def test_a_deep_line_of_cli_output_is_kept_as_text() -> None:
     assert redact_output(DEEP, redactor(())) == DEEP
 
 
-def test_a_deep_cli_event_is_not_an_event(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize('levels', [300, 2000, 100_000])
+def test_a_deep_cli_event_counts_but_is_kept_as_text(
+    monkeypatch: pytest.MonkeyPatch, levels: int
+) -> None:
+    """A line nested deeper than a kept event may go, than Python's stack or than JSON
+    reading goes reaches the run's observer cut short, and stays in the output as text."""
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
-    raw = f'{DEEP}\n{{"type": "assistant", "text": "hi"}}\n'.encode()
+    deep = '{"a": ' + '[' * levels + ']' * levels + '}'
+    raw = f'{deep}\n{{"type": "assistant", "text": "hi"}}\n'.encode()
     packet = {
         'data': base64.b64encode(raw).decode(),
         'status': {'exit_code': 0, 'stop_reason': None},
@@ -100,8 +107,9 @@ def test_a_deep_cli_event_is_not_an_event(monkeypatch: pytest.MonkeyPatch) -> No
 
     result = backend.run_cli(request(), observed.append)
 
-    assert observed == [{'type': 'assistant', 'text': 'hi'}]
-    assert DEEP in result.output
+    assert observed == [read_json_cut(deep, EVENT_NESTING), {'type': 'assistant', 'text': 'hi'}]
+    assert result.events == ({'type': 'assistant', 'text': 'hi'},)
+    assert deep in result.output
 
 
 def test_a_deep_tool_record_is_redacted_as_text() -> None:

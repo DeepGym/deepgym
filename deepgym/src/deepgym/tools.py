@@ -28,6 +28,7 @@ from urllib.parse import quote, quote_plus, unquote, urlencode, urlsplit
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr, field_validator
 
 from deepgym.json_reading import read_json
+from deepgym.json_walk import map_json
 from deepgym.redaction import base64_forms
 
 HttpMethod = Literal['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
@@ -436,15 +437,6 @@ def redact(text: str, tools: Iterable[HttpTool], *, plain: bool = False) -> str:
     def hide(data: AnyStr) -> AnyStr:
         return _replaced(_replaced(data, forms, re.IGNORECASE), encoded, 0)
 
-    def scrub(value: JsonValue) -> JsonValue:
-        if isinstance(value, str):
-            return hide(value)
-        if isinstance(value, list):
-            return [scrub(item) for item in value]
-        if isinstance(value, dict):
-            return {key: scrub(item) for key, item in value.items()}
-        return value
-
     try:
         record = None if plain else read_json(text)
     except ValueError:
@@ -462,7 +454,7 @@ def redact(text: str, tools: Iterable[HttpTool], *, plain: bool = False) -> str:
         if isinstance(response.get('body_base64'), str):
             raw = hide(base64.b64decode(response['body_base64']))
             binary = base64.b64encode(raw).decode('ascii')
-    scrubbed = scrub(record)
+    scrubbed = map_json(record, lambda value, _path: hide(value))
     if binary is not None:  # its masked bytes, not a search of their encoding
         scrubbed['response']['body_base64'] = binary
     return json.dumps(scrubbed, ensure_ascii=False)

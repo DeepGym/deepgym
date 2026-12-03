@@ -32,7 +32,8 @@ from deepgym.exceptions import (
     SandboxExpiredError,
     SandboxUnreachableError,
 )
-from deepgym.json_reading import read_json
+from deepgym.json_reading import read_json, read_json_cut
+from deepgym.json_walk import nesting
 from deepgym.redaction import Scrub, redact_json, redact_output, redact_text, redactor
 
 if TYPE_CHECKING:
@@ -154,6 +155,17 @@ class CliRequest(BaseModel):
         """The strings refused in argv and redacted from events, output and supervisor
         errors: the key, and the workspace's id."""
         return tuple(value.removeprefix(_WORKSPACE_HEADER) for value in self.env.values())
+
+
+# What we write must read back. A store reads a trace with pydantic (Trace.model_validate_json),
+# whose JSON reader stops at a recursion limit of 200 levels ("recursion limit exceeded",
+# pydantic-core 2.50.5), and a trace record holds a CLI event 5 levels down (the trace, its
+# steps, the step, its action, the action's events: measured by writing traces of a CLI run
+# and reading them back as a store does). An event nested deeper still counts (see
+# _read_event), but is not kept as one: its line stays in the output as text.
+EVENT_NESTING = 200 - 5
+"""How many lists and objects deep a kept CLI event may go (see
+:func:`~deepgym.json_walk.nesting`)."""
 
 
 class CliExecution(BaseModel):
@@ -299,19 +311,19 @@ def execute_cli(
                 lines.append(pending)
                 pending = ''
             for line in lines:
-                try:
-                    event = read_json(line)
-                except ValueError:
-                    continue
-                if isinstance(event, dict):
-                    (clean,) = redact_json([event], scrub)
+                read = _read_event(line)
+                if read is None:
+                    continue  # it stays in the output, as text
+                event, kept = read
+                (clean,) = redact_json([event], scrub)
+                if kept:
                     raw_events.append(event)
                     events.append(clean)
-                    observed_reason = on_event(clean)
-                    if reason is None and observed_reason:
-                        reason = observed_reason
-                        cleanup_deadline = min(cleanup_deadline, time.monotonic() + 20)
-                        _request_stop(backend, directory, reason)
+                observed_reason = on_event(clean)
+                if reason is None and observed_reason:
+                    reason = observed_reason
+                    cleanup_deadline = min(cleanup_deadline, time.monotonic() + 20)
+                    _request_stop(backend, directory, reason)
             if status is None and not packet['alive']:
                 # No later poll can change this, so the run ends here, deadline or not.
                 # Before the CLI was started the policy had not acted: the failure is
@@ -423,6 +435,27 @@ def _redact_across(
         if clean != event:
             event.clear()
             event.update(clean)
+
+
+def _read_event(line: str) -> tuple[dict[str, JsonValue], bool] | None:
+    """Return the event *line* holds and whether it is kept as one; None when it holds none.
+
+    Every event counts for turns, cost, the models that answered and the first output,
+    however deep it nests. One nested deeper than :data:`EVENT_NESTING` comes back with
+    those parts cut (see :func:`~deepgym.json_reading.read_json_cut`) and is not kept: its
+    line stays in the output as text.
+    """
+    try:
+        event = read_json(line)
+        kept = nesting(event) <= EVENT_NESTING
+    except ValueError:  # not JSON, or nested deeper than Python reads
+        event, kept = None, False
+    if not kept:
+        try:
+            event = read_json_cut(line, EVENT_NESTING)
+        except ValueError:
+            return None
+    return (event, kept) if isinstance(event, dict) else None
 
 
 def _request_stop(backend: SandboxBackend, directory: str, reason: str) -> None:

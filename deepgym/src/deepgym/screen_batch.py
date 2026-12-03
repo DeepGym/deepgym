@@ -1,0 +1,209 @@
+"""Screen a batch of tasks: attempts run several at once, under an optional spend limit."""
+
+from __future__ import annotations
+
+import logging
+import math
+import threading
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from functools import partial
+
+from deepgym.screen import (
+    ScreenAttempt,
+    Task,
+    check_unchanged,
+    screen_task,
+    validate_screen_config,
+)
+
+logger = logging.getLogger(__name__)
+
+RunAttempt = Callable[[Task, str, int], ScreenAttempt]
+
+
+class Spend:
+    """Count what a screen's attempts cost and decide whether another one may start.
+
+    Args:
+        max_usd: The spend at which no further attempt starts; None sets no limit.
+
+    Raises:
+        ValueError: If the limit is not a finite amount above 0.
+    """
+
+    def __init__(self, max_usd: float | None = None) -> None:
+        if max_usd is not None and not (math.isfinite(max_usd) and max_usd > 0):
+            raise ValueError(f'a spend limit must be a finite amount above 0, got {max_usd}')
+        self._max_usd = max_usd
+        self._known: list[float] = []
+        self._unknown = 0
+        self._not_run = 0
+        self._reached_at: float | None = None
+        self._closed = False
+        self._lock = threading.Lock()
+
+    def run(
+        self, run_attempt: RunAttempt, env: Task, model: str, number: int
+    ) -> ScreenAttempt | None:
+        """Run one attempt and count what it cost: an unknown amount if it raises.
+
+        Args:
+            run_attempt: Runs one attempt of a task with a model.
+            env: The task.
+            model: The model that attempts it.
+            number: Which of the model's attempts at the task this is, from 1.
+
+        Returns:
+            What the attempt recorded, or None when it did not start: the limit is reached,
+            or the screen is closed.
+        """
+        with self._lock:
+            if self._closed:
+                return None  # the screen stopped early and reads no further attempt
+            if self._limit_reached():
+                self._not_run += 1
+                if self._reached_at is None and not self._unknown:
+                    self._reached_at = math.fsum(self._known)
+                return None
+        cost = None  # unknown until the attempt reports one: an attempt that fails spent too
+        try:
+            attempt = run_attempt(env, model, number)
+            cost = attempt.cost_usd
+            return attempt
+        finally:
+            with self._lock:
+                if cost is None:
+                    self._unknown += 1
+                else:
+                    self._known.append(cost)
+
+    def _limit_reached(self) -> bool:
+        """Tell whether the limit is reached. An attempt of unknown cost reaches it: not 0."""
+        if self._max_usd is None:
+            return False
+        return self._unknown > 0 or math.fsum(self._known) >= self._max_usd
+
+    def close(self) -> None:
+        """Let no further attempt start. The ones running are left to finish."""
+        with self._lock:
+            self._closed = True
+
+    def summary(self) -> dict[str, float | int | None]:
+        """Count the attempts that ran and add up their cost.
+
+        Returns:
+            ``attempts`` that ran and how many were ``not_run``; ``known_cost_usd``, the sum
+            of the costs that are known, and how many are not (``unknown_cost_attempts``);
+            ``cost_usd``, that sum when every cost is known and None otherwise;
+            ``limit_reached_at_usd``, what had been spent when the limit first kept an
+            attempt from starting, None when it kept none or an unknown cost stopped them.
+        """
+        with self._lock:
+            known = math.fsum(self._known)
+            return {
+                'attempts': len(self._known) + self._unknown,
+                'cost_usd': None if self._unknown else known,
+                'known_cost_usd': known,
+                'unknown_cost_attempts': self._unknown,
+                'not_run': self._not_run,
+                'limit_reached_at_usd': self._reached_at,
+            }
+
+
+def _as_tasks_finish(started: Mapping[str, list[Future[ScreenAttempt | None]]]) -> Iterator[str]:
+    """Yield each task's name as soon as the last of its attempts has finished.
+
+    Raises:
+        BaseException: What an attempt raised, as soon as that attempt has finished.
+    """
+    task_of = {attempt: name for name, attempts in started.items() for attempt in attempts}
+    unfinished = Counter(task_of.values())
+    for attempt in as_completed(task_of):
+        attempt.result()  # a failed attempt fails the screen now, not once its task is read
+        name = task_of[attempt]
+        unfinished[name] -= 1
+        if not unfinished[name]:
+            yield name
+
+
+def screen_batch(
+    tasks: Mapping[str, Task],
+    run_attempt: RunAttempt,
+    record: Callable[[dict], None],
+    *,
+    spend: Spend,
+    concurrency: int,
+    manifest: Mapping[str, str],
+    model: str,
+    attempts: int,
+    min_valid: int,
+    gate: bool,
+    second_model: str | None,
+) -> None:
+    """Screen every task, with at most *concurrency* attempts running at once.
+
+    Attempts start in task order. A task that is not gated starts all its attempts as
+    workers come free. A gated task runs one attempt at a time, since each verdict decides
+    whether it has another, so gated tasks run side by side. A failure or an interrupt
+    stops the screen: once it is seen no further attempt starts, and the ones running are
+    left to finish.
+
+    Args:
+        tasks: The tasks by name.
+        run_attempt: Runs one attempt of a task with a model.
+        record: Takes each task's record as soon as its last attempt finishes.
+        spend: Counts what the attempts cost and applies the spend limit, if it has one.
+        concurrency: The most attempts running at once.
+        manifest: Each task's fingerprint when the screen was planned.
+        model: The primary model.
+        attempts: Attempts per model and task.
+        min_valid: Verdicts a task needs for a band.
+        gate: Whether the tasks are gated.
+        second_model: A gated screen's second model, if it has one.
+
+    Raises:
+        ValueError: If the plan is one `validate_screen_config` refuses, or a task changed
+            after the screen was planned.
+    """
+    plan = {
+        'model': model,
+        'attempts': attempts,
+        'min_valid': min_valid,
+        'gate': gate,
+        'second_model': second_model,
+    }
+    validate_screen_config(**plan)
+    start = partial(spend.run, run_attempt)
+
+    def screen(name: str, attempt: Callable[[Task, str, int], ScreenAttempt | None]) -> dict:
+        return screen_task(name, tasks[name], attempt, expected_sha256=manifest[name], **plan)
+
+    def start_unchanged(name: str, number: int) -> ScreenAttempt | None:
+        """Start one attempt of a task that is not gated, checking the task is as planned
+        before it starts and after it ends, as ``screen_task`` does around a gated one."""
+        check_unchanged(name, tasks[name], manifest[name])
+        attempt = start(tasks[name], model, number)
+        check_unchanged(name, tasks[name], manifest[name])
+        return attempt
+
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        try:
+            if gate:
+                for row in as_completed([pool.submit(screen, name, start) for name in tasks]):
+                    record(row.result())
+            else:
+                numbers = range(1, attempts + 1)
+                started = {
+                    name: [pool.submit(start_unchanged, name, number) for number in numbers]
+                    for name in tasks
+                }
+                for name in _as_tasks_finish(started):
+                    outcomes = started[name]  # read in attempt order to make the record
+                    record(screen(name, lambda _env, _model, n: outcomes[n - 1].result()))
+        except BaseException:
+            logger.warning('Screen stopped early: attempts still running will finish first.')
+            raise
+        finally:
+            spend.close()

@@ -45,14 +45,69 @@ sandbox lifetimes still apply. The SDKs retain their existing four transport ret
 The CLI supervisor's 256 MiB transcript limit ends an oversized capture with
 `output_limit`. The attempt earns zero and records `truncated: true`.
 Each attempt has its own trace. The task fingerprint covers the effective environment
-used for screening, including its session step setting.
+used for screening, including its session step setting. It is checked before each
+attempt starts and after it ends, and the screen stops when a task changed since it
+was planned, such as a verifier file edited on disk.
+
+## Run attempts at once and see what they cost
+
+`--concurrency N` sets how many attempts run at once. The default is 10, and the
+number you give is used as it is. Attempts start in task order. A gated task runs one
+attempt at a time, because each verdict decides whether it gets another, so a gated
+screen runs up to N tasks side by side. Every running attempt holds a sandbox and
+an open model request: a high number can meet the provider's rate limit or your
+sandbox quota. Ctrl-C starts no further attempt and waits for the running ones.
+
+To see costs, list the prices of each model you screen in a JSON file and pass it
+with `--prices`. The numbers below are examples, not any model's prices:
+
+```json
+{
+  "your-model-id": {
+    "input_per_million": 1.0,
+    "output_per_million": 4.0,
+    "cache_read_per_million": 0.1,
+    "cache_write_per_million": 1.25,
+    "source": "provider price page, read 2026-12-03"
+  }
+}
+```
+
+The keys are the model IDs you pass to `--model` and `--second-model`. The rates are
+USD per million tokens and all four are required, with a source, as for
+[`TokenPrices`](agent-harnesses.md). DeepGym has no price table of its own and does
+not guess a price from a model name. The harness costs each reply at these rates,
+and an attempt's cost is the one its trace records. Claude Code reports its own
+total, which its trace keeps, so a Claude Code attempt has that cost with or without
+`--prices`. Any other cost is unknown, never 0, without `--prices`, when the
+harness reported no token counts, and when the counts are incomplete: a failed
+request, a reply cut off mid-stream or an interrupted CLI run may still be billed.
+
+With `--prices`, or when a task has an attempt of known cost, its line lists its
+attempts' costs, such as `costs=$0.41,unknown,$0.39`. The screen ends with the
+total, also when it failed or was interrupted. If any attempt's cost is unknown, so is the total, and the
+line says what the other attempts cost.
+
+`--max-spend USD` starts no further attempt once the finished attempts have cost
+that much. It never cuts an attempt that is running, so the screen can pass the
+limit by what the running attempts cost: at most `--concurrency` of them. It needs
+`--prices`. An attempt of unknown cost also stops new attempts, because the screen
+can no longer tell what it has spent. The attempts left out are counted on their
+task's line, and a last line says why: what had been spent when the limit was
+reached, and the total once the attempts that were running had finished. Without
+the flag there is no limit.
 
 ## Read the report
 
 The first JSONL record names the protocol, model IDs and harnesses, backend,
 attempt count, minimum valid count, library revision when available, and task
-fingerprints. Each completed task adds a record with its attempts in order,
-trace IDs, scores and verdicts. The requested model is recorded separately from
+fingerprints. It also holds `concurrency`, plus `max_spend_usd` and the `prices`
+used, each null when not given. Its `schema_version` is 2: version 1 reports have
+no costs, no `not_run` and no summary record.
+
+Each completed task adds a record with its attempts in order,
+trace IDs, scores and verdicts. Records are written as tasks finish, which is the
+order you gave only with `--concurrency 1`. The requested model is recorded separately from
 the model IDs returned by the provider in `served_models`. A harness that supplies
 no ID, such as a Codex CLI stream without model metadata, leaves that evidence
 empty. `model_identity` distinguishes a match, an unverified alias, missing
@@ -72,6 +127,21 @@ set that off, and the attempt counts as a `provider_error` (see
 Its `score` and `passed` are null and its reason is counted in `no_verdict_reasons`.
 The rate and variance use only the `valid` attempts.
 
+Each attempt has a `cost_usd`, null when its cost is unknown. An attempt the spend
+limit kept from starting has no attempt record and counts toward no statistic. The
+task's `not_run` lists it with its model, its number and the reason
+`not run (spend limit)`. The last record of a finished screen is a summary:
+
+```json
+{"type": "summary", "attempts": 14, "cost_usd": null, "known_cost_usd": 3.52,
+ "unknown_cost_attempts": 1, "not_run": 2, "limit_reached_at_usd": null}
+```
+
+`attempts` counts the attempts that ran. `cost_usd` is their total, null when any of
+them has an unknown cost. `known_cost_usd` adds up the costs that are known.
+`limit_reached_at_usd` is what had been spent when the spend limit first kept an
+attempt from starting, null when it kept none or an unknown cost stopped them.
+
 `pass_rate` is the share of valid attempts earning full credit. The report includes
 its 95% Wilson interval. If zero attempts are valid, the rate, interval and variance
 are null. By default, screen runs eight attempts and requires six valid verdicts.
@@ -88,7 +158,8 @@ For smaller batches the default minimum is the number requested.
 For example, rewards of 0.25 and 0.75 plus a provider failure yield two valid
 attempts, one no-verdict attempt, a full-credit rate of 0 and variance of 0.0625.
 With `--min-valid 2`, the task is learnable for this model. `--keep FILE` writes
-one such task ID per line. An interrupted screen retains the completed task rows.
+one such task ID per line. An interrupted screen retains the completed task rows
+and has no summary record.
 
 ## Stage a difficulty gate
 
@@ -108,7 +179,7 @@ default, including the first. `--attempts` sets the target per model.
 | Gate decision | When the screen stops for this task |
 |---|---|
 | `retired` | Either model earns at least 0.90 on any attempt. |
-| `unresolved` | An attempt has no verdict. |
+| `unresolved` | An attempt has no verdict, or the spend limit kept the next one from starting. |
 | `below_threshold` | Every planned attempt has a verdict below 0.90. |
 
 The task row lists attempts in dispatch order. Its top-level statistics describe

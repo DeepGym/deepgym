@@ -15,7 +15,7 @@ a file path or the text itself. `run`, `run-batch` and `eval` use the default cl
 | `deepgym run [ENV]` | Score one solution against an environment folder or a registered environment, or against a task and verifier | `--solution` (required); `ENV`, or `--task` and `--verifier`; `--timeout` (default: the environment's own, 30 s without `ENV`), `--snapshot` |
 | `deepgym run-batch` | Score every `.py` file in a folder | `--task`, `--verifier`, `--solutions-dir` (required); `--max-parallel` (default 10), `--timeout`, `--snapshot` |
 | `deepgym eval` | Score solutions against a suite of built-in environments | `--suite` (`easy`, `medium`, `coding`, `tool-use`, `all` or a family), `--solutions-dir` with one `<env>.py` per environment; `--max-parallel` (default 100) |
-| [`deepgym screen`](screen.md) | Measure full-credit rate and reward variance over repeated attempts | Task names, folders, `--suite` or `--harbor`, plus `--model`, `--agent`, `--mode`, `--attempts`, `--min-valid`, `--out`, `--keep`, `--gate` |
+| [`deepgym screen`](screen.md) | Measure full-credit rate and reward variance over repeated attempts | Task names, folders, `--suite` or `--harbor`, plus `--model`, `--agent`, `--mode`, `--attempts`, `--min-valid`, `--out`, `--keep`, `--gate`, `--concurrency`, `--prices`, `--max-spend` |
 
 ```bash
 deepgym run word_stats --solution solution.py   # a folder from deepgym new, or a registered name

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
+from deepgym.agents.base import TokenPrices
 from deepgym.agents.completion import Reply, unanswered_result
 from deepgym.agents.providers import response_usage, stream_cut
 from deepgym.integrations.verl import extract_code
@@ -42,6 +43,7 @@ def grade_and_trace(
     provenance: Provenance,
     answer: Reply,
     provider: Literal['anthropic', 'openai'],
+    prices: TokenPrices | None = None,
 ) -> tuple[Trace, RunResult]:
     """Grade one single-turn reply and return the trace of the attempt, with its grade.
 
@@ -56,6 +58,7 @@ def grade_and_trace(
         provenance: The attempt's provenance, taken before the model was asked.
         answer: The model's reply.
         provider: The provider whose usage format the reply's response has.
+        prices: The model's rates, which give the step the cost of its usage.
 
     Returns:
         The trace and its ``result``, the grade.
@@ -81,6 +84,7 @@ def grade_and_trace(
             timestamp=began,
             duration_ms=grade.execution_time_ms,
             usage=usage,
+            cost_usd=prices.estimate(usage).usd if prices and usage else None,
         )
         steps = (step,)
     trace = Trace(

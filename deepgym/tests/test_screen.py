@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.models import Environment, RunResult
-from deepgym.screen import ScreenAttempt, observed_models, screen_task
+from deepgym.screen import NOT_RUN, ScreenAttempt, observed_models, screen_task
 from deepgym.traces.schema import TraceMessage, environment_sha256
 
 ENV = Environment(task='Fixture task', verifier_code='return 1.0')
@@ -153,6 +153,38 @@ def test_screen_counts_a_policy_stop_as_zero_and_masks_a_verifier_failure(stop: 
     assert infra['score'] is None and infra['reason'] == 'sandbox_error'
     with pytest.raises(ValueError):
         ScreenAttempt(trace_id='t', score=0, passed=False, reason='no_verdict')
+
+
+def low(model: str, number: int) -> ScreenAttempt:
+    """An attempt that scored 0.2."""
+    return ScreenAttempt(trace_id=f'{model}-{number}', score=0.2, passed=False)
+
+
+def test_an_attempt_that_did_not_start_is_listed_and_left_out_of_the_counts() -> None:
+    def attempt(env: Environment, model: str, number: int) -> ScreenAttempt | None:
+        return low(model, number) if number <= 2 else None
+
+    row = screen_task('fixture', ENV, attempt, model='m', attempts=4)
+
+    assert row['not_run'] == [
+        {'model': 'm', 'number': 3, 'reason': 'not run (spend limit)'},
+        {'model': 'm', 'number': 4, 'reason': 'not run (spend limit)'},
+    ]
+    assert [entry['trace_id'] for entry in row['attempts']] == ['m-1', 'm-2']
+    assert (row['attempted'], row['valid'], row['no_verdict']) == (2, 2, 0)
+    assert row['band'] == 'unmeasured'  # four verdicts were asked for
+
+
+def test_a_gated_task_is_unresolved_at_an_attempt_that_did_not_start() -> None:
+    def attempt(env: Environment, model: str, number: int) -> ScreenAttempt | None:
+        return low(model, number) if model == 'first' else None
+
+    row = screen_task('fixture', ENV, attempt, model='first', second_model='second', gate=True)
+
+    assert [entry['trace_id'] for entry in row['attempts']] == ['first-1']  # and it stops there
+    assert row['gate']['decision'] == 'unresolved'
+    assert row['not_run'] == [{'model': 'second', 'number': 1, 'reason': NOT_RUN}]
+    assert row['second_model']['attempted'] == 0
 
 
 def test_duplicate_trace_is_never_counted_twice() -> None:

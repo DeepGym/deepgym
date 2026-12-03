@@ -277,14 +277,15 @@ class TestSingleTurn:
             agent = f'{provider}-completion'
             job = start_job(client, environments=['python_sorting'], agent=agent, model='m')
             (episode,) = wait_job(client, job['id'])['episodes']
-            reasons[episode['trace_id']] = termination
+            reasons[episode['trace_id']] = (job['id'], termination)
 
+        details = {trace_id: client.get(f'/api/traces/{trace_id}').json() for trace_id in reasons}
         found = {
-            trace_id: client.get(f'/api/traces/{trace_id}').json()['termination']
-            for trace_id in reasons
+            trace_id: (detail['job']['id'], detail['termination'])
+            for trace_id, detail in details.items()
         }
 
-        assert found == reasons  # Each trace has its own episode's reason.
+        assert found == reasons  # Each trace has its own episode's job and reason.
 
     def test_a_reply_cut_off_mid_stream_keeps_its_partial_usage_marked_incomplete(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -353,6 +354,29 @@ class TestSingleTurn:
         assert (trace.usage, trace.usage_complete) == (None, False)
         assert episode | {'steps': 0, 'usage': None, 'usage_complete': False} == episode
         assert done | {'usage': None, 'cost_usd': None, 'usage_complete': False} == done
+
+    def test_the_traces_of_a_job_name_it_and_are_listed_by_it(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        install(monkeypatch, 'anthropic', 200, anthropic_sse(f'```python\n{SORTING}```'))
+        job = {'environments': ['python_sorting'], 'agent': 'anthropic-completion', 'model': 'm'}
+        nightly = start_job(client, name='nightly', repeats=2, **job)
+        unnamed = start_job(client, **job)
+        written = {
+            started['id']: {e['trace_id'] for e in wait_job(client, started['id'])['episodes']}
+            for started in (nightly, unnamed)
+        }
+
+        rows = client.get('/api/traces').json()['traces']
+        of_nightly = client.get('/api/traces', params={'job_id': nightly['id']}).json()['traces']
+
+        assert {row['trace_id']: row['job'] for row in rows} == {
+            trace_id: {'id': started['id'], 'name': started['name']}
+            for started in (nightly, unnamed)
+            for trace_id in written[started['id']]
+        }
+        assert (nightly['name'], unnamed['name'], len(rows)) == ('nightly', '', 3)
+        assert {row['trace_id'] for row in of_nightly} == written[nightly['id']]
 
 
 class TestSessions:

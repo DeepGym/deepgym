@@ -173,13 +173,14 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   `kind` is `model`, `reference` or `pasted`), a `status`, the `provider` it ran on, the
   verdict and score, a `title` for people (a trace's is its `/api/traces` row's; a
   solution run's is the registered environment's `name` where `environment` is one of its
-  `recorded_names`, else `environment`), and the `trace_id` or `run_id` that opens it;
-  its `id` is neither, only unique in the list. A
+  `recorded_names`, else `environment`), the `job` whose episode wrote a trace (its `id`
+  and `name`, as on `/api/traces`; null for a solution run and a trace no job wrote), and
+  the `trace_id` or `run_id` that opens it; its `id` is neither, only unique in the list. A
   solution run is `queued`, `running`, `completed` or `failed`. A trace is `completed`
   once its episode has a final result, judged or not, and `incomplete` before, because a
   trace does not say whether its episode still runs. Filter with `kind`, `environment`,
-  `agent`, `model`, `verdict`, `status` and `provider` (repeat one to keep either value)
-  and `group_id`;
+  `agent`, `model`, `verdict`, `status`, `provider` and `job_id` (repeat one to keep either
+  value; `job_id` keeps the traces of those jobs) and `group_id`;
   `sort`, `offset` and `limit` work as on `/api/traces`. In newest first order, attempts
   that started at the same instant keep the order of their own list, the traces first;
   `oldest` is that order reversed. `counts` gives the attempts of each solver kind under
@@ -244,10 +245,12 @@ Routes:
   and `passed` (null without a verdict), `steps`, `usage`, `cost_usd`, `usage_complete` and
   `started_at`; the table columns `id`, `environment`, `verdict` (`pass`, `fail` or
   `no_verdict`), `error_type`, `error`, `duration_ms` and `finished_at`; `sources`,
-  where its copies are (`console` for the database, `file`); and `title`, for people: the
+  where its copies are (`console` for the database, `file`); `title`, for people: the
   registered environment's `name` where `environment` is one of its `recorded_names`, else
   the environment name given to the last console episode recorded from the trace
-  (`record_episode(environment=...)`), else `environment`. A trace that one file alone
+  (`record_episode(environment=...)`), else `environment`; and `job`, the `id` and `name`
+  of the job whose episode was written to it (null when no job's was; the name is empty
+  for a job given none). A trace that one file alone
   holds has `usage`, `cost_usd` and `usage_complete` null in the list, since the list never
   parses its steps; its detail has them. A trace with more than one copy, in both places
   or in several files, is read from its files in full, so its row is its detail's, usage
@@ -257,8 +260,9 @@ Routes:
   and under `verdicts` how many traces have each verdict (`pass`, `fail`, `no_verdict`,
   0 for one no trace has). The filters never change the facets.
   `unreadable_files` counts trace files that could not be read. Filters: `environment`,
-  `agent`, `model`, `verdict` and `status`, each repeatable to keep any of its values, and
-  `has_verdict`, with `offset` and `limit` (none by default). `sort` orders the matching
+  `agent`, `model`, `verdict` and `status`, each repeatable to keep any of its values,
+  `has_verdict`, and `job_id`, which keeps the traces of one job, with `offset` and `limit`
+  (none by default). `sort` orders the matching
   traces before the page is cut: `newest` (the default), `oldest`, `score-high`,
   `score-low`, `steps` (most first) or `longest`. A tie keeps newest first. A trace with no
   score (nothing judged it) or no duration (still running) comes after those that have

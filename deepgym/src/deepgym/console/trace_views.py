@@ -21,6 +21,7 @@ from deepgym.console.db import verdict_columns
 from deepgym.console.schemas import (
     AttemptRow,
     Grade,
+    JobRef,
     TraceFacets,
     TraceFilePage,
     TraceFilters,
@@ -140,8 +141,11 @@ class Titles:
         return self.gyms.get(recorded) or self.episodes.get(trace_id) or recorded
 
 
-def console_row(trace: Trace, sources: list[TraceSource], title: str) -> TraceListRow:
-    """Return the ``/api/traces`` row of a whole *trace*, with its usage and cost totals."""
+def console_row(
+    trace: Trace, sources: list[TraceSource], title: str, job: JobRef | None
+) -> TraceListRow:
+    """Return the ``/api/traces`` row of a whole *trace*, with its usage and cost totals, its
+    *title* and the *job* whose episode was written to it, if one was."""
     env = trace.provenance.env
     return TraceListRow(
         **trace_row(TraceSummary.of(trace)).model_dump(),
@@ -153,12 +157,14 @@ def console_row(trace: Trace, sources: list[TraceSource], title: str) -> TraceLi
         cost_usd=trace.cost_usd,
         usage_complete=trace.usage_complete,
         sources=sources,
+        job=job,
     )
 
 
-def file_row(summary: TraceSummary, title: str) -> TraceListRow:
-    """Return the ``/api/traces`` row of a trace file's *summary*: no usage, which only the
-    steps it never parses hold."""
+def file_row(summary: TraceSummary, title: str, job: JobRef | None) -> TraceListRow:
+    """Return the ``/api/traces`` row of a trace file's *summary*, with its *title* and the
+    *job* whose episode was written to it, if one was: no usage, which only the steps it
+    never parses hold."""
     env = summary.provenance.env
     return TraceListRow(
         **trace_row(summary).model_dump(),
@@ -167,26 +173,38 @@ def file_row(summary: TraceSummary, title: str) -> TraceListRow:
         title=title,
         env_variant=env.variant,
         sources=['file'],
+        job=job,
     )
 
 
-def listed_rows(merged: MergedTraces, titles: Titles) -> list[TraceListRow]:
+def listed_rows(
+    merged: MergedTraces, titles: Titles, jobs: Mapping[str, JobRef]
+) -> list[TraceListRow]:
     """Return one ``/api/traces`` row per trace of *merged*, newest first, each with its
-    title read from *titles*.
+    title read from *titles* and its job.
 
     A trace read in full (one the console database holds, or that several trace files hold)
     is the row of its merged copies, so the list shows what the trace's detail shows; one a
     single trace file alone holds is the row of its summary.
+
+    Args:
+        merged: The traces to list.
+        titles: What each trace's title is read from.
+        jobs: The job of each trace a job episode was written to, by trace id
+            (``JobStore.jobs_by_trace``).
     """
     rows = [
         *(
             console_row(
-                trace, merged.sources[trace_id], titles.of(trace_id, trace.provenance.env.name)
+                trace,
+                merged.sources[trace_id],
+                titles.of(trace_id, trace.provenance.env.name),
+                jobs.get(trace_id),
             )
             for trace_id, trace in merged.whole.items()
         ),
         *(
-            file_row(summary, titles.of(trace_id, summary.provenance.env.name))
+            file_row(summary, titles.of(trace_id, summary.provenance.env.name), jobs.get(trace_id))
             for trace_id, summary in merged.files.items()
         ),
     ]

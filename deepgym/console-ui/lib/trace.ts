@@ -113,6 +113,15 @@ export function fileHistory(steps: TraceStep[]): FileHistory[] {
   return [...files].map(([path, writes]) => ({ path, writes }));
 }
 
+/**
+ * How many files the Files tab counts. A desktop episode's disk listing is the whole of them when
+ * there is one: it holds what the agent wrote with its file tool too, and the two cannot be
+ * matched (a write_file path is relative, the listing's absolute). Without one, the files written
+ * with write_file.
+ */
+export const listedFiles = ({ steps, files_changed }: Trace): number =>
+  files_changed ? files_changed.length : fileHistory(steps).length;
+
 export interface FileTreeNode {
   /** A file's path; a folder's path ends with "/". */
   id: string;

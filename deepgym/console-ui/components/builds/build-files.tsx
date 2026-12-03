@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
 import { LoadError } from '@/components/ui/not-loaded';
 import { envPath, useApi } from '@/lib/api';
+import { formatBytes } from '@/lib/format';
 import { type FileTreeNode, fileTree, folderIds } from '@/lib/trace';
 import { useQueryParam } from '@/lib/use-query-param';
 import { cx } from '@/utils/cx';
@@ -16,13 +17,6 @@ import type { BuildDetail, BuildFile, BuildFileContent } from './types';
 
 /** The gym's task statement: the file opened first when there is one. */
 const TASK = /(^|\/)task\.md$/;
-
-/** A file size in decimal units: "812 B", "24.4 kB", "1.3 MB". */
-function formatBytes(bytes: number): string {
-  if (bytes < 1e3) return `${bytes} B`;
-  // From 999 950 bytes up, one decimal of kB would round to "1000.0 kB".
-  return bytes < 999_950 ? `${(bytes / 1e3).toFixed(1)} kB` : `${(bytes / 1e6).toFixed(1)} MB`;
-}
 
 interface OpenFileProps {
   buildId: string;

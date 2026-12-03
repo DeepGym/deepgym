@@ -3,11 +3,12 @@
 import { RiErrorWarningFill } from '@remixicon/react';
 import { useId } from 'react';
 import { ACTION_KINDS, actionKind, describeAction } from '@/components/replay/describe-action';
-import { formatScore, plural } from '@/lib/format';
+import { formatScore } from '@/lib/format';
 import { stepFailure } from '@/lib/trace';
 import type { TraceStep } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { ExpandableText } from './expandable-text';
+import { MoreLines } from './more-lines';
 import { SELECTED, StepButton, StepNumber } from './step-button';
 import { StepShot } from './step-shot';
 import { INSET, NOTE } from './styles';
@@ -143,15 +144,7 @@ export function StepRow({ step, reply, runHasReplies, shot, selected, dimmed, on
         // the rest of the message and long output fold behind controls of their own.
         <div className={cx(SELECTED, 'flex flex-col gap-1.5 pe-4 pb-2 ps-14')}>
           {noReply && <p className={NOTE}>No model message was recorded for this step.</p>}
-          {rest && (
-            // As the task in the page header opens: a plain summary keeps the browser's own marker.
-            <details className={cx('text-body-2-regular', quiet)}>
-              <summary className="cursor-pointer rounded-md text-caption-1-medium outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring">
-                {plural(rest.split('\n').length, 'more line')}
-              </summary>
-              <p className="mt-1 break-words whitespace-pre-wrap">{rest}</p>
-            </details>
-          )}
+          {rest && <MoreLines text={rest} className={cx('text-body-2-regular', quiet)} />}
           {failure && (
             <p className="break-words font-mono text-body-2-regular whitespace-pre-wrap text-verdict-fail">
               {failure}

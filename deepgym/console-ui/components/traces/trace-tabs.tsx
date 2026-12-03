@@ -1,7 +1,7 @@
 'use client';
 
 import { SegmentedControl } from '@/components/affect/segmented-control-clean';
-import { fileHistory, screenFrames } from '@/lib/trace';
+import { fileHistory, listedFiles, screenFrames } from '@/lib/trace';
 import type { Trace, TraceDetail } from '@/lib/types';
 import type { Stepper } from '@/lib/use-stepper';
 import { cx } from '@/utils/cx';
@@ -34,15 +34,18 @@ interface TraceTabOption {
 
 /**
  * The tabs a trace has, in order: Screen only with screenshots (and then first, so a desktop
- * trace opens on its screen), Files only when the agent wrote some. A trace with both would have
- * one tab too many, so its logs go to the end of Info and Logs is left out.
+ * trace opens on its screen), Files only when it has something to show: files counted by
+ * `listedFiles`, a write_file action, or why a desktop episode's files could not be listed (then
+ * with no count). A trace with both would have one tab too many, so its logs go to the end of
+ * Info and Logs is left out.
  */
 export function traceTabs(trace: Trace): TraceTabOption[] {
-  const files = fileHistory(trace.steps).length;
+  const files = listedFiles(trace);
+  const filesTab = files > 0 || fileHistory(trace.steps).length > 0 || Boolean(trace.files_unlisted);
   const screens = screenFrames(trace).length > 0;
   const tabs = TABS.filter(
-    ({ value }) => (value !== 'screen' || screens) && (value !== 'files' || files > 0),
-  ).map((tab) => (tab.value === 'files' ? { ...tab, count: files } : tab));
+    ({ value }) => (value !== 'screen' || screens) && (value !== 'files' || filesTab),
+  ).map((tab) => (tab.value === 'files' && files > 0 ? { ...tab, count: files } : tab));
   return tabs.length > MOST_TABS ? tabs.filter(({ value }) => value !== 'logs') : tabs;
 }
 
@@ -95,7 +98,7 @@ export function TraceTabPanel({ detail, stepper, tabs, tab, id, className }: Tra
     >
       {tab === 'screen' && <ScreenTab detail={detail} stepper={stepper} />}
       {tab === 'step' && <StepTab detail={detail} selected={stepper.index} />}
-      {tab === 'files' && <FilesTab steps={trace.steps} selected={stepper.index} onSelect={stepper.select} />}
+      {tab === 'files' && <FilesTab trace={trace} selected={stepper.index} onSelect={stepper.select} />}
       {tab === 'grade' && <GradeTab detail={detail} onSelect={stepper.select} />}
       {tab === 'logs' && <LogsTab trace={trace} />}
       {tab === 'info' && (

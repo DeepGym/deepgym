@@ -39,7 +39,7 @@ the judged numbers beside the headline ones, for example
 |---|---|---|
 | `deepgym list` | Print registered environment names, one per line | |
 | `deepgym new NAME` | Scaffold a working environment folder | `--kind` (`function`, `script`, `repo-patch`, `multi-turn`; required), `--dir` |
-| `deepgym build SOURCE` | Build a gym from real history with a coding agent and run QA | `--agent claude\|codex` (required), `--headless`, `--out`, `--mode` (default `docker`), `--unsafe-local-qa` (required for `--mode local`) |
+| `deepgym build SOURCE` | Build a gym from real history with a coding agent and run QA | `--agent claude\|codex` (required), `--headless` (required for `codex`), `--out`, `--mode` (default `docker`), `--unsafe-local-qa` (required for `--mode local`) |
 | `deepgym check PATH` | Validate a folder and run its reference, empty and stub solutions | `--mode` (default `local`) |
 | `deepgym qa [ENV ...]` | Quality-gate registered environments or folders | `--all`, `--mode`, `--reruns` (default 3), `--mutants`, `--model` with `--samples` (default 8), `--allow-local-exec`, `--approve --by NAME`, `--json` |
 | `deepgym create` | Print an environment as JSON for `POST /v1/environments` (it isn't saved) | `--name`, `--task`, `--verifier` (required); `--difficulty`, `--domain`, `--tags` |

@@ -11,10 +11,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -25,9 +23,10 @@ from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.console import record_episode
 from deepgym.factory.builder_credentials import authoring_env, trace_scrubber
 from deepgym.factory.builder_gate import deliver, gate_build
-from deepgym.factory.builder_git import DENIED, allowed_git, git_prompt, source_history
+from deepgym.factory.builder_git import git_prompt, source_history
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_process import run_cli
+from deepgym.factory.builder_sandbox import AgentName, check_agent, sandbox_args
 from deepgym.models import Action, MultiTurnEnvironment, Observation
 from deepgym.qa import QAReport, format_table, write_report
 from deepgym.redaction import Scrub, redact_json
@@ -36,8 +35,6 @@ from deepgym.traces.checkout import deepgym_checkout
 
 _GUIDE = Path(__file__).with_name('authoring.md')
 _LABEL = re.compile(r'(?!-)[a-z0-9-]{1,63}(?<!-)')
-_CODEX_PROFILE = 'deepgym_build'
-AgentName = Literal['claude', 'codex']
 
 
 def _host(host: str) -> bool:
@@ -100,84 +97,6 @@ def _workspace(source: str, out: Path | None) -> Path:
             f'Cannot create --out {workspace}. Choose a new, writable directory.'
         ) from exc
     return workspace.resolve()
-
-
-def _headless_args(agent: AgentName, source: str, mode: str, history: Path | None) -> list[str]:
-    """Allow workspace edits, source inspection and workspace-scoped QA requests."""
-    url = urlsplit(source)
-    host = url.hostname
-    if agent == 'codex':
-        # Codex's own model traffic is not sandboxed; its shell reaches only the source host.
-        network = (
-            f'{{enabled=true,mode="full",allow_local_binding=false,'
-            f'domains={{{json.dumps(host)}="allow"}}}}'
-            if host
-            else '{enabled=false}'
-        )
-        return [
-            'exec',
-            '--json',
-            '--skip-git-repo-check',
-            '--ignore-user-config',
-            '-c',
-            f'default_permissions="{_CODEX_PROFILE}"',
-            '-c',
-            f'permissions.{_CODEX_PROFILE}.extends=":workspace"',
-            # authoring_env points TMPDIR into the workspace, which leaves it the only
-            # writable root.
-            '-c',
-            f'permissions.{_CODEX_PROFILE}.filesystem={{":slash_tmp"="read"}}',
-            '-c',
-            f'permissions.{_CODEX_PROFILE}.network={network}',
-            '-c',
-            'features.network_proxy=true',
-            '-c',
-            'shell_environment_policy.include_only=["PATH","HOME","TMPDIR","TEMP","TMP",'
-            '"GIT_CEILING_DIRECTORIES","DEEPGYM_BUILD_CHANNEL","DEEPGYM_QA_DIR"]',
-        ]
-    permissions = [
-        'Bash(deepgym new *)',
-        f'Bash(deepgym qa envs/* --mode {mode})',
-        f'Bash(deepgym qa envs/* --mode {mode} --mutants)',
-        *allowed_git(history, remote=bool(host)),
-    ]
-    if host:
-        # Options end at `--`, so no --upload-pack, -c, --config or --output can follow.
-        origin = f'{url.scheme}://{url.netloc}'
-        permissions.extend(
-            [
-                f'Bash(git clone -- {origin}/*)',
-                f'Bash(curl -fsSL --proto =http,https -- {origin}/*)',
-                f'WebFetch(domain:{host})',
-            ]
-        )
-    settings = {
-        'sandbox': {
-            'enabled': True,
-            'failIfUnavailable': True,
-            'allowUnsandboxedCommands': False,
-            'autoAllowBashIfSandboxed': False,
-            'network': {'allowedDomains': [host] if host else []},
-        },
-        'permissions': {'deny': [f'Bash(git *{denied}*)' for denied in DENIED]},
-    }
-    return [
-        '--print',
-        '--verbose',
-        '--output-format',
-        'stream-json',
-        '--permission-mode',
-        'acceptEdits',
-        '--setting-sources',
-        '',
-        '--strict-mcp-config',
-        '--tools',
-        'Bash,Read,Write,Edit,Glob,Grep,WebFetch',
-        '--settings',
-        json.dumps(settings),
-        '--allowedTools',
-        *permissions,
-    ]
 
 
 def _record(
@@ -246,20 +165,8 @@ def build(
     unsafe_local_qa: bool = False,
 ) -> QAReport:
     """Create a fresh workspace, run the selected CLI and print the gym path and QA verdict."""
-    if mode == 'local' and unsafe_local_qa is not True:
-        raise ValueError(
-            '--mode local runs the agent-written verifier on your host during QA. '
-            'Use a sandbox backend or pass --unsafe-local-qa for a trusted build.'
-        )
-    if headless:
-        validate_preview_mode(mode, unsafe_local_qa)  # Preview also warns about local QA.
-    elif mode == 'local':
-        print(
-            'WARNING: --unsafe-local-qa runs the agent-written verifier and actions as your '
-            'user in final QA. They can access your host files and credentials.',
-            file=sys.stderr,
-            flush=True,
-        )
+    check_agent(agent, headless)
+    validate_preview_mode(mode, unsafe_local_qa)  # Before the workspace exists.
     source = _source(source)
     executable = SUPPORTED_CLIS['anthropic' if agent == 'claude' else 'openai'].command
     binary = shutil.which(executable)
@@ -274,13 +181,12 @@ def build(
     (workspace / guide_name).write_text(guide, encoding='utf-8')
     remote = urlsplit(source).scheme in {'http', 'https'}
     child_env = authoring_env(agent, workspace)
-    preview = (
-        preview_channel(workspace, mode, unsafe_local_qa=unsafe_local_qa)
-        if headless
-        else nullcontext()
-    )
-    # The history copy lives only while the CLI runs.
-    with source_history(source, remote) as history, preview as channel:
+    # The history copy lives only while the CLI runs. The sandboxed CLI cannot reach a QA
+    # backend, so in both modes its QA requests go to this process through the channel.
+    with (
+        source_history(source, remote) as history,
+        preview_channel(workspace, mode, unsafe_local_qa=unsafe_local_qa) as channel,
+    ):
         prompt = (
             f'Read {guide_name}. Build one gym under envs/ from this source: {source!r}. '
             f'Run deepgym qa envs/<name> --mode {mode} for every QA check.'
@@ -291,17 +197,17 @@ def build(
                 ' To copy from the source host, use git clone -- URL or '
                 'curl -fsSL --proto =http,https -- URL.'
             )
-        argv = [str(Path(binary).absolute())]
-        if headless:
-            argv.extend(_headless_args(agent, source, mode, history))
+        argv = [
+            str(Path(binary).absolute()),
+            *sandbox_args(agent, source, mode, history, headless),
+        ]
         if agent == 'claude':
             argv.extend(['--effort', 'max'])
         else:
             argv.extend(['-c', 'model_reasoning_effort="ultra"'])
         argv.extend(['--', prompt])
         started = datetime.now(timezone.utc)
-        if channel:
-            child_env['DEEPGYM_BUILD_CHANNEL'] = channel
+        child_env['DEEPGYM_BUILD_CHANNEL'] = channel
         result = run_cli(argv, workspace, child_env, headless=headless)
     if headless:
         scrub = trace_scrubber(source, child_env)

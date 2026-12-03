@@ -104,11 +104,11 @@ def validate_preview_mode(mode: str, unsafe_local_qa: bool) -> None:
     if mode == 'local':
         if unsafe_local_qa is not True:
             raise ValueError(
-                'Headless --mode local runs agent-authored code on your host. '
+                '--mode local runs agent-authored code on your host. '
                 'Use a sandbox backend or pass --unsafe-local-qa for a trusted build.'
             )
     elif mode not in ('daytona', *PROVIDERS):
-        raise ValueError(f'Headless preview requires an explicit QA backend, got {mode!r}')
+        raise ValueError(f'QA preview requires an explicit QA backend, got {mode!r}')
 
 
 @contextlib.contextmanager
@@ -116,7 +116,7 @@ def preview_channel(workspace: Path, mode: str, *, unsafe_local_qa: bool = False
     """Serve only the selected backend and the fresh workspace's original envs directory."""
     validate_preview_mode(mode, unsafe_local_qa)
     if os.name != 'posix':
-        raise ValueError('Headless QA preview requires POSIX file descriptors and file locks')
+        raise ValueError('QA preview requires POSIX file descriptors and file locks')
     if mode == 'local':
         print(
             'WARNING: --unsafe-local-qa allows agent-authored verifiers and actions to run '

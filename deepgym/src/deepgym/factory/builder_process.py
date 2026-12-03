@@ -1,4 +1,4 @@
-"""Run the authoring CLI in its own process group and end every process it left behind."""
+"""Run the authoring CLI in its own process group and kill that group once the CLI exits."""
 
 from __future__ import annotations
 
@@ -45,8 +45,10 @@ def run_cli(
 
     A headless CLI gets its own session and its stdout is captured. An interactive one keeps
     the terminal: its group becomes the foreground group, as a shell would make it, and the
-    builder takes the terminal back afterwards. A process the CLI left running, which could
-    still write to the workspace, is killed before QA starts.
+    builder takes the terminal back afterwards. A process the CLI left running in its group
+    is killed before QA starts. Claude Code and Codex start each shell command in a group of
+    its own, so a command still running then survives and can write to the workspace. QA
+    reads the delivered copy, which no agent command can write.
     """
     if os.name != 'posix':
         raise ValueError('Building needs POSIX process groups to stop the CLI it starts')

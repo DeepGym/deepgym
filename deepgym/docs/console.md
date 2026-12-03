@@ -32,6 +32,10 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   reference. A run without a verdict keeps no score, says `has_verdict: false` and counts
   as an error. `GET /api/runs/stats` leaves it out of `mean_score` and `pass_rate`, which
   cover judged runs only (null when none was judged), and counts it in `no_verdict_count`.
+  With `?group_by=provider` its answer also has `providers`: the same totals for each
+  provider that has a matching run, by name, each row what `?provider=NAME` gives as
+  `current`. `providers` is null without the option. The route answers 422 for a query
+  parameter it does not know or one given twice, so a mistyped option is never ignored.
   `POST /api/runs` with `{"environments": ["coin_change"], "mode": "local"}` queues one run
   per environment and answers 202 with the runs, which share a `group_id`. Give
   `"solution"` to score that source in place of each reference, and read a run with

@@ -468,7 +468,76 @@ class TestRunStats:
         assert listed[unjudged.id]['score'] is None
         assert {run['environment_sha256'] for run in listed.values()} == {'h'}
 
-    @pytest.mark.parametrize('query', ['hours=0', 'hours=-1', 'status=nope'])
+    def test_group_by_provider_totals_each_provider_in_one_answer(self, tmp_path: Path) -> None:
+        store = RunStore(tmp_path / 'console.db')
+        spec = RunSpec(
+            environment='fizzbuzz', solution='pass', reference=True, environment_sha256='h'
+        )
+        result = RunResult(score=1.0, passed=True, output='', stderr='', exit_code=0,
+                           execution_time_ms=1.0, sandbox_id='sb')  # fmt: skip
+        half = result.model_copy(update={'score': 0.5, 'passed': False, 'exit_code': 1})
+        passed, failed = store.create_group([spec] * 2, 'docker', 'docker')
+        (crashed,) = store.create_group([spec], 'local', 'local')
+        store.complete(passed.id, result, 100.0)
+        store.complete(failed.id, half, 300.0)
+        store.fail(crashed.id, 'timeout', 'took too long', 50.0)
+        client = make_client(tmp_path)
+
+        stats = client.get('/api/runs/stats?group_by=provider').json()
+
+        # One row per provider with a run, by name, each the totals its own filter gives.
+        providers = stats['providers']
+        assert [row['provider'] for row in providers] == ['docker', 'local']
+        for row in providers:
+            alone = client.get(f'/api/runs/stats?provider={row["provider"]}').json()['current']
+            assert row == {'provider': row['provider'], **alone}
+        docker, local = providers
+        assert [docker[key] for key in ('runs', 'passed', 'mean_score', 'pass_rate')] == [
+            2, 1, 0.75, 0.5,
+        ]  # fmt: skip
+        assert (docker['mean_duration_ms'], local['errors'], local['no_verdict_count']) == (
+            200.0, 1, 1,
+        )  # fmt: skip
+        ungrouped = client.get('/api/runs/stats').json()
+        assert ungrouped['providers'] is None
+        assert stats == {**ungrouped, 'providers': providers}
+
+    def test_group_by_provider_keeps_the_window_and_the_filters(
+        self, stats_client: TestClient, tmp_path: Path
+    ) -> None:
+        store = RunStore(tmp_path / 'console.db')
+        spec = RunSpec(
+            environment='two_sum', solution='pass', reference=True, environment_sha256='h'
+        )
+        (old,) = store.create_group([spec], 'docker', 'docker')
+        with connect(tmp_path / 'console.db') as conn:
+            long_ago = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()
+            conn.execute('UPDATE runs SET created_at = ? WHERE id = ?', (long_ago, old.id))
+
+        ever = stats_client.get('/api/runs/stats?group_by=provider').json()
+        day = stats_client.get('/api/runs/stats?group_by=provider&hours=24').json()
+        one = stats_client.get('/api/runs/stats?group_by=provider&environment=fizzbuzz').json()
+
+        runs = [
+            {row['provider']: row['runs'] for row in stats['providers']}
+            for stats in (ever, day, one)
+        ]
+        # A provider with no run in the window, or none that matches the filters, has no row.
+        assert runs == [{'docker': 1, 'local': 5}, {'local': 3}, {'local': 3}]
+        assert day['providers'][0] == {'provider': 'local', **day['current']}
+
+    @pytest.mark.parametrize(
+        'query',
+        [
+            'hours=0',
+            'hours=-1',
+            'status=nope',
+            'group_by=environment',
+            'group_by=',
+            'groupby=provider',
+            'group_by=provider&group_by=provider',
+        ],
+    )
     def test_rejects_bad_queries(self, stats_client: TestClient, query: str) -> None:
         assert stats_client.get(f'/api/runs/stats?{query}').status_code == 422
 

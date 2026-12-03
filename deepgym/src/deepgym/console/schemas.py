@@ -260,6 +260,12 @@ class EnvironmentStats(RunTotals):
     environment: str
 
 
+class ProviderStats(RunTotals):
+    """Totals of the runs that ran on one provider."""
+
+    provider: str
+
+
 class ErrorTypeCount(BaseModel):
     """How many runs ended with one error_type."""
 
@@ -284,6 +290,9 @@ class RunStats(BaseModel):
     """Most common first."""
 
     environments: list[EnvironmentStats]
+    providers: list[ProviderStats] | None = None
+    """The same runs totalled per provider, by name, when asked for with
+    ``group_by=provider``; a provider none of them ran on has no row. None when not asked."""
 
 
 class EpisodeCreate(BaseModel):

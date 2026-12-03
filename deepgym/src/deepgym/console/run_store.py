@@ -7,6 +7,7 @@ import sqlite3
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from deepgym.compare import Attempt
@@ -14,6 +15,7 @@ from deepgym.console.db import connect, init_db, utc_now, verdict_columns
 from deepgym.console.schemas import (
     EnvironmentStats,
     ErrorTypeCount,
+    ProviderStats,
     RunDetail,
     RunGroup,
     RunGroupPage,
@@ -175,16 +177,20 @@ class RunStore:
         runs = [RunSummary.model_validate(dict(row)) for row in rows]
         return RunPage(runs=runs, total=total)
 
-    def stats(self, filters: dict[str, str | None], hours: int | None) -> RunStats:
+    def stats(
+        self, filters: dict[str, str | None], hours: int | None, *, by_provider: bool = False
+    ) -> RunStats:
         """Aggregate the runs matching every non-None filter, started in the last *hours*.
 
         Args:
             filters: Column -> value, as for :meth:`page`.
             hours: Window length; the window just before it is totalled too, for deltas.
                 None aggregates every run and has no previous window.
+            by_provider: Also total the window's runs per provider.
 
         Returns:
-            Totals, score histogram, error types and per-environment totals of the window.
+            Totals, score histogram, error types and per-environment totals of the window,
+            and its per-provider totals when asked for.
         """
         where, params = _where(filters)
         previous: tuple[str, list[str]] | None = None
@@ -197,11 +203,11 @@ class RunStore:
             )
             where, params = f'{where} AND created_at >= ?', [*params, start.isoformat()]
         with connect(self._path) as conn:
-            environments = conn.execute(
-                f'SELECT environment, {_TOTALS} FROM runs WHERE {where} '
-                'GROUP BY environment ORDER BY environment',
-                params,
-            ).fetchall()
+            environments = _totals_by(conn, 'environment', where, params)
+            providers = None
+            if by_provider:
+                rows = _totals_by(conn, 'provider', where, params)
+                providers = [ProviderStats.model_validate(row) for row in rows]
             error_types = conn.execute(
                 f'SELECT error_type, COUNT(*) AS count FROM runs WHERE {where} '
                 'AND error_type IS NOT NULL GROUP BY error_type ORDER BY count DESC, error_type',
@@ -220,7 +226,8 @@ class RunStore:
                 previous=_totals(conn, *previous) if previous else None,
                 score_bins=bins,
                 error_types=[ErrorTypeCount.model_validate(dict(row)) for row in error_types],
-                environments=[EnvironmentStats.model_validate(dict(row)) for row in environments],
+                environments=[EnvironmentStats.model_validate(row) for row in environments],
+                providers=providers,
             )
 
     def get(self, run_id: str) -> RunDetail | None:
@@ -299,3 +306,17 @@ def _totals(conn: sqlite3.Connection, where: str, params: Sequence[str]) -> RunT
     """Total the runs matching *where*."""
     row = conn.execute(f'SELECT {_TOTALS} FROM runs WHERE {where}', params).fetchone()
     return RunTotals.model_validate(dict(row))
+
+
+def _totals_by(
+    conn: sqlite3.Connection,
+    column: Literal['environment', 'provider'],
+    where: str,
+    params: Sequence[str],
+) -> list[dict[str, object]]:
+    """Total the runs matching *where* per value of *column*, in the order of its values."""
+    rows = conn.execute(
+        f'SELECT {column}, {_TOTALS} FROM runs WHERE {where} GROUP BY {column} ORDER BY {column}',
+        params,
+    )
+    return [dict(row) for row in rows]

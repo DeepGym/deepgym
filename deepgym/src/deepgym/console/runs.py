@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic_core import PydanticSerializationError
@@ -114,14 +114,27 @@ def list_runs(
     return runs.page(filters, offset, limit)
 
 
-@router.get('/stats', response_model=RunStats)
+@router.get(
+    '/stats',
+    response_model=RunStats,
+    dependencies=[
+        Depends(strict_query('status', 'environment', 'provider', 'group_id', 'hours', 'group_by'))
+    ],
+)
 def run_stats(
     runs: RunStoreDep,
     filters: RunFiltersDep,
     hours: int | None = Query(None, ge=1, le=24 * 365),
+    group_by: Literal['provider'] | None = None,
 ) -> RunStats:
-    """Aggregate runs matching every filter, started in the last *hours* (or ever)."""
-    return runs.stats(filters, hours)
+    """Aggregate runs matching every filter, started in the last *hours* (or ever). With
+    ``group_by=provider``, also total the same runs per provider, under ``providers``.
+
+    Raises:
+        HTTPException: 422 for an unknown or repeated query parameter, so a mistyped
+            ``group_by`` never answers as if it were not asked for.
+    """
+    return runs.stats(filters, hours, by_provider=group_by == 'provider')
 
 
 @router.get(

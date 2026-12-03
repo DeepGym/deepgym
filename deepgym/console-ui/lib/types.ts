@@ -242,7 +242,8 @@ export interface EpisodeSummary {
   id: string;
   environment: string;
   steps: number;
-  total_reward: number;
+  /** Null when no step verifier graded the steps: there is no step reward to add up, never a 0. */
+  total_reward: number | null;
   /** Null when recorded without a result, or its result has no verdict. */
   score: number | null;
   passed: boolean | null;

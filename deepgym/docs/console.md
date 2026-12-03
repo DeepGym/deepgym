@@ -69,11 +69,16 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   and null when no step verifier graded the trace: the session's 0.0 for such a step is a
   placeholder, not a reward. Older versions stored that 0.0, also for a trace imported
   without its step verifier's fingerprint; replaying an episode they recorded reads the
-  rewards from the trace stored with it. `total_reward` stays the sum as recorded, so it
-  is 0.0 for those episodes and for any trace no step verifier graded. An episode recorded
-  from a bare trajectory goes by the trajectory's `step_verified`. False, which a session
-  sets for an environment with no step verifier, stores no step reward. A trajectory that
-  doesn't say (built by hand, or by an older version) keeps its rewards as recorded.
+  rewards from the trace stored with it. An episode's `total_reward` is null too when no
+  step verifier graded its steps, in `GET /api/episodes` and on the episode: the sum of
+  those placeholders is not a reward. An episode recorded from a bare trajectory goes by
+  the trajectory's `step_verified`. False, which a session sets for an environment with no
+  step verifier, stores no step reward and gives no total. A trajectory that doesn't say
+  (built by hand, or by an older version) keeps its rewards and its total as recorded.
+  Older versions stored 0.0 as that total. The first time this version opens their
+  database it reads, from the trace stored with each episode, which ones no step verifier
+  graded. An episode they stored without a trace, or with a trace that no longer reads,
+  keeps its total as recorded, and so does one they record there later.
 
   `GET /api/episodes/{id}` returns the frames, the result and, under `trace`, the trace
   the episode was recorded from. It is the copy stored with that episode, not the merge of

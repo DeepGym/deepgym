@@ -333,17 +333,17 @@ def test_episode_recorded_from_a_trajectory_has_no_trace(client: TestClient, db:
     assert [f['content'] for f in detail['frames']] == ['form loaded', 'name typed', 'saved']
 
 
-def _holding_nan() -> str:
-    """A stored trace pydantic reads and SQLite's ``json_valid`` refuses, so no trace route
-    serves it."""
-    text = graded_trace().model_dump_json().replace('"exit_code":0', '"exit_code":NaN', 1)
-    assert Trace.model_validate_json(text).trace_id == 'trace0001'
+def _holding_nan(trace: Trace) -> str:
+    """The stored *trace* with a NaN in it: pydantic reads it and SQLite's ``json_valid``
+    refuses it, so no trace route serves it."""
+    text = trace.model_dump_json().replace('"exit_code":0', '"exit_code":NaN', 1)
+    assert Trace.model_validate_json(text).trace_id == trace.trace_id
     return text
 
 
 @pytest.mark.parametrize(
     'stored',
-    ['{"trace_id": "trace0001"', '{"trace_id": 1}', _holding_nan()],
+    ['{"trace_id": "trace0001"', '{"trace_id": 1}', _holding_nan(graded_trace())],
     ids=['broken_json', 'not_a_trace', 'nan'],
 )
 def test_episode_whose_stored_trace_does_not_read_replays_without_it(

@@ -78,7 +78,9 @@ agent's own actions took at least half the session's time (then it is the agent'
 `truncated`: its run was cut short). Anything else, a
 `SandboxDiedError` or a failed write included, is the agent's 0, and so is a failure the
 rule can't read. An interrupt on the host (Ctrl-C, an exit or a cancelled call) has no
-verdict, and it goes on to the caller. Sessions, verl's
+verdict, and it goes on to the caller. The rule covers stopping a CLI agent's processes
+once it has acted, too: a stop that times out or finds a process still alive is the
+agent's 0, and one the provider or the network failed has no verdict. Sessions, verl's
 multi-turn agent loop and Harbor's agent phase use this rule; the OpenRLHF endpoint
 grades once more what `is_infrastructure_failure` calls infrastructure.
 

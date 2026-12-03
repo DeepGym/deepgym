@@ -221,7 +221,8 @@ def execute_cli(
     Raises:
         SandboxError: If opt-in, namespace support, supervision, or cleanup is unavailable.
             A cleanup failure is not raised when an interrupt or the end of the sandbox's
-            lifetime ended the run: the run keeps that ending.
+            lifetime ended the run: the run keeps that ending. Raised, its cause is what
+            ended the run, or the first cleanup that failed after a run that ended well.
         ValueError: If the request changed since it was made and no longer passes
             :meth:`CliRequest.check_credentials`; nothing is staged then.
     """
@@ -342,12 +343,12 @@ def execute_cli(
         _redact_across(events, raw_events, scrub)  # A failed session stores what it observed.
         raise
     finally:
-        failures = []
+        failures: dict[str, Exception] = {}
         try:
             # Setup descendants also need teardown when staging exhausts the deadline.
             backend.stop_agent()
         except Exception as exc:
-            failures.append(f'Agent containment cleanup failed: {type(exc).__name__}')
+            failures['Agent containment cleanup'] = exc
         if launch_attempted and status is None:
             try:
                 _request_stop(backend, directory, 'cancelled')
@@ -360,13 +361,15 @@ def execute_cli(
                 else:
                     raise SandboxError('CLI supervisor cleanup was not acknowledged')
             except Exception as exc:
-                failures.append(f'CLI transport cleanup failed: {type(exc).__name__}')
+                failures['CLI transport cleanup'] = exc
         try:
             _checked(backend, f'rm -rf -- {directory}')
         except Exception as exc:
-            failures.append(f'CLI credential staging cleanup failed: {type(exc).__name__}')
+            failures['CLI credential staging cleanup'] = exc
         try:
-            summary = '; '.join(failures)
+            summary = '; '.join(
+                f'{what} failed: {type(exc).__name__}' for what, exc in failures.items()
+            )
             if failures and ended is not None and not isinstance(ended, Exception):
                 # An interrupt on the host is the caller's to see: an error raised here would
                 # take its place and be graded as the run's own ending.
@@ -375,11 +378,16 @@ def execute_cli(
             # the run keeps that ending, which the lifetime rule reads as it is.
             elif failures and not isinstance(ended, SandboxExpiredError):
                 # What ended the run stays the cause: it, not the cleanup, decides the verdict.
-                raise CliExecutionError(summary, (status or {}).get('cli_version')) from ended
+                # A run that ended as it should is decided by the first cleanup that failed,
+                # so a provider outage there has no verdict (see Session.finalize_cli).
+                raise CliExecutionError(summary, (status or {}).get('cli_version')) from (
+                    ended or next(iter(failures.values()))
+                )
         finally:
-            # An error holds this frame. Left in a name here it would hold itself, and with
-            # it the caller's session, until a garbage collection.
+            # An error holds this frame. Left in a name or in failures here it would hold
+            # itself, and with it the caller's session, until a garbage collection.
             ended = None
+            failures.clear()
 
 
 def _start(backend: SandboxBackend, worker: str, directory: str) -> None:

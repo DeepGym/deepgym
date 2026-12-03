@@ -677,6 +677,21 @@ class JobTotals(BaseModel):
     mean_score: float | None = None
     """Mean score of the judged episodes."""
 
+    usage: Usage | None = None
+    """Tokens the episodes' traces reported, added up as a trace adds up its steps; None
+    when none reported any, so unknown never reads as 0. A lower bound unless
+    ``usage_complete``."""
+
+    cost_usd: float | None = None
+    """What that usage cost. None when no episode has a cost, when one that reported usage
+    has none, or when not ``usage_complete``: a bill with a part unknown is no total."""
+
+    usage_complete: bool
+    """False when a finished episode's usage is not known to be whole: its trace flagged a
+    model call that reported none or only part (:attr:`deepgym.traces.Trace.usage_complete`),
+    or the episode kept no totals at all (see :attr:`JobEpisode.usage_complete`). An episode
+    that asked no model anything used nothing, so it never makes this false."""
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def pass_at_1(self) -> float | None:
@@ -740,6 +755,26 @@ class JobEpisode(BaseModel):
     duration_ms: float | None = None
     started_at: str | None = None
     finished_at: str | None = None
+    steps: int | None = None
+    """Steps its trace recorded, rejected actions included, as the trace's own row counts
+    them, and 0 for an episode that never got a session; None when the episode kept no
+    totals (see ``usage_complete``)."""
+
+    usage: Usage | None = None
+    """Tokens its trace reported (:attr:`deepgym.traces.Trace.usage`); None when it reported
+    none. A lower bound unless ``usage_complete``."""
+
+    cost_usd: float | None = None
+    """What that usage cost (:attr:`deepgym.traces.Trace.cost_usd`): None without a cost for
+    every part of it, and when not ``usage_complete``."""
+
+    usage_complete: bool | None = None
+    """The trace's own flag: False when a model call reported no usage or only part of it.
+    True as well, with no trace, for an episode that ended before its agent could ask a
+    model anything: its sandbox never started, or the UI stopped while it was queued. None
+    when the episode kept no totals: its trace has not ended, a single-turn attempt failed
+    outside its trace, the UI stopped while it ran, the totals could not be stored, or an
+    older deepgym stored it. Its trace, if any, still has what was recorded."""
 
     @computed_field  # type: ignore[prop-decorator]
     @property

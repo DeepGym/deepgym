@@ -13,7 +13,7 @@ from typing import NamedTuple
 from uuid import uuid4
 
 from deepgym.agents.base import TerminationReason
-from deepgym.console.db import connect, init_db, utc_now, verdict_columns
+from deepgym.console.db import JOB_TOKEN_COLUMNS, connect, init_db, utc_now, verdict_columns
 from deepgym.console.schemas import (
     JobCreate,
     JobDetail,
@@ -23,18 +23,32 @@ from deepgym.console.schemas import (
     JobSummary,
 )
 from deepgym.models import RunResult
+from deepgym.traces import Trace
 
 _JOB_COLUMNS = (
     'id, name, environments, agent, model, repeats, mode, provider, max_seconds, created_at, '
     'cancelled_at'
 )
+_TOKENS = ', '.join(JOB_TOKEN_COLUMNS)
 _EPISODE_COLUMNS = (
     'environment, repeat, status, trace_id, termination, score, passed, error_type, error, '
-    'duration_ms, started_at, finished_at'
+    f'duration_ms, started_at, finished_at, steps, {_TOKENS}, cost_usd, usage_complete'
 )
 _KEY = 'job_id = ? AND environment = ? AND repeat = ?'
 _FINISHED = "status IN ('completed', 'failed')"
-# Select list of JobTotals over a group of episodes; a job always has at least one.
+# An episode whose trace reported usage. Its token columns are all NULL without usage; with
+# it, only a part the provider left out (the reasoning tokens) is.
+_REPORTED = f'COALESCE({_TOKENS}) IS NOT NULL'
+# What an episode that ended before its agent could ask a model anything counted: no step
+# and no usage (its token and cost columns stay NULL), with none of it missing.
+_NO_MODEL_CALL = 'steps = 0, usage_complete = 1'
+# Finished episodes whose usage is not known to be whole: the trace flagged a model call, or
+# the episode kept no totals at all.
+_GAPS = f'SUM({_FINISHED} AND usage_complete IS NOT 1)'
+# Select list of JobTotals over a group of episodes; a job always has at least one. The
+# usage adds up as sum_usage adds a trace's steps: over the episodes that reported usage,
+# with a part unknown once one of them left it out, and no cost once one of them has none.
+# As on a trace, there is no cost either while some usage is missing.
 _TOTALS = (
     'COUNT(*) AS episode_count, '
     f'SUM({_FINISHED}) AS finished, '
@@ -44,7 +58,14 @@ _TOTALS = (
     f'SUM({_FINISHED} AND score IS NOT NULL) AS judged, '
     'SUM(passed IS 1) AS passed, '
     f'SUM({_FINISHED} AND score IS NULL) AS no_verdict, '
-    'AVG(score) AS mean_score'
+    'AVG(score) AS mean_score, '
+    + ''.join(
+        f'CASE WHEN SUM({_REPORTED} AND {name} IS NULL) = 0 THEN SUM({name}) END AS {name}, '
+        for name in JOB_TOKEN_COLUMNS
+    )
+    + f'CASE WHEN {_GAPS} = 0 AND SUM({_REPORTED} AND cost_usd IS NULL) = 0 '
+    'THEN SUM(cost_usd) END AS cost_usd, '
+    f'{_GAPS} = 0 AS usage_complete'
 )
 
 
@@ -102,6 +123,28 @@ class JobStore:
         """Record the id of the trace an episode is written to."""
         with connect(self._path) as conn:
             conn.execute(f'UPDATE job_episodes SET trace_id = ? WHERE {_KEY}', (trace_id, *key))
+
+    def record_totals(self, key: EpisodeKey, trace: Trace) -> None:
+        """Record what an episode's *trace* counted: its steps, the tokens its model calls
+        reported, what they cost and whether any call's usage is missing (``Trace.usage``,
+        ``cost_usd`` and ``usage_complete``). No tokens when the trace reported none."""
+        usage = trace.usage
+        tokens = dict.fromkeys(JOB_TOKEN_COLUMNS) if usage is None else usage.model_dump()
+        with connect(self._path) as conn:
+            conn.execute(
+                'UPDATE job_episodes SET steps = ?, cost_usd = ?, usage_complete = ?, '
+                f'{", ".join(f"{name} = ?" for name in JOB_TOKEN_COLUMNS)} WHERE {_KEY}',
+                (len(trace.steps), trace.cost_usd, trace.usage_complete)
+                + tuple(tokens[name] for name in JOB_TOKEN_COLUMNS)
+                + key,
+            )
+
+    def record_no_model_call(self, key: EpisodeKey) -> None:
+        """Record that an episode ended before its agent could ask a model anything, such as
+        one whose sandbox never started: it took no step and used nothing, and no usage is
+        missing, so it leaves its job's totals whole."""
+        with connect(self._path) as conn:
+            conn.execute(f'UPDATE job_episodes SET {_NO_MODEL_CALL} WHERE {_KEY}', key)
 
     def complete(
         self,
@@ -167,9 +210,14 @@ class JobStore:
         return jobs[0] if jobs else None
 
     def fail_unfinished(self) -> int:
-        """Fail episodes a previous console process left queued or running; return how many."""
+        """Fail episodes a previous console process left queued or running; return how many.
+
+        A queued one never started, so it is recorded as having asked no model anything. A
+        running one keeps no totals: what its agent used by then is not known.
+        """
         # ponytail: assumes one console process per database file, as RunStore does.
         with connect(self._path) as conn:
+            conn.execute(f"UPDATE job_episodes SET {_NO_MODEL_CALL} WHERE status = 'queued'")
             cursor = conn.execute(
                 "UPDATE job_episodes SET status = 'failed', error_type = 'interrupted', "
                 "error = 'The DeepGym UI stopped before this episode finished.', finished_at = ? "
@@ -213,9 +261,9 @@ class JobStore:
         order = {name: index for index, name in enumerate(job.environments)}
         return JobDetail(
             **job.model_dump(),
-            episodes=[JobEpisode.model_validate(dict(row)) for row in episodes],
+            episodes=[JobEpisode.model_validate(_fields(row)) for row in episodes],
             environment_stats=sorted(
-                (JobEnvironmentStats.model_validate(dict(row)) for row in stats),
+                (JobEnvironmentStats.model_validate(_fields(row)) for row in stats),
                 key=lambda row: order[row.environment],
             ),
         )
@@ -232,6 +280,14 @@ def _summaries(
         params,
     ).fetchall()
     return [
-        JobSummary.model_validate({**row, 'environments': json.loads(row['environments'])})
-        for row in map(dict, rows)
+        JobSummary.model_validate({**_fields(row), 'environments': json.loads(row['environments'])})
+        for row in rows
     ]
+
+
+def _fields(row: sqlite3.Row) -> dict[str, object]:
+    """Return *row* as model fields: its token columns as one ``usage``, None without tokens."""
+    fields = dict(row)
+    tokens = {name: fields.pop(name) for name in JOB_TOKEN_COLUMNS}
+    fields['usage'] = tokens if any(count is not None for count in tokens.values()) else None
+    return fields

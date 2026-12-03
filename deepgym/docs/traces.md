@@ -142,15 +142,29 @@ in the trace depends on the agent:
   verdict (`error_type` `model_mismatch`). The one exception is a safety reroute after
   the first model output (any reasoning, message or action), which is scored; see
   [Which model answered](agent-harnesses.md#which-model-answered).
+- **The files a desktop episode changed:** a computer-use agent saves its work through
+  the applications on the desktop, so no action names the file. `trace.files_changed`
+  lists the regular files under the agent's home and the work directory that were
+  created, changed (another size or modification time) or deleted between the end of
+  setup and the first `score()`, sorted by path. Each entry has the `path`, the `change`
+  (`created`, `changed` or `deleted`) and `size_bytes` (null for a deleted file). No
+  file contents are recorded, links are not followed, and everything that changed there
+  is listed, so the applications' own settings and cache files can be in it too. It is
+  recorded for desktop episodes only. It is empty when nothing changed, and null when
+  the files were not compared: not a desktop episode, never scored, or the files could
+  not be listed. In that last case `trace.files_unlisted` has the error, which never
+  fails the episode or changes its grade. Whole-trace exports carry both fields (a JSONL
+  row, the `trace` column of a Parquet row, ATIF's `extra.deepgym`); `--rows rl` rows do
+  not.
 
-Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.6); schema 1.0
-to 1.5 traces still load and export, without weight versions, 1.0 to 1.4 traces also
-without the models that answered, 1.0 to 1.3 traces also without messages outside steps,
-1.0 to 1.2 traces also without the final reply, and 1.0 and 1.1 traces also without usage.
-A deepgym release from before a schema version does not read its traces. Docker and Apple
-container report the image digest from the container, and Daytona from its snapshot;
-images Daytona builds, Modal, E2B and the local backend give a `digest_unavailable` reason
-instead.
+Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.7); schema 1.0
+to 1.6 traces still load and export, without the files a desktop episode changed, 1.0 to
+1.5 traces also without weight versions, 1.0 to 1.4 traces also without the models that
+answered, 1.0 to 1.3 traces also without messages outside steps, 1.0 to 1.2 traces also
+without the final reply, and 1.0 and 1.1 traces also without usage. A deepgym release from
+before a schema version does not read its traces. Docker and Apple container report the
+image digest from the container, and Daytona from its snapshot; images Daytona builds,
+Modal, E2B and the local backend give a `digest_unavailable` reason instead.
 
 ## On disk
 

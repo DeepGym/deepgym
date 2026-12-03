@@ -16,6 +16,7 @@ from deepgym import DeepGym
 from deepgym.cli import main
 from deepgym.console.episode_store import record_episode
 from deepgym.exceptions import DeepGymError
+from deepgym.file_listing import ChangedFile
 from deepgym.models import Action, MultiTurnEnvironment, Trajectory
 from deepgym.traces import (
     AgentMeta,
@@ -333,6 +334,29 @@ class TestExporters:
         assert report.written == 1
         _check_golden(out / 'trace0001.json', 'atif/trace0001.json')
         assert (out / 'images' / 'trace0001' / 'reset.png').read_bytes() == PNG
+
+    def test_changed_files_travel_with_the_whole_trace_and_add_no_column(
+        self, tmp_path: Path
+    ) -> None:
+        pytest.importorskip('pyarrow.parquet')
+        saved = ChangedFile(path='/home/dgagent/Desktop/a.xlsx', change='created', size_bytes=9)
+        trace = graded_trace().model_copy(update={'files_changed': (saved,)})
+
+        export_traces([trace], 'jsonl', tmp_path / 'traces.jsonl')
+        export_traces([trace], 'parquet', tmp_path / 'traces.parquet')
+        export_traces([trace], 'atif', tmp_path / 'atif')
+        export_traces([trace], 'jsonl', tmp_path / 'rl.jsonl', rows='rl')
+        export_traces([trace], 'parquet', tmp_path / 'rl.parquet', rows='rl')
+
+        (whole,) = _jsonl(tmp_path / 'traces.jsonl')
+        (summary,) = _rows(tmp_path / 'traces.parquet', 'parquet')
+        document = json.loads((tmp_path / 'atif' / 'trace0001.json').read_text())
+        assert Trace.model_validate(whole) == trace
+        assert Trace.model_validate_json(summary['trace']) == trace
+        assert document['extra']['deepgym']['files_changed'] == [saved.model_dump()]
+        rl_rows = [_rows(tmp_path / f'rl.{fmt}', fmt)[0] for fmt in ('jsonl', 'parquet')]
+        for row in (summary, *rl_rows):
+            assert not {'files_changed', 'files_unlisted'} & row.keys()
 
     @pytest.mark.parametrize(
         'make', [graded_trace, crashed_trace, unjudged_trace, _turn_of_two_replies, _versioned]

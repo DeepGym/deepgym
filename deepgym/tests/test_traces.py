@@ -18,6 +18,7 @@ from deepgym import ComputerUseEnvironment, DeepGym
 from deepgym.adversarial import grading_fingerprint
 from deepgym.console.episode_store import EpisodeStore, record_episode
 from deepgym.exceptions import ActionError, DeepGymError, SandboxError, VerifierError
+from deepgym.file_listing import LISTING_SCRIPT, ChangedFile, FileStat, parse_listing
 from deepgym.models import Action, Environment, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.sandboxes import SandboxImage
 from deepgym.session import LOCAL_IMAGE, LocalBackend, Session
@@ -141,6 +142,43 @@ class _InterruptedScreenshots(_FailingScreenshots):
             raise KeyboardInterrupt from None
 
 
+class _ListedDesktop(_FailingScreenshots):
+    """A 'desktop' that lists its own temp folder the way a sandbox lists its folders. Once
+    *listings* of them are done, the next one fails with *failure*."""
+
+    listings = 2
+    failure: Exception = SandboxError('listing failed')
+
+    def list_files(self) -> dict[str, FileStat]:
+        """List the temp folder with LISTING_SCRIPT, or fail when no listing is left."""
+        self.listings -= 1
+        if self.listings < 0:
+            raise self.failure
+        done = subprocess.run(
+            [sys.executable, '-I', '-c', LISTING_SCRIPT, str(self._dir)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return parse_listing(done.stdout)
+
+
+# A desktop task with files from setup and no step verifier, which would add a file of its own.
+SAVE_ENV = WRITE_ENV.model_copy(
+    update={
+        'step_verifier_code': '',
+        'files': {'draft.txt': 'x', 'notes.txt': 'old', 'same.txt': 's'},
+    }
+)
+# What an agent does to SAVE_ENV's files: one made, one grown to 8 bytes, one deleted.
+SAVE = Action(
+    action_type='bash', content='echo hello > out.txt && echo more >> notes.txt && rm draft.txt'
+)
+# The grade of an episode that takes SAVE (score, passed, error type), whether or not its
+# files could be listed.
+SAVED = (1.0, True, None)
+
+
 def _desktop_trace(
     env: MultiTurnEnvironment,
     *,
@@ -243,6 +281,14 @@ class TestSchema:
         trace = Trace.model_validate({**older, 'schema_version': '1.5'})
 
         assert trace == graded_trace().model_copy(update={'schema_version': '1.5'})
+
+    @pytest.mark.parametrize('version', ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6'])
+    def test_a_trace_from_before_changed_files_loads_without_them(self, version: str) -> None:
+        older = graded_trace().model_dump(exclude={'files_changed', 'files_unlisted'})
+
+        trace = Trace.model_validate({**older, 'schema_version': version})
+
+        assert (trace.files_changed, trace.files_unlisted) == (None, None)
 
     def test_non_finite_case_timing_survives_a_round_trip(self) -> None:
         result = RunResult.model_validate_json(
@@ -569,7 +615,7 @@ class TestProvenance:
 
         provenance = trace.provenance
         head = subprocess.run(['git', '-C', str(SRC), 'rev-parse', 'HEAD'], capture_output=True)
-        assert trace.schema_version == '1.6'
+        assert trace.schema_version == '1.7'
         assert provenance.deepgym_version == deepgym.__version__
         assert provenance.deepgym_commit == (head.stdout.decode().strip() or None)
         assert (provenance.deepgym_commit, provenance.deepgym_dirty) == deepgym_checkout()
@@ -581,7 +627,7 @@ class TestProvenance:
         (parquet,) = pq.read_table(tmp_path / 'traces.parquet').to_pylist()
         atif = json.loads((tmp_path / 'atif' / f'{trace.trace_id}.json').read_text())
         for exported in (jsonl, json.loads(parquet['trace']), atif['extra']['deepgym']):
-            assert exported['schema_version'] == '1.6'
+            assert exported['schema_version'] == '1.7'
             assert Provenance.model_validate(exported['provenance']) == provenance
 
     def test_git_checkout(self, tmp_path: Path) -> None:
@@ -1180,6 +1226,94 @@ class TestCapture:
         assert (second.reward, second.step_verifier) == (None, None)
         assert second.observation.screenshot is not None and second.observation.done
 
+    def test_a_desktop_episode_records_the_files_it_changed(self, tmp_path: Path) -> None:
+        tr = _desktop_trace(
+            SAVE_ENV, screenshots=3, path=tmp_path / 't.jsonl', backend=_ListedDesktop
+        )
+        backend = tr._session._backend
+
+        with tr:
+            tr.start()
+            tr.step(SAVE)
+            result = tr.score()
+            tr.score()  # a later grade compares nothing again
+
+        assert (result.score, result.passed, result.error_type) == SAVED
+        trace = load_trace(tr.path)
+        assert trace == tr.trace
+        assert trace.files_changed == (
+            ChangedFile(path=str(backend._dir / 'draft.txt'), change='deleted', size_bytes=None),
+            ChangedFile(path=str(backend._dir / 'notes.txt'), change='changed', size_bytes=8),
+            ChangedFile(path=str(backend._dir / 'out.txt'), change='created', size_bytes=6),
+        )
+        assert (trace.files_unlisted, backend.listings) == (None, 0)
+        assert read_summary(tr.path) == TraceSummary.of(trace)
+
+    def test_a_desktop_episode_that_changed_no_file_records_none(self, tmp_path: Path) -> None:
+        tr = _desktop_trace(
+            SAVE_ENV, screenshots=3, path=tmp_path / 't.jsonl', backend=_ListedDesktop
+        )
+
+        with tr:
+            tr.start()
+            tr.step(Action(action_type='bash', content='cat notes.txt'))
+            tr.score()
+
+        trace = load_trace(tr.path)
+        assert trace == tr.trace
+        assert (trace.files_changed, trace.files_unlisted) == ((), None)
+
+    @pytest.mark.parametrize('listings', [0, 1], ids=['at_the_start', 'at_scoring'])
+    @pytest.mark.parametrize(
+        'failure',
+        [SandboxError('listing failed'), ConnectionError('reset')],
+        ids=['sandbox_error', 'provider_error'],
+    )
+    def test_a_listing_that_fails_never_fails_the_episode(
+        self, tmp_path: Path, listings: int, failure: Exception
+    ) -> None:
+        tr = _desktop_trace(
+            SAVE_ENV, screenshots=3, path=tmp_path / 't.jsonl', backend=_ListedDesktop
+        )
+        backend = tr._session._backend
+        backend.listings, backend.failure = listings, failure
+
+        with tr:
+            tr.start()
+            tr.step(SAVE)
+            result = tr.score()
+
+        assert (result.score, result.passed, result.error_type) == SAVED
+        trace = load_trace(tr.path)
+        assert trace == tr.trace
+        assert (trace.files_changed, trace.error) == (None, None)
+        assert trace.files_unlisted == f'{type(failure).__name__}: {failure}'
+        assert backend.listings == -1  # one failure, and no listing after it
+        assert read_summary(tr.path) == TraceSummary.of(trace)
+
+    def test_a_desktop_episode_never_scored_compares_no_files(self, tmp_path: Path) -> None:
+        tr = _desktop_trace(
+            SAVE_ENV, screenshots=3, path=tmp_path / 't.jsonl', backend=_ListedDesktop
+        )
+
+        with tr:
+            tr.start()
+            tr.step(SAVE)
+
+        trace = load_trace(tr.path)
+        assert (trace.files_changed, trace.files_unlisted) == (None, None)
+        assert tr._session._backend.listings == 1
+
+    def test_an_episode_without_a_desktop_lists_no_files(self, dg: DeepGym) -> None:
+        with dg.trace(WRITE_ENV, AGENT) as tr:
+            tr.start()
+            tr.step(Action(action_type='bash', content='echo hello > out.txt'))
+            tr.score()
+
+        trace = load_trace(tr.path)
+        assert trace == tr.trace
+        assert (trace.files_changed, trace.files_unlisted) == (None, None)
+
     def test_replay_gives_a_failed_step_no_reward(self, dg: DeepGym) -> None:
         verifier = 'import os\nprint(0.5 if os.environ["STEP_NUMBER"] == "1" else "garbage")\n'
         env = WRITE_ENV.model_copy(update={'step_verifier_code': verifier})
@@ -1379,6 +1513,24 @@ class TestReadSummary:
         closing = (TraceMessage(role='assistant', content='I will not.'),)
         trace = graded_trace().model_copy(update={'unattached_messages': closing})
         path = write_trace(trace, tmp_path / 'closing.jsonl')
+
+        assert load_trace(path) == trace
+        assert read_summary(path) == TraceSummary.of(trace)
+
+    @pytest.mark.parametrize(
+        'files',
+        [
+            {'files_changed': (ChangedFile(path='/h/a.xlsx', change='created', size_bytes=9),)},
+            {'files_changed': ()},
+            {'files_unlisted': 'SandboxError: listing failed'},
+        ],
+        ids=['changed', 'none_changed', 'unlisted'],
+    )
+    def test_written_trace_with_what_is_known_of_changed_files(
+        self, files: dict[str, object], tmp_path: Path
+    ) -> None:
+        trace = graded_trace().model_copy(update=files)
+        path = write_trace(trace, tmp_path / 'files.jsonl')
 
         assert load_trace(path) == trace
         assert read_summary(path) == TraceSummary.of(trace)

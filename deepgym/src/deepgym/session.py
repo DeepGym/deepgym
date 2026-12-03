@@ -49,6 +49,7 @@ from deepgym.exceptions import (
     VerifierError,
     is_infrastructure_failure,
 )
+from deepgym.file_listing import LISTING_SCRIPT, FileStat, parse_listing
 from deepgym.judge import (
     DEADLINE_GRACE_S,
     RUNTIME_FILE,
@@ -124,7 +125,8 @@ _PROTECTED_PATHS = tuple(
         SANDBOX_ROOT, _STAGING_DIR, _VERIFIER_DIR, _RUNTIME_DIR, _NETNS,
     )
 )  # fmt: skip
-# Seconds to take over, pack or unpack a work directory (it may be large).
+# Seconds to take over, pack or unpack a work directory, or to list it with the agent's
+# home (they may be large).
 _TRANSFER_TIMEOUT_S = 600
 # Largest gzipped work directory archive_workdir hands back; it is held in memory.
 _MAX_ARCHIVE_BYTES = 256 << 20
@@ -245,6 +247,17 @@ class SessionBackend(Protocol):
 
     def booted_image(self) -> SandboxImage:
         """Return the image the sandbox booted and its digest (see :class:`Sandbox`)."""
+        ...
+
+    def list_files(self) -> dict[str, FileStat]:
+        """List the regular files under the work directory and the agent's home, by absolute
+        path (see :data:`~deepgym.file_listing.LISTING_SCRIPT`). A backend class of the
+        caller's own may leave it out; a session then lists no files.
+
+        Raises:
+            DeepGymError: If the backend lists no files, as the local backend does.
+            SandboxError: If the listing fails or comes back cut.
+        """
         ...
 
     def close(self) -> None:
@@ -378,6 +391,10 @@ class LocalBackend:
     def act(self, action: Action) -> None:
         """Refuse: the local backend has no display."""
         raise DeepGymError('GUI actions need the Daytona backend')
+
+    def list_files(self) -> dict[str, FileStat]:
+        """Refuse: only a sandbox lists files; the local backend runs no desktop episode."""
+        raise DeepGymError('This backend does not list files')
 
     def screenshot(self) -> str:
         """Refuse: the local backend has no display."""
@@ -924,6 +941,32 @@ class SandboxBackend:
         if done.exit_code != 0:
             raise SandboxError(f'Failed to write {path}: {done.output}')
 
+    def list_files(self) -> dict[str, FileStat]:
+        """List the regular files under the work directory and the agent's home.
+
+        Root reads their paths, sizes and modification times, never their contents. It
+        lists no link and enters no linked folder (see
+        :data:`~deepgym.file_listing.LISTING_SCRIPT`).
+
+        Returns:
+            The size and modification time of each file, by absolute path.
+
+        Raises:
+            SandboxError: If the listing fails, or comes back cut or with anything else in
+                it: a listing that lost files is an error, never a shorter list.
+            TimeoutError: If it takes more than ``_TRANSFER_TIMEOUT_S`` seconds.
+        """
+        folders = shlex.join((self._workdir, _AGENT_HOME))
+        listed = self._sandbox.exec(
+            trusted(f'{self.python} -I -S -c {shlex.quote(LISTING_SCRIPT)} {folders}'),
+            env=self._clear,
+            timeout=_TRANSFER_TIMEOUT_S,
+        )
+        try:
+            return parse_listing(_checked('The file listing', listed))
+        except ValueError as exc:
+            raise SandboxError(f'Could not read the file listing: {exc}') from exc
+
     def verify(self, code: str, timeout: int, env: dict[str, str] | None = None) -> VerifierOutput:
         """Run verifier *code* as the verifier user, from a file only that user can read.
 
@@ -1216,6 +1259,28 @@ class Session:
     def booted_image(self) -> SandboxImage:
         """Return the image the backing sandbox booted and its digest, or why there is none."""
         return self._backend.booted_image()
+
+    def list_files(self) -> dict[str, FileStat]:
+        """List the regular files of the sandbox's work directory and agent home (see
+        :meth:`SandboxBackend.list_files`), to tell what an episode changed on disk.
+
+        Returns:
+            The size and modification time of each file, by absolute path.
+
+        Raises:
+            DeepGymError: If the session is closed or its backend does not list files.
+            SandboxError: If the listing fails or comes back cut.
+        """
+        with self._lock:
+            self._check_open()
+            # Only a sandbox lists files, and a backend class of the caller's own may be
+            # older than `list_files`.
+            listing: Callable[[], dict[str, FileStat]] | None = getattr(
+                self._backend, 'list_files', None
+            )
+            if listing is None:
+                raise DeepGymError('This backend does not list files')
+            return listing()
 
     def start(self) -> Observation:
         """Write files, start the desktop, run setup, and return the first observation.

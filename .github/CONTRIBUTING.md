@@ -59,17 +59,30 @@ tells you if it works. Also check that an obviously wrong solution scores below 
 Releases are tag-driven. Between releases `main` carries a development version such as
 `0.7.0.dev0`, so a checkout of `main` never reports the version of a release. To release,
 set `version` in `pyproject.toml` and `__version__` in `src/deepgym/__init__.py` to the
-release number, then push a `v*` tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). After
-the release, set both to the next development version. Branch pushes and PRs run CI only;
-a tag also publishes to PyPI, and fails if the tag isn't the built version or that version
-is already on PyPI.
+release number, and run `python scripts/fold_changelog.py X.Y.Z` from `deepgym/`: it
+writes the changelog fragments into `CHANGELOG.md` as the `## X.Y.Z (date)` section and
+deletes them. Merge that, then push a `v*` tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+After the release, set both to the next development version. Branch pushes and PRs run CI
+only; a tag also publishes to PyPI, and fails if the tag isn't the built version, that
+version is already on PyPI, `CHANGELOG.md` has no section for it, or a fragment is left in
+`changelog.d/`.
 
 ## Submitting changes
 
 1. Fork the repo and create a branch (`feat/...`, `fix/...`, `docs/...`).
 2. Make the change with tests.
-3. Run `pytest` and `ruff`.
-4. Open a PR that says what changed and how you tested it.
+3. Add a changelog fragment, a new file `deepgym/changelog.d/<short-name>.md`, instead of
+   editing `CHANGELOG.md`, so open PRs don't conflict over it. It holds one or more
+   `### Added`, `### Changed` or `### Fixed` headings, each with its bullets:
+
+   ```markdown
+   ### Fixed
+
+   - `deepgym run` exits 2 when the run got no verdict.
+   ```
+
+4. Run `pytest` and `ruff`.
+5. Open a PR that says what changed and how you tested it.
 
 Before we can merge your first PR, you'll need to sign our
 [Contributor Assignment Agreement](CLA.md). A bot comments on your PR with a link.

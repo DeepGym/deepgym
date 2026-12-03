@@ -183,9 +183,9 @@ def _build_parser() -> argparse.ArgumentParser:
     build_p.add_argument('source', help='Local source file or directory, or an HTTP(S) source URL')
     build_p.add_argument(
         '--agent',
-        choices=['claude', 'codex'],
+        metavar='{claude,codex}',  # The builder checks the name, to say why it refuses one.
         required=True,
-        help='Installed coding CLI to launch: Claude Code or Codex',
+        help='Installed coding CLI to launch: Claude Code, or Codex with --headless',
     )
     build_p.add_argument('--headless', action='store_true', help='Record a noninteractive session')
     build_p.add_argument(
@@ -778,15 +778,20 @@ def _cmd_new(args: argparse.Namespace) -> None:
 
 def _cmd_build(args: argparse.Namespace) -> None:
     from deepgym.factory.builder import build
+    from deepgym.factory.builder_sandbox import AgentRefusedError
 
-    report = build(
-        args.source,
-        args.agent,
-        args.out,
-        headless=args.headless,
-        mode=args.mode,
-        unsafe_local_qa=args.unsafe_local_qa,
-    )
+    try:
+        report = build(
+            args.source,
+            args.agent,
+            args.out,
+            headless=args.headless,
+            mode=args.mode,
+            unsafe_local_qa=args.unsafe_local_qa,
+        )
+    except AgentRefusedError as exc:
+        print(f'Error: {exc}', file=sys.stderr)
+        sys.exit(64)  # EX_USAGE: no build starts this CLI, or this mode of it.
     print(
         'A passing gate means the automated checks passed. The builder never approves a gym.\n'
         'Mutants are a finite set. A verifier that checks only a sum, a count, or a key set '

@@ -10,20 +10,23 @@ deepgym build ./repo --agent claude
 deepgym build ./workflow-export --agent codex --headless --out ./workflow-build
 ```
 
-The default opens the agent in your terminal. The builder creates a new workspace outside
+The default opens Claude Code in your terminal. Codex builds only with `--headless`
+(see [Agent sandbox](#agent-sandbox)). The builder creates a new workspace outside
 the source. From inside the source directory, the default is a new sibling.
 The agent receives the source path or HTTP(S) URL and a packaged authoring guide.
-Interactive and headless builds request `max` effort from Claude Code and `ultra`
+Builds request `max` effort from Claude Code and `ultra`
 from Codex. Choose a Codex model that supports `ultra`. DeepGym
 sets no turn limit or wall-clock timeout on the authoring session.
 The agent writes the gym under `envs/<name>/` and records the historical evidence
 in `SOURCE.md` at the workspace root, beside `envs/`. For a repo task, review
 the before revision, the later human fix and what the solver could see at the time.
 
-The CLI runs in its own process group. When it exits, DeepGym kills that group, so no
-process the agent started keeps running. DeepGym then copies the gym and `SOURCE.md`
-into a new folder beside the workspace, named like `WORKSPACE-gym-XXXX`. The agent
-cannot write to that folder. DeepGym prints the gym path there and runs QA on it.
+The CLI runs in its own process group, and DeepGym kills that group when the CLI exits.
+That does not stop a shell command that is still running: both CLIs start each command
+in a process group of its own. Such a command can still write to the workspace. DeepGym
+then copies the gym and `SOURCE.md` into a new folder beside the workspace, named like
+`WORKSPACE-gym-XXXX`. No agent command can write to that folder, so it is out of reach
+of a command that kept running. DeepGym prints the gym path there and runs QA on it.
 Review and approve that copy, not the gym in the workspace.
 QA uses Docker by default. `--mode local` runs the authored verifier and any
 multi-turn actions as your user. Use that mode only with inputs and code you trust.
@@ -67,7 +70,8 @@ the grand total while assigning amounts to the wrong accounts. Even when all aut
 controls pass, the builder reports `INCONCLUSIVE`, lists the uncovered output and exits
 **3**. Review `verifier.py` and add discriminating `must_zero` controls before approving.
 The command exits 1 for a failed gate or agent error, 2 for other skipped or inconclusive
-evidence, and 64 for invalid command-line usage. The workspace remains available after failure.
+evidence, and 64 for invalid command-line usage, which includes an agent or build mode the
+builder refuses. The workspace remains available after failure.
 
 Stopping a `--headless` build stops its agent. Ctrl-C, SIGTERM, SIGHUP (a closed terminal) and
 SIGQUIT each kill the CLI's process group and end the command with exit code 130. A signal
@@ -83,17 +87,35 @@ finite set. A verifier that checks only a sum, a count, or a key set can still p
 while accepting the wrong values. The builder never approves a gym. A person must
 read `verifier.py` before running `deepgym qa --approve`.
 
-### Headless permissions
+### Agent sandbox
 
-Both CLIs start in the new workspace. DeepGym passes ordinary runtime and login
-settings and at most one provider key for the selected CLI. Existing CLI login
-files are available. Run in an account whose readable files the agent may inspect.
+The builder starts a CLI only in a sandbox the agent cannot widen: writes stay in the
+workspace, its shell reaches the source host at most, and the commands it runs never get
+the provider key. The CLI starts in the new workspace. DeepGym passes ordinary runtime
+and login settings and at most one provider key for the selected CLI. Existing CLI login
+files are available. Neither sandbox limits what a command can read, so run in an
+account whose readable files the agent may inspect.
 
-- **Claude Code** uses `acceptEdits` and requires its shell sandbox, with no
-  unsandboxed fallback. Shell writes are limited to the workspace and Claude's
-  temporary area. The builder allows scaffolding and QA commands, and Git log,
-  show, ls-tree and rev-parse. Claude Code keeps the provider key for its own
-  requests and removes it from its shell, hook and MCP processes.
+- **Claude Code** gets the same sandbox in a terminal and headless. It starts without
+  your user, project and local settings, so their hooks, permission rules and MCP
+  servers do not apply, and neither does a model or login helper set there. Its shell
+  sandbox is required, with no unsandboxed fallback. Shell writes are limited to the
+  workspace and Claude's temporary area, and a host other than the source host is
+  refused without asking. The file tools read a local source and edit the workspace
+  without asking, and refuse to write anywhere else. The builder allows scaffolding
+  and QA commands, and Git log, show, ls-tree and rev-parse. Claude Code keeps the
+  provider key for its own requests and removes it from its shell, hook and MCP
+  processes. Tested with Claude Code 2.1.334. An older release may ignore the two
+  settings that refuse other hosts and outside edits, and ask you instead.
+- **In a terminal**, Claude Code first asks whether you trust the workspace folder,
+  and its default answer is no. Inside a Git repository that question covers the whole
+  repository. Claude Code then asks you before any command the builder did not allow,
+  before a file tool reads outside the workspace and the source, and before an edit to
+  a file that Git or Claude Code would later run or load from the workspace, such as a
+  Git hook or `.mcp.json`. A command you approve still runs in the sandbox. Headless,
+  all three are refused. The agent cannot write Claude Code settings files in either
+  mode. The sandbox holds the agent, not you: a command you type after `!` runs
+  outside it.
 - **Git history.** A repository's config can name programs that Git log and show
   run. For a local source inside a Git repository, the builder clones that
   repository without a checkout or submodules into a temporary folder, which it
@@ -107,16 +129,21 @@ files are available. Run in an account whose readable files the agent may inspec
   repository's filter drivers, and `--output` is denied, because it writes files.
   For an HTTP(S) source Claude may also run
   `curl -fsSL --proto =http,https -- URL` and WebFetch on the source host.
-- **Codex** uses a permission profile that makes the workspace its only
-  writable root; its temporary directory is the workspace's `.tmp`. Its shell has
-  no network for a local source. For an HTTP(S) source, Codex's network proxy
-  allows only the source host. Its shell gets only the path, home, temporary
-  directory and workspace QA settings.
+- **Codex** builds only with `--headless`. Its terminal UI always loads your own
+  Codex config, command rules and MCP servers, and no option leaves them out. Each
+  one opened the sandbox when we tried it: a command your rules allow ran with no
+  sandbox, a config table added a writable folder, and an MCP server started outside
+  the sandbox. A command you approve there runs with no sandbox too. The headless
+  command leaves your config and rules out. It uses a permission profile that makes
+  the workspace its only writable root; its temporary directory is the workspace's
+  `.tmp`. Its shell has no network for a local source. For an HTTP(S) source, Codex's
+  network proxy allows only the source host. Its shell gets only the path, home,
+  temporary directory and workspace QA settings. Tested with Codex 0.172.0.
 
 The source URL must name one host: a DNS name or a literal IP address, with no
 wildcard or user info.
 
-Inside either headless CLI, `deepgym qa envs/NAME --mode MODE` asks the parent
+Inside the CLI, in a terminal too, `deepgym qa envs/NAME --mode MODE` asks the parent
 builder to check that gym with the selected backend. The child saves preview
 reports in `qa/` in the workspace. The parent holds the backend credentials and
 reruns the gate after the CLI exits. Any build with `--mode local`, headless or
@@ -133,6 +160,21 @@ known token prefixes, URL passwords, private keys, and `.env` or config entries
 with a secret name or a random-looking value. The CLI manages its own history. Interactive sessions use the CLI's normal terminal and
 history. QA reports are also available in the DeepGym UI. Review the provenance and
 grader before approving a gym. [QA controls](qa-gate.md) · [Approvals](approvals.md)
+
+### Other coding CLIs
+
+`--agent` knows two more names, only to say why the builder refuses them. It starts
+neither CLI, because it cannot hold either one in a sandbox like those above.
+
+- **opencode** does not sandbox the commands its agent runs. Its security policy
+  says its permission rules are not isolation.
+- **Gemini CLI** has a shell sandbox that is off by default. Its network setting is
+  on or off, with no rule for one host. With the sandbox on, a headless run waits
+  for a person to approve wider access after any command the sandbox denies, so the
+  build would not end. Its `yolo` mode never waits, but gives every command the
+  network. Seen with Gemini CLI 0.72.0.
+
+A gym written with any other tool can still be checked with `deepgym qa`.
 
 ## History-backed example
 

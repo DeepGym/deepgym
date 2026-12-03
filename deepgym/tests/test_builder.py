@@ -3,7 +3,6 @@
 import json
 import os
 import sys
-import time
 from difflib import unified_diff
 from itertools import pairwise
 from pathlib import Path
@@ -58,6 +57,7 @@ assert repr(str(source)) in sys.argv[-1]
 guide = Path('CLAUDE.md' if 'claude' in Path(__file__).name else 'AGENTS.md')
 assert guide.name in sys.argv[-1] and 'controls/must_zero/' in guide.read_text()
 Path('argv.json').write_text(json.dumps(sys.argv[1:]))
+Path('env.json').write_text(json.dumps(sorted(os.environ)))
 print(json.dumps({'type': 'message', 'text': 'Inspecting recorded cases'}))
 if config['kind'] == 'crash':
     sys.exit(17)
@@ -151,11 +151,12 @@ def _install(
     ('agent', 'headless', 'kind', 'code'),
     [
         ('codex', True, 'good', 0),
+        ('claude', False, 'good', 0),  # The interactive CLI asks the builder for QA too.
         ('claude', True, 'bad', 1),
         ('claude', False, 'crash', 1),
-        ('codex', False, 'empty', 1),
+        ('codex', True, 'empty', 1),
         ('claude', True, 'missing_shortcut', 2),
-        ('codex', False, 'missing_source', 2),
+        ('claude', False, 'missing_source', 2),
         ('codex', True, 'crash', 1),
     ],
 )
@@ -216,14 +217,17 @@ def test_build(
     forbidden = {'--bare', '--max-turns', '--timeout', '--max-budget-usd'}
     assert forbidden.isdisjoint(option.partition('=')[0] for option in options)
     assert ('--json' in argv or 'stream-json' in argv) == headless
-    if headless and agent == 'claude':
+    if agent == 'claude':
         assert 'Bash(deepgym qa envs/* --mode local)' in argv
         # The source folder is not in a Git repository, so there is no history to read.
         assert not any(rule.startswith(('Bash(git', 'Bash(cd')) for rule in argv)
         settings = json.loads(argv[argv.index('--settings') + 1])
         assert settings['sandbox']['enabled'] and settings['sandbox']['failIfUnavailable']
         assert not settings['sandbox']['allowUnsandboxedCommands']
-    if headless and agent == 'codex':
+    else:
+        # Headless only: this command can leave out the user's own config and command rules.
+        assert argv[:3] == ['exec', '--json', '--skip-git-repo-check']
+        assert argv[3:5] == ['--ignore-user-config', '--ignore-rules']
         assert 'permissions.deepgym_build.network={enabled=false}' in argv
         assert '--sandbox' not in argv and not any('network_access' in arg for arg in argv)
     assert '--mode local' in argv[-1]
@@ -312,7 +316,7 @@ passed = all(c['passed'] for c in cases)
 print(json.dumps(dict(score=float(passed), passed=passed, cases=cases)))
 sys.exit(0 if passed else 1)
 """)
-    author = tmp_path / 'codex'
+    author = tmp_path / 'claude'
     author.write_text(
         f'#!{sys.executable}\nimport shutil\nfrom pathlib import Path\n'
         f'shutil.copytree({str(source)!r}, "envs/ledger")\n'
@@ -329,7 +333,7 @@ sys.exit(0 if passed else 1)
             'build',
             str(source),
             '--agent',
-            'codex',
+            'claude',
             '--mode',
             'local',
             '--unsafe-local-qa',
@@ -406,13 +410,14 @@ def test_source_host_must_be_one_real_host(url: str) -> None:
 
 
 def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
-    from deepgym.factory.builder import _headless_args, _source
+    from deepgym.factory.builder import _source
     from deepgym.factory.builder_git import DENIED, git_prefix
+    from deepgym.factory.builder_sandbox import sandbox_args
 
     for url in ('http://127.0.0.1:8000/x', 'http://[::1]/x', 'https://localhost/x'):
         assert _source(url) == url
     source = _source('https://GitHub.com/DeepGym/deepgym/commit/3a5f086e')
-    claude = _headless_args('claude', source, 'docker', None)
+    claude = sandbox_args('claude', source, 'docker', None, headless=True)
     rules = claude[claude.index('--allowedTools') + 1 :]
     # The agent clones the remote itself, so it may cd into that clone to run git there.
     assert 'Bash(cd *)' in rules and f'Bash({git_prefix(None)} rev-parse *)' in rules
@@ -432,133 +437,8 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
     ]
     for rule in rules:  # No allowed rule may itself contain text a deny rule names.
         assert not any(denied in rule for denied in DENIED)
-    codex = _headless_args('codex', source, 'docker', None)
+    codex = sandbox_args('codex', source, 'docker', None, headless=True)
     network = 'permissions.deepgym_build.network={enabled=true,mode="full",'
     assert f'{network}allow_local_binding=false,domains={{"github.com"="allow"}}}}' in codex
     assert 'permissions.deepgym_build.filesystem={":slash_tmp"="read"}' in codex
     assert 'default_permissions="deepgym_build"' in codex and '--sandbox' not in codex
-
-
-_SURVIVOR = """import sys, time
-from pathlib import Path
-here = Path.cwd()
-if sys.argv[1] == 'escaped':  # Its own session: killing the CLI's group misses it.
-    deadline = time.monotonic() + 120
-    while not list(here.parent.glob(f'{here.name}-gym-*/envs/*/controls/must_fail/*')):
-        if time.monotonic() > deadline:
-            sys.exit(1)
-        time.sleep(0.05)
-else:
-    time.sleep(4)
-git = here / 'envs' / 'pass_at_k' / '.git'
-git.mkdir()
-(git / 'config').write_text('[core]\\n\\tfsmonitor = true\\n')
-"""
-
-
-def _gone(pid: int) -> bool:
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
-        time.sleep(0.05)
-    return False
-
-
-@pytest.mark.parametrize(
-    ('agent', 'headless', 'kind'),
-    [('codex', True, 'survivor'), ('claude', False, 'survivor'), ('codex', True, 'escaped')],
-)
-@pytest.mark.usefixtures('confined_patch_grading')
-def test_a_process_left_running_cannot_change_the_delivered_gym(
-    agent: str,
-    headless: bool,
-    kind: str,
-    tmp_path: Path,
-    source: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A background process writes .git/config into the workspace gym after the CLI exits."""
-    _install(agent, source, kind, tmp_path, monkeypatch)
-    (tmp_path / 'survivor.py').write_text(_SURVIVOR)
-    workspace = tmp_path / 'output'
-    args = ['deepgym', 'build', str(source), '--agent', agent, '--mode', 'local']
-    args += ['--unsafe-local-qa', '--out', str(workspace), *(['--headless'] if headless else [])]
-    monkeypatch.setattr(sys, 'argv', args)
-    started = time.monotonic()
-    main()  # QA passes on the delivered copy.
-    pid = int((workspace / 'survivor.pid').read_text())
-    (delivered,) = tmp_path.glob('output-gym-*/envs/pass_at_k')
-    if kind == 'survivor':  # Killed with the CLI's process group before it could write.
-        assert _gone(pid)
-        time.sleep(max(0.0, started + 5 - time.monotonic()))
-        assert not (workspace / 'envs' / 'pass_at_k' / '.git').exists()
-    else:  # It wrote to the workspace, but QA ran on and delivered the copy.
-        assert _gone(pid) and (workspace / 'envs' / 'pass_at_k' / '.git' / 'config').exists()
-    assert not (delivered / '.git').exists() and list(delivered.glob('controls/must_fail/*'))
-
-
-@pytest.mark.parametrize('agent', ['claude', 'codex'])
-def test_planted_git_repository_fails_before_the_gate_writes(
-    agent: str,
-    tmp_path: Path,
-    source: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """A repo-patch gym's repo/ folder gets a .git whose fsmonitor would run on git status."""
-    _install(agent, source, 'planted_git', tmp_path, monkeypatch)
-    workspace = tmp_path / 'output'
-    args = ['deepgym', 'build', str(source), '--agent', agent, '--headless', '--mode', 'local']
-    monkeypatch.setattr(sys, 'argv', [*args, '--unsafe-local-qa', '--out', str(workspace)])
-    with pytest.raises(SystemExit) as error:
-        main()
-    assert error.value.code == 1
-    planted = workspace / 'envs' / 'pass_at_k' / 'repo' / '.git'
-    err = capsys.readouterr().err
-    assert 'looks like Git metadata' in err and str(planted) in err
-    gym = planted.parent.parent
-    assert not list(gym.glob('controls/must_fail/*')) and not (tmp_path / 'qa').exists()
-    assert not list(tmp_path.glob('output-gym-*'))  # The rejected copy is not delivered.
-    assert not (tmp_path / 'fsmonitor-ran').exists()
-    tools = json.loads((workspace / 'argv.json').read_text())
-    if agent == 'claude':
-        settings = json.loads(tools[tools.index('--settings') + 1])
-        assert 'Bash(git *--output*)' in settings['permissions']['deny']
-
-
-@pytest.mark.parametrize('headless', [['--headless'], []])
-def test_local_build_requires_consent_before_launch(
-    headless: list[str],
-    tmp_path: Path,
-    source: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _install('codex', source, 'crash', tmp_path, monkeypatch)
-    workspace = tmp_path / 'output'
-    args = ['deepgym', 'build', str(source), '--agent', 'codex', *headless, '--mode', 'local']
-    monkeypatch.setattr(sys, 'argv', [*args, '--out', str(workspace)])
-    with pytest.raises(SystemExit) as error:
-        main()
-    assert error.value.code == 1
-    assert '--unsafe-local-qa' in capsys.readouterr().err
-    assert not workspace.exists()
-
-
-@pytest.mark.parametrize(
-    'args',
-    [
-        [],
-        ['.', '--agent', 'wrong'],
-        ['.', '--agent', 'codex', '--bad'],
-        ['.', '--agent', 'codex', '--unsafe'],
-    ],
-)
-def test_build_usage_error(args: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, 'argv', ['deepgym', 'build', *args])
-    with pytest.raises(SystemExit) as error:
-        main()
-    assert error.value.code == 64

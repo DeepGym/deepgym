@@ -1,2 +1,5 @@
 # Worked examples embed the issue's original JSON line endings.
 deepgym/src/deepgym/envs/jq_repair/jq_*/task.md -text whitespace=trailing-space,space-before-tab,cr-at-eol
+# Swagger UI's script and stylesheet load only if their bytes match a pinned hash, and its
+# notices stay as they were published: never convert these files.
+deepgym/src/deepgym/console/swagger_ui/* -text linguist-vendored

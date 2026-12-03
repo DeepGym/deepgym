@@ -1,27 +1,34 @@
 """The API reference page: Swagger UI, set up so the calls tried from it reach the API.
 
 The page holds the launch token, as the UI's pages do, so it runs no code but its own setup
-script and one Swagger UI release. That release's two files come from a CDN, each pinned by
-version and by hash: a browser refuses a file whose bytes differ. The page's policy allows no
-other script or stylesheet and no connection to another origin.
+script and one Swagger UI release. That release's two files ship in this package and are served
+from this origin, so the page works with no network. Each is pinned by hash: a browser refuses
+a file whose bytes differ. The page's policy allows no script or stylesheet from another origin
+and no connection to one.
 """
 
 from __future__ import annotations
 
 import base64
 import hashlib
+from pathlib import Path
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse
 
-from deepgym.console.security import TOKEN_HEADER, TOKEN_META, with_token
+from deepgym.console.security import TOKEN_HEADER, TOKEN_META, page_headers, with_token
 
-# To move to another release, hash these two files of its npm package (swagger-ui-dist):
+# Files of the npm package swagger-ui-dist, unchanged, under its Apache-2.0 LICENSE and NOTICE;
+# the bundle's LICENSE.txt holds the notices of the code inside it. To move to another release,
+# replace all five from its package, change the version here and hash the two the page loads:
 #   openssl dgst -sha384 -binary FILE | openssl base64 -A
-_SWAGGER_UI = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0'
-_SCRIPT_URL = f'{_SWAGGER_UI}/swagger-ui-bundle.js'
+SWAGGER_UI_DIR = Path(__file__).parent / 'swagger_ui'
+# The release is in the URL so a browser never checks another release's cached file against a
+# hash.
+SWAGGER_UI_URL = '/docs/swagger-ui-5.36.0'
+_SCRIPT_URL = f'{SWAGGER_UI_URL}/swagger-ui-bundle.js'
 _SCRIPT_HASH = 'sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+'
-_STYLE_URL = f'{_SWAGGER_UI}/swagger-ui.css'
+_STYLE_URL = f'{SWAGGER_UI_URL}/swagger-ui.css'
 _STYLE_HASH = 'sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc'
 
 # Swagger UI runs each call it is about to make through requestInterceptor. Only calls back to
@@ -57,27 +64,24 @@ _PAGE = f"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>API reference · DeepGym</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="{_STYLE_URL}" integrity="{_STYLE_HASH}" crossorigin="anonymous">
+<link rel="stylesheet" href="{_STYLE_URL}" integrity="{_STYLE_HASH}">
 </head>
 <body>
 <div id="swagger-ui"></div>
-<script src="{_SCRIPT_URL}" integrity="{_SCRIPT_HASH}" crossorigin="anonymous"></script>
+<script src="{_SCRIPT_URL}" integrity="{_SCRIPT_HASH}"></script>
 <script>{_SETUP}</script>
 </body>
 </html>
 """.encode()
 _SETUP_HASH = base64.b64encode(hashlib.sha256(_SETUP.encode()).digest()).decode()
-_POLICY = '; '.join(
-    (
-        "default-src 'none'",
-        f"script-src {_SCRIPT_URL} 'sha256-{_SETUP_HASH}'",
-        f'style-src {_STYLE_URL}',
-        "img-src 'self' data:",
-        "connect-src 'self'",
-        "base-uri 'none'",
-        "form-action 'none'",
-        "frame-ancestors 'none'",
-    )
+_RULES = (
+    "default-src 'none'",
+    f"script-src 'self' 'sha256-{_SETUP_HASH}'",
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
 )
 
 
@@ -88,9 +92,6 @@ def api_reference(request: Request) -> HTMLResponse:
         request: The call.
 
     Returns:
-        The page, with the policy that keeps it to its own script and the pinned files.
+        The page, with the policy that keeps it to its own script and this origin's files.
     """
-    return HTMLResponse(
-        with_token(_PAGE, request.app.state.token),
-        headers={'Cache-Control': 'no-store', 'Content-Security-Policy': _POLICY},
-    )
+    return HTMLResponse(with_token(_PAGE, request.app.state.token), headers=page_headers(*_RULES))

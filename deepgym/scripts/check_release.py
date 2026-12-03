@@ -2,7 +2,8 @@
 
 The publish job runs this after ``python -m build``: ``dist/`` must hold only the tagged
 version's wheel and sdist (so a tag that disagrees with the package version, or a stale
-artifact, fails), and the wheel must ship the console UI.
+artifact, fails), and the wheel must ship the console UI and every Swagger UI file the API
+reference page needs, licenses included.
 
     python scripts/check_release.py 0.4.3
 """
@@ -14,6 +15,15 @@ import zipfile
 from pathlib import Path
 
 CONSOLE_INDEX = 'deepgym/console/static/index.html'
+SWAGGER_UI = 'deepgym/console/swagger_ui'
+# The script and the stylesheet the API reference page loads, and the notices they ship with.
+SWAGGER_UI_FILES = (
+    'LICENSE',
+    'NOTICE',
+    'swagger-ui-bundle.js',
+    'swagger-ui-bundle.js.LICENSE.txt',
+    'swagger-ui.css',
+)
 
 
 def release_problem(version: str, dist: Path) -> str | None:
@@ -32,8 +42,12 @@ def release_problem(version: str, dist: Path) -> str | None:
     if found != expected:
         return f'{dist} holds {sorted(found)}, expected {sorted(expected)}'
     with zipfile.ZipFile(dist / wheel) as archive:
-        if CONSOLE_INDEX not in archive.namelist():
-            return f'{wheel} has no console UI ({CONSOLE_INDEX})'
+        shipped = set(archive.namelist())
+    if CONSOLE_INDEX not in shipped:
+        return f'{wheel} has no console UI ({CONSOLE_INDEX})'
+    vendored = {f'{SWAGGER_UI}/{name}' for name in SWAGGER_UI_FILES}
+    if missing := sorted(vendored - shipped):
+        return f'{wheel} lacks the API reference files {missing}'
     return None
 
 

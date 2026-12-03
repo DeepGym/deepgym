@@ -77,6 +77,27 @@ def with_token(page: bytes, token: str) -> bytes:
     return re.sub(rb'</head>', lambda end: meta + end[0], page, count=1, flags=re.IGNORECASE)
 
 
+def page_headers(*rules: str) -> dict[str, str]:
+    """Return the headers of an HTML page: never cached, and never shown in a frame.
+
+    A page holds the launch token and acts on the user's clicks, so no site, this one
+    included, may draw it inside a frame and steer those clicks.
+
+    Args:
+        rules: The page's own content security policy rules, if it has any.
+
+    Returns:
+        The headers. The frame rule comes first in the policy: a browser keeps the first
+        rule of a kind, so none of *rules* can replace it. X-Frame-Options repeats it for
+        a browser that reads only that header.
+    """
+    return {
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': '; '.join(("frame-ancestors 'none'", *rules)),
+        'X-Frame-Options': 'DENY',
+    }
+
+
 class TokenedStaticFiles(StaticFiles):
     """The UI's static export, with the launch token written into every HTML page."""
 
@@ -98,12 +119,12 @@ class TokenedStaticFiles(StaticFiles):
         scope: dict,
         status_code: int = 200,
     ) -> Response:
-        """Serve HTML with the token meta tag before its first </head>, never cached."""
+        """Serve HTML with the token meta tag before its first </head>, never cached or framed."""
         if not str(full_path).lower().endswith(('.html', '.htm')):
             return super().file_response(full_path, stat_result, scope, status_code)
         return Response(
             with_token(Path(full_path).read_bytes(), self._token),
             status_code=status_code,
             media_type='text/html',
-            headers={'Cache-Control': 'no-store'},
+            headers=page_headers(),
         )

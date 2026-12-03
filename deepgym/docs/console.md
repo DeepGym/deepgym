@@ -303,6 +303,18 @@ The DeepGym UI has no login, so other websites can't drive it:
 - Writes from other origins are refused, and so are write bodies that aren't JSON.
 - Bound to `127.0.0.1` or `localhost` (the default), it only answers requests addressed to
   localhost. Bound to any other host, it doesn't check the Host header.
+- No page can be shown in a frame, by another site or by this one. Every HTML page (a file
+  named `.html` or `.htm`) and `/docs` are sent with
+  `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`, so a site
+  can't draw the UI under its own buttons and steer your clicks. A tool that shows pages
+  inside a frame, such as an editor's preview pane or a notebook `IFrame`, can't show the
+  UI either: open it in a browser tab.
+
+## API reference
+
+`/docs` lists the API routes and lets you try calls; they carry the launch token. The page
+works with no network: Swagger UI ships in the package, with its Apache-2.0 license next
+to it in `deepgym/console/swagger_ui/`. The page loads no file from another site.
 
 ## Building the UI
 
@@ -321,8 +333,9 @@ deepgym console --ui-dir ./my-ui/out   # or DEEPGYM_CONSOLE_UI_DIR=./my-ui/out
 
 The folder must hold an `index.html`; if it doesn't exist or has none, `deepgym console`
 refuses to start rather than serve the bundled UI. It is served the way the bundled UI is: every
-HTML page gets `<meta name="deepgym-token" content="...">` before its first `</head>` and is
-never cached, and other files are served as they are. Your pages read the token from that
+HTML page gets `<meta name="deepgym-token" content="...">` before its first `</head>`, is
+never cached and can't be shown in a frame (so your pages can't frame each other), and
+other files are served as they are. Your pages read the token from that
 tag and send it as `X-DeepGym-Token` on every `/api` call; the rules under
 [Security](#security) apply unchanged. From Python, pass `create_app(static_dir=...)`.
 

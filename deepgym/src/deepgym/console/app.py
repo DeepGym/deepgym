@@ -14,6 +14,7 @@ try:
     from fastapi.encoders import jsonable_encoder
     from fastapi.exceptions import RequestValidationError
     from fastapi.responses import JSONResponse, PlainTextResponse
+    from fastapi.staticfiles import StaticFiles
     from starlette.middleware.trustedhost import TrustedHostMiddleware
 except ImportError as _exc:
     raise ImportError(
@@ -38,7 +39,7 @@ from deepgym.console import (
     trace_qa,
     traces,
 )
-from deepgym.console.api_reference import api_reference
+from deepgym.console.api_reference import SWAGGER_UI_DIR, SWAGGER_UI_URL, api_reference
 from deepgym.console.datasets import DEFAULT_DATASETS_DIR
 from deepgym.console.db import DEFAULT_DB_PATH
 from deepgym.console.episode_store import EpisodeStore
@@ -129,7 +130,8 @@ def create_app(
         job_runner.shutdown()
 
     # FastAPI's own reference pages run whatever a CDN serves, unpinned, in this origin, where a
-    # script can read the launch token: /docs is replaced by api_reference and /redoc is off.
+    # script can read the launch token: /docs is replaced by api_reference, which loads the
+    # Swagger UI files that ship in this package, and /redoc is off.
     app = FastAPI(
         title='DeepGym UI',
         description=API_DESCRIPTION,
@@ -177,6 +179,7 @@ def create_app(
         api.include_router(module.router)
     app.include_router(api)
     app.add_api_route('/docs', api_reference, include_in_schema=False)
+    app.mount(SWAGGER_UI_URL, StaticFiles(directory=SWAGGER_UI_DIR), name='swagger-ui')
 
     if static_dir is not None or ui_built():
         app.mount('/', TokenedStaticFiles(static_dir or STATIC_DIR, app.state.token), name='ui')

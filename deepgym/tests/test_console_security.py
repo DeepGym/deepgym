@@ -90,25 +90,25 @@ def test_api_reference_sends_the_token_with_the_calls_tried_from_it(tmp_path: Pa
     assert page.headers['cache-control'] == 'no-store'
 
 
-def test_api_reference_runs_only_its_own_script_and_files_pinned_by_hash(tmp_path: Path) -> None:
+def test_api_reference_runs_only_its_own_script_and_this_servers_files(tmp_path: Path) -> None:
     client = TestClient(create_app(tmp_path / 'c.db', tmp_path / 'qa', token=TOKEN))
-    release = r'https://cdn\.jsdelivr\.net/npm/swagger-ui-dist@\d+\.\d+\.\d+'
-    pin = r'" integrity="sha384-[A-Za-z0-9+/]{64}" crossorigin="anonymous">'
+    release = r'/docs/swagger-ui-\d+\.\d+\.\d+'
+    pin = r'" integrity="sha384-[A-Za-z0-9+/]{64}">'
     link = '<link rel="stylesheet"'
 
     page = client.get('/docs')
     rules = page.headers['content-security-policy'].split('; ')
 
-    # The page holds the token, so a file a CDN changed must not load and no other script may.
-    [script] = re.findall(rf'<script src="({release}/swagger-ui-bundle\.js){pin}', page.text)
-    [style] = re.findall(rf'{link} href="({release}/swagger-ui\.css){pin}', page.text)
+    # The page holds the token, so it runs its own script and this server's, and no other.
+    assert len(re.findall(rf'<script src="{release}/swagger-ui-bundle\.js{pin}', page.text)) == 1
+    assert len(re.findall(rf'{link} href="{release}/swagger-ui\.css{pin}', page.text)) == 1
     [setup] = re.findall(r'<script>(.*?)</script>', page.text, re.DOTALL)
     assert (page.text.count('<script'), page.text.count(link)) == (2, 1)
     setup_hash = base64.b64encode(hashlib.sha256(setup.encode()).digest()).decode()
     assert dict(rule.split(' ', 1) for rule in rules) == {
         'default-src': "'none'",
-        'script-src': f"{script} 'sha256-{setup_hash}'",
-        'style-src': style,
+        'script-src': f"'self' 'sha256-{setup_hash}'",
+        'style-src': "'self'",
         'img-src': "'self' data:",
         'connect-src': "'self'",
         'base-uri': "'none'",
@@ -117,6 +117,63 @@ def test_api_reference_runs_only_its_own_script_and_files_pinned_by_hash(tmp_pat
     }
     # FastAPI's ReDoc page loads an unpinned script into this origin, so it is not served.
     assert client.get('/redoc').status_code == 404
+
+
+def test_api_reference_works_with_no_network(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / 'c.db', tmp_path / 'qa', token=TOKEN))
+
+    page = client.get('/docs')
+    loaded = re.findall(r'(?:href|src)="([^"]+)" integrity="([^"]+)"', page.text)
+    served = [client.get(url) for url, _ in loaded]
+
+    # No URL on the page names a host, so every file it loads is this server's own.
+    assert '//' not in page.text
+    # A browser takes a pinned file only if its bytes hash to the pin: these are the two
+    # files of the Swagger UI release the pins name, unchanged.
+    assert [
+        f'sha384-{base64.b64encode(hashlib.sha384(file.content).digest()).decode()}'
+        for file in served
+    ] == [pin for _, pin in loaded]
+    style, script = (file.headers['content-type'].split(';')[0] for file in served)
+    assert style == 'text/css'
+    assert script.endswith('/javascript')
+
+
+def test_swagger_ui_is_served_with_its_license_and_notices(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / 'c.db', tmp_path / 'qa', token=TOKEN))
+    [script] = re.findall(r'<script src="([^"]+)"', client.get('/docs').text)
+    release = script.rpartition('/')[0]
+
+    bundle = client.get(script).text
+    terms, notice, bundled = (
+        client.get(f'{release}/{name}').text
+        for name in ('LICENSE', 'NOTICE', 'swagger-ui-bundle.js.LICENSE.txt')
+    )
+
+    assert 'Apache License' in terms
+    assert 'SmartBear Software' in notice
+    # The bundle's first line sends its reader to this file for the code packed into it.
+    assert bundle.startswith('/*! For license information please see swagger-ui-bundle.js.LICENSE')
+    assert 'MIT' in bundled
+
+
+def test_no_page_may_be_shown_in_a_frame(tmp_path: Path) -> None:
+    ui = tmp_path / 'my-ui'
+    (ui / 'runs').mkdir(parents=True)
+    for name in ('index.html', 'runs/index.html', '404.html', 'PAGE.HTM'):
+        (ui / name).write_text('<html><head></head></html>')
+    client = TestClient(create_app(tmp_path / 'c.db', tmp_path / 'qa', token=TOKEN, static_dir=ui))
+
+    pages = [client.get(path) for path in ('/', '/runs/', '/nope/', '/PAGE.HTM', '/docs')]
+
+    # A framed page can be made to act on clicks meant for the site around it. The policy
+    # rule forbids every frame, and X-Frame-Options says the same to a browser without it.
+    assert [page.status_code for page in pages] == [200, 200, 404, 200, 200]
+    # The frame rule is the policy's first: a browser keeps the first rule of a kind.
+    assert [
+        (page.headers['content-security-policy'].split('; ')[0], page.headers['x-frame-options'])
+        for page in pages
+    ] == [("frame-ancestors 'none'", 'DENY')] * 5
 
 
 def test_openapi_names_the_token_header_on_every_api_route(tmp_path: Path) -> None:

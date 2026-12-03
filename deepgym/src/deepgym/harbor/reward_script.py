@@ -6,7 +6,7 @@ printed, its exit code and the run's mark. It writes the reward DeepGym would gi
 none. The rules are ported from, and kept beside, :func:`deepgym.sandbox.judge_verdict`,
 :func:`deepgym.models.checked_score`, :class:`deepgym.models.VerifierResult` and
 :func:`deepgym.sandbox.check_exit`. ``tests/test_harbor_reward_parity.py`` runs this and
-DeepGym's judge on one table of cases and names the few where they differ on purpose.
+DeepGym's judge on one table of cases and checks they give the same reward in every one.
 """
 
 from __future__ import annotations

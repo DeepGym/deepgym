@@ -1,0 +1,180 @@
+"""Plain words for the names a run's record carries: its ``error_type``, and why its agent stopped.
+
+The per-trace QA check :func:`deepgym.qa.trace_checks.no_verdict` and the DeepGym UI's
+``GET /api/glossary`` read these, so both say the same thing. The words for QA checks are
+:data:`deepgym.qa.report.CHECK_WORDS`, beside the table that prints them.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from deepgym.models import MODEL_FAULT_ERRORS
+
+if TYPE_CHECKING:
+    from deepgym.agents.base import TerminationReason
+
+MODEL_FAULT_WORDS: dict[str, str] = {
+    'invalid_patch': (
+        "The agent's answer was not a patch that changes a file. That is the agent's own "
+        'fault, so the episode was graded as a fail.'
+    ),
+    'patch_apply_failed': (
+        "The agent's patch did not apply to the code. That is the agent's own fault, so the "
+        'episode was graded as a fail.'
+    ),
+    'test_infra_tampering': (
+        "The agent's patch changed the tests or the grading setup. That is the agent's own "
+        'fault, so the episode was graded as a fail.'
+    ),
+    'policy_sandbox_failure': (
+        "The agent broke, hung or used up its own sandbox. That is the agent's own fault, so "
+        'the episode was graded as a fail.'
+    ),
+    'solution_timeout': (
+        "The agent's solution ran past its time limit. That is the agent's own fault, so the "
+        'episode was graded as a fail.'
+    ),
+    'solution_error': (
+        "The agent's solution crashed, or broke the verifier once its output was read. That is "
+        "the agent's own fault, so the episode was graded as a fail."
+    ),
+}
+"""What each error type of ``MODEL_FAULT_ERRORS`` means on a result with a verdict."""
+
+NO_VERDICT_REASONS: dict[str, str] = {
+    'provider_error': (
+        "The model provider, the sandbox provider or the network failed, in the agent's run or "
+        "in a judge model's call, or the provider turned down the account or (before any model "
+        'output) the task. So the episode was not graded.'
+    ),
+    'setup_error': (
+        "The model never started: the agent's CLI was missing or refused to run, or the "
+        'provider turned the request down as it was set up (a bad model name or header), so '
+        'there was nothing to grade.'
+    ),
+    'model_mismatch': (
+        'Another model than the one requested answered, so the verifier never ran and the '
+        'episode was not graded.'
+    ),
+    'sandbox_error': (
+        'The sandbox failed (it died, was evicted or could not run the code), so the verifier '
+        'could not judge the episode.'
+    ),
+    'unsettled_write': (
+        "The app might still apply changes the agent's tools asked for, and the environment "
+        'could not confirm they were done, so the verifier did not run.'
+    ),
+    'verifier_error': (
+        "The verifier crashed, timed out before it read the agent's answer, could not be "
+        'uploaded, or printed no valid verdict, or DeepGym stopped the run with an error of its '
+        "own, such as a task the backend or the agent can't run (a desktop task on a backend "
+        'with no display, a CLI agent on a task that allows no shell), so nothing was judged.'
+    ),
+    'runtime_error': "The verifier's own code raised an error, so it judged nothing.",
+    'import_error': 'The verifier could not import a module it needs, so it judged nothing.',
+    'invalid_score': (
+        'The verifier returned a score outside 0 to 1, or no number, which is a verifier bug, '
+        'so it judged nothing.'
+    ),
+    'judge_error': "The judge model's call failed or gave no usable grade, so it judged nothing.",
+    'timeout': (
+        "The environment's setup ran out of time, or stopping a CLI agent's processes did, or "
+        'the verifier (or a call in its own code) did before it was seen to read the '
+        "agent's answer, so nothing was judged. Running out of time after that read is the "
+        "agent's fault (solution_timeout)."
+    ),
+    'no_verifier': 'The environment has no final verifier, so nothing could judge the episode.',
+    'missing_archive': "The task's code archive was missing, so nothing was judged.",
+    'extract_failed': "The task's code archive could not be unpacked, so nothing was judged.",
+    'invalid_task': "The task's test command is blank, so nothing ran and nothing was judged.",
+    'unsupported_runner': 'DeepGym has no test runner for this task, so nothing was judged.',
+    'clone_failed': "The task's repository could not be cloned, so nothing was judged.",
+    'checkout_failed': "The task's base commit could not be checked out, so nothing was judged.",
+    'setup_failed': "The task's setup commands failed before its tests ran, so nothing was judged.",
+    'validation_timeout': (
+        "Grading ran out of time before the task's tests started, so nothing was judged."
+    ),
+    'validation_error': "git could not find the task's repository, so nothing was judged.",
+    'test_patch_failed': (
+        "The task's own test patch could not be read or applied, so nothing was judged."
+    ),
+    'preflight_failed': (
+        "A test command of the task cannot run in this environment, found before the agent's "
+        'patch was applied, so nothing was judged.'
+    ),
+    'validation_uncertain': (
+        "The task's tests passed, but the patch also changed files that may affect them (a "
+        'config key, a file the test command names), so the pass was not trusted and the '
+        'episode was not graded.'
+    ),
+    'deadline_exceeded': (
+        'The OpenRLHF reward request ran out of time before this sample was graded, so it has '
+        "no verdict. If its run had started it gets a reward of 0, since the model's code may "
+        'have slowed it.'
+    ),
+    'prompt_mismatch': (
+        "The prompt was not found in the text OpenRLHF sent, so the model's answer could not "
+        'be separated from it and was not graded.'
+    ),
+    'interrupted': 'The run was interrupted before it was graded.',
+    'incomplete': 'The trace ends before any result, so nothing was judged.',
+    'unknown_error': 'An unexpected error stopped the grading.',
+}
+"""Why a result has no verdict, in plain words, by its ``error_type``."""
+
+TERMINATION_WORDS: dict[TerminationReason, str] = {
+    'completed': 'The agent finished on its own.',
+    'turn_budget': 'The agent used up its turn limit, so its run was cut short.',
+    'time_budget': "The agent's time limit ran out, so its run was cut short.",
+    'cost_budget': 'The agent reached its spending limit, so its run was cut short.',
+    'session_done': 'The environment ended the episode: the task was over or hit its step limit.',
+    'refusal': (
+        "The model refused the task, or the provider's content filter stopped the reply of an "
+        'agent that asks the model once.'
+    ),
+    'safety_check': (
+        "The provider's safety system blocked the run, or moved it to another model, after "
+        'the model had started to answer.'
+    ),
+    'error': (
+        "An error that was not the provider's stopped the agent. For example, its CLI exited "
+        'before finishing, Codex reported an error DeepGym does not recognize, a reply stopped '
+        'partway through a tool call, or an OpenAI content filter cut a reply of a tool or '
+        'computer agent.'
+    ),
+    'provider_error': (
+        'The model provider, the sandbox provider or the network failed, or the provider '
+        'turned down the account or (before any model output) the task, so the agent stopped.'
+    ),
+    'setup_error': (
+        "The model never started: the agent's CLI was missing or refused to run, or the "
+        'provider turned the request down as it was set up (a bad model name or header).'
+    ),
+    'output_limit': (
+        'The run was cut short at an output limit: the reply of an agent that asks the model '
+        "once hit the model's output maximum or context window, a reply the provider cut met a "
+        "budget set to stop there, or the agent's CLI printed more than the host keeps."
+    ),
+    'token_limit': (
+        "The provider ended a reply at a token limit, the request's output maximum or the "
+        "model's context window, and the run could not go on, so it was cut short."
+    ),
+    'model_mismatch': 'Another model than the one requested answered.',
+}
+"""Why an agent stopped, by ``TerminationReason``. They never say whether the episode was
+graded: the result's own ``has_verdict`` and ``error_type`` say that."""
+
+
+def no_verdict_reason(error_type: str | None) -> str:
+    """Why a result with *error_type* and no verdict has none, in plain words.
+
+    A missing error type, or a model-fault one (which lacks a verdict only with the
+    verifier-error exit code 2), counts as a verifier error, as the console stores it.
+    """
+    key = error_type if error_type and error_type not in MODEL_FAULT_ERRORS else 'verifier_error'
+    return NO_VERDICT_REASONS.get(
+        key,
+        f"The verifier reported {error_type!r}, which is not the agent's fault, so it gave "
+        'no verdict.',
+    )

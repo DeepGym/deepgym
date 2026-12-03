@@ -193,6 +193,14 @@ Codex still has its agent tools, and is told to use them only where the task, an
 `setup_error`.
 `maximum_effort=False` leaves either CLI its own default effort.
 
+The OpenAI computer and API tool agents ask for no summary of the model's reasoning unless
+`reasoning_summary=True`. Switched on, they send `reasoning.summary` `auto`, and each
+response the trace keeps holds the summary, so a reader can see why a step was taken.
+OpenAI refuses a summary to an organization it has not verified, with a 400 whose `param`
+is `reasoning.summary`: such a run ends as `setup_error` at whatever turn, with no verdict,
+since it is the harness's setting and not anything the policy did. Any other 400 keeps its
+ending, one whose message mentions a summary too, and with the switch off nothing changes.
+
 For computer agents,
 a turn is one provider request. For Claude Code it is a unique assistant message;
 for Codex it is a completed activity item (message, reasoning, or tool), because

@@ -81,9 +81,9 @@ class LLMScanner:
     Each call sends the instruction, the task, the initial observation's text,
     ``Trace.error`` and the steps: each one's number, action (every field set), whether it
     was applied, its error, exit code, observation text and messages (role and content).
-    Not sent: screenshots, observation metadata other than the exit code, token ids and
-    logprobs, usage and cost, timing, step rewards and step verifier output, the grades
-    and provenance. Nothing sent is cut: with ``scope='trace'`` (the default) one call
+    Not sent: screenshots, observation metadata other than the exit code, token ids, logprobs
+    and weight versions, usage and cost, timing, step rewards and step verifier output, the
+    grades and provenance. Nothing sent is cut: with ``scope='trace'`` (the default) one call
     sends every step, and a trace too long for the judge's context is an error saying so;
     ``scope='step'`` sends one step per call, so the judge sees no other step, and a
     finding must name that step. A trace without steps gets one call with none.

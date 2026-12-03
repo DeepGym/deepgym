@@ -10,8 +10,9 @@ Schema 1.1 added the deepgym commit, the image digest the provider resolved (or 
 there is none) and every grade but the last. Schema 1.2 added each step's provider token
 usage and its cost, and the usage of model calls that led to no action. Schema 1.3 added
 the agent's final reply. Schema 1.4 added the model messages no step followed. Schema 1.5
-added the models a CLI agent's replies came from. Traces written under an earlier schema
-still load, with the later fields empty.
+added the models a CLI agent's replies came from. Schema 1.6 added which weight version
+wrote each message. Traces written under an earlier schema still load, with the later
+fields empty.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ from deepgym.models import (
 )
 from deepgym.sandboxes import SandboxImage
 
-TRACE_SCHEMA_VERSION = '1.5'
+TRACE_SCHEMA_VERSION = '1.6'
 
 NOT_RESOLVED = 'not resolved: no sandbox reported which image it booted'
 
@@ -244,7 +245,8 @@ class Provenance(BaseModel):
 
 
 class TraceMessage(BaseModel):
-    """One model message, optionally with the token ids and logprobs the model produced."""
+    """One model message, optionally with the token ids and logprobs the model produced and
+    the weight version that wrote it."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -252,6 +254,12 @@ class TraceMessage(BaseModel):
     content: str
     token_ids: tuple[int, ...] | None = None
     logprobs: tuple[FiniteFloat, ...] | None = None
+    weight_version: str | None = Field(default=None, min_length=1)
+    """Which version of the model's weights wrote the message, as the caller names it (a
+    checkpoint, a training step): a sampler whose weights change while it runs writes one
+    episode with several. When they change in the middle of a message, name the version that
+    wrote its first token: versions per token are not recorded. None when not recorded (and
+    in traces before schema 1.6)."""
 
     @model_validator(mode='after')
     def check_token_alignment(self) -> TraceMessage:
@@ -377,7 +385,7 @@ class Trace(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    schema_version: Literal['1.0', '1.1', '1.2', '1.3', '1.4', '1.5'] = TRACE_SCHEMA_VERSION
+    schema_version: Literal['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6'] = TRACE_SCHEMA_VERSION
     trace_id: str = Field(pattern=TRACE_ID_PATTERN)
     task: str
     provenance: Provenance

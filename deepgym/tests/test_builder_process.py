@@ -46,6 +46,25 @@ try:
 except KeyboardInterrupt:
     sys.exit(130)
 """
+# Put before _BUILDER: the builder is sent SIGTERM the moment its CLI has started, before
+# run_cli has run another line.
+_STOP_AS_THE_CLI_STARTS = """import os, signal, subprocess
+class Popen(subprocess.Popen):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        os.kill(os.getpid(), signal.SIGTERM)
+subprocess.Popen = Popen
+"""
+
+
+def _builder_env() -> dict[str, str]:
+    """The environment of a builder: it imports the deepgym this test does."""
+    return {**os.environ, 'PYTHONPATH': str(Path(deepgym.__file__).parents[1])}
+
+
+def _size(ticks: Path) -> int:
+    """How much the ticker has written: nothing before it starts."""
+    return ticks.stat().st_size if ticks.exists() else 0
 
 
 @pytest.mark.parametrize('headless', [True, False])
@@ -68,8 +87,7 @@ def a_builder_with_its_cli_running(
     with subprocess.Popen(
         [sys.executable, '-c', _BUILDER, _CLI_THAT_STAYS, str(ticks), ignored],
         cwd=ticks.parent,
-        # The builder imports the deepgym this test does.
-        env={**os.environ, 'PYTHONPATH': str(Path(deepgym.__file__).parents[1])},
+        env=_builder_env(),
         stdout=subprocess.DEVNULL,
     ) as builder:
         started = time.monotonic()
@@ -93,6 +111,23 @@ def test_a_headless_builder_told_to_stop_kills_the_cli_group_first(
     time.sleep(0.5)
     assert ticks.stat().st_size == written  # What the CLI left running is dead, not writing.
     assert code == 130  # The builder raised KeyboardInterrupt, as Ctrl-C does.
+
+
+def test_a_stop_as_the_cli_starts_still_kills_its_group(tmp_path: Path) -> None:
+    ticks = tmp_path / 'ticks'
+
+    builder = subprocess.run(
+        [sys.executable, '-c', _STOP_AS_THE_CLI_STARTS + _BUILDER, _CLI_THAT_STAYS, str(ticks), ''],
+        cwd=tmp_path,
+        env=_builder_env(),
+        stdout=subprocess.DEVNULL,
+        timeout=30,
+    )
+    written = _size(ticks)
+    time.sleep(1)  # A CLI still alive starts its ticker, and it writes, in a fraction of this.
+
+    assert _size(ticks) == written  # The group was killed before the builder exited.
+    assert builder.returncode == 130  # Not killed by the SIGTERM, which leaves the group.
 
 
 def test_a_builder_started_to_ignore_a_hangup_builds_on_after_one(tmp_path: Path) -> None:

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal, overload
 from deepgym import __version__
 from deepgym.benchmark_envs import _infer_environment_name, build_run_requests, route_single_run
 from deepgym.cli_runtime import CLI_EGRESS_HOSTS
-from deepgym.exceptions import DeepGymError, SandboxError
+from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxError
 from deepgym.judge import JudgeJob
 from deepgym.models import (
     Action,
@@ -140,7 +140,9 @@ class DeepGym:
             sandbox id.
         """
         if isinstance(env, MultiTurnEnvironment):
-            raise DeepGymError('Multi-turn environments need an agent: use dg.run_episode()')
+            raise IncompatibleTaskError(
+                'Multi-turn environments need an agent: use dg.run_episode()'
+            )
         env = route_single_run(env, kwargs)
         if hasattr(env, 'run_with_deepgym'):
             return env.run_with_deepgym(self, model_output, **kwargs)  # type: ignore[return-value]
@@ -401,7 +403,9 @@ class DeepGym:
 
         envs = load_suite(suite)
         if any(isinstance(env, MultiTurnEnvironment) for env in envs):
-            raise DeepGymError(f'Suite {suite!r} needs an agent: use dg.run_episode() per env')
+            raise IncompatibleTaskError(
+                f'Suite {suite!r} needs an agent: use dg.run_episode() per env'
+            )
         names = [_infer_environment_name(env) for env in envs]
         with ThreadPoolExecutor(max_workers=max_parallel) as pool:
             futures = [

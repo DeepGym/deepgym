@@ -19,7 +19,7 @@ from deepgym.agents.cli_events import CliEvents
 from deepgym.agents.providers import AnthropicEffort
 from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.cli_runtime import CliExecutionError, CliRequest, workspace_env
-from deepgym.exceptions import ActionError, DeepGymError
+from deepgym.exceptions import DeepGymError, IncompatibleTaskError
 from deepgym.models import Observation
 from deepgym.session import Session
 
@@ -58,7 +58,8 @@ class _CliAgent(BaseModel):
         Raises:
             ValueError: If credentials are missing, exposure was not allowed, or a
                 finite USD budget cannot be enforced by this CLI.
-            ActionError: If the environment disallows CLI actions or provider egress.
+            IncompatibleTaskError: If the environment disallows CLI actions or provider
+                egress, or web search is off and the command line does not start the CLI.
             DeepGymError: If containment cannot be finalized; the session is ungradable.
         """
         try:
@@ -117,7 +118,7 @@ class _CliAgent(BaseModel):
         )
         try:
             execution = session.run_cli(request, events.consume)
-        except ActionError:
+        except IncompatibleTaskError:  # refused before the CLI started: not the policy's
             raise
         except DeepGymError as exc:
             tracker.cost = tracker.cost.model_copy(

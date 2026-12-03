@@ -24,6 +24,13 @@ the sandbox dies or the time limit runs out before the answer is in play, or whe
 verifier prints no result. `run_batch` and `eval` turn each raise into a result without a
 verdict, so use them in training loops.
 
+A task the backend or the agent can't run is refused before the agent acts, with
+`IncompatibleTaskError` (`incompatible_task`, no verdict). For example: a desktop task on a
+backend with no display, a CLI agent on a task that allows no shell or no provider egress,
+a multi-turn task given one answer instead of an agent, a task whose image must be built on
+a backend that boots registry images only, or a task that scores itself sent through the
+HTTP API.
+
 Some failures are the model's own doing, and they are verdicts: a real 0 to learn from.
 They are listed in `deepgym.models.MODEL_FAULT_ERRORS`:
 
@@ -37,9 +44,10 @@ They are listed in `deepgym.models.MODEL_FAULT_ERRORS`:
 | `policy_sandbox_failure` | The policy broke its own grading: code its patch added stopped the test run, the sandbox died after the solution started, or a session's agent broke its sandbox or a step. |
 
 Everything else that carries an `error_type`, such as `sandbox_error`, `runtime_error`,
-`verifier_error`, `timeout` or `invalid_score`, has no verdict. A NaN, infinite or
-out-of-range score, or a whole number too large for a float, is never reward. Printed or
-returned before the verifier read the solution, it is `invalid_score`, with no verdict.
+`verifier_error`, `incompatible_task`, `timeout` or `invalid_score`, has no verdict. A
+NaN, infinite or out-of-range score, or a whole number too large for a float, is never
+reward. Printed or returned before the verifier read the solution, it is `invalid_score`,
+with no verdict.
 After, it came from the solution's output, so it is the solution's judged 0
 (`solution_error`), in every verifier shape. A verifier that reports `invalid_score` itself
 counts the same way. A Harbor task's own `tests/test.sh` always runs on the agent's

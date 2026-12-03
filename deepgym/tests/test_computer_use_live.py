@@ -1,17 +1,17 @@
-"""Live computer-use episodes on Daytona: reference runs pass, doing nothing scores 0."""
+"""Live computer-use episodes on Daytona: reference runs pass, doing nothing scores 0.
 
-import os
+Opt in with DEEPGYM_LIVE_PROVIDERS=daytona.
+"""
 
 import pytest
 
 from deepgym import Action, DeepGym, load_environment
 from deepgym.exceptions import SandboxError
 from tests.computer_use_trajectories import DONE, NAMES, reference, variants
+from tests.live_providers import needs_live
 from tests.test_sandboxes_live import _SPY
 
-pytestmark = pytest.mark.skipif(
-    not os.getenv('DAYTONA_API_KEY'), reason='needs DAYTONA_API_KEY for live sandboxes'
-)
+pytestmark = needs_live('daytona')
 
 # First and last variant of each env; the full sweep is too slow for a test run.
 CASES = [(name, v) for name in NAMES for v in (0, len(variants(name)) - 1)]

@@ -15,6 +15,7 @@ from deepgym.core import DeepGym
 from deepgym.models import Environment
 from deepgym.sandboxes import ExecResult
 from tests.http_app import App
+from tests.live_providers import live
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -50,6 +51,16 @@ def no_anthropic_workspace(request: pytest.FixtureRequest, monkeypatch: pytest.M
     if request.node.get_closest_marker('live_agents') is None:
         monkeypatch.delenv('ANTHROPIC_WORKSPACE_ID', raising=False)
         monkeypatch.delenv('ANTHROPIC_BASE_URL', raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_daytona_key(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start each test with no Daytona key unless the run names daytona, whatever the
+    developer's shell exports. A client in auto mode picks Daytona when it sees a key, so
+    an ordinary test would create a paid sandbox. An opted-in live agent test keeps the
+    key it runs on."""
+    if not live('daytona') and request.node.get_closest_marker('live_agents') is None:
+        monkeypatch.delenv('DAYTONA_API_KEY', raising=False)
 
 
 @pytest.fixture

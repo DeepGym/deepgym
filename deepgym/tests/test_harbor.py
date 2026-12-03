@@ -5,7 +5,6 @@ real-container runs in test_harbor_live.py.
 """
 
 import re
-import runpy
 import shutil
 import subprocess
 import sys
@@ -41,17 +40,6 @@ FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'harbor'
 TASKS = FIXTURES / 'tasks'
 HELLO = TASKS / 'hello'
 BUILT = TASKS / 'hello-built'
-
-
-@pytest.mark.parametrize('requested,enabled', [('', set()), ('docker, modal', {'docker', 'modal'})])
-def test_live_harbor_providers_require_opt_in(
-    monkeypatch: pytest.MonkeyPatch, requested: str, enabled: set[str]
-) -> None:
-    monkeypatch.setenv('DEEPGYM_LIVE_PROVIDERS', requested)
-    for provider in ('docker.DockerContainer', 'apple.AppleContainer'):
-        monkeypatch.setattr(f'deepgym.sandboxes.{provider}.available', pytest.fail)
-    providers = runpy.run_path(str(Path(__file__).with_name('test_harbor_live.py')))['_PROVIDERS']
-    assert {p.values[0] for p in providers if not p.marks[0].args[0]} == enabled
 
 
 @pytest.fixture()

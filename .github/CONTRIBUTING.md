@@ -22,6 +22,11 @@ pytest                      # no Daytona or API keys needed
 ruff check src/ tests/ && ruff format --check src/ tests/
 ```
 
+The live sandbox tests run only on a provider you name, for example
+`DEEPGYM_LIVE_PROVIDERS=docker pytest tests/test_sandboxes_live.py`. `docker` and `apple`
+start containers on your machine. `modal`, `e2b` and `daytona` cost money. The agent live
+tests have their own switches, see `deepgym/docs/agent-harnesses.md`.
+
 The DeepGym UI lives in `deepgym/console-ui/` (Next.js static export, built with bun).
 `pip install deepgym` already includes the built UI. From a clone, install bun first (a
 separate tool that pip does not install), then build the UI once with

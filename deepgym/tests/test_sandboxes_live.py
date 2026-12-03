@@ -1,13 +1,12 @@
 """Every sandbox provider gives the same isolation guarantees.
 
-Local providers (Apple container, Docker) run when their CLI is up. Cloud providers
-cost money, so they run only when named, e.g. DEEPGYM_LIVE_PROVIDERS=modal,e2b,daytona.
+A provider runs only when named, e.g. DEEPGYM_LIVE_PROVIDERS=docker,daytona. Apple
+container and Docker start containers on this machine, and the cloud providers cost money.
 """
 
 import asyncio
 import contextlib
 import json
-import os
 import re
 import shlex
 import subprocess
@@ -18,9 +17,8 @@ import pytest
 from deepgym import AsyncDeepGym, ComputerUseEnvironment, DeepGym, load_environment
 from deepgym.exceptions import ActionError, DeepGymError
 from deepgym.models import Action, MultiTurnEnvironment
-from deepgym.sandboxes.apple import AppleContainer
-from deepgym.sandboxes.docker import DockerContainer
 from deepgym.traces import AgentMeta
+from tests.live_providers import needs_live
 
 # Every failure-attribution path, rerun on each provider via this module's `mode`.
 from tests.test_failure_attribution import (  # noqa: F401
@@ -52,19 +50,9 @@ from tests.test_isolation_live import (  # noqa: F401
 # One xdist worker runs these: the leak check sees every deepgym- container.
 pytestmark = pytest.mark.xdist_group('live-containers')
 
-_CLOUD = set(os.environ.get('DEEPGYM_LIVE_PROVIDERS', '').split(','))
 _PROVIDERS = [
-    pytest.param(
-        name,
-        marks=pytest.mark.skipif(not usable, reason=f'{name} not available or not enabled'),
-    )
-    for name, usable in [
-        ('apple', AppleContainer.available()),
-        ('docker', DockerContainer.available()),
-        ('modal', 'modal' in _CLOUD),
-        ('e2b', 'e2b' in _CLOUD),
-        ('daytona', 'daytona' in _CLOUD and bool(os.getenv('DAYTONA_API_KEY'))),
-    ]
+    pytest.param(name, marks=needs_live(name))
+    for name in ('apple', 'docker', 'modal', 'e2b', 'daytona')
 ]
 # Lists container names, to check no sandbox outlives its run or session.
 _LIST_CONTAINERS = {

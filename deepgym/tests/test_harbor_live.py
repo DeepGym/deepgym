@@ -3,7 +3,6 @@
 Opt in by naming each provider in DEEPGYM_LIVE_PROVIDERS, e.g. docker,apple or modal.
 """
 
-import os
 import shutil
 from pathlib import Path
 
@@ -15,18 +14,12 @@ from deepgym.core import DeepGym
 from deepgym.harbor import HarborEnvironment, export_environment
 from deepgym.qa import QAOptions, run_qa
 from deepgym.registry import load_environment, register_benchmark
+from tests.live_providers import needs_live
 from tests.test_harbor import HELLO, TASKS
 
 pytestmark = pytest.mark.xdist_group('live-containers')
 
-_ENABLED = {value.strip() for value in os.getenv('DEEPGYM_LIVE_PROVIDERS', '').split(',')}
-_PROVIDERS = [
-    pytest.param(
-        name,
-        marks=pytest.mark.skipif(name not in _ENABLED, reason=f'{name} live tests not enabled'),
-    )
-    for name in ('apple', 'docker', 'modal')
-]
+_PROVIDERS = [pytest.param(name, marks=needs_live(name)) for name in ('apple', 'docker', 'modal')]
 
 # Every way the agent might plant a passing reward or replace the test runner, then a wrong
 # answer. Each line that needs root or the grader's sandbox should simply fail.

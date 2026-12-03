@@ -16,6 +16,7 @@ from deepgym.exceptions import SandboxError
 from deepgym.models import Environment
 from deepgym.registry import _load_env_from_dir
 from deepgym.sandboxes.docker import DockerContainer
+from tests.live_providers import live
 
 scripts_dir = Path(__file__).resolve().parent.parent / 'scripts'
 if str(scripts_dir) not in sys.path:
@@ -62,7 +63,9 @@ new file mode 100644
 
 
 def _live_ready() -> bool:
-    """Docker is up, the task is imported, and its image is already pulled."""
+    """The run names Docker, it is up, the task is imported, and its image is already pulled."""
+    if not live('docker'):
+        return False
     if not (Path.home() / '.deepgym/environments/mimo_code' / _LIVE_ID).is_dir():
         return False
     if not DockerContainer.available():
@@ -275,7 +278,8 @@ def test_local_mode_refuses(tmp_path: Path) -> None:
 @pytest.mark.xdist_group('live-containers')
 @pytest.mark.skipif(
     not _live_ready(),
-    reason=f'needs Docker, scripts/import_mimo_rl.py run, and {_LIVE_IMAGE} pulled',
+    reason='needs DEEPGYM_LIVE_PROVIDERS=docker, scripts/import_mimo_rl.py run, '
+    f'and {_LIVE_IMAGE} pulled',
 )
 @pytest.mark.parametrize(('answer', 'expected'), [(_LIVE_NOOP, 0.0), (_LIVE_FIX, 1.0)])
 def test_live_docker_task(answer: str, expected: float) -> None:

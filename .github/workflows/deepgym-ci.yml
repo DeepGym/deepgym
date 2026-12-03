@@ -57,6 +57,8 @@ jobs:
         run: pytest --tb=short -q -n auto --dist loadgroup
         env:
           DEEPGYM_NO_AUTH: 'true'
+          # A test starts a real sandbox only on a provider the run names. This runner has Docker.
+          DEEPGYM_LIVE_PROVIDERS: docker
 
   integrations:
     name: Framework integrations (TRL, lm-eval, datasets on CPU)

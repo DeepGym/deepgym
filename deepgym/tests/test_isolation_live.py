@@ -1,6 +1,7 @@
-"""Live Daytona: the solution runs as a separate user and can't game the judge."""
+"""Live Daytona: the solution runs as a separate user and can't game the judge.
 
-import os
+Opt in with DEEPGYM_LIVE_PROVIDERS=daytona.
+"""
 
 import pytest
 
@@ -10,12 +11,11 @@ from deepgym.judge import JudgeJob
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.sandbox import run_judge_in_sandbox
 from deepgym.session import _IDS_ARE_EXCLUSIVE
+from tests.live_providers import needs_live
 from tests.test_isolation import LOOPBACK_PROBE, LOOPBACK_PROBE_VERIFIER, WRONG, _env
 from tests.test_session import ALWAYS_EQUAL, FIXED, debug_fix_score
 
-pytestmark = pytest.mark.skipif(
-    not os.getenv('DAYTONA_API_KEY'), reason='needs DAYTONA_API_KEY for live sandboxes'
-)
+pytestmark = needs_live('daytona')
 
 
 @pytest.fixture(scope='module')

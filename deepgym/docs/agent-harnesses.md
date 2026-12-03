@@ -471,8 +471,9 @@ Daytona: the agent, root service startup and the verifier run in the loopback-on
 namespace, and a sandbox that cannot build that namespace refuses the session. To
 allow one provider only, open the sandbox yourself:
 `Session(env, SandboxBackend(open_sandbox('e2b', env.image, egress=('api.anthropic.com',))))`.
-Docker containers have no network, so CLI agents are refused there, and Apple
-containers always have one. The allowlists are tested against stand-ins for both
+Docker containers have no network, so CLI agents are refused there: the run raises a
+`SandboxError` before a step is recorded, and a CLI agent's episode has no verdict. Apple
+containers always have a network. The allowlists are tested against stand-ins for both
 SDKs; no Modal sandbox has run a CLI agent yet.
 
 `allow_model_credentials=True` explicitly permits the model and its commands to

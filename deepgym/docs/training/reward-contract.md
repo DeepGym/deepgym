@@ -82,6 +82,12 @@ verdict, and it goes on to the caller. Sessions, verl's
 multi-turn agent loop and Harbor's agent phase use this rule; the OpenRLHF endpoint
 grades once more what `is_infrastructure_failure` calls infrastructure.
 
+A CLI run that the host refuses before it starts is no action, so the rule is not asked: no
+step is recorded and the session stays open. Three things are refused there: a request that
+does not opt in to a key the model can read, a request that changed after its checks, and a
+sandbox with no namespace for the agent (one whose provider blocks the network itself, as
+Docker does).
+
 ## What each trainer receives
 
 | Integration | A run without a verdict |

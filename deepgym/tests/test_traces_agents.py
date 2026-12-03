@@ -58,6 +58,9 @@ class RecordedBackend(SandboxBackend):
             cli_version=SUPPORTED_CLIS['openai'].version,
         )
 
+    def check_cli(self, request: CliRequest) -> None:
+        """Stand in for a sandbox that hosts every CLI run."""
+
     def run_cli(self, request: CliRequest, on_event: EventObserver) -> CliExecution:
         self.executions += 1
         for event in self.result.events:

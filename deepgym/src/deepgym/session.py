@@ -652,14 +652,45 @@ class SandboxBackend:
         self._chdir = f'/usr/bin/env --chdir={shlex.quote(self._workdir)}'
         self._as_agent_in_workdir = f'{self._as_agent} {self._chdir}'
 
+    def check_cli(self, request: CliRequest) -> None:
+        """Refuse a CLI run this sandbox will not host, before anything is staged.
+
+        Args:
+            request: The CLI process to start.
+
+        Raises:
+            SandboxError: If *request* does not opt in to a key the model can read, or the
+                sandbox has no namespaces for a CLI agent.
+            ValueError: If *request* changed since it was made and no longer passes
+                :meth:`CliRequest.check_credentials`.
+        """
+        if not request.allow_model_credentials:
+            raise SandboxError(
+                'CLI agents require allow_model_credentials=True: the key is model-readable'
+            )
+        self._require_agent_namespace()
+        # A frozen request's env dict can still change, and model_copy(update=) runs no checks.
+        request.check_credentials()
+
+    def _require_agent_namespace(self) -> None:
+        """Refuse a sandbox that has no namespaces for a CLI agent.
+
+        They are made where the sandbox has a network to cut the agent off from. A provider
+        that blocks the network itself (Docker) gets none, so no CLI agent can run there.
+        """
+        if not self._offline or not self._agent_namespace:
+            raise SandboxError('CLI egress needs a retained isolated namespace and provider egress')
+
     def stop_agent(self) -> None:
         """Destroy all setup and CLI descendants before grading; refuse uncertain cleanup.
 
         Root services and the verifier never enter this PID namespace.
 
         Raises:
-            SandboxError: If kernel teardown or the no-survivor check fails.
+            SandboxError: If the sandbox has no agent namespace, or kernel teardown or the
+                no-survivor check fails.
         """
+        self._require_agent_namespace()
         directory = self._agent_scope
         _checked(
             'Agent PID namespace teardown',
@@ -1445,7 +1476,11 @@ class Session:
             DeepGymError: If the session is not running or is closed.
             ActionError: If the environment disallows shell execution or CLI provider egress,
                 or web search is off and the command line does not start the CLI itself.
-            SandboxError: If the backend cannot isolate or supervise the CLI safely.
+            SandboxError: If the backend cannot isolate or supervise the CLI safely. A run
+                refused before it starts (:meth:`SandboxBackend.check_cli`) records no step
+                and leaves the session running.
+            ValueError: If the request changed since it was made and no longer passes its
+                checks. It is refused the same way: no step, and the session stays running.
         """
         with self._lock:
             self._check_open()
@@ -1460,6 +1495,8 @@ class Session:
                 )
             if not isinstance(self._backend, SandboxBackend):
                 raise SandboxError('CLI agents require an isolated SandboxBackend')
+            # Refused before a step is recorded: no CLI ran, so the policy has not acted.
+            self._backend.check_cli(request)
             if not self._env.cli_web_search:
                 request = without_web_search(request)
             action = Action(action_type='cli', content=shlex.join(request.argv))

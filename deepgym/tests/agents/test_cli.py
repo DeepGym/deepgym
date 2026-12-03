@@ -935,6 +935,9 @@ class SetupWriterBackend(SandboxBackend):
         self.writer_alive = True
         return ExecResult(0, 'setup writer started')
 
+    def check_cli(self, request: CliRequest) -> None:
+        """Stand in for a sandbox that hosts every CLI run."""
+
     def stop_agent(self) -> None:
         self.events.append('stop')
         if self.cleanup_fails:

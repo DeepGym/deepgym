@@ -67,7 +67,7 @@ test('a card is called what its page is: the model, then the environment, with n
 
   // The environment goes by the title the server gives the run.
   expect(title(astra)).toBe('gpt-6-astraOSWorld: Fill a ramp');
-  expect(title(classed)).toBe('OpenAIComputerAgentunnamed environment');
+  expect(title(classed)).toBe('OpenAI computer useunnamed environment');
   expect(title(untitled)).toBe('Qwen/Qwen3-8Bunnamed environment');
   for (const id of [astra, classed, untitled]) {
     expect(card(id)).not.toContain(task);

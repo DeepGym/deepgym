@@ -24,6 +24,7 @@ import {
   VERDICTS,
   VIEWS,
 } from './trace-list-options';
+import { agentName } from './trace-name';
 
 interface ChoiceProps<T extends string> {
   label: string;
@@ -53,6 +54,15 @@ const offered = (known: readonly string[], picked: string[]) => [...new Set([...
 /** The filters picked in the menu: the row has no control of its own for them. */
 const MENU_NAMES = ['environment', 'agent', 'status'] as const;
 
+const CHIP_LABELS: Record<string, string> = { no_verdict: 'no verdict' };
+
+/**
+ * How a filter's value reads in the menu and on its chip. An agent is in words (`agentName`); the
+ * value the trace recorded stays the filter's key.
+ */
+const valueLabel = (name: string, item: string) =>
+  name === 'agent' ? agentName(item) : (CHIP_LABELS[item] ?? item);
+
 interface FiltersProps {
   value: Filters;
   onChange: (value: Filters) => void;
@@ -66,7 +76,7 @@ function MoreFilters({ value, onChange, facets }: FiltersProps) {
   const group = (id: (typeof MENU_NAMES)[number], label: string, known: readonly string[]): FilterGroup => ({
     id,
     label,
-    options: offered(known, value[id]).map((item) => ({ id: item, label: item })),
+    options: offered(known, value[id]).map((item) => ({ id: item, label: valueLabel(id, item) })),
   });
   const groups = [
     group('environment', 'Environment', facets?.environments ?? []),
@@ -105,7 +115,6 @@ function MoreFilters({ value, onChange, facets }: FiltersProps) {
 }
 
 const ALL_MODELS = '__all__';
-const CHIP_LABELS: Record<string, string> = { no_verdict: 'no verdict' };
 
 interface TraceFiltersProps extends FiltersProps {
   /** How many traces match the filters, once known: an unknown count is not shown as 0. */
@@ -156,7 +165,7 @@ export function TraceFilters({ value, onChange, facets, total }: TraceFiltersPro
       {chips.map(({ name, item }) => (
         <FilterChip
           key={`${name}:${item}`}
-          label={`${name}: ${CHIP_LABELS[item] ?? item}`}
+          label={`${name}: ${valueLabel(name, item)}`}
           onClear={() => onChange({ ...value, [name]: value[name].filter((other) => other !== item) })}
         />
       ))}

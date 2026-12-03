@@ -12,7 +12,7 @@ import { formatDuration, timeAgo } from '@/lib/format';
 import { noVerdictHint } from '@/lib/trace';
 import type { TraceRow } from '@/lib/types';
 import { cx } from '@/utils/cx';
-import { TraceNameCell } from './trace-name';
+import { agentName, TraceNameCell } from './trace-name';
 import { NoVerdictType, TraceVerdictBadge } from './trace-verdict';
 
 /**
@@ -26,11 +26,11 @@ const AGENT_ROOM = 'max-w-[calc((100cqw-45rem)*0.45)]';
 const MODEL_ROOM = 'max-w-[calc(100cqw-32rem)] @min-[56rem]:max-w-[calc((100cqw-45rem)*0.55)]';
 
 /**
- * A name cut with an ellipsis at `room`, hover showing the whole of it: a `NameLine`, whose column
- * is gone before a table is narrow enough to wrap it.
+ * A name cut with an ellipsis at the room `className` gives it, hover showing the whole of it: a
+ * `NameLine`, whose column is gone before a table is narrow enough to wrap it.
  */
-const mono = (value: string | null, room: string) =>
-  value === null ? <Dash /> : <NameLine text={value} className={cx('block font-mono', room)} />;
+const oneLine = (value: string | null, className: string) =>
+  value === null ? <Dash /> : <NameLine text={value} className={cx('block', className)} />;
 
 /**
  * The name takes the room the other columns leave. A table short of room keeps the name and the
@@ -51,7 +51,8 @@ const columns: ColumnDef<TraceRow>[] = [
     accessorKey: 'agent',
     header: 'Agent',
     enableSorting: false,
-    cell: ({ row }) => mono(row.original.agent, AGENT_ROOM),
+    // In words, not as the class path a script may record: Provenance and the Info tab have that.
+    cell: ({ row }) => oneLine(agentName(row.original.agent), AGENT_ROOM),
     meta: { hideBelow: '56rem' },
   },
   {
@@ -59,7 +60,7 @@ const columns: ColumnDef<TraceRow>[] = [
     accessorKey: 'model',
     header: 'Model',
     enableSorting: false,
-    cell: ({ row }) => mono(row.original.model, MODEL_ROOM),
+    cell: ({ row }) => oneLine(row.original.model, `font-mono ${MODEL_ROOM}`),
     meta: { className: 'text-text-secondary', hideBelow: '40rem' },
   },
   {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { button, cleanup, click, fakeFetch, pageText, radio, render, rowText, settle } from '@/test/dom';
 import { navigation } from '@/test/navigation';
 import { cards, crashed, page, serving, zero } from '@/test/trace-list';
-import { row } from '@/test/traces';
+import { row, tracePage } from '@/test/traces';
 
 // After the navigation mock, so the page reads its filters, order and view from it.
 const { TracesPage } = await import('./traces-page');
@@ -145,6 +145,33 @@ test('filters that match nothing say so and offer to clear them, keeping the vie
 
   await click(button('Clear filters'));
   expect(replaced()).toBe('/traces/?view=list');
+});
+
+test('the menu and its chips name an agent in plain words, and filter by the name the trace recorded', async () => {
+  const agent = 'deepgym.agents.AnthropicComputerAgent';
+  const facets = { environments: [], agents: [agent, 'react-shell'], models: [] };
+  fakeFetch(serving(() => Response.json(tracePage([row('a', { agent })], { facets }))));
+  const { rerender } = await render(<TracesPage />);
+  await settle();
+  const boxes = () => [...document.querySelectorAll('[role="checkbox"]')];
+
+  await click(button('More filters'));
+  expect(boxes().map((item) => item.textContent)).toEqual([
+    'Anthropic computer use',
+    'react-shell',
+    'complete',
+    'incomplete',
+  ]);
+  await click(boxes()[0]);
+  expect(replaced()).toBe(`/traces/?${new URLSearchParams({ agent })}`);
+
+  navigation.reset('/traces/', `agent=${agent}`);
+  await rerender(<TracesPage />);
+  await settle();
+  expect(pageText()).toContain('agent: Anthropic computer use');
+  expect(pageText()).not.toContain('deepgym.agents');
+  await click(document.querySelector('button[aria-label="Clear agent: Anthropic computer use"]'));
+  expect(replaced()).toBe('/traces/');
 });
 
 test('the menu picks an environment, the select a model, and a chip clears a filter', async () => {

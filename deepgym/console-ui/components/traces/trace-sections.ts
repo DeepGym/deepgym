@@ -1,5 +1,6 @@
 import type { TraceRow } from '@/lib/types';
 import { type Group, type Sort, VERDICTS } from './trace-list-options';
+import { agentName } from './trace-name';
 
 /** Order by a number; traces without one (no verdict, still running) keep their order after the rest. */
 const by = (value: (trace: TraceRow) => number | null, sign: 1 | -1) => (a: TraceRow, b: TraceRow) => {
@@ -22,7 +23,8 @@ const ORDER: Record<Sort, (traces: TraceRow[]) => TraceRow[]> = {
 const GROUP_OF: Record<Exclude<Group, 'none'>, (trace: TraceRow) => string> = {
   environment: (trace) => trace.environment || 'Unnamed environment',
   model: (trace) => trace.model || 'No model recorded',
-  agent: (trace) => trace.agent,
+  // In words, so an agent recorded by its class and by its kind is one heading.
+  agent: (trace) => agentName(trace.agent),
   verdict: (trace) => VERDICTS[trace.verdict],
 };
 const VERDICT_ORDER: string[] = [VERDICTS.pass, VERDICTS.fail, VERDICTS.no_verdict];

@@ -212,7 +212,7 @@
   },
   "extra": {
     "deepgym": {
-      "schema_version": "1.5",
+      "schema_version": "1.6",
       "trace_id": "trace0001",
       "provenance": {
         "env": {

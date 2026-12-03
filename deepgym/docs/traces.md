@@ -29,8 +29,15 @@ with dg.trace(env, agent, variant=3) as tr:   # variant here only labels the pro
 print(tr.trace.has_verdict)
 ```
 
-- `TraceMessage(role=..., content=..., token_ids=..., logprobs=...)` holds one model
-  message; token ids and logprobs are optional.
+- `TraceMessage(role=..., content=..., token_ids=..., logprobs=..., weight_version=...)`
+  holds one model message; token ids, logprobs and the weight version are optional.
+- When you run the sampler yourself, record what it produced on each assistant message:
+  its token ids, the logprob of each token, and `weight_version`, your name for the
+  weights that wrote it (a checkpoint, a training step). A trainer that compares its own
+  logprobs with the sampler's needs the sampler's tokens, and tokenizing the text again
+  does not always give the same ones. When weights are swapped while an episode runs, its
+  messages name different versions. When they are swapped in the middle of one reply, name
+  the version that wrote its first token: versions per token are not recorded.
 - When one model reply issues several actions, step each one and pass the reply's
   messages with the first only; the others belong to the same turn (`trace.turns`).
 - `tr.step(action, messages, usage=Usage(...), cost_usd=...)` also records the provider
@@ -86,9 +93,10 @@ in the trace depends on the agent:
   its provider resolved, or why there is none (`digest_unavailable`); the deepgym version
   and the git commit of the deepgym checkout (null for an installed package), with whether
   it had local changes; the provider; and the agent, model and sampling config you pass.
-- **Every step:** the action, the model messages behind it with optional token ids and
-  logprobs, the provider token usage and USD cost of the model calls behind it, what came
-  back, the step reward with the step verifier's output, exit code and error.
+- **Every step:** the action, the model messages behind it with optional token ids,
+  logprobs and weight version, the provider token usage and USD cost of the model calls
+  behind it, what came back, the step reward with the step verifier's output, exit code
+  and error.
 - **Usage outside any step:** a model call that led to no action (a closing answer, a
   refusal, a reply cut off, or one after which a budget ran out) is on no step, and nor is
   a CLI agent's run, whose one step is recorded before the CLI reports its usage. Their
@@ -135,13 +143,14 @@ in the trace depends on the agent:
   the first model output (any reasoning, message or action), which is scored; see
   [Which model answered](agent-harnesses.md#which-model-answered).
 
-Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.5); schema 1.0
-to 1.4 traces still load and export, without the models that answered, 1.0 to 1.3 traces
-also without messages outside steps, 1.0 to 1.2 traces also without the final reply, and
-1.0 and 1.1 traces also without usage. A deepgym release from before a schema version
-does not read its traces. Docker and Apple container report the image digest from the
-container, and Daytona from its snapshot; images Daytona
-builds, Modal, E2B and the local backend give a `digest_unavailable` reason instead.
+Traces use a versioned, frozen schema (`deepgym.traces.Trace`, schema 1.6); schema 1.0
+to 1.5 traces still load and export, without weight versions, 1.0 to 1.4 traces also
+without the models that answered, 1.0 to 1.3 traces also without messages outside steps,
+1.0 to 1.2 traces also without the final reply, and 1.0 and 1.1 traces also without usage.
+A deepgym release from before a schema version does not read its traces. Docker and Apple
+container report the image digest from the container, and Daytona from its snapshot;
+images Daytona builds, Modal, E2B and the local backend give a `digest_unavailable` reason
+instead.
 
 ## On disk
 
@@ -180,6 +189,12 @@ deepgym traces export --format atif --out atif/ --only-valid        # ATIF docum
   traces with no model messages at all or with a turn that has none, which leaves out
   runs by the computer-use agents, Claude Code and Codex. A run that ended without
   acting (the model refused, or answered at once) is a row with empty `steps`.
+- Each message in an RL row keeps its token ids, logprobs and `weight_version` where
+  recorded. The row's `logprobs_complete` is true only when every assistant message has
+  token ids and logprobs, neither of them empty, and there is at least one, so a trainer
+  can use the row without tokenizing it again. The export says how many rows have it
+  false. Rows from the agents in `deepgym.agents` are never complete: they call hosted
+  models and record no token data.
 - Trace-shaped Parquet rows have `usage`, `cost_usd` and `usage_complete` columns.
 - `--format atif` writes one ATIF v1.7 (Agent Trajectory Interchange Format) document per
   trace, with one agent step per turn and a tool call and result per action. A turn's
@@ -188,7 +203,8 @@ deepgym traces export --format atif --out atif/ --only-valid        # ATIF docum
   totals in `final_metrics`; when some usage is on no step, the root `notes` say
   `final_metrics` include it. Messages no step followed come last, one step each. ATIF's prompt tokens count every input token, cached and cache-written ones
   too, and cache writes and reasoning tokens, which ATIF has no field for, go in
-  `metrics.extra`. It refuses a non-empty directory, so stale documents never mix in. The
+  `metrics.extra`. A message's weight version goes in its step's `extra.weight_version`.
+  It refuses a non-empty directory, so stale documents never mix in. The
   mapping is documented in the `deepgym.traces.atif` module.
 - Exports are strict JSON: a NaN in verifier output becomes null.
 - Parquet needs `pip install "deepgym[traces]"`.

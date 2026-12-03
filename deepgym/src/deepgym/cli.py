@@ -1006,6 +1006,11 @@ def _cmd_traces(args: argparse.Namespace) -> None:
     print(f'Wrote {report.written} of {len(unique)} traces to {args.out}')
     for reason, count in report.skipped.items():
         print(f'  skipped {count}: {reason}')
+    if report.logprobs_incomplete:
+        print(
+            f'  {report.logprobs_incomplete} rows have logprobs_complete false '
+            '(a reply without token ids or logprobs, or no reply)'
+        )
     _print_unread(untraced, others)
 
 

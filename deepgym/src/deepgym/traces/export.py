@@ -9,14 +9,17 @@ Row shapes (``rows=``):
 * ``rl``: one conversation per trace, for SFT and RL trainers. ``messages`` concatenates
   the model messages recorded at each step, then those no step followed
   (:attr:`.Trace.unattached_messages`, a closing answer say), in TRL's conversational
-  format, the ``messages`` key of verl's multi-turn SFT dataset, with token ids and
-  logprobs where recorded; ``initial_observation`` and ``initial_screenshot`` (base64
-  PNG) are what the episode showed before the first action; ``reward`` and ``passed``
-  come from the final verifier; ``step_rewards`` are the step verifier's scores (null
-  where none ran). ``steps`` holds every action in order with what it produced (text, base64 PNG
-  screenshot, done flag, exit code, or the error if nothing), its step reward, its
-  ``usage`` and ``cost_usd`` (see :attr:`.TraceStep.usage`), and ``message_index``: where
-  in ``messages`` the reply that produced it is, shared by the actions of one turn. The
+  format, the ``messages`` key of verl's multi-turn SFT dataset, with token ids,
+  logprobs and the weight version where recorded; ``logprobs_complete`` is true only when
+  every assistant message has token ids and logprobs, neither empty (and there is one), so
+  the row can be trained on without tokenizing it again; ``initial_observation`` and
+  ``initial_screenshot`` (base64 PNG) are what the episode showed before the first
+  action; ``reward`` and ``passed`` come from the final verifier; ``step_rewards`` are
+  the step verifier's scores (null where none ran). ``steps`` holds every action in order
+  with what it produced (text, base64 PNG screenshot, done flag, exit code, or the error
+  if nothing), its step reward, its ``usage`` and ``cost_usd`` (see
+  :attr:`.TraceStep.usage`), and ``message_index``: where in ``messages`` the reply that
+  produced it is, shared by the actions of one turn. The
   row's ``unattached_usage`` and ``unattached_cost_usd`` are the model calls that led to
   no action, its ``usage`` and ``cost_usd`` the trace's totals, both included, and
   ``usage_complete`` false when some call reported no usage (the token totals are then a
@@ -39,16 +42,13 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from deepgym.exceptions import DeepGymError
 from deepgym.traces.atif import write_atif
+from deepgym.traces.parquet import write_parquet
 from deepgym.traces.schema import Trace, Usage, check_unique_ids, json_text
-
-if TYPE_CHECKING:
-    import pyarrow as pa
 
 ExportFormat = Literal['jsonl', 'parquet', 'atif']
 RowShape = Literal['trace', 'rl']
@@ -64,6 +64,10 @@ class ExportReport(BaseModel):
     skipped: dict[str, int]
     """Traces left out, by reason: 'incomplete', 'no_verdict' (with ``only_valid``) or
     'no_model_messages' (``rl`` rows)."""
+
+    logprobs_incomplete: int = 0
+    """``rl`` rows written whose ``logprobs_complete`` is false: a trainer must tokenize
+    them again, or has no sampler logprobs to compare its own with."""
 
 
 def rl_row(trace: Trace) -> Row | None:
@@ -118,6 +122,7 @@ def rl_row(trace: Trace) -> Row | None:
         'usage': _usage(trace.usage),
         'cost_usd': trace.cost_usd,
         'usage_complete': trace.usage_complete,
+        'logprobs_complete': _logprobs_complete(trace),
         'has_verdict': trace.has_verdict,
         'truncated': _truncated(trace),
     }
@@ -151,6 +156,14 @@ def summary_row(trace: Trace) -> Row:
 def _truncated(trace: Trace) -> bool:
     """Whether the trace's final result says the run was cut short."""
     return trace.result is not None and trace.result.truncated
+
+
+def _logprobs_complete(trace: Trace) -> bool:
+    """Whether every assistant message of the trace has token ids and logprobs, neither
+    empty, and there is at least one."""
+    said = [message for step in trace.steps for message in step.messages]
+    replies = [m for m in (*said, *trace.unattached_messages) if m.role == 'assistant']
+    return bool(replies) and all(reply.token_ids and reply.logprobs for reply in replies)
 
 
 def _usage(usage: Usage | None) -> Row | None:
@@ -203,122 +216,16 @@ def export_traces(
     if fmt == 'jsonl':
         _write_jsonl(records, out)
     else:
-        _write_parquet(records, out, rows)
-    return ExportReport(written=len(records), skipped=+skipped)
+        write_parquet(records, out, rows)
+    return ExportReport(
+        written=len(records),
+        skipped=+skipped,
+        # Only an RL row has the key.
+        logprobs_incomplete=sum(row.get('logprobs_complete') is False for row in records),
+    )
 
 
 def _write_jsonl(records: Sequence[Row], out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open('w', encoding='utf-8', newline='\n') as file:
         file.writelines(json_text(record) + '\n' for record in records)
-
-
-def _write_parquet(records: Sequence[Row], out: Path, rows: RowShape) -> None:
-    """Write *records* to *out* as Parquet, with a fixed schema per row shape.
-
-    Raises:
-        DeepGymError: If pyarrow isn't installed.
-    """
-    try:
-        import pyarrow as pa
-        import pyarrow.parquet as pq
-    except ImportError as exc:
-        raise DeepGymError("Parquet export needs pyarrow: pip install 'deepgym[traces]'") from exc
-    if rows == 'rl':
-        records = [
-            {
-                **record,
-                'steps': [
-                    {
-                        **step,
-                        'action': {
-                            **step['action'],
-                            'events': [json_text(event) for event in step['action']['events']],
-                            'arguments': json_text(step['action']['arguments']),
-                        },
-                    }
-                    for step in record['steps']
-                ],
-            }
-            for record in records
-        ]
-    out.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(pa.Table.from_pylist(list(records), schema=_schema(rows)), out)
-
-
-def _schema(rows: RowShape) -> pa.Schema:
-    """Return the Parquet schema of a row shape (pyarrow must be importable)."""
-    import pyarrow as pa
-
-    usage = pa.struct([(name, pa.int64()) for name in Usage.model_fields])
-    if rows == 'trace':
-        return pa.schema([
-            ('trace_id', pa.string()),
-            ('env_name', pa.string()),
-            ('env_variant', pa.int64()),
-            ('agent', pa.string()),
-            ('model', pa.string()),
-            ('provider', pa.string()),
-            ('status', pa.string()),
-            ('has_verdict', pa.bool_()),
-            ('truncated', pa.bool_()),
-            ('score', pa.float64()),
-            ('passed', pa.bool_()),
-            ('steps', pa.int64()),
-            ('usage', usage),
-            ('cost_usd', pa.float64()),
-            ('usage_complete', pa.bool_()),
-            ('started_at', pa.string()),
-            ('trace', pa.string()),
-        ])  # fmt: skip
-    message = pa.struct([
-        ('role', pa.string()),
-        ('content', pa.string()),
-        ('token_ids', pa.list_(pa.int64())),
-        ('logprobs', pa.list_(pa.float64())),
-    ])  # fmt: skip
-    action = pa.struct([
-        ('action_type', pa.string()),
-        ('content', pa.string()),
-        ('x', pa.int64()),
-        ('y', pa.int64()),
-        ('to_x', pa.int64()),
-        ('to_y', pa.int64()),
-        ('path', pa.string()),
-        ('amount', pa.int64()),
-        ('events', pa.list_(pa.string())),
-        ('tool', pa.string()),
-        ('arguments', pa.string()),
-    ])  # fmt: skip
-    step = pa.struct([
-        ('message_index', pa.int64()),
-        ('action', action),
-        ('observation', pa.string()),
-        ('screenshot', pa.string()),
-        ('done', pa.bool_()),
-        ('exit_code', pa.int64()),
-        ('error', pa.string()),
-        ('reward', pa.float64()),
-        ('usage', usage),
-        ('cost_usd', pa.float64()),
-    ])  # fmt: skip
-    return pa.schema([
-        ('trace_id', pa.string()),
-        ('data_source', pa.string()),
-        ('agent', pa.string()),
-        ('model', pa.string()),
-        ('messages', pa.list_(message)),
-        ('initial_observation', pa.string()),
-        ('initial_screenshot', pa.string()),
-        ('reward', pa.float64()),
-        ('passed', pa.bool_()),
-        ('step_rewards', pa.list_(pa.float64())),
-        ('steps', pa.list_(step)),
-        ('unattached_usage', usage),
-        ('unattached_cost_usd', pa.float64()),
-        ('usage', usage),
-        ('cost_usd', pa.float64()),
-        ('usage_complete', pa.bool_()),
-        ('has_verdict', pa.bool_()),
-        ('truncated', pa.bool_()),
-    ])  # fmt: skip

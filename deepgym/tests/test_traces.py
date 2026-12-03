@@ -226,6 +226,24 @@ class TestSchema:
 
         assert trace.unattached_messages == ()
 
+    def test_a_message_names_the_weight_version_that_wrote_it(self, tmp_path: Path) -> None:
+        reply = TraceMessage(role='assistant', content='done', weight_version='step-1200')
+        trace = graded_trace().model_copy(update={'unattached_messages': (reply,)})
+
+        assert load_trace(write_trace(trace, tmp_path / 'versioned.jsonl')) == trace
+        with pytest.raises(ValidationError):
+            TraceMessage(role='assistant', content='done', weight_version='')
+
+    def test_a_trace_from_before_weight_versions_loads_without_any(self) -> None:
+        older = graded_trace().model_dump()
+        for step in older['steps']:
+            for message in step['messages']:
+                del message['weight_version']
+
+        trace = Trace.model_validate({**older, 'schema_version': '1.5'})
+
+        assert trace == graded_trace().model_copy(update={'schema_version': '1.5'})
+
     def test_non_finite_case_timing_survives_a_round_trip(self) -> None:
         result = RunResult.model_validate_json(
             graded_trace().result.model_dump_json()[:-1]
@@ -551,7 +569,7 @@ class TestProvenance:
 
         provenance = trace.provenance
         head = subprocess.run(['git', '-C', str(SRC), 'rev-parse', 'HEAD'], capture_output=True)
-        assert trace.schema_version == '1.5'
+        assert trace.schema_version == '1.6'
         assert provenance.deepgym_version == deepgym.__version__
         assert provenance.deepgym_commit == (head.stdout.decode().strip() or None)
         assert (provenance.deepgym_commit, provenance.deepgym_dirty) == deepgym_checkout()
@@ -563,7 +581,7 @@ class TestProvenance:
         (parquet,) = pq.read_table(tmp_path / 'traces.parquet').to_pylist()
         atif = json.loads((tmp_path / 'atif' / f'{trace.trace_id}.json').read_text())
         for exported in (jsonl, json.loads(parquet['trace']), atif['extra']['deepgym']):
-            assert exported['schema_version'] == '1.5'
+            assert exported['schema_version'] == '1.6'
             assert Provenance.model_validate(exported['provenance']) == provenance
 
     def test_git_checkout(self, tmp_path: Path) -> None:

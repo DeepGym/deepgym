@@ -639,6 +639,8 @@ export interface TraceMessage {
   content: string;
   token_ids: number[] | null;
   logprobs: number[] | null;
+  /** The recorder's own name for the weights that wrote the message; null when not recorded. */
+  weight_version?: string | null;
 }
 
 export interface TraceStep {

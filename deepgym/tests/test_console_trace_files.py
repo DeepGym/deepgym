@@ -232,7 +232,13 @@ class TestDetail:
         assert step['observation']['screenshot'] == f'{base}/1/screenshot'
         assert step['action'] == {**step['action'], 'action_type': 'write_file', 'path': 'out.txt'}
         assert step['messages'] == [
-            {'role': 'assistant', 'content': 'writing out.txt', 'token_ids': None, 'logprobs': None}
+            {
+                'role': 'assistant',
+                'content': 'writing out.txt',
+                'token_ids': None,
+                'logprobs': None,
+                'weight_version': None,
+            }
         ]
         assert (trace['result']['passed'], trace['provenance']['agent']['model']) == (
             True,

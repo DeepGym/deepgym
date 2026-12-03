@@ -27,7 +27,9 @@ Mapping, one ATIF document per trace:
 * CLI launches remain one tool call; their raw nested events are preserved in the
   observation result's ``extra.cli_events``, never translated into executable actions.
 * Assistant token ids and logprobs become ``metrics.completion_token_ids`` and
-  ``metrics.logprobs``; token data on other roles has no ATIF field and is dropped.
+  ``metrics.logprobs``; token data on other roles has no ATIF field and is dropped. A
+  message's weight version (:attr:`TraceMessage.weight_version`) goes in its step's
+  ``extra.weight_version``.
 * The provider usage of a turn's steps (:attr:`TraceStep.usage`), summed, goes in the
   metrics of its ``agent`` step: ``prompt_tokens`` counts every input token, cache reads
   and writes included, ``cached_tokens`` the cache reads, ``completion_tokens`` the output
@@ -208,6 +210,7 @@ def _turn(
         'observation': {'results': results},
         'metrics': {**_token_metrics(reply), **_usage_metrics(usage, cost_usd)} or None,
         'llm_call_count': calls_made,
+        'extra': None if reply is None else _message_extra(reply),
     })  # fmt: skip
     counted = usage is not None
     return [*(_message_step(message, counted) for message in context), action]
@@ -227,8 +230,17 @@ def _message_step(message: TraceMessage, counted: bool) -> dict[str, JsonValue]:
         'message': message.content,
         'metrics': metrics or None,
         'llm_call_count': 1 if agent and not counted else None,
-        'extra': {'role': 'tool'} if message.role == 'tool' else None,
+        'extra': _message_extra(message),
     })  # fmt: skip
+
+
+def _message_extra(message: TraceMessage) -> dict[str, JsonValue] | None:
+    """Return what ATIF has no field for: a tool message's role, and the weight version."""
+    extra = _compact({
+        'role': 'tool' if message.role == 'tool' else None,
+        'weight_version': message.weight_version,
+    })  # fmt: skip
+    return extra or None
 
 
 def _token_metrics(message: TraceMessage | None, *, count: bool = True) -> dict[str, JsonValue]:

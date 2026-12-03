@@ -103,6 +103,33 @@ def _reply(content: str) -> TraceMessage:
     return TraceMessage(role='assistant', content=content)
 
 
+def _sampled(trace: Trace, trace_id: str, **token_data: object) -> Trace:
+    """*trace* as *trace_id*, with *token_data* on every assistant message of its steps."""
+    steps = tuple(
+        step.model_copy(
+            update={
+                'messages': tuple(
+                    message.model_copy(update=token_data)
+                    if message.role == 'assistant'
+                    else message
+                    for message in step.messages
+                )
+            }
+        )
+        for step in trace.steps
+    )
+    return trace.model_copy(update={'trace_id': trace_id, 'steps': steps})
+
+
+def _versioned() -> Trace:
+    """A graded trace whose replies name their weights: the closing answer, which no step
+    followed, came from later ones."""
+    closing = TraceMessage(role='assistant', content='Wrote it.', weight_version='step-1300')
+    return _sampled(graded_trace(), 'versioned', weight_version='step-1200').model_copy(
+        update={'unattached_messages': (TraceMessage(role='tool', content='ok'), closing)}
+    )
+
+
 @pytest.fixture
 def multi_action(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Trace, Trajectory]:
     """A local episode of THREE_FILES, and the trajectory its session recorded."""
@@ -308,7 +335,7 @@ class TestExporters:
         assert (out / 'images' / 'trace0001' / 'reset.png').read_bytes() == PNG
 
     @pytest.mark.parametrize(
-        'make', [graded_trace, crashed_trace, unjudged_trace, _turn_of_two_replies]
+        'make', [graded_trace, crashed_trace, unjudged_trace, _turn_of_two_replies, _versioned]
     )
     def test_atif_validates_against_harbor(self, make) -> None:
         harbor = pytest.importorskip('harbor.models.trajectories')
@@ -441,6 +468,47 @@ class TestExporters:
             'I cannot do that.',
         ]
         assert (row['steps'], row['step_rewards'], row['reward']) == ([], [], 1.0)
+
+    @pytest.mark.parametrize('fmt', ['jsonl', 'parquet'])
+    def test_rl_rows_say_whether_every_reply_has_its_token_data(
+        self, tmp_path: Path, fmt: str
+    ) -> None:
+        token_data = {'token_ids': (1, 2), 'logprobs': (-0.5, -1.0)}
+        whole = _sampled(graded_trace(), 'whole', **token_data, weight_version='step-1200')
+        unsampled = TraceMessage(role='assistant', content='Wrote it.')
+        traces = [
+            whole,
+            graded_trace(),  # only its first reply has token data
+            _sampled(graded_trace(), 'ids_only', token_ids=(1, 2), logprobs=None),
+            whole.model_copy(update={'trace_id': 'end', 'unattached_messages': (unsampled,)}),
+            _sampled(graded_trace(), 'no_reply', role='user'),
+            _sampled(graded_trace(), 'no_tokens', token_ids=(), logprobs=()),  # text, no tokens
+        ]
+        out = tmp_path / f'rl.{fmt}'
+
+        report = export_traces(traces, fmt, out, rows='rl')
+
+        rows = _rows(out, fmt)
+        assert [row['logprobs_complete'] for row in rows] == [True, *[False] * 5]
+        assert report.logprobs_incomplete == 5
+        assert [message.get('weight_version') for message in rows[0]['messages']] == [
+            None, None, 'step-1200', None, 'step-1200', None, 'step-1200'
+        ]  # fmt: skip
+
+    def test_other_exports_count_no_rows_without_token_data(self, tmp_path: Path) -> None:
+        report = export_traces(_samples(), 'jsonl', tmp_path / 'traces.jsonl')
+
+        assert report.logprobs_incomplete == 0
+
+    def test_atif_keeps_the_weight_version_of_a_reply(self) -> None:
+        document, _ = to_atif(_versioned())
+
+        said = [step for step in document['steps'] if step['source'] == 'agent']
+        assert [step['extra'] for step in said] == [
+            *[{'weight_version': 'step-1200'}] * 3,
+            {'weight_version': 'step-1300'},
+        ]
+        assert document['steps'][-2]['extra'] == {'role': 'tool'}
 
     def test_atif_notes_usage_on_no_step_only_when_there_is_some(self) -> None:
         graded = graded_trace()
@@ -643,8 +711,20 @@ class TestCli:
         assert [Trace.model_validate(row) for row in _jsonl(out)] == [graded]
         printed = capsys.readouterr().out
         assert 'Wrote 1 of 3 traces' in printed
+        assert 'token ids' not in printed  # whole traces: no row is flagged
         assert 'skipped 1: incomplete' in printed and 'skipped 1: no_verdict' in printed
         assert '1 DeepGym UI episodes were recorded without a trace' in printed
+
+    def test_rl_export_says_how_many_rows_lack_token_data(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        source = tmp_path / 'trace.jsonl'
+        source.write_text(_event_log(graded_trace()))  # only its first reply has token data
+
+        self._run(monkeypatch, '--format', 'jsonl', '--rows', 'rl', '--traces', str(source),
+                  '--out', str(tmp_path / 'rl.jsonl'))  # fmt: skip
+
+        assert '1 rows have logprobs_complete false' in capsys.readouterr().out
 
     def test_conflicting_copies_are_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture

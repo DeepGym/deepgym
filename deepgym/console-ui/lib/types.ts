@@ -286,6 +286,8 @@ export const EPISODE_VERDICTS = ['passed', 'failed', 'no_verdict', 'unscored'] a
 export interface EpisodeDetail extends EpisodeSummary {
   frames: Frame[];
   result: RunResult | null;
+  /** The trace it was recorded from; null for an episode recorded from a bare trajectory. */
+  trace: Trace | null;
 }
 
 export interface RunningSandbox {
@@ -677,6 +679,10 @@ export interface TraceStep {
   timestamp: string;
   duration_ms: number;
   exit_code: number | null;
+  /** Tokens of the model calls since the previous step; null when not reported, and on later actions of one reply. */
+  usage: Usage | null;
+  /** What that usage cost; null without caller-supplied rates, never a guessed price. */
+  cost_usd: number | null;
 }
 
 export interface AgentMeta {
@@ -731,6 +737,17 @@ export interface Trace {
   turns: number[][];
   status: TraceStatus;
   has_verdict: boolean;
+  /** Model messages no step followed, after the last step's: a closing answer, a refusal, a cut reply. */
+  unattached_messages: TraceMessage[];
+  /** Tokens of model calls that led to no action, so are on no step; null when there were none. */
+  unattached_usage: Usage | null;
+  unattached_cost_usd: number | null;
+  /** False when some model call reported no usage or part of it: token totals are then a lower bound. */
+  usage_complete: boolean;
+  /** Tokens of the whole episode; null when none were reported, so unknown never reads as 0. */
+  usage: Usage | null;
+  /** Cost of that usage; null without usage, when a part has no cost, or when usage is incomplete. */
+  cost_usd: number | null;
 }
 
 /** A score and pass, only with a verdict. */
@@ -746,6 +763,11 @@ export interface TraceRow extends Grade {
   /** The trace id. */
   id: string;
   environment: string | null;
+  /**
+   * The run's title, for people: the registered environment's name, else the name given to the
+   * console episode recorded from the trace, else `environment` (which can be an id), or ''.
+   */
+  title: string;
   agent: string;
   model: string | null;
   provider: string;
@@ -760,6 +782,17 @@ export interface TraceRow extends Grade {
   finished_at: string | null;
 }
 
+/** A trace id whose stored copies do not read as one trace, so the server lists none of them. */
+export interface TraceConflict {
+  trace_id: string;
+  reason: 'copies_disagree' | 'case_collision';
+  /** The console episodes holding its copies; none when only a trace file holds it. */
+  episodes: string[];
+  /** Why it is left out, as a sentence to show. */
+  detail: string;
+}
+
+/** One page of `/api/traces`: the traces of the console database and of the trace files, as one list. */
 export interface TracePage {
   /** Newest first. */
   traces: TraceRow[];
@@ -767,6 +800,16 @@ export interface TracePage {
   total: number;
   /** Every value each filter can take, across all traces. */
   facets: { environments: string[]; agents: string[]; models: string[] };
+  /** Ids left out of the traces, the total, the facets and the filters. */
+  conflicts: TraceConflict[];
+  /** Console episodes whose stored copy of a trace could not be read; the trace is listed only if another copy reads. */
+  unreadable: string[];
+  /** Trace files that could not be read, so are not listed. */
+  unreadable_files: number;
+}
+
+/** One page of the older `/api/trace-files`: the trace files alone, without what the console database holds. */
+export interface TraceFilePage extends Pick<TracePage, 'traces' | 'total' | 'facets'> {
   /** Trace files that could not be read, so are not listed. */
   unreadable: number;
 }
@@ -776,4 +819,6 @@ export interface TraceDetail extends TraceRow {
   trace: Trace;
   /** The trace's prior_results as graded, oldest first. */
   prior_grades: Grade[];
+  /** Console episodes holding a copy of it that could not be read; the copies that read are merged without them. */
+  unreadable: string[];
 }

@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, test } from 'bun:test';
 import type { TraceFinding, TraceQA } from '@/lib/types';
-import { button, cleanup, click, fakeFetch, render } from '@/test/dom';
+import { alerts, button, cleanup, click, fakeFetch, pageText, render } from '@/test/dom';
+import { finding } from '@/test/traces';
 import { QAPanel } from './qa-panel';
 
 afterEach(cleanup);
@@ -12,15 +13,6 @@ const CHECKS: TraceQA['checks'] = [
   'no_verdict',
   'truncation',
 ];
-
-const finding = (extra: Partial<TraceFinding>): TraceFinding => ({
-  check: 'grader_tampering',
-  severity: 'high',
-  step: 2,
-  message: 'Deleted tests/test_app.py (test files the grading may run).',
-  evidence: 'rm -f tests/test_app.py',
-  ...extra,
-});
 
 const qa = (findings: TraceFinding[]) =>
   Response.json({ trace_id: 't1', checks: CHECKS, findings } satisfies TraceQA);
@@ -45,12 +37,12 @@ test('runs the checks on demand and groups findings by severity, each linking to
   const onSelectStep = mock((_index: number) => {});
   await render(<QAPanel traceId="t1" onSelectStep={onSelectStep} />);
   expect(requests).toEqual([]);
-  expect(document.body.textContent).toContain('no model is called');
+  expect(pageText()).toContain('no model is called');
 
   await click(button('Run checks'));
 
   expect(requests.map(({ url, init }) => [url, init?.method, init?.body])).toEqual([
-    ['/api/trace-files/t1/qa', 'POST', '{}'],
+    ['/api/traces/t1/qa', 'POST', '{}'],
   ]);
   expect(section('High')?.textContent).toContain('rm -f tests/test_app.py');
   expect(section('Medium')).toBeNull();
@@ -67,7 +59,7 @@ test('no findings says which checks ran, and that this is not proof', async () =
 
   await click(button('Run checks'));
 
-  const text = document.body.textContent ?? '';
+  const text = pageText();
   expect(text).toContain('No findings');
   expect(text).toContain('grader tampering, faked verdicts, suspicious success, missing verdict, truncation');
   expect(text).toContain('not proof the episode is clean');
@@ -79,18 +71,21 @@ test('a failed run shows why', async () => {
 
   await click(button('Run checks'));
 
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe('Trace t1 not found');
+  expect(alerts()).toEqual(['Trace t1 not found']);
 });
 
 test('another trace starts with no findings, and a late answer for the old one is dropped', async () => {
   const held = fakeFetch();
   const { rerender } = await render(<QAPanel traceId="t1" onSelectStep={() => {}} />);
   await click(button('Run checks'));
-  expect(button('Running checks')?.disabled).toBe(true);
+  // A busy button takes no second click, so one run is one request.
+  expect(button('Running checks')?.getAttribute('aria-busy')).toBe('true');
+  await click(button('Running checks'));
+  expect(held).toHaveLength(1);
 
   await rerender(<QAPanel traceId="t2" onSelectStep={() => {}} />);
   await held[0].reply(qa([finding({})]));
 
-  expect(button('Run checks')?.disabled).toBe(false);
+  expect(button('Run checks')?.hasAttribute('aria-busy')).toBe(false);
   expect(section('High')).toBeNull();
 });

@@ -1,18 +1,17 @@
 'use client';
 
-import { RiShieldCheckLine } from '@remixicon/react';
 import { useState } from 'react';
-import { Chip, type ChipProps } from '@/components/base/badges/chip';
-import { Button } from '@/components/base/buttons/button';
+import { Badge, type BadgeTone } from '@/components/affect/badge-clean';
+import { Button } from '@/components/affect/button-clean';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Notice } from '@/components/ui/notice';
 import { api, errorText } from '@/lib/api';
 import type { FindingSeverity, TraceCheck, TraceFinding, TraceQA } from '@/lib/types';
 
-const SEVERITIES: { severity: FindingSeverity; label: string; color: NonNullable<ChipProps['color']> }[] = [
-  { severity: 'high', label: 'High', color: 'rose' },
-  { severity: 'medium', label: 'Medium', color: 'yellow' },
-  { severity: 'info', label: 'Info', color: 'neutral' },
+const SEVERITIES: { severity: FindingSeverity; label: string; tone: BadgeTone }[] = [
+  { severity: 'high', label: 'High', tone: 'danger' },
+  { severity: 'medium', label: 'Medium', tone: 'warning' },
+  { severity: 'info', label: 'Info', tone: 'neutral' },
 ];
 
 const CHECK_LABELS: Record<TraceCheck, string> = {
@@ -47,8 +46,8 @@ function FindingItem({
           <p className="font-mono text-caption-1-medium text-text-tertiary">{CHECK_LABELS[finding.check]}</p>
         </div>
         {step !== null && (
-          <Button size="xs" variant="secondary" className="shrink-0 px-2" onClick={() => onSelectStep(step)}>
-            Step {step}
+          <Button size="sm" variant="secondary" className="shrink-0" onClick={() => onSelectStep(step)}>
+            {`Step ${step}`}
           </Button>
         )}
       </div>
@@ -61,7 +60,7 @@ function FindingItem({
 
 interface QAPanelProps {
   traceId: string;
-  /** Show a step of the trace (TraceStep.index, 1-based), e.g. in the inspector's timeline. */
+  /** Show a step of the trace (TraceStep.index, 1-based), e.g. in the page's step list. */
   onSelectStep: (index: number) => void;
 }
 
@@ -77,7 +76,7 @@ export function QAPanel({ traceId, onSelectStep }: QAPanelProps) {
     setRun({ traceId, running: true });
     let done: CheckRun;
     try {
-      const path = `/trace-files/${encodeURIComponent(traceId)}/qa`;
+      const path = `/traces/${encodeURIComponent(traceId)}/qa`;
       done = { traceId, running: false, result: await api<TraceQA>(path, { method: 'POST', body: '{}' }) };
     } catch (caught) {
       done = { traceId, running: false, error: errorText(caught) };
@@ -94,13 +93,7 @@ export function QAPanel({ traceId, onSelectStep }: QAPanelProps) {
           Checks this trace for {Object.values(CHECK_LABELS).join(', ')}. They read the recorded actions and
           results; no model is called.
         </p>
-        <Button
-          size="small"
-          variant="secondary"
-          leadingIcon={RiShieldCheckLine}
-          disabled={own?.running}
-          onClick={() => void start()}
-        >
+        <Button size="sm" variant="secondary" loading={own?.running} onClick={() => void start()}>
           {own?.running ? 'Running checks' : result ? 'Run again' : 'Run checks'}
         </Button>
       </div>
@@ -113,15 +106,13 @@ export function QAPanel({ traceId, onSelectStep }: QAPanelProps) {
         </EmptyState>
       )}
       {result &&
-        SEVERITIES.map(({ severity, label, color }) => {
+        SEVERITIES.map(({ severity, label, tone }) => {
           const findings = result.findings.filter((finding) => finding.severity === severity);
           if (findings.length === 0) return null;
           return (
             <section key={severity} aria-label={`${label} findings`}>
               <h3 className="flex items-center gap-2">
-                <Chip variant="caption" color={color}>
-                  {label}
-                </Chip>
+                <Badge tone={tone}>{label}</Badge>
                 <span className="font-mono text-caption-1-medium text-text-tertiary">{findings.length}</span>
               </h3>
               <ul>

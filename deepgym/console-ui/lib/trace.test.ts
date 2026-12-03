@@ -1,15 +1,17 @@
 import { expect, test } from 'bun:test';
-import { action, detail, STEPS, step, UNJUDGED } from '@/test/traces';
+import { action, detail, reply, STEPS, step, UNJUDGED } from '@/test/traces';
 import {
   fileHistory,
   fileTree,
   folderIds,
   logSections,
   nextFailedStep,
+  noVerdictHint,
+  noVerdictReason,
   screenFrames,
+  screenshotPath,
   stepFailure,
-  traceStepTone,
-  whyNoVerdict,
+  stepReplies,
   writeAt,
 } from './trace';
 
@@ -20,13 +22,62 @@ test('a step fails on its error, a rejection or a non-zero exit code', () => {
   expect(stepFailure(step(1, { exit_code: 2 }))).toBe('Exited with code 2');
 });
 
-test('steps are toned by failure first, then reward band, then a step verifier with no verdict', () => {
-  expect(traceStepTone(step(1, { reward: 0.9, exit_code: 1 }))).toBe('error');
-  expect(traceStepTone(step(1, { reward: 0.9 }))).toBe('good');
-  expect(traceStepTone(step(1, { reward: 0.6 }))).toBe('warn');
-  expect(traceStepTone(step(1, { reward: 0 }))).toBe('bad');
-  expect(traceStepTone(step(1, { step_verifier: { error_type: 'verifier_error' } }))).toBe('unscored');
-  expect(traceStepTone(step(1))).toBe('neutral');
+test("every action a reply led to has the model's message, and a step with none recorded has null", () => {
+  // Steps 1 and 2 came from one reply, recorded on step 1 after the system and user messages.
+  expect(stepReplies(detail('t').trace)).toEqual([
+    'Making the file.',
+    'Making the file.',
+    'Revising the plan.',
+    'done',
+  ]);
+  // A desktop agent that recorded no messages: nothing is made up for its steps.
+  expect(stepReplies(detail('bare', {}, [step(1), step(2)]).trace)).toEqual([null, null]);
+
+  // The model's last message at the step is the one that led to the action, read without the
+  // blank lines around it. What the system or the user said is never passed off as the model's.
+  const [first] = reply('A first try.');
+  const user = { ...first, role: 'user' as const, content: 'Use a tool.' };
+  const talk = [
+    step(1, { messages: [first, user, ...reply('\n\nSaving the file.\n')] }),
+    step(2, { messages: [user] }),
+  ];
+  expect(stepReplies(detail('talk', {}, talk).trace)).toEqual(['Saving the file.', null]);
+});
+
+test("a reply an API agent recorded as the provider's JSON reads as the model's text alone", () => {
+  // What `episode.say('assistant', response)` records: the whole response, ids and tool calls too.
+  const anthropic = {
+    id: 'msg_01',
+    type: 'message',
+    role: 'assistant',
+    content: [
+      { type: 'thinking', thinking: 'The file is missing.', signature: 'sig' },
+      { type: 'text', text: 'Making the file.' },
+      { type: 'tool_use', id: 'toolu_1', name: 'bash', input: { command: 'touch out.txt' } },
+      { type: 'text', text: 'Then checking it.' },
+    ],
+    stop_reason: 'tool_use',
+    usage: { input_tokens: 12, output_tokens: 30 },
+  };
+  const openai = {
+    id: 'resp_01',
+    output: [
+      { type: 'reasoning', summary: [] },
+      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Listing the folder.' }] },
+      { type: 'function_call', call_id: 'call_1', name: 'bash', arguments: '{"command": "ls"}' },
+    ],
+  };
+  const calls = {
+    id: 'resp_02',
+    output: [{ type: 'function_call', call_id: 'c', name: 'bash', arguments: '{}' }],
+  };
+  const said = (payload: object) =>
+    stepReplies(detail('api', {}, [step(1, { messages: reply(JSON.stringify(payload)) })]).trace)[0];
+
+  expect(said(anthropic)).toBe('Making the file.\nThen checking it.');
+  expect(said(openai)).toBe('Listing the folder.');
+  // A reply of tool calls alone said nothing in words: it is a reply, with no text, never its JSON.
+  expect(said(calls)).toBe('');
 });
 
 test('file writes group by path, each diffed against the last applied write before it', () => {
@@ -79,18 +130,58 @@ test('screen frames are the initial observation and each step that has a screens
     steps: STEPS.map((item, i) => ({ ...item, observation: i === 1 ? shot(2) : item.observation })),
   };
   expect(screenFrames(shown)).toEqual([0, 2]);
+  // A screenshot's path is the trace's own URL for it, less the "/api" apiFetch adds.
+  expect(screenshotPath({ ...shown, initial_observation: { ...shot(0), screenshot: '/api/s/0' } }, 0)).toBe(
+    '/s/0',
+  );
+  expect(screenshotPath(shown, 1)).toBeNull();
 });
 
 test('a trace without a verdict says why, never calls it failed, and never claims a crash it cannot see', () => {
-  expect(whyNoVerdict(detail('t'))).toBeNull();
-  expect(whyNoVerdict(detail('t', { verdict: 'fail', passed: false, score: 0 }))).toBeNull();
-  const unjudged = whyNoVerdict(detail('t', UNJUDGED));
-  expect(unjudged).toStartWith('No verdict (provider_error)');
-  expect(unjudged).not.toContain('0.00');
+  expect(noVerdictHint(detail('t'))).toBeNull();
+  expect(noVerdictHint(detail('t', { verdict: 'fail', passed: false, score: 0 }))).toBeNull();
+  const unjudged = noVerdictHint(detail('t', UNJUDGED));
+  // The type names what failed; the sentence blames no part the type does not name.
+  expect(unjudged).toBe('No verdict (provider_error): the episode was not judged, so there is no score');
   const running = detail('t', { ...UNJUDGED, status: 'incomplete', error_type: null, finished_at: null });
-  expect(whyNoVerdict(running)).toStartWith('No end event yet: the episode is still running, or');
-  expect(whyNoVerdict(running)).not.toContain('crashed');
-  expect(whyNoVerdict({ ...running, finished_at: '2026-10-01T12:00:04Z' })).toStartWith('Not scored:');
+  expect(noVerdictHint(running)).toStartWith('No end event yet: the episode is still running, or');
+  expect(noVerdictHint(running)).not.toContain('crashed');
+  expect(noVerdictHint({ ...running, finished_at: '2026-10-01T12:00:04Z' })).toStartWith('Not scored:');
+});
+
+test('under a "No verdict" label the reason leads with the error type and what the result said of it', () => {
+  expect(noVerdictReason(detail('t'), 'all good')).toBeNull();
+  const unjudged = detail('t', UNJUDGED);
+  expect(noVerdictReason(unjudged, 'model unreachable: HTTP 503')).toBe(
+    'provider_error: model unreachable: HTTP 503',
+  );
+  // A result that said nothing gets the stock account, and the label is not repeated.
+  expect(noVerdictReason(unjudged, ' ')).toBe(
+    'provider_error: the episode was not judged, so there is no score',
+  );
+  // A verifier can print pages: the first line stands for them, and the rest is counted, not dropped.
+  const printed =
+    '\nTraceback (most recent call last):\r\n  File "verifier.py", line 3\n\nValueError: no rows\n';
+  expect(noVerdictReason(unjudged, printed)).toBe(
+    'provider_error: Traceback (most recent call last): (3 more lines on the Grade tab)',
+  );
+  expect(noVerdictReason(unjudged, 'model unreachable\nHTTP 503')).toEndWith(
+    '(1 more line on the Grade tab)',
+  );
+  // One line can be a page too (a provider's error): its first 100 characters, and the count of the rest.
+  expect(noVerdictReason(unjudged, 'x'.repeat(100))).toBe(`provider_error: ${'x'.repeat(100)}`);
+  expect(noVerdictReason(unjudged, 'x'.repeat(101))).toBe(
+    `provider_error: ${'x'.repeat(100)}... (1 more character on the Grade tab)`,
+  );
+  expect(noVerdictReason(unjudged, `${'x'.repeat(540)}\nmore\nlines`)).toBe(
+    `provider_error: ${'x'.repeat(100)}... (440 more characters and 2 more lines on the Grade tab)`,
+  );
+  // A character of two code units at the cut stays whole.
+  expect(noVerdictReason(unjudged, `${'x'.repeat(99)}😀y`)).toStartWith(
+    `provider_error: ${'x'.repeat(99)}😀... (1 more character`,
+  );
+  const running = { ...unjudged, status: 'incomplete' as const, error_type: null, finished_at: null };
+  expect(noVerdictReason(running, 'ignored')).toBe(noVerdictHint(running));
 });
 
 test('logs hold every error, verifier output, step verifier result, CLI event and extra metadata in full', () => {
@@ -127,6 +218,14 @@ test('logs hold every error, verifier output, step verifier result, CLI event an
   expect(sections[2].text).toBe(long);
   expect(sections[4].text).toBe('{"type":"tool_use"}');
   expect(JSON.parse(sections[5].text)).toEqual({ url: '/x' });
+});
+
+test('a trace with no end event logs no episode error: the reader only guesses that its process died', () => {
+  const { trace } = detail('live', {
+    finished_at: null,
+    error: 'trace ended before the episode was closed (process crashed or was killed?)',
+  });
+  expect(logSections(trace).map((section) => section.title)).not.toContain('episode error');
 });
 
 test('jumps to the next or previous failed step, wrapping around the ends', () => {

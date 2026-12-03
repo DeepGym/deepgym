@@ -37,15 +37,17 @@ not cover, and only where a screen needs them.
 | Label, hint and error around a custom control | `components/affect/form-field-clean.tsx` | |
 | Hover card | `components/affect/hover-card-clean.tsx` | |
 | Menu | `components/affect/dropdown-menu-clean.tsx` | |
-| Filter menu | `components/affect/filter-menu.tsx` | the plain variant; its clean variant takes this file's place, never a place beside it |
+| Filter menu | `components/affect/filter-menu-clean.tsx` | |
 | Tooltip | `components/affect/tooltip-clean.tsx` | text only; `shortcut` shows a key hint |
+| Popover | `components/affect/popover-clean.tsx` | small facts: a hash, a reason |
 | Dialog, confirm | `components/affect/dialog-clean.tsx` | for a decision, never for a detail view |
 | Keyboard key | `components/affect/kbd-clean.tsx` | only in the command palette and tooltips |
 | Pagination | `components/affect/pagination-clean.tsx` | |
 | Skeleton | `components/affect/skeleton-clean.tsx` | same height as the row it stands for |
 | Loading text | `components/affect/shimmer-loader.tsx` | at most one per screen |
 | Code block | `components/affect/code-block-clean.tsx` | |
-| Tool call | `components/affect/tool-call-card.tsx` | the plain variant, as for the filter menu |
+| Tree | `components/affect/tree-view-clean.tsx` | |
+| Split panes | `components/affect/resizable-clean.tsx` | trace page: steps left, inspector right |
 | Data table | `components/ui/data-table.tsx` on `components/base/table/table.tsx` | gap: BoardUI table with `@tanstack/react-table` |
 | Charts | `recharts`, colors from the tokens | gap |
 | Stat strip | `components/ui/metric-strip.tsx`, `components/ui/stat.tsx` | gap: ours, built on the card |
@@ -60,14 +62,12 @@ part named here in the same change, and no other part for that type:
 
 | Component type | Part to add | Notes |
 | --- | --- | --- |
-| Popover | `popover-clean` | small facts: a hash, a reason |
-| Tree | `tree-view-clean` | |
 | Empty state (whole page) | `empty-state-clean` | no icon; one sentence and one action |
 | Spinner | `spinner-clean` | inline only, never centered in a section |
 | Separator | `separator-clean` | |
 | Scroll area | `scroll-area-clean` | |
-| Split panes | `resizable-clean` | trace page: steps left, inspector right |
 | Avatar | `avatar-clean` | author on a trace card |
+| Tool call | `tool-call-card-clean` | |
 | Thinking | `thinking-loader-clean` | |
 | Diff summary | `change-summary-clean` | |
 | Approval list | `decision-inbox-clean` | |
@@ -320,10 +320,16 @@ used in the app. Hierarchy comes from weight and color before size.
   Tabs across the top switch the sub-view and are part of the URL.
 - **Lists.** One filter row above the list: a status filter with counts, then selects, then search,
   with the grid or list toggle at the end. Filters are part of the URL.
-- **Trace lists** can be a card grid: screenshot or first step, step count, verdict badge, model,
-  author and age.
-- **Computer-use trace.** Transcript on the left; on the right the frame with an `N / M` counter,
-  filmstrip and scrubber. Tabs: Screen, Grade, Logs, Timing, Info.
+- **Trace lists** can be a card grid of the card a job's run has (`TraceCard`): the screen on a
+  desktop, the model and the environment as the trace's own page names them (`traceTitle`, no ids
+  or class paths), step count, verdict badge and age.
+- **Computer-use trace.** The step list on the left: each row is what the step did in plain
+  words, what the model said before it and the screen it left, with a Grid view of every screen.
+  On the right the screen of the selected step (after the action; Before is a small toggle) over
+  a filmstrip of thumbnails. The list is the one way to move and holds the one step counter.
+- **Trace tabs.** Five at most, from Screen, Step, Files, Grade, Logs and Info. Screen shows only
+  with screenshots and Files only when the agent wrote some; a trace with both has its logs at the
+  end of Info, with no Logs tab. Timing is the end of Info.
 - **Names, not ids.** A row shows the name a person gave the thing. With no name it shows the
   first 8 characters of the id in mono; the full id sits in the tooltip and on the copy button
   beside it (`CopyButton` in a `RowControl`), which is how a touch screen reaches it.

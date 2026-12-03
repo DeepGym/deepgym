@@ -1,63 +1,68 @@
 'use client';
 
-import { type ReactNode, useMemo, useState } from 'react';
-import { TreeView, TreeViewCollection, TreeViewItem } from '@/components/base/tree-view/tree-view';
-import { CodeBlock } from '@/components/primitives/code-block';
+import { useMemo, useState } from 'react';
+import { CodeBlock } from '@/components/affect/code-block-clean';
+import { type TreeNode, TreeView } from '@/components/affect/tree-view-clean';
+import { ChoiceChips } from '@/components/ui/choice-chips';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Notice } from '@/components/ui/notice';
+import { plural } from '@/lib/format';
 import { lineDiff } from '@/lib/line-diff';
 import { type FileHistory, type FileTreeNode, fileHistory, fileTree, folderIds, writeAt } from '@/lib/trace';
 import type { TraceStep } from '@/lib/types';
-import { cx } from '@/utils/cx';
 
-function renderNode(node: FileTreeNode): ReactNode {
+function treeNode(node: FileTreeNode): TreeNode {
   const writes = node.history?.writes.length;
-  return (
-    <TreeViewItem
-      id={node.id}
-      label={node.name}
-      trailingContent={writes === undefined ? undefined : `${writes} ${writes === 1 ? 'write' : 'writes'}`}
-    >
-      <TreeViewCollection items={node.children}>{renderNode}</TreeViewCollection>
-    </TreeViewItem>
-  );
+  return {
+    id: node.id,
+    label: node.name,
+    meta: writes === undefined ? undefined : plural(writes, 'write'),
+    // Only a folder gets a list: any list, even an empty one, would draw a file as a branch.
+    children: node.history ? undefined : node.children.map(treeNode),
+  };
 }
 
 interface FileVersionProps {
   file: FileHistory;
   /** The selected step's index (1-based). */
   step: number;
-  onSelect: (index: number) => void;
+  /** Show a step, by its 0-based position. */
+  onSelect: (position: number) => void;
 }
 
-/** One file as of the selected step, as a diff against its previous applied write, with every write to jump to. */
+/** How a line of a diff starts: kept, added by the write, or removed by it. */
+const MARK = { ctx: ' ', add: '+', del: '-' } as const;
+
+/**
+ * One file as of the selected step, with every write to jump to. Its first write shows the file;
+ * a later one shows the whole file as a diff against its previous applied write, written out as
+ * text: every line starts with its mark, and the added and removed lines are highlighted.
+ */
 function FileVersion({ file, step, onSelect }: FileVersionProps) {
   const write = writeAt(file.writes, step);
-  const diff = useMemo(
-    () => (write?.before == null ? undefined : lineDiff(write.before, write.content)),
-    [write],
-  );
+  // Held while the same write shows: a diff of two whole files is not redone for every step.
+  const diff = useMemo(() => {
+    if (write?.before == null) return undefined;
+    const lines = lineDiff(write.before, write.content);
+    const count = (type: 'add' | 'del') => lines.filter((line) => line.type === type).length;
+    return {
+      text: lines.map((line) => `${MARK[line.type]} ${line.text}`).join('\n'),
+      changed: lines.flatMap((line, row) => (line.type === 'ctx' ? [] : [row + 1])),
+      summary: `+${count('add')} -${count('del')} since its previous write`,
+    };
+  }, [write]);
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <fieldset aria-label={`Writes to ${file.path}`} className="flex flex-wrap items-center gap-1">
-        {file.writes.map((item) => (
-          <button
-            key={item.step}
-            type="button"
-            aria-pressed={item === write}
-            onClick={() => onSelect(item.step - 1)}
-            className={cx(
-              'cursor-pointer rounded-lg px-1.5 py-0.5 font-mono text-caption-1-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-border-focus-ring',
-              item === write
-                ? 'bg-background-secondary-hover text-text-primary'
-                : 'text-text-secondary hover:bg-background-secondary-hover',
-              !item.applied && 'line-through decoration-status-rose-text',
-            )}
-          >
-            step {item.step}
-          </button>
-        ))}
-      </fieldset>
+      <ChoiceChips
+        label={`Writes to ${file.path}`}
+        options={file.writes.map((item) => ({
+          value: String(item.step),
+          // Said in words: a struck-through number tells a screen reader nothing.
+          label: item.applied ? `step ${item.step}` : `step ${item.step}, rejected`,
+        }))}
+        value={write ? String(write.step) : ''}
+        onChange={(step) => onSelect(Number(step) - 1)}
+      />
       {write === null ? (
         <p className="text-body-2-regular text-text-tertiary">
           Not written yet at step {step}; first written at step {file.writes[0].step}.
@@ -70,11 +75,20 @@ function FileVersion({ file, step, onSelect }: FileVersionProps) {
               content.
             </Notice>
           )}
-          <CodeBlock
-            code={write.content}
-            filename={`${file.path} at step ${write.step}${write.before === null ? '' : ', vs its previous write'}`}
-            diff={diff}
-          />
+          {diff ? (
+            <CodeBlock
+              code={diff.text}
+              filename={`${file.path} at step ${write.step}, ${diff.summary}`}
+              highlightLines={diff.changed}
+            />
+          ) : (
+            <CodeBlock
+              code={write.content}
+              filename={`${file.path} at step ${write.step}`}
+              language={file.path.split('.').at(-1)}
+              showLineNumbers
+            />
+          )}
         </>
       )}
     </div>
@@ -85,7 +99,7 @@ interface FilesTabProps {
   steps: TraceStep[];
   /** 0-based position of the selected step. */
   selected: number;
-  onSelect: (index: number) => void;
+  onSelect: (position: number) => void;
 }
 
 /**
@@ -93,8 +107,12 @@ interface FilesTabProps {
  * step. Selecting a step that writes a file opens that file; a file picked here stays until then.
  */
 export function FilesTab({ steps, selected, onSelect }: FilesTabProps) {
-  const files = useMemo(() => fileHistory(steps), [steps]);
-  const tree = useMemo(() => fileTree(files), [files]);
+  // Held between steps: the tree part works its rows out again whenever its items are a new list.
+  const { files, tree, nodes } = useMemo(() => {
+    const files = fileHistory(steps);
+    const tree = fileTree(files);
+    return { files, tree, nodes: tree.map(treeNode) };
+  }, [steps]);
   // A file picked here belongs to the step it was picked at; another step that writes a file wins.
   const [choice, setChoice] = useState<{ step: number; path: string }>();
   if (!files.length) {
@@ -112,18 +130,14 @@ export function FilesTab({ steps, selected, onSelect }: FilesTabProps) {
     <div className="flex flex-col gap-3">
       <TreeView
         aria-label="Written files"
-        size="sm"
-        items={tree}
-        defaultExpandedKeys={folderIds(tree)}
-        selectedKeys={[file.path]}
-        disallowEmptySelection
-        onSelectionChange={(keys) => {
-          const [key] = keys === 'all' ? [] : [...keys];
-          if (typeof key === 'string' && !key.endsWith('/')) setChoice({ step: selected, path: key });
+        items={nodes}
+        defaultExpanded={folderIds(tree)}
+        selected={file.path}
+        onSelect={(id) => {
+          // A folder's id ends with "/": picking one opens or closes it and keeps the file shown.
+          if (!id.endsWith('/')) setChoice({ step: selected, path: id });
         }}
-      >
-        {renderNode}
-      </TreeView>
+      />
       <FileVersion file={file} step={selected + 1} onSelect={onSelect} />
     </div>
   );

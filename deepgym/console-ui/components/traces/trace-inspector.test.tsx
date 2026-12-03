@@ -1,234 +1,238 @@
-import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
-import type { TraceDetail } from '@/lib/types';
-import { cleanup, fakeFetch, render, settle } from '@/test/dom';
+import type { TraceStep } from '@/lib/types';
+import {
+  alerts,
+  cleanup,
+  click,
+  fakeFetch,
+  notices,
+  pageText,
+  press,
+  render,
+  settle,
+  wideWindow,
+} from '@/test/dom';
 import { navigation } from '@/test/navigation';
+import { fakeObjectUrls } from '@/test/screenshots';
+import { row, selectedStep } from '@/test/step-list';
+import { open, openTab, panel, replaced, tab, tabs, text } from '@/test/trace-inspector';
 import { detail, STEPS, UNJUDGED } from '@/test/traces';
 
-// After the navigation mock, so the inspector reads ?id= from it.
+// After the navigation mock, so the page reads ?id= and ?tab= from it.
 const { TraceInspector } = await import('./trace-inspector');
 
 afterEach(cleanup);
 beforeEach(() => {
-  spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:shot');
-  spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  fakeObjectUrls();
 });
 
-async function open(trace: TraceDetail) {
-  navigation.reset('/traces/detail/', `id=${trace.id}`);
-  const requested: string[] = [];
-  fakeFetch((url) => {
-    requested.push(url);
-    if (url === `/api/trace-files/${trace.id}`) return Response.json(trace);
-    if (url.endsWith('/screenshot')) return new Response(new Blob(['png'], { type: 'image/png' }));
-    return undefined;
-  });
-  await render(<TraceInspector />);
-  await settle();
-  return requested;
-}
-
-const text = (selector: string) => document.querySelector(selector)?.textContent ?? '';
-const tabs = () => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
-const selectedStep = () => document.querySelector('button[aria-current="step"]')?.textContent;
-
-async function click(target: Element | null | undefined) {
-  if (!(target instanceof HTMLElement)) throw new Error('nothing to click');
-  await act(async () => target.click());
-  await settle();
-}
-
-const at = (ms: number) => new Date(Date.parse('2026-10-01T12:00:00Z') + ms).toISOString();
-/** STEPS a second apart, the third the longest, the second and fourth failed. */
-const TIMED = STEPS.map((item, position) => ({
-  ...item,
-  timestamp: at(1000 * (position + 1)),
-  duration_ms: position === 2 ? 900 : 100,
-  ...(position === 1 || position === 3 ? { exit_code: 2 } : {}),
-}));
-
-const tab = (name: string) =>
-  [...document.querySelectorAll('[role="tab"]')].find((item) => item.textContent?.startsWith(name));
 /** How many times `needle` appears on the page. */
-const count = (needle: string) => (document.body.textContent ?? '').split(needle).length - 1;
-/** The value of the header fact labelled `label`. */
-const fact = (label: string) =>
-  [...document.querySelectorAll('span')]
-    .find((item) => item.textContent === label)
-    ?.parentElement?.textContent?.slice(label.length);
+const count = (needle: string) => pageText().split(needle).length - 1;
 
-test('the transcript shows the task, every message and each action as a tool card, grouped by turn', async () => {
+test('a trace opens as a page: tabs in its top bar, a row for every step, and the Step tab on the first step', async () => {
   await open(detail('graded'));
 
-  const transcript = text('section[aria-label="Transcript"]');
-  expect(transcript).toContain('Write hello to notes/out.txt, then finish.');
-  expect(transcript).toContain('You are a shell agent.');
-  expect(transcript).toContain('2 tokens, mean logprob -0.375');
-  expect(transcript).toContain('Took 2 actions');
-  expect(transcript).toContain('mkdir -p notes && echo hello > notes/out.txt');
-  expect(transcript).toContain('step reward0.50');
-  expect(transcript).toContain('out.txt exists');
-  // The verdict is the header's: pass and its score, with no notice repeating it.
-  expect(fact('Verdict')).toBe('pass');
-  expect(fact('Score')).toBe('1.00');
-  expect(count('Passed')).toBe(0);
-  expect(transcript).not.toContain('pass');
-  const cards = [...document.querySelectorAll('.ui-tcc__name')].map((name) => name.textContent);
-  expect(cards).toEqual(['bash', 'write_file', 'write_file', 'done']);
-  // No screenshots: no Screen tab.
-  // The checks of one trace are its audit: QA is the gate an environment passes.
-  expect(tabs()).toEqual(['Files1', 'Logs', 'Timing', 'Grade', 'Trace audit', 'Info']);
-  expect(text('nav[aria-label="Breadcrumb"]')).toBe('Traces/write_notes/graded');
-  // The environment crumb lists that environment's traces (Next drops the trailing slash outside a build).
-  expect(
-    document.querySelector('nav[aria-label="Breadcrumb"] a[href$="?environment=write_notes"]'),
-  ).not.toBeNull();
+  expect(text('h1')).toBe('Qwen/Qwen3-8B');
+  // No screenshots: no Screen tab. One file was written: a Files tab. Five tabs at most.
+  expect(tabs()).toEqual(['Step', 'Files1', 'Grade', 'Logs', 'Info']);
+  expect(openTab()).toBe('Step');
+  // Each tab names the one panel it switches.
+  const shown = document.querySelector('[role="tabpanel"]');
+  expect(shown?.getAttribute('aria-label')).toBe('Step');
+  expect(tab('Step')?.getAttribute('aria-controls')).toBe(shown?.id ?? 'no panel');
+  // Four actions, each a row that says what it did and what the model said before it.
+  expect(document.querySelectorAll('section[aria-label="Steps"] [data-step]')).toHaveLength(4);
+  expect(row(3)?.textContent).toBe('3Write notes/plan.mdRevising the plan.');
+  expect(selectedStep()).toBe('1');
+  expect(panel()).toContain('mkdir -p notes && echo hello > notes/out.txt');
+  // Nothing slides over the page: the inspector is part of it.
+  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(0);
 });
 
-test('selecting a step on the timeline syncs the transcript and the files tab; arrows step', async () => {
+test('selecting a step in the list moves the open tab with it; arrows step', async () => {
   await open(detail('graded'));
-  expect(selectedStep()).toBe('1');
-
-  await click(document.querySelector('[role="slider"] [data-step="2"]'));
+  await click(row(3));
   expect(selectedStep()).toBe('3');
-  await click(tab('Files'));
-  expect(document.body.textContent).toContain('notes/plan.md at step 3, vs its previous write');
-  expect(document.body.textContent).toContain('+1-1');
-
-  await act(async () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
-  });
-  expect(selectedStep()).toBe('2');
-  expect(document.body.textContent).toContain('notes/plan.md at step 2');
-
-  await click(document.querySelector('button[aria-label="Select step 4"]'));
-  expect(selectedStep()).toBe('4');
-  expect(text('[role="slider"]')).toBe('1234');
-});
-
-test('the timing tab puts every action on one time axis and selects a step on click', async () => {
-  await open(detail('timed', {}, TIMED));
-
-  await click(tab('Timing'));
-  const panel = text('[role="tabpanel"]');
-  expect(panel).toContain('Before the first action1.0s');
-  expect(panel).toContain('Actions1.2s');
-  expect(panel).toContain('After the last action0ms');
-  const rows = [...document.querySelectorAll('ol[aria-label="Step timing"] button')];
-  expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
-    'Step 1, bash: agent 1.0s, action 100ms',
-    'Step 2, write_file: agent 900ms, action 100ms, failed',
-    'Step 3, write_file: agent 900ms, action 900ms',
-    'Step 4, done: agent 100ms, action 100ms, failed',
-  ]);
-  expect(rows[2].textContent).toContain('longest');
-
-  await click(rows[2]);
-  expect(selectedStep()).toBe('3');
-
-  // One tab stop: the selected row; up, down, Home and End move the selection.
-  const list = document.querySelector('ol[aria-label="Step timing"]');
-  const key = (name: string) =>
-    act(async () => {
-      list?.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
-    });
-  expect(rows.map((row) => row.getAttribute('tabindex'))).toEqual(['-1', '-1', '0', '-1']);
-  await key('ArrowDown');
-  expect(selectedStep()).toBe('4');
-  await key('Home');
-  expect(selectedStep()).toBe('1');
-});
-
-test('e and shift+e jump to the next and previous failed step, wrapping around', async () => {
-  await open(detail('timed', {}, TIMED));
-  const press = (key: string) =>
-    act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key }));
-    });
-  await press('e');
-  expect(selectedStep()).toBe('2');
-  await press('e');
-  expect(selectedStep()).toBe('4');
-  await press('e');
-  expect(selectedStep()).toBe('2');
-  await press('E');
-  expect(selectedStep()).toBe('4');
-  expect(document.querySelector('button[aria-label="Next failed step, 2 failed"]')).not.toBeNull();
-});
-
-test('a trace without a verdict is shown unscored once, never as a failed 0', async () => {
-  await open(detail('crashed', UNJUDGED));
-
-  expect(fact('Score')).toBe('-');
-  expect(fact('Verdict')).toBe('no verdictprovider_error');
-  expect(count('No verdict (provider_error)')).toBe(1);
-  expect(document.body.textContent).not.toMatch(/\bfail\b|Failed/);
-
-  // The Grade tab shows what is its own, the verifier's output, not the header's notice again.
-  await click(tab('Grade'));
-  const grade = text('[role="tabpanel"]');
-  expect(grade).toContain('Not graded: model unreachable');
-  expect(grade).not.toContain('No verdict');
-  expect(grade).not.toContain('0.00');
-  expect(count('No verdict (provider_error)')).toBe(1);
-});
-
-test('a trace with screenshots opens on the Screen tab with the step before the action and a filmstrip', async () => {
-  const shot = (index: number) => `/api/trace-files/cua/steps/${index}/screenshot`;
-  const steps = STEPS.map((item) => ({
-    ...item,
-    observation: item.observation && { ...item.observation, screenshot: shot(item.index) },
-  }));
-  const trace = detail('cua', {}, steps);
-  trace.trace.initial_observation = {
-    content: '',
-    step: 0,
-    done: false,
-    screenshot: shot(0),
-    metadata: null,
-  };
-
-  const requested = await open(trace);
-
-  expect(tabs()[0]).toBe('Screen');
-  expect(document.querySelectorAll('[aria-label="Filmstrip"] button')).toHaveLength(5);
-  expect(requested).toContain('/api/trace-files/cua/steps/0/screenshot');
-  expect(document.querySelector('img[alt="Screen at the start"]')).not.toBeNull();
-
-  await click(document.querySelector('button[aria-label="Show the screen step 3"]'));
-  expect(selectedStep()).toBe('3');
-  expect(document.querySelector('img[alt="Screen after step 3"]')).not.toBeNull();
-});
-
-test('a trace with no end event says so once, claims neither running nor a crash, and an unknown id says why', async () => {
-  const requested = await open(
-    detail('live', {
-      ...UNJUDGED,
-      status: 'incomplete',
-      error_type: null,
-      finished_at: null,
-      duration_ms: null,
-      // What the trace reader puts on any trace without an end event, running or not.
-      error: 'trace ended before the episode was closed (process crashed or was killed?)',
-    }),
-  );
-  expect(fact('Status')).toBe('incomplete');
-  expect(count('No end event yet')).toBe(1);
-  expect(document.querySelectorAll('[role="alert"]').length).toBe(0);
-  expect(document.body.textContent).not.toContain('crashed');
-  expect(document.body.textContent).not.toContain('recording');
-  // Still polled, so the page picks up the end event when it comes.
-  expect(requested.filter((url) => url === '/api/trace-files/live')).toHaveLength(1);
-
-  await click(tab('Grade'));
-  expect(text('[role="tabpanel"]')).toContain('No grade recorded');
-  expect(count('No end event yet')).toBe(1);
+  expect(panel()).toContain('step two');
 
   cleanup();
-  navigation.reset('/traces/detail/', 'id=gone');
-  fakeFetch(() => Response.json({ detail: 'Trace gone not found' }, { status: 404 }));
+  await open(detail('graded'), '&tab=files');
+  await click(row(3));
+  // A later write is the whole file with each line marked: removed by the write, or added by it.
+  expect(panel()).toContain('notes/plan.md at step 3, +1 -1 since its previous write');
+  expect(panel()).toContain('- step one');
+  expect(panel()).toContain('+ step two');
+  await press('ArrowLeft');
+  expect(selectedStep()).toBe('2');
+  expect(panel()).toContain('notes/plan.md at step 2');
+  expect(panel()).not.toContain('since its previous write');
+  await press('ArrowRight');
+  await press('ArrowRight');
+  expect(selectedStep()).toBe('4');
+});
+
+test('an arrow key on the tab row moves between tabs and leaves the selected step alone', async () => {
+  await open(detail('graded'));
+
+  await press('ArrowRight', tab('Step'));
+  expect(replaced()).toBe('id=graded&tab=files');
+  expect(selectedStep()).toBe('1');
+
+  // Anywhere else on the page the same key steps.
+  await press('ArrowRight', row(1) ?? window);
+  expect(selectedStep()).toBe('2');
+});
+
+test('a trace nothing judged shows "No verdict" and its reason once, with no 0 and no fail anywhere', async () => {
+  await open(detail('crashed', UNJUDGED));
+
+  expect(count('provider_error: Not graded: model unreachable')).toBe(1);
+  expect(count('was not judged, so there is no score')).toBe(0);
+  expect(pageText()).toContain('No verdict');
+  expect(pageText()).not.toMatch(/0\.00|\bfail\b|Failed/);
+
+  // The Grade tab shows what is its own, the verifier's output, not the header's reason again.
+  cleanup();
+  await open(detail('crashed', UNJUDGED), '&tab=grade');
+  expect(panel()).toContain('Not graded: model unreachable');
+  expect(count('provider_error: Not graded: model unreachable')).toBe(1);
+  expect(pageText()).not.toMatch(/0\.00|\bfail\b|Failed/);
+
+  // No verifier ran, so the Info tab does not pass the result's 0 off as a time one took.
+  cleanup();
+  await open(detail('crashed', UNJUDGED), '&tab=info');
+  expect(panel()).toContain('Verifier timenot reported');
+  expect(panel()).not.toMatch(/\b0ms\b/);
+  // The hashes are the provenance popover's list: a missing one says why here too.
+  expect(panel()).toContain('Image digestnot resolved: local session');
+});
+
+test('a step key before a live trace has any step does no harm, and its first steps show when they come', async () => {
+  jest.useFakeTimers();
+  const live = (steps: TraceStep[]) =>
+    detail(
+      'live',
+      { ...UNJUDGED, status: 'incomplete', error_type: null, finished_at: null, duration_ms: null },
+      steps,
+    );
+  navigation.reset('/traces/detail/', 'id=live');
+  let steps: TraceStep[] = [];
+  fakeFetch((url) => (url.startsWith('/api/traces/') ? Response.json(live(steps)) : Response.json([])));
   await render(<TraceInspector />);
   await settle();
-  expect(document.body.textContent).toContain('Could not load this trace');
-  expect(document.body.textContent).toContain('Trace gone not found');
+  // Nothing has gone wrong yet, so the reader is not sent to the logs.
+  expect(panel()).toBe('No step to show yetSteps appear here as the episode acts.');
+
+  await press('ArrowRight');
+  await press('ArrowLeft');
+  steps = STEPS;
+  await act(async () => jest.advanceTimersByTime(3000));
+  await settle();
+
+  expect(selectedStep()).toBe('1');
+  expect(panel()).toContain('mkdir -p notes && echo hello > notes/out.txt');
+});
+
+test('a finished trace is fetched once: only one with no end event is asked for again', async () => {
+  jest.useFakeTimers();
+  const requested = await open(detail('graded'));
+
+  await act(async () => jest.advanceTimersByTime(10_000));
+  await settle();
+
+  expect(requested.filter((url) => url === '/api/traces/graded?screenshots=url')).toHaveLength(1);
+});
+
+test('on a wide window the step list and the inspector sit either side of a line that can be dragged', async () => {
+  // The test window is narrow, so every other test here reads the stacked page.
+  wideWindow();
+
+  await open(detail('graded'));
+
+  const split = document.querySelector('[role="separator"]');
+  expect(split?.getAttribute('aria-label')).toBe('Resize the step list and the inspector');
+  // The same list and panel as when stacked, one on each side of the line.
+  expect(split?.previousElementSibling?.querySelectorAll('section[aria-label="Steps"]')).toHaveLength(1);
+  expect(split?.nextElementSibling?.querySelectorAll('[role="tabpanel"]')).toHaveLength(1);
+  // One set of previous, play and next, over the list.
+  expect(split?.previousElementSibling?.querySelectorAll('button[aria-label="Next step"]')).toHaveLength(1);
+  expect(document.querySelectorAll('button[aria-label="Next step"]')).toHaveLength(1);
+  // The arrows move the line while it has the focus, not the selected step.
+  await press('ArrowRight', split ?? window);
+  expect(selectedStep()).toBe('1');
+});
+
+test('a trace with no end event says so once and is polled; a failed refresh keeps what is shown', async () => {
+  jest.useFakeTimers();
+  const live = detail('live', {
+    ...UNJUDGED,
+    status: 'incomplete',
+    error_type: null,
+    finished_at: null,
+    duration_ms: null,
+    // What the trace reader puts on any trace without an end event, running or not.
+    error: 'trace ended before the episode was closed (process crashed or was killed?)',
+  });
+  navigation.reset('/traces/detail/', 'id=live');
+  let up = true;
+  let asked = 0;
+  fakeFetch((url) => {
+    if (!url.startsWith('/api/traces/')) return Response.json([]);
+    asked += 1;
+    return up ? Response.json(live) : Response.json({ detail: 'trace store unreadable' }, { status: 500 });
+  });
+  await render(<TraceInspector />);
+  await settle();
+
+  expect(count('No end event yet')).toBe(1);
+  expect(pageText()).not.toContain('crashed');
+  expect(alerts()).toEqual([]);
+  expect(asked).toBe(1);
+
+  up = false;
+  await act(async () => jest.advanceTimersByTime(3000));
+  await settle();
+  expect(asked).toBe(2);
+  expect(alerts()).toEqual([
+    'Could not refresh this trace, so the page shows what loaded last: trace store unreadable',
+  ]);
+  // The steps and the header loaded before are still there.
+  expect(document.querySelectorAll('section[aria-label="Steps"] [data-step]')).toHaveLength(4);
+  expect(count('No end event yet')).toBe(1);
+});
+
+test('while loading the page says what it is loading; an unknown id says why; no id says so', async () => {
+  navigation.reset('/traces/detail/', 'id=0a1b2c3d4e5f');
+  const held = fakeFetch();
+  await render(<TraceInspector />);
+  // The top bar is there from the start, under the page's own name until a trace gives it one.
+  expect(text('h1')).toBe('Trace');
+  expect(document.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe(
+    'Loading trace 0a1b2c3d4e5f',
+  );
+  await held[0].reply(Response.json({ detail: 'Trace 0a1b2c3d4e5f not found' }, { status: 404 }));
+  expect(alerts()).toHaveLength(1);
+  expect(alerts()[0]).toContain('Could not load trace 0a1b2c3d4e5f: Trace 0a1b2c3d4e5f not found');
+  expect(notices('status')).toEqual([]);
+
+  cleanup();
+  navigation.reset('/traces/detail/');
+  fakeFetch();
+  await render(<TraceInspector />);
+  expect(pageText()).toContain('No trace selectedOpen one from Traces.');
+});
+
+test('a trace with a stored copy that could not be read says so over the copies that could', async () => {
+  const trace = detail('graded');
+  await open({ ...trace, unreadable: ['ep_9'] });
+
+  expect(pageText()).toContain(
+    'A stored copy of this trace could not be read (in ep_9). This page shows the copies that could.',
+  );
+  expect(selectedStep()).toBe('1');
+
+  cleanup();
+  await open(trace);
+  expect(pageText()).not.toContain('could not be read');
 });

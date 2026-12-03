@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { reportHref, shortcutGapReason } from '@/components/qa/gate';
 import { ShortcutGap } from '@/components/qa/gate-rows';
-import { ENV_HASHES } from '@/components/traces/info-tab';
+import { ENV_HASHES } from '@/components/traces/provenance-facts';
 import { Card } from '@/components/ui/card';
 import { CopyButton } from '@/components/ui/copy-button';
 import { VerdictBadge } from '@/components/ui/status-badge';
@@ -30,7 +30,7 @@ const REWARD =
   'The score is the reward. What the policy causes (a wrong answer, a crash, a hang) scores 0; an infrastructure failure gives no verdict, never 0, and stays out of judged scores.';
 
 /** What the sample trace recorded of the environment: its file hashes, then its image's digest. */
-const HASHES = [...ENV_HASHES, ['image_digest', 'image digest']] as const;
+const HASHES = [...ENV_HASHES, ['image_digest', 'Image digest']] as const;
 
 const quiet = 'text-text-tertiary';
 
@@ -118,7 +118,7 @@ function Hashes({ traceId }: { traceId: string }) {
           <dd title={value} className="min-w-0 flex-1 truncate font-mono text-caption-1-regular">
             {value}
           </dd>
-          <CopyButton text={value} label={`Copy ${label} hash`} className="shrink-0" />
+          <CopyButton text={value} label={`Copy ${label.toLowerCase()} hash`} className="shrink-0" />
         </div>
       ))}
     </dl>

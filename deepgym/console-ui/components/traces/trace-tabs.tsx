@@ -1,79 +1,111 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
 import { SegmentedControl } from '@/components/affect/segmented-control-clean';
-import { Card } from '@/components/ui/card';
 import { fileHistory, screenFrames } from '@/lib/trace';
-import type { TraceDetail } from '@/lib/types';
+import type { Trace, TraceDetail } from '@/lib/types';
+import type { Stepper } from '@/lib/use-stepper';
 import { cx } from '@/utils/cx';
 import { FilesTab } from './files-tab';
 import { GradeTab } from './grade-tab';
 import { InfoTab } from './info-tab';
 import { LogsTab } from './logs-tab';
-import { QAPanel } from './qa-panel';
 import { ScreenTab } from './screen-tab';
-import { TimingTab } from './timing-tab';
+import { StepTab } from './step-tab';
 
-type TabId = 'screen' | 'files' | 'logs' | 'timing' | 'grade' | 'qa' | 'info';
+const TABS = [
+  { value: 'screen', label: 'Screen' },
+  { value: 'step', label: 'Step' },
+  { value: 'files', label: 'Files' },
+  { value: 'grade', label: 'Grade' },
+  { value: 'logs', label: 'Logs' },
+  { value: 'info', label: 'Info' },
+] as const;
 
-interface TraceTabsProps {
-  detail: TraceDetail;
-  /** 0-based position of the selected step. */
-  selected: number;
-  onSelect: (index: number) => void;
-  /** Height classes for the scrolling panel. */
-  panelClassName?: string;
+/** The most tabs a trace page shows: a longer row is a list to read, not a choice to make. */
+const MOST_TABS = 5;
+
+type TraceTab = (typeof TABS)[number]['value'];
+
+interface TraceTabOption {
+  value: TraceTab;
+  label: string;
+  count?: number;
 }
 
-/** Screen (only when the trace has screenshots), Files, Logs, Timing, Grade, Trace audit and Info for the selected step and trace. */
-export function TraceTabs({ detail, selected, onSelect, panelClassName }: TraceTabsProps) {
-  const { trace } = detail;
-  const hasScreens = useMemo(() => screenFrames(trace).length > 0, [trace]);
-  const files = useMemo(() => fileHistory(trace.steps).length, [trace.steps]);
-  const [tab, setTab] = useState<TabId>(hasScreens ? 'screen' : 'grade');
-  const panelId = useId();
-  const tabs: { value: TabId; label: string; count?: number }[] = [
-    ...(hasScreens ? [{ value: 'screen' as const, label: 'Screen' }] : []),
-    { value: 'files', label: 'Files', count: files },
-    { value: 'logs', label: 'Logs' },
-    { value: 'timing', label: 'Timing' },
-    { value: 'grade', label: 'Grade' },
-    // Not "QA": that is the gate an environment passes, and this checks one trace.
-    { value: 'qa', label: 'Trace audit' },
-    { value: 'info', label: 'Info' },
-  ];
+/**
+ * The tabs a trace has, in order: Screen only with screenshots (and then first, so a desktop
+ * trace opens on its screen), Files only when the agent wrote some. A trace with both would have
+ * one tab too many, so its logs go to the end of Info and Logs is left out.
+ */
+export function traceTabs(trace: Trace): TraceTabOption[] {
+  const files = fileHistory(trace.steps).length;
+  const screens = screenFrames(trace).length > 0;
+  const tabs = TABS.filter(
+    ({ value }) => (value !== 'screen' || screens) && (value !== 'files' || files > 0),
+  ).map((tab) => (tab.value === 'files' ? { ...tab, count: files } : tab));
+  return tabs.length > MOST_TABS ? tabs.filter(({ value }) => value !== 'logs') : tabs;
+}
+
+interface TraceTabBarProps {
+  tabs: TraceTabOption[];
+  selected: TraceTab;
+  onChange: (tab: TraceTab) => void;
+  /** The id of the panel the tabs switch. */
+  panelId: string;
+}
+
+/** The page's tab row, for the top bar: which part of the trace the inspector shows. */
+export function TraceTabBar({ tabs, selected, onChange, panelId }: TraceTabBarProps) {
   return (
-    <Card flush>
-      <div className="px-4">
-        <SegmentedControl
-          variant="underline"
-          kind="tabs"
-          className="w-full"
-          aria-label="Trace details"
-          options={tabs.map((option) => ({ ...option, controls: panelId }))}
-          value={tab}
-          onChange={setTab}
+    <SegmentedControl
+      variant="underline"
+      kind="tabs"
+      aria-label="Trace details"
+      options={tabs.map((tab) => ({ ...tab, controls: panelId }))}
+      value={selected}
+      onChange={onChange}
+    />
+  );
+}
+
+interface TraceTabPanelProps {
+  detail: TraceDetail;
+  stepper: Stepper;
+  /** The page's tabs, as `traceTabs` gave them. */
+  tabs: TraceTabOption[];
+  /** The open one. */
+  tab: TraceTab;
+  id: string;
+  /** Height classes from the page: the panel scrolls inside whatever height they leave it. */
+  className?: string;
+}
+
+/**
+ * The inspector beside the step list: the open tab, for the selected step and the whole trace.
+ * The page gives it its surface, a pane or a card.
+ */
+export function TraceTabPanel({ detail, stepper, tabs, tab, id, className }: TraceTabPanelProps) {
+  const { trace } = detail;
+  return (
+    <div
+      role="tabpanel"
+      id={id}
+      aria-label={TABS.find((item) => item.value === tab)?.label}
+      className={cx('scrollbar-thin overflow-y-auto p-4', className)}
+    >
+      {tab === 'screen' && <ScreenTab detail={detail} stepper={stepper} />}
+      {tab === 'step' && <StepTab detail={detail} selected={stepper.index} />}
+      {tab === 'files' && <FilesTab steps={trace.steps} selected={stepper.index} onSelect={stepper.select} />}
+      {tab === 'grade' && <GradeTab detail={detail} onSelect={stepper.select} />}
+      {tab === 'logs' && <LogsTab trace={trace} />}
+      {tab === 'info' && (
+        <InfoTab
+          detail={detail}
+          selected={stepper.index}
+          onSelect={stepper.select}
+          withLogs={!tabs.some(({ value }) => value === 'logs')}
         />
-      </div>
-      <div
-        role="tabpanel"
-        id={panelId}
-        aria-label={tabs.find((option) => option.value === tab)?.label}
-        className={cx('scrollbar-thin overflow-y-auto p-4', panelClassName)}
-      >
-        {tab === 'screen' && <ScreenTab trace={trace} selected={selected} onSelect={onSelect} />}
-        {tab === 'files' && <FilesTab steps={trace.steps} selected={selected} onSelect={onSelect} />}
-        {tab === 'logs' && <LogsTab trace={trace} />}
-        {tab === 'timing' && <TimingTab trace={trace} selected={selected} onSelect={onSelect} />}
-        {tab === 'grade' && <GradeTab detail={detail} />}
-        {tab === 'qa' && (
-          <QAPanel
-            traceId={detail.id}
-            onSelectStep={(step) => onSelect(trace.steps.findIndex((item) => item.index === step))}
-          />
-        )}
-        {tab === 'info' && <InfoTab detail={detail} />}
-      </div>
-    </Card>
+      )}
+    </div>
   );
 }

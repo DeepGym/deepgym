@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useHotkey } from './use-hotkey';
 
+/** How long each step shows while playing. */
 const PLAY_INTERVAL_MS = 900;
 
 export interface Stepper {
@@ -17,15 +18,21 @@ export interface Stepper {
 }
 
 /**
- * The current step of `count` steps, with playback: arrow keys (or h/l) step, space plays and
- * pauses, and playing stops at the last step.
+ * The current step of `count` steps, starting at `initial`, with playback: arrow keys (or h/l)
+ * step and space plays and pauses. Every step plays for one interval, the last one too, and then
+ * playing stops; play from the last step starts over from the first.
  */
-export function useStepper(count: number): Stepper {
-  const [index, setIndex] = useState(0);
-  const [playing, setPlaying] = useState(false);
+export function useStepper(count: number, initial = 0): Stepper {
   const last = count - 1;
-  const step = (delta: number) => setIndex((current) => Math.min(last, Math.max(0, current + delta)));
-  const togglePlay = () => setPlaying((value) => !value);
+  // Held to the steps there are, and to 0 while there are none: a live episode has no last step yet.
+  const clamp = (index: number) => Math.max(0, Math.min(last, index));
+  const [index, setIndex] = useState(() => clamp(initial));
+  const [playing, setPlaying] = useState(false);
+  const step = (delta: number) => setIndex((current) => clamp(current + delta));
+  const togglePlay = () => {
+    if (!playing && index >= last) setIndex(0);
+    setPlaying(!playing);
+  };
 
   useHotkey('ArrowRight', () => step(1));
   useHotkey('ArrowLeft', () => step(-1));
@@ -35,11 +42,10 @@ export function useStepper(count: number): Stepper {
 
   useEffect(() => {
     if (!playing) return;
-    if (index >= last) {
-      setPlaying(false);
-      return;
-    }
-    const timer = setTimeout(() => setIndex((current) => current + 1), PLAY_INTERVAL_MS);
+    const timer = setTimeout(
+      () => (index >= last ? setPlaying(false) : setIndex((current) => current + 1)),
+      PLAY_INTERVAL_MS,
+    );
     return () => clearTimeout(timer);
   }, [playing, index, last]);
 

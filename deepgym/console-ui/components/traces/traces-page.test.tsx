@@ -1,108 +1,235 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
-import type { TracePage, TraceRow } from '@/lib/types';
-import { cleanup, fakeFetch, render, settle } from '@/test/dom';
+import {
+  alerts,
+  cleanup,
+  click,
+  fakeClipboard,
+  fakeFetch,
+  pageText,
+  radio,
+  render,
+  rowText,
+  settle,
+} from '@/test/dom';
 import { navigation } from '@/test/navigation';
+import { card, cards, crashed, link, page, serving, zero } from '@/test/trace-list';
 import { row, UNJUDGED } from '@/test/traces';
 
-// After the navigation mock, so the page reads its filters from it.
+// After the navigation mock, so the page reads its filters, order and view from it.
 const { TracesPage } = await import('./traces-page');
 
 afterEach(cleanup);
 beforeEach(() => navigation.reset('/traces/'));
 
-const FACETS = { environments: ['other', 'write_notes'], agents: ['react-shell'], models: ['Qwen/Qwen3-8B'] };
+const tableRows = () => document.querySelectorAll('[role="row"][data-key]');
+const headings = () => [...document.querySelectorAll('h2')].map((heading) => heading.textContent);
+const loading = () => document.querySelector('[aria-label="Loading traces"]');
+const pager = () => document.querySelector('[aria-label="Traces pages"]');
 
-const page = (traces: TraceRow[], total = traces.length, unreadable = 0) =>
-  Response.json({ traces, total, facets: FACETS, unreadable } satisfies TracePage);
+test('lists traces as cards with an honest verdict: no verdict, never a failed 0', async () => {
+  fakeFetch(serving(() => page([row('passed'), crashed, zero])));
+  await render(<TracesPage />);
+  await settle();
 
-const rowText = (text: string) =>
-  [...document.querySelectorAll('[role="row"]')].find((item) => item.textContent?.includes(text))
-    ?.textContent;
+  expect(cards()).toEqual(['passed', 'crashed', 'zero']);
+  expect(card('passed')).toContain('write_notes');
+  expect(card('passed')).toContain('Qwen/Qwen3-8B');
+  expect(card('passed')).toContain('pass1.00');
+  expect(card('crashed')).toContain('no verdict');
+  expect(card('crashed')).not.toContain('fail');
+  expect(card('crashed')).not.toContain('0.00');
+  expect(card('zero')).toContain('0.00');
+  expect(pageText()).toContain('3 traces');
+  expect(pager()).toBeNull();
+  // Each card is as tall as what it holds: one with a screen does not stretch the others of its row.
+  expect(document.querySelector('ul.grid')?.className).toContain('items-start');
+});
 
-test('lists traces with an honest verdict: no verdict and its error, never a failed 0', async () => {
-  fakeFetch(() =>
-    page([
-      row('passed'),
-      row('crashed', { ...UNJUDGED, environment: 'other' }),
-      row('zero', { verdict: 'fail', passed: false, score: 0, environment: 'zero_env' }),
-    ]),
+test("the cards wait for the environments' kinds, so no card grows a screen once they arrive", async () => {
+  const sheet = row('sheet', { environment: 'expense_sheet', title: 'Browser Expense Sheet' });
+  const held = fakeFetch((url) =>
+    url.startsWith('/api/traces?') || url === '/api/traces' ? page([sheet]) : undefined,
   );
   await render(<TracesPage />);
   await settle();
+  expect(cards()).toEqual([]);
+  expect(loading()).not.toBeNull();
 
-  expect(rowText('write_notes')).toContain('react-shell');
-  expect(rowText('write_notes')).toContain('Qwen/Qwen3-8B');
-  expect(rowText('write_notes')).toContain('pass');
-  expect(rowText('other')).toContain('no verdictprovider_error');
-  expect(rowText('other')).not.toContain('fail');
-  expect(rowText('other')).not.toContain('0.00');
-  expect(rowText('zero_env')).toContain('fail');
-  expect(rowText('zero_env')).toContain('0.00');
-  expect(document.body.textContent).toContain('3 traces');
+  await held
+    .find((request) => request.url === '/api/environments')
+    ?.reply(Response.json([{ id: 'expense_sheet', name: 'Browser Expense Sheet', kind: 'computer-use' }]));
+  expect(loading()).toBeNull();
+  expect(card('sheet')).toContain('Browser Expense Sheet');
+  // A desktop run: its card holds the box of its screen from the first frame it is drawn.
+  expect(link('sheet')?.closest('li')?.querySelector('.aspect-video')).not.toBeNull();
 });
 
-test('counts one trace in the singular', async () => {
-  fakeFetch(() => page([row('only')]));
+test('a row with no name shows the start of its id, and the button beside it copies the whole id', async () => {
+  const id = '0b9f6c1e-52f4-4a8e-9d57-1f3c6a2b7e90';
+  // An empty name is no name.
+  const blank = '7c2d41aa-0000-4000-8000-000000000000';
+  navigation.reset('/traces/', 'view=list');
+  fakeFetch(() => page([row(id, { environment: null }), row('named'), row(blank, { environment: '' })]));
   await render(<TracesPage />);
   await settle();
 
-  expect(document.body.textContent).toContain('1 trace');
-  expect(document.body.textContent).not.toContain('1 traces');
+  const name = (trace: string) => document.querySelector(`[role="row"][data-key="${trace}"] td`);
+  expect(name(id)?.textContent).toBe('0b9f6c1e');
+  expect(name(id)?.querySelector('[title]')?.getAttribute('title')).toBe(id);
+  expect(name(blank)?.textContent).toBe('7c2d41aa');
+  // Where nothing hovers, the button gives the whole id, and pressing it does not open the trace.
+  // A row with a name has no such button.
+  const copied = fakeClipboard();
+  const copy = [...document.querySelectorAll('button[aria-label="Copy trace id"]')];
+  expect(copy.map((item) => item.closest('[role="row"]')?.getAttribute('data-key'))).toEqual([id, blank]);
+  await click(copy[0]);
+  expect(copied.mock.calls).toEqual([[id]]);
+  expect(navigation.router.push).not.toHaveBeenCalled();
 });
 
-test('filters from the URL go to the API, and the pager fetches the next server page', async () => {
-  navigation.reset('/traces/', 'environment=write_notes&verdict=pass&verdict=no_verdict');
-  const first = Array.from({ length: 25 }, (_, index) => row(`t${index}`));
+test('the table keeps the order the Sort control gave it: no header sorts', async () => {
+  // Every trace at once, which the table gets with no paging: a paged table never sorts.
+  navigation.reset('/traces/', 'view=list&sort=oldest');
+  fakeFetch(() => page([row('a'), row('b')]));
+  await render(<TracesPage />);
+  await settle();
+
+  expect(tableRows()).toHaveLength(2);
+  const headers = [...document.querySelectorAll('[role="columnheader"]')];
+  expect(headers).toHaveLength(9);
+  // A header that sorts says so with aria-sort and draws its arrow. Named by its text: a failed
+  // check that prints page elements prints the whole page.
+  const sorting = headers.filter((header) => header.hasAttribute('aria-sort') || header.querySelector('svg'));
+  expect(sorting.map((header) => header.textContent)).toEqual([]);
+  expect(pager()).toBeNull();
+});
+
+test('a score order fetches every trace with no limit and ranks them, the unjudged last and apart', async () => {
+  navigation.reset('/traces/', 'sort=score-high');
   const requested: string[] = [];
-  fakeFetch((url) => {
-    requested.push(url);
-    return url.includes('offset=25')
-      ? page([row('oldest', { environment: 'oldest_env' })], 26)
-      : page(first, 26);
-  });
-  await render(<TracesPage />);
-  await settle();
-  expect(document.body.textContent).toContain('environment: write_notes');
-  expect(document.body.textContent).toContain('verdict: no verdict');
-
-  const next = document.querySelector<HTMLButtonElement>('button[aria-label="Page 2"]');
-  if (!next) throw new Error('no pager');
-  await act(async () => next.click());
-  await settle();
-
-  expect(requested).toEqual([
-    '/api/trace-files?verdict=pass&verdict=no_verdict&environment=write_notes&offset=0&limit=25',
-    '/api/trace-files?verdict=pass&verdict=no_verdict&environment=write_notes&offset=25&limit=25',
-  ]);
-  expect(rowText('oldest_env')).toContain('oldest_env');
-});
-
-test('clearing a filter chip drops it from the URL', async () => {
-  navigation.reset('/traces/', 'environment=write_notes&model=x');
-  fakeFetch(() => page([row('a')]));
-  await render(<TracesPage />);
-  await settle();
-
-  const clear = document.querySelector<HTMLButtonElement>(
-    'button[aria-label="Clear environment: write_notes"]',
+  fakeFetch(
+    serving((url) => {
+      requested.push(url);
+      return page([
+        row('low', { verdict: 'fail', passed: false, score: 0.2 }),
+        crashed,
+        row('high', { score: 0.9 }),
+        row('lost', UNJUDGED),
+        zero,
+      ]);
+    }),
   );
-  if (!clear) throw new Error('no chip');
-  await act(async () => clear.click());
+  const { rerender } = await render(<TracesPage />);
+  await settle();
 
-  expect(navigation.router.replace.mock.calls.at(-1)?.[0]).toBe('/traces/?model=x');
+  // One request, with no limit: the order covers every trace, and no page is fetched beside it.
+  expect(requested).toEqual(['/api/traces']);
+  expect(cards()).toEqual(['high', 'low', 'zero', 'crashed', 'lost']);
+  expect(headings()).toEqual(['No verdict2']);
+
+  navigation.reset('/traces/', 'sort=score-low');
+  await rerender(<TracesPage />);
+  await settle();
+  // Lowest first still ends with the traces nothing judged: they have no score to be lowest.
+  expect(cards()).toEqual(['zero', 'low', 'high', 'crashed', 'lost']);
+
+  navigation.reset('/traces/', 'sort=score-high&group=environment');
+  await rerender(<TracesPage />);
+  await settle();
+  // Inside a group too, the unjudged follow the scored under a heading that says so.
+  expect(headings()).toEqual(['other, no verdict1', 'write_notes2', 'write_notes, no verdict1', 'zero_env1']);
+  expect(cards()).toEqual(['crashed', 'high', 'low', 'lost', 'zero']);
 });
 
-test('unreadable trace files are reported, and an empty directory shows how to record one', async () => {
-  fakeFetch(() => page([row('a')], 1, 2));
-  await render(<TracesPage />);
+test('grouping puts every trace under a heading with its count, as cards or as rows', async () => {
+  navigation.reset('/traces/', 'group=environment');
+  const many = Array.from({ length: 12 }, (_, index) => row(`n${index}`));
+  const requested: string[] = [];
+  fakeFetch(
+    serving((url) => {
+      requested.push(url);
+      return page([...many, crashed]);
+    }),
+  );
+  const { rerender } = await render(<TracesPage />);
   await settle();
-  expect(document.body.textContent).toContain('2 trace files could not be read and are not listed');
 
-  cleanup();
-  fakeFetch(() => page([], 0));
+  expect(requested).toEqual(['/api/traces']);
+  expect(headings()).toEqual(['other1', 'write_notes12']);
+  expect(cards()).toEqual(['crashed', ...many.map((trace) => trace.id)]);
+
+  navigation.reset('/traces/', 'group=verdict&view=list');
+  await rerender(<TracesPage />);
+  await settle();
+  expect(headings()).toEqual(['Passed12', 'No verdict1']);
+  expect(document.querySelectorAll('[role="grid"]')).toHaveLength(2);
+  // Every row of every group is on screen: nothing is cut, so there is nothing to page.
+  expect(tableRows()).toHaveLength(13);
+  expect(pager()).toBeNull();
+  expect(rowText('other')).toContain('no verdict');
+});
+
+test('a row draws its score in the color of its verdict, not in the band of the score', async () => {
+  navigation.reset('/traces/', 'view=list');
+  // Failed with most of the score: beside "fail" the bar is red, never the green of a 0.90.
+  fakeFetch(() => page([row('near', { verdict: 'fail', passed: false, score: 0.9 }), row('passed')]));
   await render(<TracesPage />);
   await settle();
-  expect(document.body.textContent).toContain('No traces recorded yet');
-  expect(document.body.textContent).toContain('dg.trace(');
+
+  const fill = (id: string) =>
+    document
+      .querySelector(`[role="row"][data-key="${id}"] [aria-hidden] > div`)
+      ?.className.split(' ')
+      .find((name) => name.startsWith('bg-'));
+  expect(fill('near')).toBe('bg-verdict-fail-solid');
+  expect(fill('passed')).toBe('bg-verdict-pass-solid');
+});
+
+test('loading shows where the traces will be, then a new install says how to record one', async () => {
+  const held = fakeFetch();
+  await render(<TracesPage />);
+  expect(loading()).not.toBeNull();
+  expect(radio('All')).toBeDefined();
+  // The count is unknown until the list loads, so none is shown.
+  expect(pageText()).not.toContain('0 traces');
+
+  await held[0].reply(page([], 0));
+  expect(loading()).toBeNull();
+  expect(pageText()).toContain('No traces recorded yet');
+  expect(pageText()).toContain('dg.trace(');
+  // Nothing to filter, order or lay out yet.
+  expect(document.querySelector('[role="radiogroup"]')).toBeNull();
+});
+
+test('a refresh that fails keeps the cards on screen under the error', async () => {
+  jest.useFakeTimers();
+  let failing = false;
+  fakeFetch(
+    serving(() =>
+      failing ? Response.json({ detail: 'trace directory unreadable' }, { status: 500 }) : page([row('a')]),
+    ),
+  );
+  await render(<TracesPage />);
+  await settle();
+  expect(cards()).toEqual(['a']);
+
+  failing = true;
+  await act(async () => jest.advanceTimersByTime(5000));
+  await settle();
+
+  expect(alerts()).toEqual([
+    'Could not refresh the traces, so the page shows what loaded last: trace directory unreadable',
+  ]);
+  expect(cards()).toEqual(['a']);
+});
+
+test('a list that never loaded says why where the traces would be', async () => {
+  fakeFetch(() => Response.json({ detail: 'trace directory unreadable' }, { status: 500 }));
+  await render(<TracesPage />);
+  await settle();
+
+  expect(alerts()).toEqual(['Could not load the traces: trace directory unreadable']);
+  expect(loading()).toBeNull();
+  expect(cards()).toEqual([]);
 });

@@ -57,6 +57,11 @@ export function formatCost(usd: number | null | undefined): string {
   return (usd > 0 && usd < 0.01 ? subCent : cents).format(usd);
 }
 
+const whole = new Intl.NumberFormat('en-US');
+
+/** A count in full, its thousands set apart: 12,345. */
+export const formatCount = (count: number): string => whole.format(count);
+
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 
 /** Token count, compact above a thousand (12.3K, 1.3M); a dash when it was not recorded. */
@@ -64,10 +69,13 @@ export function formatTokens(tokens: number | null | undefined): string {
   return tokens === null || tokens === undefined ? '-' : compact.format(tokens);
 }
 
+/** Every token that went in: fresh input, and what was read from and written to the cache. */
+export const inputTokens = (usage: Usage): number =>
+  usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
+
 /** Every token billed: the disjoint categories summed (reasoning is part of output); null when not recorded. */
 export function totalTokens(usage: Usage | null | undefined): number | null {
-  if (!usage) return null;
-  return usage.input_tokens + usage.output_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
+  return usage ? inputTokens(usage) + usage.output_tokens : null;
 }
 
 /** A count with its noun, in the singular for exactly one: "1 run", "0 runs", "12 runs". */

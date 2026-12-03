@@ -17,6 +17,21 @@ import type { EpisodeDetail } from '@/lib/types';
 import { useStepper } from '@/lib/use-stepper';
 
 /**
+ * The number the trace gives the step each frame replays, and how many steps it has. A frame
+ * holds what the agent saw and the action it then took, one for each action the session applied,
+ * in order: a rejected action has none, so past one a frame's position is not its step's number.
+ * Without a trace whose applied steps the frames match, the position is all there is to go by.
+ */
+function stepNumbers({ frames, trace, steps }: EpisodeDetail): { numbers: number[]; total: number } {
+  const applied = trace?.steps.filter((step) => step.applied).map((step) => step.index) ?? [];
+  const matched = trace && applied.length === frames.filter((frame) => frame.action).length;
+  return {
+    numbers: frames.map((_, position) => (matched ? applied[position] : undefined) ?? position + 1),
+    total: matched ? trace.steps.length : steps,
+  };
+}
+
+/**
  * Step-by-step replay: the controls and a timeline of steps, then the step that is shown. With a
  * desktop that is the screen, with the action, the steps and the final score beside it and the
  * observation text under it. Without one the observation takes the screen's place and the action
@@ -24,21 +39,27 @@ import { useStepper } from '@/lib/use-stepper';
  */
 export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
   const stepper = useStepper(episode.frames.length);
-  const { index, last, select } = stepper;
+  const { index, select } = stepper;
   const [follow, setFollow] = useState(true);
   const frame = episode.frames[index];
-  const marks = episode.frames.map((item, step) => ({
+  // The frame after the last action has no action, and no step number.
+  const { numbers, total } = stepNumbers(episode);
+  const marks = episode.frames.map((item, position) => ({
     key: String(item.index),
-    label: String(step),
-    title: `Step ${step}: ${describeAction(item.action)}${item.reward === null ? '' : `, reward ${formatScore(item.reward)}`}`,
-    tone: stepTone(episode.frames, step, episode.passed),
+    label: item.action ? String(numbers[position]) : 'end',
+    title: item.action
+      ? `Step ${numbers[position]}: ${describeAction(item.action)}${item.reward === null ? '' : `, reward ${formatScore(item.reward)}`}`
+      : describeAction(null),
+    tone: stepTone(episode.frames, position, episode.passed),
   }));
 
   if (!frame) return <p className="text-body-regular text-text-tertiary">This episode has no frames.</p>;
   // Episodes without a desktop have no screenshots; their observation takes the screenshot's place.
   const screenshots = episode.frames.some((item) => item.has_screenshot);
+  /** What the frame shown is: the state its step acted on, or the one the episode ended with. */
+  const seen = frame.action ? `before step ${numbers[index]}` : 'at the end';
   const observation = (
-    <CodeBlock code={frame.content || '(no output)'} filename={`observation ${index}`} wrap showLineNumbers />
+    <CodeBlock code={frame.content || '(no output)'} filename={`observation ${seen}`} wrap showLineNumbers />
   );
 
   const action = (
@@ -73,7 +94,7 @@ export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
           <StepTimeline marks={marks} index={index} onSelect={select} follow={follow} />
         </div>
         <span className="ms-auto text-caption-1-medium text-text-secondary tabular-nums @min-[36rem]:ms-0">
-          {index}/{last}
+          {frame.action ? `Step ${numbers[index]} of ${total}` : 'End'}
         </span>
         <Checkbox
           label="Auto-scroll"
@@ -89,7 +110,7 @@ export function EpisodeReplay({ episode }: { episode: EpisodeDetail }) {
         {screenshots ? (
           <ScreenshotViewer
             path={frame.has_screenshot ? `/episodes/${episode.id}/frames/${frame.index}/screenshot` : null}
-            alt={`Screen at step ${frame.index}`}
+            alt={`Screen ${seen}`}
             point={actionPoint(frame.action)}
           />
         ) : (

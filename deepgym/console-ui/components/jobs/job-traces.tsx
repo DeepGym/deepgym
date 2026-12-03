@@ -21,7 +21,7 @@ import {
 } from '@/lib/job-stats';
 import type { JobDetail } from '@/lib/types';
 import { oneOf, useQueryParam } from '@/lib/use-query-param';
-import { TraceCard } from './trace-card';
+import { EpisodeCard } from './trace-card';
 import { type EpisodeRow, episodeRows, TraceList } from './trace-list';
 import { VerdictStrip } from './verdict-strip';
 
@@ -87,7 +87,7 @@ function TraceGroups({ job, rows, grouped }: TraceGroupsProps) {
               className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3"
             >
               {episodes.map((episode) => (
-                <TraceCard key={episode.id} episode={episode} screen={screen} />
+                <EpisodeCard key={episode.id} episode={episode} screen={screen} />
               ))}
             </ul>
           </section>

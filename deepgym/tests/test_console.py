@@ -628,8 +628,26 @@ class TestQA:
             'status': 'fail',
             'passed': False,
             'details': '0.00',
+            'score': None,
         }
         assert [r['environment'] for r in fizzbuzz] == ['fizzbuzz']
+
+    def test_sends_a_check_score_and_none_for_a_report_saved_before_scores(
+        self, client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
+        paid = QACheck(name='empty_fails', status='fail', details='score 0.25', score=0.25)
+        write_report(QAReport(environment='newer', checks=[paid]))
+        check = {'name': 'empty_fails', 'status': 'pass', 'passed': True, 'details': 'score 0.00'}
+        older = {'environment': 'older', 'checks': [check], 'created_at': '2026-10-01T00:00:00Z'}
+        (tmp_path / 'qa' / 'older.json').write_text(json.dumps(older), encoding='utf-8')
+
+        reports = client.get('/api/qa').json()
+
+        assert {r['environment']: r['checks'][0]['score'] for r in reports} == {
+            'newer': 0.25,
+            'older': None,  # unknown, never read out of the details text
+        }
 
     def test_missing_dir_is_empty(self, client: TestClient) -> None:
         assert client.get('/api/qa').json() == []

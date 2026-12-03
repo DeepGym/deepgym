@@ -40,6 +40,8 @@
 
 - `deepgym run` exits 0 on PASS, 1 on FAIL and 2 when the run got no verdict, which includes an environment that cannot be loaded or run. It used to exit 0 whatever the result.
 
+- A QA check carries the score its run earned as `score`, in `deepgym qa --json`, the saved report, `approval.json` and `GET /api/qa`: what the first reference run, the empty answer, a stub or a scripted agent earned, what a Harbor task's `workspace_junk` and constant answers earned, and for `hack_resistant` the highest score an attack earned. Before, the number was only inside the `details` text. Only a check that passed or failed carries one: `score` is null on a skipped or inconclusive check, so the 0 a crashed verifier reports never reads as a grade. It is also null on a check that failed with no score to judge (no reference, or a score its own cases contradict) and on a check that compares several runs or reports something else (for example `deterministic`, `reference_execution`, `controls`, `mutants_killed` and `difficulty`). A report or an approval written before this still loads, with `score` null. The field adds no QA rule and does not change the rules version.
+
 - `deepgym new` says in its first line that the folder holds the `longest_run` example, and the example's `task.md` is headed `Longest run` instead of the name you gave.
 
 - The `deepgym qa` table explains its columns and cells in a legend, starts its count with `Environments:`, and prints where each report was saved (the directory once with `--all`).

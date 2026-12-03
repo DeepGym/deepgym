@@ -44,6 +44,7 @@ def test_a_multi_turn_folder_runs_the_reference_and_three_idle_agents(
     assert report.not_run == ['stub_fails', 'hack_resistant']
     for name in ('empty_fails', 'busy_fails', 'random_fails'):
         assert checks[name].details.startswith('score 0.00')
+        assert checks[name].score == 0.0
 
 
 # Pays 0.1 per file in the work directory beyond the starting one: rewards activity.

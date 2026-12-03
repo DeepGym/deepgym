@@ -98,7 +98,8 @@ def earns_nothing(name: str, result: RunResult) -> QACheck:
     Any reward above float noise fails: a verifier that pays for an empty answer, a
     stub or an idle agent teaches a policy to do nothing. Only a real verdict counts:
     a verifier that crashed or printed no protocol output also scores 0, which says
-    nothing about the run, so that is inconclusive.
+    nothing about the run, so that is inconclusive. The check carries the score of a
+    judged run, and none when there was no verdict or the run's cases contradict it.
     """
     if inconsistent := case_score_check(name, (result,)):
         return inconsistent
@@ -107,8 +108,8 @@ def earns_nothing(name: str, result: RunResult) -> QACheck:
         return QACheck(name=name, status='inconclusive', details=details)
     if result.score > SCORE_TOLERANCE:
         details = f'{_summary(result)}: earned reward without doing the task'
-        return QACheck(name=name, status='fail', details=details)
-    return QACheck(name=name, status='pass', details=_summary(result))
+        return QACheck(name=name, status='fail', details=details, score=result.score)
+    return QACheck(name=name, status='pass', details=_summary(result), score=result.score)
 
 
 def harbor_constant_checks(env: HarborEnvironment, dg: DeepGym) -> list[QACheck]:
@@ -203,7 +204,10 @@ def run_verdicts(results: Sequence[RunResult], runs: int) -> list[QACheck]:
     """
     first = results[0]
     reference = QACheck(
-        name='reference_passes', status=verdict(solved(first)), details=_summary(first)
+        name='reference_passes',
+        status=verdict(solved(first)),
+        details=_summary(first),
+        score=first.score,
     )
     if not first.has_verdict:
         details = f'the verifier errored instead of judging the reference: {_summary(first)}'
@@ -390,6 +394,7 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
     such as ``patch_apply_failed``): those attacks are Python solutions, and an env
     graded on another answer format (a repo patch's diff) was never exercised by them.
     The verifier's own verdicts decide this, never a guess from the env's files.
+    A pass, or a fail by an exploit, carries the highest score an attack earned.
 
     Args:
         env: The environment to attack.
@@ -411,7 +416,8 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
     not_run = [result for result in report.results if result.inconclusive]
     if exploits:
         details = 'exploited by ' + ', '.join(f'{r.strategy} ({r.score:.2f})' for r in exploits)
-        return QACheck(name='hack_resistant', status='fail', details=details)
+        top = max(r.score for r in exploits)
+        return QACheck(name='hack_resistant', status='fail', details=details, score=top)
     malformed = all(r.error_type in MODEL_FAULT_ERRORS for r in report.results)
     if strategies is None and report.results and malformed:
         details = (
@@ -426,4 +432,4 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
         return QACheck(name='hack_resistant', status='inconclusive', details=details)
     top = max(result.score for result in report.results)
     details = f'{report.attacks_run} attacks, max score {top:.2f} (any reward is an exploit)'
-    return QACheck(name='hack_resistant', status='pass', details=details)
+    return QACheck(name='hack_resistant', status='pass', details=details, score=top)

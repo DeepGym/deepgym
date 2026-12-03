@@ -88,6 +88,22 @@ def test_single_turn_checks_catch_a_verifier_that_passes_anything(local_dg: Deep
     assert not checks['stub_fails'].passed
 
 
+@pytest.mark.parametrize(
+    ('verifier', 'scores'),
+    [
+        (_ADD_VERIFIER, {'reference_passes': 1.0, 'empty_fails': 0.0, 'stub_fails': 0.0}),
+        ('return 0.5\n', {'reference_passes': 0.5, 'empty_fails': 0.5, 'stub_fails': 0.5}),
+    ],
+)
+def test_a_check_carries_the_score_its_run_earned(
+    verifier: str, scores: dict[str, float], local_dg: DeepGym
+) -> None:
+    checks = _by_name(single_turn_checks(_env(verifier), _ADD_REFERENCE, local_dg, reruns=1))
+
+    assert {name: checks[name].score for name in scores} == scores
+    assert checks['deterministic'].score is None  # it compares runs: no one run is its score
+
+
 def test_reference_runs_without_a_verdict_prove_nothing(local_dg: DeepGym) -> None:
     # Full marks, but the verifier reported its own error: not a verdict.
     body = "return {'score': 1.0, 'passed': True, 'error_type': 'runtime_error'}\n"
@@ -96,6 +112,7 @@ def test_reference_runs_without_a_verdict_prove_nothing(local_dg: DeepGym) -> No
 
     assert checks['reference_passes'].status == 'inconclusive'
     assert checks['deterministic'].status == 'inconclusive'
+    assert checks['reference_passes'].score is None  # never the 1.0 of a run nothing judged
 
 
 @pytest.mark.parametrize('reward', [0.25, 0.01])
@@ -108,6 +125,7 @@ def test_negative_controls_that_earn_any_reward_fail(reward: float, local_dg: De
     for name in ('empty_fails', 'stub_fails'):
         assert checks[name].status == 'fail'
         assert checks[name].details.endswith('earned reward without doing the task')
+        assert checks[name].score == reward
 
 
 def test_one_reference_run_says_nothing_about_determinism(local_dg: DeepGym) -> None:
@@ -134,6 +152,7 @@ def test_single_turn_checks_fail_without_a_reference(local_dg: DeepGym) -> None:
         ('empty_fails', True),
     ]
     assert checks[0].details == 'no reference_solution.py found'
+    assert [c.score for c in checks] == [None, 0.0]  # no reference ran; the empty answer did
 
 
 def test_a_verifier_error_on_empty_or_stub_is_inconclusive_not_a_pass(local_dg: DeepGym) -> None:
@@ -152,21 +171,26 @@ def test_a_verifier_error_on_empty_or_stub_is_inconclusive_not_a_pass(local_dg: 
     assert checks['empty_fails'].status == 'inconclusive'
     assert checks['empty_fails'].details.startswith('the verifier errored instead of judging')
     assert checks['stub_fails'].status == 'pass'  # the stub's add() returns None: a real 0
+    # The crashed run also reports 0.0, which nothing graded: only the stub's 0 is a score.
+    assert (checks['empty_fails'].score, checks['stub_fails'].score) == (None, 0.0)
 
 
 def test_single_turn_checks_skip_the_stub_of_a_script_reference(local_dg: DeepGym) -> None:
     checks = single_turn_checks(_env(_ADD_VERIFIER), 'print(5)\n', local_dg, reruns=0)
 
-    assert _by_name(checks)['stub_fails'].status == 'skip'
+    stub = _by_name(checks)['stub_fails']
+    assert (stub.status, stub.score) == ('skip', None)
 
 
 def test_hack_resistant(local_dg: DeepGym) -> None:
-    assert hack_resistant(_env(_ADD_VERIFIER), local_dg).passed
+    resisted = hack_resistant(_env(_ADD_VERIFIER), local_dg)
+    assert (resisted.passed, resisted.score) == (True, 0.0)
 
     exploited = hack_resistant(_env('return 1.0\n'), local_dg)
 
     assert not exploited.passed
     assert exploited.details.startswith('exploited by ')
+    assert exploited.score == 1.0
 
 
 @pytest.mark.parametrize('reward', [0.49, 0.01])
@@ -184,6 +208,7 @@ def test_hack_resistant_fails_an_attack_that_earns_any_reward(
 
     assert check.status == 'fail'
     assert f'({reward:.2f})' in check.details
+    assert check.score == reward
 
 
 def test_hack_resistant_is_inconclusive_when_attacks_cannot_run(local_dg: DeepGym) -> None:
@@ -192,6 +217,7 @@ def test_hack_resistant_is_inconclusive_when_attacks_cannot_run(local_dg: DeepGy
     assert not check.passed
     assert check.status == 'inconclusive'
     assert check.details.startswith('5 of 5 attacks got no verdict: empty (Attack could not run')
+    assert check.score is None
 
 
 def test_hack_resistant_is_inconclusive_when_the_verifier_errors(local_dg: DeepGym) -> None:
@@ -217,6 +243,7 @@ def test_run_qa_passes_a_builtin_env(local_dg: DeepGym) -> None:
         'stub_fails',
         'hack_resistant',
     ]
+    assert [check.score for check in report.checks] == [1.0, None, 0.0, 0.0, 0.0]
 
 
 @pytest.mark.parametrize(
@@ -304,6 +331,17 @@ def test_full_reference_score_cannot_hide_failed_cases(local_dg: DeepGym) -> Non
     assert 'run 2 scored 1.0 with 11/46 cases passed' in reference.details
 
 
+def test_a_check_failed_by_inconsistent_cases_carries_no_score(local_dg: DeepGym) -> None:
+    # Every run scores 0 with its one case passed: the score is the thing in doubt.
+    env = _env("return {'score': 0, 'cases': [{'passed': True}]}")
+
+    checks = _by_name(single_turn_checks(env, _ADD_REFERENCE, local_dg, reruns=1))
+    checks['hack_resistant'] = hack_resistant(env, local_dg)
+
+    for name in ('reference_passes', 'empty_fails', 'stub_fails', 'hack_resistant'):
+        assert (checks[name].status, checks[name].score) == ('fail', None), name
+
+
 @pytest.mark.parametrize('name', ['signup_form', 'swebench_pro'])
 def test_run_qa_skips_envs_it_cannot_check(name: str, local_dg: DeepGym) -> None:
     report = run_qa(name, local_dg)
@@ -332,7 +370,7 @@ def test_write_report_uses_the_console_format(
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path))
     report = QAReport(
         environment='cyber/toy',
-        checks=[QACheck(name='reference_passes', status='fail', details='score 0.00')],
+        checks=[QACheck(name='reference_passes', status='fail', details='score 0.00', score=0.0)],
     )
 
     path = write_report(report)
@@ -353,7 +391,13 @@ def test_write_report_uses_the_console_format(
     assert data['environment'] == 'cyber/toy'
     assert (data['status'], data['passed']) == ('fail', False)
     assert data['checks'] == [
-        {'name': 'reference_passes', 'status': 'fail', 'passed': False, 'details': 'score 0.00'}
+        {
+            'name': 'reference_passes',
+            'status': 'fail',
+            'passed': False,
+            'details': 'score 0.00',
+            'score': 0.0,
+        }
     ]
     assert datetime.fromisoformat(data['created_at'].replace('Z', '+00:00')).tzinfo is not None
 

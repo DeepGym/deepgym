@@ -353,11 +353,26 @@ environment, in `--json` output and in an approval.
   "ran": ["reference_passes", "deterministic", "empty_fails", "stub_fails", "hack_resistant"],
   "not_run": [],
   "checks": [
-    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (25/25 passed)"}
+    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (25/25 passed)", "score": 1.0}
   ],
   "created_at": "2026-10-12T16:45:34Z"
 }
 ```
+
+A check that judges one run carries the score that run earned as `score`:
+`reference_passes`, `empty_fails`, `stub_fails`, `busy_fails`, `random_fails` and, for a
+Harbor task, `workspace_junk` and each constant answer. `reference_passes` carries the
+first reference run's score; a rerun that scored otherwise fails `deterministic`.
+`hack_resistant` carries the highest score an attack earned. Only a check that passed or
+failed carries one. A skipped
+or inconclusive check has `score` `null`, so the 0 that a crashed verifier reports is
+never read as a grade. So does a check that failed with no score to judge: there is no
+reference to run, or the check says `verifier score inconsistent with its cases`, where
+the score is the thing in doubt. Every other check has `score` `null`, because it
+compares several runs or reports something that is not one run's score: `deterministic`,
+`reference_execution`, `controls`, `mutants_killed` and `difficulty` among them. A report
+or an approval saved before checks had scores still loads, with `score` `null`. The field
+adds no QA rule, so it does not change the rules version.
 
 To record that a folder passed, see [approvals](approvals.md). From Python, use
 `deepgym.qa.run_qa(target, dg, QAOptions(...))`.

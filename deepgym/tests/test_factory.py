@@ -907,6 +907,22 @@ def test_qa_evidence_under_newer_rules_asks_for_an_upgrade(tmp_path: Path) -> No
     assert said in check.details and 'stale' not in check.details
 
 
+def test_an_approval_whose_checks_carry_no_score_still_passes(tmp_path: Path) -> None:
+    folder = scaffold('env', 'function', tmp_path)
+    scored = QACheck(name='empty_fails', status='pass', details='score 0.00', score=0.0)
+    path = approve(folder, _passing_report(scored), 'Jane', content_hashes(folder), [])
+    record = json.loads(path.read_text(encoding='utf-8'))
+    # Take the scores out: what a build before the field wrote.
+    written = [check.pop('score') for check in record['report']['checks']]
+    path.chmod(0o644)
+    path.write_text(json.dumps(record), encoding='utf-8')
+
+    check = approval_check(folder)
+
+    assert written == [None, None, 0.0]
+    assert check.status == 'pass'  # same rules version, same files
+
+
 @pytest.mark.parametrize(
     'drop',
     [

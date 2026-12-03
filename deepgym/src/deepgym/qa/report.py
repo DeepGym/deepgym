@@ -84,6 +84,12 @@ class QACheck(BaseModel):
     name: str
     status: QAStatus
     details: str
+    score: float | None = None
+    """Score of the run the check judged: for reference_passes the first reference run's,
+    for hack_resistant the highest any attack earned. Only a pass or a fail carries one.
+    None on a skipped or inconclusive check, so the 0.0 of a run nothing graded is never a
+    score. Also None when the check had no one score to judge: nothing ran, several runs
+    were compared, or the run's cases contradict it."""
 
     @computed_field
     @property

@@ -16,7 +16,7 @@ from deepgym.harbor import HarborEnvironment, HarborTask
 from deepgym.harbor.agent import AgentRun
 from deepgym.harbor.task import pack_files
 from deepgym.models import RunResult, VerifierResult
-from deepgym.qa.checks import harbor_constant_checks
+from deepgym.qa.checks import harbor_constant_checks, harbor_workspace_junk
 from deepgym.qa.harbor_constants import constant_scripts, json_outputs
 from deepgym.sandbox import ExecutionResult
 
@@ -162,12 +162,18 @@ def test_constant_probes_need_clean_zeroes(
         judged.model_copy(update={'error_type': 'sandbox_error', 'exit_code': 2}),
     ]
     monkeypatch.setattr(local_dg, 'run_batch', lambda *args: SimpleNamespace(results=results))
-    assert [c.status for c in harbor_constant_checks(env, local_dg)] == [
+    checks = harbor_constant_checks(env, local_dg)
+    assert [c.status for c in checks] == [
         'pass',
         'inconclusive',
         'inconclusive',
         'inconclusive',
     ]
+    assert [c.score for c in checks] == [0.0, None, None, None]  # only the clean zero is a score
+    # The junk probe is held to the same standard: a zero from a cut-short run is no score.
+    monkeypatch.setattr(local_dg, 'run_batch', lambda *args: SimpleNamespace(results=results[2:3]))
+    junk = harbor_workspace_junk(env, local_dg)
+    assert (junk.status, junk.score) == ('inconclusive', None)
 
 
 def test_legacy_answer_path_and_non_json_task(tmp_path: Path, local_dg: DeepGym) -> None:

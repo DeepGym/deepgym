@@ -1,6 +1,7 @@
 """Tests for task sets: the store and API, and leaderboards over real traces and runs."""
 
 from collections.abc import Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -8,9 +9,9 @@ from fastapi.testclient import TestClient
 
 from deepgym import DeepGym
 from deepgym import registry as registry_module
-from deepgym.console.leaderboard import collect_attempts, pass_at_k
+from deepgym.console.leaderboard import Attempt, collect_attempts, pass_at_k, task_stats
 from deepgym.console.run_store import RunStore
-from deepgym.console.schemas import RunSpec
+from deepgym.console.schemas import RunSpec, Solver, SolverKind
 from deepgym.models import Action, MultiTurnEnvironment, RunResult
 from deepgym.traces import AgentMeta, read_summary
 from tests.console_client import make_client
@@ -201,6 +202,15 @@ class TestLeaderboard:
         assert (web['totals']['attempts'], web['totals']['judged'], web['pass_rate']) == (2, 1, 1.0)
         assert web['score_bins'] == [0] * 9 + [1]
 
+    def test_a_task_counts_its_reference_scores_apart(self, board: tuple[TestClient, str]) -> None:
+        client, taskset_id = board
+
+        coin, web = client.get(f'/api/tasksets/{taskset_id}/tasks').json()['environments']
+
+        # One reference run finished, with full marks; the queued one is no attempt.
+        assert coin['reference_score_bins'] == [0] * 9 + [1]
+        assert web['reference_score_bins'] == [0] * 10  # its pass is a model's
+
     def test_list_shows_attempts_and_best_model(self, board: tuple[TestClient, str]) -> None:
         client, taskset_id = board
 
@@ -227,6 +237,26 @@ class TestLeaderboard:
         assert rows[0]['environments_covered'] == 1
         assert [task['totals']['attempts'] for task in tasks] == [1, 0]
         assert tasks[1]['last_attempt_at'] is None and tasks[1]['pass_rate'] is None
+
+
+def test_task_stats_count_only_reference_runs_apart() -> None:
+    def attempt(kind: SolverKind, score: float) -> Attempt:
+        return Attempt(
+            environment='x',
+            solver=Solver(kind=kind),
+            score=score,
+            passed=score == 1.0,
+            steps=None,
+            started_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+
+    attempts = [attempt('reference', 1.0), attempt('pasted', 0.0), attempt('model', 0.5)]
+
+    [stats] = task_stats(['x'], attempts)
+
+    assert stats.score_bins == [1, 0, 0, 0, 0, 1, 0, 0, 0, 1]
+    # A pasted solution is a console run too, and no reference.
+    assert stats.reference_score_bins == [0] * 9 + [1]
 
 
 def test_shared_folder_names_count_for_neither(tmp_path: Path) -> None:

@@ -186,19 +186,26 @@ def task_stats(environments: Sequence[str], attempts: Sequence[Attempt]) -> list
     stats: list[TaskStats] = []
     for env in environments:
         mine = by_environment.get(env, [])
-        bins = [0] * 10
-        for attempt in mine:
-            if attempt.score is not None:
-                bins[min(int(attempt.score * 10), 9)] += 1
+        reference = [attempt for attempt in mine if attempt.solver.kind == 'reference']
         stats.append(
             TaskStats(
                 environment=env,
                 totals=tally(mine),
-                score_bins=bins,
+                score_bins=_score_bins(mine),
+                reference_score_bins=_score_bins(reference),
                 last_attempt_at=max((attempt.started_at for attempt in mine), default=None),
             )
         )
     return stats
+
+
+def _score_bins(attempts: Sequence[Attempt]) -> list[int]:
+    """Count the judged *attempts* per score tenth, a full score in the last."""
+    bins = [0] * 10
+    for attempt in attempts:
+        if attempt.score is not None:
+            bins[min(int(attempt.score * 10), 9)] += 1
+    return bins
 
 
 def _folder(env_id: str) -> str:

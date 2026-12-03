@@ -568,6 +568,11 @@ class TaskStats(BaseModel):
     score_bins: list[int]
     """Judged attempts per score tenth: [0.0, 0.1), [0.1, 0.2), ..., [0.9, 1.0]."""
 
+    reference_score_bins: list[int]
+    """Those of them that are runs of the reference solution, per the same tenths. Every
+    other attempt is a model's or a pasted solution's, so ``score_bins`` less these is what
+    those scored."""
+
     last_attempt_at: datetime | None = None
     """When the latest attempt started."""
 

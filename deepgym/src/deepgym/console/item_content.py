@@ -15,11 +15,14 @@ from functools import partial
 
 from pydantic import JsonValue
 
+from deepgym.cli_runtime import EVENT_NESTING
 from deepgym.console.db import TRACE_ID, TRACE_KEY
 from deepgym.console.episode_store import select_held_traces
 from deepgym.console.schemas import Frame
 from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_source import merge_sources, whole_traces
+from deepgym.json_reading import read_json
+from deepgym.json_walk import nesting
 from deepgym.models import Action
 from deepgym.registry import environment_dir, load_environment
 from deepgym.review_queues import (
@@ -226,17 +229,21 @@ def _output(text: str, produced_by: Action | None) -> str:
 
     A CLI agent's stdout (Claude Code stream-json, Codex ``--json``) has one JSON event per
     line; each line that is a JSON object or array loses its usage, token count and cost
-    keys, at any depth. A line that isn't, or that has none of them, is kept as it is.
+    keys, at any depth. A line that isn't, that has none of them, or that nests deeper than
+    a kept CLI event may (:data:`~deepgym.cli_runtime.EVENT_NESTING`: the run kept it as
+    text too) is kept as it is.
     """
     if produced_by is None or produced_by.action_type != 'cli':
         return text
     lines = text.split('\n')
     for index, line in enumerate(lines):
         try:
-            event = json.loads(line)
+            event = read_json(line)
         except ValueError:
             continue
-        if isinstance(event, dict | list) and (kept := _without_usage(event)) != event:
+        if not isinstance(event, dict | list) or nesting(event) > EVENT_NESTING:
+            continue
+        if (kept := _without_usage(event)) != event:
             lines[index] = json.dumps(kept, ensure_ascii=False)
     return '\n'.join(lines)
 

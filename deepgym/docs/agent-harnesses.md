@@ -553,7 +553,13 @@ Ordinary GUI scoring does not finalize CLI containment or stop the desktop.
 Linux pidfds and util-linux PID/mount namespace support are required; unavailable
 containment fails closed. This avoids relying on unverified cgroup delegation.
 Root captures stdout outside agent-writable directories. One `cli` Session action
-contains its nested events; events are never replayed through `Session.step`.
+contains its nested events; events are never replayed through `Session.step`. A line of
+the CLI's stdout is an event when it is a JSON object nested at most 195 lists and objects
+deep (`deepgym.cli_runtime.EVENT_NESTING`), so that a trace holding it reads back from a
+store: pydantic reads JSON 200 levels deep, and a trace record puts 5 around an event.
+Any other line stays in the output as text. A JSON object nested deeper still counts, as
+it would kept, for the run's turns, cost, the models that answered and its first output:
+the agent reads it with the parts past that depth cut.
 All processes with that episode's agent UID, including detached children, stop
 before grading. This also stops an agent-owned browser/desktop: CLI grading must
 inspect persisted state or separately owned services, not a live agent browser.

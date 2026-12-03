@@ -25,6 +25,7 @@ from typing import Protocol
 from pydantic import JsonValue
 
 from deepgym.json_reading import read_json
+from deepgym.json_walk import KeyPath, map_json
 
 MARK = '[REDACTED]'
 # Shorter values also occur in ordinary text, so they are replaced only as written.
@@ -229,34 +230,24 @@ def redact_json(values: Sequence[JsonValue], scrub: Scrub) -> list[JsonValue]:
     over consecutive events (two stdout lines, two text deltas) still matches.
     """
     leaves: list[str] = []
-    fields: dict[tuple[str, ...], list[int]] = {}
+    fields: dict[KeyPath, list[int]] = {}
 
-    def collect(value: JsonValue, field: tuple[str, ...]) -> None:
-        if isinstance(value, str):
-            fields.setdefault(field, []).append(len(leaves))
-            leaves.append(value)
-        elif isinstance(value, list):
-            for item in value:
-                collect(item, field)
-        elif isinstance(value, dict):
-            for key, item in value.items():
-                leaves.append(key)
-                collect(item, (*field, key))
+    def collect(text: str, field: KeyPath) -> str:
+        fields.setdefault(field, []).append(len(leaves))
+        leaves.append(text)
+        return text
+
+    def collect_key(name: str) -> str:
+        leaves.append(name)
+        return name
 
     for value in values:
-        collect(value, ())
+        map_json(value, collect, collect_key)
     clean = iter(scrub(leaves, [group for group in fields.values() if len(group) > 1]))
-
-    def rebuild(value: JsonValue) -> JsonValue:
-        if isinstance(value, str):
-            return next(clean)
-        if isinstance(value, list):
-            return [rebuild(item) for item in value]
-        if isinstance(value, dict):
-            return {next(clean): rebuild(item) for item in value.values()}
-        return value
-
-    return [rebuild(value) for value in values]
+    return [
+        map_json(value, lambda _text, _field: next(clean), lambda _name: next(clean))
+        for value in values
+    ]
 
 
 def _unique_keys(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:

@@ -1,0 +1,3 @@
+### Added
+
+- A QA check carries `no_shortcut_control`, in `deepgym qa --json`, the saved report, `approval.json` and `GET /api/qa`. It is `true` on the `controls` check that says `no shortcut check: hack_resistant skipped and no controls/must_zero ran`, so a reader need not match that text. It is `false` on every other check, a `controls` check whose `must_zero` control ran and could not decide among them. A report or an approval written before this still loads, with the field `false`. The DeepGym UI reads it to name the skipped checks beside such a report's inconclusive verdict, so one saved before this shows the verdict alone until `deepgym qa` runs again. The field adds no QA rule and does not change the rules version.

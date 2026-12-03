@@ -12,6 +12,7 @@ from check_release import (  # noqa: E402
     CONSOLE_INDEX,
     SWAGGER_UI,
     SWAGGER_UI_FILES,
+    changelog_problem,
     release_problem,
 )
 
@@ -59,3 +60,36 @@ def test_a_wheel_without_a_swagger_ui_file_or_its_license_fails(tmp_path: Path) 
 
     # /docs loads these from the wheel, and the files may only be passed on with their license.
     assert problem.endswith(f'lacks the API reference files {missing}')
+
+
+def _changelog(root: Path, *fragments: str) -> tuple[Path, Path]:
+    """Write a CHANGELOG.md released up to 0.4.3, and the fragments named."""
+    changelog = root / 'CHANGELOG.md'
+    changelog.write_text('# Changelog\n\n## 0.4.3 (2026-12-04)\n\n- A fix.\n')
+    folder = root / 'changelog.d'
+    folder.mkdir()
+    for name in fragments:
+        (folder / name).write_text('### Fixed\n\n- Late fix.\n')
+    return changelog, folder
+
+
+def test_a_changelog_with_the_tagged_section_and_no_fragment_passes(tmp_path: Path) -> None:
+    assert changelog_problem('0.4.3', *_changelog(tmp_path, '.gitkeep')) is None
+
+
+def test_a_fragment_left_unfolded_fails(tmp_path: Path) -> None:
+    problem = changelog_problem('0.4.3', *_changelog(tmp_path, 'late-fix.md'))
+
+    assert problem.endswith("['late-fix.md']: run scripts/fold_changelog.py 0.4.3")
+
+
+def test_a_file_that_is_not_a_fragment_fails(tmp_path: Path) -> None:
+    # The fold would skip fix.MD, so its change would ship unreleased.
+    problem = changelog_problem('0.4.3', *_changelog(tmp_path, '.gitkeep', 'fix.MD'))
+
+    assert "holds ['fix.MD']" in problem
+
+
+def test_a_changelog_without_the_tagged_section_fails(tmp_path: Path) -> None:
+    # 0.4 is a prefix of the 0.4.3 section, not a section of its own.
+    assert 'no "## 0.4 (date)" section' in changelog_problem('0.4', *_changelog(tmp_path))

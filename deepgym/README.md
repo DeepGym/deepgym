@@ -41,8 +41,8 @@ and E2B providers, the DeepGym UI and the computer-use and API tool agents are o
 extras, listed under Extras below.
 
 The docs in this repository describe the `main` branch. `pip install deepgym` installs the
-latest release, and [CHANGELOG.md][changelog] lists under Unreleased what that release does
-not have yet.
+latest release, and the files in [`changelog.d/`][changelog-fragments] say what that release
+does not have yet.
 
 ## Quickstart
 
@@ -342,4 +342,4 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [cli]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/cli.md
 [api-server]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/api-server.md
 [ui]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/console.md
-[changelog]: https://github.com/DeepGym/deepgym/blob/main/deepgym/CHANGELOG.md
+[changelog-fragments]: https://github.com/DeepGym/deepgym/tree/main/deepgym/changelog.d

@@ -29,6 +29,70 @@ text and reported output-token usage. Run
 Commands in these samples must only be preserved as nested observations. Tests
 fail if an adapter tries to execute them again through `Session.step`.
 
+## Refused accounts (2026-12-03)
+
+What the two pinned CLIs print when the provider refuses a model call because the account
+is out of credit or over a spend limit. Each CLI ran with a made-up key against a stand-in
+for the provider on the same machine, so the left column is what the stand-in was told to
+send, not something captured from a provider. Each row ran as the first model call and
+again after one tool call, and the CLI printed the same both times. Two ran once: the
+workspace limit after a tool call, the 402 from Codex as the first call.
+
+| The stand-in sent | The CLI printed |
+| --- | --- |
+| Claude Code 2.1.334 | |
+| 400 `invalid_request_error`, `Your credit balance is too low ...` | `error: "billing_error"` on the `assistant` event the CLI writes itself, with the text `Credit balance is too low`. The `result` has `api_error_status` 400 and no category. |
+| 400 `invalid_request_error`, `You have reached your specified API usage limits. ...`, also with `workspace API usage limits` | `error: "unknown"`, status 400, and `API Error: 400` then the message as sent |
+| 402 `billing_error` | `error: "unknown"`, `api_error_status` 402 |
+| Codex 0.173.0 | |
+| 429, type and code `insufficient_quota` | `turn.failed` with the message `Quota exceeded. Check your plan and billing details.`: no status, no code |
+| 429, code `project_spend_limit_exceeded` | `Your API project has reached its spend limit.` |
+| 400, code `billing_hard_limit_reached` | the body as sent, and nothing else |
+| 402 | `unexpected status 402 Payment Required: ...` |
+
+Three controls ran the same way. A 400 for a bad request has the same status, type and
+category from Claude Code as the spend limit, and from Codex it is again the body alone. A
+429 with another code from Codex is `exceeded retry limit, last status: 429 ...`.
+
+Read in the Codex source at `rust-v0.173.0`, not run, with paths under `codex-rs/`:
+`exec/src/exec_events.rs` gives a failed turn a `message` only;
+`codex-api/src/api_bridge.rs` turns an HTTP 400 into its body, and a 429 of type
+`insufficient_quota` into the quota error; `codex-api/src/error.rs` names the spend limit
+codes for a key, a project and an organization; `protocol/src/error.rs` holds both
+sentences. The code `billing_hard_limit_reached` is one users report with an HTTP 400. The
+provider pages read for this do not list it.
+
+`claude/2.1.334/out-of-credit.jsonl` and `codex/0.173.0/out-of-quota.jsonl` are two of
+these runs, and the `PROVENANCE.md` beside each says how it was made. So the note of
+2026-10-18 below, that a failure with a message only is never read as the provider's, no
+longer holds for the messages above, for one that starts with an HTTP status, or for the
+three sentences of the next section. A body alone is read as the HTTP 400 it came with.
+
+## The provider's own failures (2026-12-03)
+
+The same stand-in, answering as a provider that fails. Claude Code keeps the status.
+Codex words three of these in a sentence of its own, with no status.
+
+| The stand-in sent | The CLI printed |
+| --- | --- |
+| Codex 0.173.0 | |
+| 500 `server_error`, as the first call and again after one tool call | five `Reconnecting... n/5` errors, then `We’re currently experiencing high demand, which may cause temporary errors.` |
+| 503 with no code, after one tool call | five reconnects, then `unexpected status 503 Service Unavailable: ...` |
+| 503, code `server_is_overloaded`, after one tool call | `Selected model is at capacity. Please try a different model.`, with no retry |
+| 503, code `slow_down`, after one tool call | five reconnects, then `rate limit exceeded: ` and the message as sent |
+| 404, code `model_not_found`, as the first call | the message as sent and nothing else, with no retry |
+| Claude Code 2.1.334 | |
+| 500 `api_error`, after one tool call | `api_error_status` 500 and `error: "server_error"`, after about three minutes of its own retries |
+| 529 `overloaded_error`, after one tool call | `api_error_status` 529 and `error: "server_error"` |
+
+The 500 sentence has a typographic apostrophe (U+2019). `codex-api/src/api_bridge.rs` at
+`rust-v0.173.0` gives a rate limit inside a stream the same `rate limit exceeded: ` words,
+which was read and not run. The messages the stand-in sent are made up, the 404 one
+included: a model the provider does not know has no words of the CLI's own to read, so
+such a run is still scored.
+
+`codex/0.173.0/server-error.jsonl` is the 500 after one tool call.
+
 ## Claude Code 2.1.334 and Codex 0.173.0 (2026-12-03)
 
 The pins moved from Claude Code 2.1.302 and Codex 0.172.0. This was checked without a

@@ -64,7 +64,8 @@ In agent episodes, `deepgym.session.failure_result(exc, sandbox_id)` draws the l
 agent has acted. Only a failure that is ours for certain has no verdict: what
 `deepgym.exceptions.is_infrastructure_failure(exc)` calls infrastructure (a connection or
 transport error, a provider call timing out, a provider HTTP 5xx or 429, the provider
-refusing our credentials with 401 or 403, or the provider evicting the sandbox), a
+refusing our credentials with 401 or 403 or our payment with 402, or the provider evicting
+the sandbox), a
 verifier that couldn't run or timed out before it read the agent's output, or the
 provider retiring the sandbox at the end of its lifetime (`SandboxExpiredError`), unless the
 agent's own actions took at least half the session's time (then it is the agent's 0, marked

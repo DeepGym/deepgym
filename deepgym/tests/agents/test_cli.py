@@ -286,7 +286,7 @@ def test_codex_error_scenario_fixtures(filename: str, reason: str) -> None:
         (None, 'error'),
     ],
 )
-def test_codex_provider_classification_uses_only_structured_fields(code, reason: str) -> None:
+def test_codex_provider_codes_ignore_loose_prose(code, reason: str) -> None:
     events = parser('openai')
     event = {
         'type': 'turn.failed',

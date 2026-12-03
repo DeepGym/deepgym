@@ -43,6 +43,41 @@ A run that hit a bound is graded as the state stood and marked cut short
   `output_limit` attempt 0 whatever the session's grade was (see
   [Read the report](screen.md#read-the-report)).
 
+A CLI agent tells these apart by the HTTP status its CLI reports for the failed model call:
+Claude Code in `api_error_status` of its result, Codex in the message of `turn.failed`
+(`unexpected status 401 ...`, `exceeded retry limit, last status: 429 ...`). A 401, 402,
+403, 429 or 5xx is a `provider_error` at any point, the same statuses an API agent's
+failed call gets no verdict for (`deepgym.exceptions.is_provider_fault_status`). Any
+other status before the model's first output, such as the 400 for a bad header, is a
+`setup_error`; after it the run is scored, because the conversation the policy built may
+be what the provider turned down. The one exception is a 400 whose error body has the
+code `cyber_policy`, a request the provider's safety system blocked. It follows the rule
+for an API agent's safety block: before the model's first output it is a
+`provider_error` whose `error` starts with `Task triggers provider safety`, and after it
+the run ends as `safety_check` and is scored.
+
+Codex words four failures without the number, and each is read as the status it came
+with: an HTTP 500 (`We’re currently experiencing high demand, which may cause temporary
+errors.`), a 503 whose code is `server_is_overloaded` (`Selected model is at capacity.
+Please try a different model.`), a rate limit the provider sends as a 503 or inside a
+stream (`rate limit exceeded: ...`), and an HTTP 400, which comes out as the provider's
+error body and nothing else. A model the provider does not know comes out as the
+provider's own message with no status, so a Codex run with a wrong model name is still
+scored.
+
+One refusal is never the policy's, whatever its status and whenever it comes: the provider
+turned the account down, because it is out of credit or over a spend limit. Such a call
+ends the run as `provider_error`, so an account that runs dry does not score the episodes
+in flight as 0. Claude Code reports no credit as an HTTP 400 like any bad request, and
+names it only in `error` of the message it writes about the failed call (`billing_error`).
+A spend limit the account's owner set is a 400 too, with the provider's words
+(`API Error: 400 You have reached your specified API usage limits ...`). Codex prints a
+sentence of its own with no status (`Quota exceeded. Check your plan and billing
+details.`, `Your API project has reached its spend limit.`), and for an HTTP 400 the
+provider's error body, whose `type` or `code` names the refusal (`insufficient_quota`,
+`billing_hard_limit_reached`, a spend limit code). Any other failure the CLI reports with
+no status, a dropped stream for one, is still scored.
+
 One provider stop depends on what came before it. OpenAI's safety system can block a
 request of `OpenAIToolAgent` or `OpenAIComputerAgent`: the response fails with the error
 code `cyber_policy`. What decides is the first model output: any reasoning, message or
@@ -189,9 +224,10 @@ Codex standalone `error` frames do not terminate a run: an older local exec expo
 forwards retry notifications without their retry flag. The exact pinned release's
 retry emission is **not confirmed**. Terminal events/process exit decide failure,
 with the wall deadline, where one is set, as the bound. Terminal failures with recognized
-structured provider codes use `provider_error`; message-only or unknown-code errors
-remain `error`, regardless of their prose. Evidence and fixture limits are recorded
-in `tests/agents/fixtures/README.md`.
+structured provider codes use `provider_error`. A failure with a message only, or with an
+unknown code, is read for the HTTP status its message names or stands for, or the refused
+account it names, as described near the top of this page; any other message remains
+`error`, whatever its prose. Evidence and fixture limits are recorded in `tests/agents/fixtures/README.md`.
 
 ## API tool agents
 

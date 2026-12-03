@@ -139,7 +139,8 @@ def is_infrastructure_failure(exc: BaseException) -> bool:
     """Return True if *exc* is a failure of the network or the sandbox provider.
 
     That is a connection or transport error, a provider call timing out, a provider HTTP
-    5xx or 429, the provider refusing our credentials (401, 403), or the provider evicting
+    status :func:`is_provider_fault_status` names (5xx, 429, our credentials or payment
+    refused), or the provider evicting
     the sandbox, anywhere along the exception's ``__cause__`` chain. Such a run got no
     verdict, and trainers keep it out of training.
 
@@ -162,10 +163,21 @@ def is_infrastructure_failure(exc: BaseException) -> bool:
         if isinstance(exc, transport):
             return True
         status = _status_code(exc)
-        if status is not None and (status >= 500 or status in (401, 403, 429)):
+        if status is not None and is_provider_fault_status(status):
             return True
         exc = exc.__cause__
     return False
+
+
+def is_provider_fault_status(status: int) -> bool:
+    """Return True if HTTP *status* from a provider is never the policy's doing.
+
+    That is the provider's own failure (5xx, 429) or the provider refusing our credentials
+    (401, 403) or payment (402). The API agents and the CLI stream readers both use this
+    rule. A 408 is not in it: Daytona's toolbox answers 408 to a command call that timed
+    out, and a command that ran past its time is the policy's.
+    """
+    return status >= 500 or status in (401, 402, 403, 429)
 
 
 def _loaded(table: tuple[tuple[str, tuple[str, ...]], ...]) -> tuple[type, ...]:

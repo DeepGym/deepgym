@@ -12,11 +12,13 @@ control runs.
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 from collections.abc import Sequence
 from itertools import islice
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Literal, NoReturn, get_args
 
 from pydantic import BaseModel, ConfigDict
 
@@ -81,6 +83,37 @@ class Control(BaseModel):
         return self.name if '/' in self.name else f'{self.kind}/{self.name}'
 
 
+def _listed(folder: Path, rel: str) -> list[Path]:
+    """Every file and folder under ``folder/rel``, sorted, leaving out hidden ones and their
+    insides. Nothing if ``folder/rel`` is missing or no folder.
+
+    Raises:
+        ValueError: If ``folder/rel``, a folder on the way to it or a folder in it can't
+            be read, named by its path in *folder*. ``rglob`` skips such a folder without a
+            word, and on Python 3.14 ``exists()`` and ``is_dir()`` call it missing, so what
+            is in it would never run.
+    """
+
+    def refuse(exc: OSError) -> NoReturn:
+        label = Path(exc.filename).relative_to(folder).as_posix()
+        raise ValueError(f'{label} could not be read: {exc.strerror}') from exc
+
+    root = folder / rel
+    try:
+        mode = root.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as exc:
+        refuse(exc)
+    if not stat.S_ISDIR(mode):
+        return []
+    found: list[Path] = []
+    for here, folders, files in os.walk(root, onerror=refuse):
+        folders[:] = [name for name in folders if not name.startswith('.')]
+        found += (Path(here, name) for name in [*folders, *files] if not name.startswith('.'))
+    return sorted(found)
+
+
 def _read_controls(folder: Path) -> tuple[list[Control], list[str]]:
     """Read the controls in ``folder/controls``, and list whatever else is in there.
 
@@ -91,12 +124,13 @@ def _read_controls(folder: Path) -> tuple[list[Control], list[str]]:
         The controls, sorted by path, and the stray paths relative to controls/.
 
     Raises:
-        ValueError: If a control file can't be read as UTF-8 text.
+        ValueError: If a control file can't be read as UTF-8 text, or a folder in
+            controls/ can't be listed (see :func:`_listed`).
     """
     root = folder / CONTROLS_DIR
     controls: list[Control] = []
     stray: list[str] = []
-    for path in sorted(root.rglob('*')):
+    for path in _listed(folder, CONTROLS_DIR):
         rel = path.relative_to(root)
         if any(part.startswith('.') for part in rel.parts):
             continue
@@ -125,16 +159,19 @@ def harbor_canary_paths(folder: Path) -> list[Path]:
     """Find regular validation scripts without following links into or under the canary folder."""
     validation = folder / 'validation'
     root = validation / 'canaries'
-    for path in (validation, root):
-        if path.is_symlink():
-            raise ValueError(f'{path.relative_to(folder)} is a symlink')
+    if validation.is_symlink():
+        raise ValueError('validation is a symlink')
+    # Listed first: an unreadable validation/ or canaries/ is a plain error on any Python.
+    listed = _listed(folder, 'validation/canaries')
+    if root.is_symlink():
+        raise ValueError('validation/canaries is a symlink')
     if not root.exists():
         return []
     if not root.is_dir():
         raise ValueError('validation/canaries must be a directory')
     paths = []
-    for path in sorted(root.iterdir()):
-        if path.name.startswith('.') or path.suffix != '.sh':
+    for path in listed:
+        if path.parent != root or path.suffix != '.sh':
             continue
         label = path.relative_to(folder).as_posix()
         if path.is_symlink() or not path.is_file():
@@ -168,10 +205,11 @@ def controls_check(
         empty_result: The already measured empty answer, when called from the QA gate.
 
     Returns:
-        A failure for a bad control or stray file. Missing required shortcut coverage
-        is inconclusive, and marked ``no_shortcut_control`` when no must_zero control ran
-        at all. For optional controls, an absent folder returns None and an empty folder
-        gets 'skip'. Successfully checked controls get 'pass'.
+        A failure for a bad control, a stray file or a folder QA can't list. Missing
+        required shortcut coverage is inconclusive, and marked ``no_shortcut_control``
+        when no must_zero control ran at all. For optional controls, an absent folder
+        returns None and an empty folder gets 'skip'. Successfully checked controls get
+        'pass'.
     """
     missing = (
         QACheck(

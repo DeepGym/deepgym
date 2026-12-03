@@ -3,11 +3,23 @@ import type { Delta } from '@/lib/stats';
 import { cx } from '@/utils/cx';
 import { METRIC_LABEL, MetricCard } from './metric-strip';
 
-const TONE: Record<Delta['tone'], string> = {
+/** The color of a change by whether it is an improvement: here and wherever a change stands alone. */
+export const DELTA_TONE: Record<Delta['tone'], string> = {
   good: 'text-verdict-pass',
   bad: 'text-verdict-fail',
   neutral: 'text-text-secondary',
 };
+
+/**
+ * What a strip's stats say before their data is there: a dash for each value and no note under it,
+ * since nothing is known yet. With the data, each text as it is.
+ */
+export function untilLoaded(loaded: boolean) {
+  return {
+    value: (text: string): string => (loaded ? text : '-'),
+    note: (text: string): string | undefined => (loaded ? text : undefined),
+  };
+}
 
 interface StatProps {
   label: string;
@@ -38,7 +50,7 @@ export function Stat({ label, value, mark, delta, hint, note }: StatProps) {
         </span>
         {(delta || hint) && (
           <span className={cx('text-caption-1-regular text-text-tertiary', delta && 'ms-auto')}>
-            {delta && <span className={cx('tabular-nums', TONE[delta.tone])}>{delta.change}</span>}
+            {delta && <span className={cx('tabular-nums', DELTA_TONE[delta.tone])}>{delta.change}</span>}
             {delta && hint && ' '}
             {hint}
           </span>

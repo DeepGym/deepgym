@@ -1,128 +1,89 @@
 'use client';
 
-import type { ReactNode } from 'react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
 import { MetricStrip } from '@/components/ui/metric-strip';
 import { Stat } from '@/components/ui/stat';
-import { formatPercent, formatScore, plural } from '@/lib/format';
-import { type Better, type DeltaUnit, delta, judgedPassRate, noVerdictShare, type Range } from '@/lib/stats';
-import type { RunStats, RunTotals } from '@/lib/types';
+import { formatPercent } from '@/lib/format';
+import type { Range } from '@/lib/stats';
+import type { RunStats } from '@/lib/types';
+import { RUN_FACTS, type RunFact, RunFactStat } from './run-facts';
 
-interface Kpi {
-  label: string;
-  value: (totals: RunTotals) => number | null;
-  format: (value: number | null) => string;
-  unit: DeltaUnit;
-  /** No verdict has no better direction: it is never good or bad, only counted. */
-  better: Better;
-  /** A few words after the value when there is no delta to show. */
-  hint?: (totals: RunTotals) => string;
-  /** What the figure counts, shown even next to a delta; null for none. */
-  note?: (totals: RunTotals) => string | null;
-}
+/** How many runs the totals cover, and how many of those are still queued or running. */
+const RUNS: RunFact = {
+  label: 'Runs',
+  value: (totals) => totals.runs,
+  format: (value) => String(value ?? 0),
+  unit: 'count',
+  better: 'neither',
+  note: (totals) =>
+    totals.runs > totals.finished
+      ? `${totals.finished} finished, ${totals.runs - totals.finished} queued or running`
+      : `${totals.finished} finished`,
+};
 
-const count = (value: number | null) => String(value ?? 0);
-
-/**
- * The pass rate and the mean score are of the judged runs only, as on the Overview. A run without a
- * verdict has neither, so it is counted in its own tile and never as a failed run or a score of 0.
- */
-const KPIS: Kpi[] = [
-  {
-    label: 'Runs',
-    value: (t) => t.runs,
-    format: count,
-    unit: 'count',
-    better: 'neither',
-    hint: (t) => `${t.finished} finished`,
-  },
-  {
-    label: 'Pass rate',
-    value: judgedPassRate,
-    format: formatPercent,
-    unit: 'rate',
-    better: 'higher',
-    note: (t) => `${t.passed} of ${plural(t.judged_count, 'judged run')}`,
-  },
-  {
-    label: 'Mean score',
-    value: (t) => t.judged_mean_score,
-    format: formatScore,
-    unit: 'score',
-    better: 'higher',
-    note: () => 'judged runs only',
-  },
-  {
-    label: 'No verdict',
-    value: (t) => t.no_verdict_count,
-    format: count,
-    unit: 'count',
-    better: 'neither',
-    hint: () => 'not scored',
-    note: (t) => (t.no_verdict_count ? `${formatPercent(noVerdictShare(t))} of finished` : null),
-  },
-  {
-    label: 'Errors',
-    value: (t) => t.errors,
-    format: count,
-    unit: 'count',
-    better: 'lower',
-    hint: () => 'runs with an error type',
-  },
-];
+const KPIS = [RUNS, ...RUN_FACTS];
 
 interface KpiTilesProps {
   stats: RunStats | undefined;
   /** The window `stats` covers, for "vs prev 7d"; null when it has no previous window. */
   range: Range | null;
-  /** Extra tiles after the KPIs. */
-  children?: ReactNode;
 }
 
-/** Runs, pass rate, mean score, runs with no verdict and errors, each with its change vs the previous window. */
-export function KpiTiles({ stats, range, children }: KpiTilesProps) {
+/**
+ * Four cards: the runs, the pass rate and the mean score of the judged ones, and the runs with no
+ * verdict, each with its change vs the previous window. While the totals load each is a dash.
+ */
+export function KpiTiles({ stats, range }: KpiTilesProps) {
   return (
     <MetricStrip>
-      {KPIS.map((kpi) => {
-        if (!stats) return <Stat key={kpi.label} label={kpi.label} value="-" />;
-        const { current, previous } = stats;
-        const change = previous && delta(kpi.value(current), kpi.value(previous), kpi.unit, kpi.better);
-        return (
-          <Stat
-            key={kpi.label}
-            label={kpi.label}
-            value={kpi.format(kpi.value(current))}
-            delta={change}
-            hint={change ? `vs prev ${range}` : kpi.hint?.(current)}
-            note={kpi.note?.(current)}
+      {KPIS.map((fact) =>
+        stats ? (
+          <RunFactStat
+            key={fact.label}
+            fact={fact}
+            current={stats.current}
+            previous={stats.previous}
+            range={range}
           />
-        );
-      })}
-      {children}
+        ) : (
+          <Stat key={fact.label} label={fact.label} value="-" />
+        ),
+      )}
     </MetricStrip>
   );
 }
 
-/** Finished runs per score tenth (0.0-0.1 ... 0.9-1.0). */
-export function ScoreDistribution({ bins }: { bins: number[] | undefined }) {
-  const data = (bins ?? Array<number>(10).fill(0)).map((runs, index) => ({
-    bin: (index / 10).toFixed(1),
-    runs,
-  }));
+/** The edges of the ten bars that the scale names: every other one, from a score of 0 to a score of 1. */
+const EDGES = [0, 0.2, 0.4, 0.6, 0.8, 1];
+
+interface ScoreDistributionProps {
+  /** Judged runs per score tenth; undefined while they load. */
+  bins: number[] | undefined;
+  /** What to say when no bin holds a run. */
+  empty?: string;
+}
+
+/** Judged runs per score tenth (0.0-0.1 ... 0.9-1.0); a run with no verdict has no score and is in no bar. */
+export function ScoreDistribution({ bins, empty = 'No judged runs in this window' }: ScoreDistributionProps) {
+  const data = (bins ?? []).map((runs, index) => ({ bin: (index / 10).toFixed(1), runs }));
+  if (bins && !bins.some(Boolean)) {
+    return (
+      <Card title="Score distribution">
+        <EmptyState title={empty} />
+      </Card>
+    );
+  }
   return (
     <Card title="Score distribution">
-      <div className="h-32">
+      {/* With its scale, as tall as the list of error types beside it. */}
+      <div className="h-27">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
-            <XAxis
-              dataKey="bin"
-              tickLine={false}
-              axisLine={false}
-              tick={{ fontSize: 10, fill: 'var(--color-text-tertiary)' }}
-              interval={1}
-            />
+            {/* Names each bar for its tooltip; the scale under the chart is drawn by the bars' edges. */}
+            <XAxis dataKey="bin" hide />
             <Tooltip
               cursor={{ fill: 'var(--color-background-secondary-hover)' }}
               contentStyle={{
@@ -131,33 +92,44 @@ export function ScoreDistribution({ bins }: { bins: number[] | undefined }) {
                 borderRadius: 8,
                 fontSize: 12,
               }}
-              labelFormatter={(bin) => `score ${bin}+`}
+              labelFormatter={(bin) => `score ${bin} to ${(Number(bin) + 0.1).toFixed(1)}`}
             />
             <Bar dataKey="runs" fill="var(--color-chart-1)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
       </div>
+      {/* Each bar spans a tenth, so the scale names their edges from end to end: the last bar ends at 1.0. */}
+      <div
+        aria-hidden
+        className="mt-1 flex justify-between text-caption-2-regular text-text-tertiary tabular-nums"
+      >
+        {EDGES.map((edge) => (
+          <span key={edge}>{edge.toFixed(1)}</span>
+        ))}
+      </div>
     </Card>
   );
 }
 
-const TOP_ERROR_TYPES = 6;
-
-/** The most common error types of the window, each with its count and share of the errored runs. */
-export function FailureModes({ errorTypes }: { errorTypes: RunStats['error_types'] | undefined }) {
+/** Every error type of the window, most common first, each with its count and share of the errored runs. */
+export function ErrorTypes({ errorTypes }: { errorTypes: RunStats['error_types'] | undefined }) {
   const all = errorTypes ?? [];
   const total = all.reduce((sum, item) => sum + item.count, 0);
+  if (errorTypes && total === 0) {
+    return (
+      <Card title="Error types">
+        <EmptyState title="No errors in this window" />
+      </Card>
+    );
+  }
   return (
-    <Card title="Failure modes">
+    <Card title="Error types">
       {!errorTypes ? (
-        <Loading label="Loading failure modes" />
-      ) : total === 0 ? (
-        <p className="flex h-32 items-center justify-center text-body-2-regular text-text-tertiary">
-          No errors in this window
-        </p>
+        <Loading label="Loading error types" />
       ) : (
-        <ul aria-label="Error types" className="flex flex-col gap-3">
-          {all.slice(0, TOP_ERROR_TYPES).map((item) => {
+        // As tall as the chart beside it; a long list scrolls rather than being cut.
+        <ul aria-label="Error types" className="scrollbar-thin flex max-h-32 flex-col gap-3 overflow-y-auto">
+          {all.map((item) => {
             const share = item.count / total;
             return (
               <li
@@ -170,23 +142,16 @@ export function FailureModes({ errorTypes }: { errorTypes: RunStats['error_types
                 >
                   {item.error_type}
                 </span>
+                {/* The hatch of no verdict: a run with an error type was not judged, so it is never in the fail color. */}
                 <div aria-hidden className="h-2 overflow-hidden rounded-full bg-background-tertiary-default">
-                  <div
-                    className="h-full rounded-full bg-status-rose-text"
-                    style={{ width: `${share * 100}%` }}
-                  />
+                  <div className="h-full rounded-full bg-hatch" style={{ width: `${share * 100}%` }} />
                 </div>
-                <span className="text-end font-mono text-caption-1-medium text-text-primary tabular-nums">
+                <span className="text-end text-caption-1-medium text-text-primary tabular-nums">
                   {item.count} <span className="text-text-tertiary">{formatPercent(share)}</span>
                 </span>
               </li>
             );
           })}
-          {all.length > TOP_ERROR_TYPES && (
-            <li className="text-caption-1-medium text-text-tertiary">
-              +{all.length - TOP_ERROR_TYPES} more error types
-            </li>
-          )}
         </ul>
       )}
     </Card>

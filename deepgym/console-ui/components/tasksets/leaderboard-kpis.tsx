@@ -1,8 +1,10 @@
 import { MetricStrip } from '@/components/ui/metric-strip';
-import { Stat } from '@/components/ui/stat';
-import { formatPercent, formatScore } from '@/lib/format';
+import { Stat, untilLoaded } from '@/components/ui/stat';
+import { VerdictSwatch } from '@/components/ui/verdict-bar';
+import { formatPercent, formatScore, plural } from '@/lib/format';
 import { passAtK } from '@/lib/stats';
 import type { Leaderboard, LeaderboardRow } from '@/lib/types';
+import { modelLabel } from './solver-name';
 
 interface Best {
   row: LeaderboardRow;
@@ -23,41 +25,47 @@ function bestModel(
   return best;
 }
 
-const modelName = (best: Best | null) =>
-  best ? (best.row.solver.model ?? best.row.solver.agent ?? '') : 'no model judged';
+const modelName = (best: Best | null) => (best ? modelLabel(best.row.solver) : 'no model judged');
 
 const passAt = (k: number) => (row: LeaderboardRow) => passAtK(row.totals, k)?.value;
 
-/** Headline numbers of a leaderboard: the best model by mean score, pass@1 and pass@10, then every attempt. */
+/**
+ * Headline numbers of a leaderboard, four cards: the best model by mean score and by pass@1, every
+ * attempt, and the attempts with no verdict, which are in neither. While the board loads each number
+ * is a dash with no note under it: nothing is known yet.
+ */
 export function LeaderboardKpis({ board }: { board: Leaderboard | undefined }) {
+  // Nothing attempted yet: the table's one line says so, and four empty stats would only repeat it.
+  if (board?.rows.length === 0) return null;
   const rows = board?.rows ?? [];
   const mean = bestModel(rows, (row) => row.totals.mean_score);
   const first = bestModel(rows, passAt(1));
-  const tenth = bestModel(rows, passAt(10));
   const sum = (pick: (row: LeaderboardRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
   const attempts = sum((row) => row.totals.attempts);
   const traced = sum((row) => (row.solver.kind === 'model' ? row.totals.attempts : 0));
   const noVerdict = sum((row) => row.totals.no_verdict);
-  const value = (text: string) => (board ? text : '-');
+  const { value, note } = untilLoaded(board !== undefined);
 
   return (
     <MetricStrip>
-      <Stat label="Best mean score" value={value(formatScore(mean?.value))} hint={modelName(mean)} />
-      <Stat label="Best pass@1" value={value(formatPercent(first?.value ?? null))} hint={modelName(first)} />
+      <Stat label="Best mean score" value={value(formatScore(mean?.value))} note={note(modelName(mean))} />
       <Stat
-        label="Best pass@10"
-        value={value(formatPercent(tenth?.value ?? null))}
-        hint={tenth ? modelName(tenth) : 'needs 10 judged attempts at an environment'}
+        label="Best pass@1"
+        value={value(formatPercent(first?.value ?? null))}
+        note={note(modelName(first))}
       />
       <Stat
         label="Attempts"
         value={value(String(attempts))}
-        hint={`${traced} traced, ${attempts - traced} console runs`}
+        note={note(`${traced} traced, ${plural(attempts - traced, 'direct run')}`)}
       />
       <Stat
         label="No verdict"
         value={value(String(noVerdict))}
-        hint={attempts ? `${formatPercent(noVerdict / attempts)} of attempts, never scored` : 'never scored'}
+        mark={noVerdict > 0 ? <VerdictSwatch tone="none" /> : undefined}
+        note={note(
+          attempts ? `${formatPercent(noVerdict / attempts)} of attempts, never scored` : 'never scored',
+        )}
       />
     </MetricStrip>
   );

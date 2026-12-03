@@ -7,8 +7,8 @@ export interface DiffLine {
 }
 
 /**
- * Line diff of `before` -> `after` via a longest-common-subsequence table.
- * ponytail: O(n*m) time and memory; fine for solutions and verifiers (hundreds of lines), use Myers if files get big.
+ * Line diff of `before` -> `after` via a longest-common-subsequence table: O(n*m) time and memory,
+ * fine for solutions and verifiers (hundreds of lines). Use Myers if files get big.
  */
 export function lineDiff(before: string, after: string): DiffLine[] {
   const a = before.split('\n');
@@ -36,4 +36,26 @@ export function lineDiff(before: string, after: string): DiffLine[] {
     }
   }
   return rows;
+}
+
+/** How a line of a diff starts: kept, added or removed. */
+const MARK = { ctx: ' ', add: '+', del: '-' } as const;
+
+/**
+ * A diff written out for a code block that marks lines: every line behind its mark, the added and
+ * removed lines numbered from 1 for the block to highlight, and how many there are of each.
+ */
+export function diffText(rows: DiffLine[]): {
+  text: string;
+  changed: number[];
+  added: number;
+  removed: number;
+} {
+  const count = (type: DiffLine['type']) => rows.filter((row) => row.type === type).length;
+  return {
+    text: rows.map((row) => `${MARK[row.type]} ${row.text}`).join('\n'),
+    changed: rows.flatMap((row, at) => (row.type === 'ctx' ? [] : [at + 1])),
+    added: count('add'),
+    removed: count('del'),
+  };
 }

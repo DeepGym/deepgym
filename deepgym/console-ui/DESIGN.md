@@ -32,6 +32,10 @@ not cover, and only where a screen needs them.
 | Segmented filter, view toggle | `components/affect/segmented-control-clean.tsx` | `variant="buttons"`, with `count` per option |
 | Select | `components/affect/select-clean.tsx` | |
 | Checkbox | `components/affect/checkbox-clean.tsx` | |
+| Text input, search field | `components/affect/text-field-clean.tsx` | has its own `label`, `hint`, `error` |
+| Textarea | `components/affect/text-area-clean.tsx` | |
+| Label, hint and error around a custom control | `components/affect/form-field-clean.tsx` | |
+| Hover card | `components/affect/hover-card-clean.tsx` | |
 | Menu | `components/affect/dropdown-menu-clean.tsx` | |
 | Filter menu | `components/affect/filter-menu.tsx` | the plain variant; its clean variant takes this file's place, never a place beside it |
 | Tooltip | `components/affect/tooltip-clean.tsx` | text only; `shortcut` shows a key hint |
@@ -56,11 +60,7 @@ part named here in the same change, and no other part for that type:
 
 | Component type | Part to add | Notes |
 | --- | --- | --- |
-| Text input, search field | `text-field-clean` | has its own `label`, `hint`, `error` |
-| Textarea | `text-area-clean` | |
-| Label, hint and error around a custom control | `form-field-clean` | |
 | Popover | `popover-clean` | small facts: a hash, a reason |
-| Hover card | `hover-card-clean` | |
 | Tree | `tree-view-clean` | |
 | Empty state (whole page) | `empty-state-clean` | no icon; one sentence and one action |
 | Spinner | `spinner-clean` | inline only, never centered in a section |
@@ -80,16 +80,25 @@ part itself:
 | `Card` | `card-clean` | a section of a page: `title`, `actions`, `flush` for an edge-to-edge table or list |
 | `PageHeader` | `breadcrumb-clean` | the top bar: `title`, `breadcrumb`, `description`, `actions`, `tabs` |
 | `DataTable`, `RowControl` | BoardUI table, `pagination-clean` | every table: sorting, paging, row actions, which columns a narrow table keeps (section 4), and `currentId` for the row that is open beside it; `RowControl` goes around a button inside a row that has an action, so pressing the button does not also open the row |
-| `AllLink` | tokens | a summary card's link to the page with every row, with how many of how many the card lists |
-| `MetricStrip`, `Metric`, `Stat` | `card-clean` | headline facts as a row of small cards; a `Stat` is a label, the value with its change at the end of the line, and one line under it |
+| `environmentColumn`, `nameWithDetails` | `DataTable` | a name column that several tables share: the environment of a run, in mono, with the spare room and the whole name in its tooltip; and the name beside a Details column of long text (section 4) |
+| `TextLink` | tokens | a link inside a sentence or a table cell: the accent, underlined on hover, with the focus ring |
+| `AllLink` | `TextLink` | a summary card's link to the page with every row, with how many of how many the card lists |
+| `MetricStrip`, `Metric`, `Stat` | `card-clean` | headline facts as a row of small cards; a `Stat` is a label, the value with its change at the end of the line, and one line under it. While a strip's data loads, `untilLoaded` gives each value a dash and no line under it; `DELTA_TONE` is the color of a change wherever one stands alone |
 | `HealthTable` | `Card`, `DataTable` | how the runs of each environment, or of each provider, went: runs, pass rate and mean score of the judged runs, no verdict count, mean time, errors; a row opens its runs |
-| `VerdictBar`, `VerdictSwatch` | tokens | how a set of results went: one slim bar and the count of each verdict in words next to its key; the swatch is that key on its own, beside a count |
+| `VerdictBar`, `VerdictTrack`, `VerdictSwatch` | tokens | how a set of results went: one slim bar and the count of each verdict in words next to its key; the track is the bar on its own, with a `label` that says the counts, for a table cell that writes them its own way, and `narrow` where it is a few rems wide (1px gaps and a 2px least share, so small shares leave a large one its room); the swatch is that key on its own, beside a count |
+| `StatusBadge`, `VerdictBadge`, `RunVerdictBadge`, `QAStatusBadge` | `badge-clean` | a status or a verdict in its color (section 2): a lifecycle status, with `statusLabel` for its words where no badge fits; a verdict with its reason; a run's verdict once it has finished and its status before that; a QA verdict |
+| `ScoreBar`, `JudgedScore`, `NoVerdictCount` | tokens | a table's figures beside a verdict: the score as a thin bar in the verdict's color (`SCORE_FILL` is that fill for any other bar of a judged score); the score after a badge, as in "pass 1.00", and nothing for a run with no verdict; the count of runs with no verdict, in the neutral tone and quiet at zero |
 | `EmptyState` | tokens | the one-line empty section: `title` and the next action |
 | `Loading` | `skeleton-clean` | placeholder rows; `label` is read to screen readers |
 | `Notice` | tokens | an inset verdict line, warning or error. One in a status color has its status mark; a neutral one is plain text |
+| `NotLoaded` | `PageHeader`, `LoadError`, `Loading`, `EmptyState` | a detail page while it has no item to show: the item could not load, it is loading, or the address names none |
+| `LoadError`, `TableLoadError` | `Notice`, `EmptyState` | why a page does not show the latest of something: it never loaded, or a refresh failed and the page shows what loaded last. A table whose rows never loaded says so in its own empty state, with `TableLoadError`: one line, announced like the notice |
 | `FilterSelect`, `FilterChip`, `RangeControl` | `select-clean`, `button-clean`, `segmented-control-clean` | the filter row; `RangeControl` takes `options` when a page also offers all time, and `fullWidth` where it is a row of a phone's page |
-| `InfoTip`, `CopyButton`, `CommandLine` | `tooltip-clean`, `icon-button-clean` | a short explanation; copy an id; one shell command on a quiet line with its copy button |
+| `CountFilter` | `segmented-control-clean`, `select-clean` | a list's filter with a few choices and a count on each: chips where they fit, and one select with the same choices and counts on a phone, where the chips would scroll out of view |
+| `InfoTip`, `CopyButton`, `CommandLine` | `tooltip-clean`, `icon-button-clean` | a short explanation; copy an id; one shell command on a quiet line with its copy button. `COPIED_MS` is how long any control says that it copied |
+| `ColumnHead` | `InfoTip` | a column head that explains itself: its label with what it measures in a tip beside it. A press or Enter on the tip sorts the column, and a narrow table leaves the tip out |
 | `ConfirmDialog` | `dialog-clean` | ask before a destructive action |
+| `FormDialog` | `dialog-clean`, `button-clean` | a dialog that holds one form: the fields, why the last send failed, and Cancel and the submit button in the footer |
 
 Rules for the vendored parts:
 
@@ -237,6 +246,9 @@ used in the app. Hierarchy comes from weight and color before size.
   room and a long name is cut with an ellipsis, the full name in its tooltip), and mark the
   columns that can go with `meta.hideBelow` (`'40rem'` or `'56rem'`). The other columns then need
   a least width (`min-w-*`) or text that cannot wrap. Never hide a verdict or a no verdict count.
+  A table with a Details column of long text takes its name column from `nameWithDetails`: with
+  room the details have the spare width, and where that column is left out the name takes the
+  room and says the details under it, whole and wrapped.
   A table that sets neither still scrolls inside its own box. Only a table given `pageSize` or
   `serverPaging` has a pager.
 
@@ -288,9 +300,11 @@ used in the app. Hierarchy comes from weight and color before size.
 ## 6. Icons
 
 - Icons are allowed in three places: sidebar rows, a few action buttons (copy, play, download,
-  open, close, more), and status marks.
+  open, close, more, explain), and status marks.
 - No icon on a heading, stat, card title, empty state, list row or label. No decorative icon.
 - A status mark stands beside a status color. A neutral note or hint is plain text: no info icon.
+  The explain button is the `InfoTip` (section 1): it opens what a column head or a figure
+  measures, and nothing else has an info icon.
 - One set (Remix Icon, line variant), 16px in the nav, 14px inline, in `text-text-tertiary` or the
   color of the text next to it. An icon is colored only when it is a status mark.
 - An icon-only button uses the icon button part, so it always has a label.

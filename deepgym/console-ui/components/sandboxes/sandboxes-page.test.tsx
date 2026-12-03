@@ -62,9 +62,12 @@ const run = (
   reference: true,
   status: 'completed',
   score: verdict.passed === null ? null : Number(verdict.passed),
+  // The server says whether a finished run was judged; the badge reads that, it does not work it out.
+  has_verdict: verdict.passed !== null,
   duration_ms: 1500,
   created_at: new Date(Date.now() - 3 * 60_000).toISOString(),
   finished_at: null,
+  environment_sha256: null,
   ...verdict,
 });
 

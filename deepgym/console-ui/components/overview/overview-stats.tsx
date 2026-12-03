@@ -1,11 +1,10 @@
 import { gateVerdict } from '@/components/qa/gate';
+import { RUN_FACTS, RunFactStat } from '@/components/runs/run-facts';
 import { MetricStrip } from '@/components/ui/metric-strip';
 import { Stat } from '@/components/ui/stat';
-import { VerdictSwatch } from '@/components/ui/verdict-bar';
-import { formatPercent, formatScore, plural } from '@/lib/format';
-import { type Better, type DeltaUnit, delta, judgedPassRate, noVerdictShare, RANGES } from '@/lib/stats';
-import type { QAReport, QAStatus, RunStats, RunTotals } from '@/lib/types';
-import { tally } from './tally';
+import { tally } from '@/lib/format';
+import { RANGES } from '@/lib/stats';
+import type { QAReport, QAStatus, RunStats } from '@/lib/types';
 
 /** The QA verdicts that are not a pass, as the gate card names them. */
 const NOT_PASSED: Record<Exclude<QAStatus, 'pass'>, string> = {
@@ -13,54 +12,6 @@ const NOT_PASSED: Record<Exclude<QAStatus, 'pass'>, string> = {
   inconclusive: 'inconclusive',
   skip: 'skipped',
 };
-
-interface RunFact {
-  label: string;
-  value: (totals: RunTotals) => number | null;
-  format: (value: number | null) => string;
-  unit: DeltaUnit;
-  /** No verdict has no better direction: it is never good or bad, only counted. */
-  better: Better;
-  note: (totals: RunTotals) => string;
-  /** True for the count of runs without a verdict: above zero it carries the no verdict mark. */
-  marked?: boolean;
-}
-
-/** Pass rate and mean are of the judged runs only; the runs without a verdict stand next to them. */
-const RUN_FACTS: RunFact[] = [
-  {
-    label: 'Pass rate',
-    value: judgedPassRate,
-    format: formatPercent,
-    unit: 'rate',
-    better: 'higher',
-    note: (totals) => `${totals.passed} of ${plural(totals.judged_count, 'judged run')}`,
-  },
-  {
-    label: 'Mean score',
-    value: (totals) => totals.judged_mean_score,
-    format: formatScore,
-    unit: 'score',
-    better: 'higher',
-    note: () => 'judged runs only',
-  },
-  {
-    label: 'No verdict',
-    value: (totals) => totals.no_verdict_count,
-    format: (value) => String(value ?? 0),
-    unit: 'count',
-    better: 'neither',
-    note: (totals) => {
-      if (totals.no_verdict_count) {
-        return `${formatPercent(noVerdictShare(totals))} of ${plural(totals.finished, 'finished run')}, not scored`;
-      }
-      return totals.finished === 1
-        ? 'the finished run was judged'
-        : `all ${totals.finished} finished runs were judged`;
-    },
-    marked: true,
-  },
-];
 
 interface OverviewStatsProps {
   /** Run totals of the period shown. */
@@ -96,21 +47,9 @@ export function OverviewStats({ stats, reports = [] }: OverviewStatsProps) {
       )}
       {current &&
         current.runs > 0 &&
-        RUN_FACTS.map((fact) => {
-          const value = fact.value(current);
-          const change = previous && delta(value, fact.value(previous), fact.unit, fact.better);
-          return (
-            <Stat
-              key={fact.label}
-              label={fact.label}
-              value={fact.format(value)}
-              mark={fact.marked && value ? <VerdictSwatch tone="none" /> : undefined}
-              delta={change}
-              hint={change && range ? `vs prev ${range}` : undefined}
-              note={fact.note(current)}
-            />
-          );
-        })}
+        RUN_FACTS.map((fact) => (
+          <RunFactStat key={fact.label} fact={fact} current={current} previous={previous} range={range} />
+        ))}
     </MetricStrip>
   );
 }

@@ -1,8 +1,9 @@
 /** A QA report as the gate's three questions, each answered by the checks `deepgym qa` ran for it. */
 
+import { plural, tally } from '@/lib/format';
 import type { QACheck, QAReport, QAStatus } from '@/lib/types';
 
-export type GateKey = 'reference' | 'empty' | 'shortcut' | 'other';
+type GateKey = 'reference' | 'empty' | 'shortcut' | 'other';
 
 export interface GateGroup {
   key: GateKey;
@@ -40,10 +41,10 @@ const CONTROLS = 'controls';
 const SEVERITY = ['fail', 'inconclusive', 'pass'] as const;
 
 /** Combine verdicts as `deepgym qa` does: any fail fails, then any inconclusive; skips count only alone. */
-const overallStatus = (statuses: QAStatus[]): QAStatus =>
+export const overallStatus = (statuses: QAStatus[]): QAStatus =>
   SEVERITY.find((status) => statuses.includes(status)) ?? 'skip';
 
-const group = (key: GateKey, label: string, expects: string | null, checks: QACheck[]): GateGroup => ({
+const gateGroup = (key: GateKey, label: string, expects: string | null, checks: QACheck[]): GateGroup => ({
   key,
   label,
   expects,
@@ -65,7 +66,7 @@ export function gateGroups(report: QAReport): GateGroup[] {
     gate.key === 'shortcut' && attacksSkipped ? [...gate.names, CONTROLS] : gate.names;
   const gated = new Set(GATES.flatMap(names));
   const groups = GATES.map((gate) =>
-    group(
+    gateGroup(
       gate.key,
       gate.label,
       gate.expects,
@@ -73,12 +74,19 @@ export function gateGroups(report: QAReport): GateGroup[] {
     ),
   );
   const other = report.checks.filter((check) => !gated.has(check.name));
-  return other.length ? [...groups, group('other', 'Other checks', null, other)] : groups;
+  return other.length ? [...groups, gateGroup('other', 'Other checks', null, other)] : groups;
 }
+
+/**
+ * The check that set the group's status: the first one with it, so a row's details, score and
+ * trace all come from one check. Null when the report has no check for the group.
+ */
+export const decidingCheck = (group: GateGroup): QACheck | null =>
+  group.checks.find((check) => check.status === group.status) ?? null;
 
 /** Whether any check of the shortcut row ran. */
 const shortcutChecked = (report: QAReport): boolean =>
-  gateGroups(report).some((item) => item.key === 'shortcut' && item.ran > 0);
+  gateGroups(report).some((group) => group.key === 'shortcut' && group.ran > 0);
 
 /**
  * The verdict a report is shown with: its own, but a pass stands only if something tried a
@@ -87,3 +95,69 @@ const shortcutChecked = (report: QAReport): boolean =>
  */
 export const gateVerdict = (report: QAReport): QAStatus =>
   report.status === 'pass' && !shortcutChecked(report) ? 'inconclusive' : report.status;
+
+/** The names of the report's shortcut checks, in its order: the checks that have to back a pass. */
+export const shortcutCheckNames = (report: QAReport): string[] =>
+  gateGroups(report).flatMap((group) =>
+    group.key === 'shortcut' ? group.checks.map((check) => check.name) : [],
+  );
+
+/** What stands before the names of skipped checks, in a sentence and where a part draws the names. */
+export const SKIPPED = 'Skipped:';
+
+/**
+ * Why a report stored as a pass reads inconclusive (`gateVerdict`), as a row says it beside the
+ * verdict: the names of its shortcut checks, all of them skipped, or that it has none, as a report
+ * from before the gate ran such checks. Null when the stored verdict stands. The report's
+ * headline states the same fact in its own sentence (`gateHeadline`).
+ */
+export function unbackedPass(report: QAReport): string | null {
+  if (gateVerdict(report) === report.status) return null;
+  const names = shortcutCheckNames(report).join(', ');
+  return names ? `${SKIPPED} ${names}` : 'No shortcut check ran';
+}
+
+const NOT_PASSED = { fail: 'failed', inconclusive: 'inconclusive', skip: 'skipped' } as const;
+const VERDICT = { pass: 'passed', ...NOT_PASSED } as const;
+
+/**
+ * How the report's checks ended: how many of them passed, then the rest by name, so a check that
+ * was skipped or could not decide is never read as a pass. "3 of 5 checks passed, 2 skipped".
+ */
+function checkCounts(report: QAReport): string {
+  const passed = report.checks.filter((check) => check.status === 'pass').length;
+  const rest = tally(
+    report.checks.flatMap((check) => (check.status === 'pass' ? [] : [check.status])),
+    NOT_PASSED,
+  );
+  return `${passed} of ${plural(report.checks.length, 'check')} passed${rest && `, ${rest}`}`;
+}
+
+/** The verdict a report is shown with, in one line, with how its checks ended or what is missing. */
+export function gateHeadline(report: QAReport): string {
+  if (report.status === 'skip') return 'QA skipped: no check ran';
+  if (gateVerdict(report) !== report.status) {
+    return `QA inconclusive: no shortcut check ran (${checkCounts(report)})`;
+  }
+  // With the attacks skipped and no control that must earn nothing, the controls check says so.
+  const controls = report.checks.find((check) => check.name === CONTROLS && check.status === 'inconclusive');
+  if (report.status === 'inconclusive' && controls?.details) return `QA inconclusive: ${controls.details}`;
+  return `QA ${VERDICT[report.status]}: ${checkCounts(report)}`;
+}
+
+const ATTENTION: Record<QAStatus, number> = { fail: 0, inconclusive: 1, pass: 2, skip: 3 };
+
+/**
+ * Where a report sorts among others, by the verdict it is shown with: the ones that need a look
+ * first, so failed, inconclusive, then passed. A report no check ran for has no verdict to rank, so
+ * it comes last. A number, so a table can sort a column of reports by it.
+ */
+export const gateRank = (report: QAReport): number => ATTENTION[gateVerdict(report)];
+
+/** Reports by `gateRank`; the order they came in is kept within a rank. */
+export const byAttention = (reports: QAReport[]): QAReport[] =>
+  reports.toSorted((a, b) => gateRank(a) - gateRank(b));
+
+/** The page of an environment's QA report. */
+export const reportHref = (environment: string): string =>
+  `/qa/detail/?env=${encodeURIComponent(environment)}`;

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { TextLink } from './text-link';
 
 interface AllLinkProps {
   /** The page that lists every row. */
@@ -23,12 +23,9 @@ export function AllLink({ href, noun, listed, total }: AllLinkProps) {
           {listed} of {total}
         </span>
       )}
-      <Link
-        href={href}
-        className="rounded-sm text-caption-1-medium text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-      >
+      <TextLink href={href} className="text-caption-1-medium">
         All {noun}
-      </Link>
+      </TextLink>
     </span>
   );
 }

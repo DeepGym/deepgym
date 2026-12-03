@@ -12,13 +12,16 @@ interface CopyButtonProps {
   className?: string;
 }
 
+/** How long a copy says it worked. */
+export const COPIED_MS = 1500;
+
 /** Icon button that copies `text` and shows a check for a moment. */
 export function CopyButton({ text, label, className }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     await navigator.clipboard.writeText(text);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    setTimeout(() => setCopied(false), COPIED_MS);
   };
   return (
     <IconButton

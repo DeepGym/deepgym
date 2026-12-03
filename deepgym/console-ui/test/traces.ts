@@ -32,6 +32,7 @@ export const result = (fields: Partial<RunResult> = {}): RunResult => ({
   error_type: null,
   cases: null,
   isolation: 'none',
+  has_verdict: true,
   ...fields,
 });
 
@@ -153,6 +154,7 @@ export function detail(id: string, fields: Partial<TraceRow> = {}, steps = STEPS
               exit_code: 1,
               error_type: listed.error_type,
               output: 'Not graded: model unreachable',
+              has_verdict: false,
             })
         : null,
       prior_results: [],

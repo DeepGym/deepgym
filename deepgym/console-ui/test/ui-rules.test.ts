@@ -140,3 +140,35 @@ describe('ui rules (DESIGN.md)', () => {
     expect(used).toEqual([]);
   });
 });
+
+/**
+ * An effect whose callback is an expression, or is async, hands React whatever that returns, and
+ * React calls a returned value as the cleanup. `scrollIntoView()` returns a promise in Chromium 153
+ * and later, so closing the panel that called it from such an effect crashed the page. A callback
+ * is safe with a block body, or as an expression that is a cleanup function or a `void`.
+ */
+const UNSAFE_EFFECT = /\buse\w*Effect\(\s*(?:async\b|\(\s*\)\s*=>(?!\s*(?:\{|void\b|\(\s*\)\s*=>)))/g;
+
+describe('code rules', () => {
+  test('the effect rule tells an unsafe callback from a safe one', () => {
+    const unsafe = (code: string) => [...code.matchAll(UNSAFE_EFFECT)].length;
+    expect(unsafe('useEffect(() => panel.current?.scrollIntoView(), []);')).toBe(1);
+    expect(unsafe('useLayoutEffect(\n  () => node.focus(),\n  [node],\n);')).toBe(1);
+    expect(unsafe('useEffect(async () => {\n  await load();\n}, []);')).toBe(1);
+    expect(unsafe('useEffect(() => {\n  panel.current?.scrollIntoView();\n}, []);')).toBe(0);
+    expect(unsafe('useEffect(() => () => clearTimeout(timer.current), []);')).toBe(0);
+    expect(unsafe('useEffect(() => void reload(), [reload]);')).toBe(0);
+    expect(unsafe('useEffect(fit, [text]);')).toBe(0);
+  });
+
+  test('an effect returns nothing but its cleanup: no expression or async callback', () => {
+    const found = files.flatMap(({ path, lines }) => {
+      // Over the whole file, since a long effect has its callback on a line of its own.
+      const code = lines.join('\n');
+      return [...code.matchAll(UNSAFE_EFFECT)].map(
+        (match) => `${path}:${code.slice(0, match.index).split('\n').length}`,
+      );
+    });
+    expect(found).toEqual([]);
+  });
+});

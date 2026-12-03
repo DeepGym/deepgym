@@ -46,6 +46,23 @@ export function useQueryParam(
   return [params.get(name), set];
 }
 
+/** The value of a URL parameter when it is one of `known`, else the first of them, the default. */
+export const oneOf = <T extends string>(known: readonly T[], value: string | null): T =>
+  known.find((item) => item === value) ?? known[0];
+
+/**
+ * The tab of a page that keeps it in the URL (`?name=`): the first of `tabs` when the URL names
+ * none, or one the page does not have. Choosing the first leaves the address without it.
+ */
+export function useUrlTab<T extends { value: string }>(
+  name: string,
+  tabs: readonly T[],
+): [T, (value: string) => void] {
+  const [named, setNamed] = useQueryParam(name);
+  const tab = tabs.find((item) => item.value === named) ?? tabs[0];
+  return [tab, (value) => setNamed(value === tabs[0].value ? null : value)];
+}
+
 /** Read and replace repeatable URL query parameters (`?verdict=pass&verdict=fail`), all values of each. */
 export function useQueryLists(
   names: readonly string[],

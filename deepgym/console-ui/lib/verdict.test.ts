@@ -1,83 +1,59 @@
 import { expect, test } from 'bun:test';
-import type { CaseResult, QAReport, QAStatus, RunSummary } from './types';
+import type { CaseResult, RunSummary } from './types';
 import {
   caseReason,
+  countVerdicts,
+  evalHeadline,
   failuresFirst,
-  recentActivity,
+  isActive,
   runTaskStatus,
-  runVerdict,
   scoreTone,
   verdictLine,
 } from './verdict';
 
-const run = (id: string, created_at: string, extra: Partial<RunSummary> = {}): RunSummary => ({
-  id,
-  group_id: 'g',
-  environment: `env-${id}`,
-  mode: 'local',
-  provider: 'local',
-  reference: true,
-  status: 'completed',
-  score: 1,
-  passed: true,
-  error_type: null,
-  duration_ms: 10,
-  created_at,
-  finished_at: created_at,
-  ...extra,
-});
+/** A run as the API lists it: `has_verdict` is unknown in flight, then whether anything judged it. */
+function run(id: string, created_at: string, extra: Partial<RunSummary> = {}): RunSummary {
+  const fields = {
+    id,
+    group_id: 'g',
+    environment: `env-${id}`,
+    mode: 'local',
+    provider: 'local',
+    reference: true,
+    status: 'completed',
+    score: 1,
+    passed: true,
+    error_type: null,
+    duration_ms: 10,
+    created_at,
+    finished_at: created_at,
+    environment_sha256: null,
+    ...extra,
+  } satisfies Omit<RunSummary, 'has_verdict'>;
+  return { ...fields, has_verdict: isActive(fields) ? null : fields.passed !== null };
+}
 
-/** A report with one check whose verdict is also the report's, as `deepgym qa` computes it. */
-const report = (environment: string, created_at: string, status: QAStatus): QAReport => ({
-  environment,
-  status,
-  passed: status === 'pass',
-  checks: [{ name: 'hack_resistant', status, passed: status === 'pass', details: '' }],
-  created_at,
-});
-
-test('activity merges runs and QA verdicts newest first, without skipped QA', () => {
-  const items = recentActivity(
-    [
-      run('a', '2026-10-13T10:00:00+00:00'),
-      run('b', '2026-10-13T12:00:00.5+00:00', { status: 'failed', passed: false, error_type: 'timeout' }),
-      run('c', '2026-10-13T12:30:00+00:00', { status: 'running', score: null, passed: null }),
-    ],
-    [
-      report('qa-env', '2026-10-13T11:00:00Z', 'fail'),
-      report('odd-env', '2026-10-13T11:30:00Z', 'inconclusive'),
-      report('skip-env', '2026-10-13T13:00:00Z', 'skip'),
-    ],
-    4,
-  );
-  expect(items.map((item) => [item.key, item.status, item.subline])).toEqual([
-    ['run-c', 'running', 'Run in progress'],
-    ['run-b', 'failed', 'Run error: timeout'],
-    ['qa-odd-env', 'inconclusive', 'QA: 0 of 1 checks passed'],
-    ['qa-qa-env', 'failed', 'QA: 0 of 1 checks passed'],
-  ]);
-  expect(items[3].href).toBe('/qa/?env=qa-env');
-});
-
-test('failures first, then inconclusive, in-flight, passed and skipped, keeping order within each status', () => {
+test('failures first, then inconclusive, in-flight and passed, keeping order within each status', () => {
   const rows = [
     { key: 'a', status: 'done' },
     { key: 'b', status: 'failed' },
     { key: 'c', status: 'running' },
     { key: 'd', status: 'failed' },
     { key: 'e', status: 'queued' },
-    { key: 'f', status: 'skipped' },
     { key: 'g', status: 'inconclusive' },
   ] as const;
-  expect(failuresFirst([...rows]).map((row) => row.key)).toEqual(['b', 'd', 'g', 'c', 'e', 'a', 'f']);
+  const sorted = failuresFirst([...rows], (row) => row.status);
+  expect(sorted.map((row) => row.key)).toEqual(['b', 'd', 'g', 'c', 'e', 'a']);
 });
 
-test('verdict line counts failures when failed and passes when passed', () => {
-  expect(verdictLine('QA', false, 2, 6, 'check')).toBe('QA failed: 2 of 6 checks');
-  expect(verdictLine('QA', true, 0, 6, 'check')).toBe('QA passed: 6 of 6 checks');
-  expect(verdictLine('Run', true, 2, 10, 'case')).toBe('Run passed: 8 of 10 cases');
-  expect(verdictLine('Run', false, 0, 10, 'case')).toBe('Run failed: every case passed');
-  expect(verdictLine('Run', false, 1, 1, 'case')).toBe('Run failed: 1 of 1 case');
+test('a verdict line counts what passed, whatever the verdict, and says so', () => {
+  // A failed run of 25 cases, 8 of them right: never "17 of 25", which reads either way.
+  expect(verdictLine('Run', false, 8, 25, 'case')).toBe('Run failed: 8 of 25 cases passed');
+  expect(verdictLine('Run', true, 25, 25, 'case')).toBe('Run passed: 25 of 25 cases passed');
+  // A verifier may pass a run with a case wrong, or fail one with every case right.
+  expect(verdictLine('Run', true, 8, 10, 'case')).toBe('Run passed: 8 of 10 cases passed');
+  expect(verdictLine('Run', false, 10, 10, 'case')).toBe('Run failed: 10 of 10 cases passed');
+  expect(verdictLine('Run', false, 0, 1, 'case')).toBe('Run failed: 0 of 1 case passed');
   expect(verdictLine('Run', false, 0, 0, 'case')).toBe('Run failed');
 });
 
@@ -110,13 +86,55 @@ test('a run that finished without a verdict is inconclusive with its error, neve
     passed: null,
     error_type: 'verifier_error',
   });
-  expect(runVerdict(unjudged)).toEqual({ passed: null, has_verdict: false, error_type: 'verifier_error' });
   expect(runTaskStatus(unjudged)).toBe('inconclusive');
   const raised = { ...unjudged, status: 'failed' as const, error_type: 'sandbox_error' };
   expect(runTaskStatus(raised)).toBe('inconclusive');
-  const cancelled = { ...unjudged, status: 'cancelled' as const, error_type: null };
-  expect(runVerdict(cancelled).has_verdict).toBeNull();
-  expect(runTaskStatus(cancelled)).toBe('skipped');
+  // The verifier exited with its error code and named no error type: still no verdict.
+  expect(runTaskStatus({ ...unjudged, error_type: null })).toBe('inconclusive');
   expect(runTaskStatus(run('f', '2026-10-13T10:00:00Z', { passed: false, score: 0 }))).toBe('failed');
-  expect(runVerdict(run('p', '2026-10-13T10:00:00Z')).has_verdict).toBe(true);
+  expect(runTaskStatus(run('p', '2026-10-13T10:00:00Z'))).toBe('done');
+  expect(
+    runTaskStatus(run('q', '2026-10-13T10:00:00Z', { status: 'queued', score: null, passed: null })),
+  ).toBe('queued');
+});
+
+const NO_VERDICT = { score: null, passed: null, error_type: 'sandbox_error' } as const;
+const at = '2026-10-13T10:00:00Z';
+
+test('an eval counts passed, failed, no verdict and in flight apart', () => {
+  const group = [
+    run('p', at),
+    run('f', at, { score: 0, passed: false }),
+    run('u', at, NO_VERDICT),
+    run('r', at, { status: 'running', score: null, passed: null }),
+  ];
+  expect(countVerdicts(group)).toEqual({ passed: 1, failed: 1, noVerdict: 1, active: 1 });
+});
+
+test('an eval headline leaves runs with no verdict out of the failures and names them', () => {
+  const counts = (passed: number, failed: number, noVerdict: number, active = 0) => ({
+    passed,
+    failed,
+    noVerdict,
+    active,
+  });
+  expect(evalHeadline(counts(2, 0, 0))).toEqual({ passed: true, text: 'Eval passed: 2 of 2 runs passed' });
+  expect(evalHeadline(counts(2, 1, 0))).toEqual({ passed: false, text: 'Eval failed: 2 of 3 runs passed' });
+  expect(evalHeadline(counts(1, 2, 2))).toEqual({
+    passed: false,
+    text: 'Eval failed: 1 of 3 graded runs passed, 2 with no verdict',
+  });
+  // Nothing failed, but not everything was judged: no verdict for the eval either.
+  expect(evalHeadline(counts(1, 0, 1))).toEqual({
+    passed: null,
+    text: 'No eval verdict: 1 of 2 runs have no verdict',
+  });
+  expect(evalHeadline(counts(0, 0, 3))).toEqual({
+    passed: null,
+    text: 'No eval verdict: 3 of 3 runs have no verdict',
+  });
+  expect(evalHeadline(counts(1, 1, 1, 1))).toEqual({
+    passed: null,
+    text: 'Eval running: 3 of 4 runs done',
+  });
 });

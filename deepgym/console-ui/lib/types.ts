@@ -67,6 +67,11 @@ export interface RunResult {
   cases: CaseResult[] | null;
   /** How a local run isolated the solution; null in a sandbox provider. */
   isolation: 'macos' | 'bwrap' | 'none' | null;
+  /**
+   * False when the verifier or sandbox failed instead of judging. `score` and `passed` are then
+   * a placeholder 0 and false, and are never shown as a grade.
+   */
+  has_verdict: boolean;
 }
 
 export interface RunSummary {
@@ -77,12 +82,41 @@ export interface RunSummary {
   provider: string;
   reference: boolean;
   status: RunStatus;
+  /** Null without a verdict, never 0. */
   score: number | null;
   passed: boolean | null;
+  /**
+   * Whether a verifier judged the run: false once it finished without a verdict (`error_type`
+   * says why), null while it is queued or running.
+   */
+  has_verdict: boolean | null;
   error_type: string | null;
   duration_ms: number | null;
   created_at: string;
   finished_at: string | null;
+  /** Hash of the environment definition the run was judged against; null on runs stored before it was kept. */
+  environment_sha256: string | null;
+}
+
+/** Provider-reported tokens in disjoint categories (src/deepgym/traces/schema.py). */
+export interface Usage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  /** The part of `output_tokens` reported as reasoning, not a category of its own; null when unknown. */
+  reasoning_tokens: number | null;
+}
+
+/**
+ * Token and cost totals of whatever carries them. The job and leaderboard routes do not send
+ * these yet, so each is optional: a missing one reads as "not recorded", never as zero.
+ */
+export interface Spend {
+  usage?: Usage | null;
+  cost_usd?: number | null;
+  /** False when some part has no usage recorded, so the totals are a lower bound. */
+  usage_complete?: boolean;
 }
 
 export interface RunPage {
@@ -96,6 +130,86 @@ export interface RunDetail extends RunSummary {
   solution: string;
   error: string | null;
   result: RunResult | null;
+}
+
+/** How a compared task moved from A to B (src/deepgym/compare.py); mixed when a side solved only some attempts. */
+export type CompareFlip = 'improved' | 'regressed' | 'both_solved' | 'both_failed' | 'mixed';
+/**
+ * Whether a task entered the comparison. Uncomparable: every attempt on a side has no verdict.
+ * Changed: the environment hash differs between the sides. Ambiguous: a side ran several hashes.
+ */
+export type CompareTaskStatus = 'compared' | 'only_a' | 'only_b' | 'uncomparable' | 'changed' | 'ambiguous';
+
+/** One side's attempts at one task; an attempt with no verdict is counted apart, never as a fail. */
+export interface CompareTaskSide {
+  /** Attempts with a verdict. */
+  attempts: number;
+  solved: number;
+  no_verdict: number;
+  /** `solved / attempts`; null without a judged attempt. */
+  solve_rate: number | null;
+  /** Mean score of the judged attempts; null without one. */
+  mean_score: number | null;
+}
+
+/** One task on both sides. Flip and deltas are null unless the task was compared. */
+export interface CompareTask {
+  /** The environment name. */
+  key: string;
+  status: CompareTaskStatus;
+  /** Null when the task is not on that side. */
+  a: CompareTaskSide | null;
+  b: CompareTaskSide | null;
+  flip: CompareFlip | null;
+  /** B's solve rate minus A's. */
+  delta: number | null;
+  /** B's mean score minus A's. */
+  score_delta: number | null;
+}
+
+/** Mean pass@k over the compared tasks, keyed by k (src/deepgym/passk.py). */
+export interface PassKSummary {
+  pass_at_k: Record<string, number>;
+}
+
+export interface CompareSide {
+  /** Every attempt on this side, with a verdict or not. */
+  attempts: number;
+  /** Attempts without a verdict, per error type. */
+  no_verdict: Record<string, number>;
+  /** Null without a compared task. */
+  passk: PassKSummary | null;
+}
+
+/** Exact two-sided paired test of whether B solves the compared tasks more or less than A. */
+export interface CompareSignificance {
+  /** Compared tasks where B's solve rate is higher than A's. */
+  b_better: number;
+  a_better: number;
+  ties: number;
+  p_value: number;
+}
+
+/** Run group B against run group A, task by task and overall (`GET /runs/compare?a=&b=`). */
+export interface CompareReport {
+  /** Every task on either side, by key. */
+  tasks: CompareTask[];
+  compared: number;
+  only_a: string[];
+  only_b: string[];
+  /** On both sides, but every attempt on one side has no verdict. */
+  uncomparable: string[];
+  /** On both sides, but the environment hash differs between them. */
+  changed: string[];
+  /** On both sides, but one side's attempts ran against more than one environment hash. */
+  ambiguous: string[];
+  /** Compared tasks where some attempt had no environment hash, so a change cannot be ruled out. */
+  unverified: string[];
+  flips: Record<CompareFlip, number>;
+  a: CompareSide;
+  b: CompareSide;
+  /** Null without a compared task. */
+  significance: CompareSignificance | null;
 }
 
 export interface Action {
@@ -179,6 +293,10 @@ export interface QACheck {
   /** True only when status is "pass". */
   passed: boolean;
   details: string;
+  /** The score the check's control run earned. Not sent yet: absent reads as unknown, never parsed from `details`. */
+  score?: number | null;
+  /** The trace of the check's control run. Not sent yet. */
+  trace_id?: string | null;
 }
 
 /** One environment's `deepgym qa` verdict (src/deepgym/qa/report.py); "skip" means it can't be checked. */
@@ -226,7 +344,7 @@ export interface RunTotals {
   passed: number;
   /** Runs with an error_type. */
   errors: number;
-  /** Mean score of the finished runs, a run without a verdict counting 0. */
+  /** The same as `judged_mean_score`: a run without a verdict is left out, never counted as 0. */
   mean_score: number | null;
   mean_duration_ms: number | null;
   /** Finished runs with a verdict. */
@@ -283,6 +401,8 @@ export interface AttemptTotals {
   mean_score: number | null;
   /** Mean steps of the traced attempts; null for console runs. */
   mean_steps: number | null;
+  /** Mean cost of the traced attempts with recorded usage. Not sent yet: absent reads as not recorded. */
+  mean_cost_usd?: number | null;
   /** pass@1, pass@3, pass@5 and pass@10. */
   pass_at: PassAtK[];
   /** Attempts the verifier or sandbox failed to judge, or that were never scored. */
@@ -399,7 +519,7 @@ export interface JobCreate {
   allow_model_credentials: boolean;
 }
 
-export interface JobTotals {
+export interface JobTotals extends Spend {
   episode_count: number;
   /** Completed or failed. */
   finished: number;
@@ -411,6 +531,10 @@ export interface JobTotals {
   passed: number;
   /** Finished without a verdict: the provider, sandbox or setup failed, or nothing could judge. */
   no_verdict: number;
+  /** Judged, not passed, with a score above 0. Not sent yet: absent reads as unknown, never as 0. */
+  partial?: number;
+  /** Episodes without a verdict, per error type. Not sent yet. */
+  no_verdict_reasons?: Record<string, number>;
   /** Mean score of the judged episodes. */
   mean_score: number | null;
   /** Share of the judged episodes that passed. */
@@ -439,9 +563,11 @@ export interface JobPage {
   total: number;
 }
 
-export interface JobEpisode {
+export interface JobEpisode extends Spend {
   environment: string;
   repeat: number;
+  /** Steps the agent took. Not sent yet: absent reads as not recorded. */
+  steps?: number | null;
   status: EpisodeStatus;
   trace_id: string | null;
   termination: TerminationReason | null;

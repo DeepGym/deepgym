@@ -46,11 +46,86 @@ export const settle = () => act(() => new Promise<void>((resolve) => setImmediat
 export const button = (text: string) =>
   [...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === text);
 
+/** The button whose text starts with `text`, such as a filter that ends in its count. */
+export const buttonStartingWith = (text: string) =>
+  [...document.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(text));
+
+/** The alert on the page, if one is shown. */
+export const alert = () => document.querySelector('[role="alert"]');
+
+/** What each notice of that role says: an error is an alert, any other notice a status. */
+export const notices = (role: 'alert' | 'status') =>
+  [...document.querySelectorAll(`[role="${role}"]`)].map((notice) => notice.textContent);
+
+/** What each alert on the page says. */
+export const alerts = () => notices('alert');
+
+/** The page's breadcrumb, if it has one. */
+export const breadcrumb = () => document.querySelector('nav[aria-label="Breadcrumb"]');
+
+/** The row that holds `text`, if there is one. */
+export const row = (text: string) =>
+  [...document.querySelectorAll('[role="row"]')].find((item) => item.textContent?.includes(text));
+
+/** What that row says. */
+export const rowText = (text: string) => row(text)?.textContent;
+
+/** Everything the page says, as one string. */
+export const pageText = () => document.body.textContent ?? '';
+
+/** What each column head on the page says, in order. */
+export const columnHeaders = () =>
+  [...document.querySelectorAll('[role="columnheader"]')].map((cell) => cell.textContent);
+
+/** The column head that reads `text`, if the page has one: a press on it sorts its column. */
+export const columnHead = (text: string) =>
+  [...document.querySelectorAll('[role="columnheader"]')].find((head) => head.textContent === text);
+
+/** The rows of the page's table bodies, in order. */
+export const bodyRows = () => [...document.querySelectorAll('tbody [role="row"]')];
+
+/** A row that may not be on the page: a query's answer, or a place in a list. */
+type Row = Element | null | undefined;
+
+/** The cells of a row, its row header first; none for a row that is not there. */
+export const rowCells = (item: Row) => [
+  ...(item?.querySelectorAll('[role="rowheader"], [role="gridcell"]') ?? []),
+];
+
+/** What each cell of a row says. */
+export const cellTexts = (item: Row) => rowCells(item).map((cell) => cell.textContent);
+
+/**
+ * What each cell of a row says in a table with room for every column: the line that only a narrow
+ * table shows under a name is left out.
+ */
+export const wideCellTexts = (item: Row) =>
+  rowCells(item).map((cell) =>
+    [...cell.childNodes]
+      .filter((node) => !(node instanceof Element && node.classList.contains('hidden')))
+      .map((node) => node.textContent)
+      .join(''),
+  );
+
+/**
+ * What a run, a task or a row with no verdict must never read as: a rate, a score or a cost of
+ * zero, or a failure. A rate of zero is "0%" with no digit before it, so "50%" is not one; a score
+ * of zero is "0.00", and so is the end of a cost of zero, "$0.00".
+ */
+export const ZERO_OR_FAIL = /(?<!\d)0%|0\.00|fail/;
+
 /** Click `target`, then settle. */
 export async function click(target: Element | null | undefined) {
   if (!(target instanceof HTMLElement)) throw new Error('nothing to click');
   await act(async () => target.click());
   await settle();
+}
+
+/** Type `value` into a React-controlled input, as a user would. */
+export async function type(input: Element | null | undefined, value: string) {
+  if (!(input instanceof HTMLInputElement)) throw new Error('no input');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+  await act(async () => input.dispatchEvent(new Event('input', { bubbles: true })));
 }
 
 /** A request the code under test is still waiting on. */

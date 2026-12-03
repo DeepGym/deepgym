@@ -2,33 +2,41 @@
 
 import { RiPlayLine } from '@remixicon/react';
 import { useState } from 'react';
-import { Checkbox } from 'react-aria-components';
-import { Chip } from '@/components/base/badges/chip';
-import { Button } from '@/components/base/buttons/button';
-import { CheckboxGlyph } from '@/components/base/checkbox/checkbox-glyph';
-import { Input } from '@/components/base/input/input';
-import { Label } from '@/components/base/input/label';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@/components/base/segmented-control/segmented-control';
-import { Select, SelectItem } from '@/components/base/select/select';
+import { Badge } from '@/components/affect/badge-clean';
+import { Checkbox } from '@/components/affect/checkbox-clean';
+import { FormField } from '@/components/affect/form-field-clean';
+import { SegmentedControl } from '@/components/affect/segmented-control-clean';
+import { Select } from '@/components/affect/select-clean';
+import { TextField } from '@/components/affect/text-field-clean';
 import { EnvPicker } from '@/components/runs/env-picker';
+import { LocalExecNotice, ProviderSelect, useLocalExecOff } from '@/components/runs/sandbox-provider';
+import { FormDialog } from '@/components/ui/form-dialog';
+import { LoadError } from '@/components/ui/not-loaded';
 import { Notice } from '@/components/ui/notice';
-import { Modal } from '@/components/ui/overlay';
 import { api, errorText, useApi } from '@/lib/api';
+import { plural } from '@/lib/format';
 import {
   type AgentKind,
+  ENV_KINDS,
   type EnvironmentSummary,
   type EnvKind,
   type JobCreate,
   type JobProviders,
   type JobSummary,
-  RUN_MODES,
   type RunMode,
 } from '@/lib/types';
 
-const ENV_KINDS: EnvKind[] = ['single-turn', 'multi-turn', 'computer-use'];
+const KINDS = ENV_KINDS.map((value) => ({ value, label: value }));
+
+/** Why the Agent list holds what it does: each environment kind has agents of its own. */
+const AGENTS_FOR: Record<EnvKind, string> = {
+  'single-turn':
+    'Agents for single-turn environments: one model reply is the answer. Other kinds have their own.',
+  'multi-turn':
+    'Agents for multi-turn environments: they work in a session, through API tools or a CLI. Other kinds have their own.',
+  'computer-use':
+    'Agents for computer-use environments: they look at the screen and act on it. Other kinds have their own.',
+};
 
 interface NewJobDialogProps {
   open: boolean;
@@ -44,11 +52,13 @@ function positiveInt(text: string): number | null {
   return Number.isInteger(value) && value >= 1 ? value : null;
 }
 
+/** The open dialog and its form. It mounts when the dialog opens, so every opening starts blank. */
 function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
-  const { data: options } = useApi<JobProviders>('/jobs/providers');
-  const { data: config } = useApi<{ local_custom_code: boolean }>('/runs/config');
+  const { data: options, error: optionsError } = useApi<JobProviders>('/jobs/providers');
+  // Every run executes model output, so with local execution off none can start on this machine.
+  const localBlocked = useLocalExecOff();
   const [envKind, setEnvKind] = useState<EnvKind>('single-turn');
-  const { data: envs } = useApi<EnvironmentSummary[]>(`/environments?kind=${envKind}`);
+  const { data: envs, error: envError } = useApi<EnvironmentSummary[]>(`/environments?kind=${envKind}`);
   const [selected, setSelected] = useState(() => new Set<string>());
   const [chosen, setChosen] = useState<AgentKind | null>(null);
   const [model, setModel] = useState('');
@@ -67,9 +77,7 @@ function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
   const key = options?.providers.find((provider) => provider.provider === agent?.provider);
   const k = positiveInt(repeats);
   const seconds = Number(maxSeconds);
-  const episodes = selected.size * (k ?? 0);
-  // Every episode runs model output: on this machine only with --allow-local-exec.
-  const localBlocked = config?.local_custom_code === false;
+  const runs = selected.size * (k ?? 0);
   const ready =
     agent !== undefined &&
     !agent.unavailable &&
@@ -108,67 +116,61 @@ function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
   };
 
   return (
-    <form
-      className="flex flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (ready) void submit();
-      }}
+    <FormDialog
+      title="New job"
+      description="Each environment runs k times with the agent and model; every run is traced."
+      note="You can leave the job page; the job keeps going."
+      submitLabel={submitting ? 'Starting' : 'Start job'}
+      submitIcon={<RiPlayLine />}
+      ready={ready}
+      busy={submitting}
+      error={error}
+      onClose={onClose}
+      onSubmit={() => void submit()}
     >
-      <div className="flex flex-col gap-1.5">
-        <Label>Environment kind</Label>
-        <SegmentedControl
-          aria-label="Environment kind"
-          selectedKeys={[envKind]}
-          onSelectionChange={(keys) => pickKind([...keys][0] as EnvKind)}
-        >
-          {ENV_KINDS.map((value) => (
-            <SegmentedControlItem key={value} id={value}>
-              {value}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
-      </div>
-      <EnvPicker envs={envs ?? []} selected={selected} onChange={setSelected} />
-      <div className="grid gap-5 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
-          <Label>Agent</Label>
-          <Select
-            aria-label="Agent"
-            selectedKey={agent?.kind ?? null}
-            onSelectionChange={(value) => setChosen(value as AgentKind)}
-            disabledKeys={agents.filter((item) => item.unavailable).map((item) => item.kind)}
-          >
-            {agents.map((item) => (
-              <SelectItem key={item.kind} id={item.kind}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </Select>
-        </div>
-        <Input label="Model" placeholder="Provider model id" value={model} onChange={setModel} isRequired />
-        <Input
+      <FormField label="Environment kind">
+        {(control) => (
+          <SegmentedControl
+            aria-labelledby={control.labelId}
+            options={KINDS}
+            value={envKind}
+            onChange={pickKind}
+          />
+        )}
+      </FormField>
+      <EnvPicker envs={envs} error={envError} selected={selected} onChange={setSelected} />
+      {/* Without the agents nothing can start, and an empty Agent list would not say why. */}
+      <LoadError what="the agents" error={optionsError} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Select
+          label="Agent"
+          hint={AGENTS_FOR[envKind]}
+          options={agents.map((item) => ({
+            value: item.kind,
+            label: item.label,
+            // An agent that cannot be picked says why in the list.
+            description: item.unavailable ?? undefined,
+            disabled: item.unavailable !== null,
+          }))}
+          value={agent?.kind ?? null}
+          onChange={(value) => setChosen(value as AgentKind)}
+        />
+        <TextField
+          label="Model"
+          placeholder="Provider model id"
+          value={model}
+          onChange={(event) => setModel(event.target.value)}
+          required
+        />
+        <TextField
           label="Repeats (k)"
           type="number"
           inputMode="numeric"
           value={repeats}
-          onChange={setRepeats}
-          isInvalid={k === null}
+          onChange={(event) => setRepeats(event.target.value)}
+          error={k === null && 'A whole number, 1 or more'}
         />
-        <div className="flex flex-col gap-1.5">
-          <Label>Sandbox provider</Label>
-          <Select
-            aria-label="Sandbox provider"
-            selectedKey={mode}
-            onSelectionChange={(v) => setMode(v as RunMode)}
-          >
-            {RUN_MODES.map((value) => (
-              <SelectItem key={value} id={value}>
-                {value}
-              </SelectItem>
-            ))}
-          </Select>
-        </div>
+        <ProviderSelect label="Sandbox provider" value={mode} onChange={setMode} />
       </div>
       {agent?.unavailable && (
         <Notice tone="warning">
@@ -177,82 +179,52 @@ function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
       )}
       {agent?.cli && (
         <div className="flex flex-col gap-3 rounded-md bg-background-secondary-default p-3">
-          <Input
-            label="Deadline per episode (seconds)"
+          <TextField
+            label="Deadline per run (seconds)"
             hint="Required: the sandbox stops the CLI at this deadline."
             type="number"
             inputMode="numeric"
             value={maxSeconds}
-            onChange={setMaxSeconds}
-            isRequired
+            onChange={(event) => setMaxSeconds(event.target.value)}
+            required
           />
           <Checkbox
-            isSelected={exposeKey}
-            onChange={setExposeKey}
-            className="flex cursor-pointer items-start gap-2 text-body-2-medium text-text-primary outline-none"
-          >
-            {(state) => (
-              <>
-                <CheckboxGlyph size="sm" state={state} />
-                <span>
-                  Let the commands the model runs read {key?.env_var ?? 'the API key'}. {agent.label} needs it
-                  inside the sandbox.
-                </span>
-              </>
-            )}
-          </Checkbox>
+            checked={exposeKey}
+            onChange={(event) => setExposeKey(event.target.checked)}
+            label={`Let the commands the model runs read ${key?.env_var ?? 'the API key'}. ${agent.label} needs it inside the sandbox.`}
+          />
         </div>
       )}
-      <Input label="Name" placeholder="Optional" value={name} onChange={setName} />
+      <TextField
+        label="Name"
+        placeholder="Optional"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+      />
       <div className="flex flex-wrap items-center gap-2 text-caption-1-medium text-text-tertiary">
-        API keys:
+        API keys, read where DeepGym was started:
         {options?.providers.map((provider) => (
-          <Chip key={provider.provider} variant="caption" color={provider.key_set ? 'lime' : 'neutral'}>
+          <Badge key={provider.provider} tone={provider.key_set ? 'success' : 'neutral'}>
             {provider.env_var} {provider.key_set ? 'set' : 'not set'}
-          </Chip>
+          </Badge>
         ))}
       </div>
       {agent && (
         <Notice tone="warning">
-          This calls {agent.provider} with your {key?.env_var ?? 'API key'} for every episode
-          {episodes > 0 && ` (${episodes} episode${episodes === 1 ? '' : 's'})`}, and the provider bills each
-          call. No output, turn or spend limit is set
-          {agent.cli ? '; the deadline above is the only limit.' : ', and no time limit.'}
+          This calls {agent.provider} with your {key?.env_var ?? 'API key'} for every run
+          {runs > 0 && ` (${plural(runs, 'run')})`}, and the provider bills each call. A job takes no output,
+          turn or spend limit
+          {agent.cli ? '; the deadline above is the only limit.' : ', and no time limit.'} To spend less, pick
+          fewer environments or repeats. Cancelling the job from its page skips the runs that have not
+          started.
         </Notice>
       )}
-      {localBlocked && (mode === 'local' || mode === 'auto') && (
-        <Notice tone="warning">
-          Model output runs on this machine only with <code className="font-mono">--allow-local-exec</code>.
-          Pick docker, apple, daytona, modal or e2b, or restart the console with it.
-          {mode === 'auto' && ' Auto runs locally unless DAYTONA_API_KEY is set.'}
-        </Notice>
-      )}
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-separator-border pt-4">
-        <p className="me-auto min-w-0 flex-1 basis-60 text-caption-1-medium text-text-tertiary">
-          You can leave the job page; the job keeps going.
-        </p>
-        <Button variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" leadingIcon={RiPlayLine} disabled={!ready || submitting}>
-          {submitting ? 'Starting' : 'Start job'}
-        </Button>
-      </div>
-    </form>
+      {localBlocked && <LocalExecNotice mode={mode} what="model output" />}
+    </FormDialog>
   );
 }
 
-/** Modal to start a job: environments of one kind, an agent and model, repeats and sandbox provider. */
+/** Dialog to start a job: environments of one kind, an agent and model, repeats and sandbox provider. */
 export function NewJobDialog({ open, ...props }: NewJobDialogProps) {
-  return (
-    <Modal
-      isOpen={open}
-      onClose={props.onClose}
-      title="New job"
-      description="Each environment runs k times with the agent and model; every episode is traced."
-    >
-      {open && <NewJobForm {...props} />}
-    </Modal>
-  );
+  return open ? <NewJobForm {...props} /> : null;
 }

@@ -2,21 +2,21 @@
 
 import { RiPlayLine } from '@remixicon/react';
 import { useState } from 'react';
-import { Button } from '@/components/base/buttons/button';
-import { Label } from '@/components/base/input/label';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@/components/base/segmented-control/segmented-control';
-import { Select, SelectItem } from '@/components/base/select/select';
-import { Textarea } from '@/components/base/textarea/textarea';
+import { CodeBlock } from '@/components/affect/code-block-clean';
+import { FormField } from '@/components/affect/form-field-clean';
+import { SegmentedControl } from '@/components/affect/segmented-control-clean';
+import { TextArea } from '@/components/affect/text-area-clean';
+import { FormDialog } from '@/components/ui/form-dialog';
+import { Loading } from '@/components/ui/loading';
+import { LoadError } from '@/components/ui/not-loaded';
 import { Notice } from '@/components/ui/notice';
-import { Modal } from '@/components/ui/overlay';
-import { api, errorText, useApi } from '@/lib/api';
-import { formatDuration } from '@/lib/format';
-import { type EnvironmentSummary, RUN_MODES, type RunMode, type RunSummary } from '@/lib/types';
+import { TextLink } from '@/components/ui/text-link';
+import { api, envPath, errorText, useApi } from '@/lib/api';
+import { formatDuration, plural } from '@/lib/format';
+import type { EnvironmentDetail, EnvironmentSummary, RunMode, RunSummary } from '@/lib/types';
 import { EnvPicker } from './env-picker';
 import { KEEPS_GOING, useTypicalDuration } from './run-progress';
+import { LocalExecNotice, ProviderSelect, useLocalExecOff } from './sandbox-provider';
 
 interface NewRunDialogProps {
   open: boolean;
@@ -28,28 +28,63 @@ interface NewRunDialogProps {
   onCreated: (runs: RunSummary[]) => void;
 }
 
+type Source = 'reference' | 'custom';
+
+const SOURCES: { value: Source; label: string }[] = [
+  { value: 'reference', label: 'Reference' },
+  { value: 'custom', label: 'Paste code' },
+];
+
+/**
+ * The task of the one selected environment, as the environment states it: it names what a pasted
+ * solution must define, which differs from one environment to the next.
+ */
+function TaskText({ environment }: { environment: string }) {
+  const { data, error } = useApi<EnvironmentDetail>(`/environments/${envPath(environment)}`);
+  if (error) return <LoadError what={`the task of ${environment}`} error={error} />;
+  if (!data) return <Loading label={`Loading the task of ${environment}`} />;
+  return <CodeBlock code={data.task} filename={`${environment} task.md`} wrap />;
+}
+
+/** Why the environment the dialog was opened for is not selected: a run cannot start it. */
+function NotRunnable({ id, environment }: { id: string; environment: EnvironmentSummary | undefined }) {
+  if (!environment) return <Notice tone="warning">No environment is named {id}.</Notice>;
+  return (
+    <Notice tone="warning">
+      {id} is a {environment.kind} environment: it needs an agent, not a solution, so a run cannot start it.
+      Start it from <TextLink href="/jobs/?new=1">New job</TextLink>.
+    </Notice>
+  );
+}
+
+/** The open dialog and its form. It mounts when the dialog opens, so every opening starts blank. */
 function NewRunForm({ initialEnv, onClose, onCreated }: Omit<NewRunDialogProps, 'open'>) {
-  const { data } = useApi<EnvironmentSummary[]>('/environments?kind=single-turn');
-  const { data: config } = useApi<{ local_custom_code: boolean }>('/runs/config');
+  const { data: all, error: envError } = useApi<EnvironmentSummary[]>('/environments');
+  const localExecOff = useLocalExecOff();
   const [selected, setSelected] = useState(() => new Set(initialEnv ? [initialEnv] : []));
   const [mode, setMode] = useState<RunMode>('local');
-  const [source, setSource] = useState<'reference' | 'custom'>('reference');
+  const [source, setSource] = useState<Source>('reference');
   const [solution, setSolution] = useState('');
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
-  const typical = useTypicalDuration(selected.size === 1 ? [...selected][0] : null);
 
-  // Custom code may only run on this machine when the console was started with --allow-local-exec.
-  const localBlocked = source === 'custom' && config?.local_custom_code === false;
+  // A run grades a solution, so it starts single-turn environments only. An id from the URL may
+  // name one that needs an agent, or none at all: it counts once it is found among these.
+  const envs = all?.filter((env) => env.kind === 'single-turn');
+  const picked = envs?.filter((env) => selected.has(env.id)).map((env) => env.id) ?? [];
+  const typical = useTypicalDuration(picked.length === 1 ? picked[0] : null);
+
+  // Custom code may only run on this machine when DeepGym was started with --allow-local-exec.
+  const localBlocked = source === 'custom' && localExecOff;
   const ready =
-    selected.size > 0 &&
+    picked.length > 0 &&
     (source === 'reference' || solution.trim() !== '') &&
     !(localBlocked && mode === 'local');
   const submit = async () => {
     setSubmitting(true);
     setError(undefined);
     try {
-      const body = { environments: [...selected], mode, solution: source === 'custom' ? solution : null };
+      const body = { environments: picked, mode, solution: source === 'custom' ? solution : null };
       // Stays submitting: onCreated's navigation closes the dialog, so it can't start the runs twice.
       onCreated(await api<RunSummary[]>('/runs', { method: 'POST', body: JSON.stringify(body) }));
     } catch (caught) {
@@ -59,86 +94,60 @@ function NewRunForm({ initialEnv, onClose, onCreated }: Omit<NewRunDialogProps, 
   };
 
   return (
-    <form
-      className="flex flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (ready) void submit();
-      }}
+    <FormDialog
+      title="New run"
+      description="One run per environment; several environments make a small eval."
+      note={
+        <>
+          {KEEPS_GOING}
+          {typical !== null && ` ${picked[0]} usually takes about ${formatDuration(typical)}.`}
+        </>
+      }
+      submitLabel={
+        submitting ? 'Starting' : picked.length ? `Start ${plural(picked.length, 'run')}` : 'Start runs'
+      }
+      submitIcon={<RiPlayLine />}
+      ready={ready}
+      busy={submitting}
+      error={error}
+      onClose={onClose}
+      onSubmit={() => void submit()}
     >
-      <EnvPicker envs={data ?? []} selected={selected} onChange={setSelected} />
-      <div className="grid gap-5 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
-          <Label>Provider</Label>
-          <Select
-            aria-label="Provider"
-            selectedKey={mode}
-            onSelectionChange={(key) => setMode(key as RunMode)}
-          >
-            {RUN_MODES.map((value) => (
-              <SelectItem key={value} id={value}>
-                {value}
-              </SelectItem>
-            ))}
-          </Select>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label>Solution</Label>
-          <SegmentedControl
-            aria-label="Solution"
-            selectedKeys={[source]}
-            onSelectionChange={(keys) => setSource([...keys][0] as 'reference' | 'custom')}
-          >
-            <SegmentedControlItem id="reference">Reference</SegmentedControlItem>
-            <SegmentedControlItem id="custom">Paste code</SegmentedControlItem>
-          </SegmentedControl>
-        </div>
+      {all && initialEnv && !envs?.some((env) => env.id === initialEnv) && (
+        <NotRunnable id={initialEnv} environment={all.find((env) => env.id === initialEnv)} />
+      )}
+      <EnvPicker envs={envs} error={envError} selected={new Set(picked)} onChange={setSelected} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ProviderSelect label="Provider" value={mode} onChange={setMode} />
+        <FormField label="Solution">
+          {(control) => (
+            <SegmentedControl
+              aria-labelledby={control.labelId}
+              options={SOURCES}
+              value={source}
+              onChange={setSource}
+            />
+          )}
+        </FormField>
       </div>
+      {source === 'custom' && picked.length === 1 && <TaskText environment={picked[0]} />}
       {source === 'custom' && (
-        <Textarea
+        <TextArea
           label="Solution code"
-          hint="The same code runs against every selected environment."
-          placeholder="def solve(...):"
-          rows={10}
+          hint="The same code runs against every selected environment, so it must define what each task asks for."
+          placeholder="Paste the code the task asks for"
+          minRows={10}
           value={solution}
-          onChange={setSolution}
-          inputClassName="font-mono text-body-2-regular"
+          onChange={(event) => setSolution(event.target.value)}
+          inputClassName="font-mono"
         />
       )}
-      {localBlocked && (mode === 'local' || mode === 'auto') && (
-        <Notice tone="warning">
-          Local runs of custom code are disabled. Pick docker, apple, daytona, modal or e2b, or restart the
-          console with <code className="font-mono">--allow-local-exec</code>.
-          {mode === 'auto' && ' Auto runs locally unless DAYTONA_API_KEY is set.'}
-        </Notice>
-      )}
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-separator-border pt-4">
-        <p className="me-auto min-w-0 flex-1 basis-60 text-caption-1-medium text-text-tertiary">
-          {KEEPS_GOING}
-          {typical !== null && ` ${[...selected][0]} usually takes about ${formatDuration(typical)}.`}
-        </p>
-        <Button variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" leadingIcon={RiPlayLine} disabled={!ready || submitting}>
-          {submitting ? 'Starting' : `Start ${selected.size || ''} run${selected.size === 1 ? '' : 's'}`}
-        </Button>
-      </div>
-    </form>
+      {localBlocked && <LocalExecNotice mode={mode} what="custom code" />}
+    </FormDialog>
   );
 }
 
-/** Modal to start runs: environments, provider, and the reference or a pasted solution. */
+/** Dialog to start runs: environments, provider, and the reference or a pasted solution. */
 export function NewRunDialog({ open, ...props }: NewRunDialogProps) {
-  return (
-    <Modal
-      isOpen={open}
-      onClose={props.onClose}
-      title="New run"
-      description="One run per environment; several environments make a small eval."
-    >
-      {open && <NewRunForm {...props} />}
-    </Modal>
-  );
+  return open ? <NewRunForm {...props} /> : null;
 }

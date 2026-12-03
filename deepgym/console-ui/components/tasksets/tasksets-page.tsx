@@ -1,59 +1,62 @@
 'use client';
 
-import { RiAddLine, RiCompass3Line, RiFolderDownloadLine } from '@remixicon/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useRouter } from 'next/navigation';
-import { Button, ButtonLink } from '@/components/base/buttons/button';
+import { Button } from '@/components/affect/button-clean';
+import { LatestRuns, LISTED_RUNS } from '@/components/sandboxes/latest-runs';
 import { Card } from '@/components/ui/card';
-import { DataTable } from '@/components/ui/data-table';
+import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
+import { LoadError, TableLoadError } from '@/components/ui/not-loaded';
 import { PageHeader } from '@/components/ui/page-header';
 import { ScoreChip } from '@/components/ui/status-badge';
+import { useApi } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
-import type { TaskSetPage, TaskSetSummary } from '@/lib/types';
+import type { RunPage, TaskSetPage, TaskSetSummary } from '@/lib/types';
 import { useHotkey } from '@/lib/use-hotkey';
 import { usePagedApi } from '@/lib/use-paged-api';
+import { usePhone } from '@/lib/use-phone';
 import { useQueryParam } from '@/lib/use-query-param';
 import { HarborImportDialog } from './harbor-import-dialog';
 import { SolverName } from './solver-name';
 import { TaskSetDialog } from './taskset-dialog';
+import { TaskSetsStats } from './tasksets-stats';
 
 const columns: ColumnDef<TaskSetSummary>[] = [
   {
     id: 'name',
     header: 'Task set',
+    // One line: the name, then the description in quiet text in the room the name leaves. Either
+    // is cut where it does not fit, with its full text on hover; a narrow table shows the name alone.
     cell: ({ row }) => (
-      <div className="flex min-w-0 flex-col">
-        <span
-          title={row.original.name}
-          className="block max-w-96 truncate text-body-2-medium text-text-primary"
-        >
+      <span className="flex items-baseline gap-2">
+        <span title={row.original.name} className="min-w-0 truncate text-body-2-medium text-text-primary">
           {row.original.name}
         </span>
         {row.original.description && (
           <span
             title={row.original.description}
-            className="block max-w-96 truncate text-caption-1-medium text-text-tertiary"
+            className="hidden w-0 max-w-96 grow truncate text-caption-1-regular text-text-tertiary @2xl:block"
           >
             {row.original.description}
           </span>
         )}
-      </div>
+      </span>
     ),
-    meta: { className: 'min-w-56' },
+    meta: { className: NAME_CELL },
   },
   {
     id: 'environments',
     header: 'Environments',
     cell: ({ row }) => row.original.environments.length,
-    meta: { align: 'end', className: 'font-mono text-text-secondary' },
+    meta: { align: 'end', className: 'tabular-nums text-text-secondary', hideBelow: '40rem' },
   },
   {
     id: 'attempts',
     header: 'Attempts',
     cell: ({ row }) => row.original.attempts,
-    meta: { align: 'end', className: 'font-mono text-text-secondary' },
+    meta: { align: 'end', className: 'tabular-nums text-text-secondary', hideBelow: '40rem' },
   },
   {
     id: 'best',
@@ -68,36 +71,21 @@ const columns: ColumnDef<TaskSetSummary>[] = [
         </span>
       );
     },
-    meta: { className: 'min-w-48' },
+    // A least width, since the name column takes all the spare room, and padding for the two lines.
+    meta: { className: 'min-w-44 py-1.5' },
   },
   {
     id: 'updated',
     header: 'Updated',
     cell: ({ row }) => timeAgo(row.original.updated_at),
-    meta: { align: 'end', className: 'whitespace-nowrap text-text-secondary' },
+    meta: { align: 'end', className: 'whitespace-nowrap text-text-secondary', hideBelow: '40rem' },
   },
 ];
 
-/** Ways to start a task set: import Harbor tasks, or browse the environments to pick some. */
-function GetStarted({ onImport }: { onImport: () => void }) {
-  return (
-    <div className="flex flex-col items-center gap-3">
-      <p>Import a folder of Harbor tasks as one, or pick environments with New task set (press N).</p>
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button size="small" leadingIcon={RiFolderDownloadLine} onClick={onImport}>
-          Import from Harbor
-        </Button>
-        <ButtonLink size="small" variant="secondary" leadingIcon={RiCompass3Line} href="/environments/">
-          Browse environments
-        </ButtonLink>
-      </div>
-    </div>
-  );
-}
-
 /**
- * Task sets a server page at a time, each with its best model. New task set (?new=) groups
- * environments; Import from Harbor (?import=) makes one from a local folder of Harbor tasks.
+ * The headline over every task set, the task sets a server page at a time, each with its best
+ * model, and the newest runs. New task set (?new=) groups environments; Import from Harbor
+ * (?import=) makes one from a local folder of Harbor tasks.
  */
 export function TaskSetsPage() {
   const router = useRouter();
@@ -105,7 +93,19 @@ export function TaskSetsPage() {
   const [importing, setImporting] = useQueryParam('import');
   useHotkey('n', () => setCreating('1'), creating === null && importing === null);
   const { data, error, paging } = usePagedApi<TaskSetPage>('/tasksets', 10_000);
+  // The headline adds up every task set on each poll, the table's page being one of many. Past a
+  // few thousand sets that wants a totals route on the server.
+  const all = useApi<TaskSetPage>('/tasksets', 10_000);
+  // Reference and pasted runs are attempts too: the newest of them, once there is a set to attempt.
+  const runs = useApi<RunPage>(data?.total ? `/runs?limit=${LISTED_RUNS}` : null, 10_000);
   const open = (taskset: { id: string }) => router.push(`/tasksets/detail/?id=${taskset.id}`);
+  // A phone's top bar has room for the one button, so there the import is the first row of the page.
+  const phone = usePhone();
+  const importButton = (
+    <Button variant="secondary" size="sm" onClick={() => setImporting('harbor')}>
+      Import from Harbor
+    </Button>
+  );
 
   return (
     <>
@@ -114,37 +114,42 @@ export function TaskSetsPage() {
         description="Group environments, then rank the models that attempted them. Reference and pasted runs show as their own rows."
         actions={
           <>
-            <Button
-              variant="secondary"
-              leadingIcon={RiFolderDownloadLine}
-              onClick={() => setImporting('harbor')}
-            >
-              Import from Harbor
-            </Button>
-            <Button leadingIcon={RiAddLine} onClick={() => setCreating('1')}>
+            {!phone && importButton}
+            <Button size="sm" onClick={() => setCreating('1')}>
               New task set
             </Button>
           </>
         }
       />
-      <Card flush>
-        <DataTable
-          label="Task sets"
-          data={data?.tasksets ?? []}
-          columns={columns}
-          serverPaging={paging}
-          onRowAction={open}
-          empty={
-            !data && !error ? (
-              <Loading label="Loading task sets" />
-            ) : (
-              <EmptyState title={error ? 'Could not load task sets' : 'No task sets yet'}>
-                {error ?? <GetStarted onImport={() => setImporting('harbor')} />}
-              </EmptyState>
-            )
-          }
-        />
-      </Card>
+      <div className="flex flex-col gap-3">
+        {phone && <div>{importButton}</div>}
+        {data && <LoadError what="the task sets" error={error} stale />}
+        {/* Totals that did not load have no dashes to wait behind: the table says why under them. */}
+        {(all.data || !all.error) && <TaskSetsStats tasksets={all.data?.tasksets} />}
+        <Card flush>
+          <DataTable
+            label="Task sets"
+            data={data?.tasksets ?? []}
+            columns={columns}
+            serverPaging={paging}
+            onRowAction={open}
+            empty={
+              data ? (
+                // The two ways to start are the buttons in the header, so the line only names them.
+                <EmptyState title="No task sets yet">
+                  Use Import from Harbor to bring in a folder of tasks, or New task set (press N) to pick
+                  environments.
+                </EmptyState>
+              ) : error ? (
+                <TableLoadError what="task sets" error={error} />
+              ) : (
+                <Loading label="Loading task sets" />
+              )
+            }
+          />
+        </Card>
+        {data?.total ? <LatestRuns page={runs.data} error={runs.error} /> : null}
+      </div>
       <TaskSetDialog open={creating !== null} onClose={() => setCreating(null)} onSaved={open} />
       <HarborImportDialog open={importing !== null} onClose={() => setImporting(null)} onImported={open} />
     </>

@@ -28,7 +28,7 @@ export function RunProgress({ run }: { run: RunDetail }) {
   const fraction = run.status === 'running' && typical ? Math.min(0.95, elapsed / typical) : null;
 
   return (
-    <Card title={run.status === 'queued' ? 'Queued' : 'Running'} className="mt-4">
+    <Card title={run.status === 'queued' ? 'Queued' : 'Running'}>
       <div className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <span className="text-body-2-medium text-text-primary">

@@ -1,28 +1,25 @@
 import Link from 'next/link';
-import { gateGroups, gateVerdict } from '@/components/qa/gate';
+import { byAttention, gateVerdict, reportHref, shortcutCheckNames, unbackedPass } from '@/components/qa/gate';
+import { SkippedChecks } from '@/components/qa/gate-rows';
 import { AllLink } from '@/components/ui/all-link';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
 import { QAStatusBadge } from '@/components/ui/status-badge';
-import type { QAReport, QAStatus } from '@/lib/types';
+import type { QAReport } from '@/lib/types';
 
 /** How many reports the card names; its link says so and leads to every one of them. */
 const LISTED = 10;
 
-/** Reports that need a look come first; the order of the API holds within a verdict. */
-const ATTENTION: Record<QAStatus, number> = { fail: 0, inconclusive: 1, pass: 2, skip: 3 };
-
 /**
- * Why a report stored as a pass is not shown as one: the names of its shortcut checks, all of
- * them skipped. A report from before the gate ran such checks has none to name.
+ * Why a report stored as a pass is not shown as one (`unbackedPass`): its shortcut checks, all of
+ * them skipped, named as a gate row names skipped checks, or that it has none to name. The tooltip
+ * says the same in plain text. Nothing for a report whose stored verdict stands.
  */
 function SkippedShortcuts({ report }: { report: QAReport }) {
-  const names = gateGroups(report)
-    .flatMap((group) => (group.key === 'shortcut' ? group.checks : []))
-    .map((check) => check.name)
-    .join(', ');
-  const reason = names ? `Skipped: ${names}` : 'No shortcut check ran';
+  const reason = unbackedPass(report);
+  if (reason === null) return null;
+  const names = shortcutCheckNames(report);
   return (
     // It takes the room the name leaves, up against the badge: cut with an ellipsis where that is
     // too little, whole on hover, and never so short that its first word is lost.
@@ -30,13 +27,7 @@ function SkippedShortcuts({ report }: { report: QAReport }) {
       title={reason}
       className="min-w-16 flex-1 truncate text-end text-caption-1-regular text-text-secondary"
     >
-      {names ? (
-        <>
-          Skipped: <span className="font-mono">{names}</span>
-        </>
-      ) : (
-        reason
-      )}
+      {names.length ? <SkippedChecks names={names} /> : reason}
     </span>
   );
 }
@@ -55,10 +46,12 @@ interface QAGateCardProps {
  * same in a narrow side column and across the page.
  */
 export function QAGateCard({ reports, error }: QAGateCardProps) {
+  // In the order of the QA page (`byAttention`), so the card names the first reports of that page.
   const rows = reports
-    ?.map((report) => ({ report, verdict: gateVerdict(report) }))
-    .toSorted((a, b) => ATTENTION[a.verdict] - ATTENTION[b.verdict])
-    .slice(0, LISTED);
+    ? byAttention(reports)
+        .slice(0, LISTED)
+        .map((report) => ({ report, verdict: gateVerdict(report) }))
+    : undefined;
   return (
     <Card
       title="QA gate"
@@ -74,7 +67,7 @@ export function QAGateCard({ reports, error }: QAGateCardProps) {
             // 36px with its line, the height of a table row, so this list and a table beside it end level.
             <li key={report.environment} className="h-9 min-w-0 border-t border-separator-border">
               <Link
-                href={`/qa/?env=${encodeURIComponent(report.environment)}`}
+                href={reportHref(report.environment)}
                 className="flex h-full items-center justify-between gap-3 px-4 outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-inset"
               >
                 <span
@@ -83,7 +76,7 @@ export function QAGateCard({ reports, error }: QAGateCardProps) {
                 >
                   {report.environment}
                 </span>
-                {verdict !== report.status && <SkippedShortcuts report={report} />}
+                <SkippedShortcuts report={report} />
                 <QAStatusBadge status={verdict} />
               </Link>
             </li>

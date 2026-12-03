@@ -353,10 +353,11 @@ test('the QA gate counts the gyms that could be checked and lists the ones needi
     'failsfail',
     'undecidedinconclusive',
     'passespass',
-    'skippedskip',
+    'skippedskipped',
   ]);
-  // The build adds the slash before the query (trailingSlash); the router of a test leaves it out.
-  expect(gate()[0].getAttribute('href')?.replace('/?', '?')).toBe('/qa?env=fails');
+  // A row opens the report's own page. The build adds the slash before the query (trailingSlash);
+  // the router of a test leaves it out.
+  expect(gate()[0].getAttribute('href')?.replace('/?', '?')).toBe('/qa/detail?env=fails');
 });
 
 test('a pass that no shortcut check backs reads as inconclusive, with the skipped checks named', async () => {

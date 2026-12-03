@@ -1,0 +1,83 @@
+import { expect, test } from 'bun:test';
+import {
+  formatCost,
+  formatDuration,
+  formatPercent,
+  formatTokens,
+  plural,
+  tally,
+  totalTokens,
+} from './format';
+
+test('a duration never shows 60 seconds: it carries into the next minute', () => {
+  expect(formatDuration(840)).toBe('840ms');
+  expect(formatDuration(3_200)).toBe('3.2s');
+  expect(formatDuration(245_000)).toBe('4m 05s');
+  // 4 minutes 59.7 seconds is five minutes to the second, not "4m 60s".
+  expect(formatDuration(299_700)).toBe('5m 00s');
+  // 59.96 seconds is a minute to the tenth, not "60.0s".
+  expect(formatDuration(59_960)).toBe('1m 00s');
+  expect(formatDuration(59_940)).toBe('59.9s');
+  // Just under a second is a second to the tenth, not "1000ms".
+  expect(formatDuration(999.6)).toBe('1.0s');
+  expect(formatDuration(999.4)).toBe('999ms');
+  expect(formatDuration(null)).toBe('-');
+});
+
+test('a rate that is not quite none or all never rounds to 0% or 100%', () => {
+  expect(formatPercent(0.5)).toBe('50%');
+  expect(formatPercent(0)).toBe('0%');
+  expect(formatPercent(1)).toBe('100%');
+  // 199 of 200 passed: "100%" would say that none failed.
+  expect(formatPercent(0.995)).toBe('>99%');
+  // 1 of 250 without a verdict: "0%" would say there was none.
+  expect(formatPercent(0.004)).toBe('<1%');
+  expect(formatPercent(null)).toBe('-');
+});
+
+test('a count of one takes the singular, and every other count the plural', () => {
+  expect(plural(1, 'run')).toBe('1 run');
+  expect(plural(0, 'run')).toBe('0 runs');
+  expect(plural(12, 'environment')).toBe('12 environments');
+});
+
+test('a tally counts each word in the order given and leaves out the ones that did not occur', () => {
+  const words = { fail: 'failed', inconclusive: 'inconclusive', skip: 'skipped' };
+  expect(tally(['skip', 'fail', 'skip'], words)).toBe('1 failed, 2 skipped');
+  expect(tally([], words)).toBe('');
+});
+
+test('a cost that was not recorded is a dash, never $0.00', () => {
+  expect(formatCost(null)).toBe('-');
+  expect(formatCost(undefined)).toBe('-');
+  // A recorded zero is a real zero.
+  expect(formatCost(0)).toBe('$0.00');
+});
+
+test('cost keeps cents, and the digits of a cost below a cent', () => {
+  expect(formatCost(1.5)).toBe('$1.50');
+  expect(formatCost(1234.567)).toBe('$1,234.57');
+  expect(formatCost(0.0042)).toBe('$0.0042');
+});
+
+test('tokens are compact, and missing tokens are a dash, never 0', () => {
+  expect(formatTokens(null)).toBe('-');
+  expect(formatTokens(undefined)).toBe('-');
+  expect(formatTokens(0)).toBe('0');
+  expect(formatTokens(950)).toBe('950');
+  expect(formatTokens(12_345)).toBe('12.3K');
+  expect(formatTokens(1_250_000)).toBe('1.3M');
+});
+
+test('total tokens add the disjoint categories and leave reasoning inside output', () => {
+  const usage = {
+    input_tokens: 100,
+    output_tokens: 40,
+    cache_read_tokens: 10,
+    cache_write_tokens: 5,
+    reasoning_tokens: 30,
+  };
+  expect(totalTokens(usage)).toBe(155);
+  expect(totalTokens(null)).toBeNull();
+  expect(totalTokens(undefined)).toBeNull();
+});

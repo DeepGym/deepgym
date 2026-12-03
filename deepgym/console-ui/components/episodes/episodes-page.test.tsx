@@ -230,6 +230,7 @@ test('replaying an episode without a verdict shows its error and result output, 
       sandbox_id: 'error',
       reward_components: null,
       error_type: 'provider_error',
+      has_verdict: false,
       cases: null,
     },
   };

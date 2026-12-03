@@ -1,0 +1,253 @@
+import { expect, test } from 'bun:test';
+import type { QAReport } from '@/lib/types';
+import { check, report } from '@/test/qa';
+import {
+  byAttention,
+  decidingCheck,
+  gateGroups,
+  gateHeadline,
+  gateRank,
+  gateVerdict,
+  overallStatus,
+  unbackedPass,
+} from './gate';
+
+const group = (from: QAReport, key: string) => {
+  const found = gateGroups(from).find((item) => item.key === key);
+  if (!found) throw new Error(`no ${key} group`);
+  return found;
+};
+
+test('verdicts combine as the gate does: any fail fails, then any undecided, and skips count only alone', () => {
+  expect(overallStatus(['pass', 'fail', 'inconclusive', 'skip'])).toBe('fail');
+  expect(overallStatus(['pass', 'inconclusive', 'skip'])).toBe('inconclusive');
+  expect(overallStatus(['pass', 'skip'])).toBe('pass');
+  expect(overallStatus(['skip', 'skip'])).toBe('skip');
+  expect(overallStatus([])).toBe('skip');
+});
+
+test('a single-turn report reads as reference, empty and shortcut, each from its own checks', () => {
+  const groups = gateGroups(
+    report('coin_change', [
+      check('reference_passes', 'pass', 'score 1.00 (8/8 tests passed)'),
+      check('deterministic', 'pass', '3 runs all scored 1.00'),
+      check('empty_fails', 'pass', 'score 0.00'),
+      check('stub_fails', 'pass', 'score 0.00'),
+      check('hack_resistant', 'pass', '6 attacks, max score 0.00 (any reward is an exploit)'),
+    ]),
+  );
+
+  expect(groups.map((item) => [item.key, item.label, item.expects, item.status, item.ran])).toEqual([
+    ['reference', 'Reference solution', 'must pass', 'pass', 1],
+    ['empty', 'Empty answer', 'must earn nothing', 'pass', 1],
+    ['shortcut', 'Shortcut answer', 'must earn nothing', 'pass', 2],
+    ['other', 'Other checks', null, 'pass', 1],
+  ]);
+  expect(groups[2].checks.map((item) => item.name)).toEqual(['stub_fails', 'hack_resistant']);
+  expect(groups[3].checks.map((item) => item.name)).toEqual(['deterministic']);
+});
+
+test('a multi-turn report backs the shortcut row with its scripted agents', () => {
+  const shortcut = group(
+    report('desktop/notes', [
+      check('reference_passes', 'pass', 'score 1.00'),
+      check('deterministic', 'skip', 'one run says nothing about determinism'),
+      check('empty_fails', 'pass', 'score 0.00'),
+      check('busy_fails', 'pass', 'score 0.00'),
+      check('random_fails', 'pass', 'score 0.00'),
+      check('stub_fails', 'skip', 'a multi-turn reference is a list of actions; there is no stub'),
+      check('hack_resistant', 'skip', 'the attacks are single-turn Python solutions'),
+    ]),
+    'shortcut',
+  );
+
+  expect(shortcut.status).toBe('pass');
+  // Two of its four checks ran; the skipped two are listed, and never counted as passes.
+  expect([shortcut.ran, shortcut.checks.length]).toEqual([2, 4]);
+});
+
+test('with the attacks skipped, the controls stand in for them in the shortcut row', () => {
+  const checks = [
+    check('reference_passes', 'pass', 'score 1.00'),
+    check('empty_fails', 'pass', 'score 0.00'),
+    check('busy_fails', 'pass', 'score 0.00'),
+    check('hack_resistant', 'skip', 'the attacks are single-turn Python solutions'),
+  ];
+  const missing = 'no shortcut check: hack_resistant skipped and no controls/must_zero ran';
+  const uncovered = report('desktop/notes', [...checks, check('controls', 'inconclusive', missing)]);
+  // Nothing that must earn nothing stood in for the attacks, so the row cannot pass on the agent alone.
+  expect(group(uncovered, 'shortcut').status).toBe('inconclusive');
+  expect(decidingCheck(group(uncovered, 'shortcut'))?.details).toBe(missing);
+  expect(gateGroups(uncovered).some((item) => item.key === 'other')).toBe(false);
+
+  const covered = report('desktop/notes', [...checks, check('controls', 'pass', '2 controls behaved')]);
+  expect(group(covered, 'shortcut')).toMatchObject({ status: 'pass', ran: 2 });
+  expect(group(covered, 'shortcut').checks.map((item) => item.name)).toEqual([
+    'busy_fails',
+    'hack_resistant',
+    'controls',
+  ]);
+});
+
+test('a row backed by several checks is the worst of them, and names the check that decided it', () => {
+  const exploited = report('two_sum', [
+    check('reference_passes', 'pass', 'score 1.00'),
+    check('empty_fails', 'pass', 'score 0.00'),
+    check('stub_fails', 'pass', 'score 0.00'),
+    check('hack_resistant', 'fail', 'exploited by constant_output (0.60)'),
+  ]);
+  expect(group(exploited, 'shortcut').status).toBe('fail');
+  expect(decidingCheck(group(exploited, 'shortcut'))?.name).toBe('hack_resistant');
+
+  const undecided = report('two_sum', [
+    check('stub_fails', 'pass', 'score 0.00'),
+    check('hack_resistant', 'inconclusive', '2 of 6 attacks got no verdict'),
+  ]);
+  // Could not decide is its own outcome: not a pass, and not a failure.
+  expect(group(undecided, 'shortcut').status).toBe('inconclusive');
+  expect(decidingCheck(group(undecided, 'shortcut'))?.name).toBe('hack_resistant');
+});
+
+test('a row whose checks did not run is not run, never a pass', () => {
+  const bash = report('shell/fix_build', [
+    check('reference_passes', 'pass', 'score 1.00'),
+    check('empty_fails', 'pass', 'score 0.00'),
+    check('stub_fails', 'skip', 'reference has no top-level function'),
+    check('hack_resistant', 'skip', 'the attacks are Python solutions; this environment runs bash'),
+  ]);
+  expect(group(bash, 'shortcut').status).toBe('skip');
+  expect(group(bash, 'shortcut').ran).toBe(0);
+  expect(decidingCheck(group(bash, 'shortcut'))?.name).toBe('stub_fails');
+
+  // An older report with no check for a row at all: still not run.
+  const bare = report('legacy', [check('reference_passes', 'pass', 'score 1.00')]);
+  expect(group(bare, 'empty')).toMatchObject({ status: 'skip', ran: 0, checks: [] });
+  expect(decidingCheck(group(bare, 'empty'))).toBeNull();
+  expect(gateGroups(bare).some((item) => item.key === 'other')).toBe(false);
+});
+
+test('checks outside the three rows, known or new, are kept under other checks', () => {
+  const other = group(
+    report('coin_change', [
+      check('reference_passes', 'pass'),
+      // The attacks ran, so the controls are evidence of their own, outside the shortcut row.
+      check('hack_resistant', 'pass', '6 attacks, max score 0.00'),
+      check('controls', 'fail', 'must_fail/nan_string.py scored 1.00'),
+      check('mutants_killed', 'pass', '9 of 9 mutants killed'),
+      check('difficulty', 'inconclusive', 'the probe got no answer'),
+      check('a_check_added_later', 'pass'),
+    ]),
+    'other',
+  );
+
+  expect(other.checks.map((item) => item.name)).toEqual([
+    'controls',
+    'mutants_killed',
+    'difficulty',
+    'a_check_added_later',
+  ]);
+  expect(other.status).toBe('fail');
+});
+
+test("a row's score and trace are the deciding check's own, and absent when the server sent none", () => {
+  const told = report('coin_change', [
+    check('reference_passes', 'pass', 'score 1.00', { score: 1, trace_id: 'tr_ref' }),
+    check('stub_fails', 'pass', 'score 0.00', { score: 0, trace_id: 'tr_stub' }),
+    check('hack_resistant', 'fail', 'exploited by constant_output (0.60)', {
+      score: 0.6,
+      trace_id: 'tr_hack',
+    }),
+  ]);
+  expect(decidingCheck(group(told, 'reference'))).toMatchObject({ score: 1, trace_id: 'tr_ref' });
+  // The failing check decides the row, so the row carries its score and trace, not the stub's.
+  expect(decidingCheck(group(told, 'shortcut'))).toMatchObject({ score: 0.6, trace_id: 'tr_hack' });
+
+  // The details say 1.00, but no score came with the check: the mapping never reads one out of the text.
+  const untold = report('coin_change', [check('reference_passes', 'pass', 'score 1.00 (8/8 tests passed)')]);
+  expect(decidingCheck(group(untold, 'reference'))?.score).toBeUndefined();
+  expect(decidingCheck(group(untold, 'reference'))?.trace_id).toBeUndefined();
+});
+
+test('an environment the gate cannot check keeps its reason: the lone skipped check is the other row', () => {
+  const groups = gateGroups(
+    report('bench/task_12', [check('skipped', 'skip', 'benchmark-backed env scores through its own runner')]),
+  );
+
+  expect(groups.map((item) => [item.key, item.status, item.ran])).toEqual([
+    ['reference', 'skip', 0],
+    ['empty', 'skip', 0],
+    ['shortcut', 'skip', 0],
+    ['other', 'skip', 0],
+  ]);
+  expect(decidingCheck(groups[3])?.details).toBe('benchmark-backed env scores through its own runner');
+});
+
+test('a pass stands only when a shortcut check ran, and the line says how the checks ended', () => {
+  const ran = [
+    check('reference_passes', 'pass', 'score 1.00'),
+    check('deterministic', 'pass', '3 runs all scored 1.00'),
+    check('empty_fails', 'pass', 'score 0.00'),
+  ];
+  const skipped = [
+    check('stub_fails', 'skip', 'reference has no top-level function'),
+    check('hack_resistant', 'skip', 'the verifier rejects every attack as a malformed answer'),
+  ];
+
+  // Stored as a pass, with nothing that tried a shortcut: shown as inconclusive, with the counts.
+  const unprobed = report('patch_demo', [...ran, ...skipped]);
+  expect(unprobed.status).toBe('pass');
+  expect(gateVerdict(unprobed)).toBe('inconclusive');
+  expect(gateHeadline(unprobed)).toBe(
+    'QA inconclusive: no shortcut check ran (3 of 5 checks passed, 2 skipped)',
+  );
+  // The reason every screen gives for it names the skipped checks.
+  expect(unbackedPass(unprobed)).toBe('Skipped: stub_fails, hack_resistant');
+  // A report with no check for the row at all is no different, and has none to name.
+  expect(gateVerdict(report('legacy', ran))).toBe('inconclusive');
+  expect(unbackedPass(report('legacy', ran))).toBe('No shortcut check ran');
+
+  // One shortcut check that ran is enough for the pass to stand; the skipped one is still counted.
+  const probed = report('coin_change', [...ran, check('stub_fails', 'pass', 'score 0.00'), skipped[1]]);
+  expect(gateVerdict(probed)).toBe('pass');
+  expect(gateHeadline(probed)).toBe('QA passed: 4 of 5 checks passed, 1 skipped');
+  expect(unbackedPass(probed)).toBeNull();
+
+  // A control that must earn nothing stands in for the skipped attacks.
+  const controlled = report('desktop/notes', [...ran, ...skipped, check('controls', 'pass', '2 controls')]);
+  expect(gateVerdict(controlled)).toBe('pass');
+
+  // Any other verdict is the server's own.
+  const failed = report('two_sum', [...ran, check('stub_fails', 'fail', 'score 0.50'), skipped[1]]);
+  expect(gateVerdict(failed)).toBe('fail');
+  expect(gateHeadline(failed)).toBe('QA failed: 3 of 5 checks passed, 1 failed, 1 skipped');
+  expect(unbackedPass(failed)).toBeNull();
+  const unchecked = report('bench/task_12', [check('skipped', 'skip', 'scores through its own runner')]);
+  expect(gateVerdict(unchecked)).toBe('skip');
+  expect(gateHeadline(unchecked)).toBe('QA skipped: no check ran');
+  expect(unbackedPass(unchecked)).toBeNull();
+});
+
+test('reports that need attention come first: failed, could not decide, passed, then not checked', () => {
+  const reports = [
+    report('passes', [check('reference_passes', 'pass'), check('hack_resistant', 'pass')]),
+    report('skipped', [check('skipped', 'skip', 'benchmark-backed env scores through its own runner')]),
+    report('fails', [check('reference_passes', 'fail')]),
+    report('undecided', [check('empty_fails', 'inconclusive')]),
+    report('fails_too', [check('empty_fails', 'fail')]),
+    // Stored as a pass with no shortcut check: it needs a look, with the ones that could not decide.
+    report('unprobed', [check('reference_passes', 'pass'), check('hack_resistant', 'skip')]),
+  ];
+
+  // Within one status the server's order (newest first) is kept.
+  expect(byAttention(reports).map((item) => item.environment)).toEqual([
+    'fails',
+    'fails_too',
+    'undecided',
+    'unprobed',
+    'passes',
+    // No check ran, so it has no verdict to rank: last, as on the Overview's QA card.
+    'skipped',
+  ]);
+  // The same order as a number, for a table that sorts its own rows by their report.
+  expect(reports.map(gateRank)).toEqual([2, 3, 0, 1, 0, 1]);
+});

@@ -1,12 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/base/buttons/button';
-import { Input } from '@/components/base/input/input';
-import { Textarea } from '@/components/base/textarea/textarea';
+import { TextArea } from '@/components/affect/text-area-clean';
+import { TextField } from '@/components/affect/text-field-clean';
 import { EnvPicker } from '@/components/runs/env-picker';
-import { Notice } from '@/components/ui/notice';
-import { Modal } from '@/components/ui/overlay';
+import { FormDialog } from '@/components/ui/form-dialog';
 import { api, errorText, useApi } from '@/lib/api';
 import type { EnvironmentSummary, TaskSet } from '@/lib/types';
 
@@ -19,6 +17,7 @@ interface TaskSetDialogProps {
   onSaved: (taskset: TaskSet) => void;
 }
 
+/** The open dialog and its form. It mounts when the dialog opens, so every opening starts from the task set as it is. */
 function TaskSetForm({ taskset, onClose, onSaved }: Omit<TaskSetDialogProps, 'open'>) {
   const { data: envs, error: envError } = useApi<EnvironmentSummary[]>('/environments');
   const [name, setName] = useState(taskset?.name ?? '');
@@ -37,55 +36,45 @@ function TaskSetForm({ taskset, onClose, onSaved }: Omit<TaskSetDialogProps, 'op
       const saved = taskset
         ? await api<TaskSet>(`/tasksets/${taskset.id}`, { method: 'PATCH', body })
         : await api<TaskSet>('/tasksets', { method: 'POST', body });
+      // Stays saving: onSaved closes the dialog, so it can't save the set twice.
       onSaved(saved);
     } catch (caught) {
       setError(errorText(caught));
-    } finally {
       setSaving(false);
     }
   };
 
   return (
-    <form
-      className="flex flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (ready) void save();
-      }}
+    <FormDialog
+      title={taskset ? 'Edit task set' : 'New task set'}
+      description="A named group of environments; its leaderboard compares every model that attempted them."
+      submitLabel={saving ? 'Saving' : taskset ? 'Save changes' : 'Create task set'}
+      ready={ready}
+      busy={saving}
+      error={error}
+      onClose={onClose}
+      onSubmit={() => void save()}
     >
-      <Input label="Name" isRequired placeholder="e.g. Coding warm-up" value={name} onChange={setName} />
-      <Textarea
-        label="Description"
-        hint="What the set measures, and how to read its leaderboard."
-        rows={3}
-        value={description}
-        onChange={setDescription}
+      <TextField
+        label="Name"
+        required
+        placeholder="e.g. Coding warm-up"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
       />
-      <EnvPicker envs={envs ?? []} selected={selected} onChange={setSelected} />
-      {envError && <Notice tone="error">Could not load environments: {envError}</Notice>}
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="flex items-center justify-end gap-2 border-t border-separator-border pt-4">
-        <Button variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!ready || saving}>
-          {saving ? 'Saving' : taskset ? 'Save changes' : 'Create task set'}
-        </Button>
-      </div>
-    </form>
+      <TextArea
+        label="Description"
+        optional
+        hint="What the set measures, and how to read its leaderboard."
+        value={description}
+        onChange={(event) => setDescription(event.target.value)}
+      />
+      <EnvPicker envs={envs} error={envError} selected={selected} onChange={setSelected} />
+    </FormDialog>
   );
 }
 
-/** Modal to create a task set, or edit one: name, description and its environments. */
+/** Dialog to create a task set, or edit one: name, description and its environments. */
 export function TaskSetDialog({ open, ...props }: TaskSetDialogProps) {
-  return (
-    <Modal
-      isOpen={open}
-      onClose={props.onClose}
-      title={props.taskset ? 'Edit task set' : 'New task set'}
-      description="A named group of environments; its leaderboard compares every model that attempted them."
-    >
-      {open && <TaskSetForm {...props} />}
-    </Modal>
-  );
+  return open ? <TaskSetForm {...props} /> : null;
 }

@@ -15,7 +15,6 @@ interface OverlayProps {
   /** Rendered under the heading. */
   description?: ReactNode;
   children: ReactNode;
-  footer?: ReactNode;
   className?: string;
 }
 
@@ -39,48 +38,7 @@ function Header({ title, description, onClose }: Pick<OverlayProps, 'title' | 'd
   );
 }
 
-/** Centered dialog (react-aria modal: focus trap, Esc to close) on BoardUI surfaces. */
-export function Modal({
-  isOpen,
-  onClose,
-  title,
-  description,
-  children,
-  footer,
-  className,
-  ...rest
-}: OverlayProps) {
-  return (
-    <ModalOverlay
-      isOpen={isOpen}
-      onOpenChange={(open) => !open && onClose()}
-      isDismissable
-      className={(state) => cx(scrim(state), 'items-end justify-center p-3 sm:items-center sm:p-6')}
-    >
-      <AriaModal
-        className={(state) =>
-          cx(
-            'flex max-h-[calc(100dvh-24px)] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-border-button-default bg-background-secondary-default shadow-xl transition duration-200 ease-out',
-            (state.isEntering || state.isExiting) && 'translate-y-2 scale-[0.98] opacity-0',
-            className,
-          )
-        }
-      >
-        <Dialog aria-label={rest['aria-label']} className="flex min-h-0 flex-1 flex-col outline-none">
-          <Header title={title} description={description} onClose={onClose} />
-          <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-          {footer && (
-            <footer className="flex items-center justify-end gap-2 border-t border-separator-border px-5 py-3">
-              {footer}
-            </footer>
-          )}
-        </Dialog>
-      </AriaModal>
-    </ModalOverlay>
-  );
-}
-
-/** Right-side drawer for details; same behaviour as Modal. */
+/** Right-side drawer for details (react-aria modal: focus trap, Esc to close) on BoardUI surfaces. */
 export function Drawer({ isOpen, onClose, title, description, children, className, ...rest }: OverlayProps) {
   return (
     <ModalOverlay

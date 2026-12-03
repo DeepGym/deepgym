@@ -1,5 +1,7 @@
 /** Display helpers shared by tables and detail views. */
 
+import type { Usage } from './types';
+
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto', style: 'short' });
 const STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['day', 86_400],
@@ -16,13 +18,13 @@ export function timeAgo(iso: string, now = Date.now()): string {
   return 'just now';
 }
 
-/** Compact duration: 840ms, 3.2s, 4m 05s. */
+/** Compact duration: 840ms, 3.2s, 4m 05s. Rounded before it is split, so it never reads "60.0s" or "4m 60s". */
 export function formatDuration(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return '-';
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const minutes = Math.floor(ms / 60_000);
-  return `${minutes}m ${String(Math.round((ms % 60_000) / 1000)).padStart(2, '0')}s`;
+  if (ms < 999.5) return `${Math.round(ms)}ms`;
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
 /** Score with two decimals, or a dash when unknown. */
@@ -30,13 +32,57 @@ export function formatScore(score: number | null | undefined): string {
   return score === null || score === undefined ? '-' : score.toFixed(2);
 }
 
-/** A fraction in [0, 1] as a whole percent, or a dash when unknown. */
+/**
+ * A fraction in [0, 1] as a whole percent, or a dash when unknown. A fraction that is not quite 0
+ * or 1 never rounds to "0%" or "100%", which would say that none or all did: it reads "<1%" or ">99%".
+ */
 export function formatPercent(fraction: number | null): string {
-  return fraction === null ? '-' : `${Math.round(fraction * 100)}%`;
+  if (fraction === null) return '-';
+  const percent = Math.round(fraction * 100);
+  if (percent === 0 && fraction > 0) return '<1%';
+  if (percent === 100 && fraction < 1) return '>99%';
+  return `${percent}%`;
+}
+
+const cents = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const subCent = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumSignificantDigits: 2,
+});
+
+/** Cost in US dollars, keeping the digits of a cost below a cent; a dash when it was not recorded. */
+export function formatCost(usd: number | null | undefined): string {
+  if (usd === null || usd === undefined) return '-';
+  return (usd > 0 && usd < 0.01 ? subCent : cents).format(usd);
+}
+
+const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+
+/** Token count, compact above a thousand (12.3K, 1.3M); a dash when it was not recorded. */
+export function formatTokens(tokens: number | null | undefined): string {
+  return tokens === null || tokens === undefined ? '-' : compact.format(tokens);
+}
+
+/** Every token billed: the disjoint categories summed (reasoning is part of output); null when not recorded. */
+export function totalTokens(usage: Usage | null | undefined): number | null {
+  if (!usage) return null;
+  return usage.input_tokens + usage.output_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
 }
 
 /** A count with its noun, in the singular for exactly one: "1 run", "0 runs", "12 runs". */
 export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+/**
+ * Counts in words, e.g. "25 pass, 1 inconclusive, 5 skipped": every key of `words` that occurs in
+ * `keys`, in the order of `words`, with how often it occurs.
+ */
+export function tally<K extends string>(keys: K[], words: Record<K, string>): string {
+  const counts = Object.groupBy(keys, (key) => key);
+  return (Object.keys(words) as K[])
+    .flatMap((key) => (counts[key]?.length ? [`${counts[key].length} ${words[key]}`] : []))
+    .join(', ');
+}
 
 /** Case-insensitive match of `query` against any of `fields`. */
 export function matches(query: string, ...fields: (string | undefined)[]): boolean {

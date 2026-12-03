@@ -2,12 +2,12 @@
 
 import { RiArrowDownSLine } from '@remixicon/react';
 import { useId, useState } from 'react';
-import { Chip } from '@/components/base/badges/chip';
 import { Card } from '@/components/ui/card';
 import { Collapse } from '@/components/ui/collapse';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Notice, verdictTone } from '@/components/ui/notice';
 import { ScoreBar } from '@/components/ui/score-bar';
+import { formatScore, plural } from '@/lib/format';
 import type { RunResult } from '@/lib/types';
 import { verdictLine } from '@/lib/verdict';
 import { cx } from '@/utils/cx';
@@ -15,8 +15,14 @@ import { CasesTable } from './cases-table';
 
 const ROW = 'flex min-h-11 w-full items-center gap-3 border-t border-separator-border px-4 py-2';
 
+interface RewardComponentsProps {
+  components: Record<string, number>;
+  /** False when nothing judged the run: the values are what it left behind, shown without a score bar. */
+  graded?: boolean;
+}
+
 /** Each reward component the verifier reported, as a hairline row with its score bar. */
-export function RewardComponents({ components }: { components: Record<string, number> }) {
+export function RewardComponents({ components, graded = true }: RewardComponentsProps) {
   return (
     <ul aria-label="Reward components">
       {Object.entries(components).map(([name, value]) => (
@@ -24,7 +30,13 @@ export function RewardComponents({ components }: { components: Record<string, nu
           <span className="min-w-0 flex-1 font-mono text-body-2-medium break-all text-text-primary">
             {name}
           </span>
-          <ScoreBar score={value} />
+          {graded ? (
+            <ScoreBar score={value} />
+          ) : (
+            <span className="text-caption-1-medium text-text-tertiary tabular-nums">
+              {formatScore(value)}
+            </span>
+          )}
         </li>
       ))}
     </ul>
@@ -33,27 +45,43 @@ export function RewardComponents({ components }: { components: Record<string, nu
 
 /**
  * What the score is made of: each reward component the verifier reported, then its test
- * cases as a row with pass/fail counts that expands into per-case verdicts (open when the run failed).
+ * cases as a row with how many passed that expands into per-case verdicts (open when the run failed).
  * Verifiers report components as plain numbers, without weights or the cases behind them.
+ * The score is the verifier's alone: the cases are counted, never averaged into a second score.
+ * Without a verdict the result's score and pass are a placeholder 0 and fail, so they are never
+ * read: the same rows are diagnostics, with no score bar and no pass count.
  */
 export function ScoreBreakdown({ result }: { result: RunResult }) {
+  const graded = result.has_verdict;
   const cases = result.cases ?? [];
-  const failed = cases.filter((item) => !item.passed).length;
+  const passing = cases.filter((item) => item.passed).length;
   const components = result.reward_components ?? {};
-  const [open, setOpen] = useState(!result.passed);
+  const [open, setOpen] = useState(graded && !result.passed);
   const tableId = useId();
 
   return (
-    <Card title="Score breakdown" flush>
+    <Card title={graded ? 'Score breakdown' : 'Verifier diagnostics'} flush>
       <div className="px-4 pb-3">
-        <Notice tone={verdictTone(result.passed)}>
-          {verdictLine('Run', result.passed, failed, cases.length, 'case')}
-        </Notice>
+        {graded ? (
+          <Notice tone={verdictTone(result.passed)}>
+            {verdictLine('Run', result.passed, passing, cases.length, 'case')}
+            {/* A zero beside cases that passed needs its reason said. */}
+            {result.score === 0 &&
+              passing > 0 &&
+              `. The verifier gave no credit for the ${passing} that passed, so the score is ${formatScore(0)}.`}
+          </Notice>
+        ) : (
+          <Notice tone="neutral">
+            Not graded: anything below is what the run left behind before it stopped, not a score.
+          </Notice>
+        )}
       </div>
       {Object.keys(components).length === 0 && cases.length === 0 && (
-        <EmptyState title="This verifier reports no reward components or cases" />
+        <div className="px-4 pb-2">
+          <EmptyState title="This verifier reports no reward components or cases" />
+        </div>
       )}
-      <RewardComponents components={components} />
+      <RewardComponents components={components} graded={graded} />
       {cases.length > 0 && (
         <>
           <button
@@ -67,21 +95,10 @@ export function ScoreBreakdown({ result }: { result: RunResult }) {
             )}
           >
             <span className="font-mono text-body-2-medium text-text-primary">cases</span>
-            <ScoreBar score={cases.reduce((sum, item) => sum + item.score, 0) / cases.length} />
-            <span className="ms-auto flex flex-wrap items-center justify-end gap-1.5">
-              {cases.length > failed && (
-                <Chip variant="caption" color="lime">
-                  {cases.length - failed} pass
-                </Chip>
-              )}
-              {failed > 0 && (
-                <Chip variant="caption" color="rose">
-                  {failed} fail
-                </Chip>
-              )}
-              <span className="text-caption-1-medium text-text-secondary">
-                {cases.length} {cases.length === 1 ? 'case' : 'cases'}
-              </span>
+            <span className="ms-auto text-caption-1-medium text-text-secondary tabular-nums">
+              {graded && `${passing} of `}
+              {plural(cases.length, 'case')}
+              {graded && ' passed'}
             </span>
             <RiArrowDownSLine
               aria-hidden
@@ -93,7 +110,7 @@ export function ScoreBreakdown({ result }: { result: RunResult }) {
           </button>
           <Collapse open={open} id={tableId}>
             <div className="border-t border-separator-border">
-              <CasesTable cases={cases} />
+              <CasesTable cases={cases} graded={graded} />
             </div>
           </Collapse>
         </>

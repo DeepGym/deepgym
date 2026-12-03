@@ -1,112 +1,148 @@
 import { afterEach, expect, test } from 'bun:test';
 import { act } from 'react';
-import type { AttemptTotals, Leaderboard, LeaderboardRow, Solver } from '@/lib/types';
-import { cleanup, render, settle } from '@/test/dom';
-import { LeaderboardKpis } from './leaderboard-kpis';
+import type { Leaderboard } from '@/lib/types';
+import {
+  bodyRows,
+  cellTexts,
+  cleanup,
+  columnHeaders as heads,
+  render,
+  rowCells,
+  settle,
+  ZERO_OR_FAIL,
+} from '@/test/dom';
+import { board, modelA, pasted, reference, row, solver, totals } from '@/test/leaderboard';
 import { LeaderboardTable } from './leaderboard-table';
 
 afterEach(cleanup);
 
-const totals = (overrides: Partial<AttemptTotals> = {}): AttemptTotals => ({
-  attempts: 0,
-  judged: 0,
-  passed: 0,
-  mean_score: null,
-  mean_steps: null,
-  pass_at: [1, 3, 5, 10].map((k) => ({ k, value: null, environments: 0 })),
-  no_verdict: 0,
-  no_verdict_rate: null,
-  ...overrides,
-});
+/** What each row of the table says, as one string. */
+const rows = () => bodyRows().map((item) => item.textContent ?? '');
+const cells = (index: number) => cellTexts(bodyRows()[index]);
 
-const solver = (kind: Solver['kind'], model: string | null = null): Solver => ({
-  kind,
-  agent: kind === 'model' ? 'react' : null,
-  model,
-  id: JSON.stringify([kind, kind === 'model' ? 'react' : null, model]),
-});
+/** The cell of row `index` under the column headed `head`. */
+const cellAt = (index: number, head: string) => rowCells(bodyRows()[index])[heads().indexOf(head)];
 
-const row = (who: Solver, all: AttemptTotals, coin: AttemptTotals, web = totals()): LeaderboardRow => ({
-  solver: who,
-  totals: all,
-  environments_covered: [coin, web].filter((env) => env.attempts).length,
-  environments: [
-    { environment: 'coin_change', totals: coin },
-    { environment: 'cyber/web_path_traversal_toy', totals: web },
-  ],
-});
-
-/** model-a: 4 attempts, one without a verdict; pass@3 only from coin_change. */
-const modelA = row(
-  solver('model', 'model-a'),
-  totals({
-    attempts: 4,
-    judged: 3,
-    passed: 2,
-    mean_score: 2 / 3,
-    mean_steps: 1.25,
-    pass_at: [
-      { k: 1, value: 2 / 3, environments: 2 },
-      { k: 3, value: 1, environments: 1 },
-      { k: 5, value: null, environments: 0 },
-      { k: 10, value: null, environments: 0 },
-    ],
-    no_verdict: 1,
-    no_verdict_rate: 0.25,
-  }),
-  totals({ attempts: 3, judged: 3, passed: 2, mean_score: 2 / 3 }),
-  totals({ attempts: 1, no_verdict: 1, no_verdict_rate: 1 }),
-);
-const reference = row(
-  solver('reference'),
-  totals({ attempts: 1, judged: 1, passed: 1, mean_score: 1, no_verdict_rate: 0 }),
-  totals({ attempts: 1, judged: 1, passed: 1, mean_score: 1 }),
-);
-const pasted = row(
-  solver('pasted'),
-  totals({ attempts: 1, no_verdict: 1, no_verdict_rate: 1 }),
-  totals({ attempts: 1, no_verdict: 1, no_verdict_rate: 1 }),
-);
-const board: Leaderboard = { rows: [reference, modelA, pasted], unreadable_traces: 0 };
-
-const rows = () => [...document.querySelectorAll('tbody [role="row"]')].map((item) => item.textContent ?? '');
-
-test('ranks solvers with their metrics, console runs labelled as solutions, never as models', async () => {
+test('ranks solvers with their metrics, direct runs labelled as solutions, never as models', async () => {
   await render(<LeaderboardTable board={board} />);
 
   const [first, second, third] = rows();
   expect(rows()).toHaveLength(3);
-  expect(first).toContain('Reference solution');
+  expect(first).toContain('Reference solutiondirect runs');
   expect(first).toContain('1.00');
   expect(second).toContain('model-a');
   expect(second).toContain('react');
   expect(second).toContain('0.67');
   expect(second).toContain('67%'); // pass@1
-  expect(second).toContain('100%1/2 env'); // pass@3 averages one of two judged environments
+  expect(second).toContain('100%over 1 of 2'); // pass@3 averages one of two judged environments
   expect(second).toContain('1.3'); // mean steps
-  expect(second).toContain('2/2'); // environments covered
-  expect(second).toContain('25% (1)'); // no verdict
+  // Four attempts on both environments of the set, so the count stands alone; the reference ran on
+  // one of the two, and says so.
+  expect(cellAt(1, 'Attempts').textContent).toBe('4');
+  expect(cellAt(0, 'Attempts').textContent).toBe('11 of 2 environments');
+  expect(second).toContain('1 (25%)'); // no verdict: the count, then its share of the runs
   expect(third).toContain('Pasted solution');
-  expect(third).toContain('100% (1)');
+  expect(third).toContain('1 (100%)');
 });
 
-test('every metric header explains itself', async () => {
+test('models with no name recorded are told apart by their agents, each on a line of its own', async () => {
+  const agents = ['qa-control-reference', 'qa-control-empty-answer', 'qa-control-shortcut'];
+  const judged = totals({ attempts: 1, judged: 1, passed: 1, mean_score: 1 });
+  const unnamed = (agent: string) =>
+    row({ kind: 'model', agent, model: null, id: JSON.stringify(['model', agent, null]) }, judged, judged);
+  await render(<LeaderboardTable board={{ rows: agents.map(unnamed), unreadable_traces: 0 }} />);
+
+  for (const agent of agents) {
+    const line = document.querySelector(`[title="${agent}"]`);
+    expect(line?.textContent).toBe(agent);
+    // Under the model, in a column: no line of a fixed height for the agent to wrap out of.
+    const lines = line?.parentElement;
+    expect(lines?.firstElementChild?.textContent).toBe('model not recorded');
+    expect(lines?.className.split(' ')).toContain('flex-col');
+    expect(lines?.className).not.toMatch(/overflow-hidden|flex-wrap/);
+  }
+});
+
+test('a solver with nothing judged shows a dash for every rate and mean, and its unjudged attempts as a count apart', async () => {
   await render(<LeaderboardTable board={board} />);
 
-  const tips = [...document.querySelectorAll('button[aria-label^="About "]')].map((item) =>
-    item.getAttribute('aria-label'),
-  );
-  expect(tips).toEqual([
-    'About Mean score',
-    'About pass@1',
-    'About pass@3',
-    'About pass@5',
-    'About pass@10',
-    'About Steps',
-    'About Attempts',
-    'About Envs',
-    'About No verdict',
+  expect(cells(2)).toEqual([
+    // A pasted solution is not in the race, so it takes no rank.
+    'Show per-environment results.Pasted solutiondirect runs',
+    // pass@1 and pass@3
+    '-',
+    '-',
+    // mean score, then steps and cost: a direct run records neither
+    '-',
+    '-not recorded',
+    '-not recorded',
+    // One attempt, on one of the two environments.
+    '11 of 2 environments',
+    '1 (100%)',
   ]);
+  // Nothing was judged, so nothing reads as a zero rate, a zero score, a zero cost or a failure.
+  expect(rows()[2]).not.toMatch(ZERO_OR_FAIL);
+});
+
+test('a cost shows only when the server recorded one; a missing cost reads not recorded, never $0.00', async () => {
+  await render(<LeaderboardTable board={board} />);
+
+  expect(cellAt(1, 'Cost').textContent).toBe('$0.04');
+  expect(cellAt(0, 'Cost').textContent).toBe('-not recorded');
+  expect(document.body.textContent).not.toContain('$0.00');
+});
+
+test('only a model takes a rank; models with the same mean score share one, and one with nothing judged has none', async () => {
+  const model = (name: string, mean: number | null) => {
+    const judged = totals({ attempts: 1, judged: mean === null ? 0 : 1, mean_score: mean });
+    return row(solver('model', name), judged, judged);
+  };
+  const tied: Leaderboard = {
+    rows: [
+      reference,
+      model('model-a', 0.9),
+      model('model-b', 0.9),
+      model('model-c', 0.4),
+      pasted,
+      model('model-d', null),
+    ],
+    unreadable_traces: 0,
+  };
+  await render(<LeaderboardTable board={tied} />);
+
+  // The rank is what a row says first, after the words for a screen reader.
+  const ranks = rows().map((text) => text.replace('Show per-environment results.', '').match(/^\d*/)?.[0]);
+  // Two models tie for first, so the next one is third.
+  expect(ranks).toEqual(['', '1', '1', '3', '', '']);
+});
+
+test('a narrow leaderboard keeps the mean that orders its rows under each name, and none where nothing was judged', async () => {
+  await render(<LeaderboardTable board={board} />);
+
+  /** The line a narrow table shows under the name, hidden while the mean has its own column. */
+  const narrow = (index: number) => cellAt(index, 'Model').querySelector('.hidden');
+  expect(narrow(0)?.textContent).toBe('mean 1.00');
+  expect(narrow(1)?.textContent).toBe('mean 0.67');
+  expect(narrow(1)?.className).toContain('@max-[40rem]:block');
+  // Nothing judged the pasted solution: it has no mean, never "mean 0.00".
+  expect(narrow(2)).toBeNull();
+});
+
+test('a step count shows only when the server recorded one; a missing one reads not recorded, never 0', async () => {
+  await render(<LeaderboardTable board={board} />);
+
+  expect(cellAt(1, 'Steps').textContent).toBe('1.3');
+  expect(cellAt(0, 'Steps').textContent).toBe('-not recorded');
+});
+
+test('attempts without a verdict are counted in gray, never in yellow or red', async () => {
+  await render(<LeaderboardTable board={board} />);
+
+  const count = (index: number) => cellAt(index, 'No verdict').firstElementChild;
+  // model-a has one, the reference has none.
+  expect(count(1)?.className).toBe('text-verdict-none');
+  expect(count(0)?.className).toBe('text-text-tertiary');
+  expect(document.querySelector('tbody')?.innerHTML).not.toMatch(/yellow|amber|status-/);
 });
 
 test('a row expands to its per-environment results, and collapses again', async () => {
@@ -119,26 +155,19 @@ test('a row expands to its per-environment results, and collapses again', async 
   expect(rows()).toHaveLength(5);
   expect(rows()[2]).toContain('coin_change');
   expect(rows()[3]).toContain('cyber/web_path_traversal_toy');
-  expect(rows()[3]).toContain('100% (1)');
+  expect(rows()[3]).toContain('1 (100%)');
 
   await act(async () => modelRow.click());
   await settle();
   expect(rows()).toHaveLength(3);
 });
 
-test('says when nothing has attempted the set yet', async () => {
-  await render(<LeaderboardTable board={{ rows: [], unreadable_traces: 0 }} />);
+test('says when nothing has attempted the set yet, and shows loading before the board arrives', async () => {
+  const { rerender } = await render(<LeaderboardTable board={undefined} />);
+  expect(document.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe('Loading leaderboard');
+  expect(document.body.textContent).not.toContain('No attempts yet');
 
+  await rerender(<LeaderboardTable board={{ rows: [], unreadable_traces: 0 }} />);
   expect(document.body.textContent).toContain('No attempts yet');
-});
-
-test('the headline picks the best model, not the reference, and counts every attempt', async () => {
-  await render(<LeaderboardKpis board={board} />);
-
-  const text = document.body.textContent ?? '';
-  expect(text).toContain('Best mean score0.67model-a');
-  expect(text).toContain('Best pass@167%model-a');
-  expect(text).toContain('Best pass@10-needs 10 judged attempts');
-  expect(text).toContain('Attempts64 traced, 2 console runs');
-  expect(text).toContain('No verdict233% of attempts');
+  expect(document.querySelector('[role="status"]')).toBeNull();
 });

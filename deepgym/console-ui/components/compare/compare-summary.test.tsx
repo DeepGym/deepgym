@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import type { CompareReport } from '@/lib/types';
 import { NOTHING_COMPARED, REPORT } from '@/test/compare';
 import { button, cleanup, click, render, pageText as text } from '@/test/dom';
+import { GLOSSARY, renderExplained, tipOnFocus } from '@/test/glossary';
 import { CompareSummary } from './compare-summary';
 
 afterEach(cleanup);
@@ -74,6 +75,14 @@ test('runs with no verdict are counted by reason, apart from every rate', async 
   cleanup();
   await show({ ...REPORT, b: { ...REPORT.b, no_verdict: {} } });
   expect(text()).not.toContain('no verdict, counted');
+});
+
+test('each reason a run has no verdict says in its tooltip what it means', async () => {
+  await renderExplained(<CompareSummary report={REPORT} />);
+
+  expect(await tipOnFocus('verifier_error')).toBe(
+    `verifier_error: ${GLOSSARY.error_types.verifier_error.no_verdict}`,
+  );
 });
 
 test('with nothing compared there is no rate, no test and no zero', async () => {

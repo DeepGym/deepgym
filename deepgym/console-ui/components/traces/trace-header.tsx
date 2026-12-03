@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { gateVerdict, reportHref } from '@/components/qa/gate';
 import { CopyButton } from '@/components/ui/copy-button';
+import { ErrorTypeName } from '@/components/ui/explained-name';
 import { PageHeader } from '@/components/ui/page-header';
 import { JudgedScore, TraceStatusBadge, VerdictBadge } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
@@ -162,7 +163,13 @@ export function TraceHeader({ detail, tabs }: TraceHeaderProps) {
           {noVerdict && (
             // What a program printed can hold a path or a hash longer than the page: it breaks inside it.
             <p className="break-words text-body-2-regular text-text-secondary">
-              <span className="text-section-label text-text-tertiary">No verdict</span> {noVerdict}
+              <span className="text-section-label text-text-tertiary">No verdict</span>{' '}
+              {detail.status === 'complete' && detail.error_type && (
+                <>
+                  <ErrorTypeName errorType={detail.error_type} hasVerdict={detail.has_verdict} />:{' '}
+                </>
+              )}
+              {noVerdict}
             </p>
           )}
         </div>

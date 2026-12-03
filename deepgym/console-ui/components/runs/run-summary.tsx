@@ -1,10 +1,9 @@
-import { ExplainedName } from '@/components/ui/explained-name';
+import { ErrorTypeName } from '@/components/ui/explained-name';
 import { MetricStrip } from '@/components/ui/metric-strip';
 import { Stat } from '@/components/ui/stat';
 import { statusLabel } from '@/components/ui/status-badge';
 import { VerdictSwatch, type VerdictTone } from '@/components/ui/verdict-bar';
 import { formatDuration, formatScore } from '@/lib/format';
-import { errorWords, useGlossary } from '@/lib/glossary';
 import type { RunDetail } from '@/lib/types';
 
 /**
@@ -26,11 +25,8 @@ function standing(run: RunDetail): { word: string; tone?: VerdictTone } {
  * asked for when that is another word.
  */
 export function RunSummary({ run }: { run: RunDetail }) {
-  const glossary = useGlossary();
   const { word, tone } = standing(run);
-  const reason = run.error_type && (
-    <ExplainedName name={run.error_type} words={errorWords(glossary, run.error_type, run.has_verdict)} />
-  );
+  const reason = run.error_type && <ErrorTypeName errorType={run.error_type} hasVerdict={run.has_verdict} />;
   return (
     <MetricStrip>
       <Stat label="Verdict" value={word} mark={tone && <VerdictSwatch tone={tone} />} note={reason} />

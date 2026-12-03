@@ -221,9 +221,9 @@ export function noVerdictHint(row: TraceRow): string | null {
 const REASON_LINE_MAX = 100;
 
 /**
- * The same reason under a label that already says "No verdict": the error type, then the start of
- * what the result said of it (`output`, e.g. "model unreachable: HTTP 503") when it said
- * anything. A verifier can print pages, so the reason quotes the first line up to
+ * The same reason under a label that already says "No verdict", for the page to put after the
+ * error type: the start of what the result said (`output`, e.g. "model unreachable: HTTP 503")
+ * when it said anything. A verifier can print pages, so the reason quotes the first line up to
  * `REASON_LINE_MAX` characters and counts the rest: the Grade tab shows the output whole.
  */
 export function noVerdictReason(row: TraceRow, output?: string | null): string | null {
@@ -239,7 +239,7 @@ export function noVerdictReason(row: TraceRow, output?: string | null): string |
     rest.length > 0 && plural(rest.length, 'more line'),
   ].filter(Boolean);
   const more = left.length > 0 ? ` (${left.join(' and ')} on the Grade tab)` : '';
-  return `${row.error_type}: ${said || UNJUDGED}${more}`;
+  return `${said || UNJUDGED}${more}`;
 }
 
 export interface LogSection {

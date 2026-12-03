@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 import { Button } from '@/components/affect/button-clean';
 import { Collapse } from '@/components/ui/collapse';
+import { ErrorTypeName } from '@/components/ui/explained-name';
 import { InfoTip } from '@/components/ui/info-tip';
 import { MetricStrip } from '@/components/ui/metric-strip';
 import { Notice } from '@/components/ui/notice';
@@ -38,7 +39,10 @@ function TaskNames({ tasks }: { tasks: string[] }) {
   );
 }
 
-/** One side's runs that finished without a verdict, by reason. They are in no rate, and never a failure. */
+/**
+ * One side's runs that finished without a verdict, by reason, each explained. They are in no rate,
+ * and never a failure.
+ */
 function NoVerdict({ label, side }: { label: 'A' | 'B'; side: CompareSide }) {
   const reasons = Object.entries(side.no_verdict);
   const count = reasons.reduce((sum, [, runs]) => sum + runs, 0);
@@ -48,7 +52,7 @@ function NoVerdict({ label, side }: { label: 'A' | 'B'; side: CompareSide }) {
       {label} {formatCount(count)} of {plural(side.attempts, 'run')}
       {reasons.map(([reason, runs]) => (
         <span key={reason}>
-          , <span className="font-mono">{reason}</span> {formatCount(runs)}
+          , <ErrorTypeName errorType={reason} hasVerdict={false} /> {formatCount(runs)}
         </span>
       ))}
     </span>

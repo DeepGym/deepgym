@@ -1,6 +1,5 @@
 import { Badge, type BadgeTone } from '@/components/affect/badge-clean';
 import { formatPercent, formatScore } from '@/lib/format';
-import { errorWords, useGlossary } from '@/lib/glossary';
 import type {
   EnvKind,
   EpisodeStatus,
@@ -13,7 +12,7 @@ import type {
 } from '@/lib/types';
 import { scoreTone, type Tone } from '@/lib/verdict';
 import { cx } from '@/utils/cx';
-import { ExplainedName } from './explained-name';
+import { ErrorTypeName } from './explained-name';
 
 type Status = RunStatus | JobStatus | EpisodeStatus;
 
@@ -108,7 +107,6 @@ export function VerdictBadge({
   partial?: boolean;
   inLink?: boolean;
 }) {
-  const glossary = useGlossary();
   const badge =
     verdict.has_verdict === false ? (
       <NoVerdictBadge />
@@ -121,9 +119,10 @@ export function VerdictBadge({
   return (
     <span className={cx('inline-flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap', TABLE_CAP)}>
       {badge}
-      <ExplainedName
-        name={verdict.error_type}
-        words={inLink ? undefined : errorWords(glossary, verdict.error_type, verdict.has_verdict)}
+      <ErrorTypeName
+        errorType={verdict.error_type}
+        hasVerdict={verdict.has_verdict}
+        inLink={inLink}
         cut
         className="text-caption-1-medium text-text-secondary"
       />

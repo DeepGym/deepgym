@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Tooltip } from '@/components/affect/tooltip-clean';
+import { checkWords, countedErrorWords, errorWords, useGlossary } from '@/lib/glossary';
 import { cx } from '@/utils/cx';
 import { RowControl } from './data-table';
 
@@ -65,4 +66,40 @@ export function ExplainedName({ name, words, cut = false, className }: Explained
       </Tooltip>
     </RowControl>
   );
+}
+
+/** How a name shows, whatever it explains. */
+interface Shown extends Pick<ExplainedNameProps, 'cut' | 'className'> {
+  /** Inside a link, where no control may go: the name alone. */
+  inLink?: boolean;
+}
+
+interface ErrorTypeNameProps extends Shown {
+  errorType: string;
+  /**
+   * The record's own, which picks its words (`errorWords`): null while that is not known. For a
+   * count of records with a verdict and without, `'counted'`: both meanings (`countedErrorWords`).
+   */
+  hasVerdict: boolean | null | 'counted';
+}
+
+/**
+ * The error type a record ended with, explained for a record with its verdict or without one, or
+ * for a count of both.
+ */
+export function ErrorTypeName({ errorType, hasVerdict, inLink = false, ...shown }: ErrorTypeNameProps) {
+  const glossary = useGlossary();
+  const words = inLink
+    ? undefined
+    : hasVerdict === 'counted'
+      ? countedErrorWords(glossary, errorType)
+      : errorWords(glossary, errorType, hasVerdict);
+  return <ExplainedName name={errorType} words={words} {...shown} />;
+}
+
+/** A QA check's name, with what it checks. */
+export function CheckName({ name, inLink = false, ...shown }: Shown & { name: string }) {
+  const glossary = useGlossary();
+  const words = inLink ? undefined : checkWords(glossary, name);
+  return <ExplainedName name={name} words={words} {...shown} />;
 }

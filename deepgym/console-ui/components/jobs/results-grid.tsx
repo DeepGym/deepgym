@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useId } from 'react';
 import { HoverCard } from '@/components/affect/hover-card-clean';
+import { ErrorTypeName } from '@/components/ui/explained-name';
 import { NameLine } from '@/components/ui/name-column';
 import { JudgedScore, NoVerdictCount, RunVerdictBadge, statusLabel } from '@/components/ui/status-badge';
 import { formatDuration, formatPercent, formatScore } from '@/lib/format';
@@ -21,14 +22,21 @@ export function episodeTitle(episode: JobEpisode): string {
 }
 
 /**
- * A run's error type and message on one line, or nothing when it has neither. Red is for a graded
- * run that failed: a run nothing judged did not fail. `className` is for layout.
+ * A run's error type and message on one line, or nothing when it has neither; the type explains
+ * itself. Red is for a graded run that failed: a run nothing judged did not fail. `className` is
+ * for layout.
  */
 export function EpisodeError({ episode, className }: { episode: JobEpisode; className?: string }) {
-  const error = [episode.error_type, episode.error].filter(Boolean).join(': ');
-  if (!error) return null;
+  const { error_type: type, error } = episode;
+  if (!type && !error) return null;
   const tone = episode.has_verdict === false ? 'text-text-secondary' : 'text-text-error-primary';
-  return <span className={cx(className, tone)}>{error}</span>;
+  return (
+    <span className={cx(className, tone)}>
+      {type && <ErrorTypeName errorType={type} hasVerdict={episode.has_verdict} />}
+      {type && error && ': '}
+      {error}
+    </span>
+  );
 }
 
 /**

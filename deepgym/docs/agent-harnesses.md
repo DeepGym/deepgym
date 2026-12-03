@@ -507,17 +507,22 @@ from the package directory:
 DEEPGYM_LIVE_AGENTS=1 DEEPGYM_AGENT_MODEL=claude-opus-5-5 python -m pytest tests/agents/test_live.py::test_anthropic_itop_snapshot -q -s
 ```
 
-The CLI smoke is independently gated by `DEEPGYM_LIVE_CLI_AGENTS=1`. Set
-`DEEPGYM_CLI_SNAPSHOT` to your trusted snapshot with the supported CLIs already
+The CLI smoke is independently gated by `DEEPGYM_LIVE_CLI_AGENTS=1`. It runs on
+Daytona or on E2B. Set `DEEPGYM_CLI_SNAPSHOT` to your trusted Daytona snapshot, or
+`DEEPGYM_CLI_TEMPLATE` to your trusted E2B template, with the supported CLIs already
 installed. It creates a unique file through the model's tools, then verifies its
 exact contents after process teardown; no iTop credentials are needed. The test
-explicitly enables `cli_provider_egress` and model-readable credentials. With
-`DAYTONA_API_KEY` and the corresponding provider key exported, run either test:
+explicitly enables `cli_provider_egress` and model-readable credentials. With the
+sandbox provider's key (`DAYTONA_API_KEY` or `E2B_API_KEY`) and the corresponding
+model provider key exported, run any of these:
 
 ```bash
-DEEPGYM_LIVE_CLI_AGENTS=1 DEEPGYM_CLI_SNAPSHOT="$YOUR_CLI_SNAPSHOT" DEEPGYM_CLAUDE_MODEL="$YOUR_CLAUDE_MODEL" python -m pytest 'tests/agents/test_live.py::test_cli_snapshot_roundtrip[anthropic]' -q -s
-DEEPGYM_LIVE_CLI_AGENTS=1 DEEPGYM_CLI_SNAPSHOT="$YOUR_CLI_SNAPSHOT" DEEPGYM_CODEX_MODEL="$YOUR_CODEX_MODEL" python -m pytest 'tests/agents/test_live.py::test_cli_snapshot_roundtrip[openai]' -q -s
+DEEPGYM_LIVE_CLI_AGENTS=1 DEEPGYM_CLI_SNAPSHOT="$YOUR_CLI_SNAPSHOT" DEEPGYM_CLAUDE_MODEL="$YOUR_CLAUDE_MODEL" python -m pytest 'tests/agents/test_live.py::test_cli_snapshot_roundtrip[daytona-anthropic]' -q -s
+DEEPGYM_LIVE_CLI_AGENTS=1 DEEPGYM_CLI_SNAPSHOT="$YOUR_CLI_SNAPSHOT" DEEPGYM_CODEX_MODEL="$YOUR_CODEX_MODEL" python -m pytest 'tests/agents/test_live.py::test_cli_snapshot_roundtrip[daytona-openai]' -q -s
+DEEPGYM_LIVE_CLI_AGENTS=1 DEEPGYM_CLI_TEMPLATE="$YOUR_CLI_TEMPLATE" DEEPGYM_CLAUDE_MODEL="$YOUR_CLAUDE_MODEL" python -m pytest 'tests/agents/test_live.py::test_cli_snapshot_roundtrip[e2b-anthropic]' -q -s
+DEEPGYM_LIVE_CLI_AGENTS=1 DEEPGYM_CLI_TEMPLATE="$YOUR_CLI_TEMPLATE" DEEPGYM_CODEX_MODEL="$YOUR_CODEX_MODEL" python -m pytest 'tests/agents/test_live.py::test_cli_snapshot_roundtrip[e2b-openai]' -q -s
 ```
 
-Each case skips unless its own snapshot, model, provider key, and Daytona key are
-present. These commands create paid model calls and Daytona sandboxes when enabled.
+Each case skips unless its own snapshot or template, model, provider key, and
+sandbox key are present. These commands create paid model calls and Daytona or E2B
+sandboxes when enabled.

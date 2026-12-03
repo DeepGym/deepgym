@@ -3,6 +3,7 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { useMemo } from 'react';
 import { Card } from '@/components/ui/card';
+import { ColumnHead } from '@/components/ui/column-head';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
@@ -27,9 +28,10 @@ const NUMBER = 'min-w-24 whitespace-nowrap tabular-nums @min-[40rem]:min-w-28';
 /** A phone keeps the name, the pass rate and the no verdict count; the rest come back with room. */
 const TOTALS: ColumnDef<HealthRow>[] = [
   {
+    // The totals come from `/runs/stats`, which counts solution runs only, not models' traces.
     id: 'runs',
     accessorKey: 'runs',
-    header: 'Runs',
+    header: 'Solution runs',
     meta: { align: 'end', className: NUMBER, hideBelow: '40rem' },
   },
   {
@@ -67,7 +69,12 @@ const TOTALS: ColumnDef<HealthRow>[] = [
   {
     id: 'errors',
     accessorKey: 'errors',
-    header: 'Errors',
+    header: () => (
+      <ColumnHead
+        label="Errors"
+        tip="Runs that ended with an error type: a fail such as a patch that did not apply, or a run with no verdict."
+      />
+    ),
     cell: ({ row }) => count(row.original.errors),
     meta: { align: 'end', className: NUMBER, hideBelow: '56rem' },
   },

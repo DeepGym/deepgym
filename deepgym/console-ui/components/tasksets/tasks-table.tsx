@@ -98,7 +98,7 @@ const columns: ColumnDef<Row>[] = [
   {
     id: 'attempts',
     accessorFn: (task) => task.totals.attempts,
-    header: 'Attempts',
+    header: 'Model attempts',
     meta: { align: 'end', className: 'tabular-nums text-text-secondary', hideBelow: '40rem' },
   },
   {

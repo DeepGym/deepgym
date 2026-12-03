@@ -164,7 +164,7 @@ test('with no run in the last 7 days the page opens on every run instead of an e
   await open();
 
   expect(period()).toBe('All');
-  expect(stat('Pass rate')?.textContent).toContain('25 of 73 judged runs');
+  expect(stat('Pass rate')?.textContent).toContain('25 of 73 judged solution runs');
 });
 
 test('7d can be picked while the last 7 days are empty: the pick is written into the address', async () => {
@@ -190,7 +190,7 @@ test('with runs in the last 7 days the page opens on them, and a period picked b
   await open();
 
   expect(period()).toBe('7d');
-  expect(stat('Pass rate')?.textContent).toContain('3 of 9 judged runs');
+  expect(stat('Pass rate')?.textContent).toContain('3 of 9 judged solution runs');
 
   cleanup();
   navigation.reset('/', 'range=24h');
@@ -278,8 +278,8 @@ test('the pass rate is of the judged runs, with the no verdict count next to it 
   await open();
 
   expect(stat('Pass rate')?.textContent).toContain('75%');
-  expect(stat('Pass rate')?.textContent).toContain('6 of 8 judged runs');
-  expect(stat('No verdict')?.textContent).toContain('20% of 10 finished runs, not scored');
+  expect(stat('Pass rate')?.textContent).toContain('6 of 8 judged solution runs');
+  expect(stat('No verdict')?.textContent).toContain('20% of 10 finished solution runs');
   // Two more runs without a verdict than the week before is a count, not a failure.
   expect(stat('No verdict')?.textContent).toContain('+2 vs prev 7d');
   expect(stat('No verdict')?.innerHTML).not.toMatch(RED);
@@ -302,20 +302,20 @@ test('with every run judged the no verdict card says so and carries no mark', as
   serve({ ever: stats(null, totals(4, 3)) });
   await open();
 
-  expect(stat('No verdict')?.textContent).toContain('all 4 finished runs were judged');
+  expect(stat('No verdict')?.textContent).toContain('all 4 finished solution runs were judged');
   expect(stat('No verdict')?.innerHTML).not.toContain('bg-hatch');
 });
 
 test('a single run is counted in the singular, judged or not', async () => {
   serve({ ever: stats(null, totals(1, 1)) });
   await open();
-  expect(stat('Pass rate')?.textContent).toMatch(/1 of 1 judged run$/);
-  expect(stat('No verdict')?.textContent).toContain('the finished run was judged');
+  expect(stat('Pass rate')?.textContent).toMatch(/1 of 1 judged solution run$/);
+  expect(stat('No verdict')?.textContent).toContain('the finished solution run was judged');
 
   cleanup();
   serve({ ever: stats(null, totals(1, 0, 1)) });
   await open();
-  expect(stat('No verdict')?.textContent).toMatch(/100% of 1 finished run, not scored$/);
+  expect(stat('No verdict')?.textContent).toMatch(/100% of 1 finished solution run$/);
 });
 
 test('an environment whose runs all have no verdict shows a dash and the count, never 0% and never red', async () => {
@@ -476,7 +476,7 @@ test('a phone keeps the name and the verdict of a trace, and the no verdict coun
       .filter((header) => /@max-\[\d+rem\]:hidden/.test(header.className))
       .map((header) => header.textContent);
   expect(optional('Recent traces')).toEqual(['Agent', 'Started']);
-  expect(optional('Environment health')).toEqual(['Runs', 'Mean score', 'Avg time', 'Errors']);
+  expect(optional('Environment health')).toEqual(['Solution runs', 'Mean score', 'Avg time', 'Errors']);
 });
 
 test('a verdict no recent trace got is left out of the bar and its counts', async () => {

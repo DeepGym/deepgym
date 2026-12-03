@@ -38,7 +38,7 @@ export function TaskSetsStats({ tasksets }: { tasksets: TaskSetSummary[] | undef
       <Stat
         label="Attempts"
         value={value(String(attempts))}
-        note={note(`${attempted} of ${plural(all.length, 'task set')} attempted`)}
+        note={note(`models and solutions, ${attempted} of ${plural(all.length, 'set')} attempted`)}
       />
       <Stat
         label="Best mean score"

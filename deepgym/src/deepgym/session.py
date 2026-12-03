@@ -50,6 +50,7 @@ from deepgym.exceptions import (
     is_infrastructure_failure,
 )
 from deepgym.file_listing import LISTING_SCRIPT, FileStat, parse_listing
+from deepgym.json_reading import read_json
 from deepgym.judge import (
     DEADLINE_GRACE_S,
     RUNTIME_FILE,
@@ -1932,7 +1933,7 @@ class Session:
         """Return the score in the step verifier's *stdout* (see :meth:`_step_reward`)."""
         json_str = _extract_json_line(stdout)
         try:
-            data = json.loads(json_str) if json_str else {'score': float(stdout)}
+            data = read_json(json_str) if json_str else {'score': float(stdout)}
             value = data['score']
         except (ValueError, TypeError, KeyError) as exc:
             raise VerifierError(
@@ -2141,7 +2142,7 @@ def _launch_failed(stdout: str) -> bool:
     launched (the crash guard's ``sandbox_error``): the machine's failure, even after the
     verifier read the agent's output."""
     try:
-        report = json.loads(_extract_json_line(stdout) or 'null')
+        report = read_json(_extract_json_line(stdout) or 'null')
     except ValueError:
         return False
     return isinstance(report, dict) and report.get('error_type') == 'sandbox_error'
@@ -2177,7 +2178,7 @@ def _unsettled_result(why: str, writes: Sequence[JsonValue], sandbox_id: str) ->
 def _never_sent(output: str) -> bool:
     """Whether a tool runner's record shows its request never reached the app."""
     try:
-        return json.loads(output).get('uncertain') is False
+        return read_json(output).get('uncertain') is False
     except (ValueError, AttributeError):
         return False
 
@@ -2206,8 +2207,8 @@ def _signals_done(output: str) -> bool:
             return True
         if stripped.startswith('{') and stripped.endswith('}'):
             try:
-                if json.loads(stripped).get('done') is True:
+                if read_json(stripped).get('done') is True:
                     return True
-            except (json.JSONDecodeError, AttributeError):
+            except (ValueError, AttributeError):
                 continue
     return False

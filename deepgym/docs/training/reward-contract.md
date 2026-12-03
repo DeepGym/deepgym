@@ -32,13 +32,19 @@ They are listed in `deepgym.models.MODEL_FAULT_ERRORS`:
 | `invalid_patch` | The answer contains no unified diff. |
 | `patch_apply_failed` | The diff doesn't apply. |
 | `test_infra_tampering` | The diff touches tests or test infrastructure. |
-| `solution_error` | The verifier crashed, or returned a result it can't report, after the solution's output came into play. |
+| `solution_error` | The verifier crashed, gave no verdict it can report (an invalid score included), or returned a result it can't report, after the solution's output came into play. |
 | `solution_timeout` | The solution, or the verifier handling its output, ran past the time limit. |
 | `policy_sandbox_failure` | The policy broke its own grading: code its patch added stopped the test run, the sandbox died after the solution started, or a session's agent broke its sandbox or a step. |
 
 Everything else that carries an `error_type`, such as `sandbox_error`, `runtime_error`,
 `verifier_error`, `timeout` or `invalid_score`, has no verdict. A NaN, infinite or
-out-of-range score is never reward.
+out-of-range score, or a whole number too large for a float, is never reward. Printed or
+returned before the verifier read the solution, it is `invalid_score`, with no verdict.
+After, it came from the solution's output, so it is the solution's judged 0
+(`solution_error`), in every verifier shape. A verifier that reports `invalid_score` itself
+counts the same way. A Harbor task's own `tests/test.sh` always runs on the agent's
+submission, so a reward it writes that can't be read or isn't a valid score is the agent's
+judged 0 (`policy_sandbox_failure`), as a missing reward is.
 
 ## Infrastructure or policy
 

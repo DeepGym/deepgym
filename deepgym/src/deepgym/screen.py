@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 import statistics
 from collections import Counter
@@ -12,6 +11,7 @@ from typing import Literal, TypedDict
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from deepgym.agents.providers import SNAPSHOT_DATE
+from deepgym.json_reading import read_json
 from deepgym.models import Environment, MultiTurnEnvironment, RunResult
 from deepgym.passk import task_difficulty
 from deepgym.traces.schema import Trace, TraceMessage, environment_sha256
@@ -51,7 +51,7 @@ def observed_models(
         for message in messages:
             if message.role == 'assistant':
                 try:
-                    payload = json.loads(message.content)
+                    payload = read_json(message.content)
                 except ValueError:
                     payload = None
                 envelope = isinstance(payload, dict) and (

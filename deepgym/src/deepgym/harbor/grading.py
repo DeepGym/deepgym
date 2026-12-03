@@ -22,13 +22,13 @@ reward.json last, after every solution process is gone, so theirs is always the 
 
 from __future__ import annotations
 
-import json
 import math
 import shlex
 import statistics
 
 from deepgym.exceptions import ActionError, SandboxError, TimeoutError, VerifierError
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask, pack_files
+from deepgym.json_reading import read_json
 from deepgym.models import SCORE_TOLERANCE, VerifierResult, checked_score
 from deepgym.sandbox import ExecutionResult, _judged_zero, solution_timeout
 from deepgym.sandboxes import ExecResult, Sandbox
@@ -52,11 +52,11 @@ def grade(sandbox: Sandbox, task: HarborTask, workspace: bytes, workdir: str) ->
         workdir: The agent's resolved working directory, used to locate its outputs.
 
     Returns:
-        The reward as a verifier result, the tests' whole output, and their exit code.
+        The reward as a verifier result, the tests' whole output, and their exit code. A
+        reward the tests didn't write, or wrote unreadable or invalid, is a judged 0.
 
     Raises:
         SandboxError: If setting up the sandbox fails.
-        VerifierError: If tests/test.sh writes an unreadable or invalid reward.
     """
     artifacts = task.resolved_artifacts(workdir)
     backend = SandboxBackend(
@@ -107,24 +107,32 @@ def grade(sandbox: Sandbox, task: HarborTask, workspace: bytes, workdir: str) ->
         if listing.output.strip() == 'none':
             # Tests ran against the agent's submission. A missing reward is a judged failure
             # even when the external test script itself used the reserved exit code 2.
-            return ExecutionResult(
-                VerifierResult(
-                    score=0.0,
-                    passed=False,
-                    error_type='policy_sandbox_failure',
-                    details='tests/test.sh finished without writing a reward',
-                    metrics={'tests_exit_code': tests.exit_code},
-                ),
-                stderr=tests.output,
-                exit_code=1,
-            )
-        return ExecutionResult(
-            reward_result(listing.output, tests),
-            stderr=tests.output,
-            exit_code=tests.exit_code,
-        )
+            return _no_reward('tests/test.sh finished without writing a reward', tests)
+        try:
+            verdict = reward_result(listing.output, tests)
+        except VerifierError as exc:  # an InvalidScoreError too
+            # So is a reward that can't be read or isn't a score: the agent's code can make
+            # the tests write one (a crash that turns passed/total into a division by zero).
+            return _no_reward(f'tests/test.sh wrote no usable reward: {exc}', tests)
+        return ExecutionResult(verdict, stderr=tests.output, exit_code=tests.exit_code)
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the grade.
+
+
+def _no_reward(details: str, tests: ExecResult) -> ExecutionResult:
+    """Return the judged 0 of *tests* that ran on the agent's submission and left no reward
+    to use."""
+    return ExecutionResult(
+        VerifierResult(
+            score=0.0,
+            passed=False,
+            error_type='policy_sandbox_failure',
+            details=details,
+            metrics={'tests_exit_code': tests.exit_code},
+        ),
+        stderr=tests.output,
+        exit_code=1,
+    )
 
 
 def _stage_tests(
@@ -187,7 +195,7 @@ def reward_result(listing: str, tests: ExecResult) -> VerifierResult:
         if name == 'reward.txt':
             score = float(body)
         elif name == 'reward.json':
-            components = {str(key): float(value) for key, value in json.loads(body).items()}
+            components = {str(key): float(value) for key, value in read_json(body).items()}
             score = (
                 components['reward']
                 if 'reward' in components
@@ -197,7 +205,8 @@ def reward_result(listing: str, tests: ExecResult) -> VerifierResult:
             raise VerifierError(
                 f'tests/test.sh wrote no reward (exit {tests.exit_code}): {tests.output}'
             )
-    except (ValueError, TypeError, AttributeError) as exc:
+    # OverflowError: a whole number too large for a float, or a mean of values that overflows.
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         raise VerifierError(f'Unreadable {name}: {body!r}') from exc
     score = checked_score(score)
     return VerifierResult(

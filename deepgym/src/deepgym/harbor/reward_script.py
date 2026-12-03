@@ -68,17 +68,17 @@ class NoVerdictError(Exception):
 
 
 class BadScoreError(Exception):
-    """A score that is not a reward (DeepGym's ``InvalidScoreError``): no verdict, ever."""
+    """A score that is not a reward (DeepGym's ``InvalidScoreError``)."""
 
 
 def reward(printed: str, status: int, mark: str) -> tuple[float | None, str]:
     """Return the reward of a verifier that printed *printed* and exited *status*, or None
     for no verdict, and why.
 
-    Once the verifier has read the agent's work (*mark* in its output), an abnormal end or
-    a missing verdict is the agent's doing: reward 0. Before that it is the verifier's own
-    failure. A bad score is never the agent's. The exit code must back the verdict, and a
-    reported error that is not the model's own fault carries no reward.
+    Once the verifier has read the agent's work (*mark* in its output), an abnormal end, a
+    missing verdict or a bad score is the agent's doing: reward 0. Before that it is the
+    verifier's own failure. The exit code must back the verdict, and a reported error that
+    is not the model's own fault carries no reward.
     """
     read = mark in printed
     agents_zero = f"reward 0: the verifier ended with exit {status} after it read the agent's work"
@@ -86,9 +86,7 @@ def reward(printed: str, status: int, mark: str) -> tuple[float | None, str]:
         return 0.0, agents_zero
     try:
         verdict = _verdict(printed)
-    except BadScoreError as exc:
-        return None, f'no reward: {exc}'
-    except NoVerdictError as exc:
+    except (BadScoreError, NoVerdictError) as exc:
         if read:
             return 0.0, agents_zero
         return None, f'no reward: the grade ended with exit {status} and {exc}'

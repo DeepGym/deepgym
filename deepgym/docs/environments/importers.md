@@ -230,9 +230,11 @@ declared link cannot be collected, the run records the path and reason in `stder
 
 The grader stages the task's tests in `/tests` and reads the reward from
 `/logs/verifier/` after `test.sh` exits. A submission that fails extraction or
-installation, or a test run that finishes without a reward, gives a judged zero with
-`error_type='policy_sandbox_failure'`. If `test.sh` exceeds its time limit, the
-submission receives zero with `error_type='solution_timeout'`. When the tests
+installation, or a test run that finishes without a reward or with one that can't be read
+or isn't a valid score (not a number, NaN, outside 0 to 1, too large for a float, nested
+too deep to read), gives a judged zero with `error_type='policy_sandbox_failure'`. If
+`test.sh` exceeds its time limit, the submission receives zero with
+`error_type='solution_timeout'`. When the tests
 finish, `metrics['tests_exit_code']` records their exit status. Grader setup and
 reward-read failures remain infrastructure errors.
 
@@ -326,7 +328,8 @@ reward 0 with the reason when the agent's work is what stopped the grade:
   a DeepGym run. Before then it is the task's own failure, and no reward is written. The
   script reads the verdict by DeepGym's own judge rules, ported to the standard library
   (`deepgym.harbor.reward_script`), so a line without a score or a pass, or with a `passed`
-  the judge can't read, counts as no verdict, and a bad score writes no reward at any point.
+  the judge can't read, counts as no verdict, and so does a bad score: reward 0 after the
+  read, no reward before.
   It reads every field as the judge's model does, text such as `"0.5"` or `"3"` included. A
   test runs the script and the judge on one table of verdict lines and exit codes, and
   checks the script's field lists against the judge's models, so the two can't drift apart.

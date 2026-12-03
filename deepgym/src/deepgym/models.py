@@ -75,13 +75,16 @@ def checked_score(value: object) -> float:
     """Return *value* as a reward in [0, 1], clamping only float noise.
 
     NaN, infinities, and scores clearly outside [0, 1] are verifier bugs; letting
-    them through (or clamping them) would hand the policy free reward.
+    them through (or clamping them) would hand the policy free reward. So is a whole
+    number too large for a float, which JSON can carry.
 
     Raises:
         InvalidScoreError: If *value* isn't a finite number within [0, 1].
     """
     try:
         score = float(value)  # type: ignore[arg-type]
+    except OverflowError as exc:
+        raise InvalidScoreError('Verifier returned a score too large for a float') from exc
     except (TypeError, ValueError) as exc:
         raise InvalidScoreError(f'Verifier returned a non-numeric score: {value!r}') from exc
     if not -SCORE_TOLERANCE <= score <= 1 + SCORE_TOLERANCE:  # also False for NaN

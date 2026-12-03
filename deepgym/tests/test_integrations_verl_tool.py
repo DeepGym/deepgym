@@ -490,6 +490,7 @@ def test_bad_calls_come_back_as_text(verl: types.ModuleType) -> None:
         {'action_type': 'code', 'content': 'pass'},  # well formed, disallowed in ENV
         {'action_type': 'screenshot'},  # the text-only environment has no desktop
         types.SimpleNamespace(name='computer', arguments='['),
+        types.SimpleNamespace(name='computer', arguments='[' * 100_000 + ']' * 100_000),
         types.SimpleNamespace(name='missing', arguments='{}'),
     ],
 )

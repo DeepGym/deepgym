@@ -1,4 +1,5 @@
-"""Invalid scores (NaN, inf, out of range) are verifier errors, never reward."""
+"""Invalid scores (NaN, inf, out of range, too large for a float) are never reward: no
+verdict before the verifier read the solution, the solution's judged 0 after."""
 
 import math
 
@@ -10,8 +11,11 @@ from deepgym.integrations.dapo import make_dapo_reward_fn, make_dapo_shaped_rewa
 from deepgym.integrations.trl import make_trl_reward_fn
 from deepgym.integrations.verl import make_verl_compute_score
 from deepgym.models import Action, CaseResult, Environment, MultiTurnEnvironment, checked_score
+from deepgym.sandbox import judge_verdict
 
-INVALID = ['float("nan")', 'float("inf")', 'float("-inf")', '-1', '7.5']
+INVALID = ['float("nan")', 'float("inf")', 'float("-inf")', '-1', '7.5', '10**400']
+MARK = '0123456789abcdef0123456789abcdef'
+"""The judge's mark that the verifier read the solution."""
 
 
 @pytest.fixture(scope='module')
@@ -94,10 +98,77 @@ def test_invalid_case_scores_void_the_verdict(dg: DeepGym, score: str) -> None:
         CaseResult(id='c', passed=True, score=float('nan'))
 
 
-@pytest.mark.parametrize('value', [math.nan, math.inf, -math.inf, -1, 7.5, 'abc'])
+@pytest.mark.parametrize(
+    'value', [math.nan, math.inf, -math.inf, -1, 7.5, 'abc', 10**400, -(10**400)]
+)
 def test_checked_score_rejects(value: object) -> None:
     with pytest.raises(InvalidScoreError):
         checked_score(value)
+
+
+@pytest.mark.parametrize(
+    'line',
+    [
+        f'{{"score": 1{"0" * 400}, "passed": true}}',
+        '{"score": NaN, "passed": true}',
+        '{"score": 7.5, "passed": true}',
+        '{"score": 0.0, "passed": false, "error_type": "invalid_score"}',
+    ],
+    ids=['too_large_for_a_float', 'nan', 'out_of_range', 'reported'],
+)
+def test_an_invalid_score_is_the_solutions_zero_after_the_read(line: str) -> None:
+    """The judge's JSON reader keeps a whole number as it is, so a verdict line can carry
+    one no float holds. Like any invalid score, it has no verdict before the verifier read
+    the solution, and is the solution's judged 0 after: never a crash of the judge."""
+    with pytest.raises(InvalidScoreError):
+        judge_verdict(line, '', 0, MARK)
+    verdict = judge_verdict(f'{MARK}\n{line}', '', 0, MARK).verifier_result
+    assert (verdict.score, verdict.passed, verdict.error_type) == (0.0, False, 'solution_error')
+
+
+def _score_is_n_over_7(mode: str, n: str) -> Environment:
+    """A verifier of *mode* whose score is the number *n* divided by 7."""
+    if mode == 'script':
+        source = (
+            'import json, sys\n'
+            'if __name__ == "__main__":\n'
+            f'    n = {n}\n'
+            '    print(json.dumps({"score": n // 7, "passed": True}))\n'
+        )
+    else:
+        source = f'def verify(solution_path, test_cases_path=None):\n    return {n} // 7\n'
+    return Environment(task='t', verifier_code=source, verifier_mode=mode)
+
+
+@pytest.mark.parametrize('mode', ['script', 'verify_function'])
+@pytest.mark.parametrize('reads', [True, False], ids=['after_the_read', 'before'])
+def test_a_score_the_solution_made_too_large_is_its_zero(
+    dg: DeepGym, mode: str, reads: bool
+) -> None:
+    """A verifier that turns the solution's answer into its score: an answer of 7 followed
+    by 400 zeros makes a score no float holds. A script verifier gives the same judged 0 as
+    a verifier function, so the policy can't dodge its 0 by the verifier's shape. A score
+    the verifier made on its own, before reading the solution, still has no verdict."""
+    path = 'sys.argv[1]' if mode == 'script' else 'solution_path'
+    env = _score_is_n_over_7(mode, f'int(open({path}).read())' if reads else '7 * 10**400')
+    answer = '7' + '0' * 400
+
+    if not reads:
+        with pytest.raises(InvalidScoreError):
+            dg.run(env, answer)
+        return
+    result = dg.run(env, answer)
+    assert (result.has_verdict, result.score, result.error_type) == (True, 0.0, 'solution_error')
+
+
+def test_a_verdict_line_nested_too_deep_to_read_is_no_verdict_line() -> None:
+    """Python's JSON reader gives up on deep nesting with a RecursionError (on Python 3.10
+    and 3.11 already at 5,000 levels). It is a line the judge cannot read: the solution's 0
+    after the read, no verdict before, never a crash of the judge."""
+    line = '{"a": ' + '[' * 100_000 + ']' * 100_000 + '}'
+    assert judge_verdict(f'{MARK}\n{line}', '', 0, MARK).verifier_result.score == 0.0
+    with pytest.raises(VerifierError):
+        judge_verdict(line, '', 0, MARK)
 
 
 def test_checked_score_clamps_noise() -> None:

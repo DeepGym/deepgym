@@ -11,7 +11,6 @@ import asyncio
 import base64
 import binascii
 import contextlib
-import json
 import logging
 import re
 import shlex
@@ -25,6 +24,7 @@ from deepgym.exceptions import (
     VerifierError,
     error_type_for,
 )
+from deepgym.json_reading import read_json
 from deepgym.judge import (
     DEADLINE_GRACE_S,
     SANDBOX_SETUP,
@@ -231,8 +231,9 @@ def parse_wrapped_output(
     :func:`judge_verdict` does.
 
     Raises:
-        InvalidScoreError: If the score is NaN, infinite, or outside [0, 1].
-        VerifierError: If stdout has no protocol JSON.
+        InvalidScoreError: If the score is NaN, infinite, or outside [0, 1] before the
+            solution started.
+        VerifierError: If stdout has no protocol JSON before the solution started.
     """
     stdout, stderr = split_wrapped_output(output, marker)
     return judge_verdict(stdout, stderr, exit_code, consulted_mark)
@@ -248,10 +249,12 @@ def judge_verdict(
     protocol's 0, 1 and 2), whatever it printed before, was ended through the solution,
     the only untrusted code it ran: killed, starved of memory or processes. That is the
     solution's judged 0 (``solution_error``), or ending its judge would dodge the score.
-    Before then, it has no verdict.
+    So is an invalid score printed then, as the verifier template rules for a verifier
+    function: the score came from the solution's output. Before then, it has no verdict.
 
     Raises:
-        InvalidScoreError: If the score is NaN, infinite, or outside [0, 1].
+        InvalidScoreError: If the score is NaN, infinite, or outside [0, 1] before the
+            solution started.
         VerifierError: If stdout has no protocol JSON before the solution started.
     """
     consulted = consulted_mark is not None and consulted_mark in stdout
@@ -260,12 +263,10 @@ def judge_verdict(
         return _judged_zero(details, 'solution_error')
     try:
         verdict = parse_verifier_output(stdout.strip(), f'exit_code={exit_code} stderr: {stderr!r}')
-    except InvalidScoreError:
-        raise
-    except VerifierError as exc:
+    except VerifierError as exc:  # an InvalidScoreError too
         if not consulted:
             raise
-        details = f'The judge ended without a verdict after the solution ran: {exc}'
+        details = f'The judge gave no valid verdict after the solution ran: {exc}'
         return _judged_zero(details, 'solution_error')
     verdict._execution_nonce = consulted_mark
     return ExecutionResult(verdict, stderr=stderr, exit_code=exit_code)
@@ -380,7 +381,7 @@ def parse_verifier_output(stdout: str, context: str = '') -> VerifierResult:
     if json_str is None:
         raise VerifierError(f'Verifier did not produce valid JSON. stdout: {stdout!r} {context}')
     try:
-        data = json.loads(json_str)  # accepts NaN/Infinity, so they're caught below
+        data = read_json(json_str)  # accepts NaN/Infinity, so they're caught below
     except ValueError as exc:
         raise VerifierError(f'Failed to parse verifier JSON: {exc}. Raw: {json_str!r}') from exc
     if not isinstance(data, dict):

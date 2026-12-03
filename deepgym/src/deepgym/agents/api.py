@@ -19,7 +19,6 @@ carries the messages that produced it and their usage (see :func:`.base.apply_ac
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from typing import Any
 
@@ -53,6 +52,7 @@ from deepgym.agents.providers import (
     validate_budget,
 )
 from deepgym.exceptions import ActionError, DeepGymError
+from deepgym.json_reading import read_json
 from deepgym.models import Action, Observation
 from deepgym.session import Session
 from deepgym.tools import DONE_TOOL
@@ -246,7 +246,7 @@ class AnthropicToolAgent:
 def _arguments(text: str) -> object:
     """A function call's arguments, or its raw text when that isn't JSON (then rejected)."""
     try:
-        return json.loads(text)
+        return read_json(text)
     except ValueError:
         return text
 

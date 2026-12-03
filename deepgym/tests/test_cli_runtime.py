@@ -276,10 +276,43 @@ def test_the_key_enters_the_sandbox_in_one_staged_file_and_no_other_host_key_doe
     (staged,) = [path for path, content in uploads.items() if b'test-key' in content]
     # Root's staging folder, outside the work directory and the agent's home.
     assert re.fullmatch(r'/opt/deepgym-staging/cli-[0-9a-f]{32}/request\.json', staged)
-    assert set(json.loads(uploads[staged])['env']) == {'HOME', 'PATH', 'ANTHROPIC_API_KEY'}
+    # The last is a fixed switch, not a value of the host's: see the test below.
+    assert set(json.loads(uploads[staged])['env']) == {
+        'HOME',
+        'PATH',
+        'ANTHROPIC_API_KEY',
+        'CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK',
+    }
     assert sent and all('test-key' not in command for command in sent)
     everything = [*sent, *(content.decode() for content in uploads.values())]
     assert not [value for value in others.values() for text in everything if value in text]
+
+
+@pytest.mark.parametrize(
+    'changes,switch',
+    [
+        pytest.param({}, '1', id='claude'),
+        pytest.param(
+            {'provider': 'openai', 'argv': ('codex',), 'env': {'CODEX_API_KEY': 'test-key'}},
+            None,
+            id='codex',
+        ),
+    ],
+)
+def test_claude_code_is_told_to_ask_no_other_model_after_a_refusal(
+    monkeypatch, changes: dict[str, object], switch: str | None
+) -> None:
+    # For some refusals Claude Code asks another model and goes on: a run of one model
+    # must end there. tests/agents/test_cli_refusal.py replays what the CLI prints.
+    box = FakeSandbox(False, [_USERS])
+    uploads: dict[str, bytes] = {}
+    monkeypatch.setattr(box, 'upload', lambda content, path: uploads.update({path: content}))
+    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
+    SandboxBackend(box).run_cli(request(**changes), lambda event: None)
+
+    (staged,) = [content for path, content in uploads.items() if path.endswith('request.json')]
+    assert json.loads(staged)['env'].get('CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK') == switch
 
 
 def test_a_request_changed_after_its_checks_is_refused_before_staging() -> None:

@@ -104,3 +104,12 @@ their presence in the pinned `exec --json` output is **not confirmed**. Message-
 terminal failures stay generic `error`. Standalone errors cannot prove terminality,
 so the parser waits for a terminal event or process exit, bounded by the wall-time
 budget where one is set. Neither success nor provider attribution is inferred from prose.
+
+## Claude Code refusals (2026-12-03)
+
+`claude/2.1.334/refusal/` has six recordings of what the pinned Claude Code prints when
+the model refuses: before and after the first model output, a refusal its own retry
+recovers from, a subagent's, and what it does without the switch that keeps it from asking
+another model. A stand-in answered the CLI's requests, so no model was called. The note
+beside them, `PROVENANCE.md`, says how each was made, what was sanitized, what they show
+and what they do not. `tests/agents/test_cli_refusal.py` replays them.

@@ -1479,11 +1479,12 @@ class Session:
     ) -> None:
         """End the episode with no verdict: it stopped through nothing the policy did.
 
-        That is the model provider failing (``provider_error``), the agent harness never
-        starting the model (``setup_error``) or another model than the one requested
-        answering (``model_mismatch``). :meth:`score` then returns that result
-        without running the verifier: whatever state the policy reached, it didn't finish.
-        A step that failed first keeps its own result.
+        That is the model provider failing, or refusing the task before any model output
+        (``provider_error``), the agent harness never starting the model (``setup_error``)
+        or another model than the one requested answering (``model_mismatch``).
+        :meth:`score` then returns that result without running the verifier: whatever
+        state the policy reached, it didn't finish. A step that failed first keeps its own
+        result.
         """
         with self._lock:
             if self._failed_result is None:

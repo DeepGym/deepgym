@@ -17,7 +17,8 @@ An agent that gives no reply leaves that file empty. See
 
 An episode that stops through nothing the policy did gets no verdict, never a 0:
 `termination_reason` is `provider_error` when the model provider or the network failed (a
-dropped or cut stream, a 5xx, 429 or overloaded error, our credentials refused),
+dropped or cut stream, a 5xx, 429 or overloaded error, our credentials refused) or the
+provider refused the task before any model output of a Claude Code run,
 `setup_error` when the harness never started the model (its CLI missing or refused) and
 `model_mismatch` when a CLI agent's reply came from another model than the one requested
 (see [Which model answered](#which-model-answered)). The
@@ -349,6 +350,23 @@ reads the model's name from the CLI's own output and checks it.
   scored, as it is after a refusal. Before it, the task itself set the reroute off. The
   run ends as `model_mismatch` with no verdict, and its `error` starts with
   `Task triggers provider safety`, so the gym's owner can find the task and change it.
+- **A refusal in Claude Code** follows the same rule. The CLI asks the same model once
+  more after a refusal, and a run that goes on from there is an ordinary run. A refusal
+  that ends the run is named in the CLI's own output: its last message and its `result`
+  both have the stop reason `refusal`. After the first model output, which includes
+  text of the refused reply itself, the run ends as `refusal`. The state it reached is
+  scored, and a screen counts the attempt as 0 with the reason `refusal`. Before it,
+  the task itself set the refusal off. The run ends as `provider_error` with no
+  verdict, since no other model answered, and its `error` starts with
+  `Task triggers provider safety`. Either way `error` has the CLI's refusal text, and
+  the step's events have everything the CLI printed. A subagent's refusal is not the
+  run's: the main thread goes on.
+- **No other model after a refusal.** For some refusals Claude Code would ask another
+  model and go on. The runtime starts the CLI with
+  `CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1`. With it, in the recorded runs, such a
+  refusal ends like any other and no other model is asked, by the main thread or by a
+  subagent. Should the CLI still ask another model, that model's first reply ends the
+  run as `model_mismatch`, as above.
 
 ```python
 import os

@@ -258,8 +258,11 @@ def execute_cli(
         'codex_maximum_effort': request.codex_maximum_effort,
         'version_env': backend._agent_env,
     }
-    if request.provider == 'anthropic' and request.anthropic_output_tokens is not None:
-        config['env']['CLAUDE_CODE_MAX_OUTPUT_TOKENS'] = str(request.anthropic_output_tokens)
+    if request.provider == 'anthropic':
+        # After some refusals Claude Code would ask another model: with this the run ends.
+        config['env']['CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK'] = '1'
+        if request.anthropic_output_tokens is not None:
+            config['env']['CLAUDE_CODE_MAX_OUTPUT_TOKENS'] = str(request.anthropic_output_tokens)
     events: list[dict[str, JsonValue]] = []
     raw_events: list[JsonValue] = []
     secrets = request.secrets

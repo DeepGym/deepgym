@@ -39,7 +39,9 @@ author of a reply) are nothing the requested policy did, so the episode gets no 
 :meth:`BudgetTracker.result`). Every other reason is scored. A CLI run the provider's safety
 system moved to another model is scored too (``safety_check``) once the first model output
 has arrived, since the conversation set that off; before any output the task did, and it is
-a ``model_mismatch`` (see :data:`TASK_TRIGGERS_SAFETY`). A run the harness cut short is
+a ``model_mismatch`` (see :data:`TASK_TRIGGERS_SAFETY`). A Claude Code run the model refused
+has the same boundary: ``refusal`` after the first model output, and before it a
+``provider_error`` that names the task the same way. A run the harness cut short is
 graded with ``truncated`` set, so it shows as cut short rather than failed: a turn, time or
 cost budget ran out, or (``output_limit``) a CLI run printed more than the host keeps (see
 :data:`deepgym._cli_worker.OUTPUT_LIMIT_BYTES`)."""

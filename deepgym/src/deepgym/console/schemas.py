@@ -877,6 +877,16 @@ class JobDetail(JobSummary):
     environment_stats: list[JobEnvironmentStats]
 
 
+class JobRef(BaseModel):
+    """A job as a row of another list names it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    name: str
+    """The name the job was given; empty when it was given none."""
+
+
 class ProviderStatus(BaseModel):
     """Whether a model provider's API key is set; the key itself is never sent."""
 
@@ -1117,6 +1127,9 @@ class TraceListRow(TraceRow):
     """Every place a copy of it was read from. The row describes those copies merged as the
     trace's detail merges them: the copy that got furthest."""
 
+    job: JobRef | None
+    """The job whose episode was written to this trace; None when no job's was."""
+
 
 class TraceConflict(BaseModel):
     """A trace id whose stored copies don't read as one trace, so it is left out."""
@@ -1204,6 +1217,10 @@ class AttemptRow(Grade):
     group_id: str | None = None
     """The group a solution run was started in; None for a trace."""
 
+    job: JobRef | None = None
+    """The job whose episode wrote the trace, as on its ``/api/traces`` row; None for a
+    solution run, and for a trace no job episode wrote."""
+
     @property
     def agent(self) -> str | None:
         """The solver's agent, where a trace row has it; None for a solution run."""
@@ -1227,6 +1244,8 @@ class AttemptFilters(BaseModel):
     verdict: list[TraceVerdict] | None = None
     status: list[AttemptStatus] | None = None
     provider: list[str] | None = None
+    job_id: list[str] | None = None
+    """The jobs whose episodes wrote the trace; a solution run has none, so it is left out."""
     group_id: str | None = None
 
     def matches(self, row: AttemptRow) -> bool:
@@ -1240,6 +1259,7 @@ class AttemptFilters(BaseModel):
                 (self.verdict, row.verdict),
                 (self.status, row.status),
                 (self.provider, row.provider),
+                (self.job_id, row.job.id if row.job else None),
             )
         )
 

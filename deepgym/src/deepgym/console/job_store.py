@@ -21,6 +21,7 @@ from deepgym.console.schemas import (
     JobEnvironmentStats,
     JobEpisode,
     JobPage,
+    JobRef,
     JobSummary,
 )
 from deepgym.models import RunResult
@@ -74,6 +75,13 @@ _TOTALS = (
     'THEN SUM(cost_usd) END AS cost_usd, '
     f'{_GAPS} = 0 AS usage_complete'
 )
+# Each trace a job episode was written to, with the job's id and name; then one trace's.
+_JOB_OF_TRACE = (
+    'SELECT trace_id, jobs.id, jobs.name, termination FROM job_episodes '
+    'JOIN jobs ON jobs.id = job_id '
+    'WHERE trace_id IS NOT NULL'
+)
+_JOB_OF_ONE_TRACE = f'{_JOB_OF_TRACE} AND trace_id = ?'
 
 
 class EpisodeKey(NamedTuple):
@@ -185,18 +193,6 @@ class JobStore:
                 (error_type, error, duration_ms, utc_now(), *key),
             )
 
-    def termination_of(self, trace_id: str) -> TerminationReason | None:
-        """Return why the agent stopped in the episode written to trace *trace_id*.
-
-        None when no job episode was written to that trace, while that episode runs, and
-        when it failed.
-        """
-        with connect(self._path) as conn:
-            row = conn.execute(
-                'SELECT termination FROM job_episodes WHERE trace_id = ?', (trace_id,)
-            ).fetchone()
-        return row['termination'] if row else None
-
     def cancel(self, job_id: str) -> JobSummary | None:
         """Cancel a job's queued episodes; those already running finish.
 
@@ -251,6 +247,25 @@ class JobStore:
                 (-1 if limit is None else limit, offset),  # SQLite: LIMIT -1 is none
             )
         return JobPage(jobs=jobs, total=total)
+
+    def jobs_by_trace(self) -> dict[str, JobRef]:
+        """Return the job of every trace a job episode was written to, by trace id."""
+        with connect(self._path) as conn:
+            rows = conn.execute(_JOB_OF_TRACE).fetchall()
+        return {row['trace_id']: JobRef(id=row['id'], name=row['name']) for row in rows}
+
+    def job_of_trace(self, trace_id: str) -> tuple[JobRef | None, TerminationReason | None]:
+        """Return the job whose episode was written to trace *trace_id*, and why that
+        episode's agent stopped.
+
+        Both are None when no job episode was written to that trace. The reason is also None
+        while that episode runs, and when it failed.
+        """
+        with connect(self._path) as conn:
+            row = conn.execute(_JOB_OF_ONE_TRACE, (trace_id,)).fetchone()
+        if row is None:
+            return None, None
+        return JobRef(id=row['id'], name=row['name']), row['termination']
 
     def get(self, job_id: str) -> JobDetail | None:
         """Return a job with every episode and per-environment totals, or None if unknown."""

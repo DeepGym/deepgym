@@ -222,6 +222,7 @@ def test_a_solution_run_is_an_attempt_by_the_reference_or_a_pasted_solution(
         'trace_id': None,
         'run_id': run_id,
         'group_id': rows['group'],
+        'job': None,
     }
     assert pasted['solver']['kind'] == 'pasted'
     assert (pasted['status'], pasted['verdict']) == ('failed', 'no_verdict')

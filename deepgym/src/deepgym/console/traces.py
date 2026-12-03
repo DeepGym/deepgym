@@ -24,6 +24,7 @@ from deepgym.console.deps import (
 )
 from deepgym.console.environments import gym_titles
 from deepgym.console.episode_store import EpisodeStore, HeldTraces
+from deepgym.console.job_store import JobStore
 from deepgym.console.schemas import (
     StoredProblems,
     TraceDetail,
@@ -82,19 +83,26 @@ def trace_filters(
     '',
     response_model=TracePage,
     dependencies=[
-        Depends(strict_query('has_verdict', 'sort', 'offset', 'limit', repeatable=_FILTERS))
+        Depends(
+            strict_query('has_verdict', 'job_id', 'sort', 'offset', 'limit', repeatable=_FILTERS)
+        )
     ],
 )
 def list_traces(
     episodes: EpisodeStoreDep,
     index: TraceIndexDep,
+    jobs: JobStoreDep,
     filters: Annotated[TraceFilters, Depends(trace_filters)],
+    job_id: str | None = None,
     sort: TraceSort = 'newest',
     offset: int = Query(0, ge=0, le=SQLITE_MAX_INT),
     limit: int | None = Query(None, ge=1, le=SQLITE_MAX_INT),
 ) -> TracePage:
     """List matching traces a page at a time, in *sort* order (every one without *limit*),
     with each filter's values and every stored trace left out, whatever the filters.
+
+    Each row names the job whose episode was written to its trace, and *job_id* keeps the
+    traces of that one job.
 
     The order is set before the page is cut. Newest first is the default, and breaks every
     tie; a trace with no score, or no duration yet, comes after those that have one
@@ -104,14 +112,17 @@ def list_traces(
     answers 409 for is left out of the rows, the total and the filter values, and reported
     under ``conflicts``.
     """
-    rows, left_out = stored_traces(episodes, index)
-    found = sorted_rows([row for row in rows if filters.matches(row)], sort)
+    rows, left_out = stored_traces(episodes, index, jobs)
+    matching = [row for row in rows if filters.matches(row)]
+    if job_id is not None:
+        matching = [row for row in matching if row.job is not None and row.job.id == job_id]
+    found = sorted_rows(matching, sort)
     page = found[offset:] if limit is None else found[offset : offset + limit]
     return TracePage(traces=page, total=len(found), facets=facets_of(rows), **left_out.model_dump())
 
 
 def stored_traces(
-    episodes: EpisodeStore, index: TraceIndex
+    episodes: EpisodeStore, index: TraceIndex, jobs: JobStore
 ) -> tuple[list[TraceListRow], StoredProblems]:
     """Return a row per stored trace, newest first, and every stored trace left out.
 
@@ -121,9 +132,11 @@ def stored_traces(
     Args:
         episodes: The console database's episodes, some recorded from a trace.
         index: The traces directory.
+        jobs: The console's jobs, whose episodes name the traces they wrote.
 
     Returns:
-        The rows, and the traces that never read as one trace or could not be read.
+        The rows, each with its job, and the traces that never read as one trace or could not
+        be read.
     """
     # ponytail: parses every stored trace per request; add summary columns if this gets slow.
     held = episodes.held_traces()
@@ -135,7 +148,7 @@ def stored_traces(
         unreadable=list(held.unreadable),
         unreadable_files=unreadable_files(scan, merged, ()),
     )
-    return listed_rows(merged, _titles(episodes, held)), left_out
+    return listed_rows(merged, _titles(episodes, held), jobs.jobs_by_trace()), left_out
 
 
 @router.get(
@@ -154,7 +167,8 @@ def get_trace(
     """Return a whole trace, with its usage and cost totals, its earlier grades, its current
     labels, those on the episodes recorded from it and, for the trace of a job episode, why
     its agent stopped. Its screenshots are inline base64, or with ``screenshots=url`` the URL
-    of ``/traces/{id}/steps/{n}/screenshot``.
+    of ``/traces/{id}/steps/{n}/screenshot``. It names the job whose episode was written to
+    it, as its list row does.
 
     Raises:
         HTTPException: 404 if no copy of it reads as a trace, 409 if its copies disagree or
@@ -175,14 +189,15 @@ def get_trace(
         for label in labels.current('episode', episode_id)
     ]
     title = _titles(episodes, held).of(trace_id, trace.provenance.env.name)
+    job, termination = jobs.job_of_trace(trace_id)
     return TraceDetail(
-        **console_row(trace, sources, title).model_dump(),
+        **console_row(trace, sources, title, job).model_dump(),
         trace=trace,
         prior_grades=[grade(result) for result in trace.prior_results],
         labels=labels.current('trace', trace_id),
         episode_labels=sorted(episode_labels, key=lambda label: label.seq),
         unreadable=list(held.unreadable),
-        termination=jobs.termination_of(trace_id),
+        termination=termination,
     )
 
 

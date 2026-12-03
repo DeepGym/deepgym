@@ -13,7 +13,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from deepgym.console.deps import EpisodeStoreDep, RunStoreDep, TraceIndexDep, strict_query
+from deepgym.console.deps import (
+    EpisodeStoreDep,
+    JobStoreDep,
+    RunStoreDep,
+    TraceIndexDep,
+    strict_query,
+)
 from deepgym.console.environments import gym_titles
 from deepgym.console.schemas import (
     AttemptFilters,
@@ -34,7 +40,7 @@ from deepgym.labels import SQLITE_MAX_INT
 
 router = APIRouter(prefix='/attempts', tags=['attempts'])
 
-_FILTERS = ('kind', 'environment', 'agent', 'model', 'verdict', 'status', 'provider')
+_FILTERS = ('kind', 'environment', 'agent', 'model', 'verdict', 'status', 'provider', 'job_id')
 
 
 def attempt_filters(
@@ -44,6 +50,7 @@ def attempt_filters(
     verdict: list[TraceVerdict] | None = Query(None),
     attempt_status: list[AttemptStatus] | None = Query(None, alias='status'),
     provider: list[str] | None = Query(None),
+    job_id: list[str] | None = Query(None),
     group_id: str | None = None,
 ) -> AttemptFilters:
     """Collect the list filters but the one on kind; repeat one to keep either value."""
@@ -54,6 +61,7 @@ def attempt_filters(
         verdict=verdict,
         status=attempt_status,
         provider=provider,
+        job_id=job_id,
         group_id=group_id,
     )
 
@@ -68,6 +76,7 @@ def attempt_filters(
 def list_attempts(
     episodes: EpisodeStoreDep,
     index: TraceIndexDep,
+    jobs: JobStoreDep,
     runs: RunStoreDep,
     filters: Annotated[AttemptFilters, Depends(attempt_filters)],
     kind: list[SolverKind] | None = Query(None),
@@ -87,9 +96,9 @@ def list_attempts(
 
     Raises:
         HTTPException: 422 for an unknown query parameter, or one given twice that is not
-            a filter on kind, environment, agent, model, verdict, status or provider.
+            a filter on kind, environment, agent, model, verdict, status, provider or job.
     """
-    traces, left_out = stored_traces(episodes, index)
+    traces, left_out = stored_traces(episodes, index, jobs)
     gyms = gym_titles()
     # ponytail: reads every stored run per request, as the task set routes do; page both
     # stores in SQL if the list gets slow.
@@ -126,6 +135,7 @@ def _of_trace(row: TraceListRow) -> AttemptRow:
         duration_ms=row.duration_ms,
         started_at=row.started_at,
         trace_id=row.trace_id,
+        job=row.job,
     )
 
 

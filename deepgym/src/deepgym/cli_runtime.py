@@ -225,15 +225,9 @@ def execute_cli(
         ValueError: If the request changed since it was made and no longer passes
             :meth:`CliRequest.check_credentials`; nothing is staged then.
     """
-    if not request.allow_model_credentials:
-        raise SandboxError(
-            'CLI agents require allow_model_credentials=True: the key is model-readable'
-        )
-    if not backend._offline or not backend._agent_namespace:
-        raise SandboxError('CLI egress needs a retained isolated namespace and provider egress')
-    # A frozen request's env dict can still change, and model_copy(update=) runs no checks:
-    # what is staged below is checked as it is now.
-    request.check_credentials()
+    # A session checks the request before it records the step; what is staged below is
+    # checked again, as it is now.
+    backend.check_cli(request)
     deadline = math.inf if request.timeout is None else time.monotonic() + request.timeout
     directory = f'/opt/deepgym-staging/cli-{uuid4().hex}'
     worker = f'{directory}/worker.py'

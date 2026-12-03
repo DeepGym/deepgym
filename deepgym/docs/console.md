@@ -327,7 +327,13 @@ experts', from labels only: it calls no judge.
   used; `judge_rubric_hashes`, `judge_no_rubric_hash`, `judge_rubric_versions` and
   `judge_no_rubric_version` count the hashes and versions on the judge's.
 
-An unknown or repeated query parameter is refused with 422 on every route above.
+An unknown or repeated query parameter is refused with 422 on every route above, with a
+sentence as `detail`.
+
+Any other request that fails validation gets 422 with a list of errors under `detail`,
+each with a `type`, a `loc`, a `msg` and the refused `input`. When an input can't be
+written as JSON (it holds `NaN` or an infinity, as `1e400` reads, or it is nested too
+deep), every error of that answer comes without `input`.
 
 ## Security
 

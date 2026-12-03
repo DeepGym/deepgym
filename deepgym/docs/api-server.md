@@ -52,6 +52,11 @@ environment endpoints have no `image` or `snapshot` field, and one sent anyway i
 dropped. A session request whose inline environment sets an `image` or a `snapshot`
 gets 422.
 
+A request that fails validation gets 422 with a list of errors under `detail`, each with a
+`type`, a `loc`, a `msg` and the refused `input`. The errors come without `input` when it
+can't be written as JSON: it holds `NaN` or an infinity (`1e400` reads as one), it is
+nested too deep, or the body was not sent as JSON and is not UTF-8 text.
+
 ## Limits
 
 - Request bodies over 32 MiB get 413: before they are read when `Content-Length` says so,

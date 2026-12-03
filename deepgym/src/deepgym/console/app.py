@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import secrets
 from collections.abc import AsyncIterator, Sequence
@@ -10,10 +9,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 try:
-    from fastapi import APIRouter, Depends, FastAPI, Request
-    from fastapi.encoders import jsonable_encoder
+    from fastapi import APIRouter, Depends, FastAPI
     from fastapi.exceptions import RequestValidationError
-    from fastapi.responses import JSONResponse, PlainTextResponse
+    from fastapi.responses import PlainTextResponse
     from fastapi.staticfiles import StaticFiles
     from starlette.middleware.trustedhost import TrustedHostMiddleware
 except ImportError as _exc:
@@ -54,6 +52,7 @@ from deepgym.console.taskset_store import TaskSetStore
 from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_views import TraceFiles
 from deepgym.qa.report import report_dir
+from deepgym.request_errors import validation_error
 from deepgym.traces import traces_dir
 
 STATIC_DIR = Path(__file__).parent / 'static'
@@ -154,7 +153,7 @@ def create_app(
     app.state.trace_files = TraceFiles()
     app.state.datasets_dir = (datasets_dir or DEFAULT_DATASETS_DIR).expanduser().resolve()
     app.state.token = token or os.environ.get('DEEPGYM_CONSOLE_TOKEN') or secrets.token_urlsafe(32)
-    app.add_exception_handler(RequestValidationError, _validation_error)
+    app.add_exception_handler(RequestValidationError, validation_error)
     if allowed_hosts:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
@@ -200,23 +199,6 @@ def _check_ui_dir(static_dir: Path) -> None:
     else:
         return
     raise FileNotFoundError(f'UI folder {static_dir} {problem}')
-
-
-class _AsciiJSONResponse(JSONResponse):
-    """JSON escaped to ASCII, so text that isn't valid Unicode (a lone surrogate) renders."""
-
-    def render(self, content: object) -> bytes:
-        """Serialize *content* as compact, ASCII-only JSON."""
-        return json.dumps(content, allow_nan=False, separators=(',', ':')).encode('ascii')
-
-
-async def _validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
-    """Answer a refused request as FastAPI does (422), with its inputs escaped to ASCII.
-
-    FastAPI's own renderer writes UTF-8, which fails, as a 500, on a refused input
-    holding a lone surrogate.
-    """
-    return _AsciiJSONResponse(status_code=422, content={'detail': jsonable_encoder(exc.errors())})
 
 
 def _missing_ui() -> PlainTextResponse:

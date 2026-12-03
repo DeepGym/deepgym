@@ -482,16 +482,19 @@ under `tests/agents/fixtures/<command>/<version>/stream.jsonl` with capture
 provenance, run `python -m pytest tests/agents/test_cli_compat.py tests/agents/test_cli.py -q`,
 then rebuild sandbox images using `cli_install_command()`. The compatibility test
 checks the installed CLI's version and every flag supplied by the adapter against
-its help; it skips a CLI absent locally and never invokes a model. Initial stream
-fixtures remain schema-derived, as documented in their README; recording model
-runs requires separate authorization. Versioned parser fixtures catch missing
-upgrade coverage but do not turn schema samples into live compatibility evidence.
+its help; it skips a CLI absent locally and never invokes a model. The stream
+fixtures of the two pinned releases are sanitized recordings of one completed run
+each, with a provenance note beside them; the other samples are schema-derived, as
+their README says. Recording model runs requires separate authorization. Versioned
+parser fixtures catch missing upgrade coverage, and a recording is evidence for the
+one release and the one kind of run it was made from.
 
 ## Offline verification and live smoke
 
 The offline suite covers mappings, provider loops, event streams, budgets,
 namespace and identity invariants, capture/ATIF/Parquet preservation, and startup
-ordering. Stream fixtures are schema-derived samples, not claimed live recordings.
+ordering. The two versioned stream fixtures are recordings; the other stream samples
+are schema-derived.
 No performance improvement or live sandbox isolation proof is claimed by those
 tests. The opt-in GUI test runs on the iTop 3.3 desktop snapshot named in
 `DEEPGYM_GUI_SNAPSHOT`, whose root service starts from `/opt/probe/start.sh`: it creates a

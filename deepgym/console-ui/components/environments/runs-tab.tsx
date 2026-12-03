@@ -3,6 +3,7 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/affect/button-clean';
+import { solutionRunsHref } from '@/components/runs/href';
 import { Card } from '@/components/ui/card';
 import { Dash } from '@/components/ui/dash';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
@@ -229,7 +230,7 @@ export function RunsTab({ id, attempts, error, unreadable, stepLimit }: RunsTabP
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => router.push(`/runs/?environment=${encodeURIComponent(id)}`)}
+              onClick={() => router.push(solutionRunsHref({ environment: id }))}
             >
               Solution runs
             </Button>

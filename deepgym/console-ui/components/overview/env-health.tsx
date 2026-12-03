@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { solutionRunsHref } from '@/components/runs/href';
 import { HealthTable } from '@/components/ui/health-table';
 import { worstFirst } from '@/lib/stats';
 import type { EnvironmentStats } from '@/lib/types';
@@ -21,7 +22,7 @@ export function EnvHealth({ environments, error }: EnvHealthProps) {
       rows={environments && worstFirst(environments).map((env) => ({ ...env, id: env.environment }))}
       error={error}
       empty={{ title: 'No runs in this window', hint: 'Start one with New run, or pick a longer range.' }}
-      onOpen={(environment) => router.push(`/runs/?environment=${encodeURIComponent(environment)}`)}
+      onOpen={(environment) => router.push(solutionRunsHref({ environment }))}
     />
   );
 }

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@/components/affect/badge-clean';
 import { Button } from '@/components/affect/button-clean';
+import { solutionRunsHref } from '@/components/runs/href';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { type HealthRow, HealthTable } from '@/components/ui/health-table';
@@ -164,7 +165,7 @@ export function SandboxesPage() {
           rows={usage.rows}
           error={usage.error}
           empty={{ title: 'No runs yet', hint: 'A run is counted here under the provider it ran on.' }}
-          onOpen={(provider) => router.push(`/runs/?provider=${provider}`)}
+          onOpen={(provider) => router.push(solutionRunsHref({ provider }))}
         />
         <LatestRuns page={latest.data} error={latest.error} />
       </div>

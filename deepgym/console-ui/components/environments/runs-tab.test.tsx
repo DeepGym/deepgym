@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { TracePage, TraceRow } from '@/lib/types';
-import { cleanup, isNameLine, pageText, render, settle } from '@/test/dom';
+import { button, cleanup, click, isNameLine, pageText, render, settle } from '@/test/dom';
 import { serve, TRACES } from '@/test/environment-detail';
 import { navigation } from '@/test/navigation';
 import { row, UNJUDGED } from '@/test/traces';
@@ -93,6 +93,16 @@ test("an environment's page counts the attempts against that environment's own s
   await settle();
 
   expect(pageText()).toContain("1 attempt took more steps than this environment's step limit of 20.");
+});
+
+test("Solution runs opens the Runs list on the solutions' chip, with this environment's runs", async () => {
+  navigation.reset('/environments/detail/', 'id=signup_form&tab=runs');
+  serve({});
+  await render(<EnvironmentDetailPage />);
+  await settle();
+
+  await click(button('Solution runs'));
+  expect(navigation.router.push.mock.calls).toEqual([['/runs/?kind=solutions&environment=signup_form']]);
 });
 
 test('every line of a name on the tab wraps whole in a narrow table, as on a task set board', async () => {

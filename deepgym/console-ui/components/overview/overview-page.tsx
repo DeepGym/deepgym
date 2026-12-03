@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/affect/button-clean';
+import { ErrorTypes, ScoreDistribution } from '@/components/runs/run-stats';
 import { Card } from '@/components/ui/card';
 import { Loading } from '@/components/ui/loading';
 import { Notice } from '@/components/ui/notice';
@@ -33,8 +34,8 @@ function useLast<T>(value: T | undefined): T | undefined {
 }
 
 /**
- * Home: four headline facts, the newest traces with the QA gate beside them, then each
- * environment's runs for a period (?range=). With no period in the URL it shows the last 7 days,
+ * Home: four headline facts, the newest traces with the QA gate beside them, then how a period's
+ * runs scored and the errors they hit, and each environment's runs in it (?range=). With no period in the URL it shows the last 7 days,
  * or every run when those 7 days are empty, so the page opens on data whenever there is any. A
  * period picked by hand is always written to the URL, the 7 days too: left to the default, an empty
  * week could never be picked. Until the first run there is no period to pick, and the environments
@@ -100,6 +101,13 @@ export function OverviewPage() {
             <RecentTraces page={traces.data} error={traces.error} />
             <QAGateCard reports={qa.data} error={qa.error} />
           </div>
+          {/* How the period's runs scored and broke, beside each other where both fit. */}
+          {stats && !noRuns && (
+            <div className="grid grid-cols-1 items-start gap-3 @min-[48rem]:grid-cols-2">
+              <ScoreDistribution bins={stats.score_bins} />
+              <ErrorTypes errorTypes={stats.error_types} />
+            </div>
+          )}
           {noRuns ? environmentList : <EnvHealth environments={stats?.environments} error={statsError} />}
         </div>
       )}

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { alerts, button, cleanup, click, fakeFetch, render, settle } from '@/test/dom';
 import { navigation } from '@/test/navigation';
-import { env, page, serve } from '@/test/runs-page';
+import { env, noRuns, page, serve } from '@/test/runs-page';
 
 // After the navigation mock, so the page gets the recording router.
 const { RunsPage } = await import('./runs-page');
@@ -48,10 +48,11 @@ test('cancel closes the dialog without starting anything', async () => {
 const options = () =>
   [...document.querySelectorAll('dialog [role="option"]')].map((item) => item.textContent);
 
-/** What the page asks for around the dialog: custom code may run here, no runs yet, stats never arrive. */
+/** What the page asks for around the dialog: custom code may run here, and nothing has run yet. */
 function around(url: string) {
   if (url === '/api/runs/config') return Response.json({ local_custom_code: true });
-  return url.startsWith('/api/runs?') ? page([], 0) : undefined;
+  if (url.startsWith('/api/runs?')) return noRuns();
+  return url.startsWith('/api/attempts?') ? page([]) : undefined;
 }
 
 test('an environment that needs an agent is not offered, and one the dialog was opened for says where to start it', async () => {

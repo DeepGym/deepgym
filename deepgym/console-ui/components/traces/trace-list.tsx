@@ -30,11 +30,14 @@ with dg.trace(load_environment('todo_list'), AgentMeta(name='my-agent', model='Q
         obs = tr.step(action, messages).observation
     tr.score()`;
 
+/** What a list of traces, or of runs that holds them, says it left out. */
+type LeftOut = Pick<TracePage, 'conflicts' | 'unreadable' | 'unreadable_files'>;
+
 /**
  * What the server stores but left out of the list, a line each: trace files and stored episodes it
  * could not read, and ids whose copies do not read as one trace.
  */
-function leftOut({ conflicts, unreadable, unreadable_files: files }: TracePage): string[] {
+function leftOut({ conflicts, unreadable, unreadable_files: files }: LeftOut): string[] {
   const [hold, each] = unreadable.length === 1 ? ['holds a trace', 'It'] : ['hold traces', 'Each'];
   return [
     files > 0 &&
@@ -46,6 +49,21 @@ function leftOut({ conflicts, unreadable, unreadable_files: files }: TracePage):
     // Ids that differ only in case each come as a conflict with the same sentence: it is said once.
     ...new Set(conflicts.map((conflict) => `Not listed: ${conflict.detail}`)),
   ].filter((line) => line !== false);
+}
+
+/** What a list left out, a line each in one notice; nothing while it loads or when it left out none. */
+export function LeftOutNotice({ page }: { page: LeftOut | undefined }) {
+  const missing = page ? leftOut(page) : [];
+  if (missing.length === 0) return null;
+  return (
+    <Notice tone="warning">
+      {missing.map((line) => (
+        <span key={line} className="block">
+          {line}
+        </span>
+      ))}
+    </Notice>
+  );
 }
 
 /** A new install: nothing recorded, nothing left out, and no filter hiding anything. */
@@ -144,23 +162,13 @@ export function TraceList({
   useEffect(() => {
     if (data) onLoaded({ query, page: data });
   }, [data, query, onLoaded]);
-  const missing = data ? leftOut(data) : [];
   const traces = data?.traces ?? [];
   // Cards wait for the environments' kinds, so no card grows a screen once they arrive.
   const shown = traces.length > 0 && (view !== 'grid' || environments !== undefined);
 
   return (
     <>
-      {missing.length > 0 && (
-        // One notice, a line for each thing left out.
-        <Notice tone="warning">
-          {missing.map((line) => (
-            <span key={line} className="block">
-              {line}
-            </span>
-          ))}
-        </Notice>
-      )}
+      <LeftOutNotice page={data} />
       <LoadError what="the traces" error={error} stale={Boolean(data)} />
       {((!data && !error) || (traces.length > 0 && !shown)) && <Loading label="Loading traces" />}
       {data?.total === 0 &&

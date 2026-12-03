@@ -136,7 +136,7 @@ test('an environment links to its page, its traces and its runs', async () => {
   expect(links).toEqual([
     ['coin_change', '/environments?env=coin_change'],
     ['Traces', '/traces?environment=coin_change'],
-    ['Runs', '/runs?environment=coin_change'],
+    ['Runs', '/runs?kind=solutions&environment=coin_change'],
   ]);
 });
 

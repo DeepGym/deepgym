@@ -821,6 +821,49 @@ export interface TraceFilePage extends Pick<TracePage, 'traces' | 'total' | 'fac
   unreadable: number;
 }
 
+/** One attempt at an environment: a model's trace, or a run of the reference or a pasted solution. */
+export interface AttemptRow {
+  /** A list key only: a row opens by `trace_id` or `run_id`. */
+  id: string;
+  /** `model` for every trace, `reference` or `pasted` for a solution run. */
+  solver: Solver;
+  /** The name the attempt recorded; null when a trace has none. Filters and links key on it. */
+  environment: string | null;
+  /** The run's name for people: the registered gym's name, else the recorded one; '' without either. */
+  title: string;
+  /** A trace is `completed` once its episode has a final result, `incomplete` before. */
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'incomplete';
+  /** Where it ran: the provider a trace's provenance names, or a solution run's sandbox provider. */
+  provider: string;
+  verdict: TraceVerdict;
+  /** False while a solution run is queued or running, and when nothing judged the attempt. */
+  has_verdict: boolean;
+  score: number | null;
+  passed: boolean | null;
+  error_type: string | null;
+  /** Null for a solution run. */
+  steps: number | null;
+  duration_ms: number | null;
+  /** A solution run's is when it was queued. */
+  started_at: string;
+  trace_id: string | null;
+  run_id: string | null;
+  /** A solution run's eval group; null for a trace. */
+  group_id: string | null;
+}
+
+/**
+ * `GET /api/attempts`: a page of attempts, newest first, with the stored traces it left out as
+ * `/api/traces` says them (the API also sends the facets).
+ */
+export interface AttemptPage extends Pick<TracePage, 'conflicts' | 'unreadable' | 'unreadable_files'> {
+  attempts: AttemptRow[];
+  /** Matching attempts across every page. */
+  total: number;
+  /** The attempts of each solver kind under every filter but the kind. */
+  counts: Record<Solver['kind'], number>;
+}
+
 export interface TraceDetail extends TraceRow {
   /** The whole trace, screenshots replaced by their URLs. */
   trace: Trace;

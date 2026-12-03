@@ -338,6 +338,10 @@ test('an environment whose runs all have no verdict shows a dash and the count, 
     ['drill', '1', '-', '-', '1', '200ms', '1'],
   ]);
   expect(card('Environment health')?.innerHTML).not.toMatch(RED);
+
+  // A row counts solution runs, so it opens Runs on the solutions' chip, not on model runs.
+  await click(card('Environment health')?.querySelector('tbody [role="row"]'));
+  expect(navigation.router.push.mock.calls).toEqual([['/runs/?kind=solutions&environment=anagram_check']]);
 });
 
 test('the QA gate counts the gyms that could be checked and lists the ones needing a look first', async () => {

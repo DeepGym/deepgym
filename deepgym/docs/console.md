@@ -17,7 +17,9 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
 ## Pages
 
 - **Environments:** search and filter the registry; open one to read its task, verifier,
-  reference solution and metadata. `GET /api/environments/{id}` also returns the hashes of
+  reference solution and metadata. A gym folder of your own is listed once
+  `deepgym register FOLDER` has registered it, as `local/<folder name>`.
+  `GET /api/environments/{id}` also returns the hashes of
   its files as they are now: `environment_sha256`, `task_sha256`, `verifier_sha256`,
   `step_verifier_sha256` and `reference_sha256`, the values a trace of that environment
   records in `provenance.env`, made the same way. `?variant=N` gives those of that variant

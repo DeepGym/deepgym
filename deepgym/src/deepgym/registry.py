@@ -913,36 +913,114 @@ def load_suite(suite_name: str) -> list[Environment | MultiTurnEnvironment]:
     return environments
 
 
-def register_benchmark(name: str, env_dirs: Sequence[Path], metadata: Mapping[str, object]) -> Path:
+ENTRY_FIELDS = frozenset({'name', 'type', 'difficulty', 'domain', 'tags'})
+"""The fields of an environment that its registry entry gives: ``deepgym register`` copies
+them into the entry, and they stand in for one for an environment no entry lists."""
+
+
+def register_benchmark(
+    name: str,
+    env_dirs: Sequence[Path],
+    metadata: Mapping[str, object] | Sequence[Mapping[str, object]],
+    *,
+    replace: bool = True,
+) -> Path:
     """Make each of *env_dirs* loadable as ``<name>/<folder name>``.
 
-    Each folder is linked, not copied, into ``<cache>/<name>/``, which gets a registry.json
-    listing them with *metadata*. Registering *name* again replaces its links.
+    Each folder is resolved first, so ``.`` or a link already in the cache names the folder
+    it is, and then linked, not copied, into ``<cache>/<name>/``, which gets a registry.json
+    listing them with *metadata*: one mapping for every folder, or one per folder.
+    Registering *name* again replaces its links; with *replace* false these are added to
+    them, each in place of one of the same folder name.
 
     Returns:
         The registry.json path.
 
     Raises:
-        ValueError: If *name* isn't a plain folder name, or that folder in the cache holds
-            anything but links and a registry.json (another benchmark, say).
+        ValueError: If *name* isn't a plain folder name; with *replace* false, if a folder's
+            name isn't one either (an id :func:`unregister_environment` could not take);
+            if two folders have one name; or if that folder in the cache holds anything but
+            links and a registry.json (another benchmark, say). Nothing is changed then.
     """
-    if not re.fullmatch(r'[\w.-]+', name) or name in ('.', '..'):
+    root = _benchmark_root(name)
+    folders = [env_dir.resolve() for env_dir in env_dirs]
+    added = [folder.name for folder in folders]
+    # Only an added folder must be removable by its id; a replaced benchmark (a Harbor
+    # import) is replaced whole, so its task folders keep any name they had.
+    if not replace and (bad := [found for found in added if not _plain(found)]):
+        raise ValueError(f'Folder name {bad[0]!r} has more than letters, digits, _ . and -')
+    if len(set(added)) < len(added):
+        raise ValueError('Two folders have one name; register them under different names')
+    each = metadata if isinstance(metadata, Sequence) else [metadata] * len(folders)
+    root.mkdir(exist_ok=True)
+    registry = root / 'registry.json'
+    entries = [] if replace else [e for e in _linked_entries(registry) if e['id'] not in added]
+    kept = {entry['id'] for entry in entries}
+    for link in root.iterdir():
+        if link.is_symlink() and link.name not in kept:
+            link.unlink()
+    for folder, fields in zip(folders, each, strict=True):
+        (root / folder.name).symlink_to(folder, target_is_directory=True)
+        entries.append({'id': folder.name, 'path': f'{name}/{folder.name}', **fields})
+    _write_benchmark(registry, entries)
+    return registry
+
+
+def unregister_environment(env_id: str) -> None:
+    """Take environment *env_id*, ``<benchmark>/<folder name>``, out of the benchmark that
+    :func:`register_benchmark` linked it into. Its folder is left as it is, and a benchmark
+    left with no environment goes too.
+
+    Raises:
+        ValueError: If no benchmark links an environment by that id.
+    """
+    name, _, folder = env_id.partition('/')
+    root = _get_cache_dir() / name
+    registry = root / 'registry.json'
+    linked = _plain(name) and _plain(folder) and (root / folder).is_symlink()
+    if not linked or not registry.is_file():
+        raise ValueError(f'No environment {env_id!r} was registered. deepgym list shows the ids.')
+    (root / folder).unlink()
+    entries = [entry for entry in _linked_entries(registry) if entry['id'] != folder]
+    if entries:
+        _write_benchmark(registry, entries)
+    else:
+        registry.unlink()
+        root.rmdir()
+
+
+def _benchmark_root(name: str) -> Path:
+    """Return the cache folder of benchmark *name*, which links and a registry.json alone fill.
+
+    Raises:
+        ValueError: If *name* isn't a plain folder name, or that folder holds anything else.
+    """
+    if not _plain(name):
         raise ValueError(f'Benchmark name {name!r} must be a plain folder name')
     root = _get_cache_dir() / name
-    root.mkdir(exist_ok=True)
-    existing = list(root.iterdir())
-    if any(not path.is_symlink() and path.name != 'registry.json' for path in existing):
+    if root.is_dir() and any(
+        not path.is_symlink() and path.name != 'registry.json' for path in root.iterdir()
+    ):
         raise ValueError(f'{root} already holds another benchmark; pick another name')
-    for link in existing:
-        if link.is_symlink():
-            link.unlink()
-    entries = []
-    for env_dir in env_dirs:
-        (root / env_dir.name).symlink_to(env_dir.resolve(), target_is_directory=True)
-        entries.append({'id': env_dir.name, 'path': f'{name}/{env_dir.name}', **metadata})
-    registry = root / 'registry.json'
+    return root
+
+
+def _plain(name: str) -> bool:
+    """Whether *name* is a folder name and no more: no separator, not `.` or `..`."""
+    return re.fullmatch(r'[\w.-]+', name) is not None and name not in ('.', '..')
+
+
+def _linked_entries(registry: Path) -> list[dict]:
+    """The entries of a benchmark's *registry*; none before it is written."""
+    return (
+        json.loads(registry.read_text(encoding='utf-8'))['environments']
+        if registry.is_file()
+        else []
+    )
+
+
+def _write_benchmark(registry: Path, entries: list[dict]) -> None:
     registry.write_text(json.dumps({'environments': entries}, indent=2) + '\n', encoding='utf-8')
-    return registry
 
 
 def download_benchmark(name: str) -> Path:

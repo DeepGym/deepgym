@@ -55,6 +55,7 @@ from deepgym.sandboxes.cli import DEFAULT_IMAGE
 from deepgym.sandboxes.daytona import cleanup_sandbox, snapshot_digest, sweep_labelled
 from deepgym.sandboxes.docker import DockerContainer
 from deepgym.session import _SEALED_PATH_CHECK, SandboxBackend, Session, VerifierUploadError
+from tests.docker_cli import exec_answering
 
 # Fake sandboxes pass session setup's check that only root can change TRUSTED_PATH.
 _SEALED_NEEDLE = 'root would run what others can change'
@@ -210,29 +211,6 @@ def test_cli_timeout_exit_becomes_timeout_error(monkeypatch: pytest.MonkeyPatch)
         box.exec('sleep 99', timeout=5)
 
 
-def _exec_answering(
-    monkeypatch: pytest.MonkeyPatch, exec_answer, listing: Exception | None = None
-) -> DockerContainer:
-    """Fake the docker CLI: exec runs *exec_answer*; the listing shows the container running,
-    or raises *listing* (a daemon that can't answer)."""
-
-    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-        if argv[1] == 'exec':
-            return exec_answer(argv)
-        return subprocess.CompletedProcess(argv, 0, b'', b'')
-
-    monkeypatch.setattr(subprocess, 'run', fake_run)
-    box = DockerContainer(image='img')
-
-    def running() -> list[types.SimpleNamespace]:
-        if listing is not None:
-            raise listing
-        return [types.SimpleNamespace(id=box.id)]
-
-    monkeypatch.setattr(box, 'running', running)
-    return box
-
-
 @pytest.mark.parametrize('daemon_answers', [True, False])
 def test_a_cli_that_gives_no_answer_is_ours_only_if_the_daemon_cannot_answer(
     monkeypatch: pytest.MonkeyPatch, daemon_answers: bool
@@ -241,11 +219,11 @@ def test_a_cli_that_gives_no_answer_is_ours_only_if_the_daemon_cannot_answer(
     left with the output open, processes or memory used up): the command's own timeout.
     One that can't list containers failed itself: infrastructure, no verdict."""
 
-    def hang(argv: list[str]) -> subprocess.CompletedProcess:
+    def hang(argv: list[str], stdin: bytes | None) -> subprocess.CompletedProcess:
         raise subprocess.TimeoutExpired(argv, 20, output=b'partial')
 
     listing = None if daemon_answers else SandboxError('docker could not list containers')
-    box = _exec_answering(monkeypatch, hang, listing)
+    box = exec_answering(monkeypatch, hang, listing)
 
     with pytest.raises(
         SandboxTimeoutError if daemon_answers else SandboxUnreachableError
@@ -261,11 +239,11 @@ def test_a_failed_exec_is_the_commands_unless_the_daemon_cannot_answer(
     """Even an exec that couldn't start (the container's process limit, used up by what ran
     before) stays the command's outcome while the daemon answers."""
 
-    def fails(argv: list[str]) -> subprocess.CompletedProcess:
+    def fails(argv: list[str], stdin: bytes | None) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(argv, 126, b'', b'cannot start: resource limit')
 
     listing = None if daemon_answers else SandboxError('Cannot connect to the Docker daemon')
-    box = _exec_answering(monkeypatch, fails, listing)
+    box = exec_answering(monkeypatch, fails, listing)
 
     if daemon_answers:
         assert box.exec('work', timeout=5) == ExecResult(126, 'cannot start: resource limit')

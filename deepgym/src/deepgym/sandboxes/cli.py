@@ -221,10 +221,16 @@ class CliContainer:
             SandboxDiedError: If the container has stopped.
             SandboxError: If the write fails any other way.
         """
-        script = f'PATH={TRUSTED_PATH}; mkdir -p "$(dirname "$1")" && cat > "$1"'
+        # Empty content goes without stdin: an exec --interactive handed no input at all can
+        # leave `cat` waiting for an end of input that never comes (seen with Docker).
+        if content:
+            stdin, write = ('--interactive',), 'cat > "$1"'
+        else:
+            stdin, write = (), ': > "$1"'
+        script = f'PATH={TRUSTED_PATH}; mkdir -p "$(dirname "$1")" && {write}'
         try:
             done = self._cli(
-                'exec', '--interactive', self.id, '/bin/sh', '-c', script, 'upload', path,
+                'exec', *stdin, self.id, '/bin/sh', '-c', script, 'upload', path,
                 input=content, timeout=120,
             )  # fmt: skip
         except subprocess.TimeoutExpired as exc:

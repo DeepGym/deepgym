@@ -1,7 +1,10 @@
+import { Fragment } from 'react';
 import { traceHref } from '@/components/jobs/results-grid';
+import { ExplainedName } from '@/components/ui/explained-name';
 import { QAStatusBadge } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
 import { formatScore } from '@/lib/format';
+import { checkWords, useGlossary } from '@/lib/glossary';
 import type { QACheck, QAReport } from '@/lib/types';
 import {
   decidingCheck,
@@ -31,7 +34,7 @@ function CheckLine({ check }: { check: QACheck }) {
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-caption-1-regular text-text-secondary">
       {/* The details keep a readable width: facts that would squeeze them go on a line of their own. */}
       <span className="min-w-0 grow basis-48 break-words whitespace-pre-wrap">
-        <span className="font-mono text-text-primary">{check.name}</span> {check.details}
+        <CheckName name={check.name} className="text-text-primary" /> {check.details}
       </span>
       <span className="ms-auto flex items-baseline gap-x-3 empty:hidden">
         {typeof check.score === 'number' && (
@@ -46,22 +49,44 @@ function CheckLine({ check }: { check: QACheck }) {
   );
 }
 
-/** The checks that were skipped, by name: in mono, as a check's name is wherever it shows. */
-function SkippedChecks({ names }: { names: string[] }) {
+interface CheckNameProps {
+  name: string;
+  cut?: boolean;
+  className?: string;
+  /** Inside a link, where no control may go: the name alone. */
+  inLink?: boolean;
+}
+
+/** A check's name, in mono as wherever it shows, with what it checks in its tooltip. */
+export function CheckName({ name, cut, className, inLink = false }: CheckNameProps) {
+  const glossary = useGlossary();
+  const words = inLink ? undefined : checkWords(glossary, name);
+  return <ExplainedName name={name} words={words} cut={cut} className={className} />;
+}
+
+/** The checks that were skipped, by name; inside a link, the names alone (`CheckName`). */
+function SkippedChecks({ names, inLink = false }: { names: string[]; inLink?: boolean }) {
   return (
     <>
-      {SKIPPED} <span className="font-mono">{names.join(', ')}</span>
+      {SKIPPED}{' '}
+      {names.map((name, index) => (
+        <Fragment key={name}>
+          {index > 0 && ', '}
+          <CheckName name={name} inLink={inLink} />
+        </Fragment>
+      ))}
     </>
   );
 }
 
 /**
  * Why a report reads inconclusive for want of a shortcut check, for a report that does
- * (`shortcutGapReason` is not null): its skipped shortcut checks by name, or that it has none to name.
+ * (`shortcutGapReason` is not null): its skipped shortcut checks by name, or that it has none to
+ * name. `inLink` as for `SkippedChecks`.
  */
-export function ShortcutGap({ report }: { report: QAReport }) {
+export function ShortcutGap({ report, inLink }: { report: QAReport; inLink?: boolean }) {
   const names = skippedShortcutChecks(report);
-  return names.length ? <SkippedChecks names={names} /> : shortcutGapReason(report);
+  return names.length ? <SkippedChecks names={names} inLink={inLink} /> : shortcutGapReason(report);
 }
 
 /**

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { cleanup, render } from '@/test/dom';
+import { GLOSSARY, renderExplained, tipOnFocus } from '@/test/glossary';
 import { ScoreBar } from './score-bar';
 import { PassBadge, RunVerdictBadge, StatusBadge, VerdictBadge } from './status-badge';
 
@@ -87,6 +88,48 @@ test('a run that did not pass reads partial, in amber, only where the page says 
     <VerdictBadge verdict={{ passed: null, has_verdict: false, error_type: 'sandbox_error' }} partial />,
   );
   expect(unjudged.container.textContent).toBe('no verdictsandbox_error');
+});
+
+test("a verdict's reason keeps its name and says in its tooltip what it means for a run with that verdict", async () => {
+  await renderExplained(
+    <>
+      <VerdictBadge verdict={{ passed: false, has_verdict: true, error_type: 'solution_error' }} />
+      <VerdictBadge verdict={{ passed: null, has_verdict: false, error_type: 'patch_apply_failed' }} />
+    </>,
+  );
+  const { solution_error, patch_apply_failed } = GLOSSARY.error_types;
+
+  expect(await tipOnFocus('solution_error')).toBe(`solution_error: ${solution_error.verdict}`);
+  // A model fault without a verdict: the verifier failed, and nothing was graded as a fail.
+  const unjudged = await tipOnFocus('patch_apply_failed');
+  expect(unjudged).toBe(`patch_apply_failed: ${patch_apply_failed.no_verdict}`);
+  expect(unjudged).not.toContain('graded as a fail');
+});
+
+test('one request for the words, however many badges; a reason the glossary does not list stands alone', async () => {
+  const { container, requested } = await renderExplained(
+    ['timeout', 'provider_error', 'verifier_error', 'my_verifier_said_no'].map((type) => (
+      <VerdictBadge key={type} verdict={{ passed: null, has_verdict: false, error_type: type }} />
+    )),
+  );
+
+  expect(requested).toEqual(['/api/glossary']);
+  expect(await tipOnFocus('timeout')).toStartWith('timeout: ');
+  // A verifier's own name: no control, no tip, and whole on hover where the badge cuts it.
+  expect(await tipOnFocus('my_verifier_said_no')).toBeUndefined();
+  expect(container.querySelector('[title="my_verifier_said_no"]')?.className).toContain('truncate');
+});
+
+test('inside a link a reason is its name alone, since no control may go in a link', async () => {
+  const { container } = await renderExplained(
+    <RunVerdictBadge
+      run={{ status: 'completed', passed: false, has_verdict: true, error_type: 'solution_error' }}
+      inLink
+    />,
+  );
+
+  expect(container.textContent).toBe('failsolution_error');
+  expect(container.querySelector('button')).toBeNull();
 });
 
 test('the no verdict pill is neutral, never amber or red, and hatched; a judged zero is not', async () => {

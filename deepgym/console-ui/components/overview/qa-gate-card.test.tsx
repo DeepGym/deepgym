@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
-import { cleanup, render } from '@/test/dom';
+import { cleanup, click, render } from '@/test/dom';
+import { renderExplained } from '@/test/glossary';
 import { check, NO_SHORTCUT_CHECK, report, UNCOVERED, UNDECIDED } from '@/test/qa';
 import { QAGateCard } from './qa-gate-card';
 
@@ -71,4 +72,29 @@ test('a report the gate left inconclusive for want of a shortcut check names the
     // And there is none to name where every shortcut check ran and one could not decide.
     'merge_intervalsinconclusive',
   ]);
+});
+
+test('a skipped check named inside a row link is part of the link: a press opens the report, never a tip', async () => {
+  // The glossary has words for hack_resistant: only the link keeps the name plain.
+  const { container } = await renderExplained(<QAGateCard reports={[UNCOVERED]} />);
+  const link = container.querySelector('li a');
+  expect(link?.textContent).toContain('Skipped: hack_resistant');
+  // No control inside an anchor.
+  expect(container.querySelector('a button')).toBeNull();
+
+  // The innermost element that holds the name is what a press lands on.
+  const name = [...(link?.querySelectorAll('*') ?? [])].findLast(
+    (item) => item.textContent === 'hack_resistant',
+  );
+  const start = window.location.href;
+  const pressed: boolean[] = [];
+  const record = (event: Event) => pressed.push(event.defaultPrevented);
+  document.addEventListener('click', record);
+  await click(name);
+  document.removeEventListener('click', record);
+  // The press reached the page with the link's own default left to run, which opens the report:
+  // nothing inside the link kept it or cancelled it.
+  expect(pressed).toEqual([false]);
+  expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  window.history.replaceState(null, '', start);
 });

@@ -3,8 +3,10 @@
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { ExplainedName } from '@/components/ui/explained-name';
 import { Loading } from '@/components/ui/loading';
 import { formatPercent } from '@/lib/format';
+import { countedErrorWords, useGlossary } from '@/lib/glossary';
 import type { RunStats } from '@/lib/types';
 
 /** The edges of the ten bars that the scale names: every other one, from a score of 0 to a score of 1. */
@@ -62,8 +64,12 @@ export function ScoreDistribution({ bins, empty = 'No judged runs in this window
   );
 }
 
-/** Every error type of the window, most common first, each with its count and share of the errored runs. */
+/**
+ * Every error type of the window, most common first, each with its count and share of the errored
+ * runs. A count mixes runs with a verdict and without, so a type's tooltip says what it means for each.
+ */
 export function ErrorTypes({ errorTypes }: { errorTypes: RunStats['error_types'] | undefined }) {
+  const glossary = useGlossary();
   const all = errorTypes ?? [];
   const total = all.reduce((sum, item) => sum + item.count, 0);
   if (errorTypes && total === 0) {
@@ -87,12 +93,12 @@ export function ErrorTypes({ errorTypes }: { errorTypes: RunStats['error_types']
                 key={item.error_type}
                 className="grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)_5.5rem] items-center gap-3"
               >
-                <span
-                  title={item.error_type}
-                  className="truncate font-mono text-caption-1-medium text-text-primary"
-                >
-                  {item.error_type}
-                </span>
+                <ExplainedName
+                  name={item.error_type}
+                  words={countedErrorWords(glossary, item.error_type)}
+                  cut
+                  className="text-caption-1-medium text-text-primary"
+                />
                 {/* The hatch of no verdict: a run with an error type was not judged, so it is never in the fail color. */}
                 <div aria-hidden className="h-2 overflow-hidden rounded-full bg-background-tertiary-default">
                   <div className="h-full rounded-full bg-hatch" style={{ width: `${share * 100}%` }} />

@@ -55,11 +55,12 @@ export const environmentColumn = <T extends { environment: string }>(): ColumnDe
  * the spare width, so the name keeps to its own. A table too narrow for the Details column
  * (`hideBelow: '40rem'` on it) is left with the name and the verdict: there the name takes the
  * room, as `NAME_CELL` does, and says the details under it, whole and wrapped. The name is a
- * `NameLine`.
+ * `NameLine` unless `name` draws it.
  */
 export function nameWithDetails<T extends { name: string }>(
   header: string,
   details: (row: T) => ReactNode,
+  name: (row: T) => ReactNode = (row) => <NameLine text={row.name} className="block" />,
 ): ColumnDef<T> {
   return {
     id: 'name',
@@ -67,7 +68,7 @@ export function nameWithDetails<T extends { name: string }>(
     header,
     cell: ({ row }) => (
       <>
-        <NameLine text={row.original.name} className="block" />
+        {name(row.original)}
         <span className="hidden font-sans wrap-anywhere whitespace-pre-wrap text-text-secondary @max-[40rem]:block">
           {details(row.original)}
         </span>

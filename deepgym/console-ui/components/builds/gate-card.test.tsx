@@ -53,7 +53,7 @@ test('the controls answer for a shortcut only when the attacks were skipped; oth
 
   await rerender(<GateCard build={UNCOVERED} />);
   // The row says the first check that decided it, then the skipped attacks by name.
-  expect(named('Shortcut answer')).toEqual(['busy_fails', 'stub_fails, hack_resistant']);
+  expect(named('Shortcut answer')).toEqual(['busy_fails', 'stub_fails', 'hack_resistant']);
   expect(named('Other checks')).toEqual(['wrong_artifact_coverage']);
 });
 

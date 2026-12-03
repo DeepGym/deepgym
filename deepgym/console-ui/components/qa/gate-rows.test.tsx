@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { QAReport } from '@/lib/types';
 import { cleanup, render } from '@/test/dom';
+import { GLOSSARY, renderExplained, tipOnFocus } from '@/test/glossary';
 import {
   check,
   EXPLOITED,
@@ -111,6 +112,17 @@ test('with the attacks skipped, the controls answer for the shortcut row, and no
     // The agent that only keeps busy earned nothing, but nothing stood in for the attacks.
     `Shortcut answer must earn nothinginconclusivecontrols ${NO_SHORTCUT_CHECK}Skipped: hack_resistant`,
   ]);
+});
+
+test('a check named in a row, run or skipped, says in its tooltip what it checks', async () => {
+  cleanup();
+  await renderExplained(<GateRows report={UNCOVERED} />);
+
+  expect(await tipOnFocus('empty_fails')).toBe(`empty_fails: ${GLOSSARY.checks.empty_fails}`);
+  // Skipped, in the row's list of names.
+  expect(await tipOnFocus('hack_resistant')).toBe(`hack_resistant: ${GLOSSARY.checks.hack_resistant}`);
+  // A check the glossary does not list stands alone.
+  expect(await tipOnFocus('controls')).toBeUndefined();
 });
 
 test('a row keeps to its verdict where every check is listed beside the rows', async () => {

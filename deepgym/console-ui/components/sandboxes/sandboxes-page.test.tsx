@@ -144,7 +144,8 @@ test('the runs so far are counted by the provider they ran on, the most used fir
   ]);
 
   await click(rows[1]);
-  expect(navigation.router.push.mock.calls).toEqual([['/runs/?provider=docker']]);
+  // Runs opens on model runs: the link names the solutions' chip, the runs this card counts.
+  expect(navigation.router.push.mock.calls).toEqual([['/runs/?kind=solutions&provider=docker']]);
 });
 
 test('the newest runs are listed with the provider each ran on, and a row opens its run', async () => {

@@ -1,7 +1,7 @@
 /** Pure helpers behind the verdict views: statuses, colour bands and headlines. */
 
 import { formatCount, plural } from './format';
-import type { CaseResult, EpisodeStatus, RunStatus, RunSummary } from './types';
+import type { AttemptRow, CaseResult, EpisodeStatus, RunStatus, RunSummary } from './types';
 
 export type Tone = 'good' | 'warn' | 'bad';
 
@@ -11,8 +11,8 @@ export const scoreTone = (value: number): Tone => (value >= 0.8 ? 'good' : value
 /** Which tenth a score in [0, 1] is in, 0 to 9: [0.0, 0.1) ... [0.9, 1.0], so a 1 is in the last. */
 export const scoreTenth = (score: number): number => Math.min(Math.floor(score * 10), 9);
 
-/** Whether a run, or a run of a job, is still queued or running. */
-export const isActive = <T extends { status: RunStatus | EpisodeStatus }>(
+/** Whether a run, a run of a job or an attempt is still queued or running. */
+export const isActive = <T extends { status: RunStatus | EpisodeStatus | AttemptRow['status'] }>(
   run: T,
 ): run is T & { status: 'queued' | 'running' } => run.status === 'queued' || run.status === 'running';
 

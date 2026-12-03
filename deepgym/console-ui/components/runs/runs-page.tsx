@@ -1,67 +1,104 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import type { ReactNode } from 'react';
 import { Button } from '@/components/affect/button-clean';
-import { SegmentedControl } from '@/components/affect/segmented-control-clean';
 import { compareHref } from '@/components/compare/compare';
+import { traceHref } from '@/components/jobs/results-grid';
+import { LeftOutNotice } from '@/components/traces/trace-list';
 import { Card } from '@/components/ui/card';
+import { CountFilter } from '@/components/ui/count-filter';
+import { EmptyState } from '@/components/ui/empty-state';
 import { FilterChip } from '@/components/ui/filter-chip';
 import { FilterSelect } from '@/components/ui/filter-select';
 import { LoadError } from '@/components/ui/not-loaded';
 import { PageHeader } from '@/components/ui/page-header';
-import { RangeControl, useRange } from '@/components/ui/range-control';
-import { useApi } from '@/lib/api';
-import { plural } from '@/lib/format';
-import { RANGES } from '@/lib/stats';
-import { RUN_PROVIDERS, type RunPage, type RunStats } from '@/lib/types';
+import { type AttemptPage, type AttemptRow, RUN_PROVIDERS, type Solver } from '@/lib/types';
 import { useHotkey } from '@/lib/use-hotkey';
 import { usePagedApi } from '@/lib/use-paged-api';
 import { usePhone } from '@/lib/use-phone';
-import { useQueryParam } from '@/lib/use-query-param';
+import { oneOf, useQueryLists, useQueryParam } from '@/lib/use-query-param';
 import { NewRunDialog } from './new-run-dialog';
-import { ErrorTypes, KpiTiles, ScoreDistribution } from './run-stats';
 import { RunsTable } from './runs-table';
 
-/** The API's statuses. Its "failed" is a run that stopped on an error, which nothing judged. */
-const STATUSES = [
-  { value: 'all', label: 'All' },
-  { value: 'queued', label: 'Queued' },
-  { value: 'running', label: 'Running' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'failed', label: 'Errored' },
-];
+/** The lists the chips pick: the solver kinds each holds, and what it says before it has any. */
+const LISTS = {
+  model: {
+    label: 'Model runs',
+    kinds: ['model'],
+    none: <EmptyState title="No model runs yet">Run a job, or record an episode with dg.trace.</EmptyState>,
+  },
+  solutions: {
+    label: 'Solutions',
+    kinds: ['reference', 'pasted'],
+    none: (
+      <EmptyState title="No solution runs yet">
+        Start one with New run (press N), or run a reference from an environment.
+      </EmptyState>
+    ),
+  },
+  all: {
+    label: 'All',
+    kinds: ['model', 'reference', 'pasted'],
+    none: (
+      <EmptyState title="No runs yet">Run a job, or start a solution run with New run (press N).</EmptyState>
+    ),
+  },
+} satisfies Record<string, { label: string; kinds: Solver['kind'][]; none: ReactNode }>;
+
+type List = keyof typeof LISTS;
+const LIST_NAMES = Object.keys(LISTS) as List[];
+
+/** The API's statuses in words. Its "failed" is a run that stopped on an error, which nothing judged. */
+const STATUS_WORDS: Record<AttemptRow['status'], string> = {
+  queued: 'Queued',
+  running: 'Running',
+  completed: 'Completed',
+  failed: 'Errored',
+  incomplete: 'Incomplete',
+};
+
+const PROVIDERS: string[] = [...RUN_PROVIDERS];
+
+const NO_MATCH = <EmptyState title="No runs match">Clear a filter above to see more.</EmptyState>;
+
+/** A model's run opens as its trace, a solution's as its run. */
+const runHref = (run: AttemptRow) =>
+  run.trace_id === null ? `/runs/detail/?id=${run.run_id}` : traceHref(run.trace_id);
 
 /**
- * Stats for the chosen window (?range=) with deltas, and the runs table, a server page at a time,
- * with status, provider, environment and eval-group filters, plus the New run dialog (?new=).
+ * Every run as one list, a server page at a time: models' runs (their traces), and the reference
+ * and pasted solutions scored directly. Chips with counts pick which (?kind=); it opens on model
+ * runs, or on solutions when the address names an eval group, which only solutions belong to.
+ * Status and provider selects narrow it (?status=, ?provider=), environment and eval-group
+ * filters come from links, and New run opens its dialog (?new=).
  */
 export function RunsPage() {
   const router = useRouter();
+  const [kind, setKind] = useQueryParam('kind');
   const [status, setStatus] = useQueryParam('status');
   const [provider, setProvider] = useQueryParam('provider');
   const [environment, setEnvironment] = useQueryParam('environment');
-  const [group, setGroup] = useQueryParam('group');
+  const [group] = useQueryParam('group');
+  // Two setters in a row would each write over the other's change, so the group and the list go in one.
+  const [, setGroupAndKind] = useQueryLists(['group', 'kind']);
   const [newRun, setNewRun] = useQueryParam('new');
   useHotkey('n', () => setNewRun('1'), newRun === null);
 
-  const [range, setRange] = useRange();
-
+  const opensOn: List = group ? 'solutions' : 'model';
+  const list = kind === null ? opensOn : oneOf(LIST_NAMES, kind);
   const filters = new URLSearchParams();
+  if (list !== 'all') for (const each of LISTS[list].kinds) filters.append('kind', each);
   if (status) filters.set('status', status);
   if (provider) filters.set('provider', provider);
   if (environment) filters.set('environment', environment);
   if (group) filters.set('group_id', group);
-  const { data, error, paging } = usePagedApi<RunPage>('/runs', 2500, filters.toString());
-  // An eval group is one batch, so its stats cover all of it rather than a time window.
-  const { data: stats, error: statsError } = useApi<RunStats>(
-    `/runs/stats?${filters}${group ? '' : `&hours=${RANGES[range]}`}`,
-    5000,
-  );
+  // The list reads every stored trace on each request, so it polls as the Traces page does.
+  const { data, error, paging } = usePagedApi<AttemptPage>('/attempts', 5000, filters.toString());
+  const counts = data?.counts;
 
-  // A phone's top bar has room for the one button, so there the period and the way to a comparison
-  // are the first row of the page.
+  // A phone's top bar has room for the one button, so there the way to a comparison leads the page.
   const phone = usePhone();
-  const period = !group && <RangeControl value={range} onChange={setRange} fullWidth={phone} />;
   // The eval being filtered on becomes the baseline.
   const compare = (
     <Button variant="secondary" size="sm" onClick={() => router.push(compareHref(group))}>
@@ -73,10 +110,9 @@ export function RunsPage() {
     <>
       <PageHeader
         title="Runs"
-        description="Score a solution, or a reference, against one environment or a small eval. Updates live."
+        description="Every run, newest first: a model's episode, or a reference or pasted solution scored directly. Updates live."
         actions={
           <>
-            {!phone && period}
             {!phone && compare}
             <Button size="sm" onClick={() => setNewRun('1')}>
               New run
@@ -85,48 +121,52 @@ export function RunsPage() {
         }
       />
       <div className="flex flex-col gap-3">
-        {phone && (
-          <div className="flex items-center gap-2">
-            {period && <div className="min-w-0 flex-1">{period}</div>}
-            {compare}
-          </div>
-        )}
-        {/* A refresh that fails keeps the last totals shown under it. */}
-        <LoadError what="the run totals" error={statsError} stale={Boolean(stats)} />
-        <KpiTiles stats={stats} range={group ? null : range} />
-        {/* Totals that did not load have no chart to draw, and nothing is still loading. */}
-        {(stats || !statsError) && (
-          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
-            <ScoreDistribution bins={stats?.score_bins} />
-            <ErrorTypes errorTypes={stats?.error_types} />
-          </div>
-        )}
-        {/* The same for the list: its last rows stay shown under the reason. */}
+        {phone && <div>{compare}</div>}
+        {/* A refresh that fails keeps the last rows shown under the reason. */}
         {data && <LoadError what="the runs" error={error} stale />}
+        <LeftOutNotice page={data} />
         <Card flush>
           <div className="flex flex-wrap items-center gap-2 p-3">
-            <SegmentedControl
-              aria-label="Status"
-              size="sm"
-              options={STATUSES}
-              value={status ?? 'all'}
-              onChange={(next) => setStatus(next === 'all' ? null : next)}
+            {/* Each count is the rows its chip lists under the other filters; none before they arrive. */}
+            <CountFilter
+              label="Who ran"
+              options={LIST_NAMES.map((value) => ({
+                value,
+                label: LISTS[value].label,
+                count: counts && LISTS[value].kinds.reduce((sum, each) => sum + counts[each], 0),
+              }))}
+              value={list}
+              onChange={(next) => setKind(next === opensOn ? null : next)}
             />
-            <FilterSelect label="providers" value={provider} options={RUN_PROVIDERS} onChange={setProvider} />
+            <FilterSelect
+              label="statuses"
+              value={status}
+              options={Object.keys(STATUS_WORDS)}
+              format={(option) => STATUS_WORDS[option as AttemptRow['status']]}
+              onChange={setStatus}
+            />
+            {/* A provider from a link that the list of providers lacks is still the one shown. */}
+            <FilterSelect
+              label="providers"
+              value={provider}
+              options={provider && !PROVIDERS.includes(provider) ? [...PROVIDERS, provider] : PROVIDERS}
+              onChange={setProvider}
+            />
             {environment && <FilterChip label={environment} onClear={() => setEnvironment(null)} />}
-            {group && <FilterChip label={`eval ${group}`} onClear={() => setGroup(null)} />}
-            {/* No count before the runs arrive: "0 runs" would be a claim. */}
-            {data && (
-              <span className="ms-auto text-caption-1-medium text-text-tertiary tabular-nums">
-                {plural(data.total, 'run')}
-              </span>
+            {/* Without the group the page would open on model runs: the list shown stays. */}
+            {group && (
+              <FilterChip
+                label={`eval ${group}`}
+                onClear={() => setGroupAndKind({ group: [], kind: list === 'model' ? [] : [list] })}
+              />
             )}
           </div>
           <RunsTable
-            runs={data?.runs}
+            runs={data?.attempts}
             paging={paging}
+            none={status || provider || environment || group ? NO_MATCH : LISTS[list].none}
             error={error}
-            onOpen={(run) => router.push(`/runs/detail/?id=${run.id}`)}
+            onOpen={(run) => router.push(runHref(run))}
           />
         </Card>
       </div>

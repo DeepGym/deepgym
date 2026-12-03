@@ -4,60 +4,8 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
-import { MetricStrip } from '@/components/ui/metric-strip';
-import { Stat } from '@/components/ui/stat';
 import { formatPercent } from '@/lib/format';
-import type { Range } from '@/lib/stats';
 import type { RunStats } from '@/lib/types';
-import { RUN_FACTS, type RunFact, RunFactStat } from './run-facts';
-
-/**
- * How many solution runs the totals cover (`/runs/stats` counts no model run), and how many of
- * those are still queued or running.
- */
-const RUNS: RunFact = {
-  label: 'Solution runs',
-  value: (totals) => totals.runs,
-  format: (value) => String(value ?? 0),
-  unit: 'count',
-  better: 'neither',
-  note: (totals) =>
-    totals.runs > totals.finished
-      ? `${totals.finished} finished, ${totals.runs - totals.finished} queued or running`
-      : `${totals.finished} finished`,
-};
-
-const KPIS = [RUNS, ...RUN_FACTS];
-
-interface KpiTilesProps {
-  stats: RunStats | undefined;
-  /** The window `stats` covers, for "vs prev 7d"; null when it has no previous window. */
-  range: Range | null;
-}
-
-/**
- * Four cards: the runs, the pass rate and the mean score of the judged ones, and the runs with no
- * verdict, each with its change vs the previous window. While the totals load each is a dash.
- */
-export function KpiTiles({ stats, range }: KpiTilesProps) {
-  return (
-    <MetricStrip>
-      {KPIS.map((fact) =>
-        stats ? (
-          <RunFactStat
-            key={fact.label}
-            fact={fact}
-            current={stats.current}
-            previous={stats.previous}
-            range={range}
-          />
-        ) : (
-          <Stat key={fact.label} label={fact.label} value="-" />
-        ),
-      )}
-    </MetricStrip>
-  );
-}
 
 /** The edges of the ten bars that the scale names: every other one, from a score of 0 to a score of 1. */
 const EDGES = [0, 0.2, 0.4, 0.6, 0.8, 1];

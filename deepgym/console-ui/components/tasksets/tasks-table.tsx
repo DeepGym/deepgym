@@ -1,6 +1,7 @@
 'use client';
 
 import type { ColumnDef } from '@tanstack/react-table';
+import { solutionRunsHref } from '@/components/runs/href';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
@@ -178,7 +179,7 @@ const columns: ColumnDef<Row>[] = [
       return (
         <span className="flex gap-3 text-caption-1-medium whitespace-nowrap">
           <TextLink href={`/traces/?environment=${env}`}>Traces</TextLink>
-          <TextLink href={`/runs/?environment=${env}`}>Runs</TextLink>
+          <TextLink href={solutionRunsHref({ environment: row.original.environment })}>Runs</TextLink>
         </span>
       );
     },

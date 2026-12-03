@@ -1504,9 +1504,10 @@ class Session:
             self._done = True
 
     def cut_short(self) -> None:
-        """Mark the episode as cut short by its harness (a turn, time or cost budget or the
-        output limit ran out): :meth:`score` still grades it, with ``truncated`` set. An
-        episode the environment's ``max_steps`` ended is marked by :meth:`step` itself."""
+        """Mark the episode as cut short at a bound (a turn, time or cost budget or the output
+        limit ran out, or the provider ended a reply at a token limit): :meth:`score` still
+        grades it, with ``truncated`` set. An episode the environment's ``max_steps`` ended
+        is marked by :meth:`step` itself."""
         with self._lock:
             self._cut_short = True
 

@@ -30,8 +30,9 @@ Row shapes (``rows=``):
   arbitrary nested CLI event shapes, and a tool action's ``action.arguments`` is one JSON
   string.
 
-Every row carries ``truncated``: the run was cut short (a budget, the output limit or the
-environment's ``max_steps``), so its last step's done flag doesn't mean the agent finished.
+Every row carries ``truncated``: the run was cut short (a budget, the output limit, a token
+limit or the environment's ``max_steps``), so its last step's done flag doesn't mean the
+agent finished.
 Every row carries ``has_verdict``, and its ``score``/``reward`` and ``passed`` are null
 without one, so a failed sandbox or verifier never reads as a scored 0. ``only_valid``
 drops those traces instead. ATIF writes one document per trace (see :mod:`.atif`).

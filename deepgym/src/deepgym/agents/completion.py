@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from deepgym.agents.base import Budget, BudgetTracker, TerminationReason, provider_failed
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
+    OWN_STOPS,
     SDK_RETRIES,
     AnthropicEffort,
     OpenAIEffort,
@@ -28,6 +29,7 @@ from deepgym.agents.providers import (
     anthropic_client,
     anthropic_incomplete,
     anthropic_message,
+    anthropic_stop,
     anthropic_thinking,
     api_error,
     openai_incomplete,
@@ -35,13 +37,6 @@ from deepgym.agents.providers import (
 )
 from deepgym.models import RunResult
 
-_ANTHROPIC_STOPS: dict[str, TerminationReason] = {
-    'end_turn': 'completed',
-    'stop_sequence': 'completed',
-    'max_tokens': 'output_limit',
-    'model_context_window_exceeded': 'output_limit',
-    'refusal': 'refusal',
-}
 _OPENAI_INCOMPLETE: dict[str, TerminationReason] = {
     'max_output_tokens': 'output_limit',
     'content_filter': 'refusal',
@@ -106,7 +101,9 @@ def anthropic_reply(
     if incomplete := anthropic_incomplete(response):
         reason, error = incomplete
     else:
-        reason = _ANTHROPIC_STOPS.get(stop, 'error')
+        reason = anthropic_stop(stop)
+        if reason == 'token_limit':  # the reply's own stop, by the name a single reply gives it
+            reason = 'output_limit'
         error = None if reason == 'completed' else f'Reply stopped: {stop}'
     return Reply(response=response, text=text, stop_reason=stop, termination=reason, error=error)
 
@@ -153,7 +150,7 @@ def openai_reply(model: str, prompt: str, *, effort: OpenAIEffort | OpenAIMaximu
     stop = details.get('reason') or response['status']
     if incomplete := openai_incomplete(response):
         reason, error = incomplete
-        if reason == 'error':
+        if reason in OWN_STOPS:  # the reply's own stop, by the name a single reply gives it
             reason = _OPENAI_INCOMPLETE.get(stop, 'error')
     elif any(part['type'] == 'refusal' for part in parts):
         reason, error = 'refusal', 'Reply refused'

@@ -107,8 +107,11 @@ def test_any_agent_that_stopped_through_no_policy_fault_gets_no_verdict(reason: 
     assert not grade.has_verdict and grade.error_type == reason
 
 
-@pytest.mark.parametrize('reason', ['output_limit', 'turn_budget', 'time_budget', 'cost_budget'])
-def test_a_run_the_harness_cut_short_is_graded_as_truncated(reason: str) -> None:
+@pytest.mark.parametrize(
+    'reason', ['output_limit', 'token_limit', 'turn_budget', 'time_budget', 'cost_budget']
+)
+def test_a_run_cut_short_at_a_bound_is_graded_as_truncated(reason: str) -> None:
+    """A reply the provider ended at a token limit is the policy's output: scored, not masked."""
     passes = 'import json\nprint(json.dumps({"score": 1.0, "passed": True}))'
     env = MultiTurnEnvironment(task='finish', final_verifier_code=passes)
 

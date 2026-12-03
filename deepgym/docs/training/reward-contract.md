@@ -53,6 +53,12 @@ agent's work directory.
 - A provider or network failure has no verdict at any point. In a single run, so does a
   sandbox that dies on Daytona, or in an E2B or Modal call that raises, since those
   return nothing the judge printed.
+- A reply the provider ended at a token limit (the output maximum, or the model's context
+  window) is the policy's output, so the run is graded, never masked. An API tool or
+  computer [agent](../agent-harnesses.md) that cannot go on from such a reply stops as
+  `token_limit`: the session grades the state as it stood and marks the result
+  `truncated`. A policy that writes until the limit gets the score its work earned. The
+  CLI agents do not report this reason.
 
 In agent episodes, `deepgym.session.failure_result(exc, sandbox_id)` draws the line once the
 agent has acted. Only a failure that is ours for certain has no verdict: what

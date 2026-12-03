@@ -105,6 +105,7 @@ class FakeSession:
         self.observation = Observation(content='', step=0, screenshot='aW1hZ2U=')
         self.abandoned: list[tuple[str, str]] = []
         self.timeouts: list[float | None] = []
+        self.truncated = False
 
     def abandon(self, error_type: str, detail: str) -> None:
         self.abandoned.append((error_type, detail))
@@ -459,11 +460,80 @@ def test_anthropic_output_limit_continues_within_turn_budget(sdk):
 CLICK = {'type': 'computer_call', 'call_id': 'call', 'action': {'type': 'click', 'x': 1, 'y': 2}}
 
 
-@pytest.mark.parametrize('output', [[], [CLICK]])
 @pytest.mark.parametrize(
-    'details', [{'reason': 'max_output_tokens'}, {'reason': 'content_filter'}, None]
+    ('stop', 'termination'),
+    [('model_context_window_exceeded', 'token_limit'), ('mystery', 'error'), (None, 'error')],
 )
-def test_openai_incomplete_response_stops_without_acting(sdk, output, details):
+def test_anthropic_reply_with_nothing_to_continue_from_ends_the_run(sdk, stop, termination):
+    """Without an action, a full context window is a bound the run hit and a stop nobody
+    knows, or none at all, is an error; none is asked to continue."""
+    client = sdk('anthropic', [anthropic_response([], stop_reason=stop)])
+    session = FakeSession()
+
+    result = AnthropicComputerAgent('test').run(
+        session, session.observation, task='Task', budget=Budget(max_turns=5)
+    )
+
+    assert result.termination_reason == termination
+    assert result.error == f'Response did not complete: {stop or "no stop reason"}'
+    # A bound the run hit is graded as cut short, never left without a verdict.
+    assert session.abandoned == [] and session.truncated is (termination == 'token_limit')
+    assert len(client.requests) == 1
+
+
+LEFT_CLICK = {
+    'type': 'tool_use',
+    'id': 'call-1',
+    'name': 'left_click',
+    'input': {'coordinate': [10, 20]},
+}
+
+
+def test_anthropic_actions_cut_at_the_context_window_never_run(sdk):
+    """A full context window cuts a reply as the output maximum does: a bound the run hit."""
+    cut = anthropic_response([LEFT_CLICK], stop_reason='model_context_window_exceeded')
+    sdk('anthropic', [cut])
+    session = FakeSession()
+
+    result = AnthropicComputerAgent('test').run(
+        session, session.observation, task='Task', budget=Budget()
+    )
+
+    assert result.termination_reason == 'token_limit'
+    assert session.abandoned == [] and session.truncated
+    assert not result.trajectory.steps
+
+
+@pytest.mark.parametrize('provider', ['anthropic', 'openai'])
+def test_a_budget_that_stops_at_any_cut_reply_ends_as_output_limit(sdk, provider):
+    """``stop_on_output_limit`` is the caller's own rule for a cut reply: the run ends as
+    ``output_limit``, which a screen report scores 0, never as ``token_limit``."""
+    if provider == 'anthropic':
+        sdk('anthropic', [anthropic_response([LEFT_CLICK], stop_reason='max_tokens')])
+        agent = AnthropicComputerAgent('test')
+    else:
+        cut = {'reason': 'max_output_tokens'}
+        sdk('openai', [openai_response([CLICK], status='incomplete', incomplete_details=cut)])
+        agent = OpenAIComputerAgent('test')
+    session = FakeSession()
+
+    result = agent.run(
+        session, session.observation, task='Task', budget=Budget(stop_on_output_limit=True)
+    )
+
+    assert result.termination_reason == 'output_limit'
+    assert session.abandoned == [] and session.truncated
+    assert not result.trajectory.steps
+
+
+@pytest.mark.parametrize('output', [[], [CLICK]], ids=['no_call', 'call'])
+@pytest.mark.parametrize(
+    ('details', 'termination'),
+    [({'reason': 'max_output_tokens'}, 'token_limit'),
+     ({'reason': 'content_filter'}, 'error'), (None, 'error')],
+    ids=['max_output_tokens', 'content_filter', 'no_details'],
+)  # fmt: skip
+def test_openai_incomplete_response_stops_without_acting(sdk, output, details, termination):
     response = openai_response(output, status='incomplete')
     if details:
         response['incomplete_details'] = details
@@ -472,9 +542,11 @@ def test_openai_incomplete_response_stops_without_acting(sdk, output, details):
     result = OpenAIComputerAgent('test').run(
         session, session.observation, task='Task', budget=Budget(max_turns=5)
     )
-    assert result.termination_reason == 'error'
+    assert result.termination_reason == termination
     reason = (details or {}).get('reason', 'incomplete')
     assert result.error == f'Response did not complete: {reason}'
+    # Ended at the model's output maximum: a bound the run hit, so graded as cut short.
+    assert session.abandoned == [] and session.truncated is (termination == 'token_limit')
     assert len(client.requests) == 1
     assert 'max_output_tokens' not in client.requests[0] and client.requests[0]['reasoning'] == {
         'effort': 'max'
@@ -1097,7 +1169,9 @@ def test_anthropic_actions_cut_at_max_tokens_never_run(monkeypatch):
     result = AnthropicComputerAgent('test').run(
         session, session.observation, task='Task', budget=Budget()
     )
-    assert result.termination_reason == 'error' and 'max_tokens' in result.error
+    assert result.termination_reason == 'token_limit' and 'max_tokens' in result.error
+    # A bound the run hit: graded as cut short.
+    assert session.abandoned == [] and session.truncated
     assert not result.trajectory.steps  # the click it was cut in never ran
     assert result.usage.output_tokens == 5  # the response is still accounted
 

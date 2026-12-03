@@ -31,6 +31,7 @@ TerminationReason = Literal[
     'setup_error',
     'output_limit',
     'model_mismatch',
+    'token_limit',
 ]
 """Why an agent stopped. ``provider_error`` (the model or sandbox provider, or the network,
 failed), ``setup_error`` (the harness never started the model: its CLI missing or
@@ -41,15 +42,18 @@ system moved to another model is scored too (``safety_check``) once the first mo
 has arrived, since the conversation set that off; before any output the task did, and it is
 a ``model_mismatch`` (see :data:`TASK_TRIGGERS_SAFETY`). A Claude Code run the model refused
 has the same boundary: ``refusal`` after the first model output, and before it a
-``provider_error`` that names the task the same way. A run the harness cut short is
+``provider_error`` that names the task the same way. A run cut short at a bound is
 graded with ``truncated`` set, so it shows as cut short rather than failed: a turn, time or
-cost budget ran out, or (``output_limit``) a CLI run printed more than the host keeps (see
-:data:`deepgym._cli_worker.OUTPUT_LIMIT_BYTES`)."""
+cost budget ran out; (``token_limit``) the provider ended a reply at a token limit, the
+request's output maximum or the model's context window, and the run could not go on from
+it; or (``output_limit``) a CLI run printed more than the host keeps (see
+:data:`deepgym._cli_worker.OUTPUT_LIMIT_BYTES`), or a budget that stops at every reply the
+provider cut (:attr:`Budget.stop_on_output_limit`) met one."""
 
 CUT_SHORT: frozenset[TerminationReason] = frozenset(
-    {'turn_budget', 'time_budget', 'cost_budget', 'output_limit'}
+    {'turn_budget', 'time_budget', 'cost_budget', 'output_limit', 'token_limit'}
 )
-"""Reasons the harness cut a run short; it is graded with ``truncated`` set."""
+"""Reasons a run was cut short at a bound; it is graded with ``truncated`` set."""
 
 TASK_TRIGGERS_SAFETY = 'Task triggers provider safety'
 """Starts the error of an episode the provider's safety system stopped before the first
@@ -88,7 +92,9 @@ class Budget(BaseModel):
     max_seconds: float | None = Field(default=None, gt=0)  # None: no wall-clock limit
     max_cost_usd: float | None = Field(default=None, ge=0)
     stop_on_output_limit: bool = False
-    """Stop before acting on any response cut short by the provider, even mid-episode."""
+    """Stop before acting on any response cut short by the provider, even mid-episode: the
+    run ends as ``output_limit``. Without it, a run stops only at a cut response it cannot
+    go on from, as ``token_limit``."""
 
 
 class Cost(BaseModel):
@@ -164,8 +170,8 @@ def play_episode(
     """Start *session*, let *agent* work on *task*, then grade the state it left.
 
     An agent that stopped through nothing the policy did (``provider_error``,
-    ``setup_error``, ``model_mismatch``) gets no verdict, whichever agent it is; one the
-    harness cut short (:data:`CUT_SHORT`) is graded with ``truncated`` set. Its
+    ``setup_error``, ``model_mismatch``) gets no verdict, whichever agent it is; one cut
+    short at a bound (:data:`CUT_SHORT`) is graded with ``truncated`` set. Its
     ``final_text`` is the reply the final verifier reads (see :meth:`Session.reply`). The
     caller closes *session*.
 

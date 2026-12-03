@@ -24,6 +24,7 @@ from deepgym.traces import AgentMeta, Usage, load_trace, traces_dir
 from tests.console_client import make_client
 from tests.http_app import App, app_env
 from tests.sdk_stubs import FAKE_KEY, anthropic_sse, anthropic_tool_sse, install, openai_sse
+from tests.test_screen_runner import step_times
 
 PASSES = 'import json\nprint(json.dumps({"score": 1.0, "passed": True}))'
 SORTING = load_environment('python_sorting').reference_solution
@@ -231,6 +232,8 @@ class TestSingleTurn:
         # The reply's own usage, as the stream reported it: whole, so the totals are too.
         assert step.usage == Usage(input_tokens=10, output_tokens=5)
         assert (trace.usage, trace.usage_complete) == (step.usage, True)
+        # The step is the grading run: it begins and ends inside the trace.
+        assert step.duration_ms > 0 and step_times(trace) == sorted(step_times(trace))
 
     def test_a_cut_off_reply_is_recorded_as_such_and_never_graded(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -252,6 +255,7 @@ class TestSingleTurn:
         assert SORTING in json.loads(step.messages[1].content)['content'][0]['text']
         assert trace.result.truncated
         assert trace.result.output == 'Not graded: Reply stopped: max_tokens'
+        assert step.duration_ms == 0 and step_times(trace) == sorted(step_times(trace))
 
     def test_a_reply_cut_off_mid_stream_keeps_its_partial_usage_marked_incomplete(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch

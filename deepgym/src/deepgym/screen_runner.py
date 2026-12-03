@@ -23,12 +23,11 @@ from deepgym.agents.providers import SDK_RETRIES, AnthropicEffort, OpenAIMaximum
 from deepgym.console.job_agents import AGENTS, session_agent
 from deepgym.console.schemas import AgentKind
 from deepgym.core import DeepGym
-from deepgym.integrations.verl import extract_code
 from deepgym.models import Environment
 from deepgym.sandbox import error_result
 from deepgym.screen import ScreenAttempt, Task, observed_models
 from deepgym.traces import AgentMeta, Trace, write_trace
-from deepgym.traces.completion import grade_reply, reply_trace
+from deepgym.traces.completion import grade_and_trace
 
 
 def _anthropic_maximum(model: str) -> tuple[str, AnthropicEffort, int]:
@@ -79,9 +78,7 @@ def make_runner(
                         update={'sampling': {**meta.sampling, 'effort': effort.selected}}
                     )
                     provenance = provenance.model_copy(update={'agent': meta})
-                solution = extract_code(answer.text) if answer.termination == 'completed' else ''
-                grade = grade_reply(dg, env, answer, solution)
-                trace = reply_trace(env, provenance, answer, solution, grade, provider)
+                trace, grade = grade_and_trace(dg, env, provenance, answer, provider)
                 served = observed_models(agent_kind, response=answer.response)
                 reason, trace_id = answer.termination, trace.trace_id
             else:

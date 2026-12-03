@@ -20,10 +20,9 @@ from deepgym.console.runner import elapsed_ms
 from deepgym.console.schemas import JobCreate, JobSummary
 from deepgym.core import DeepGym
 from deepgym.exceptions import error_type_for
-from deepgym.integrations.verl import extract_code
 from deepgym.models import Environment, MultiTurnEnvironment, RunResult
 from deepgym.traces import AgentMeta, write_trace
-from deepgym.traces.completion import grade_reply, reply_trace
+from deepgym.traces.completion import grade_and_trace
 
 logger = logging.getLogger(__name__)
 
@@ -118,9 +117,7 @@ class JobRunner:
         """Ask for one reply, grade the solution in it if it is whole, and trace both."""
         provenance = dg.provenance(env, agent, variant=0)
         answer = reply(spec, env.task)
-        solution = extract_code(answer.text) if answer.termination == 'completed' else ''
-        grade = grade_reply(dg, env, answer, solution)
-        trace = reply_trace(env, provenance, answer, solution, grade, AGENTS[spec.agent].provider)
+        trace, grade = grade_and_trace(dg, env, provenance, answer, AGENTS[spec.agent].provider)
         write_trace(trace)
         self._jobs.attach_trace(key, trace.trace_id)
         return grade, answer.termination, answer.error

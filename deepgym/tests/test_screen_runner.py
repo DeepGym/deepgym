@@ -4,6 +4,7 @@ import json
 import math
 import os
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -16,9 +17,17 @@ from deepgym.agents import AgentResult, Budget, ClaudeCodeAgent, CodexAgent
 from deepgym.agents.providers import OpenAIMaximum
 from deepgym.exceptions import SandboxError
 from deepgym.models import MultiTurnEnvironment, Observation
-from deepgym.traces import Usage, load_trace
+from deepgym.traces import Trace, Usage, load_trace
 from tests.agents.test_cli import RecordingSession
 from tests.sdk_stubs import install, openai_sse
+
+
+def step_times(trace: Trace) -> list[datetime]:
+    """When *trace* started, when its one step began and ended, and when the trace finished:
+    in that order for a trace recorded as it happened."""
+    (step,) = trace.steps
+    ended = step.timestamp + timedelta(milliseconds=step.duration_ms)
+    return [trace.provenance.started_at, step.timestamp, ended, trace.finished_at]
 
 
 @pytest.mark.parametrize(
@@ -54,6 +63,32 @@ def test_completed_and_cut_off_completions_have_distinct_traced_verdicts(
     assert sent[0]['body']['reasoning'] == {'effort': 'ultra'}
     assert 'max_output_tokens' not in sent[0]['body']
     assert all(v is None for v in sent[0]['timeout'].values())
+    # Graded or not, the step begins after the trace starts and ends before it finishes.
+    assert step_times(trace) == sorted(step_times(trace))
+    assert (trace.steps[0].duration_ms > 0) is (reason is None)  # a grading run takes time
+
+
+def test_a_completion_step_is_stamped_when_its_grading_begins(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The clock is read before the grading run, not worked out after it: a run that fails
+    after a while, with no verdict, still shows when it began."""
+    monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
+    env = load_environment('coin_change')
+    install(monkeypatch, 'openai', 200, openai_sse(env.reference_solution))
+    client = DeepGym(mode='local')
+    grading: list[datetime] = []
+
+    def fail(*_: object) -> None:
+        grading.append(datetime.now(timezone.utc))
+        time.sleep(0.002)
+        raise SandboxError('failed to boot')
+
+    monkeypatch.setattr(client, 'run', fail)
+    outcome = screen_runner.make_runner(client, 'openai-completion')(env, 'test', 1)
+
+    started, began, _, finished = step_times(load_trace(tmp_path / f'{outcome.trace_id}.jsonl'))
+    assert outcome.score is None and started <= began <= grading[0] < finished
 
 
 def test_openai_resolves_only_by_effort_rejection() -> None:

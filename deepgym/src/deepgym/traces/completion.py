@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from deepgym.agents.completion import Reply, unanswered_result
 from deepgym.agents.providers import response_usage, stream_cut
+from deepgym.integrations.verl import extract_code
 from deepgym.models import Action, Environment, Observation, RunResult
 from deepgym.sandbox import error_result
 from deepgym.traces import Provenance, Trace, TraceMessage, TraceStep
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def grade_reply(dg: DeepGym, env: Environment, answer: Reply, solution: str) -> RunResult:
+def _grade_reply(dg: DeepGym, env: Environment, answer: Reply, solution: str) -> RunResult:
     """Grade a whole answer's solution; any other reply fails or has no verdict ungraded.
 
     A grading run that raises has no verdict (see :func:`error_result`), as in
@@ -35,19 +36,35 @@ def grade_reply(dg: DeepGym, env: Environment, answer: Reply, solution: str) -> 
         return error_result(exc)
 
 
-def reply_trace(
+def grade_and_trace(
+    dg: DeepGym,
     env: Environment,
     provenance: Provenance,
     answer: Reply,
-    solution: str,
-    grade: RunResult,
     provider: Literal['anthropic', 'openai'],
-) -> Trace:
-    """The trace of one single-turn attempt: no step when no reply came back, else one
-    step, applied only when the reply was whole and its solution graded."""
+) -> tuple[Trace, RunResult]:
+    """Grade one single-turn reply and return the trace of the attempt, with its grade.
+
+    The trace has no step when no reply came back, else one step, applied only when the
+    reply was whole and its solution graded (see :func:`_grade_reply`). The step is stamped
+    when grading begins, or once the reply is in hand when it is not graded, as ``dg.trace``
+    stamps a step when its action begins, and it lasts as long as the grading run reports.
+
+    Args:
+        dg: Client that grades the solution.
+        env: The environment the reply answers.
+        provenance: The attempt's provenance, taken before the model was asked.
+        answer: The model's reply.
+        provider: The provider whose usage format the reply's response has.
+
+    Returns:
+        The trace and its ``result``, the grade.
+    """
     graded = answer.termination == 'completed'
+    solution = extract_code(answer.text) if graded else ''
+    began = datetime.now(timezone.utc)
+    grade = _grade_reply(dg, env, answer, solution)
     usage = response_usage(answer.response, provider)
-    now = datetime.now(timezone.utc)
     steps = ()
     if answer.response:
         messages = (
@@ -61,12 +78,12 @@ def reply_trace(
             observation=Observation(content='', step=1, done=True) if graded else None,
             applied=graded,
             error=answer.error,
-            timestamp=now,
+            timestamp=began,
             duration_ms=grade.execution_time_ms,
             usage=usage,
         )
         steps = (step,)
-    return Trace(
+    trace = Trace(
         trace_id=uuid4().hex,
         task=env.task,
         provenance=provenance,
@@ -75,5 +92,6 @@ def reply_trace(
         result=grade,
         error=answer.error,
         usage_complete=usage is not None and not stream_cut(answer.response),
-        finished_at=now,
+        finished_at=datetime.now(timezone.utc),
     )
+    return trace, grade

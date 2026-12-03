@@ -1,9 +1,11 @@
 """Supervise opt-in CLI agents inside an isolated sandbox network namespace.
 
-Phase 1 exposes the real provider API key to the model and its subprocesses. The
-CONNECT proxy limits destination host and port, not HTTPS routes, account spending,
-or request contents. Provider-reported usage is untrusted and delayed; the later
-key-injecting relay can replace this transport without changing Session.run_cli.
+The one provider API key the CLI needs goes into the sandbox for the run, in the CLI's
+environment only, so the model and its subprocesses can read it. Nothing here puts it in a
+command line, a log, a trace or a file in the work directory, and :mod:`deepgym.redaction`
+hides it in the events, the output and the supervisor errors captured here. The CONNECT
+proxy limits destination host and port, not HTTPS routes, account spending, or request
+contents. Provider-reported usage is untrusted and delayed.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import base64
 import codecs
 import json
 import math
+import re
 import shlex
 import time
 from collections.abc import Callable
@@ -76,17 +79,35 @@ packet = {'status': status, 'alive': alive, 'started': output.exists()}
 print(json.dumps({'data': base64.b64encode(data).decode(), **packet}))
 """
 
+_CUSTOM_HEADERS = 'ANTHROPIC_CUSTOM_HEADERS'
+_WORKSPACE_HEADER = 'anthropic-workspace-id: '
+# The id is redacted, and refused in argv, wherever it appears as a substring: a short one
+# would cut into ordinary words ('e' is in 'claude' and in 'type'). Eight characters is a
+# lower bound, not a format: the id in Anthropic's API reference has 31.
+_WORKSPACE_ID = re.compile(r'[A-Za-z0-9_-]{8,}')
+
+
+def workspace_env(workspace: str) -> dict[str, str]:
+    """Return the variable that makes Claude Code name *workspace* on each request, which
+    a key that belongs to a user, not to one workspace, needs: the one variable a
+    :class:`CliRequest` accepts besides the key."""
+    return {_CUSTOM_HEADERS: f'{_WORKSPACE_HEADER}{workspace}'}
+
 
 class CliRequest(BaseModel):
     """Describe one explicitly authorized, unprivileged CLI process.
 
-    Only the selected provider key is accepted in env. The opt-in acknowledges that
-    the model can read and reuse it. argv must contain no credentials.
+    Only the selected provider key is accepted in env, plus for Claude Code the workspace
+    header of :func:`workspace_env`. The opt-in acknowledges that the model can read and
+    reuse the key. It reaches the CLI in its environment only: argv must not contain it.
+    ``model_dump()``, ``model_dump_json()`` and the repr leave env out, and the message of
+    a refused request does not quote its input. That error's ``errors()`` and ``json()``
+    can still hold the input, env included, unless called with ``include_input=False``.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
     argv: tuple[str, ...] = Field(min_length=1)
-    env: dict[str, str] = Field(repr=False)
+    env: dict[str, str] = Field(repr=False, exclude=True)
     provider: Literal['anthropic', 'openai']
     timeout: float | None = Field(gt=0, allow_inf_nan=False)
     codex_maximum_effort: bool = False
@@ -97,16 +118,39 @@ class CliRequest(BaseModel):
 
     @model_validator(mode='after')
     def check_credentials(self) -> CliRequest:
-        """Accept exactly the chosen provider key; never arbitrary startup variables."""
+        """Accept exactly the chosen provider key, never arbitrary startup variables, and
+        refuse a key with whitespace around it or an argv that holds it."""
         name = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'CODEX_API_KEY'}[self.provider]
-        if set(self.env) != {name} or not self.env[name]:
+        headers = self.env.get(_CUSTOM_HEADERS) if self.provider == 'anthropic' else None
+        allowed = {name} if headers is None else {name, _CUSTOM_HEADERS}
+        if set(self.env) != allowed or not self.env[name]:
             raise ValueError(f'CLI env must contain only a non-empty {name}')
+        # Redaction and the argv rule below look for this exact string: with padding around
+        # the key they would miss the key itself.
+        if self.env[name] != self.env[name].strip():
+            raise ValueError(f'{name} cannot start or end with whitespace')
+        if headers is not None and not (
+            headers.startswith(_WORKSPACE_HEADER)
+            and _WORKSPACE_ID.fullmatch(headers.removeprefix(_WORKSPACE_HEADER))
+        ):
+            raise ValueError(
+                f'{_CUSTOM_HEADERS} may hold only the anthropic-workspace-id header, with an '
+                f'id that matches {_WORKSPACE_ID.pattern}'
+            )
         if any('\x00' in arg for arg in self.argv):
             raise ValueError('CLI argv cannot contain NUL')
-        # Sessions record argv as the action, so the key cannot appear there in any form.
-        if redactor(self.env.values(), detect=False)(self.argv) != list(self.argv):
-            raise ValueError(f'CLI argv cannot contain {name}')
+        # Sessions record argv as the action, so no credential can appear there in any form.
+        for held, secret in zip(self.env, self.secrets, strict=True):
+            if redactor([secret], detect=False)(self.argv) != list(self.argv):
+                what = 'the workspace id' if held == _CUSTOM_HEADERS else held
+                raise ValueError(f'CLI argv cannot contain {what}')
         return self
+
+    @property
+    def secrets(self) -> tuple[str, ...]:
+        """The strings refused in argv and redacted from events, output and supervisor
+        errors: the key, and the workspace's id."""
+        return tuple(value.removeprefix(_WORKSPACE_HEADER) for value in self.env.values())
 
 
 class CliExecution(BaseModel):
@@ -173,6 +217,8 @@ def execute_cli(
 
     Raises:
         SandboxError: If opt-in, namespace support, supervision, or cleanup is unavailable.
+        ValueError: If the request changed since it was made and no longer passes
+            :meth:`CliRequest.check_credentials`; nothing is staged then.
     """
     if not request.allow_model_credentials:
         raise SandboxError(
@@ -180,6 +226,9 @@ def execute_cli(
         )
     if not backend._offline or not backend._agent_namespace:
         raise SandboxError('CLI egress needs a retained isolated namespace and provider egress')
+    # A frozen request's env dict can still change, and model_copy(update=) runs no checks:
+    # what is staged below is checked as it is now.
+    request.check_credentials()
     deadline = math.inf if request.timeout is None else time.monotonic() + request.timeout
     directory = f'/opt/deepgym-staging/cli-{uuid4().hex}'
     worker = f'{directory}/worker.py'
@@ -209,7 +258,7 @@ def execute_cli(
         config['env']['CLAUDE_CODE_MAX_OUTPUT_TOKENS'] = str(request.anthropic_output_tokens)
     events: list[dict[str, JsonValue]] = []
     raw_events: list[JsonValue] = []
-    secrets = tuple(request.env.values())
+    secrets = request.secrets
     scrub = redactor(secrets)
     chunks: list[str] = []
     pending = ''

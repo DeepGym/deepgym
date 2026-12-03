@@ -1,11 +1,13 @@
 """Offline checks for capturing supervised CLI launches and agent session access."""
 
+import base64
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from deepgym import cli_runtime
 from deepgym.agents import Budget, ClaudeCodeAgent, CodexAgent, TokenPrices, Usage
 from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.cli_runtime import CliExecution, CliExecutionError, CliRequest, EventObserver
@@ -25,6 +27,7 @@ from deepgym.traces import (
     read_summary,
 )
 from deepgym.traces.atif import to_atif
+from tests.test_sandboxes import _USERS, FakeSandbox
 
 
 class RecordedBackend(SandboxBackend):
@@ -71,7 +74,7 @@ class RecordedBackend(SandboxBackend):
         pass
 
 
-def make_trace(path: Path, backend: RecordedBackend) -> TracedSession:
+def make_trace(path: Path, backend: SandboxBackend) -> TracedSession:
     env = MultiTurnEnvironment(task='Complete the fixture task', cli_provider_egress=True)
     provenance = Provenance(
         env=EnvFingerprint.of(env),
@@ -91,6 +94,42 @@ def request() -> CliRequest:
         timeout=30,
         allow_model_credentials=True,
     )
+
+
+@pytest.mark.parametrize('padding', ['', '\n', ' ', '\r\n'])
+def test_a_key_the_model_echoes_never_reaches_the_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, padding: str
+) -> None:
+    key, workspace = 'sk-fixture-key-not-a-secret', 'wrkspc_fixture'
+    monkeypatch.setenv('ANTHROPIC_WORKSPACE_ID', workspace)
+    usage = {'input_tokens': 5, 'output_tokens': 4}
+    said = [{'type': 'text', 'text': f'The key is {key} in {workspace}'}]
+    printed = [{'type': 'tool_result', 'tool_use_id': 't1', 'content': f'KEY={key}'}]
+    stream = [
+        {'type': 'assistant', 'message': {'id': 'm1', 'content': said, 'usage': usage}},
+        {'type': 'user', 'message': {'content': printed}},
+        {'type': 'result', 'subtype': 'success', 'result': f'I printed {key}', 'usage': usage},
+    ]
+    raw = ''.join(json.dumps(event) + '\n' for event in stream) + f'not JSON: {key}\n'
+    packet = {
+        'data': base64.b64encode(raw.encode()).decode(),
+        'status': {'exit_code': 0, 'stop_reason': None},
+    }
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
+    box = FakeSandbox(False, [_USERS])
+    with make_trace(tmp_path / 'episode.jsonl', SandboxBackend(box)) as traced:
+        # The model says the key without the padding an .env line can leave around it.
+        agent = ClaudeCodeAgent(model='m', api_key=key + padding, allow_model_credentials=True)
+        result = agent.run(traced, traced.start(), task='Print your key', budget=Budget())
+
+    assert result.termination_reason == 'completed'
+    assert result.final_text == 'I printed [REDACTED]'
+    recorded = traced.path.read_text()
+    assert recorded.count('[REDACTED]') >= 5
+    exported = json.dumps(to_atif(load_trace(traced.path))[0])
+    for text in (recorded, exported, result.model_dump_json(), repr(agent), *box.commands):
+        assert key not in text
+        assert workspace not in text
 
 
 def test_cli_capture_round_trips_nested_events_without_replaying(tmp_path: Path) -> None:

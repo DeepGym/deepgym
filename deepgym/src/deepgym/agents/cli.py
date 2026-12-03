@@ -1,9 +1,10 @@
 """Run installed, headless CLIs as unprivileged sandbox processes.
 
-Phase 1 requires explicit consent to model-readable credentials. The fixed provider
-public-address tunnel passes opaque TLS, not verified HTTP routes; a shared CDN can
-serve other SNI/Host names. Keys can be used outside CLI accounting. These adapters
-never grade, replay a parsed tool call, or run the CLI on the host.
+The CLI gets the one provider key it needs, in its environment for that run only, after
+explicit consent: the model can read it. The fixed provider public-address tunnel passes
+opaque TLS, not verified HTTP routes; a shared CDN can serve other SNI/Host names. Keys
+can be used outside CLI accounting. These adapters never grade, replay a parsed tool
+call, or run the CLI on the host.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from deepgym.agents.base import AgentResult, Budget, BudgetTracker, Cost, TokenP
 from deepgym.agents.cli_events import CliEvents
 from deepgym.agents.providers import AnthropicEffort
 from deepgym.agents.versions import SUPPORTED_CLIS
-from deepgym.cli_runtime import CliExecutionError, CliRequest
+from deepgym.cli_runtime import CliExecutionError, CliRequest, workspace_env
 from deepgym.exceptions import ActionError, DeepGymError
 from deepgym.models import Observation
 from deepgym.session import Session
@@ -71,7 +72,7 @@ class _CliAgent(BaseModel):
         if self.provider == 'openai' and budget.max_cost_usd is not None:
             raise ValueError(
                 'Codex CLI reports usage only after the entire task: a finite USD budget '
-                'cannot be enforced in phase 1; use a capped relay or omit max_cost_usd'
+                'cannot be enforced; omit max_cost_usd'
             )
         if session.done:
             return tracker.result(session, 'session_done')
@@ -88,16 +89,25 @@ class _CliAgent(BaseModel):
                 'each assistant message; the native CLI budget flag is secondary'
             )
         source = 'ANTHROPIC_API_KEY' if self.provider == 'anthropic' else 'OPENAI_API_KEY'
-        key = self.api_key.get_secret_value() if self.api_key else os.environ.get(source)
+        key = self.api_key.get_secret_value() if self.api_key else os.environ.get(source, '')
+        # Stripped as the workspace id below is: redaction and the argv rule look for the
+        # exact string, so padding around the key would hide the key itself from both.
+        key = key.strip()
         if not key:
             raise ValueError(f'{source} or api_key is required')
         if tracker.remaining_seconds <= 0:
             return tracker.result(session, 'time_budget')
         events = CliEvents(self.provider, tracker, self.prices, model=self.model)
-        credential = source if self.provider == 'anthropic' else 'CODEX_API_KEY'
+        # Of the host's environment the sandbox gets only the key and, for Claude Code, the
+        # workspace id when it is set: a key that belongs to a user needs its workspace
+        # named, as anthropic_client() names it.
+        env = {source if self.provider == 'anthropic' else 'CODEX_API_KEY': key}
+        workspace = os.environ.get('ANTHROPIC_WORKSPACE_ID', '').strip()
+        if self.provider == 'anthropic' and workspace:
+            env.update(workspace_env(workspace))
         request = CliRequest(
             argv=self._argv(task, budget),
-            env={credential: key},
+            env=env,
             provider=self.provider,
             timeout=tracker.request_timeout,
             codex_maximum_effort=self.provider == 'openai' and self.maximum_effort,
@@ -193,6 +203,8 @@ class ClaudeCodeAgent(_CliAgent):
     CLI-reported USD takes precedence over optional caller-rate estimates.
     A finite USD budget requires ``prices`` to stop on per-message reported usage;
     missing usage fails closed. In-flight calls can still exceed the dollar cap.
+    With ``ANTHROPIC_WORKSPACE_ID`` set, the CLI names that workspace on each request,
+    which a key that belongs to a user, not to one workspace, needs.
 
     The CLI has its full built-in tool set, less WebSearch unless the environment sets
     ``cli_web_search`` (the session adds that switch). It starts in safe mode with no
@@ -213,7 +225,7 @@ class CodexAgent(_CliAgent):
     The host stops at observed boundaries with polling latency. Codex reports token
     usage only after the whole task; finite USD limits therefore fail closed before
     launching. Optional ``prices`` estimate cost from reported usage with provenance.
-    Interrupted runs can have unavailable usage/cost. Capped relay support is phase 2.
+    Interrupted runs can have unavailable usage/cost.
 
     The CLI runs at the top reasoning level its own bundled catalog lists for the model,
     which the supervisor reads in the sandbox; the step's metadata records the level as

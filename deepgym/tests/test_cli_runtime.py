@@ -6,6 +6,7 @@ import fcntl
 import gc
 import json
 import os
+import re
 import shlex
 import signal
 import socket
@@ -96,11 +97,70 @@ def test_cli_is_refused_on_a_provider_sandbox_opened_without_egress(monkeypatch,
         {'ANTHROPIC_API_KEY': 'key', 'LD_PRELOAD': '/tmp/evil.so'},
         {'OPENAI_API_KEY': 'key'},
         {'ANTHROPIC_API_KEY': ''},
+        {'ANTHROPIC_API_KEY': 'key', 'E2B_API_KEY': 'infrastructure'},
+        {'ANTHROPIC_API_KEY': 'key', 'DAYTONA_API_KEY': 'infrastructure'},
     ],
 )
 def test_only_selected_provider_credential_is_injected(env: dict[str, str]) -> None:
     with pytest.raises(ValidationError, match='only a non-empty'):
         request(env=env)
+
+
+@pytest.mark.parametrize('padded', ['test-key\n', 'test-key ', 'test-key\r\n', ' test-key'])
+def test_a_key_with_whitespace_around_it_is_refused(padded: str) -> None:
+    # Redaction and the argv rule look for the exact string: both would miss the key itself.
+    with pytest.raises(ValidationError, match='cannot start or end with whitespace'):
+        request(env={'ANTHROPIC_API_KEY': padded})
+
+
+def test_only_claude_code_takes_the_workspace_header() -> None:
+    workspace = cli_runtime.workspace_env('wrkspc_01')
+    assert workspace == {'ANTHROPIC_CUSTOM_HEADERS': 'anthropic-workspace-id: wrkspc_01'}
+    assert request(env={'ANTHROPIC_API_KEY': 'key', **workspace}).secrets == ('key', 'wrkspc_01')
+    with pytest.raises(ValidationError, match='only a non-empty CODEX_API_KEY'):
+        request(provider='openai', argv=('codex',), env={'CODEX_API_KEY': 'key', **workspace})
+
+
+@pytest.mark.parametrize(
+    'headers',
+    [
+        'x-api-key: another-key',
+        'anthropic-workspace-id: wrkspc_01\nx-injected: 1',
+        'anthropic-workspace-id: wrkspc_01\r\nanthropic-beta: anything',
+        'anthropic-workspace-id: wrkspc_01\ranthropic-beta: anything',
+        'anthropic-workspace-id: wrkspc_01 anthropic-beta: anything',
+        'anthropic-workspace-id: ',
+        'anthropic-workspace-id:wrkspc_01',
+    ],
+)
+def test_the_workspace_header_is_the_only_header_accepted(headers: str) -> None:
+    with pytest.raises(ValidationError, match='only the anthropic-workspace-id header'):
+        request(env={'ANTHROPIC_API_KEY': 'key', 'ANTHROPIC_CUSTOM_HEADERS': headers})
+
+
+def test_a_workspace_id_under_8_characters_is_refused() -> None:
+    # The id is redacted, and refused in argv, as a substring: 'e' is in 'claude' and 'type'.
+    for short in ('e', 'wrkspc_'):
+        with pytest.raises(ValidationError, match='an id that matches'):
+            request(env={'ANTHROPIC_API_KEY': 'key', **cli_runtime.workspace_env(short)})
+    request(env={'ANTHROPIC_API_KEY': 'key', **cli_runtime.workspace_env('wrkspc_0')})
+
+
+def test_a_request_never_shows_its_key() -> None:
+    env = {'ANTHROPIC_API_KEY': 'sk-secret', **cli_runtime.workspace_env('wrkspc_01')}
+    made = request(env=env)
+    for shown in (repr(made), str(made), made.model_dump_json(), str(made.model_dump())):
+        assert 'sk-secret' not in shown
+        assert 'wrkspc_01' not in shown
+    # A refused request doesn't quote its input, which holds the key. Looking for the key is
+    # not enough: pydantic quotes an input with its middle cut out, and the key is there.
+    found = {'use sk-secret': 'ANTHROPIC_API_KEY', 'for wrkspc_01': 'the workspace id'}
+    for task, held in found.items():
+        with pytest.raises(ValidationError, match=f'argv cannot contain {held}') as refused:
+            request(argv=('claude', '-p', task), env=env)
+        for shown in (str(refused.value), repr(refused.value)):
+            assert 'sk-secret' not in shown
+            assert 'input_value' not in shown
 
 
 @pytest.mark.parametrize(
@@ -184,6 +244,65 @@ def test_cli_supervisor_retains_namespace_and_collects_events_once(monkeypatch) 
     assert all('test-key' not in command for command in box.commands)
     assert any('rm -rf' in command for command in box.commands)
     assert any('control.py stop' in command for command in box.commands)
+
+
+def test_the_key_enters_the_sandbox_in_one_staged_file_and_no_other_host_key_does(
+    monkeypatch,
+) -> None:
+    others = {
+        'DAYTONA_API_KEY': 'daytona-infrastructure-key',
+        'E2B_API_KEY': 'e2b-infrastructure-key',
+        'MODAL_TOKEN_SECRET': 'modal-infrastructure-key',
+        'OPENAI_API_KEY': 'other-provider-key',
+    }
+    for name, value in others.items():
+        monkeypatch.setenv(name, value)
+    box = FakeSandbox(False, [_USERS])
+    sent: list[str] = []
+    uploads: dict[str, bytes] = {}
+    run = box.exec
+
+    def record(command: str, **options: object) -> ExecResult:
+        sent.append(f'{command} {options}')
+        return run(command, **options)
+
+    monkeypatch.setattr(box, 'exec', record)
+    monkeypatch.setattr(box, 'upload', lambda content, path: uploads.update({path: content}))
+    backend = SandboxBackend(box)
+    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
+    backend.run_cli(request(), lambda event: None)
+
+    (staged,) = [path for path, content in uploads.items() if b'test-key' in content]
+    # Root's staging folder, outside the work directory and the agent's home.
+    assert re.fullmatch(r'/opt/deepgym-staging/cli-[0-9a-f]{32}/request\.json', staged)
+    assert set(json.loads(uploads[staged])['env']) == {'HOME', 'PATH', 'ANTHROPIC_API_KEY'}
+    assert sent and all('test-key' not in command for command in sent)
+    everything = [*sent, *(content.decode() for content in uploads.values())]
+    assert not [value for value in others.values() for text in everything if value in text]
+
+
+def test_a_request_changed_after_its_checks_is_refused_before_staging() -> None:
+    box = FakeSandbox(False, [_USERS])
+    backend = SandboxBackend(box)
+    uploaded = list(box.uploads)
+    added = request()
+    added.env['DAYTONA_API_KEY'] = 'infrastructure'  # frozen=True does not freeze the dict
+    copied = request().model_copy(update={'env': {'LD_PRELOAD': '/tmp/evil.so'}})  # no checks
+    for changed in (added, copied):
+        with pytest.raises(ValueError, match='only a non-empty ANTHROPIC_API_KEY'):
+            backend.run_cli(changed, lambda event: None)
+    assert box.uploads == uploaded
+    assert not any('/opt/deepgym-staging/cli-' in command for command in box.commands)
+
+
+def test_a_supervisor_error_never_carries_the_key(monkeypatch) -> None:
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+    status = {'exit_code': -1, 'stop_reason': None, 'error': 'could not start with test-key'}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: {'data': '', 'status': status})
+    with pytest.raises(SandboxError, match=r'could not start with \[REDACTED\]') as failure:
+        backend.run_cli(request(), lambda event: None)
+    assert 'test-key' not in str(failure.value)
 
 
 def test_callback_budget_stop_reaches_root_supervisor(monkeypatch) -> None:
@@ -1011,8 +1130,11 @@ def test_worker_passes_loopback_only_bypass_to_cli_and_child_environment(
     }
     (tmp_path / 'request.json').write_text(json.dumps(config))
     captured = {}
+    request_left = []
 
     def popen(argv, **kwargs):
+        # The staged request, which holds the key, is emptied before anything starts.
+        request_left.append((tmp_path / 'request.json').read_bytes())
         if 'bridge' in argv:
             (tmp_path / 'port').write_text('12345')
         else:
@@ -1032,6 +1154,7 @@ def test_worker_passes_loopback_only_bypass_to_cli_and_child_environment(
     monkeypatch.setattr(_cli_worker.os, 'close', lambda fd: None)
     _cli_worker._supervise(tmp_path)
 
+    assert request_left == [b'', b'']
     assert captured['NO_PROXY'] == captured['no_proxy']
     bypass = {'no': captured['no_proxy']}
     for host in (

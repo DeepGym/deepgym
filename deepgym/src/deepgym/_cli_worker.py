@@ -139,6 +139,10 @@ def _supervise(directory: Path) -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     status = {'exit_code': -1, 'stop_reason': None}
     try:
+        # The request holds the provider key. From here the key is in this process and in
+        # the CLI's environment only, never in a file: the file stays, emptied, because its
+        # modification time is how the host shows it is still polling (see _stop_reason).
+        (directory / 'request.json').write_bytes(b'')
         descriptor = os.pidfd_open(os.getpid())
         try:
             signal.pidfd_send_signal(descriptor, 0)

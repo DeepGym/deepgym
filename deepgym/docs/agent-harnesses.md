@@ -35,7 +35,8 @@ is not `api.anthropic.com`. A client that signs in with an SDK login profile als
 workspace header from the SDK itself, wherever it points: the profile's workspace or, when
 the profile names none, `ANTHROPIC_WORKSPACE_ID`.
 Leave it unset for a workspace key. The Claude Code CLI makes its own requests inside the
-sandbox and is not given this header.
+sandbox, so `ClaudeCodeAgent` hands it the same workspace: the CLI's environment gets
+`ANTHROPIC_CUSTOM_HEADERS` with that one header, and nothing else may be put in it.
 
 Computer agents need the `anthropic` or `openai` optional extra, respectively.
 Imports stay lazy. Choose a model supporting Anthropic's
@@ -382,8 +383,51 @@ proxy inside the isolated namespace. Other 127/8 addresses and IPv4-mapped IPv6
 forms are not explicitly bypassed; remote destinations retain the HTTP(S) proxy.
 TLS is opaque to the tunnel, so shared CDN addresses may also serve other hosts;
 the CONNECT allowlist is not an application-layer endpoint guarantee.
-Exact credential strings are redacted from capture; transformed secrets and task
-contents can still appear in traces, which should be treated as sensitive.
+
+### Where the provider key goes
+
+The CLI makes its own model requests, so its key goes into the sandbox for the run.
+There is no key relay.
+
+- **One key, in the environment only.** The CLI gets the one key it needs:
+  `ANTHROPIC_API_KEY` for Claude Code, `CODEX_API_KEY` for Codex (read from
+  `OPENAI_API_KEY` on the host). It is set in the CLI's process environment for that run.
+  Whitespace around the key, which an `.env` line often leaves, is not passed on: the
+  agent strips it, and a `CliRequest` whose key starts or ends with whitespace is refused.
+  Claude Code also gets the workspace header when `ANTHROPIC_WORKSPACE_ID` is set; the id
+  must be at least 8 letters, digits, `_` or `-`.
+  Nothing else of the host's environment enters the sandbox: not the other provider's
+  key, and not the Daytona, E2B or Modal keys that create the sandbox.
+- **Not in a command line; carried in by a staged file.** The key is not in the CLI's
+  arguments, and a task that contains it is refused when the agent builds the command
+  line. That keeps the key off the command line, not out of what already holds the task:
+  a session under `dg.trace()` has by then written the task into the first record of its
+  trace file. The key travels in a request file in root's staging folder, outside the
+  work directory and the agent's home. The supervisor empties that file as soon as it has
+  read it, before the CLI starts. On Daytona, when the sandbox's default user is not
+  root, the file is first uploaded to a temporary folder of that user, which the agent
+  user cannot open; one root command then copies it into the staging folder and deletes
+  the first copy. If that command does not run to its end, the first copy stays until the
+  sandbox is deleted.
+- **Redacted from the run's events, output and supervisor errors.** The key and the
+  workspace id become `[REDACTED]` in every CLI event, in the captured output and in
+  supervisor errors before the session, the trace or the agent's result sees them, in
+  their base64, hex and percent-encoded forms too, and when split over lines or strings.
+  A copy split over consecutive events is hidden in the stored events and output when the
+  run ends. Values that only look like credentials (known token prefixes, URL passwords,
+  private keys) are hidden as well. Nothing else is redacted: the task in a trace's first
+  record is written as given.
+  `CliRequest` leaves its environment out of its dumps and its repr, and the message of a
+  refused request does not quote its input. That error's `.errors()` and `.json()` can
+  still hold the input, the environment included: call them with `include_input=False`
+  if you log or return them.
+
+What this does not cover: the model can read its own environment. A key it prints in a
+form redaction does not look for (reversed, base32, encrypted) is not recognized, and a
+key it writes into a file of its own stays in that file, where the verifier and a work
+directory archive can see it. Give CLI runs a key you can revoke, with a spend limit, and
+treat their traces as sensitive: task contents appear in them too. The key is also not
+limited to the routes the CLI uses, and there is no live dollar metering.
 
 The CLI runs as `dgagent` with capabilities and privilege escalation disabled.
 CLI-capable sessions create a persistent PID namespace before any agent execution,

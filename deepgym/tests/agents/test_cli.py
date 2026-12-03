@@ -608,6 +608,71 @@ def test_run_once_records_nested_events_without_replay(agent_type: type, name: s
     assert result.final_text and session.replies == [result.final_text]
 
 
+@pytest.mark.parametrize(
+    'agent_type,workspace,expected',
+    [
+        (ClaudeCodeAgent, None, {'ANTHROPIC_API_KEY': 'secret-fixture'}),
+        (ClaudeCodeAgent, ' \n', {'ANTHROPIC_API_KEY': 'secret-fixture'}),
+        (
+            ClaudeCodeAgent,
+            # An .env line often ends in a space or a newline: not part of the id.
+            ' wrkspc_fixture \n',
+            {
+                'ANTHROPIC_API_KEY': 'secret-fixture',
+                'ANTHROPIC_CUSTOM_HEADERS': 'anthropic-workspace-id: wrkspc_fixture',
+            },
+        ),
+        (CodexAgent, 'wrkspc_fixture', {'CODEX_API_KEY': 'secret-fixture'}),
+    ],
+)
+def test_the_cli_gets_its_key_and_claude_code_its_workspace(
+    monkeypatch: pytest.MonkeyPatch,
+    agent_type: type,
+    workspace: str | None,
+    expected: dict[str, str],
+) -> None:
+    # What else the host holds stays on the host: other keys, the sandbox provider's own.
+    for name in ('ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'E2B_API_KEY', 'DAYTONA_API_KEY'):
+        monkeypatch.setenv(name, f'host-{name}')
+    if workspace:
+        monkeypatch.setenv('ANTHROPIC_WORKSPACE_ID', workspace)
+    session = RecordingSession('claude' if agent_type is ClaudeCodeAgent else 'codex')
+    agent = agent_type(model='m', api_key='secret-fixture', allow_model_credentials=True)
+    agent.run(cast(Session, session), Observation(content='', step=0), task='task', budget=Budget())
+    assert session.requests[0].env == expected
+
+
+@pytest.mark.parametrize(
+    'padded', ['secret-fixture\n', 'secret-fixture ', 'secret-fixture\r\n', ' secret-fixture']
+)
+@pytest.mark.parametrize(
+    'agent_type,source,name',
+    [
+        (ClaudeCodeAgent, 'ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY'),
+        (CodexAgent, 'OPENAI_API_KEY', 'CODEX_API_KEY'),
+    ],
+)
+def test_whitespace_around_the_key_is_not_part_of_the_key(
+    monkeypatch: pytest.MonkeyPatch, agent_type: type, source: str, name: str, padded: str
+) -> None:
+    # An .env line often ends in a space or a newline. The CLI gets the key without it, so
+    # the key is what redaction looks for, and a task that holds the key is still refused.
+    monkeypatch.setenv(source, padded)
+    agent = agent_type(model='m', allow_model_credentials=True)
+    session = RecordingSession('claude' if agent_type is ClaudeCodeAgent else 'codex')
+    agent.run(cast(Session, session), Observation(content='', step=0), task='task', budget=Budget())
+    assert session.requests[0].env == {name: 'secret-fixture'}
+    refused = RecordingSession('claude')
+    with pytest.raises(ValueError, match=f'argv cannot contain {name}'):
+        agent.run(
+            cast(Session, refused),
+            Observation(content='', step=0),
+            task='use secret-fixture',
+            budget=Budget(),
+        )
+    assert not refused.requests
+
+
 @pytest.mark.parametrize('agent_type', [ClaudeCodeAgent, CodexAgent])
 def test_credentials_require_explicit_opt_in(agent_type: type) -> None:
     session = RecordingSession('claude')

@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
-import { alerts, button, cleanup, click, fakeFetch, phone, render, row, rowText, settle } from '@/test/dom';
+import {
+  alerts,
+  bodyRows,
+  button,
+  cleanup,
+  click,
+  fakeFetch,
+  phone,
+  render,
+  row,
+  rowText,
+  settle,
+} from '@/test/dom';
 import { navigation } from '@/test/navigation';
 import { created, page, serve } from '@/test/runs-page';
 
@@ -168,6 +180,6 @@ test('a poll that leaves the page shown past the last one moves back to the last
     '/api/runs?status=running&offset=25&limit=25',
     '/api/runs?status=running&offset=0&limit=25',
   ]);
-  expect(document.querySelectorAll('[role="row"]')).toHaveLength(26);
+  expect(bodyRows()).toHaveLength(25);
   expect(rowText('env0')).toContain('env0');
 });

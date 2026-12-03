@@ -141,6 +141,13 @@ overshoot it. Computer agents let the SDK retry connection drops, 429s and 5xx r
 billing. Wall limits include provider time and actions; transport timeouts and
 cleanup introduce bounded overhead rather than a precise real-time interrupt.
 
+A Claude Code run's token totals are the CLI's own: the per-model totals in its `result`
+event (`modelUsage`). In recordings of the pinned release they count every model call of
+the run, a subagent's included, the same calls that `total_cost_usd` prices. The `usage`
+in a `result` is one turn of the main thread only. Claude Code runs a subagent in the
+background unless the model asks otherwise, and such a run has a `result` for each of its
+turns.
+
 Codex rejects every finite `max_cost_usd` before launch: usage arrives only at the
 end of its task. Claude accepts a dollar cap only with explicit `TokenPrices` and
 stops from per-message usage; missing usage fails closed. Its native dollar-budget

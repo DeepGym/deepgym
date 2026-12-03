@@ -592,7 +592,7 @@ class JobCreate(BaseModel):
     model: str = Field(pattern=r'^\S+$')
     """Provider model id, passed as is."""
 
-    repeats: int = Field(default=1, ge=1)
+    repeats: int = Field(default=1, ge=1, le=SQLITE_MAX_INT)
     mode: RunMode = 'local'
     max_seconds: float | None = Field(default=None, gt=0)
     """Wall-clock deadline of each CLI agent episode; required for CLI agents and refused for

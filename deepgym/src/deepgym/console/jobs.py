@@ -9,6 +9,7 @@ from deepgym.console.environments import load_or_404
 from deepgym.console.job_agents import agent_options, misfit, provider_statuses, unavailable
 from deepgym.console.schemas import JobCreate, JobDetail, JobPage, JobProviders, JobSummary
 from deepgym.exceptions import DeepGymError
+from deepgym.labels import SQLITE_MAX_INT
 
 router = APIRouter(prefix='/jobs', tags=['jobs'])
 
@@ -42,8 +43,8 @@ def job_providers() -> JobProviders:
 @router.get('', response_model=JobPage)
 def list_jobs(
     jobs: JobStoreDep,
-    offset: int = Query(0, ge=0),
-    limit: int | None = Query(None, ge=1),
+    offset: int = Query(0, ge=0, le=SQLITE_MAX_INT),
+    limit: int | None = Query(None, ge=1, le=SQLITE_MAX_INT),
 ) -> JobPage:
     """List the newest jobs a page at a time (every one without *limit*) and the total."""
     return jobs.page(offset, limit)

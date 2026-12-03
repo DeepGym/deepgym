@@ -107,8 +107,8 @@ RunFiltersDep = Annotated[dict[str, str | None], Depends(run_filters)]
 def list_runs(
     runs: RunStoreDep,
     filters: RunFiltersDep,
-    offset: int = Query(0, ge=0),
-    limit: int | None = Query(None, ge=1),
+    offset: int = Query(0, ge=0, le=SQLITE_MAX_INT),
+    limit: int | None = Query(None, ge=1, le=SQLITE_MAX_INT),
 ) -> RunPage:
     """List the newest matching runs a page at a time (every one without *limit*) and the total."""
     return runs.page(filters, offset, limit)

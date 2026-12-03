@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import binascii
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response, status
 
 from deepgym.console.deps import EpisodeStoreDep
 from deepgym.console.schemas import (
@@ -15,6 +16,7 @@ from deepgym.console.schemas import (
     EpisodeVerdict,
 )
 from deepgym.console.trace_views import SCREENSHOT_HEADERS, with_screenshot_urls
+from deepgym.labels import SQLITE_MAX_INT
 
 router = APIRouter(prefix='/episodes', tags=['episodes'])
 
@@ -36,8 +38,8 @@ def list_episodes(
     episodes: EpisodeStoreDep,
     environment: str | None = None,
     verdict: EpisodeVerdict | None = None,
-    offset: int = Query(0, ge=0),
-    limit: int | None = Query(None, ge=1),
+    offset: int = Query(0, ge=0, le=SQLITE_MAX_INT),
+    limit: int | None = Query(None, ge=1, le=SQLITE_MAX_INT),
 ) -> EpisodePage:
     """List the newest matching episodes a page at a time (every one without *limit*), with
     the total and every environment that has episodes."""
@@ -69,7 +71,11 @@ def get_episode(episode_id: str, request: Request, episodes: EpisodeStoreDep) ->
 
 
 @router.get('/{episode_id}/frames/{frame}/screenshot', response_class=Response)
-def get_screenshot(episode_id: str, frame: int, episodes: EpisodeStoreDep) -> Response:
+def get_screenshot(
+    episode_id: str,
+    frame: Annotated[int, Path(ge=0, le=SQLITE_MAX_INT)],
+    episodes: EpisodeStoreDep,
+) -> Response:
     """Return the PNG screenshot shown at one frame. A browser may keep it
     (``SCREENSHOT_HEADERS``): an episode's frames are stored once."""
     png = episodes.screenshot(episode_id, frame)

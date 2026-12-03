@@ -30,6 +30,7 @@ from deepgym.console.schemas import (
 from deepgym.console.trace_index import TraceIndex
 from deepgym.exceptions import DeepGymError
 from deepgym.harbor import check_tasks, dataset_root, register_tasks, task_dirs
+from deepgym.labels import SQLITE_MAX_INT
 from deepgym.registry import entry_label, list_environments
 from deepgym.traces import TraceSummary
 
@@ -41,8 +42,8 @@ def list_tasksets(
     store: TaskSetStoreDep,
     traces: TraceIndexDep,
     runs: RunStoreDep,
-    offset: int = Query(0, ge=0),
-    limit: int | None = Query(None, ge=1),
+    offset: int = Query(0, ge=0, le=SQLITE_MAX_INT),
+    limit: int | None = Query(None, ge=1, le=SQLITE_MAX_INT),
 ) -> TaskSetPage:
     """List task sets a page at a time (every one without *limit*), each with its best model."""
     page, total = store.page(offset, limit)

@@ -205,6 +205,21 @@ test('an episode without a verdict is listed as no verdict with its error, not a
   expect(rowText('env-zero')).toContain('0.00fail');
 });
 
+test('the list says what a row keeps beside a reason, for a narrow table and for a wide one', async () => {
+  phone();
+  fakeFetch(() => page([crashed], 1));
+  await render(<EpisodesPage />);
+  await settle();
+
+  // A test has no layout: this reads the classes that have to agree. Each cap on the badge and its
+  // reason holds for one range of table widths, and the cell names the row's rest for that range.
+  const reason = document.querySelector('[title="provider_error"]');
+  const range = (mark: string) => (name: string) => (name.includes(mark) ? [name.split(mark)[0]] : []);
+  const caps = [...(reason?.parentElement?.classList ?? [])].flatMap(range(':max-w-'));
+  expect(caps).toHaveLength(2);
+  expect([...(reason?.closest('td')?.classList ?? [])].flatMap(range(':[--verdict-rest:'))).toEqual(caps);
+});
+
 test('replaying an episode without a verdict shows its error and result output, not a failed 0', async () => {
   navigation.reset('/episodes/', 'id=crashed');
   const detail: EpisodeDetail = {

@@ -43,6 +43,27 @@ test('the eval list never counts a run without a verdict as failed, and source t
   expect(breadcrumb()?.textContent).toBe('Runs/echo');
 });
 
+test('the eval list gives a reason the room of the score column it does not have', async () => {
+  const group = [
+    { ...run('r1'), group_id: 'g' },
+    { ...run('r2'), group_id: 'g', ...noVerdict('verifier_error') },
+  ];
+  fakeFetch((url) => {
+    if (url.startsWith('/api/runs?group_id=')) return Response.json({ runs: group, total: 2 });
+    return url === '/api/runs/r1' ? Response.json({ ...run('r1'), group_id: 'g' }) : undefined;
+  });
+  await render(<RunDetailPage />);
+  await settle();
+
+  // A test has no layout: this reads the classes that have to agree. The cell says how much the
+  // rest of its row keeps, and each cap on the badge and its reason reads that same name.
+  const reason = document.querySelector('[title="verifier_error"]');
+  const cell = [...(reason?.closest('td')?.classList ?? [])];
+  expect(cell.filter((name) => name.includes('--verdict-rest'))).toHaveLength(1);
+  const caps = [...(reason?.parentElement?.classList ?? [])].filter((name) => name.includes(':max-w-'));
+  expect(caps.map((name) => name.includes('var(--verdict-rest,'))).toEqual([true, true]);
+});
+
 test('an eval that failed counts its passes over graded runs and names the ones with no verdict', async () => {
   const group = [
     { ...run('r1'), group_id: 'g' },

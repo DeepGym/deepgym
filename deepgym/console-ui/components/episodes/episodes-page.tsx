@@ -90,7 +90,17 @@ const columns: ColumnDef<EpisodeSummary>[] = [
     id: 'verdict',
     header: 'Verdict',
     cell: ({ row }) => <VerdictBadge verdict={row.original} />,
-    meta: { className: 'whitespace-nowrap @min-[40rem]:min-w-28' },
+    // A name here is long: a title, or an id that begins with the name of its pack. So a row keeps
+    // more beside a reason than in other tables (`VerdictBadge`). Narrower than 40rem it keeps
+    // 18rem: a name of 11.25rem, the score (5rem) and this cell's insets (1.75rem). From 40rem it
+    // keeps 31rem: a name of 10.5rem, the steps, the score and the date (6, 6 and 7rem) and the
+    // insets (1.5rem).
+    meta: {
+      className: cx(
+        'whitespace-nowrap @min-[40rem]:min-w-28',
+        '@max-[40rem]/table:[--verdict-rest:18rem] @min-[40rem]/table:[--verdict-rest:31rem]',
+      ),
+    },
   },
   {
     id: 'recorded',

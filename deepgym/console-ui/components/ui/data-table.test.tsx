@@ -3,6 +3,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { act } from 'react';
 import { button, cleanup, render, settle } from '@/test/dom';
 import { DataTable, RowControl } from './data-table';
+import { VerdictBadge } from './status-badge';
 
 afterEach(cleanup);
 
@@ -148,4 +149,28 @@ test('a column leaves a narrow table, and the last one left takes the inset that
     ['@max-[56rem]:hidden', '@max-[56rem]:pe-4'],
     ['@max-[56rem]:hidden'],
   ]);
+});
+
+test("a verdict's reason is capped by the table it is in, cut there and never hidden", async () => {
+  const verdict = { passed: null, has_verdict: false, error_type: 'policy_sandbox_failure' } as const;
+  const withVerdict: ColumnDef<Gym>[] = [
+    columns[0],
+    { id: 'verdict', header: 'Verdict', cell: () => <VerdictBadge verdict={verdict} /> },
+  ];
+  await render(<DataTable label="Gyms" data={gyms(1)} columns={withVerdict} />);
+
+  // A cell is as wide as its text, so an uncapped reason took the name's room and then the card's.
+  // A test has no layout: this reads the classes that have to agree, the container a table is and
+  // the caps that measure it, one on each side of the width where a table's columns come back.
+  // That a table then fits its card is for the browser.
+  const reason = document.querySelector('[title="policy_sandbox_failure"]');
+  const caps = [...(reason?.parentElement?.classList ?? [])].filter((name) => name.includes(':max-w-'));
+  expect(caps.map((name) => name.split(':')[0])).toEqual(['@max-[40rem]/table', '@min-[40rem]/table']);
+  const named = reason?.closest('[class~="@container/table"]');
+  expect(named?.querySelector('table')?.getAttribute('aria-label')).toBe('Gyms');
+  // Cut, never hidden: nothing in the verdict's cell leaves the table.
+  const leaving = [...document.querySelectorAll('tbody td:last-child *')].filter((item) =>
+    (item.getAttribute('class') ?? '').includes(':hidden'),
+  );
+  expect(leaving.map((item) => item.textContent)).toEqual([]);
 });

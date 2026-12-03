@@ -7,8 +7,10 @@ import { errorText } from '@/lib/api';
 interface ConfirmDialogProps {
   isOpen: boolean;
   title: string;
-  /** The destructive button's label, e.g. "Delete". */
+  /** The confirm button's label, e.g. "Delete". */
   confirmLabel: string;
+  /** A red confirm button, for what cannot be undone; false for an action that starts something. */
+  danger?: boolean;
   /** What will happen. */
   children: ReactNode;
   onClose: () => void;
@@ -16,11 +18,12 @@ interface ConfirmDialogProps {
   onConfirm: () => Promise<void>;
 }
 
-/** Ask before a destructive action; shows why it failed if it does. */
+/** Ask before an action, destructive unless told otherwise; shows why it failed if it does. */
 export function ConfirmDialog({
   isOpen,
   title,
   confirmLabel,
+  danger = true,
   children,
   onClose,
   onConfirm,
@@ -47,11 +50,15 @@ export function ConfirmDialog({
       onOpenChange={(open) => !open && close()}
       title={title}
       confirmLabel={confirmLabel}
-      danger
+      danger={danger}
       onConfirm={confirm}
     >
       <div className="text-body-regular text-text-secondary">{children}</div>
-      {error && <p className="mt-3 text-body-2-medium text-text-error-primary">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-3 text-body-2-medium text-text-error-primary">
+          {error}
+        </p>
+      )}
     </AlertDialog>
   );
 }

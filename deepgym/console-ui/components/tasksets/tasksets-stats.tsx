@@ -1,6 +1,6 @@
 import { MetricStrip } from '@/components/ui/metric-strip';
 import { Stat, untilLoaded } from '@/components/ui/stat';
-import { formatScore, plural, timeAgo } from '@/lib/format';
+import { formatCount, formatScore, plural, timeAgo } from '@/lib/format';
 import type { TaskSetSummary } from '@/lib/types';
 import { modelLabel } from './solver-name';
 
@@ -38,7 +38,9 @@ export function TaskSetsStats({ tasksets }: { tasksets: TaskSetSummary[] | undef
       <Stat
         label="Attempts"
         value={value(String(attempts))}
-        note={note(`models and solutions, ${attempted} of ${plural(all.length, 'set')} attempted`)}
+        note={note(
+          `models and solutions, ${formatCount(attempted)} of ${plural(all.length, 'set')} attempted`,
+        )}
       />
       <Stat
         label="Best mean score"

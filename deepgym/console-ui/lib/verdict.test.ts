@@ -54,6 +54,8 @@ test('a verdict line counts what passed, whatever the verdict, and says so', () 
   expect(verdictLine('Run', true, 8, 10, 'case')).toBe('Run passed: 8 of 10 cases passed');
   expect(verdictLine('Run', false, 10, 10, 'case')).toBe('Run failed: 10 of 10 cases passed');
   expect(verdictLine('Run', false, 0, 1, 'case')).toBe('Run failed: 0 of 1 case passed');
+  // Both counts written the same way.
+  expect(verdictLine('Run', false, 1234, 1500, 'case')).toBe('Run failed: 1,234 of 1,500 cases passed');
   expect(verdictLine('Run', false, 0, 0, 'case')).toBe('Run failed');
 });
 
@@ -137,4 +139,10 @@ test('an eval headline leaves runs with no verdict out of the failures and names
     passed: null,
     text: 'Eval running: 3 of 4 runs done',
   });
+  // Every count in a headline is written the same way.
+  expect(evalHeadline(counts(1000, 0, 1000, 1000)).text).toBe('Eval running: 2,000 of 3,000 runs done');
+  expect(evalHeadline(counts(0, 1000, 1000)).text).toBe(
+    'Eval failed: 0 of 1,000 graded runs passed, 1,000 with no verdict',
+  );
+  expect(evalHeadline(counts(1, 0, 1000)).text).toBe('No eval verdict: 1,000 of 1,001 runs have no verdict');
 });

@@ -3,6 +3,7 @@ import {
   RiBox3Line,
   RiDashboardLine,
   RiFilmLine,
+  RiHammerLine,
   RiListCheck3,
   RiPlayCircleLine,
   RiRobot2Line,
@@ -33,6 +34,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/environments/', label: 'Environments', icon: RiStackLine, chord: 'g e' },
       { href: '/tasksets/', label: 'Task sets', icon: RiListCheck3, chord: 'g t' },
+      { href: '/builds/', label: 'Builds', icon: RiHammerLine, chord: 'g b' },
     ],
   },
   {

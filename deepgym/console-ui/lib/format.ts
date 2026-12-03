@@ -78,8 +78,9 @@ export function totalTokens(usage: Usage | null | undefined): number | null {
   return usage ? inputTokens(usage) + usage.output_tokens : null;
 }
 
-/** A count with its noun, in the singular for exactly one: "1 run", "0 runs", "12 runs". */
-export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+/** A count with its noun, in the singular for exactly one: "1 run", "0 runs", "1,200 runs". */
+export const plural = (count: number, noun: string): string =>
+  `${formatCount(count)} ${noun}${count === 1 ? '' : 's'}`;
 
 /**
  * Counts in words, e.g. "25 pass, 1 inconclusive, 5 skipped": every key of `words` that occurs in
@@ -88,7 +89,7 @@ export const plural = (count: number, noun: string): string => `${count} ${noun}
 export function tally<K extends string>(keys: K[], words: Record<K, string>): string {
   const counts = Object.groupBy(keys, (key) => key);
   return (Object.keys(words) as K[])
-    .flatMap((key) => (counts[key]?.length ? [`${counts[key].length} ${words[key]}`] : []))
+    .flatMap((key) => (counts[key]?.length ? [`${formatCount(counts[key].length)} ${words[key]}`] : []))
     .join(', ');
 }
 

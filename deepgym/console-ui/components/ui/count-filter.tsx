@@ -2,13 +2,14 @@
 
 import { SegmentedControl } from '@/components/affect/segmented-control-clean';
 import { Select } from '@/components/affect/select-clean';
+import { formatCount } from '@/lib/format';
 import { usePhone } from '@/lib/use-phone';
 
 interface CountFilterProps<T extends string> {
   /** Names the filter for assistive tech, e.g. "Status". */
   label: string;
-  /** Each choice with how many items it shows. */
-  options: { value: T; label: string; count: number }[];
+  /** Each choice with how many items it shows; no count where that is not known, never a made-up 0. */
+  options: { value: T; label: string; count?: number }[];
   value: T;
   onChange: (value: T) => void;
 }
@@ -30,7 +31,10 @@ export function CountFilter<T extends string>({ label, options, value, onChange 
       aria-label={label}
       size="sm"
       className="w-44"
-      options={options.map((option) => ({ value: option.value, label: `${option.label} (${option.count})` }))}
+      options={options.map(({ value, label, count }) => ({
+        value,
+        label: count === undefined ? label : `${label} (${formatCount(count)})`,
+      }))}
       value={value}
       onChange={(next) => {
         const picked = options.find((option) => option.value === next);

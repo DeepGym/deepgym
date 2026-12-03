@@ -1,7 +1,7 @@
 import { MetricStrip } from '@/components/ui/metric-strip';
 import { Stat, untilLoaded } from '@/components/ui/stat';
 import { VerdictSwatch } from '@/components/ui/verdict-bar';
-import { formatPercent, plural } from '@/lib/format';
+import { formatCount, formatPercent, plural } from '@/lib/format';
 import { isWorking } from '@/lib/job-stats';
 import type { JobSummary } from '@/lib/types';
 
@@ -40,7 +40,7 @@ export function JobsStats({ jobs }: { jobs: JobSummary[] | undefined }) {
       <Stat
         label="Pass rate"
         value={value(formatPercent(graded ? passed / graded : null))}
-        note={note(graded ? `${passed} of ${plural(graded, 'graded run')}` : 'no run graded')}
+        note={note(graded ? `${formatCount(passed)} of ${plural(graded, 'graded run')}` : 'no run graded')}
       />
       <Stat
         label="No verdict"

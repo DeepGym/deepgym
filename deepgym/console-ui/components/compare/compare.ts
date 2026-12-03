@@ -1,6 +1,6 @@
 /** Pure helpers behind the compare page: task order and filters, wording, notes, the case diff and why a comparison failed. */
 
-import { plural } from '@/lib/format';
+import { formatCount, plural } from '@/lib/format';
 import { type Delta, delta } from '@/lib/stats';
 import type {
   CompareFlip,
@@ -103,7 +103,7 @@ export const passAt1 = (side: CompareSide): number | null => side.passk?.pass_at
 
 /** The paired test's task counts in plain words. */
 export const significanceLine = (test: CompareSignificance): string =>
-  `B better on ${test.b_better}, A better on ${test.a_better}, ${plural(test.ties, 'tie')}`;
+  `B better on ${formatCount(test.b_better)}, A better on ${formatCount(test.a_better)}, ${plural(test.ties, 'tie')}`;
 
 /** A p-value to two digits where it matters: three decimals below 0.1, a floor of 0.001. */
 export const pValue = (p: number): string =>

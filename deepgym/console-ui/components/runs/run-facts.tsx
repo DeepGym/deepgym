@@ -1,6 +1,6 @@
 import { Stat } from '@/components/ui/stat';
 import { VerdictSwatch } from '@/components/ui/verdict-bar';
-import { formatPercent, formatScore, plural } from '@/lib/format';
+import { formatCount, formatPercent, formatScore, plural } from '@/lib/format';
 import { type Better, type DeltaUnit, delta, judgedPassRate, noVerdictShare } from '@/lib/stats';
 import type { RunTotals } from '@/lib/types';
 
@@ -41,7 +41,7 @@ export const RUN_FACTS: RunFact[] = [
     better: 'higher',
     note: (totals) =>
       totals.judged_count
-        ? `${totals.passed} of ${plural(totals.judged_count, 'judged solution run')}`
+        ? `${formatCount(totals.passed)} of ${plural(totals.judged_count, 'judged solution run')}`
         : 'no solution run judged',
   },
   {

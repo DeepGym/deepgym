@@ -13,7 +13,7 @@ import { TableLoadError } from '@/components/ui/not-loaded';
 import { Notice } from '@/components/ui/notice';
 import { ScoreBar } from '@/components/ui/score-bar';
 import { VerdictBadge } from '@/components/ui/status-badge';
-import { formatPercent, formatScore, plural, timeAgo } from '@/lib/format';
+import { formatCount, formatPercent, formatScore, plural, timeAgo } from '@/lib/format';
 import { sharedRanks } from '@/lib/rank';
 import { cx } from '@/utils/cx';
 import { type Attempt, rankSolvers, type SolverTotals, solverLabel, tracesQuery } from './evidence';
@@ -51,7 +51,7 @@ const columns: ColumnDef<BoardRow>[] = [
                 // The agent, unless it already names the row (a trace without a model).
                 solver.kind === 'model' && solver.model ? solver.agent : null,
                 plural(attempts, 'attempt'),
-                noVerdict ? `${noVerdict} no verdict` : null,
+                noVerdict ? `${formatCount(noVerdict)} no verdict` : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -185,8 +185,8 @@ function OverLimitNote({ attempts, stepLimit }: { attempts: Attempt[]; stepLimit
   if (over === 0) return null;
   return (
     <p className="text-caption-1-regular text-text-tertiary">
-      {plural(over, 'attempt')} took more steps than this environment's step limit of {stepLimit}. A run can
-      be started with another limit or none, and a trace does not record which.
+      {plural(over, 'attempt')} took more steps than this environment's step limit of {formatCount(stepLimit)}
+      . A run can be started with another limit or none, and a trace does not record which.
     </p>
   );
 }
@@ -219,8 +219,8 @@ export function RunsTab({ id, attempts, error, unreadable, stepLimit }: RunsTabP
       {attempts && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="text-body-2-regular text-text-secondary">
-            {plural(attempts.length, 'attempt')}, {judged} judged, {attempts.length - judged} without a
-            verdict.
+            {plural(attempts.length, 'attempt')}, {formatCount(judged)} judged,{' '}
+            {formatCount(attempts.length - judged)} without a verdict.
           </p>
           <span className="ms-auto flex gap-2">
             <Button size="sm" variant="secondary" onClick={() => router.push(`/traces/?${tracesQuery(id)}`)}>

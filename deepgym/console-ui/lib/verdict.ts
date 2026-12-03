@@ -1,6 +1,6 @@
 /** Pure helpers behind the verdict views: statuses, colour bands and headlines. */
 
-import { plural } from './format';
+import { formatCount, plural } from './format';
 import type { CaseResult, EpisodeStatus, RunStatus, RunSummary } from './types';
 
 export type Tone = 'good' | 'warn' | 'bad';
@@ -52,16 +52,19 @@ export function evalHeadline(counts: VerdictCounts): { passed: boolean | null; t
   const graded = passed + failed;
   const total = graded + noVerdict + active;
   if (active)
-    return { passed: null, text: `Eval running: ${total - active} of ${plural(total, 'run')} done` };
+    return {
+      passed: null,
+      text: `Eval running: ${formatCount(total - active)} of ${plural(total, 'run')} done`,
+    };
   if (failed) {
     const line = verdictLine('Eval', false, passed, graded, noVerdict ? 'graded run' : 'run');
-    return { passed: false, text: noVerdict ? `${line}, ${noVerdict} with no verdict` : line };
+    return { passed: false, text: noVerdict ? `${line}, ${formatCount(noVerdict)} with no verdict` : line };
   }
   if (noVerdict) {
     const have = total === 1 ? 'has' : 'have';
     return {
       passed: null,
-      text: `No eval verdict: ${noVerdict} of ${plural(total, 'run')} ${have} no verdict`,
+      text: `No eval verdict: ${formatCount(noVerdict)} of ${plural(total, 'run')} ${have} no verdict`,
     };
   }
   return { passed: true, text: verdictLine('Eval', true, total, total, 'run') };
@@ -92,7 +95,7 @@ export function verdictLine(
   noun: string,
 ): string {
   const verdict = `${subject} ${passed ? 'passed' : 'failed'}`;
-  return total === 0 ? verdict : `${verdict}: ${passing} of ${plural(total, noun)} passed`;
+  return total === 0 ? verdict : `${verdict}: ${formatCount(passing)} of ${plural(total, noun)} passed`;
 }
 
 /** What a case goes by: its id, or its place among the run's cases when it has none. */

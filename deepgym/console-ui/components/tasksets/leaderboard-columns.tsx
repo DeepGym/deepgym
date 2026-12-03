@@ -6,7 +6,7 @@ import { NAME_CELL } from '@/components/ui/data-table';
 import { NameLine } from '@/components/ui/name-column';
 import { ScoreBar } from '@/components/ui/score-bar';
 import { NoVerdictCount } from '@/components/ui/status-badge';
-import { formatCost, formatPercent, formatScore, plural } from '@/lib/format';
+import { formatCost, formatCount, formatPercent, formatScore, plural } from '@/lib/format';
 import { passAtK } from '@/lib/stats';
 import type { AttemptTotals, Leaderboard, Solver } from '@/lib/types';
 import { cx } from '@/utils/cx';
@@ -159,8 +159,8 @@ const columns: ColumnDef<BoardRow>[] = [
     cell: ({ row }) => {
       const board = row.original;
       const some = board.kind === 'solver' && board.covered < board.of;
-      const attempted = some && `${board.covered} of ${plural(board.of, 'environment')}`;
-      return <NotedFigure note={attempted}>{board.totals.attempts}</NotedFigure>;
+      const attempted = some && `${formatCount(board.covered)} of ${plural(board.of, 'environment')}`;
+      return <NotedFigure note={attempted}>{formatCount(board.totals.attempts)}</NotedFigure>;
     },
     meta: {
       align: 'end',

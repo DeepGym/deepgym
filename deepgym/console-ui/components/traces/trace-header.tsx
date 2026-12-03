@@ -7,7 +7,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { JudgedScore, TraceStatusBadge, VerdictBadge } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
 import { useApi } from '@/lib/api';
-import { formatCost, formatDuration, plural } from '@/lib/format';
+import { formatCost, formatCount, formatDuration, plural } from '@/lib/format';
 import { failedSteps, noVerdictReason } from '@/lib/trace';
 import type { QAReport, Trace, TraceDetail } from '@/lib/types';
 import { ProvenancePopover } from './provenance-popover';
@@ -66,7 +66,7 @@ function Headline({ detail, name }: HeadlineProps) {
       <VerdictBadge verdict={detail} />
       <JudgedScore run={detail} className="text-body-2-medium" />
     </span>,
-    `${plural(detail.steps, 'step')}${failed > 0 ? `, ${failed} failed` : ''}`,
+    `${plural(detail.steps, 'step')}${failed > 0 ? `, ${formatCount(failed)} failed` : ''}`,
     // Without an end event nothing says how long the episode ran; the line under the task says why.
     detail.duration_ms !== null && formatDuration(detail.duration_ms),
     bill && <span title={bill.why}>{bill.text}</span>,

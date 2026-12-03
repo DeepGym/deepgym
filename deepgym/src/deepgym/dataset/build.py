@@ -90,7 +90,8 @@ UnreadReason = Literal[
 """Why a source held something that never reached :func:`build_dataset` as a trace:
 ``conflicting_copy`` is a copy of a trace whose copies disagree, or whose id another
 trace's matches but for case, and ``unreadable_trace`` a stored trace that doesn't read
-as one (the console counts both; ``deepgym dataset build`` refuses them)."""
+as one, or a trace file that could not be read (the console counts both; ``deepgym dataset
+build`` refuses them)."""
 
 VerdictSource = Literal['verifier', 'human']
 Sha256 = Annotated[str, Field(pattern=r'^[0-9a-f]{64}$')]

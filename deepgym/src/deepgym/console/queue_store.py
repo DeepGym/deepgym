@@ -4,7 +4,8 @@ Every write takes the database's write lock first (``BEGIN IMMEDIATE``) and read
 under it, so reservations never exceed an item's overlap, across threads and processes
 alike. A reservation whose time ran out is marked expired by the next request for an item of
 its queue; until then it reads back as expired and counts as free. An item's content is read
-from the runs and episodes in the same database.
+from the runs and episodes in the same database, and a trace's from the trace files the
+caller names too.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from deepgym.console.episode_store import select_screenshot
 from deepgym.console.item_content import item_content
 from deepgym.console.label_store import insert_labels, select_labels, stored_target
 from deepgym.console.schemas import LabelQuery
+from deepgym.console.trace_index import TraceIndex
 from deepgym.labels import Label, LabelCreate, LabelFields, LabelTarget, Name, is_verdict
 from deepgym.review_queues import (
     Assignment,
@@ -440,12 +442,19 @@ class QueueStore:
             view = _view(conn, queue, item, assignment, now)
         return view
 
-    def content(self, queue_id: str, item_id: str, reviewer: str) -> ItemContent:
+    def content(self, queue_id: str, item_id: str, reviewer: str, index: TraceIndex) -> ItemContent:
         """Return what *reviewer* needs to grade an item, and nothing that reveals a grade
         (see :class:`deepgym.review_queues.ItemContent`).
 
         A reviewer may read it while they could submit a review of the item (see
         :meth:`submit`), and once they have.
+
+        Args:
+            queue_id: The queue.
+            item_id: Its item.
+            reviewer: Who asks.
+            index: The trace files to read a trace item from too, merged with the
+                database's copies as the console's trace routes merge them.
 
         Raises:
             NotReviewerError: If the queue lists its reviewers and *reviewer* isn't one.
@@ -460,7 +469,7 @@ class QueueStore:
         """
         with connect(self._path) as conn:
             item = _readable(conn, queue_id, item_id, reviewer)
-            content = item_content(conn, item)
+            content = item_content(conn, item, index)
         if content is None:
             raise QueueNotFoundError(f'The console holds no {item.target.kind} {item.target.id}')
         return content

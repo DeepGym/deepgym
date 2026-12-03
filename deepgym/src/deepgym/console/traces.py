@@ -35,7 +35,7 @@ from deepgym.console.schemas import (
     TraceVerdict,
 )
 from deepgym.console.trace_index import TraceIndex
-from deepgym.console.trace_source import merge_sources
+from deepgym.console.trace_source import merge_sources, unreadable_files, whole_traces
 from deepgym.console.trace_views import (
     SCREENSHOT_HEADERS,
     Titles,
@@ -50,7 +50,7 @@ from deepgym.console.trace_views import (
 )
 from deepgym.labels import SQLITE_MAX_INT
 from deepgym.qa.trace_checks import TRACE_CHECKS, check_trace
-from deepgym.traces import TRACE_READ_ERRORS, Trace, load_trace
+from deepgym.traces import Trace, load_trace
 
 router = APIRouter(prefix='/traces', tags=['traces'])
 
@@ -116,7 +116,7 @@ def list_traces(
         facets=facets_of(rows),
         conflicts=list(merged.conflicts),
         unreadable=list(held.unreadable),
-        unreadable_files=scan.unreadable,
+        unreadable_files=unreadable_files(scan, merged, ()),
     )
 
 
@@ -141,7 +141,7 @@ def get_trace(
     Raises:
         HTTPException: 404 if no copy of it reads as a trace, 409 if its copies disagree or
             another trace's id is the same but for case, 422 if its only copy is a trace file
-            that can't be read in full.
+            that can't be read in full, or that holds another trace by the time it is read.
     """
     trace, held, sources = _load(trace_id, episodes, index, files)
     if screenshots == 'url':
@@ -226,19 +226,16 @@ def _load(
     merged = merge_sources(held, scan, files.load)
     if conflict := next((c for c in merged.conflicts if c.trace_id == trace_id), None):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflict.detail)
-    trace = merged.whole.get(trace_id)
-    if trace is None and trace_id in merged.files:
-        try:
-            trace = files.load(scan.paths[trace_id][0])
-        except TRACE_READ_ERRORS as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f'Trace {trace_id} could not be read: {exc}',
-            ) from exc
-    if trace is None:
+    traces, failed = whole_traces(merged, scan, files.load)
+    if (exc := failed.get(trace_id)) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f'Trace {trace_id} could not be read: {exc}',
+        ) from exc
+    if trace_id not in traces:
         unreadable = f'; episodes {list(held.unreadable)} hold copies that do not read'
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f'Trace {trace_id} not found{unreadable if held.unreadable else ""}',
         )
-    return trace, held, merged.sources[trace_id]
+    return traces[trace_id], held, merged.sources[trace_id]

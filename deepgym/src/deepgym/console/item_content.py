@@ -1,5 +1,6 @@
-"""Read a queue item's content from the console database: what a reviewer grades, and
-nothing that reveals a grade (see :class:`deepgym.review_queues.ItemContent`).
+"""Read a queue item's content from the console database, and a trace's from the trace
+files too: what a reviewer grades, and nothing that reveals a grade (see
+:class:`deepgym.review_queues.ItemContent`).
 
 One reader per target kind takes a connection, so the caller reads the content in the same
 transaction as its access check.
@@ -10,12 +11,15 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable, Sequence
+from functools import partial
 
 from pydantic import JsonValue
 
 from deepgym.console.db import TRACE_ID, TRACE_KEY
 from deepgym.console.episode_store import select_held_traces
 from deepgym.console.schemas import Frame
+from deepgym.console.trace_index import TraceIndex
+from deepgym.console.trace_source import merge_sources, whole_traces
 from deepgym.models import Action
 from deepgym.registry import environment_dir, load_environment
 from deepgym.review_queues import (
@@ -25,7 +29,7 @@ from deepgym.review_queues import (
     ItemContent,
     QueueItem,
 )
-from deepgym.traces import Trace, TraceStep
+from deepgym.traces import Trace, TraceStep, load_trace
 from deepgym.traces.schema import environment_sha256
 
 # What a CLI agent's JSON events report about usage and cost (see
@@ -45,9 +49,16 @@ class ConflictingRecordingError(ValueError):
     same 409. The message names trace ids only."""
 
 
-def item_content(conn: sqlite3.Connection, item: QueueItem) -> ItemContent | None:
+def item_content(
+    conn: sqlite3.Connection, item: QueueItem, index: TraceIndex
+) -> ItemContent | None:
     """Return *item*'s content, read in *conn*; None if the console holds no recording for
     its target.
+
+    Args:
+        conn: The console database.
+        item: The item to read.
+        index: The trace files a trace item's copies are read from too.
 
     Raises:
         ConflictingRecordingError: If a trace's stored copies don't read as one trace.
@@ -56,7 +67,7 @@ def item_content(conn: sqlite3.Connection, item: QueueItem) -> ItemContent | Non
     readers: dict[str, Callable[[sqlite3.Connection, QueueItem], ItemContent | None]] = {
         'run': run_content,
         'episode': episode_content,
-        'trace': trace_content,
+        'trace': partial(trace_content, index=index),
     }
     try:
         return readers[item.target.kind](conn, item)
@@ -115,15 +126,30 @@ def episode_content(conn: sqlite3.Connection, item: QueueItem) -> ItemContent | 
     return ItemContent(item=item, task=task, answer=None, initial_observation=None, steps=steps)
 
 
-def trace_content(conn: sqlite3.Connection, item: QueueItem) -> ItemContent | None:
-    """Return a trace item's content, from the copies the console database stores, merged
-    as ``episode_store.select_held_traces`` merges them: the one that got furthest. Trace
-    files are not read here, as the trace routes read them."""
+def trace_content(
+    conn: sqlite3.Connection, item: QueueItem, index: TraceIndex
+) -> ItemContent | None:
+    """Return a trace item's content, from the trace as the trace routes read it: the
+    copies the console database stores and those in the trace files of *index*, merged as
+    :func:`~deepgym.console.trace_source.merge_sources` merges them into the one that got
+    furthest.
+
+    Raises:
+        ConflictingRecordingError: If its copies disagree, or another trace's id matches
+            but for case.
+        ValueError: If no copy of it reads as a trace: its stored copies don't parse, or
+            the one trace file that holds it doesn't read in full or holds another by now.
+    """
     trace_id = item.target.id
     held = select_held_traces(conn, trace_id)
-    if conflict := next((c for c in held.conflicts if c.trace_id == trace_id), None):
+    scan = index.scan(trace_id)
+    merged = merge_sources(held, scan, load_trace)
+    if conflict := next((c for c in merged.conflicts if c.trace_id == trace_id), None):
         raise ConflictingRecordingError(conflict.detail)
-    trace = next((trace for trace in held.traces if trace.trace_id == trace_id), None)
+    traces, failed = whole_traces(merged, scan, load_trace)
+    if (exc := failed.get(trace_id)) is not None:
+        raise ValueError(f'The file of trace {trace_id} does not read in full') from exc
+    trace = traces.get(trace_id)
     if trace is None:
         # Only a copy stored under this exact id makes it unreadable; one whose id matches
         # but for case is another trace, so this one isn't held (404, as the trace route).

@@ -19,14 +19,14 @@ from deepgym.console.episode_store import read_held_traces
 from deepgym.console.label_store import LabelStore
 from deepgym.console.scans import CLIENT_CLOSED, scan_in_process
 from deepgym.console.trace_index import TraceIndex
-from deepgym.console.trace_source import merge_sources
+from deepgym.console.trace_source import merge_sources, unreadable_files
 from deepgym.labels import LabelCreate
 from deepgym.models import Action, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.scanners import PatternScanner, ScanReport, finding_labels, scan_traces
 from deepgym.traces import AgentMeta, Trace, write_trace
 from tests.console_client import make_client
 from tests.test_dataset import _trace, _unjudged
-from tests.trace_samples import PNG, TOO_DEEP, graded_trace
+from tests.trace_samples import BAD_STEP, PNG, TOO_DEEP, graded_trace
 
 ECHO = {'kind': 'pattern', 'name': 'echo', 'patterns': [{'regex': 'echo', 'message': 'echoes'}]}
 RUNAWAY = {**ECHO, 'patterns': [{'regex': '(a+)+$', 'message': 'backtracks'}]}
@@ -590,6 +590,9 @@ def test_a_trace_file_replaced_since_the_scan_is_left_out_of_the_merge(
         {'t1': ['console']},
         (),
     )
+    # It is no copy of t1 any more, and it is counted as a file left out, not dropped.
+    assert [str(problem) for problem in merged.unread['t1']] == ['the file now holds trace t9']
+    assert unreadable_files(scan, merged, ()) == 1
 
 
 def test_a_trace_file_never_brings_back_a_trace_whose_console_copies_disagree(
@@ -668,7 +671,7 @@ def test_a_trace_file_joins_a_case_collision_the_console_already_has(
 @pytest.mark.parametrize(
     'record',
     [
-        '{"event": "step", "step": {"index": "x"}}\n',
+        BAD_STEP,
         f'{{"event":"step","step":{{"index":{TOO_DEEP}}}}}\n',
     ],
     ids=['not_a_step', 'nested_too_deep'],
@@ -689,7 +692,8 @@ def test_a_trace_file_that_does_not_read_in_full_never_fails_the_list(
     rows = {row['trace_id']: (row['sources'], row['steps']) for row in listed['traces']}
     steps = len(trace.steps)
     assert rows == {'t1': (['console'], steps), 'only': (['file'], steps + 1)}
-    assert (listed['conflicts'], listed['unreadable_files']) == ([], 0)
+    # t1's file was read to merge it and left out, so it is counted; only's was not read.
+    assert (listed['conflicts'], listed['unreadable_files']) == ([], 1)
     # The console's copy stands alone; the trace only that file holds says it won't read.
     assert (detail.status_code, detail.json()['sources']) == (200, ['console'])
     assert client.get('/api/traces/only').status_code == 422

@@ -140,22 +140,30 @@ of each episode recorded from one (`record_episode(tr.trace)`), and the trace fi
 `deepgym console` reads the default one). A trace stored more than once, such as
 mid-episode and again finished, in both places or in more than one trace file, is read as
 one copy, the one that got furthest, as `deepgym traces export` reads them. The list and
-the detail merge the copies the same way, so a trace is listed as its detail shows it. A
-stored trace that doesn't read as one trace never fails the others: it is left out of the
-rows, the total and the filter values, and the trace list, scan and dataset build routes
-report every one, whatever was asked, in two lists. Scans and dataset builds read the
-database only; the trace list reads the trace files too:
+the detail merge the copies the same way, so a trace is listed as its detail shows it, and
+a scan, a dataset build and a review queue's trace item read that same copy. A stored
+trace that doesn't read as one trace never fails the others: it is left out of the rows,
+the total and the filter values, of a scan and of a dataset build, and the trace list,
+scan and dataset build routes report every one, whatever was asked:
 
 - `conflicts`: a trace id whose copies disagree (`copies_disagree`, as
   `deepgym.traces.merge_copies` refuses them), or whose id another trace's matches but for
   case (`case_collision`, which exports can't tell apart), with the `episodes` holding its
   copies (none when only trace files hold it), the `sources` its copies are in (`console`
-  for the database, `file`) and a `detail`. In the trace list this covers both places: a
-  trace file that disagrees with the database's copy or with another file of the same
-  trace, a trace file of an id whose database copies already disagree (the file never
-  brings it back), and ids that differ only in case, whichever place each is in.
+  for the database, `file`) and a `detail`. This covers both places: a trace file that
+  disagrees with the database's copy or with another file of the same trace, a trace file
+  of an id whose database copies already disagree (the file never brings it back), and ids
+  that differ only in case, whichever place each is in. No copy of such a trace is picked.
 - `unreadable`: the episodes whose stored trace doesn't parse as a trace, including JSON
   that SQLite's `json_valid` refuses (such as `NaN`), which every route treats alike.
+- `unreadable_files`: how many trace files were left out because they could not be read
+  (the server log names each): a file with no summary, and a file read in full to merge
+  it with the trace's other copies that doesn't read, or that holds another trace by
+  then. The trace list reads the one file of a trace from its summary alone, so it still
+  lists a trace whose steps don't parse. A scan and a dataset build read that file in full
+  too; when it doesn't read they leave the trace out and count the file. A file counted
+  here is not counted as a copy. The files of a trace already left out as a conflict are
+  not read in full, so each counts as a conflicting copy whether it would read or not.
 
 Routes:
 
@@ -219,8 +227,8 @@ before; they are deprecated and go once the DeepGym UI reads `/api/traces`.
 
 ## Scans
 
-`POST /api/scans` runs rule scanners over the stored traces, as `deepgym traces scan`
-does:
+`POST /api/scans` runs rule scanners over the traces the trace list shows, in the database
+and the traces directory, as `deepgym traces scan` does:
 
 ```json
 {
@@ -234,7 +242,9 @@ does:
 - `scanners` is the JSON list `--config` takes: `pattern` and `protected_paths` scanners.
   The API doesn't run LLM scanners.
 - `trace_ids` picks traces, each scanned once; left out, every trace that reads is
-  scanned. An unknown id gets 404, and one in `conflicts` 409.
+  scanned. Each is the copy its detail shows: a trace file that got further than the
+  database's copy is the one scanned. An unknown id gets 404, one in `conflicts` 409, and
+  one whose only copy is a trace file that doesn't read in full 422.
 - Each scan runs in a new, isolated Python process (`python -I -c`, started in deepgym's
   package folder), so a regex that backtracks for a long time holds neither the server's
   event loop nor its other requests. It never runs your script's `__main__`, never imports
@@ -247,9 +257,10 @@ does:
   scan process that ends without a report it can read, such as one killed by the system,
   answers 500 with its exit code, and stores no labels. Starting the process adds a fraction of a
   second to each scan.
-- It returns the `ScanReport` (200), with `conflicts` and `unreadable` as above: its
-  `run_id`, each scanner's source and version, the traces scanned, the findings and the
-  scan errors. A trace a scanner failed on is in `errors`, and is not cleared.
+- It returns the `ScanReport` (200), with `conflicts`, `unreadable` and
+  `unreadable_files` as above: its `run_id`, each scanner's source and version, the traces
+  scanned, the findings and the scan errors. A trace a scanner failed on is in `errors`,
+  and is not cleared.
 - With `write_labels: true` it also stores a label per finding and per scan error
   (`finding_labels`) in one transaction: if the label store refuses one, none is stored and
   the request gets 409. They share the report's `run_id` as `group_id`, so
@@ -274,18 +285,20 @@ what the build's staging folder adds) gets 422. No answer holds a path on the se
 paths are relative to the directory, which reads `<datasets>`.
 
 - `POST /api/datasets/build` with `{"spec": {...}, "name": "notes", "version": "1",
-  "formats": ["jsonl"]}` builds a dataset from every stored trace that reads as one and
-  every label record in the database, as `deepgym dataset build` does, and writes
-  it to `notes-1` (201). `spec` is a `DatasetSpec`, and `formats` defaults to `["jsonl"]`.
-  It returns `{"dataset": "notes-1", "sha256", "counts", "conflicts", "unreadable"}`: the
-  SHA-256 of `manifest.json` to publish, and the counts (kept, per split, dropped per
-  reason, overridden, unmatched labels, and `unread`: episodes recorded without a trace,
-  merged copies, `conflicting_copy` for each copy of a trace in `conflicts` and
-  `unreadable_trace` for each stored trace that doesn't parse), which the manifest
-  records too. It gets 409 when the folder exists and isn't empty or another build created
-  it meanwhile, the datasets directory can't be written, Parquet is asked for without
-  pyarrow, no stored trace reads as one, or the build refuses the traces (no trace landed
-  in train while some landed in val or test).
+  "formats": ["jsonl"]}` builds a dataset from every trace that reads as one, in the
+  database and the traces directory, each as the trace list shows it, and every label
+  record in the database, as `deepgym dataset build` does, and writes it to `notes-1`
+  (201). `spec` is a `DatasetSpec`, and `formats` defaults to `["jsonl"]`. It returns
+  `{"dataset": "notes-1", "sha256", "counts", "conflicts", "unreadable",
+  "unreadable_files"}`: the SHA-256 of `manifest.json` to publish, and the counts (kept,
+  per split, dropped per reason, overridden, unmatched labels, and `unread`: episodes
+  recorded without a trace, merged copies, `conflicting_copy` for each copy of a trace in
+  `conflicts`, and `unreadable_trace` for each stored trace that doesn't parse and each
+  trace file in `unreadable_files`; a copy is an episode or a trace file that holds the
+  trace), which the manifest records too. It gets 409 when the folder exists and isn't
+  empty or another build created it meanwhile, the datasets directory can't be written,
+  Parquet is asked for without pyarrow, no trace reads as one, or the build refuses the
+  traces (no trace landed in train while some landed in val or test).
 - `GET /api/datasets` lists the folders of the directory by name as
   `{"datasets": [...], "total": N}`, with `offset` and `limit` (none by default). Each has
   `dataset`, `sha256` (of its `manifest.json`), `manifest` as read, not verified, and

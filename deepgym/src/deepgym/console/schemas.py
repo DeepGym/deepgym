@@ -1025,6 +1025,12 @@ class StoredProblems(BaseModel):
     unreadable: list[str] = Field(default_factory=list)
     """Episodes whose stored trace doesn't read as a trace."""
 
+    unreadable_files: int = 0
+    """Trace files in the traces directory left out because they could not be read: one
+    with no summary, and one read in full that doesn't read or holds another trace by then.
+    The trace list reads the one file of a trace from its summary alone; a scan and a
+    dataset build read it in full too."""
+
 
 class TracePage(StoredProblems):
     """One page of every trace the console reads, newest first unless sorted, and every
@@ -1036,9 +1042,6 @@ class TracePage(StoredProblems):
 
     facets: TraceFacets
     """The filter values and the count per verdict, across all traces whatever the filters."""
-
-    unreadable_files: int = 0
-    """Trace files in the traces directory that could not be read, so are not listed."""
 
 
 class TraceDetail(TraceListRow):

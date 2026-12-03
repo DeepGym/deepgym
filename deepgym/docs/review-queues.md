@@ -14,8 +14,10 @@ twice. Queues are kept in the [DeepGym UI](console.md)'s database.
 ```python
 from deepgym.console.db import DEFAULT_DB_PATH
 from deepgym.console.queue_store import QueueStore
+from deepgym.console.trace_index import TraceIndex
 from deepgym.labels import LabelTarget
 from deepgym.review_queues import ItemCreate, QueueCreate, ReviewLabel
+from deepgym.traces import traces_dir
 
 queues = QueueStore(DEFAULT_DB_PATH)
 queue = queues.create(QueueCreate(
@@ -29,7 +31,8 @@ queues.add_items(queue.id, [
 ])
 
 view = queues.next_item(queue.id, 'ana')  # None when nothing is left for ana
-content = queues.content(queue.id, view.item.id, 'ana')  # task, answer, steps; no grades
+index = TraceIndex(traces_dir())  # the trace files a trace item is read from too
+content = queues.content(queue.id, view.item.id, 'ana', index)  # task, answer, steps; no grades
 queues.submit(queue.id, view.item.id, 'ana', [
     ReviewLabel(name='passed', value=False, comment='Opens port 80 instead.'),
     ReviewLabel(name='c1', value=True),
@@ -48,6 +51,9 @@ queues.add_items(queue.id, [
     ItemCreate(target=LabelTarget(kind='trace', id=t.trace_id)) for t in traces
 ])
 ```
+
+A trace kept only as a `dg.trace` file needs no `record_episode`: `content` reads the
+trace files too (see [Item content](#item-content)).
 
 ## Settings
 
@@ -125,8 +131,8 @@ the item.
 
 ## Item content
 
-`content(queue_id, item_id, reviewer)` returns what a reviewer needs to grade an item, as
-an `ItemContent`:
+`content(queue_id, item_id, reviewer, index)` returns what a reviewer needs to grade an
+item, as an `ItemContent`:
 
 - `item`: the queue item, with its `context`.
 - `task`: a trace's task, and an episode's when it was recorded from a trace; a run's,
@@ -157,9 +163,12 @@ Two fields are cut where they could carry one:
   as stored. A span marked on a changed line counts in the text shown, not the stored one.
 
 Content is otherwise what the agent saw and did, so an environment that showed the agent
-its reward in an observation or message shows it to the reviewer too. A trace stored more
-than once is read as `GET /api/traces/{trace_id}` reads it: its copies merged into the one
-that got furthest. Copies that disagree, or another trace whose id matches but for case,
+its reward in an observation or message shows it to the reviewer too. A trace is read as
+`GET /api/traces/{trace_id}` reads it: its copies merged into the one that got furthest.
+That covers the trace files of `index`, a `deepgym.console.trace_index.TraceIndex` (over
+REST, the one of `deepgym console`'s traces directory), so a trace `dg.trace` wrote there
+is shown without `record_episode`, and a file that got further than the database's copy
+is the one shown. Copies that disagree, or another trace whose id matches but for case,
 get 409, as there.
 
 `screenshot(queue_id, item_id, reviewer, frame)` returns the PNG shown at one frame of an
@@ -172,11 +181,12 @@ A reviewer may read an item's content and screenshots once they have reviewed it
 while they could submit a review of it: a live reservation, or one that expired or was
 released while the item has a free slot in an open queue (see above). Anyone else is
 refused (409 over REST), and a reviewer the queue doesn't list gets 403. An item whose
-run, episode or trace the database doesn't hold (a trace kept only in a traces directory,
-say) gets 404, and so does a frame with no screenshot or an item that isn't an episode. A
-trace whose copies don't read as one trace gets 409 (above). A stored recording that
-doesn't parse, or a file its content needs that can't be read, gets 500 with a fixed
-message that quotes nothing stored.
+run or episode the database doesn't hold, or whose trace is in neither the database nor
+the trace files read, gets 404, and so does a frame with no screenshot or an item that
+isn't an episode. A trace whose copies don't read as one trace gets 409 (above). A stored
+recording that doesn't parse, a trace whose only copy is a trace file that doesn't read in
+full, or a file its content needs that can't be read, gets 500 with a fixed message that
+quotes nothing stored.
 
 ## Blind review
 
@@ -290,9 +300,9 @@ and `reserved` counts, and the total; `limit=None` (the default) returns every o
   recording an exposure when it shows her someone else's label.
 - `GET /api/queues/{id}/items/{item_id}/content?reviewer=ana` returns the item's content
   while ana could submit a review of it or once she has (see
-  [Item content](#item-content)), 404 when the database doesn't hold its run, episode or
-  trace, 409 when a trace's copies don't read as one trace, and 500 when the stored
-  recording can't be read.
+  [Item content](#item-content)), 404 when the database doesn't hold its run or episode,
+  or neither the database nor the traces directory its trace, 409 when a trace's copies
+  don't read as one trace, and 500 when the stored recording can't be read.
   `GET /api/queues/{id}/items/{item_id}/frames/{frame}/screenshot?reviewer=ana` returns
   the PNG shown at that frame of an episode item, under the same rules, and 404 when it
   has none.

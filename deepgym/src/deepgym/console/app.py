@@ -103,8 +103,8 @@ def create_app(
         datasets_dir: Directory /api/datasets builds datasets into and verifies them in;
             defaults to ``~/.deepgym/datasets``. Clients name a folder in it, never a path.
             ``~`` is expanded and the path resolved once, here.
-        trace_dir: Directory of ``dg.trace`` files the ``/trace-files`` routes read;
-            defaults to ``traces_dir()``.
+        trace_dir: Directory of ``dg.trace`` files the trace, scan, dataset build and queue
+            content routes read; defaults to ``traces_dir()``.
 
     Returns:
         The FastAPI app. Runs and job episodes left unfinished by a previous process are

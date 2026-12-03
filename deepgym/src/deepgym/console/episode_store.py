@@ -76,16 +76,6 @@ class HeldTraces(BaseModel):
     unreadable: tuple[str, ...]
     """Episodes whose stored trace doesn't read as a trace."""
 
-    @property
-    def merged(self) -> int:
-        """Copies of kept traces merged into the copy kept."""
-        return sum(len(ids) - 1 for ids in self.episodes.values())
-
-    @property
-    def conflicting(self) -> int:
-        """Copies of the conflicting traces."""
-        return sum(len(conflict.episodes) for conflict in self.conflicts)
-
 
 class EpisodeStore:
     """Episodes and screenshots tables of the console database."""

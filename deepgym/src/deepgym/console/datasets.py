@@ -9,12 +9,20 @@ from __future__ import annotations
 
 import os
 import stat
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import ValidationError
 
-from deepgym.console.deps import DatasetsDirDep, EpisodeStoreDep, LabelStoreDep, strict_query
+from deepgym.console.deps import (
+    DatasetsDirDep,
+    EpisodeStoreDep,
+    LabelStoreDep,
+    TraceIndexDep,
+    strict_query,
+)
+from deepgym.console.episode_store import HeldTraces
 from deepgym.console.schemas import (
     DatasetBuild,
     DatasetBuilt,
@@ -24,10 +32,18 @@ from deepgym.console.schemas import (
     DatasetVerify,
     LabelQuery,
 )
+from deepgym.console.trace_index import TraceScan
+from deepgym.console.trace_source import (
+    MergedTraces,
+    merge_sources,
+    unreadable_files,
+    whole_traces,
+)
 from deepgym.dataset import (
     MANIFEST,
     DatasetManifest,
     DatasetMismatchError,
+    UnreadReason,
     build_dataset,
     checked_write,
     manifest_sha256,
@@ -36,6 +52,7 @@ from deepgym.dataset import (
 )
 from deepgym.exceptions import DeepGymError
 from deepgym.labels import SQLITE_MAX_INT
+from deepgym.traces import load_trace
 
 DEFAULT_DATASETS_DIR = Path.home() / '.deepgym' / 'datasets'
 
@@ -48,11 +65,16 @@ _NO_QUERY = [Depends(strict_query())]
     dependencies=_NO_QUERY,
 )  # fmt: skip
 def build(
-    body: DatasetBuild, episodes: EpisodeStoreDep, labels: LabelStoreDep, root: DatasetsDirDep
+    body: DatasetBuild,
+    episodes: EpisodeStoreDep,
+    index: TraceIndexDep,
+    labels: LabelStoreDep,
+    root: DatasetsDirDep,
 ) -> DatasetBuilt:
-    """Build a dataset from every trace the console holds that reads as one and every label
+    """Build a dataset from every trace the console reads as one, each as the trace list
+    shows it (the copies in the database and the traces directory merged), and every label
     record, into the folder ``<name>-<version>`` of the datasets directory. Stored traces
-    that don't read as one are counted in ``counts.unread`` and listed.
+    that don't read as one are counted in ``counts.unread`` and reported.
 
     Raises:
         HTTPException: 409 if that folder exists and isn't empty (or another build wrote it
@@ -64,23 +86,22 @@ def build(
     try:
         checked_write(out, name=body.name, version=body.version, formats=body.formats)
         held = episodes.held_traces()
-        if not held.traces:
-            left_out = len(held.conflicts) + len(held.unreadable)
+        scan = index.scan()
+        merged = merge_sources(held, scan, load_trace)
+        traces, failed = whole_traces(merged, scan, load_trace)
+        unreadable = unreadable_files(scan, merged, failed)
+        if not traces:
+            left_out = len(merged.conflicts) + len(held.unreadable) + unreadable
             detail = 'The console holds no traces' + (
                 f' that read as one ({left_out} left out)' if left_out else ''
             )
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
         dataset = build_dataset(
-            held.traces,
+            list(traces.values()),
             body.spec,
             labels.page(LabelQuery(), 0, None).labels,
             {episode: trace_id for trace_id, ids in held.episodes.items() for episode in ids},
-            {
-                'episode_without_trace': held.untraced,
-                'merged_copy': held.merged,
-                'conflicting_copy': held.conflicting,
-                'unreadable_trace': len(held.unreadable),
-            },
+            _unread(held, scan, merged, traces, unreadable),
         )
         sha256 = write_dataset(
             dataset, out, name=body.name, version=body.version, formats=body.formats
@@ -98,9 +119,48 @@ def build(
         dataset=body.folder,
         sha256=sha256,
         counts=dataset.counts,
-        conflicts=list(held.conflicts),
+        conflicts=list(merged.conflicts),
         unreadable=list(held.unreadable),
+        unreadable_files=unreadable,
     )
+
+
+def _unread(
+    held: HeldTraces,
+    scan: TraceScan,
+    merged: MergedTraces,
+    kept: Collection[str],
+    unreadable: int,
+) -> dict[UnreadReason, int]:
+    """Count what the database and the traces directory hold that a build doesn't read as a
+    trace of its own.
+
+    Args:
+        held: What the database holds.
+        scan: The trace files.
+        merged: The two merged: the ids left out, and the files left out of a merge.
+        kept: The ids of the traces the build reads.
+        unreadable: How many trace files were left out because they could not be read.
+
+    Returns:
+        The build's ``unread`` counts. A copy is an episode or a trace file holding the
+        trace; a file left out because it could not be read is counted as that, not as a copy.
+    """
+
+    def copies(trace_id: str, episodes: Sequence[str]) -> int:
+        files = len(scan.paths.get(trace_id, ())) - len(merged.unread.get(trace_id, ()))
+        return len(episodes) + files
+
+    return {
+        'episode_without_trace': held.untraced,
+        'merged_copy': sum(
+            copies(trace_id, held.episodes.get(trace_id, ())) - 1 for trace_id in kept
+        ),
+        'conflicting_copy': sum(
+            copies(conflict.trace_id, conflict.episodes) for conflict in merged.conflicts
+        ),
+        'unreadable_trace': len(held.unreadable) + unreadable,
+    }
 
 
 @router.get('', response_model=DatasetPage, dependencies=[Depends(strict_query('offset', 'limit'))])

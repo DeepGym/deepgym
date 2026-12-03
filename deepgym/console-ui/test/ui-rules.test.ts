@@ -123,6 +123,19 @@ describe('ui rules (DESIGN.md)', () => {
     expect(unused).toEqual([]);
   });
 
+  test("a button shows its label and icon at once: the part's entrance is switched off", () => {
+    const part = readFileSync(join(ROOT, 'components/affect/button-clean.tsx'), 'utf8');
+    const globals = readFileSync(join(ROOT, 'app/globals.css'), 'utf8');
+    // The part starts both entrances once it is ready, which is on every first paint. When an update
+    // of the part no longer does, the rule in globals.css goes, and this test with it.
+    const entrances =
+      /\.ui-buttonc\[data-ready\] \.ui-buttonc__(label|icon) \{\s*animation: ui-buttonc-\1-in /g;
+    expect(part.match(entrances)).toHaveLength(2);
+    const off =
+      /button\.ui-buttonc\[data-ready\] :is\(\.ui-buttonc__label, \.ui-buttonc__icon\) \{\s*animation: none;/;
+    expect(off.test(globals)).toBe(true);
+  });
+
   test('every type class names a defined token', () => {
     const typography = readFileSync(join(ROOT, 'styles/typography.css'), 'utf8');
     const globals = readFileSync(join(ROOT, 'app/globals.css'), 'utf8');

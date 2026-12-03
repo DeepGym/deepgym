@@ -53,9 +53,7 @@ export function TraceRowCard({ trace, environments }: TraceRowCardProps) {
           <JudgedScore run={trace} className="text-body-2-medium" />
           {trace.status === 'incomplete' && <TraceStatusBadge status={trace.status} />}
           {/* On one line: a type longer than the card is cut with an ellipsis, never run past its edge. */}
-          {!trace.has_verdict && trace.error_type && (
-            <NoVerdictType trace={trace} className="min-w-0 truncate" />
-          )}
+          {!trace.has_verdict && trace.error_type && <NoVerdictType errorType={trace.error_type} />}
         </>
       }
       durationMs={trace.duration_ms}

@@ -94,7 +94,7 @@ const columns: ColumnDef<TraceRow>[] = [
     // score takes the color of the verdict beside it.
     cell: ({ row: { original: trace } }) =>
       !trace.has_verdict && trace.error_type ? (
-        <NoVerdictType trace={trace} className="block max-w-27 truncate" />
+        <NoVerdictType errorType={trace.error_type} className="block max-w-27" />
       ) : (
         <ScoreBar score={trace.score} tone={trace.passed ? 'good' : 'bad'} />
       ),

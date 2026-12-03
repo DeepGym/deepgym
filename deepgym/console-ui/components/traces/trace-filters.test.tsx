@@ -37,14 +37,15 @@ test('the toggle puts the list view in the URL, where the same traces are rows t
     ]);
   expect(titled('passed')).toContainEqual(['react-shell', 'react-shell']);
   expect(titled('passed')).toContainEqual(['Qwen/Qwen3-8B', 'Qwen/Qwen3-8B']);
-  // The badge alone keeps the row one line high. The error type stands once, where the score
-  // would be, with the whole reason on hover.
+  // The badge alone keeps the row one line high, with the whole reason on hover. The error type
+  // stands once, where the score would be, whole on hover (its words come from the glossary).
   expect(rowText('other')).toContain('no verdict');
   expect(rowText('other')?.split('provider_error')).toHaveLength(2);
   expect(titled('crashed')).toContainEqual([
-    'provider_error',
+    'no verdict',
     'No verdict (provider_error): the episode was not judged, so there is no score',
   ]);
+  expect(titled('crashed')).toContainEqual(['provider_error', 'provider_error']);
   expect(rowText('other')).not.toContain('fail');
   expect(rowText('other')).not.toContain('0.00');
   expect(rowText('zero_env')).toContain('0.00');

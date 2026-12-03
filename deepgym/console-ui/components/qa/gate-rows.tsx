@@ -1,10 +1,9 @@
 import { Fragment } from 'react';
 import { traceHref } from '@/components/jobs/results-grid';
-import { ExplainedName } from '@/components/ui/explained-name';
+import { CheckName } from '@/components/ui/explained-name';
 import { QAStatusBadge } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
 import { formatScore } from '@/lib/format';
-import { checkWords, useGlossary } from '@/lib/glossary';
 import type { QACheck, QAReport } from '@/lib/types';
 import {
   decidingCheck,
@@ -47,21 +46,6 @@ function CheckLine({ check }: { check: QACheck }) {
       </span>
     </div>
   );
-}
-
-interface CheckNameProps {
-  name: string;
-  cut?: boolean;
-  className?: string;
-  /** Inside a link, where no control may go: the name alone. */
-  inLink?: boolean;
-}
-
-/** A check's name, in mono as wherever it shows, with what it checks in its tooltip. */
-export function CheckName({ name, cut, className, inLink = false }: CheckNameProps) {
-  const glossary = useGlossary();
-  const words = inLink ? undefined : checkWords(glossary, name);
-  return <ExplainedName name={name} words={words} cut={cut} className={className} />;
 }
 
 /** The checks that were skipped, by name; inside a link, the names alone (`CheckName`). */

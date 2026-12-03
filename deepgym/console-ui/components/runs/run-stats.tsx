@@ -3,10 +3,9 @@
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { ExplainedName } from '@/components/ui/explained-name';
+import { ErrorTypeName } from '@/components/ui/explained-name';
 import { Loading } from '@/components/ui/loading';
 import { formatPercent } from '@/lib/format';
-import { countedErrorWords, useGlossary } from '@/lib/glossary';
 import type { RunStats } from '@/lib/types';
 
 /** The edges of the ten bars that the scale names: every other one, from a score of 0 to a score of 1. */
@@ -69,7 +68,6 @@ export function ScoreDistribution({ bins, empty = 'No judged runs in this window
  * runs. A count mixes runs with a verdict and without, so a type's tooltip says what it means for each.
  */
 export function ErrorTypes({ errorTypes }: { errorTypes: RunStats['error_types'] | undefined }) {
-  const glossary = useGlossary();
   const all = errorTypes ?? [];
   const total = all.reduce((sum, item) => sum + item.count, 0);
   if (errorTypes && total === 0) {
@@ -93,9 +91,9 @@ export function ErrorTypes({ errorTypes }: { errorTypes: RunStats['error_types']
                 key={item.error_type}
                 className="grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)_5.5rem] items-center gap-3"
               >
-                <ExplainedName
-                  name={item.error_type}
-                  words={countedErrorWords(glossary, item.error_type)}
+                <ErrorTypeName
+                  errorType={item.error_type}
+                  hasVerdict="counted"
                   cut
                   className="text-caption-1-medium text-text-primary"
                 />

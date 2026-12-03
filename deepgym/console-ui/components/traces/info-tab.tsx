@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorTypeName } from '@/components/ui/explained-name';
 import { formatCost, formatCount, formatDuration, totalTokens } from '@/lib/format';
 import { reportedMs } from '@/lib/timing';
 import type { RunResult, TraceDetail } from '@/lib/types';
@@ -103,7 +104,11 @@ export function InfoTab({ detail, selected, onSelect, withLogs }: InfoTabProps) 
           },
           { label: 'Verifier seed', value: result?.seed },
           { label: 'Truncated', value: result?.truncated },
-          { label: 'Error type', value: result?.error_type },
+          {
+            label: 'Error type',
+            value: result?.error_type,
+            show: (type) => <ErrorTypeName errorType={type} hasVerdict={result?.has_verdict ?? null} />,
+          },
           { label: 'Metrics', value: result?.metrics ? JSON.stringify(result.metrics) : null },
         ]}
       />

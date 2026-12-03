@@ -4,6 +4,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Card } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
+import { CheckName } from '@/components/ui/explained-name';
 import { DETAILS_CELL, nameWithDetails } from '@/components/ui/name-column';
 import { LoadError, NotLoaded } from '@/components/ui/not-loaded';
 import { Notice, type NoticeTone } from '@/components/ui/notice';
@@ -14,7 +15,7 @@ import { formatScore, timeAgo } from '@/lib/format';
 import type { QACheck, QAReport, QAStatus } from '@/lib/types';
 import { useQueryParam } from '@/lib/use-query-param';
 import { gateGroups, gateHeadline, gateVerdict } from './gate';
-import { CheckName, GateRows, TraceLink } from './gate-rows';
+import { GateRows, TraceLink } from './gate-rows';
 
 /** A check with the gate row it backs and the id the table keys its rows by. */
 type CheckRow = QACheck & { id: string; gate: string };

@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { Badge } from '@/components/affect/badge-clean';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
+import { ErrorTypeName } from '@/components/ui/explained-name';
 import { Loading } from '@/components/ui/loading';
 import { NameLine } from '@/components/ui/name-column';
 import { LoadError } from '@/components/ui/not-loaded';
@@ -103,8 +104,14 @@ export function CaseComparison({ a, b, changed }: CaseComparisonProps) {
           // The same test as the case diff, so every "no verdict" in the table has its reason here.
           !run.has_verdict && (
             <p key={side} className={NOTE}>
-              The run of {side} has no verdict{run.error_type ? ` (${run.error_type})` : ''}, so its cases
-              were not judged.
+              The run of {side} has no verdict
+              {run.error_type && (
+                <>
+                  {' ('}
+                  <ErrorTypeName errorType={run.error_type} hasVerdict={run.has_verdict} />)
+                </>
+              )}
+              , so its cases were not judged.
             </p>
           ),
       )}

@@ -9,12 +9,12 @@ from deepgym.core import DeepGym
 from deepgym.factory.scaffold import scaffold
 from deepgym.models import BatchResult, CaseResult, Environment, RunResult
 from deepgym.qa.baselines import unchanged_patch
-from deepgym.qa.checks import single_turn_checks
 from deepgym.qa.patch_reference import (
     patch_execution_problem,
     patch_targets,
     reference_execution,
 )
+from deepgym.qa.single_turn import single_turn_checks
 from deepgym.registry import load_environment_dir
 
 _LOAD = "module = load_files(files, 'runs.py')"

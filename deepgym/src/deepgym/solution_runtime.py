@@ -731,6 +731,24 @@ def file_witness_id(name: str, source: bytes) -> str:
     return digest.hexdigest()
 
 
+def _witness_id(path: str) -> str | None:
+    """In a QA run, identify the file at *path* the way QA knows a plain answer.
+
+    That is its bytes under the name ``solution.py``, wherever the verifier put it, read
+    before the file runs. QA asks with DEEPGYM_WITNESS: an ordinary run reads nothing here
+    and gets None. Nothing watches inside the process of an answer that runs directly, so
+    the judge's side reports this identity as a ``call`` once it has seen the file run: a
+    script that started, or a loaded module that answered a call or a read.
+    """
+    if os.environ.get('DEEPGYM_WITNESS') != '1':
+        return None
+    try:
+        with open(path, 'rb') as handle:
+            return file_witness_id('solution.py', handle.read())
+    except OSError:
+        return None
+
+
 class _FileCalls:
     """Bind calls to the bytes the isolated Python process actually compiled."""
 
@@ -878,6 +896,7 @@ def run_solution(
     limit = _call_timeout() if timeout is None else min(timeout, _remaining())
     if _spent():
         raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(command, limit)
+    witness = _witness_id(path) if nonce else None
     with contextlib.ExitStack() as stack:
         with _launching():
             _preflight()
@@ -920,6 +939,8 @@ def run_solution(
             _consulted = _consulted or ran
             with _launching():
                 _kill(proc)
+        if witness and ran:  # the file ran as a script, however it ended
+            os.write(2, f'\n{nonce} {witness} call\n'.encode())
         # Solution code used up the time, this launch's or earlier calls' (it may never start).
         if timed_out and _consulted:
             raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(argv, limit)
@@ -1311,6 +1332,7 @@ class _Runner:
         self._path = solution_path if files is not None else os.path.abspath(solution_path)
         self._files = files
         self._nonce = os.environ.get('DEEPGYM_CONSULTED')
+        self._vouches: str | None = None
         self._proc: subprocess.Popen | None = None
         self._replies: queue.Queue[str | None] = queue.Queue()
         self._next_id = 0
@@ -1374,6 +1396,8 @@ class _Runner:
         _announce()
         load: dict[str, Any] = {'op': 'load'}
         if self._nonce:
+            # Outside a session QA knows the entry file by its bytes as they are loaded.
+            self._vouches = None if _session_workspace() else _witness_id(path)
             if self._files is None:
                 load['workspace'] = _session_workspace()
             else:
@@ -1433,10 +1457,13 @@ class _Runner:
                 if not reply['ok']:
                     break
                 value = _decode(reply['value'], lambda tag: _RemoteObject(self, int(tag['$h'])))
-                if self._nonce and message['op'] == 'call':
+                if self._nonce and message['op'] != 'load':
                     for identity in reply.get('called_files', ()):
                         if isinstance(identity, str) and re.fullmatch('[0-9a-f]{64}', identity):
                             os.write(2, f'\n{self._nonce} {identity} call\n'.encode())
+                    if self._vouches:  # a call or a value read: the loaded file answered
+                        os.write(2, f'\n{self._nonce} {self._vouches} call\n'.encode())
+                        self._vouches = None
                 return value
             except Exception as exc:  # noqa: BLE001 - anything malformed is the solution's fault
                 self._dead()

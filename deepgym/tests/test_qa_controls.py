@@ -15,6 +15,7 @@ from deepgym.models import SCORE_TOLERANCE, CaseResult, Environment, RunResult
 from deepgym.qa import QAOptions, format_table, run_qa, shortcut_check
 from deepgym.qa.controls import controls_check
 from deepgym.registry import load_environment_dir
+from tests.test_qa_unchanged import PER_CASE
 
 _ADD = 'def add(a, b):\n    return a + b\n'
 _SWAPPED = 'def add(a, b):\n    return b + a\n'
@@ -127,17 +128,17 @@ def test_fractional_patch_is_a_negative_but_cannot_prove_shortcut_coverage(
     path = scaffold('env', 'repo-patch', tmp_path)
     (path / 'controls/must_zero/input_length.diff').unlink()
     verifier = path / 'verifier.py'
-    verifier.write_text(
-        verifier.read_text().replace(
-            "'score': 1.0 if solved else 0.0", "'score': passed / len(cases) if cases else 0.0"
-        )
-    )
+    verifier.write_text(verifier.read_text().replace(*PER_CASE))
     answer = '--- a/runs.py\n+++ b/runs.py\n@@ -13 +13 @@\n-    return best\n+    return 0\n'
     _folder(path, {'must_fail/constant.diff': answer})
     env = load_environment_dir(path)
     judged = local_dg.run(env, answer)
     assert judged.error_type is None and judged.score == 3 / 46
-    assert run_qa(path, local_dg, QAOptions(reruns=1)).status == 'inconclusive'
+    first = run_qa(path, local_dg, QAOptions(reruns=1))
+    statuses = {check.name: check.status for check in first.checks}
+    assert statuses['controls'] == 'inconclusive'
+    # The verifier pays the unfixed code for the cases it already passed.
+    assert statuses['unchanged_fails'] == first.status == 'fail'
     (path / 'controls/must_fail/constant.diff').rename(path / 'controls/must_zero/constant.diff')
     report = run_qa(path, local_dg, QAOptions(reruns=1))
     assert report.status == 'fail'

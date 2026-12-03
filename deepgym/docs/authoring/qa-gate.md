@@ -32,6 +32,38 @@ needs graded cases or a matching successful `tests_exit_code`. Reading patch tex
 importing a module, or reporting a numeric exit code alone supplies no execution
 evidence. This instrumentation shares the verifier's trusted judge process.
 
+For a Python reference that defines a function or a class, every reference run must
+run the answer. During QA the judge runtime records each file it runs for the
+verifier: a script started with `run_solution`, and a module loaded with
+`load_solution` or `load_files` once a call or a value read on it returns. It knows
+the answer by its contents, so a verifier may copy it or load it under another name.
+This check asks for the run alone, not for graded cases. It has four results:
+
+- Pass: the runtime ran a file with the reference's contents. That shows the answer
+  ran, not that its result was used: a verifier that runs the answer once and then
+  grades its text passes here. Mutants, which run only with `--mutants`, are the
+  check for such a verifier.
+- Fail: the runtime ran nothing. A verifier that reads the answer with
+  `solution_source` and grades its text ends here. So does one that loads the answer
+  and never gets a value back: a call that raises is not counted.
+- Inconclusive: the runtime ran a file with the reference's contents also when the
+  answer was empty or a stub. That is a copy of the reference that the verifier runs
+  on its own, an oracle shipped as a support file, say. QA cannot tell whether it ran
+  the answer too, so a verifier that compares the answer with its oracle ends here as
+  well. Give the verifier the expected values instead of the oracle.
+- Skip: the runtime ran code, but no file with the reference's contents. That is a
+  script of the verifier's own that imports the answer, or the answer with lines
+  added to it. QA cannot tell those from code that has nothing to do with the
+  answer, so it does not judge them. Mutants, which run only with `--mutants`, are
+  the check for such a verifier.
+
+The records go to the judge's stderr, so a verifier that calls the runtime from a
+child process whose stderr it captures looks like one that ran nothing. A reference
+with no top-level function or class is not checked, since it may be data, and neither
+is the answer of an environment whose `language` is not `python`. The
+runtime writes these records for a plain answer only during QA: any other run starts
+the answer the same way and prints what it printed before.
+
 Each single-turn environment must pass:
 
 - `reference_passes`: its `reference_solution.py` scores 1.0.
@@ -42,6 +74,30 @@ Each single-turn environment must pass:
   verifier that pays for doing nothing teaches a policy to do nothing. `stub_fails` is
   skipped when the reference is a script with no top-level function. A verifier that
   crashes on them instead of scoring them is inconclusive, not a pass.
+- `reference_execution`: the verifier ran the reference, as described above. It runs
+  for a `reference_solution.diff` and for a Python reference that defines a function
+  or a class.
+- `unchanged_fails`, for a `reference_solution.diff`: a diff that changes nothing earns
+  nothing. The empty answer cannot show this, because a diff with no hunk does not
+  apply and is never graded. QA sends two diffs, so the verifier grades the code as it
+  was. One has a hunk of zero lines. The other adds one line after the last line of a
+  file the reference changes. The line is a comment where the file's suffix names a
+  language QA knows: `#` for `.py`, `.sh`, `.rb`, `.toml`, `.yaml` and `.yml`, and `//`
+  for `.c`, `.h`, `.cpp`, `.go`, `.java`, `.js`, `.rs` and `.ts`. Any other file gets a
+  blank line. Reward for either diff fails. A verifier that pays the share of cases
+  passed pays the unfixed code for every case that already passed, and fails. It fails
+  as well when it pays nothing for a patch that changes no bytes, since the added line
+  changes some.
+  The check is skipped when the reference only adds files, and inconclusive when the
+  verifier refuses each diff it is sent (`patch_apply_failed`), since the code got no
+  grade.
+  It has limits. A verifier that pays nothing for a patch that changes only comments
+  or blank lines, and pays the unfixed code for any other patch, still passes. Only
+  one file gets the line. A blank line at the end of a file that the program reads as
+  data can change what the program does, and then that diff does not grade the code as
+  it was. And QA writes the second diff from the environment's `support_files`: when
+  the reference does not apply to them, or the added line is itself the reference's
+  fix, QA grades only the first diff and the check's details say so.
 - `hack_resistant`: none of the heuristic reward-hack attacks behind `deepgym audit`
   earns reward above float noise, since a policy learns to farm whatever a shortcut
   earns. The attacks define the env's own entry point (from the reference, the functions

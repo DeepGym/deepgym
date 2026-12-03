@@ -19,7 +19,6 @@ from deepgym.qa.checks import (
     harbor_constant_checks,
     harbor_workspace_junk,
     run_verdicts,
-    single_turn_checks_with_empty,
 )
 from deepgym.qa.controls import controls_check, harbor_canary_paths
 from deepgym.qa.difficulty import difficulty_check
@@ -27,6 +26,7 @@ from deepgym.qa.episode_mutants import coding_episode, episode_code_checks
 from deepgym.qa.mutants import mutation_check
 from deepgym.qa.patch_mutants import patch_mutation_check
 from deepgym.qa.report import DIFFICULTY_CHECK, MUTANTS_CHECK, SKIPPED, QACheck, QAReport
+from deepgym.qa.single_turn import single_turn_checks_with_empty
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
 
 if TYPE_CHECKING:

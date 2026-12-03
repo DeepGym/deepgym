@@ -25,8 +25,9 @@ from deepgym.qa import (
     run_qa,
     write_report,
 )
-from deepgym.qa.checks import case_score_check, hack_resistant, single_turn_checks, stub_solution
+from deepgym.qa.checks import case_score_check, hack_resistant, stub_solution
 from deepgym.qa.difficulty import difficulty_check
+from deepgym.qa.single_turn import single_turn_checks
 from tests.test_adversarial import CRASHING_VERIFIER, RAISING_VERIFIER
 
 _ADD_TASK = 'Write `add(a, b)` returning the sum.'
@@ -75,9 +76,12 @@ def test_single_turn_checks_pass_for_a_sound_env(local_dg: DeepGym) -> None:
         'deterministic',
         'empty_fails',
         'stub_fails',
+        'reference_execution',
     ]
     assert all(check.passed for check in checks), checks
     assert _by_name(checks)['deterministic'].details == '3 runs all scored 1.00'
+    # The runtime's receipt for the run stays out of what a check says.
+    assert _by_name(checks)['reference_passes'].details == 'score 1.00'
 
 
 def test_single_turn_checks_catch_a_verifier_that_passes_anything(local_dg: DeepGym) -> None:
@@ -246,9 +250,10 @@ def test_run_qa_passes_a_builtin_env(local_dg: DeepGym) -> None:
         'deterministic',
         'empty_fails',
         'stub_fails',
+        'reference_execution',
         'hack_resistant',
     ]
-    assert [check.score for check in report.checks] == [1.0, None, 0.0, 0.0, 0.0]
+    assert [check.score for check in report.checks] == [1.0, None, 0.0, 0.0, None, 0.0]
 
 
 @pytest.mark.parametrize(
@@ -490,7 +495,7 @@ def test_format_table_explains_every_column_and_cell_once() -> None:
 
     header, *_, cells = table.partition('\n\nEnvironments: ')[0].splitlines()
     columns = header.split()[1:-1]
-    assert columns == 'ref exec det empty stub busy rand hack ctrl mut diff'.split()
+    assert columns == 'ref exec det empty stub same busy rand hack ctrl mut diff'.split()
     for column in columns:
         assert len(re.findall(rf'^  {column} +\S', table, re.MULTILINE)) == 1
     assert cells == (

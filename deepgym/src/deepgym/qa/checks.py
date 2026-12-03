@@ -14,7 +14,7 @@ from decimal import InvalidOperation
 from typing import TYPE_CHECKING
 
 from deepgym.adversarial import DEFAULT_STRATEGIES, AdversarialTester
-from deepgym.exceptions import DeepGymError, VerifierError, error_type_for
+from deepgym.exceptions import DeepGymError, error_type_for
 from deepgym.models import (
     MODEL_FAULT_ERRORS,
     SCORE_TOLERANCE,
@@ -24,9 +24,8 @@ from deepgym.models import (
     RunResult,
     Trajectory,
 )
-from deepgym.qa.patch_reference import patch_targets, reference_execution
+from deepgym.qa.patch_reference import stderr_without_receipts
 from deepgym.qa.report import QACheck, verdict
-from deepgym.sandbox import error_result
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -92,7 +91,7 @@ def _summary(result: RunResult) -> str:
     A result without a verdict has no score to name: the number it carries is whatever the
     failed verifier left there, 0.0 or not.
     """
-    details = (result.output or result.stderr).strip()
+    details = (result.output or stderr_without_receipts(result)).strip()
     score = f'score {result.score:.2f}' if result.has_verdict else 'no score'
     return score + (f' ({details})' if details else '')
 
@@ -247,67 +246,6 @@ def single_turn_verdicts(results: Sequence[RunResult], reruns: int) -> list[QACh
         details = 'reference has no top-level function'
         checks.append(QACheck(name='stub_fails', status='skip', details=details))
     return checks
-
-
-def single_turn_checks(
-    env: Environment, reference: str | None, dg: DeepGym, reruns: int
-) -> list[QACheck]:
-    """Check the reference, determinism, and that empty and stub solutions fail.
-
-    The reference runs ``1 + reruns`` times; every run goes out in one parallel batch.
-
-    Args:
-        env: The single-turn environment.
-        reference: Source of its reference solution, or None if it has none.
-        dg: Client whose backend runs the verifier.
-        reruns: Extra reference runs whose scores must match the first.
-
-    Returns:
-        reference_passes, deterministic, empty_fails and stub_fails, in that order.
-        Without a reference, only reference_passes (failed) and empty_fails.
-    """
-    checks, _ = single_turn_checks_with_empty(env, reference, dg, reruns)
-    return checks
-
-
-def single_turn_checks_with_empty(
-    env: Environment, reference: str | None, dg: DeepGym, reruns: int
-) -> tuple[list[QACheck], RunResult]:
-    """Return the checks and the actual empty run used for empty_fails."""
-    checks, results = single_turn_checks_with_results(env, reference, dg, reruns)
-    return checks, results[1 + reruns] if reference is not None else results[0]
-
-
-def single_turn_checks_with_results(
-    env: Environment, reference: str | None, dg: DeepGym, reruns: int
-) -> tuple[list[QACheck], list[RunResult]]:
-    """Grade each reference replay and retain the results for the QA and protocol checks."""
-    if reference is None:
-        (empty,) = dg.run_batch(env, ['']).results
-        missing = QACheck(
-            name='reference_passes', status='fail', details='no reference_solution.py found'
-        )
-        return [missing, earns_nothing('empty_fails', empty)], [empty]
-    path = env.reference_solution_path
-    execution = None
-    positives = None
-    if path is not None and path.suffix == '.diff':
-        answers = [reference] * (1 + reruns)
-        try:
-            targets = patch_targets(env, reference)
-        except ValueError as exc:
-            execution = QACheck(name='reference_execution', status='fail', details=str(exc))
-        else:
-            positives = dg.run_batch(env, answers).results
-            execution = reference_execution(positives, targets, len(answers))
-            if len(positives) != len(answers):
-                # An incomplete batch cannot be mapped to its requested replays by position.
-                positives = [error_result(VerifierError(execution.details)) for _ in answers]
-    results = single_turn_results(env, reference, dg, reruns, positives)
-    checks = single_turn_verdicts(results, reruns)
-    if execution is not None:
-        checks.append(execution)
-    return checks, results
 
 
 def replay_episode(

@@ -586,6 +586,13 @@ class TaskSetTasks(BaseModel):
     """Trace files left out because they could not be read."""
 
 
+MAX_JOB_EPISODES = 100_000
+"""The most episodes one job may have: its environments times its repeats. A job is held
+whole. Each episode is queued when the job starts, about 2 kB of memory until it runs, and
+is sent with every read of the job, about 300 bytes: 200 MB and 30 MB at this limit. The
+limit is per job, so the queued episodes of jobs waiting at once add up."""
+
+
 class JobCreate(BaseModel):
     """Run one agent and model over environments, each environment *repeats* times."""
 
@@ -595,7 +602,10 @@ class JobCreate(BaseModel):
     model: str = Field(pattern=r'^\S+$')
     """Provider model id, passed as is."""
 
-    repeats: int = Field(default=1, ge=1, le=SQLITE_MAX_INT)
+    repeats: int = Field(default=1, ge=1)
+    """Runs of each environment. :data:`MAX_JOB_EPISODES` bounds it, far below what SQLite
+    holds, and says why when it is too many (see :meth:`check_episode_count`)."""
+
     mode: RunMode = 'local'
     max_seconds: float | None = Field(default=None, gt=0)
     """Wall-clock deadline of each CLI agent episode; required for CLI agents and refused for
@@ -619,6 +629,17 @@ class JobCreate(BaseModel):
             raise ValueError('max_seconds and allow_model_credentials are for CLI agents only')
         if len(set(self.environments)) != len(self.environments):
             raise ValueError('environments must be distinct; use repeats to run one again')
+        return self
+
+    @model_validator(mode='after')
+    def check_episode_count(self) -> JobCreate:
+        """Refuse a job of more episodes than :data:`MAX_JOB_EPISODES`."""
+        episodes = len(self.environments) * self.repeats
+        if episodes > MAX_JOB_EPISODES:
+            raise ValueError(
+                f'environments times repeats is {episodes} episodes; a job has at most '
+                f'{MAX_JOB_EPISODES}, so run it as several jobs, one after another'
+            )
         return self
 
 

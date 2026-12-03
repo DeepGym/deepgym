@@ -95,7 +95,11 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   parse, JSON that SQLite's `json_valid` refuses (such as `NaN`) included. `GET /api/episodes` lists episodes without their
   traces.
 - **Jobs:** run an agent and model over environments in the background; each episode is
-  recorded as a trace file (`/api/jobs`).
+  recorded as a trace file (`/api/jobs`). A job has at most 100,000 episodes, its
+  environments times its repeats, and a larger request is refused with 422. The server
+  holds a job whole: every episode is queued when the job starts and is sent with each
+  read of the job. Run a larger experiment as several jobs, one after another: the limit
+  is per job, and the queued episodes of jobs waiting at once add up in memory.
 - **Task sets:** group environments, or import a local Harbor task folder as one, and rank
   what attempted them: agents and models, and the solutions scored on the Runs page
   (`/api/tasksets`).

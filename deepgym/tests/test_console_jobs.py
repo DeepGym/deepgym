@@ -11,12 +11,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from deepgym.agents.base import AgentResult, Budget
 from deepgym.agents.completion import Reply
 from deepgym.console import job_runner
 from deepgym.console.job_store import JobStore
-from deepgym.console.schemas import JobCreate
+from deepgym.console.schemas import MAX_JOB_EPISODES, JobCreate
 from deepgym.models import Action, MultiTurnEnvironment, Observation
 from deepgym.registry import load_environment
 from deepgym.session import Session
@@ -115,6 +116,44 @@ class TestValidation:
     )  # fmt: skip
     def test_invalid_requests_are_refused(self, client: TestClient, body: dict) -> None:
         assert client.post('/api/jobs', json=body).status_code == 422
+        assert client.get('/api/jobs').json() == {'jobs': [], 'total': 0}
+
+    @pytest.mark.parametrize(
+        ('environments', 'repeats'),
+        [(['two_sum'], MAX_JOB_EPISODES + 1),
+         (['two_sum', 'coin_change'], MAX_JOB_EPISODES // 2 + 1),  # the two multiplied
+         (['two_sum'], 2**63 - 1),
+         (['two_sum'], 10**30)],  # more than SQLite can hold
+    )  # fmt: skip
+    def test_a_job_of_too_many_episodes_is_refused_with_the_limit(
+        self, environments: list[str], repeats: int
+    ) -> None:
+        said = f'{len(environments) * repeats} episodes.*a job has at most {MAX_JOB_EPISODES}'
+
+        with pytest.raises(ValidationError, match=said):
+            JobCreate(
+                environments=environments,
+                agent='anthropic-completion',
+                model='m',
+                repeats=repeats,
+            )
+
+    def test_the_episode_limit_is_the_most_a_job_may_have(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv('ANTHROPIC_API_KEY')  # so no job starts, whatever the limit lets by
+        body = {'environments': ['two_sum'], 'agent': 'anthropic-completion', 'model': 'm'}
+
+        over = client.post('/api/jobs', json={**body, 'repeats': MAX_JOB_EPISODES + 1})
+        at_limit = client.post('/api/jobs', json={**body, 'repeats': MAX_JOB_EPISODES})
+
+        assert over.status_code == 422
+        assert f'a job has at most {MAX_JOB_EPISODES}' in over.json()['detail'][0]['msg']
+        # The limit itself is a valid job: only the missing key refuses it.
+        assert (at_limit.status_code, at_limit.json()['detail']) == (
+            400,
+            'ANTHROPIC_API_KEY is not set',
+        )
         assert client.get('/api/jobs').json() == {'jobs': [], 'total': 0}
 
     @pytest.mark.parametrize(

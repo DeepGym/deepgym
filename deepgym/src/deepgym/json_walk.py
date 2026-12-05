@@ -27,10 +27,12 @@ def nesting(value: JsonValue) -> int:
 def map_json(
     value: JsonValue,
     text: Callable[[str, KeyPath], str],
-    key: Callable[[str], str] = lambda name: name,
+    key: Callable[[str, KeyPath], str] = lambda name, _path: name,
+    number: Callable[[int | float, KeyPath], JsonValue] = lambda value, _path: value,
 ) -> JsonValue:
-    """Return a copy of *value* with each string replaced by ``text(string, path)`` and each
-    object key by ``key(name)``, called in document order: a key just before its value.
+    """Return a copy of *value* with each string replaced by ``text(string, path)``, each
+    object key by ``key(name, path)`` (the path of its value) and each number, not a bool,
+    by ``number(value, path)``, called in document order: a key just before its value.
 
     A loop, not recursion: JSON nested deeper than Python's stack (which a reader can still
     parse) can't make it raise RecursionError. Two keys *key* maps to one keep the later
@@ -43,7 +45,7 @@ def map_json(
     stack = [(value, (), root, None)]
     while stack:
         node, path, into, name = stack.pop()
-        slot = '' if name is None else key(name)  # a key's turn comes before its value's
+        slot = '' if name is None else key(name, path)  # a key's turn comes before its value's
         copy: JsonValue
         if isinstance(node, str):
             copy = text(node, path)
@@ -53,6 +55,8 @@ def map_json(
         elif isinstance(node, dict):
             copy = {}
             stack.extend((item, (*path, k), copy, k) for k, item in reversed(node.items()))
+        elif isinstance(node, int | float) and not isinstance(node, bool):
+            copy = number(node, path)
         else:
             copy = node
         if isinstance(into, list):

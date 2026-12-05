@@ -25,6 +25,10 @@ OUTPUT_LIMIT_BYTES = 256 * 1024 * 1024
 # Each provider's API host: the one destination its CLI's transport connects to, and what
 # a sandbox provider's egress allowlist lets through (deepgym.cli_runtime.CLI_EGRESS_HOSTS).
 PROVIDER_HOSTS = {'anthropic': 'api.anthropic.com', 'openai': 'api.openai.com'}
+# Codex's reasoning levels, highest first. `ultra` is proactive delegation: Codex may start
+# agents of its own unasked, and its requests ask for the model's multi-agent level, which
+# can be under `max`.
+REASONING_EFFORTS = ('max', 'ultra', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none')
 _LOOPBACK_NO_PROXY = 'localhost,localhost.,127.0.0.1,::1,[::1],0:0:0:0:0:0:0:1,[0:0:0:0:0:0:0:1]'
 
 
@@ -333,12 +337,9 @@ def _codex_maximum(config: dict) -> str:
     for row in json.loads(raw)['models']:
         if row['slug'] == model:
             supported = [level['effort'] for level in row['supported_reasoning_levels']]
-            # `ultra` is proactive delegation: Codex may start agents of its own unasked, and
-            # its requests ask for the model's multi-agent level, which can be under `max`.
-            ranked = ('max', 'ultra', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none')
-            if set(supported).difference(ranked):
+            if set(supported).difference(REASONING_EFFORTS):
                 raise ValueError(f'unknown reasoning levels for {model}: {supported!r}')
-            for level in ranked:
+            for level in REASONING_EFFORTS:
                 if level in supported:
                     index = args.index('--')
                     args[index:index] = ['--config', f'model_reasoning_effort="{level}"']

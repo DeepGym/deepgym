@@ -10,8 +10,9 @@ from deepgym.agents.api import _arguments
 from deepgym.cli_runtime import EVENT_NESTING
 from deepgym.exceptions import VerifierError
 from deepgym.json_reading import read_json, read_json_cut
+from deepgym.json_redaction import redact_output
 from deepgym.models import Action, MultiTurnEnvironment
-from deepgym.redaction import redact_output, redactor
+from deepgym.redaction import redactor
 from deepgym.screen import observed_models
 from deepgym.session import SandboxBackend, _never_sent, _signals_done
 from deepgym.tools import redact

@@ -1079,13 +1079,16 @@ class ReplyingAgent:
     """Do nothing in the sandbox and stop with *final_text*: through the shared tracker, as
     the built-in agents do, or with a result the agent built itself."""
 
-    def __init__(self, final_text: str, *, tracked: bool = True) -> None:
+    def __init__(self, final_text: str, *, tracked: bool = True, done_first: str = '') -> None:
         self.final_text = final_text
         self.tracked = tracked
+        self.done_first = done_first
 
     def run(
         self, session: Session, initial: Observation, *, task: str, budget: Budget
     ) -> AgentResult:
+        if self.done_first:  # an earlier reply, the content of a done action
+            session.step(Action(action_type='done', content=self.done_first))
         if self.tracked:
             return BudgetTracker(budget).result(session, 'completed', self.final_text)
         return AgentResult(
@@ -1112,6 +1115,15 @@ class TestFinalReply:
     @pytest.mark.parametrize('tracked', [True, False])
     def test_an_agent_that_names_the_answer_passes(self, dg: DeepGym, tracked: bool) -> None:
         agent = ReplyingAgent('The largest order is from Schmidt.', tracked=tracked)
+
+        _, grade = dg.run_episode(ANSWER_TASK, agent, budget=Budget())
+
+        assert (grade.passed, grade.score) == (True, 1.0)
+
+    @pytest.mark.parametrize('tracked', [True, False])
+    def test_the_final_text_counts_after_an_earlier_reply(self, dg: DeepGym, tracked: bool) -> None:
+        """The last reply given counts: a done action's content, then the result's text."""
+        agent = ReplyingAgent('Schmidt', tracked=tracked, done_first='DONE')
 
         _, grade = dg.run_episode(ANSWER_TASK, agent, budget=Budget())
 

@@ -5,8 +5,9 @@ import sys
 
 from pydantic import JsonValue, SecretStr
 
+from deepgym.json_redaction import redact_json
 from deepgym.json_walk import map_json
-from deepgym.redaction import redact_json, redactor
+from deepgym.redaction import redactor
 from deepgym.tools import HttpRoute, HttpTool, redact
 
 SECRET = 'a-secret-value-0123'
@@ -35,18 +36,18 @@ def test_map_json_visits_keys_and_strings_in_document_order() -> None:
         seen.append(f'{value}@{"/".join(path)}')
         return value.upper()
 
-    def key(name: str) -> str:
-        seen.append(f'key {name}')
+    def key(name: str, path: tuple[str, ...]) -> str:
+        seen.append(f'key {name}@{"/".join(path)}')
         return name * 2
 
     copied = map_json({'a': ['x', {'b': 'y'}, 3], 'c': 'z'}, text, key)
 
     assert copied == {'aa': ['X', {'bb': 'Y'}, 3], 'cc': 'Z'}
-    assert seen == ['key a', 'x@a', 'key b', 'y@a/b', 'key c', 'z@c']
+    assert seen == ['key a@a', 'x@a', 'key b@a/b', 'y@a/b', 'key c@c', 'z@c']
 
 
 def test_two_keys_mapped_to_one_keep_the_later_value_at_the_first_place() -> None:
-    copied = map_json({'a': 1, 'b': 2, 'c': 3}, lambda value, _path: value, lambda _name: 'k')
+    copied = map_json({'a': 1, 'b': 2, 'c': 3}, lambda value, _path: value, lambda _n, _p: 'k')
     assert copied == {'k': 3}
 
 

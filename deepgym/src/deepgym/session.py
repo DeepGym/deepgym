@@ -32,6 +32,7 @@ from uuid import uuid4
 from pydantic import JsonValue
 
 from deepgym.cli_runtime import (
+    VERSION_SOURCE,
     CliExecution,
     CliRequest,
     EventObserver,
@@ -1532,7 +1533,7 @@ class Session:
                             if result.reasoning_effort
                             else {}
                         ),
-                        'version_source': 'sandbox CLI --version',
+                        'version_source': VERSION_SOURCE,
                         'version_error': result.version_error,
                         'web_search': self._env.cli_web_search,
                     },

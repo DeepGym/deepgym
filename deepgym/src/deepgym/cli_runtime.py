@@ -18,23 +18,25 @@ import math
 import re
 import shlex
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-from deepgym._cli_worker import PROVIDER_HOSTS
+from deepgym._cli_worker import PROVIDER_HOSTS, REASONING_EFFORTS
 from deepgym.exceptions import (
     IncompatibleTaskError,
     SandboxError,
     SandboxExpiredError,
     SandboxUnreachableError,
 )
+from deepgym.glossary import TERMINATION_WORDS
 from deepgym.json_reading import read_json, read_json_cut
+from deepgym.json_redaction import redact_json, redact_output
 from deepgym.json_walk import nesting
-from deepgym.redaction import Scrub, redact_json, redact_output, redact_text, redactor
+from deepgym.redaction import Scrub, redact_text, redactor
 
 if TYPE_CHECKING:
     from deepgym.session import SandboxBackend
@@ -166,6 +168,10 @@ class CliRequest(BaseModel):
 EVENT_NESTING = 200 - 5
 """How many lists and objects deep a kept CLI event may go (see
 :func:`~deepgym.json_walk.nesting`)."""
+
+VERSION_SOURCE = 'sandbox CLI --version'
+"""Where a CLI step's version comes from, as its observation's metadata says: the supervisor
+runs the sandbox CLI's ``--version``."""
 
 
 class CliExecution(BaseModel):
@@ -345,10 +351,10 @@ def execute_cli(
             events=tuple(events),
             output=redact_output(''.join(chunks), scrub),
             exit_code=status['exit_code'],
-            stop_reason=reason or status['stop_reason'],
+            stop_reason=reason or _known(status['stop_reason'], TERMINATION_WORDS),
             cli_version=status.get('cli_version'),
             version_error=status.get('version_error'),
-            reasoning_effort=status.get('reasoning_effort'),
+            reasoning_effort=_known(status.get('reasoning_effort'), REASONING_EFFORTS),
         )
     except BaseException as exc:
         ended = exc
@@ -456,6 +462,12 @@ def _read_event(line: str) -> tuple[dict[str, JsonValue], bool] | None:
         except ValueError:
             return None
     return (event, kept) if isinstance(event, dict) else None
+
+
+def _known(value: object, allowed: Collection[str]) -> str | None:
+    """*value*, read from the supervisor's status in the sandbox, when it is one of *allowed*;
+    else None, so no other text reaches a step's record."""
+    return value if isinstance(value, str) and value in allowed else None
 
 
 def _request_stop(backend: SandboxBackend, directory: str, reason: str) -> None:

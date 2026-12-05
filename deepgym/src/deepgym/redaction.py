@@ -14,18 +14,12 @@ then redacted everywhere.
 from __future__ import annotations
 
 import base64
-import json
 import math
 import re
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from typing import Protocol
-
-from pydantic import JsonValue
-
-from deepgym.json_reading import read_json
-from deepgym.json_walk import KeyPath, map_json
 
 MARK = '[REDACTED]'
 # Shorter values also occur in ordinary text, so they are replaced only as written.
@@ -65,6 +59,10 @@ _SECRET_NAME = re.compile(
     r'(?i)(?:keys?|tokens?|secrets?|pass(?:w(?:or)?d|phrase)?|pwd|credentials?|auth)(?:$|[_.-])'
 )
 _REFERENCE = re.compile(r'[$<{%]|[A-Za-z_]\w*(?:\.\w+)+$')
+# A number as JSON writes it. A found value that is one, of eight or more digits before any
+# point, hides every such text of its value however either is spelled (4.9217366183e10 and
+# 49217366183 alike). Smaller values also occur in ordinary text, as short ones do.
+_NUMBER = re.compile(r'-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
 
 
 def base64_forms(needle: str) -> set[str]:
@@ -174,6 +172,11 @@ def _redact(
         if len(normal := _normalized(form)) >= _MIN_STREAM
     }
     short = sorted((s for s in secrets if 0 < len(s) < _MIN_STREAM), key=len, reverse=True)
+    numbers = {
+        value
+        for secret in secrets
+        if _NUMBER.fullmatch(secret) and abs(value := float(secret)) >= 10 ** (_MIN_STREAM - 1)
+    }
     spans: list[list[tuple[int, int]]] = [[] for _ in texts]
     if forms:
         pattern = re.compile('|'.join(map(re.escape, sorted(forms, key=len, reverse=True))))
@@ -182,6 +185,9 @@ def _redact(
             _match(pattern, order, units, texts, spans)
     clean = []
     for text, cuts in zip(texts, spans, strict=True):
+        if numbers and _NUMBER.fullmatch(text) and float(text) in numbers:
+            clean.append(MARK)
+            continue
         merged: list[tuple[int, int]] = []
         for start, end in sorted(cuts):  # The main stream and a field can match the same text.
             if merged and start <= merged[-1][1]:
@@ -202,10 +208,11 @@ class Scrub(Protocol):
     def __call__(self, texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]: ...
 
 
-def redactor(secrets: Collection[str], *, detect: bool = True) -> Scrub:
+def redactor(secrets: Collection[str], *, detect: bool = True, carry: bool = False) -> Scrub:
     """Return a function that redacts *secrets*, and with *detect* any secret-looking value,
-    across a sequence of strings read as one stream."""
-    known = frozenset(secrets)
+    across a sequence of strings read as one stream. With *carry*, a value one call finds is
+    redacted in every later call too, as *secrets* are, even where it is written bare."""
+    known = set(secrets)
 
     def scrub(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:
         groups = list(groups)
@@ -213,7 +220,10 @@ def redactor(secrets: Collection[str], *, detect: bool = True) -> Scrub:
             return _redact(texts, known, groups)
         # A token split over a group's texts is only whole once they are joined.
         joined = (''.join(texts[index] for index in group) for group in groups)
-        return _redact(texts, known | secret_values([*texts, *joined]), groups)
+        found = known | secret_values([*texts, *joined])
+        if carry:
+            known.update(found)
+        return _redact(texts, found, groups)
 
     return scrub
 
@@ -221,68 +231,3 @@ def redactor(secrets: Collection[str], *, detect: bool = True) -> Scrub:
 def redact_text(text: str, secrets: Collection[str]) -> str:
     """Hide *secrets* and secret-looking values in one text."""
     return redactor(secrets)([text])[0]
-
-
-def redact_json(values: Sequence[JsonValue], scrub: Scrub) -> list[JsonValue]:
-    """Scrub the keys and string values of JSON *values*, read in order as one stream.
-
-    Each field's values are also read as one stream across all *values*, so a key split
-    over consecutive events (two stdout lines, two text deltas) still matches.
-    """
-    leaves: list[str] = []
-    fields: dict[KeyPath, list[int]] = {}
-
-    def collect(text: str, field: KeyPath) -> str:
-        fields.setdefault(field, []).append(len(leaves))
-        leaves.append(text)
-        return text
-
-    def collect_key(name: str) -> str:
-        leaves.append(name)
-        return name
-
-    for value in values:
-        map_json(value, collect, collect_key)
-    clean = iter(scrub(leaves, [group for group in fields.values() if len(group) > 1]))
-    return [
-        map_json(value, lambda _text, _field: next(clean), lambda _name: next(clean))
-        for value in values
-    ]
-
-
-def _unique_keys(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
-    if len({key for key, _ in pairs}) != len(pairs):
-        raise ValueError('duplicate key')  # The parse would drop the earlier value.
-    return dict(pairs)
-
-
-def _json_object(line: str) -> dict[str, JsonValue] | None:
-    """The JSON object on *line*, or None when it is not one or a duplicate key hides text."""
-    try:
-        value = read_json(line, object_pairs_hook=_unique_keys)
-    except ValueError:
-        return None
-    return value if isinstance(value, dict) else None
-
-
-def redact_output(text: str, scrub: Scrub) -> str:
-    """Redact CLI stdout as events: each JSON object line, and other lines as ``stdout``.
-
-    A line keeps its bytes only when neither its event nor its raw text has a secret. A
-    changed JSON line is written as compact JSON from its parse; any other line falls back
-    to its redacted text.
-    """
-    lines = text.split('\n')
-    parsed = [_json_object(line) for line in lines]
-    events: list[JsonValue] = [
-        {'stdout': line} if event is None else event for event, line in zip(parsed, lines)
-    ]
-    raw = scrub(lines)
-    for number, (event, clean) in enumerate(zip(events, redact_json(events, scrub))):
-        if clean == event or not isinstance(clean, dict):
-            lines[number] = raw[number]
-        elif parsed[number] is None:
-            lines[number] = [*clean.values()][0]
-        else:
-            lines[number] = json.dumps(clean, ensure_ascii=False, separators=(',', ':'))
-    return '\n'.join(lines)

@@ -358,6 +358,27 @@ def test_callback_budget_stop_reaches_root_supervisor(monkeypatch) -> None:
     assert any('/stop' in command for command in backend._sandbox.commands)
 
 
+@pytest.mark.parametrize(
+    'stop,effort,read',
+    [
+        ('time_budget', 'xhigh', ('time_budget', 'xhigh')),
+        ('sk-ant-api03-FAKE0fake1FAKE2fake3', 'high sk-ant', (None, None)),
+        (['time_budget'], {'effort': 'high'}, (None, None)),
+    ],
+    ids=['known', 'any other text', 'not text'],
+)
+def test_the_supervisor_status_gives_only_a_known_stop_reason_and_effort(
+    monkeypatch, stop, effort, read
+) -> None:
+    status = {'exit_code': 0, 'stop_reason': stop, 'reasoning_effort': effort}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: {'data': '', 'status': status})
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+
+    result = backend.run_cli(request(), lambda event: None)
+
+    assert (result.stop_reason, result.reasoning_effort) == read
+
+
 class _Shell:
     """Run the runtime's own trusted command in this machine's shell, as the sandbox would."""
 

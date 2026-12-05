@@ -12,6 +12,7 @@ from deepgym.traces.capture import (
     is_trace_file,
     load_trace,
     read_summary,
+    redact_trace,
     traces_dir,
     write_trace,
 )
@@ -49,6 +50,7 @@ __all__ = [
     'load_trace',
     'merge_copies',
     'read_summary',
+    'redact_trace',
     'rl_row',
     'summary_row',
     'to_atif',

@@ -22,6 +22,7 @@ from deepgym.cli_runtime import CliExecutionError, CliRequest, workspace_env
 from deepgym.exceptions import DeepGymError, IncompatibleTaskError
 from deepgym.models import Observation
 from deepgym.session import Session
+from deepgym.traces.redacted import redact_trajectory
 
 
 class _CliAgent(BaseModel):
@@ -66,7 +67,7 @@ class _CliAgent(BaseModel):
             result = self._run(session, task, budget)
         finally:
             session.finalize_cli()
-        return result.model_copy(update={'trajectory': session.trajectory.model_copy(deep=True)})
+        return result.model_copy(update={'trajectory': redact_trajectory(session.trajectory)[0]})
 
     def _run(self, session: Session, task: str, budget: Budget) -> AgentResult:
         tracker = BudgetTracker(budget)

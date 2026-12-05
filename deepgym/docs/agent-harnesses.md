@@ -314,7 +314,9 @@ Only the `done` tool ends the episode; app output that reads `DONE` does not. A 
 without tool calls gets a reminder. Defaults are uncapped: maximum effort, Anthropic's
 model-maximum `max_tokens`, no OpenAI output limit, and only the turn, time and USD
 limits the caller's `Budget` sets. `AgentResult.messages` holds every model message, full
-responses with their usage included. A provider response that never completed is kept
+responses with their usage included, with values that look like credentials redacted, as
+in a trace file (see [Credentials in traces](traces.md#credentials-in-traces)). A
+provider response that never completed is kept
 too, as what arrived marked `"status": "incomplete"`, and its tool calls never run. Nor
 do the calls of an Anthropic response that stopped for any reason but tool use: the run
 ends, as `token_limit` when the stop was `max_tokens` or `model_context_window_exceeded`,
@@ -524,8 +526,9 @@ There is no key relay.
   their base64, hex and percent-encoded forms too, and when split over lines or strings.
   A copy split over consecutive events is hidden in the stored events and output when the
   run ends. Values that only look like credentials (known token prefixes, URL passwords,
-  private keys) are hidden as well. Nothing else is redacted: the task in a trace's first
-  record is written as given.
+  private keys) are hidden as well. The task in a trace's first record is redacted only
+  as every text of a trace is, by what looks like a credential (see
+  [Credentials in traces](traces.md#credentials-in-traces)), not by the key itself.
   `CliRequest` leaves its environment out of its dumps and its repr, and the message of a
   refused request does not quote its input. That error's `.errors()` and `.json()` can
   still hold the input, the environment included: call them with `include_input=False`

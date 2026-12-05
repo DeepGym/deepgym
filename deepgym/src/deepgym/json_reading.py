@@ -9,6 +9,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from pydantic import JsonValue
+
 
 def read_json(
     text: str | bytes,
@@ -63,3 +65,18 @@ def read_json_cut(text: str, deepest: int) -> Any:
             depth -= 1
     kept.append(text[resume:])
     return read_json(''.join(kept))
+
+
+def _unique_keys(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
+    if len({key for key, _ in pairs}) != len(pairs):
+        raise ValueError('duplicate key')  # The parse would drop the earlier value.
+    return dict(pairs)
+
+
+def json_object(text: str) -> dict[str, JsonValue] | None:
+    """The JSON object *text* holds, or None when it holds none or a duplicate key hides text."""
+    try:
+        value = read_json(text, object_pairs_hook=_unique_keys)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None

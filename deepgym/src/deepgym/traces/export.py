@@ -48,6 +48,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from deepgym.traces.atif import write_atif
+from deepgym.traces.capture import redact_trace
 from deepgym.traces.parquet import write_parquet
 from deepgym.traces.schema import Trace, Usage, check_unique_ids, json_text
 
@@ -204,7 +205,7 @@ def export_traces(
         if only_valid and not trace.has_verdict:
             skipped['incomplete' if trace.result is None else 'no_verdict'] += 1
         else:
-            kept.append(trace)
+            kept.append(redact_trace(trace))  # as a trace file holds it, whatever its source
     if fmt == 'atif':
         return ExportReport(written=write_atif(kept, out), skipped=+skipped)
     if rows == 'rl':

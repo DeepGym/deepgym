@@ -14,8 +14,10 @@ from deepgym.agents.base import (
     apply_action,
 )
 from deepgym.models import Action, Observation
+from deepgym.redaction import redactor
 from deepgym.session import Session
 from deepgym.traces.capture import TracedSession
+from deepgym.traces.redacted import redacted_event
 from deepgym.traces.schema import TraceMessage, json_text
 
 
@@ -81,7 +83,18 @@ class Episode:
     def result(
         self, reason: TerminationReason, final_text: str = '', error: str | None = None
     ) -> AgentResult:
-        """Snapshot accounting, the trajectory and every message, without grading."""
+        """Snapshot accounting, the trajectory and every message, without grading.
+
+        The session gets *final_text* whole, for the final verifier (see
+        :meth:`BudgetTracker.result`). The result shows every message, ``final_text`` and
+        ``error`` redacted as one trace event (see
+        :func:`~deepgym.traces.redacted.redacted_event`), so a value found in any of them
+        is hidden in all of them.
+        """
         self.record_unattached()
         result = self.tracker.result(self.session, reason, final_text, error)
-        return result.model_copy(update={'messages': tuple(self.messages)})
+        shown = {'messages': self.messages, 'final_text': final_text, 'error': error}
+        redacted = redacted_event(shown, redactor(()))
+        messages = tuple(map(TraceMessage.model_validate, redacted['messages']))
+        update = {'messages': messages, **{key: redacted[key] for key in ('final_text', 'error')}}
+        return result.model_copy(update=update)

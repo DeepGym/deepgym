@@ -163,7 +163,10 @@ one another build created while it ran.
   `content_sha256`.
 - A trace's `sha256` is the SHA-256 of its line in `<split>.jsonl`, without the newline;
   lines end at `\n` only (a trace's text can hold other Unicode line separators, so split
-  on `\n` alone). It is also the SHA-256 of the trace's `trace` column in Parquet.
+  on `\n` alone). It is also the SHA-256 of the trace's `trace` column in Parquet. The
+  line holds the trace redacted (see
+  [Credentials in traces](traces.md#credentials-in-traces)), however its source held it,
+  and the entry's other hashes describe it as written too.
 - `content_sha256` is the SHA-256 of every other manifest field as Python's
   `json.dumps(data, sort_keys=True, separators=(',', ':'), ensure_ascii=False)` writes it.
   It catches an accidental edit, but anyone can recompute it.

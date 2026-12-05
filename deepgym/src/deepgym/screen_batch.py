@@ -39,6 +39,7 @@ class Spend:
         self._max_usd = max_usd
         self._known: list[float] = []
         self._unknown = 0
+        self._why_unknown: set[str] = set()
         self._not_run = 0
         self._reached_at: float | None = None
         self._closed = False
@@ -67,15 +68,17 @@ class Spend:
                 if self._reached_at is None and not self._unknown:
                     self._reached_at = math.fsum(self._known)
                 return None
-        cost = None  # unknown until the attempt reports one: an attempt that fails spent too
+        cost = why = None  # unknown until the attempt reports one: one that fails spent too
         try:
             attempt = run_attempt(env, model, number)
-            cost = attempt.cost_usd
+            cost, why = attempt.cost_usd, attempt.unknown_cost_reason
             return attempt
         finally:
             with self._lock:
                 if cost is None:
                     self._unknown += 1
+                    if why:
+                        self._why_unknown.add(why)
                 else:
                     self._known.append(cost)
 
@@ -90,12 +93,13 @@ class Spend:
         with self._lock:
             self._closed = True
 
-    def summary(self) -> dict[str, float | int | None]:
+    def summary(self) -> dict[str, float | int | list[str] | None]:
         """Count the attempts that ran and add up their cost.
 
         Returns:
             ``attempts`` that ran and how many were ``not_run``; ``known_cost_usd``, the sum
-            of the costs that are known, and how many are not (``unknown_cost_attempts``);
+            of the costs that are known, and how many are not (``unknown_cost_attempts``),
+            with the reasons those that knew why gave (``unknown_cost_reasons``);
             ``cost_usd``, that sum when every cost is known and None otherwise;
             ``limit_reached_at_usd``, what had been spent when the limit first kept an
             attempt from starting, None when it kept none or an unknown cost stopped them.
@@ -107,6 +111,7 @@ class Spend:
                 'cost_usd': None if self._unknown else known,
                 'known_cost_usd': known,
                 'unknown_cost_attempts': self._unknown,
+                'unknown_cost_reasons': sorted(self._why_unknown),
                 'not_run': self._not_run,
                 'limit_reached_at_usd': self._reached_at,
             }

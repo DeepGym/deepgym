@@ -1,6 +1,7 @@
 """In-memory provider SDKs for the agent loop tests."""
 
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -62,3 +63,28 @@ def sdk(monkeypatch):
         return client
 
     return install
+
+
+# Every variable a host may name a model credential or endpoint with, for its CLI agents on the
+# host relay; each test sets its own.
+_HOST_VARIABLES = (
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_BASE_URL',
+    'ANTHROPIC_CUSTOM_HEADERS',
+    'ANTHROPIC_WORKSPACE_ID',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'CLAUDE_CONFIG_DIR',
+    'CODEX_API_KEY',
+    'CODEX_HOME',
+    'OPENAI_API_KEY',
+)
+
+
+@pytest.fixture
+def bare_host(monkeypatch, tmp_path: Path) -> Path:
+    """A host with no model credential of its own and a home with no CLI settings."""
+    for name in _HOST_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    return tmp_path

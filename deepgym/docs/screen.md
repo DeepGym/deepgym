@@ -63,14 +63,29 @@ The command checks the fit of every selected task and harness before sampling.
 | CLI-enabled session | `codex` or `claude-code` |
 
 Specify the sandbox with `--mode` or `--provider`. Local model-generated code
-requires `--allow-local-exec`. CLI agents require a configured sandbox and
-`--allow-model-credentials`: the commands the model runs can read that credential.
-See the [agent setup guide](agent-harnesses.md) for each harness's environment requirements.
+requires `--allow-local-exec`. CLI agents require a configured sandbox and one
+credential choice. `--allow-model-credentials` puts the provider key in the
+sandbox, where the commands the model runs can read it. `--host-relay` keeps the
+credential on the host, which forwards the CLI's model calls with the key or the
+login the host's own `claude` or `codex` uses. See the
+[agent setup guide](agent-harnesses.md#with-the-host-relay) for each harness's
+environment requirements.
+
+A long screen on a Claude Code login needs a login that stays valid for its
+whole length: set `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), or keep
+the host's `claude` in use so it refreshes its stored login. A login has no USD
+cost per call, so its attempts record an unknown cost, and `--max-spend` stops
+the screen after its first attempts. Leave `--max-spend` off on a login.
 
 Anthropic harnesses, including Claude Code, use the host Anthropic SDK to look
-up the selected model's effort levels and maximum output. Codex uses the sandbox
-CLI's bundled model catalog. OpenAI API harnesses try effort levels in descending
-order when the provider explicitly rejects the requested effort setting.
+up the selected model's effort levels and maximum output. With `--host-relay`,
+Claude Code's lookup uses the host's key. A host with only a login gets no
+lookup: DeepGym sends no request of its own on a login. Claude Code then gets
+`CLAUDE_CODE_MAX_OUTPUT_TOKENS` above every model's upper limit, which it clamps
+to its upper limit for the model, and effort `max`; each trace records that
+Claude Code's upper limit applies. Codex uses the sandbox CLI's bundled model catalog.
+OpenAI API harnesses try effort levels in descending order when the provider
+explicitly rejects the requested effort setting.
 
 Screening requests maximum model effort and gives the agent no turn, time, cost
 or session step budget. Provider output ceilings, task grading deadlines and
@@ -164,19 +179,26 @@ set that off, and the attempt counts as a `provider_error` (see
 Its `score` and `passed` are null and its reason is counted in `no_verdict_reasons`.
 The rate and variance use only the `valid` attempts.
 
-Each attempt has a `cost_usd`, null when its cost is unknown. An attempt the spend
+Each attempt has a `cost_usd`, null when its cost is unknown, and an
+`unknown_cost_reason` when the screen knows why: with `--host-relay`, the reason the
+host's credential gives when it has no per-token price (a Claude Code login, or a
+Codex provider that signs its own calls). Its trace's sampling says the same under
+`cost`, failed attempts included. An attempt the spend
 limit kept from starting has no attempt record and counts toward no statistic. The
 task's `not_run` lists it with its model, its number and the reason
 `not run (spend limit)`. The last record of a finished screen is a summary:
 
 ```json
 {"type": "summary", "attempts": 14, "cost_usd": null, "known_cost_usd": 3.52,
- "unknown_cost_attempts": 1, "not_run": 2, "limit_reached_at_usd": null,
- "policy_failures": {"refusal": 2, "output_limit": 1}, "truncated": 1}
+ "unknown_cost_attempts": 1, "unknown_cost_reasons": [], "not_run": 2,
+ "limit_reached_at_usd": null, "policy_failures": {"refusal": 2, "output_limit": 1},
+ "truncated": 1}
 ```
 
 `attempts` counts the attempts that ran. `cost_usd` is their total, null when any of
 them has an unknown cost. `known_cost_usd` adds up the costs that are known.
+`unknown_cost_reasons` lists the reasons the attempts of unknown cost gave, and the
+printed total says them in place of "no --prices file".
 `limit_reached_at_usd` is what had been spent when the spend limit first kept an
 attempt from starting, null when it kept none or an unknown cost stopped them.
 

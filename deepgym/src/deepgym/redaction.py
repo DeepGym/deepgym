@@ -23,7 +23,7 @@ from typing import Protocol
 
 MARK = '[REDACTED]'
 # Shorter values also occur in ordinary text, so they are replaced only as written.
-_MIN_STREAM = 8
+MIN_STREAM = 8
 _URL_SAFE = str.maketrans('+/', '-_')
 # A base64 run shorter than one 4-character group also turns up in unrelated text.
 _MIN_BASE64 = 4
@@ -117,7 +117,7 @@ def secret_values(texts: Iterable[str]) -> set[str]:
                 continue
             if _SECRET_NAME.search(name) or _high_entropy(value):
                 found.add(value)
-    return {value for value in found if len(value) >= _MIN_STREAM}
+    return {value for value in found if len(value) >= MIN_STREAM}
 
 
 def _forms(secret: str) -> set[str]:
@@ -167,15 +167,15 @@ def _redact(
     forms = {
         normal
         for secret in secrets
-        if len(secret) >= _MIN_STREAM
+        if len(secret) >= MIN_STREAM
         for form in _forms(secret)
-        if len(normal := _normalized(form)) >= _MIN_STREAM
+        if len(normal := _normalized(form)) >= MIN_STREAM
     }
-    short = sorted((s for s in secrets if 0 < len(s) < _MIN_STREAM), key=len, reverse=True)
+    short = sorted((s for s in secrets if 0 < len(s) < MIN_STREAM), key=len, reverse=True)
     numbers = {
         value
         for secret in secrets
-        if _NUMBER.fullmatch(secret) and abs(value := float(secret)) >= 10 ** (_MIN_STREAM - 1)
+        if _NUMBER.fullmatch(secret) and abs(value := float(secret)) >= 10 ** (MIN_STREAM - 1)
     }
     spans: list[list[tuple[int, int]]] = [[] for _ in texts]
     if forms:

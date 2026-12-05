@@ -74,7 +74,6 @@ def test_screen_shows_what_each_attempt_cost_and_the_total(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     install(monkeypatch, 'openai', 200, solution())
-
     header, row, summary = screen(
         monkeypatch, 'coin_change', '--attempts', '2', '--prices', 'prices.json'
     )
@@ -88,6 +87,7 @@ def test_screen_shows_what_each_attempt_cost_and_the_total(
         'cost_usd': pytest.approx(2 * REPLY_COST),
         'known_cost_usd': pytest.approx(2 * REPLY_COST),
         'unknown_cost_attempts': 0,
+        'unknown_cost_reasons': [],
         'not_run': 0,
         'limit_reached_at_usd': None,
         'policy_failures': {},

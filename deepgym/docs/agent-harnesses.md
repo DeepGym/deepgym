@@ -497,8 +497,10 @@ the CONNECT allowlist is not an application-layer endpoint guarantee.
 
 ### Where the provider key goes
 
-The CLI makes its own model requests, so its key goes into the sandbox for the run.
-There is no key relay.
+By default the CLI makes its own model requests, so its key goes into the sandbox for the
+run, as this section describes. With `host_relay=True` on the agent, the key or login stays
+on the host and the host forwards the CLI's model calls: see
+[With the host relay](#with-the-host-relay) below.
 
 - **One key, in the environment only.** The CLI gets the one key it needs:
   `ANTHROPIC_API_KEY` for Claude Code, `CODEX_API_KEY` for Codex (read from
@@ -577,6 +579,174 @@ field from model output. It supports snapshots whose database/web services need
 root startup, without making the agent or verifier root.
 Inline API specifications reject nonempty `root_service_start`; trusted registry
 environments can retain it.
+
+### With the host relay
+
+`ClaudeCodeAgent(model=..., host_relay=True)` or `CodexAgent(model=..., host_relay=True)`
+keeps the model credential on the host. It is opt in per agent; without it nothing changes.
+`allow_model_credentials` is not needed, since no credential enters the sandbox. The session
+still needs `cli_provider_egress=True`: a session builds the agent's network namespace only
+on a sandbox that has a network, though the relay itself uses no sandbox egress.
+
+```python
+from deepgym.agents import ClaudeCodeAgent
+
+agent = ClaudeCodeAgent(model='claude-opus-5-5', host_relay=True)
+result = agent.run(session, session.start(), task=task, budget=budget)
+```
+
+`deepgym screen` takes `--host-relay` for CLI agents in place of `--allow-model-credentials`
+(one of the two, never both), and a console job takes `"host_relay": true` in place of
+`"allow_model_credentials": true`:
+
+```bash
+deepgym screen my_task --agent claude-code --model claude-opus-5-5 --mode e2b --host-relay
+```
+
+For Claude Code the screen also asks the Anthropic models API for the model's top effort and
+output with the host's key, through the same network path. A host with only a login is not
+asked: DeepGym sends no request of its own on a login, so Claude Code gets an output limit
+above every model's upper limit and clamps it to its upper limit for the model, as the trace
+records. The console's new-job dialog offers only
+the key opt-in so far; a job sent to the console API can take either.
+
+- **What the host uses** is what its own CLI would use, read when the run starts.
+  - Claude Code: its environment, with the `env` of its user settings
+    (`~/.claude/settings.json`, or `settings.json` in `$CLAUDE_CONFIG_DIR`) over it, as
+    Claude Code applies them. The credential is `ANTHROPIC_AUTH_TOKEN` and
+    `ANTHROPIC_API_KEY` (both when both are set, as Claude Code sends both), else an
+    `apiKeyHelper` (refused: the relay does not run it), else `CLAUDE_CODE_OAUTH_TOKEN`, else
+    the login the host's `claude` keeps. That is `.credentials.json` in its config folder, or
+    on macOS the login keychain item Claude Code 2.1.337 names: account `$USER` (or
+    `claude-code-user` when that name has other characters than letters, digits, `.`, `_` and
+    `-`), service `Claude Code-credentials`, with a dash and the first 8 hex digits of the
+    SHA-256 of `$CLAUDE_CONFIG_DIR` after it when that is set (`CLAUDE_SECURESTORAGE_CONFIG_DIR`,
+    when set, takes its place there, and an empty one means no suffix). A login Claude Code
+    has spread over more than one keychain item, which it does when it outgrows one, is read
+    from the first item only, and refused when that does not hold it. The endpoint is
+    `ANTHROPIC_BASE_URL`, else the Anthropic API. A stored login that has expired when the run
+    starts is refused: run `claude` on the host to refresh it. So is a Claude Code that signs
+    its calls in a way the relay cannot carry: `ANTHROPIC_CUSTOM_HEADERS`, or a cloud
+    provider (Bedrock, Vertex, Foundry).
+  - Codex: the model provider its `config.toml` names (`$CODEX_HOME`, else `~/.codex`): its
+    `model_provider`. A legacy top-level `profile` key is refused, as Codex 0.172 refuses
+    it. A provider or profile chosen on the host's command line (`-c model_provider=...`,
+    `--profile`) is not seen: put it in `config.toml`. For the
+    built-in OpenAI provider, the key is `CODEX_API_KEY`, `OPENAI_API_KEY` or the key in its
+    `auth.json`, in that order, and the endpoint is `openai_base_url`, else the OpenAI API.
+    For a provider defined in `config.toml`, the endpoint is its `base_url`, and the
+    credential is the variable its `env_key` names, its `experimental_bearer_token`, or with
+    `requires_openai_auth` the OpenAI key above; a provider with none signs its calls itself
+    (a local server, say). A provider with settings the relay cannot carry (`http_headers`,
+    `env_http_headers`, `query_params` and others that may hold a credential or call other
+    endpoints) is refused, as is one whose `wire_api` is not `responses`.
+  - `api_key` on the agent, when given, is the key in place of the host's. A Codex provider
+    that signs its calls itself takes none, and refuses one.
+  - The proxy (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, each in either case, and `NO_PROXY`)
+    comes from that same environment, Claude Code's settings included, and so do the
+    certificate files of a TLS proxy, trusted next to the public certificate authorities:
+    `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` for Claude Code, `CODEX_CA_CERTIFICATE`, else
+    `SSL_CERT_FILE`, for Codex. A file that cannot be read fails the run before it starts.
+  - A base URL with a user, a password or a query in it is refused, as one that can hold a
+    credential.
+- **When the credential changes.** The CLIs refresh their own login when it expires, and
+  retry a call the model API refused (401) with the new one. The relay does the same with
+  the host's: once a stored login has expired, it reads it again before the next call, and
+  after a 401 it reads the credential again where it found it and, when that gives another
+  one, sends the request once more with it. Reading again never runs the host's `claude`: it
+  takes what the host's own CLI wrote when it last refreshed. When nothing has refreshed it,
+  the 401 reaches the CLI as it came. A credential that changed its kind (a key where a login
+  was) or its endpoint is not taken mid run, and is logged.
+- **What the sandbox gets.** A dummy credential of the same kind, `deepgym-host-relay`,
+  so the CLI starts and words its requests as the host's CLI would, and an endpoint on
+  loopback in the agent's network namespace: `ANTHROPIC_BASE_URL` for Claude Code,
+  `--config` options for Codex (its `openai_base_url`, or a copy of the provider without
+  its credential, whose `env_key` is `DEEPGYM_RELAY_KEY`). The endpoint has no path: the
+  host adds the path of its own base URL to each request. Its port is the one the
+  sandbox's bridge bound when the CLI started, so no process can take it first; the trace
+  records the command line with `@DEEPGYM_RELAY_PORT@` in its place. The CLI's command line,
+  its environment and the files staged for it hold no host credential.
+- **Requests stay as the CLI sent them.** The host puts its credential in place of the
+  dummy's and sends the rest upstream as it came: only the auth headers and the hop headers
+  (Host, Connection, Content-Length, Transfer-Encoding) change. No header is added, and the
+  User-Agent is never changed. The response goes back as it arrives, a stream included, as
+  the model API sent it (an encoded body stays encoded), with no timeout of the relay's own
+  and nothing cut. Each write to the sandbox carries all that came in while the last one was
+  on its way, so a stream of small events is not slowed to one write per event.
+- **Only the model API.** The relay forwards `POST` requests to the model API paths alone:
+  `/v1/messages` and `/v1/messages/count_tokens` for Claude Code, `/responses` and
+  `/responses/compact` for Codex. Anything else is answered `403` in the sandbox and logged
+  on the host, and the host checks the method, the path and the size again before it sends
+  anything, so the sandbox reaches nothing else through it. Claude Code's own connectivity
+  check (`HEAD /api/hello`) is refused that way and the CLI goes on without it. Codex on its
+  built-in provider tries a WebSocket first; that is refused too, and the CLI falls back to
+  its HTTP transport on its own, a few seconds into its first turn. A malformed request is
+  answered `400` (a `Content-Length` with more digits than Python reads included), a body
+  with no `Content-Length` `411`, a request head over 1 MiB `431`, one whose next bytes take
+  more than 15 seconds to come `408`, and a body over the size the model API documents
+  `413`: 128 MB for Anthropic's Messages and Token Counting, 512 MB per request for OpenAI's
+  Responses (read as MiB). Each refusal is logged on the host, those that come while the run
+  winds down included.
+- **The host starts every exchange.** The sandbox never connects out. The polls the host
+  already makes for the CLI's output also claim waiting requests; each forward reads its own
+  request, and writes the response back through the sandbox provider's own file calls as it
+  arrives. So it works behind NAT. A request no longer takes room in the sandbox once the
+  host has it. At most 64 requests are forwarded at once, holding at most twice the model
+  API's size limit between them. Each agent a CLI runs, its subagents included, has one call
+  in flight at a time, so a CLI does not come near that; past it, others wait in the sandbox
+  until one ends, the host logs it, and the run's step records `relay_full` in its metadata,
+  so the trace shows it. A CLI that hangs up, while its response streams or while it waits
+  for it, stops that response: the host closes its connection to the model API, frees the
+  request's place and deletes what it left in the sandbox. It was run live on E2B. Daytona,
+  Modal and Apple containers use the same calls and have not been run with it.
+- **Verdicts.** A relayed request never decides the run's verdict by itself: the agent can
+  send requests of its own to the same endpoint. One the host cannot get to the model API
+  (no connection, or no answer) is answered `502` and logged, and a response the model API
+  breaks off breaks off for its caller, and is logged. The CLI handles either as it would
+  its own failed call, and the rules above read its events as without the relay: a CLI that
+  gives up on a `502` ends as a provider failure, with no verdict. A request the relay
+  refuses or cannot send is answered, as above, and the run goes on. An upstream error (a
+  `429`, say) reaches the CLI as it came. A failure on the relay's side of the sandbox ends
+  the run instead: a request the host cannot read out of the sandbox, a response frame it
+  cannot write there, or a request the sandbox cannot hold (its disk full, say). A frame whose
+  upload failed in the sandbox provider's transport is first sent again at its place, for
+  about 8 seconds, since a provider's file call drops now and then; when that runs out, the
+  run's error names the cause and the number of resends.
+  That is the agent's judged 0, since its own processes may be why, as when they make the
+  CLI supervisor fail in key mode; it has no verdict only when the sandbox provider's
+  transport failed, or when the sandbox cannot hold the CLI's first model call before any
+  went out, on the policy's first action in its session. A failure of the CLI supervisor's
+  own setup before the CLI starts (its
+  bridge cannot listen) has no verdict only when the run is the policy's first action in its
+  session, since nothing it did can be why; once the policy has acted, or for any other
+  failure (a full disk, a process that cannot start), it is the agent's judged 0.
+- **Cost.** A login has no per-token price: on a Claude Code login, or a Codex provider that
+  signs its calls itself, the run's USD cost is unknown, and its provenance says why. The
+  price the CLI prints for such a run is a list price, not what the login pays, and is not
+  used. A finite `max_cost_usd` is refused there. With a key the cost is reported as before.
+- **The model that answered** is read from the CLI's own output, as described above: the
+  relay leaves the stream as it came.
+
+What the relay does not cover:
+
+- The agent can still make model calls through it, on the host's account, to the model API
+  paths, and choose their query string and headers other than the credential's. It cannot
+  take the credential out of the sandbox.
+- As in key mode, the model API's own server tools fetch what they are asked to, on the
+  provider's side: a web fetch or search tool, or an MCP connector, the agent turns on in
+  its own request can reach any URL, whatever the sandbox's network allows (see web search
+  above).
+- As in key mode, the agent can spend the host account's rate limits: calls it makes in a
+  loop can drive the host's login or key into `429`s, which the host's own CLI then meets
+  too. So does the run's own CLI, which then ends as a provider failure with no verdict, as
+  in key mode.
+- A host proxy that fails answers each call the relay forwards through it with a `502`,
+  even with fewer than 64 calls in flight; the CLI handles them as above.
+- A Codex signed in with its ChatGPT login is refused: in that mode the CLI also calls
+  ChatGPT account endpoints before a turn, which the relay does not forward. Give the host
+  an OpenAI API key, or a model provider of its own in `config.toml`.
+- Docker containers have no network, so they have no agent network namespace, and CLI
+  agents are refused there as before, with the relay too.
 
 ## Upgrading the CLIs
 

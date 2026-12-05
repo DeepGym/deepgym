@@ -333,7 +333,8 @@ def test_a_request_changed_after_its_checks_is_refused_before_staging() -> None:
 def test_a_supervisor_error_never_carries_the_key(monkeypatch) -> None:
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
     status = {'exit_code': -1, 'stop_reason': None, 'error': 'could not start with test-key'}
-    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: {'data': '', 'status': status})
+    packet = {'data': '', 'status': status, 'started': True}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     with pytest.raises(SandboxError, match=r'could not start with \[REDACTED\]') as failure:
         backend.run_cli(request(), lambda event: None)
     assert 'test-key' not in str(failure.value)

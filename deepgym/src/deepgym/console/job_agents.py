@@ -134,6 +134,7 @@ def build_agent(spec: JobCreate) -> Agent:
         spec.agent,
         spec.model,
         allow_model_credentials=spec.allow_model_credentials,
+        host_relay=spec.host_relay,
         prices=spec.prices,
     )
 
@@ -143,6 +144,7 @@ def session_agent(
     model: str,
     *,
     allow_model_credentials: bool,
+    host_relay: bool = False,
     prices: TokenPrices | None = None,
 ) -> Agent:
     """Construct a session harness for a console job or a screen.
@@ -151,6 +153,7 @@ def session_agent(
         kind: The agent kind.
         model: Provider model id.
         allow_model_credentials: Let a CLI agent's commands read the provider key.
+        host_relay: Keep a CLI agent's model credential on the host, which forwards its calls.
         prices: The model's token rates, which price the usage and measure a spend limit.
 
     Returns:
@@ -168,13 +171,13 @@ def session_agent(
             return AnthropicComputerAgent(model, prices=prices)
         case 'openai-computer':
             return OpenAIComputerAgent(model, prices=prices)
-        case 'claude-code':
-            return ClaudeCodeAgent(
-                model=model, allow_model_credentials=allow_model_credentials, prices=prices
-            )
-        case 'codex':
-            return CodexAgent(
-                model=model, allow_model_credentials=allow_model_credentials, prices=prices
+        case 'claude-code' | 'codex':
+            cli = ClaudeCodeAgent if kind == 'claude-code' else CodexAgent
+            return cli(
+                model=model,
+                allow_model_credentials=allow_model_credentials,
+                host_relay=host_relay,
+                prices=prices,
             )
     raise ValueError(f'{kind} replies once; it drives no session')
 

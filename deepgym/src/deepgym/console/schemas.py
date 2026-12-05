@@ -704,7 +704,13 @@ class JobCreate(BaseModel):
     the model once: its reply is not priced."""
 
     allow_model_credentials: bool = False
-    """CLI agents only, and required for them: the model's commands can read the API key."""
+    """CLI agents only: the model's commands can read the API key. They need this or
+    *host_relay*."""
+
+    host_relay: bool = False
+    """CLI agents only: keep the model credential on the host, which forwards the CLI's model
+    calls with its own key or login (see :mod:`deepgym.cli_relay`). They need this or
+    *allow_model_credentials*."""
 
     @model_validator(mode='after')
     def check_limits(self) -> JobCreate:
@@ -729,13 +735,16 @@ class JobCreate(BaseModel):
         if self.agent in CLI_AGENTS:
             if self.max_seconds is None:
                 raise ValueError('CLI agents need max_seconds: the sandbox enforces a deadline')
-            if not self.allow_model_credentials:
+            if self.allow_model_credentials == self.host_relay:
                 raise ValueError(
                     'CLI agents expose the provider API key to the commands the model runs; '
-                    'set allow_model_credentials to accept that'
+                    'set allow_model_credentials to accept that, or host_relay to keep the key '
+                    'on the host: one of them'
                 )
-        elif self.max_seconds is not None or self.allow_model_credentials:
-            raise ValueError('max_seconds and allow_model_credentials are for CLI agents only')
+        elif self.max_seconds is not None or self.allow_model_credentials or self.host_relay:
+            raise ValueError(
+                'max_seconds, allow_model_credentials and host_relay are for CLI agents only'
+            )
         if len(set(self.environments)) != len(self.environments):
             raise ValueError('environments must be distinct; use repeats to run one again')
         return self
@@ -930,7 +939,7 @@ class AgentOption(BaseModel):
     provider: ModelProvider
     env_kind: EnvKind
     cli: bool
-    """Needs max_seconds and allow_model_credentials (see :class:`JobCreate`)."""
+    """Needs max_seconds, and allow_model_credentials or host_relay (see :class:`JobCreate`)."""
 
     limits: tuple[JobLimit, ...]
     """The limits a job can set for it (:data:`AGENT_LIMITS`); one that sets another is

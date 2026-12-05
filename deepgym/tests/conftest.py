@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -73,6 +73,24 @@ def builds_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     directory = tmp_path / 'builds'
     monkeypatch.setenv('DEEPGYM_BUILDS_DIR', str(directory))
     return directory
+
+
+@pytest.fixture
+def serve() -> Iterator[Callable[..., object]]:
+    """Start stand-in model APIs (:class:`tests.cli_relay_stand_ins.Upstream`) for a test, and
+    stop them after it."""
+    from tests.cli_relay_stand_ins import Upstream
+
+    started: list[Upstream] = []
+
+    def start(respond: Callable[..., None], tls: tuple[Path, Path] | None = None) -> Upstream:
+        started.append(Upstream(respond, tls))
+        return started[-1]
+
+    yield start
+    for upstream in started:
+        upstream.server.shutdown()
+        upstream.server.server_close()
 
 
 @pytest.fixture

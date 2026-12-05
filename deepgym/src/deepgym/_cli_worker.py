@@ -8,6 +8,7 @@ import ipaddress
 import json
 import math
 import os
+import runpy
 import selectors
 import signal
 import socket
@@ -107,7 +108,8 @@ def _bridge(directory: Path) -> None:
 
     with socketserver.ThreadingTCPServer(('127.0.0.1', 0), Forward) as server:
         server.daemon_threads = True
-        (directory / 'port').write_text(str(server.server_address[1]))
+        (directory / 'port.part').write_text(str(server.server_address[1]))
+        (directory / 'port.part').replace(directory / 'port')  # whole when it appears
         server.serve_forever()
 
 
@@ -131,14 +133,15 @@ def _detach(directory: Path) -> None:
 
 def _supervise(directory: Path) -> None:
     config = json.loads((directory / 'request.json').read_text())
+    # A host relay run: its CLI calls the endpoint relay.py serves (_cli_relay_worker.py).
+    relay = config.get('relay') and runpy.run_path(str(directory / 'relay.py'))
     host = PROVIDER_HOSTS[config['provider']]
     started = time.monotonic()
     deadline = math.inf if config['timeout'] is None else started + config['timeout']
     bridge = None
     process = None
-    server = socketserver.ThreadingUnixStreamServer(
-        str(directory / 'proxy.sock'), _proxy_handler(host)
-    )
+    transport = relay['handler'](directory, config['relay']) if relay else _proxy_handler(host)
+    server = socketserver.ThreadingUnixStreamServer(str(directory / 'proxy.sock'), transport)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     status = {'exit_code': -1, 'stop_reason': None}
@@ -179,22 +182,19 @@ def _supervise(directory: Path) -> None:
             if bridge.poll() is not None or time.monotonic() - started > 10:
                 raise RuntimeError('Could not start the isolated provider proxy')
             time.sleep(0.01)
-        proxy = f'http://127.0.0.1:{(directory / "port").read_text()}'
-        environment = {
-            **config['env'],
-            'HTTP_PROXY': proxy,
-            'HTTPS_PROXY': proxy,
-            'http_proxy': proxy,
-            'https_proxy': proxy,
-            'NO_PROXY': _LOOPBACK_NO_PROXY,
-            'no_proxy': _LOOPBACK_NO_PROXY,
-        }
+        port = (directory / 'port').read_text()
+        proxied = ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy')
+        environment = {**config['env'], **dict.fromkeys(proxied, f'http://127.0.0.1:{port}')}
+        environment |= dict.fromkeys(('NO_PROXY', 'no_proxy'), _LOOPBACK_NO_PROXY)
+        argv = config['argv']
+        if relay:  # its CLI calls the relay's endpoint on that port, through no proxy
+            argv, environment = relay['with_port'](config, port)
         with (directory / 'output').open('wb') as output:
             status['stop_reason'] = _stop_reason(directory, deadline)
             if status['stop_reason'] is not None:
                 return
             process = subprocess.Popen(
-                [*config['prefix'], *config['argv']],
+                [*config['prefix'], *argv],
                 cwd=config['cwd'],
                 env=environment,
                 stdin=subprocess.DEVNULL,

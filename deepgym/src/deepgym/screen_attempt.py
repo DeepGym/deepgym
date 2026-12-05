@@ -55,6 +55,8 @@ class ScreenAttempt(BaseModel):
     effort: str | None = None
     cost_usd: Usd | None = None
     """The cost its trace records; None when unknown."""
+    unknown_cost_reason: str | None = None
+    """Why its cost is unknown, when the screen knows: a run on the host's login, say."""
 
     @model_validator(mode='after')
     def check_verdict(self) -> ScreenAttempt:
@@ -81,6 +83,7 @@ class ScreenAttempt(BaseModel):
         served_models: tuple[str | None, ...] = (),
         effort: str | None = None,
         cost_usd: float | None = None,
+        unknown_cost_reason: str | None = None,
     ) -> ScreenAttempt:
         """Use the verifier's verdict unless a policy-ended attempt must score zero.
 
@@ -117,4 +120,5 @@ class ScreenAttempt(BaseModel):
             model_identity=identity,
             effort=effort,
             cost_usd=cost_usd,
+            unknown_cost_reason=unknown_cost_reason,
         )

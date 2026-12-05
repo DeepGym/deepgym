@@ -61,6 +61,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help='Allow the CLI agent to read its model provider credential in the sandbox',
     )
     parser.add_argument(
+        '--host-relay',
+        action='store_true',
+        help="Keep the CLI agent's model credential on the host, which forwards its calls with "
+        "its own key or login, as the host's CLI finds them",
+    )
+    parser.add_argument(
         '--concurrency',
         type=int,
         default=DEFAULT_CONCURRENCY,
@@ -124,10 +130,15 @@ def _cost_lines(summary: dict, *, priced: bool, max_spend: float | None) -> list
     """Say what the screen cost and, when its spend limit kept attempts from starting, why."""
     ran, unknown = summary['attempts'], summary['unknown_cost_attempts']
     known = _usd(summary['known_cost_usd'])
+    why = '; '.join(summary['unknown_cost_reasons'])  # a host login's reason, say
+    unpriced = f'; attempts with no per-token price: {why}' if why else ''
     if not unknown:
         total = f'{known} (attempts: {ran})'
     elif unknown < ran:
-        total = f'unknown (attempts: {ran}, without a known cost: {unknown}, the others: {known})'
+        others = f'without a known cost: {unknown}, the others: {known}'
+        total = f'unknown (attempts: {ran}, {others}{unpriced})'
+    elif why:
+        total = f'unknown (attempts: {ran}{unpriced})'
     elif priced:
         total = f'unknown (attempts: {ran}, without a known cost: {unknown})'
     else:
@@ -178,8 +189,12 @@ def run(args: argparse.Namespace) -> None:
     for kind in models.values():
         if kind not in AGENTS:
             raise ValueError(f'Unknown agent {kind!r}; choose from {", ".join(AGENTS)}')
-    if bool(set(models.values()) & CLI_AGENTS) != args.allow_model_credentials:
-        raise ValueError('CLI agents require --allow-model-credentials; other agents do not use it')
+    chosen = (args.allow_model_credentials, args.host_relay)
+    if chosen.count(True) != (1 if set(models.values()) & CLI_AGENTS else 0):
+        raise ValueError(
+            'CLI agents require --allow-model-credentials or --host-relay, one of them; other '
+            'agents use neither'
+        )
     if args.concurrency < 1:
         raise ValueError(f'--concurrency must be at least 1, got {args.concurrency}')
     if args.max_spend is not None and args.prices is None:
@@ -213,7 +228,8 @@ def run(args: argparse.Namespace) -> None:
         model: make_runner(
             dg,
             kind,
-            allow_model_credentials=kind in CLI_AGENTS,
+            allow_model_credentials=kind in CLI_AGENTS and args.allow_model_credentials,
+            host_relay=kind in CLI_AGENTS and args.host_relay,
             prices=prices[model] if prices else None,
         )
         for model, kind in models.items()

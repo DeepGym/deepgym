@@ -661,12 +661,12 @@ class SandboxBackend:
             request: The CLI process to start.
 
         Raises:
-            SandboxError: If *request* does not opt in to a key the model can read, or the
-                sandbox has no namespaces for a CLI agent.
+            SandboxError: If *request* does not opt in to a key the model can read (a host
+                relay puts none in the sandbox), or the sandbox has no namespaces for a CLI agent.
             ValueError: If *request* changed since it was made and no longer passes
                 :meth:`CliRequest.check_credentials`.
         """
-        if not request.allow_model_credentials:
+        if not request.allow_model_credentials and request.relay is None:
             raise SandboxError(
                 'CLI agents require allow_model_credentials=True: the key is model-readable'
             )
@@ -1503,6 +1503,7 @@ class Session:
             self._backend.check_cli(request)
             if not self._env.cli_web_search:
                 request = without_web_search(request)
+            request = request.model_copy(update={'first_action': not self._trajectory.steps})
             action = Action(action_type='cli', content=shlex.join(request.argv))
             self._step += 1
             self._step_verdict = None
@@ -1533,6 +1534,7 @@ class Session:
                             if result.reasoning_effort
                             else {}
                         ),
+                        **({'relay_full': True} if result.relay_full else {}),
                         'version_source': VERSION_SOURCE,
                         'version_error': result.version_error,
                         'web_search': self._env.cli_web_search,

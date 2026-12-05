@@ -26,6 +26,8 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from deepgym._cli_worker import PROVIDER_HOSTS, REASONING_EFFORTS
+from deepgym.cli_host_login import HostRelay
+from deepgym.cli_relay import Forwarder, check_relayed
 from deepgym.exceptions import (
     IncompatibleTaskError,
     SandboxError,
@@ -104,11 +106,12 @@ class CliRequest(BaseModel):
     """Describe one explicitly authorized, unprivileged CLI process.
 
     Only the selected provider key is accepted in env, plus for Claude Code the workspace
-    header of :func:`workspace_env`. The opt-in acknowledges that the model can read and
-    reuse the key. It reaches the CLI in its environment only: argv must not contain it.
-    ``model_dump()``, ``model_dump_json()`` and the repr leave env out, and the message of
-    a refused request does not quote its input. That error's ``errors()`` and ``json()``
-    can still hold the input, env included, unless called with ``include_input=False``.
+    header of :func:`workspace_env`; with a ``relay`` the key stays on the host, and env holds
+    no key. The opt-in acknowledges that the model can read and reuse the key. It reaches the
+    CLI in its environment only: argv must not contain it. ``model_dump()``,
+    ``model_dump_json()`` and the repr leave env and the relay out, and the message of a
+    refused request does not quote its input. That error's ``errors()`` and ``json()`` can
+    still hold the input, env included, unless called with ``include_input=False``.
     """
 
     model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
@@ -121,19 +124,27 @@ class CliRequest(BaseModel):
     allow_model_credentials: bool = False
     supported_version: str | None = None
     """Exact supported release for agent adapters; None for direct runtime callers."""
+    relay: HostRelay | None = Field(default=None, repr=False, exclude=True)
+    """Keep the key on the host, which forwards the CLI's model calls (deepgym.cli_relay)."""
+    first_action: bool = False
+    """Set by the session: whether the run is the policy's first action there (see
+    :func:`execute_cli`)."""
 
     @model_validator(mode='after')
     def check_credentials(self) -> CliRequest:
         """Accept exactly the chosen provider key, never arbitrary startup variables, and
-        refuse a key with whitespace around it or an argv that holds it."""
+        refuse a key with whitespace around it or an argv that holds it. With a relay, accept
+        no key, and what :func:`~deepgym.cli_relay.check_relayed` accepts."""
         name = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'CODEX_API_KEY'}[self.provider]
         headers = self.env.get(_CUSTOM_HEADERS) if self.provider == 'anthropic' else None
-        allowed = {name} if headers is None else {name, _CUSTOM_HEADERS}
-        if set(self.env) != allowed or not self.env[name]:
-            raise ValueError(f'CLI env must contain only a non-empty {name}')
+        keys = set() if self.relay else {name}
+        allowed = keys if headers is None else {*keys, _CUSTOM_HEADERS}
+        if set(self.env) != allowed or not all(self.env[key] for key in keys):
+            needed = f'a non-empty {name}' if keys else 'the workspace header, with a host relay'
+            raise ValueError(f'CLI env must contain only {needed}')
         # Redaction and the argv rule below look for this exact string: with padding around
         # the key they would miss the key itself.
-        if self.env[name] != self.env[name].strip():
+        if keys and self.env[name] != self.env[name].strip():
             raise ValueError(f'{name} cannot start or end with whitespace')
         if headers is not None and not (
             headers.startswith(_WORKSPACE_HEADER)
@@ -146,17 +157,20 @@ class CliRequest(BaseModel):
         if any('\x00' in arg for arg in self.argv):
             raise ValueError('CLI argv cannot contain NUL')
         # Sessions record argv as the action, so no credential can appear there in any form.
-        for held, secret in zip(self.env, self.secrets, strict=True):
+        for held, secret in zip(self.env, self.secrets[: len(self.env)], strict=True):
             if redactor([secret], detect=False)(self.argv) != list(self.argv):
                 what = 'the workspace id' if held == _CUSTOM_HEADERS else held
                 raise ValueError(f'CLI argv cannot contain {what}')
+        if self.relay is not None:
+            check_relayed(self.relay, self.provider, self.argv)
         return self
 
     @property
     def secrets(self) -> tuple[str, ...]:
         """The strings refused in argv and redacted from events, output and supervisor
-        errors: the key, and the workspace's id."""
-        return tuple(value.removeprefix(_WORKSPACE_HEADER) for value in self.env.values())
+        errors: the key or, with a relay, the host's credentials, and the workspace's id."""
+        own = tuple(value.removeprefix(_WORKSPACE_HEADER) for value in self.env.values())
+        return own + (self.relay.secrets if self.relay else ())
 
 
 # What we write must read back. A store reads a trace with pydantic (Trace.model_validate_json),
@@ -168,6 +182,9 @@ class CliRequest(BaseModel):
 EVENT_NESTING = 200 - 5
 """How many lists and objects deep a kept CLI event may go (see
 :func:`~deepgym.json_walk.nesting`)."""
+# Failures of the supervisor's own setup (_cli_worker._supervise). Once the policy has acted, its
+# earlier actions can cause even these (a full disk, a process limit reached).
+_SETUP_FAILURES = frozenset({'Could not start the isolated provider proxy'})
 
 VERSION_SOURCE = 'sandbox CLI --version'
 """Where a CLI step's version comes from, as its observation's metadata says: the supervisor
@@ -185,6 +202,8 @@ class CliExecution(BaseModel):
     cli_version: str | None = None
     version_error: str | None = None
     reasoning_effort: str | None = None
+    relay_full: bool = False
+    """Whether a relayed request had to wait for room (:data:`~deepgym.cli_relay.MAX_IN_FLIGHT`)."""
 
 
 def without_web_search(request: CliRequest) -> CliRequest:
@@ -241,6 +260,9 @@ def execute_cli(
             A cleanup failure is not raised when an interrupt or the end of the sandbox's
             lifetime ended the run: the run keeps that ending. Raised, its cause is what
             ended the run, or the first cleanup that failed after a run that ended well.
+            :class:`SandboxUnreachableError` (no verdict) for a supervision failure only
+            when nothing the policy did can be why: one of :data:`_SETUP_FAILURES`, before
+            the CLI started, on the policy's first action (:attr:`CliRequest.first_action`).
         ValueError: If the request changed since it was made and no longer passes
             :meth:`CliRequest.check_credentials`; nothing is staged then.
     """
@@ -290,6 +312,7 @@ def execute_cli(
     launch_attempted = False
     cleanup_deadline = deadline + 20
     ended: BaseException | None = None
+    forwarder = None
     try:
         _checked(backend, f'mkdir -m 700 {directory}')
         backend._sandbox.upload(_WORKER.read_bytes(), worker)
@@ -297,6 +320,10 @@ def execute_cli(
             config['timeout'] = deadline - time.monotonic()
         if config['timeout'] is not None and config['timeout'] <= 0:
             return CliExecution(events=(), output='', exit_code=-1, stop_reason='time_budget')
+        if request.relay is not None:  # the host forwards the CLI's model calls
+            forwarder = Forwarder(
+                request.relay, backend, directory, config, first_action=request.first_action
+            )
         backend._sandbox.upload(json.dumps(config).encode(), f'{directory}/request.json')
         launch_attempted = True
         _start(backend, worker, directory)
@@ -304,7 +331,10 @@ def execute_cli(
             if reason is None and time.monotonic() >= deadline:
                 reason = 'time_budget'
                 _request_stop(backend, directory, reason)
-            packet = _poll(backend, directory, offset)
+            packet = _poll(backend, directory, offset, forwarder.part() if forwarder else '')
+            if forwarder is not None and (fresh := set(forwarder.secrets) - set(secrets)):
+                secrets = (*secrets, *fresh)  # read again mid-run: hidden from this poll on
+                scrub = redactor(secrets)
             raw = base64.b64decode(packet['data'])
             offset += len(raw)
             text = decoder.decode(raw, final=packet['status'] is not None)
@@ -330,6 +360,8 @@ def execute_cli(
                     reason = observed_reason
                     cleanup_deadline = min(cleanup_deadline, time.monotonic() + 20)
                     _request_stop(backend, directory, reason)
+            if forwarder is not None:  # a relay failure ends the run once its output is kept
+                forwarder.take(packet['relay'])
             if status is None and not packet['alive']:
                 # No later poll can change this, so the run ends here, deadline or not.
                 # Before the CLI was started the policy had not acted: the failure is
@@ -342,10 +374,11 @@ def execute_cli(
             if status is None:
                 time.sleep(0.1)
         if status.get('error'):
-            raise CliExecutionError(
-                f'CLI supervision failed: {redact_text(status["error"], secrets)}',
-                status.get('cli_version'),
-            )
+            failed = f'CLI supervision failed: {redact_text(status["error"], secrets)}'
+            own = status['error'] in _SETUP_FAILURES and not packet['started']
+            if own and request.first_action:  # nothing the policy did can be why
+                raise SandboxUnreachableError(failed)
+            raise CliExecutionError(failed, status.get('cli_version'))
         _redact_across(events, raw_events, scrub)
         return CliExecution(
             events=tuple(events),
@@ -355,6 +388,7 @@ def execute_cli(
             cli_version=status.get('cli_version'),
             version_error=status.get('version_error'),
             reasoning_effort=_known(status.get('reasoning_effort'), REASONING_EFFORTS),
+            relay_full=forwarder is not None and forwarder.full,
         )
     except BaseException as exc:
         ended = exc
@@ -380,6 +414,8 @@ def execute_cli(
                     raise SandboxError('CLI supervisor cleanup was not acknowledged')
             except Exception as exc:
                 failures['CLI transport cleanup'] = exc
+        if forwarder is not None:  # before the folder goes, so no late frame lands in it
+            forwarder.close()
         try:
             _checked(backend, f'rm -rf -- {directory}')
         except Exception as exc:
@@ -475,6 +511,9 @@ def _request_stop(backend: SandboxBackend, directory: str, reason: str) -> None:
     _checked(backend, f'python3 -I -c {shlex.quote(script)}')
 
 
-def _poll(backend: SandboxBackend, directory: str, offset: int) -> dict:
-    command = f'python3 -I -c {shlex.quote(_POLL)} {shlex.quote(directory)} {offset}'
-    return json.loads(_checked(backend, command))
+def _poll(backend: SandboxBackend, directory: str, offset: int, relay: str = '') -> dict:
+    """Read the run's state and output from *offset*, and run *relay*, the host relay's part
+    of the poll (:meth:`~deepgym.cli_relay.Forwarder.part`): what it prints is ``relay``."""
+    command = f'python3 -I -c {shlex.quote(_POLL + relay)} {shlex.quote(directory)} {offset}'
+    state, *part = _checked(backend, command).splitlines()
+    return {**json.loads(state), **({'relay': json.loads(part[0])} if part else {})}

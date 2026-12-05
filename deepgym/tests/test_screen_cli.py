@@ -20,8 +20,9 @@ def test_screen_cli_writes_graded_and_missing_attempts(
     monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: tmp_path / 'cache')
     scores = {'coin_change': [None, 0.25, 0.75], 'two_sum': [1.0, 1.0, 1.0]}
 
-    def fake_runner(dg, kind, *, allow_model_credentials, prices):
-        assert dg.backend == 'local' and kind == 'openai-completion' and not allow_model_credentials
+    def fake_runner(dg, kind, *, allow_model_credentials, host_relay, prices):
+        assert dg.backend == 'local' and kind == 'openai-completion'
+        assert not allow_model_credentials and not host_relay
         assert prices is None
 
         def attempt(env, model, number):
@@ -79,7 +80,7 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
     monkeypatch.setattr('deepgym.registry._get_cache_dir', lambda: tmp_path / 'cache')
     calls = []
 
-    def fake_runner(dg, kind, *, allow_model_credentials, prices):
+    def fake_runner(dg, kind, *, allow_model_credentials, host_relay, prices):
         def attempt(env, model, number):
             calls.append((kind, model, number))
             return ScreenAttempt(
@@ -138,6 +139,7 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
         'cost_usd',
         'known_cost_usd',
         'unknown_cost_attempts',
+        'unknown_cost_reasons',
         'not_run',
         'limit_reached_at_usd',
         'policy_failures',
@@ -193,6 +195,7 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
             'model_identity',
             'effort',
             'cost_usd',
+            'unknown_cost_reason',
             'truncated',
         }
     assert (first['model'], first['score'], first['passed'], first['truncated']) == (

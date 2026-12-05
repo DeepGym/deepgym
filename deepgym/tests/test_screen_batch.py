@@ -189,6 +189,7 @@ def test_a_spend_limit_stops_new_attempts_and_lists_the_rest_as_not_run() -> Non
         'cost_usd': 1.0,
         'known_cost_usd': 1.0,
         'unknown_cost_attempts': 0,
+        'unknown_cost_reasons': [],
         'not_run': 2,
         'limit_reached_at_usd': 1.0,
     }
@@ -223,6 +224,7 @@ def test_an_unknown_cost_stops_new_attempts_only_under_a_spend_limit(
         'cost_usd': None,  # unknown, however little the known part is
         'known_cost_usd': 0.0,
         'unknown_cost_attempts': len(started),
+        'unknown_cost_reasons': [],
         'not_run': 3 - len(started),
         'limit_reached_at_usd': None,  # the unknown cost stopped it, not what was spent
     }
@@ -279,6 +281,7 @@ def test_an_attempt_that_fails_stops_the_screen_at_once_at_an_unknown_cost(
         'cost_usd': None,  # the attempt that failed may have spent: unknown, not 0
         'known_cost_usd': 0.5 * (len(calls) - 1),
         'unknown_cost_attempts': 1,
+        'unknown_cost_reasons': [],
         'not_run': 0,
         'limit_reached_at_usd': None,
     }

@@ -1,3 +1,0 @@
-### Fixed
-
-- JSON nested too deep for Python's reader (on Python 3.10 and 3.11 already at 5,000 levels) no longer stops a run with a `RecursionError` where DeepGym reads what a verifier, a policy or the sandbox wrote. A verdict line the judge or a session's step or final verifier cannot read is a line with no verdict in it: the solution's judged 0 after the verifier read the solution, no verdict before. A Harbor `reward.json` that is too deep, holds a number too large for a float or has values whose mean overflows is a reward that can't be read: the agent's judged 0, as above. In the policy's own output, a line too deep to read is plain text: not a done signal, not a CLI event and not JSON arguments for a tool call.

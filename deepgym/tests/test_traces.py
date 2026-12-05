@@ -52,6 +52,7 @@ from deepgym.traces.schema import (
 from tests.http_app import API_KEY, BIG, app_env
 from tests.trace_samples import (
     ENV,
+    TOO_DEEP,
     crashed_trace,
     graded_trace,
     imported_trace,
@@ -1388,13 +1389,18 @@ class TestCapture:
 
         assert len(load_trace(tr.path).steps) == 1
 
-    def test_corrupt_record_raises(self, dg: DeepGym) -> None:
+    @pytest.mark.parametrize(
+        ('record', 'reason'),
+        [('{broken', 'Expecting property name'), (TOO_DEEP, 'nested too deep to read')],
+        ids=['broken', 'too deep'],
+    )
+    def test_corrupt_record_raises(self, dg: DeepGym, record: str, reason: str) -> None:
         with dg.trace(WRITE_ENV, AGENT) as tr:
             tr.start()
         lines = tr.path.read_text().splitlines()
-        tr.path.write_text('\n'.join([lines[0], '{broken', *lines[1:]]) + '\n')
+        tr.path.write_text('\n'.join([lines[0], record, *lines[1:]]) + '\n')
 
-        with pytest.raises(DeepGymError, match='corrupt trace record'):
+        with pytest.raises(DeepGymError, match=f'corrupt trace record: {reason}'):
             load_trace(tr.path)
 
     def test_not_a_trace_file(self, tmp_path: Path) -> None:

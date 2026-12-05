@@ -31,6 +31,7 @@ from uuid import uuid4
 from pydantic import ConfigDict, JsonValue, TypeAdapter
 
 from deepgym.factory.build_record import BUILD_ID_PATTERN, BuildRecord
+from deepgym.json_reading import read_json
 from deepgym.qa.report import QAReport, write_atomically
 
 logger = logging.getLogger(__name__)
@@ -82,8 +83,8 @@ def session_events(text: str) -> list[dict[str, JsonValue]]:
         if not line:
             continue
         try:
-            events.append(_EVENT.validate_python(json.loads(line)))
-        except (ValueError, RecursionError):
+            events.append(_EVENT.validate_python(read_json(line)))
+        except ValueError:
             events.append({'stdout': line})
     return events
 
@@ -226,7 +227,7 @@ class BuildLog:
 def _stored(path: Path) -> BuildRecord | None:
     """Return the record in the file at *path*, or None if there is none to read."""
     try:
-        return BuildRecord.model_validate(json.loads(path.read_text(encoding='utf-8')))
+        return BuildRecord.model_validate(read_json(path.read_text(encoding='utf-8')))
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as exc:

@@ -13,7 +13,6 @@ was never scored is incomplete.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import shlex
@@ -30,6 +29,7 @@ from pydantic import BaseModel, ConfigDict
 from deepgym.cli_runtime import CliExecution, CliExecutionError, CliRequest, EventObserver
 from deepgym.exceptions import DeepGymError, SandboxError, SessionClosedError
 from deepgym.file_listing import ChangedFile, FileStat, changed_files
+from deepgym.json_reading import read_json
 from deepgym.models import (
     Action,
     MultiTurnEnvironment,
@@ -748,9 +748,9 @@ def _read_records(path: Path) -> tuple[dict, list[bytes]]:
 def _parse(path: Path, record: bytes) -> object:
     """Parse one complete record of the trace file at *path*."""
     try:
-        return json.loads(record)
+        return read_json(record)
     # JSONDecodeError or UnicodeDecodeError, or nested deeper than json can read.
-    except (ValueError, RecursionError) as exc:
+    except ValueError as exc:
         raise DeepGymError(f'{path}: corrupt trace record: {exc}') from exc
 
 
@@ -806,8 +806,8 @@ def is_trace_file(path: Path) -> bool:
     with path.open('rb') as file:
         first = file.readline()
     try:
-        return _is_start(json.loads(first))
-    except (ValueError, RecursionError):  # as _parse: not JSON, or nested too deep to read
+        return _is_start(read_json(first))
+    except ValueError:  # as _parse: not JSON, or nested too deep to read
         return False
 
 

@@ -8,9 +8,11 @@ import pytest
 
 from deepgym import registry
 from deepgym.cli import main
+from deepgym.exceptions import DeepGymError
 from deepgym.harbor import register_tasks
 from tests.conftest import ENVS_DIR
 from tests.test_console import _write_multi_turn_env
+from tests.trace_samples import TOO_DEEP
 
 pytestmark = pytest.mark.usefixtures('registry_cache')
 
@@ -193,3 +195,20 @@ def test_remove_leaves_a_benchmark_it_did_not_link_alone(
 
     assert "Error: No environment 'humaneval/HumanEval_0' was registered" in capsys.readouterr().err
     assert (downloaded / 'task.md').is_file()
+
+
+def test_a_registry_json_nested_too_deep_cannot_be_listed(registry_cache: Path) -> None:
+    (registry_cache / 'registry.json').write_text(TOO_DEEP)
+
+    with pytest.raises(DeepGymError, match='Failed to parse registry .*: nested too deep to read'):
+        registry.list_environments()
+
+
+def test_adding_to_a_benchmark_whose_registry_json_is_nested_too_deep_is_refused(
+    tmp_path: Path, registry_cache: Path
+) -> None:
+    (registry_cache / 'local').mkdir()
+    (registry_cache / 'local' / 'registry.json').write_text(TOO_DEEP)
+
+    with pytest.raises(ValueError, match='nested too deep to read'):
+        registry.register_benchmark('local', [_gym(tmp_path / 'first')], {}, replace=False)

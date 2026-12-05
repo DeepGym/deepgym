@@ -14,6 +14,7 @@ from pydantic import AwareDatetime, TypeAdapter
 
 from deepgym.console.db import connect, connect_read_only, init_db, iso_utc, table_columns
 from deepgym.console.schemas import LabelPage, LabelQuery
+from deepgym.json_reading import read_json
 from deepgym.labels import (
     Label,
     LabelCreate,
@@ -146,7 +147,7 @@ def load_jsonl(path: Path) -> list[Label]:
             if not line.strip():
                 continue
             try:
-                data = json.loads(line)
+                data = read_json(line)
             except ValueError as exc:
                 raise ValueError(f'{path} line {number} is not JSON: {exc}') from exc
             fits = (

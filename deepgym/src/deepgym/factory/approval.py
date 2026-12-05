@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import json
 import os
 import shutil
 import stat
@@ -27,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from deepgym import __version__
 from deepgym.exceptions import DeepGymError
+from deepgym.json_reading import read_json
 from deepgym.judge import local_runs_root
 from deepgym.qa.report import (
     DIFFICULTY_CHECK,
@@ -86,7 +86,7 @@ class Approval(BaseModel):
 def _support_files(env_dir: Path) -> list[str]:
     """The support_files metadata.json lists, or none if it can't be read."""
     try:
-        metadata = json.loads((env_dir / 'metadata.json').read_text(encoding='utf-8'))
+        metadata = read_json((env_dir / 'metadata.json').read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return []
     listed = metadata.get('support_files', []) if isinstance(metadata, dict) else []

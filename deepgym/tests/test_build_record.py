@@ -24,6 +24,7 @@ from deepgym.factory.builder_session import Session
 from deepgym.qa.report import QAReport
 from deepgym.redaction import MARK, redactor
 from tests.build_records import AGENT_CRASH, HALF_EMOJI, WAIT_SECONDS, a_record, a_report, until
+from tests.trace_samples import TOO_DEEP
 
 
 @pytest.mark.parametrize(
@@ -275,6 +276,16 @@ def test_a_record_whose_times_have_no_zone_is_not_one(builds_dir: Path) -> None:
 
     assert [record.id for record in load_builds(builds_dir)] == [kept.id]
     assert load_build(builds_dir, naive['id']) is None
+
+
+def test_a_record_nested_too_deep_is_skipped(builds_dir: Path) -> None:
+    kept = a_record()
+    with BuildLog.start(kept) as log:
+        log.gated(a_report('pass'), None)
+    build_file(builds_dir, 'e' * 32, '.json').write_text(TOO_DEEP)
+
+    assert [record.id for record in load_builds(builds_dir)] == [kept.id]
+    assert load_build(builds_dir, 'e' * 32) is None
 
 
 def test_a_build_id_names_files_so_only_hex_is_one(

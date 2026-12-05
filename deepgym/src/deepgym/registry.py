@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from string import Template
 
 from deepgym.computer_use import ComputerUseEnvironment
+from deepgym.json_reading import read_json
 from deepgym.models import (
     DIFFICULTIES,
     REFERENCE_ACTIONS,
@@ -129,9 +130,9 @@ def _read_registry() -> list[dict]:
     entries: list[dict] = []
     for registry_path in registry_paths:
         try:
-            data = json.loads(registry_path.read_text(encoding='utf-8'))
+            data = read_json(registry_path.read_text(encoding='utf-8'))
             entries.extend(_normalize_registry_entries(data, registry_path))
-        except (json.JSONDecodeError, KeyError) as exc:
+        except (ValueError, KeyError) as exc:
             raise DeepGymError(f'Failed to parse registry {registry_path}: {exc}') from exc
     return entries
 
@@ -317,9 +318,7 @@ def _read_json(path: Path) -> object:
         OSError: If the file cannot be read.
     """
     try:
-        return json.loads(path.read_text(encoding='utf-8'))
-    except RecursionError as exc:
-        raise ValueError(f'{path} is nested too deep to read') from exc
+        return read_json(path.read_text(encoding='utf-8'))
     except ValueError as exc:
         raise ValueError(f'{path} is not valid JSON: {exc}') from exc
 
@@ -354,10 +353,7 @@ def parse_actions(text: str, variant: int = 0) -> list[Action]:
         ValueError: If *text* isn't a JSON list of actions (or of episodes), is nested too
             deep to read, or has no episode for *variant*.
     """
-    try:
-        data = json.loads(text)
-    except RecursionError as exc:
-        raise ValueError('nested too deep to read') from exc
+    data = read_json(text)
     if isinstance(data, list) and data and all(isinstance(item, list) for item in data):
         if not 0 <= variant < len(data):
             raise ValueError(f'no episode for variant {variant}')
@@ -1013,7 +1009,7 @@ def _plain(name: str) -> bool:
 def _linked_entries(registry: Path) -> list[dict]:
     """The entries of a benchmark's *registry*; none before it is written."""
     return (
-        json.loads(registry.read_text(encoding='utf-8'))['environments']
+        read_json(registry.read_text(encoding='utf-8'))['environments']
         if registry.is_file()
         else []
     )

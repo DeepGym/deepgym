@@ -36,6 +36,7 @@ from deepgym.dataset.build import (
     trace_failure,
 )
 from deepgym.exceptions import DeepGymError
+from deepgym.json_reading import read_json
 from deepgym.labels import Name
 from deepgym.passk import task_difficulty
 from deepgym.traces import Trace
@@ -246,8 +247,8 @@ def verify_dataset(folder: Path, *, sha256: str | None = None) -> DatasetManifes
     """
     path = _manifest_path(folder)
     try:
-        data = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=_unique_keys)
-    except (ValueError, RecursionError) as exc:  # RecursionError: nested too deep to read
+        data = read_json(path.read_text(encoding='utf-8'), object_pairs_hook=_unique_keys)
+    except ValueError as exc:
         raise DeepGymError(f'{path} is not JSON with unique keys: {exc}') from exc
     manifest = DatasetManifest.model_validate(data)
     problems: list[str] = []
@@ -538,7 +539,7 @@ def _verdict_rows(
     rows: list[tuple[str | None, bool]] = []
     for line in lines:
         try:
-            record = json.loads(line)
+            record = read_json(line)
         except ValueError:
             record = None
         trace_id = record.get('trace_id') if isinstance(record, dict) else None

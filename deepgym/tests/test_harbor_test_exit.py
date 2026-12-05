@@ -15,14 +15,14 @@ from deepgym.harbor.grading import REWARD_DIR, can_start
 from deepgym.models import RunResult
 from deepgym.sandboxes import ExecResult, SandboxTimeoutError
 from tests.test_harbor import HELLO
-from tests.test_harbor_isolation import _ENCODED, _box, _index
+from tests.test_harbor_isolation import _CHECK_START, _ENCODED, _box, _index
 from tests.test_sandboxes import FakeSandbox
 
 _RUN_TESTS = '/bin/bash -c /tests/test.sh'
-_CHECK_START = 'case $line in'
 _RESTORE = 'tar -xzpf'
 _READ_REWARD = 'for name in reward.json'
 _CLEAR_REWARDS = f'rm -rf {REWARD_DIR}'
+_OFFLINE = '/usr/bin/nsenter --net='
 
 
 def _task(first_line: str) -> HarborTask:
@@ -38,11 +38,14 @@ def _graded(
     reward: str,
     answer: Callable[[str], ExecResult | None],
     task: HarborTask | None = None,
+    *,
+    blocked: bool = True,
 ) -> tuple[RunResult, FakeSandbox]:
     """One Harbor run of *task* (the hello task by default) whose grader prints *reward* as
     its listing and answers a command *answer* returns a result for; and the grader, which
-    records the commands it answered itself."""
-    agent, grader = _box(_ENCODED), _box((_READ_REWARD, reward))
+    records the commands it answered itself. A grader whose provider doesn't block the
+    network (*blocked* False) runs an offline task's tests in DeepGym's offline namespace."""
+    agent, grader = _box(_ENCODED), _box((_READ_REWARD, reward), blocked=blocked)
     boxes = iter((agent, grader))
     monkeypatch.setattr(dg, 'open_sandbox', lambda env: next(boxes))
     grader_exec = grader.exec
@@ -156,6 +159,45 @@ def test_a_broken_task_whose_tests_can_not_start_has_no_verdict(
 
     assert (result.has_verdict, result.error_type) == (False, 'verifier_error')
     assert 'can not start' in result.output
+
+
+def test_a_broken_offline_namespace_makes_a_broken_task(
+    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hello task's tests have no network, so they run in the offline namespace, and
+    so does the start check. A namespace that fails on the clean grader fails every
+    attempt the same way, the reference included: the task is broken, no verdict."""
+
+    def broken(command: str) -> ExecResult | None:
+        if _RUN_TESTS in command or _RESTORE in command:
+            pytest.fail('the submission was restored or the tests ran')
+        return _namespace_fails(command)
+
+    result, _ = _graded(local_dg, monkeypatch, 'reward.txt\n1\n', broken, blocked=False)
+
+    assert (result.has_verdict, result.error_type) == (False, 'verifier_error')
+    assert 'reassociate to namespace failed' in result.output
+
+
+def test_a_broken_offline_namespace_leaves_a_task_with_network_alone(
+    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tests that have network run outside the offline namespace, and so does their start
+    check: a namespace that fails there changes nothing, and the run is graded."""
+    public = HarborTask.from_dir(HELLO).model_copy(update={'verifier_network': 'public'})
+
+    result, _ = _graded(
+        local_dg, monkeypatch, 'reward.txt\n1\n', _namespace_fails, public, blocked=False
+    )
+
+    assert (result.has_verdict, result.score) == (True, 1.0)
+
+
+def _namespace_fails(command: str) -> ExecResult | None:
+    """Fail every command run in the offline namespace, as a namespace that broke would."""
+    if command.startswith(_OFFLINE):
+        return ExecResult(1, 'nsenter: reassociate to namespace failed')
+    return None
 
 
 @pytest.mark.parametrize(

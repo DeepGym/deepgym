@@ -696,6 +696,36 @@ class TestLocalEpisodes:
                     session.score()
                 assert not failure_result(raised.value, session.sandbox_id).has_verdict
 
+    def test_a_lifetime_the_agent_ran_out_is_judged_on_one_read_of_the_clock(
+        self, dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The agent's actions took exactly half of the session's time when the sandbox
+        expired under the final verifier: the line itself, so it ran the clock out. The
+        clock moves a microsecond on each read; a second read would cross the line."""
+        env = MultiTurnEnvironment(task='t', max_steps=2, final_verifier_code=PASS_VERIFIER)
+        real = session_module.ran_out_the_clock
+        elapsed = iter([100.0, 100.000001, 100.000002])
+
+        def clock_moves(exc: BaseException, acting_s: float, _elapsed_s: float) -> bool:
+            return real(exc, acting_s, next(elapsed))
+
+        def expired(*args: object, **kwargs: object) -> None:
+            raise SandboxExpiredError('the sandbox reached its provider lifetime')
+
+        with dg.session(env) as session:
+            session.start()
+            session.step(Action(action_type='bash', content='true'))
+            monkeypatch.setattr(session._backend, 'verify', expired)
+            monkeypatch.setattr(session_module, 'ran_out_the_clock', clock_moves)
+            session._acting_s = 50.0
+            result = session.score()
+
+        assert (result.has_verdict, result.error_type, result.truncated) == (
+            True,
+            'policy_sandbox_failure',
+            True,
+        )
+
     def test_a_verifier_reads_its_own_mark_not_one_the_agent_wrote(
         self, dg: DeepGym, monkeypatch: pytest.MonkeyPatch
     ) -> None:

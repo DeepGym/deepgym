@@ -1342,7 +1342,8 @@ class Session:
                     ),
                 )
             for path, content in env.files.items():
-                self._backend.write_file(path, content.encode('utf-8'))
+                data = content.encode('utf-8') if isinstance(content, str) else content
+                self._backend.write_file(path, data)
             if env.desktop:
                 self._backend.start_desktop()
             output = ''

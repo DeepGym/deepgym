@@ -277,9 +277,22 @@ def _benchmark_entries(registry: list[dict], benchmark_name: str) -> list[dict]:
     return sorted(result, key=lambda entry: str(entry.get('path', '')))
 
 
-_COMPUTER_USE_SPEC_FILES = frozenset(
-    {'task.md', 'verifier.py', 'metadata.json', 'setup.sh', 'variants.json', REFERENCE_ACTIONS}
+_MULTI_TURN_SPEC_FILES = frozenset(
+    {
+        'task.md',
+        'verifier.py',
+        'metadata.json',
+        'setup.sh',
+        REFERENCE_ACTIONS,
+        'approval.json',
+        *REFERENCE_FILES,
+    }
 )
+"""Files of a multi-turn env folder that are its definition or its QA evidence: they never
+reach the agent's work directory."""
+
+_COMPUTER_USE_SPEC_FILES = _MULTI_TURN_SPEC_FILES | {'variants.json'}
+"""The same for a computer-use folder, whose variants.json holds each variant's values."""
 
 
 _IGNORED_NAMES = frozenset({'__pycache__', '.git', '.DS_Store'})
@@ -294,20 +307,40 @@ def _walk_files(root: Path) -> Iterator[str]:
             yield rel.as_posix()
 
 
-def _read_text_files(root: Path, prefix: str = '') -> dict[str, str]:
-    """Map every text file under *root* (skipping :data:`_IGNORED_NAMES`) to its contents.
+def _read_files(root: Path) -> dict[str, str | bytes]:
+    """Map every file under *root* (skipping :data:`_IGNORED_NAMES`) to its contents: its
+    text, or its bytes, unchanged, if it is not UTF-8 text or holds a NUL byte (a binary
+    file whose bytes happen to decode would lose its carriage returns as text).
 
     Raises:
         ValueError: If a file links outside *root*: whatever it points at would be
             staged into the session as the env's own file.
     """
     real = root.resolve()
-    files = {}
+    files: dict[str, str | bytes] = {}
     for rel in _walk_files(root):
-        if not (root / rel).resolve().is_relative_to(real):
+        path = root / rel
+        if not path.resolve().is_relative_to(real):
             raise ValueError(f'{rel} links outside {root.name}; copy the file in')
-        files[f'{prefix}{rel}'] = (root / rel).read_text(encoding='utf-8')
+        data = path.read_bytes()
+        try:
+            content = data if b'\0' in data else path.read_text(encoding='utf-8')
+        except UnicodeDecodeError:
+            content = data
+        files[rel] = content
     return files
+
+
+def _agent_files(
+    root: Path, kept: set[tuple[int, int]], prefix: str = ''
+) -> dict[str, str | bytes]:
+    """The files under *root* (see :func:`_read_files`) but those *kept* from the agent (see
+    :func:`_kept_from_agent`), each under *prefix* and its path below *root*."""
+    return {
+        f'{prefix}{rel}': content
+        for rel, content in _read_files(root).items()
+        if _file_id(root / rel) not in kept
+    }
 
 
 def _read_json(path: Path) -> object:
@@ -414,12 +447,8 @@ def _load_computer_use_env(env_dir: Path, metadata: dict, variant: int) -> Compu
     if not 0 <= variant < len(variants):
         raise ValueError(f'{env_dir.name} has {len(variants)} variants, got variant={variant}')
     params = variants[variant]
-    files = _read_text_files(env_dir.parent / '_shared', prefix='_shared/')
-    files |= {
-        rel: text
-        for rel, text in _read_text_files(env_dir).items()
-        if rel not in _COMPUTER_USE_SPEC_FILES and _agent_may_see(env_dir, rel)
-    }
+    kept = _kept_from_agent(env_dir, _COMPUTER_USE_SPEC_FILES)
+    files = _agent_files(env_dir.parent / '_shared', kept, '_shared/') | _agent_files(env_dir, kept)
     setup_path = env_dir / 'setup.sh'
     return ComputerUseEnvironment(
         name=env_dir.name,
@@ -434,19 +463,6 @@ def _load_computer_use_env(env_dir: Path, metadata: dict, variant: int) -> Compu
     )
 
 
-_MULTI_TURN_SPEC_FILES = frozenset(
-    {
-        'task.md',
-        'verifier.py',
-        'metadata.json',
-        'setup.sh',
-        REFERENCE_ACTIONS,
-        'approval.json',
-        *REFERENCE_FILES,
-    }
-)
-
-
 def _load_multi_turn_env(env_dir: Path, settings: dict) -> MultiTurnEnvironment:
     """Build a MultiTurnEnvironment from task.md, verifier.py, setup.sh and starting files.
 
@@ -458,27 +474,31 @@ def _load_multi_turn_env(env_dir: Path, settings: dict) -> MultiTurnEnvironment:
     support = read_support_files(env_dir, settings.get('support_files', []))
     verifier = (env_dir / 'verifier.py').read_text(encoding='utf-8')
     parts = [split_future_imports(source) for source in [*support.values(), verifier]]
-    support_paths = {
-        (env_dir / rel).resolve()
+    kept = _kept_from_agent(env_dir, _MULTI_TURN_SPEC_FILES) | {
+        _file_id(env_dir / rel)
         for _, rel in support_file_paths(env_dir, settings.get('support_files', []))
     }
     setup_path = env_dir / 'setup.sh'
     return MultiTurnEnvironment(
         name=env_dir.name,
         task=(env_dir / 'task.md').read_text(encoding='utf-8'),
-        files={
-            rel: text
-            for rel, text in _read_text_files(env_dir).items()
-            if rel not in _MULTI_TURN_SPEC_FILES
-            and _agent_may_see(env_dir, rel)
-            and (env_dir / rel).resolve() not in support_paths
-        },
+        files=_agent_files(env_dir, kept),
         setup_script=setup_path.read_text(encoding='utf-8') if setup_path.exists() else '',
         final_verifier_code=''.join(future for future, _ in parts)
         + '\n\n'.join(rest for _, rest in parts),
         reference_actions=_read_reference_actions(env_dir),
         **{key: settings[key] for key in _SESSION_SETTINGS if key in settings},
     )
+
+
+def _control_paths(env_dir: Path) -> list[Path]:
+    """Every path in or as ``controls/`` (in any case) of *env_dir*; a link is not entered."""
+    return [
+        path
+        for top in env_dir.iterdir()
+        if is_control(top.name)
+        for path in ([top] if top.is_symlink() else [top, *top.rglob('*')])
+    ]
 
 
 def _refuse_linked_controls(env_dir: Path) -> None:
@@ -488,19 +508,26 @@ def _refuse_linked_controls(env_dir: Path) -> None:
     Raises:
         ValueError: Naming the link.
     """
-    for top in env_dir.iterdir():
-        if is_control(top.name):
-            paths = [top] if top.is_symlink() else [top, *top.rglob('*')]
-            links = [path.relative_to(env_dir).as_posix() for path in paths if path.is_symlink()]
-            if links:
-                raise ValueError(f'{", ".join(links)} is a link; controls must be plain files')
+    paths = _control_paths(env_dir)
+    links = [path.relative_to(env_dir).as_posix() for path in paths if path.is_symlink()]
+    if links:
+        raise ValueError(f'{", ".join(links)} is a link; controls must be plain files')
 
 
-def _agent_may_see(env_dir: Path, rel: str) -> bool:
-    """Whether env file *rel* may reach the agent: not a QA control, by its own name or by
-    what it links to (a link to a must_pass control is a right answer)."""
-    target = (env_dir / rel).resolve().relative_to(env_dir.resolve()).as_posix()
-    return not is_control(rel) and not is_control(target)
+def _file_id(path: Path) -> tuple[int, int]:
+    """The file *path* leads to, as (device, inode): the same value through a link, a hard
+    link and, on a disk that ignores case, a name in any case."""
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino
+
+
+def _kept_from_agent(env_dir: Path, kept_out: frozenset[str]) -> set[tuple[int, int]]:
+    """The files of *env_dir* that never reach the agent, by :func:`_file_id`: those
+    *kept_out* names, the folder's own definition and QA files, and every QA control. A file
+    of the folder that is one of them, under any name, stays out too: a link to a must_pass
+    control or a reference solution is a right answer."""
+    paths = [env_dir / name for name in kept_out] + _control_paths(env_dir)
+    return {_file_id(path) for path in paths if path.is_file()}
 
 
 def load_environment_dir(env_dir: Path) -> Environment | MultiTurnEnvironment:

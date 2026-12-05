@@ -72,7 +72,7 @@ for agents you trust.
 | Field | What it is |
 |---|---|
 | `task` | The prompt the agent sees. |
-| `files` | Text files written into the work directory before setup. |
+| `files` | Files written into the work directory before setup: text, or bytes for a file that isn't text, such as a SQLite database. A local file's `Path` is read in when the environment is made, a relative one from the folder the process runs in, so name a file beside your code as `Path(__file__).with_name(...)`; in JSON a file of bytes is `{"base64": ...}`. In an environment folder, a file that isn't UTF-8 text, or holds a NUL byte, is kept as bytes. |
 | `setup_script`, `setup_code` | Bash, then Python, run after the files are written; the setup output is the first observation. A setup step that exits non-zero raises `SandboxError`. |
 | `step_verifier_code` | Optional; runs after every step and returns its reward. |
 | `final_verifier_code` | Scores the final state. |
@@ -177,7 +177,8 @@ DELETE /v1/sessions/{id}
 ```
 
 - `environment` can also be an inline `MultiTurnEnvironment` spec; the API refuses one
-  that sets an `image` or a `snapshot`.
+  that sets an `image` or a `snapshot`. A starting file of bytes goes in its `files` as
+  `{"base64": ...}`; a string there is always the file's text.
 - At most 100 sessions run at once (429 above). Sessions idle for 30 minutes are closed
   by a sweep that runs every 60 seconds, and the server tries to close every session on
   shutdown.

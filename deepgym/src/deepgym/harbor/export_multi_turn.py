@@ -80,7 +80,7 @@ COPY . /tests
 """
 
 
-def multi_turn_files(env: MultiTurnEnvironment) -> dict[str, str]:
+def multi_turn_files(env: MultiTurnEnvironment) -> dict[str, str | bytes]:
     """The task files of a multi-turn *env*, whose agent works in WORKDIR.
 
     Raises:
@@ -139,7 +139,7 @@ def multi_turn_files(env: MultiTurnEnvironment) -> dict[str, str]:
     return files
 
 
-def _environment_files(env: MultiTurnEnvironment) -> dict[str, str]:
+def _environment_files(env: MultiTurnEnvironment) -> dict[str, str | bytes]:
     """environment/: an image whose work directory is as a session's when the agent starts.
 
     The environment's files go in as the agent's and readable by everyone, as a session
@@ -152,7 +152,7 @@ def _environment_files(env: MultiTurnEnvironment) -> dict[str, str]:
     Raises:
         DeepGymError: If a file's path is not a relative one inside the work directory.
     """
-    files: dict[str, str] = {}
+    files: dict[str, str | bytes] = {}
     steps: list[str] = []
     for rel, content in env.files.items():
         path = PurePosixPath(rel)

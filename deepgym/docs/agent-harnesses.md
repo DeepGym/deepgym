@@ -623,12 +623,15 @@ The CLI smoke is independently gated by `DEEPGYM_LIVE_CLI_AGENTS=1`. It runs on
 Daytona, E2B or Modal. Set `DEEPGYM_CLI_SNAPSHOT` to your trusted Daytona snapshot,
 `DEEPGYM_CLI_TEMPLATE` to your trusted E2B template, or `DEEPGYM_CLI_MODAL_IMAGE` to a
 trusted registry image for Modal, with the supported CLIs already installed. A case whose
-variables are not all set is skipped, and the skip names each one missing. It creates a unique file through the model's tools, then verifies its
-exact contents after process teardown; no iTop credentials are needed. The test
-explicitly enables `cli_provider_egress` and model-readable credentials. With the
-sandbox provider's key (`DAYTONA_API_KEY`, `E2B_API_KEY`, or `MODAL_TOKEN_ID` and
-`MODAL_TOKEN_SECRET`) and the corresponding model provider key exported, run any of these
-(for Modal, the same with `[modal-anthropic]` or `[modal-openai]`):
+variables are not all set is skipped, and the skip names each one missing. A Modal case is
+also skipped, with the reason, where the installed modal is older than 1.7, as on Python
+3.10: an older modal cannot let the CLI reach its model provider. It creates a unique file
+through the model's tools, then verifies its exact contents after process teardown; no
+iTop credentials are needed. The test explicitly enables `cli_provider_egress` and
+model-readable credentials. With the sandbox provider's key (`DAYTONA_API_KEY`,
+`E2B_API_KEY`, or `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`) and the corresponding model
+provider key exported, run any of these (for Modal, the same with `[modal-anthropic]` or
+`[modal-openai]`):
 
 ```bash
 DEEPGYM_LIVE_CLI_AGENTS=1 DEEPGYM_CLI_SNAPSHOT="$YOUR_CLI_SNAPSHOT" DEEPGYM_CLAUDE_MODEL="$YOUR_CLAUDE_MODEL" python -m pytest 'tests/agents/test_live.py::test_cli_snapshot_roundtrip[daytona-anthropic]' -q -s
@@ -638,5 +641,5 @@ DEEPGYM_LIVE_CLI_AGENTS=1 DEEPGYM_CLI_TEMPLATE="$YOUR_CLI_TEMPLATE" DEEPGYM_CODE
 ```
 
 Each case skips unless its own snapshot or template, model, provider key, and
-sandbox key are present. These commands create paid model calls and Daytona or E2B
-sandboxes when enabled.
+sandbox key are present. These commands create paid model calls and Daytona, E2B or
+Modal sandboxes when enabled.

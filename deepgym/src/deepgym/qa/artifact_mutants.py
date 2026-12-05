@@ -31,6 +31,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import PurePosixPath
 
+from deepgym.json_reading import read_json
 from deepgym.qa.artifact_edits import (
     Change,
     Member,
@@ -174,8 +175,8 @@ def json_mutants(text: str) -> Iterator[Mutant] | None:
         ['{"B": 11}', '{"A": 11, "B": 7}']
     """
     try:
-        document = json.loads(text)
-    except (ValueError, RecursionError):
+        document = read_json(text)
+    except ValueError:
         return None
     if not isinstance(document, (dict, list)):
         return None

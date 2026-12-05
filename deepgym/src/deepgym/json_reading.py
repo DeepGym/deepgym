@@ -1,4 +1,6 @@
-"""Read JSON that a verifier, a policy or code in a sandbox wrote."""
+"""Read JSON that a verifier, a policy or code in a sandbox wrote, and the host's own JSON
+files (environment folders, registries, dataset manifests and verdicts, traces, build records
+and sessions, label files)."""
 
 from __future__ import annotations
 

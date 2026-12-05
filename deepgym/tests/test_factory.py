@@ -36,6 +36,7 @@ from deepgym.qa import QACheck, QAOptions, QAReport, format_table, run_qa
 from deepgym.qa.report import QA_RULES_VERSION
 from deepgym.registry import load_environment_dir
 from deepgym.verifier_lint import ADVISORY_NOTE, lint_verifier
+from tests.trace_samples import TOO_DEEP
 
 _FILES = {
     'function': {
@@ -276,6 +277,19 @@ def test_check_reports_missing_files_and_bad_metadata(tmp_path: Path, local_dg: 
     assert 'dificulty: Extra inputs are not permitted' in checks['metadata'].details
     assert 'known keys: id, name, type, difficulty' in checks['metadata'].details
     assert 'reference_passes' not in checks
+
+
+def test_a_metadata_json_nested_too_deep_fails_check_and_is_still_hashed(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    path = scaffold('env', 'function', tmp_path)
+    (path / 'metadata.json').write_text(TOO_DEEP, encoding='utf-8')
+
+    checks = {check.name: check for check in check_env(path, local_dg)}
+
+    assert checks['metadata'].status == 'fail'
+    assert checks['metadata'].details == 'metadata.json is not valid JSON: nested too deep to read'
+    assert 'metadata.json' in content_hashes(path)
 
 
 _LINTED = (

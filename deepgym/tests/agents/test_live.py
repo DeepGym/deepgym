@@ -88,6 +88,14 @@ def test_cli_snapshot_roundtrip(sandbox: str, provider: str) -> None:
     missing = [name for name in (*sandbox_keys, image_name, key, model) if not os.getenv(name)]
     if os.getenv('DEEPGYM_LIVE_CLI_AGENTS') != '1' or missing:
         pytest.skip(f'set DEEPGYM_LIVE_CLI_AGENTS=1; missing: {", ".join(missing) or "none"}')
+    if sandbox == 'modal':
+        import modal
+
+        if not hasattr(modal, 'OutboundRoute'):  # modal 1.6, the newest on Python 3.10
+            pytest.skip(
+                'the installed modal cannot let the CLI reach its model provider: that needs '
+                'modal 1.7 or newer, which needs Python 3.11 or newer'
+            )
 
     from deepgym import DeepGym
     from deepgym.agents import ClaudeCodeAgent, CodexAgent

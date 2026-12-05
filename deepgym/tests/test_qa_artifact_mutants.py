@@ -8,6 +8,7 @@ import json
 import pytest
 
 from deepgym.qa.artifact_mutants import artifact_mutants, json_mutants
+from tests.trace_samples import TOO_DEEP
 
 
 def _changes(text: str, path: str = '') -> dict[str, str]:
@@ -135,7 +136,18 @@ def test_a_number_no_float_can_hold_stays(number: str) -> None:
     assert _moved(f'{{"n": {number}, "ok": true}}', 'n.json') == ['ok: true -> false']
 
 
-@pytest.mark.parametrize('text', ['', '42', '"A"', 'null', '{"A": 7', 'def f(): return {"A": 7}'])
+@pytest.mark.parametrize(
+    'text',
+    [
+        '',
+        '42',
+        '"A"',
+        'null',
+        '{"A": 7',
+        'def f(): return {"A": 7}',
+        pytest.param(TOO_DEEP, id='nested too deep'),
+    ],
+)
 def test_only_a_json_object_or_array_gets_json_mutants(text: str) -> None:
     assert json_mutants(text) is None
 

@@ -38,7 +38,7 @@ from deepgym.labels import Label, LabelCreate
 from deepgym.models import Action, MultiTurnEnvironment, Observation
 from deepgym.traces import EnvFingerprint, Trace, TraceMessage
 from tests.test_traces_export import _event_log
-from tests.trace_samples import STARTED, graded_trace
+from tests.trace_samples import STARTED, TOO_DEEP, graded_trace
 
 BASE = graded_trace()
 SPLITS = ('train', 'val', 'test')
@@ -496,6 +496,13 @@ class TestLabels:
         path.write_text(_event_log(graded_trace()))
 
         with pytest.raises(ValueError, match='line 1 is not a label record'):
+            load_jsonl(path)
+
+    def test_load_jsonl_refuses_a_line_nested_too_deep(self, tmp_path: Path) -> None:
+        path = tmp_path / 'labels.jsonl'
+        path.write_text(f'{TOO_DEEP}\n')
+
+        with pytest.raises(ValueError, match='line 1 is not JSON: nested too deep to read'):
             load_jsonl(path)
 
 
@@ -1094,6 +1101,10 @@ class TestManifest:
                 lambda out: (out / 'test.verdicts.jsonl').unlink(),
                 'the manifest lists no test.verdicts.jsonl',
             ),
+            (
+                lambda out: (out / 'train.verdicts.jsonl').write_text(f'{TOO_DEEP}\n'),
+                r"train.verdicts.jsonl holds traces that are not its train entries: \['None'\]",
+            ),
         ],
     )
     def test_detects_a_forged_verdicts_file(self, tmp_path: Path, forge, problem: str) -> None:
@@ -1576,7 +1587,7 @@ def test_a_mismatch_lists_its_problems_and_pickles(tmp_path: Path) -> None:
 def test_a_manifest_nested_too_deep_is_not_json(tmp_path: Path) -> None:
     (tmp_path / MANIFEST).write_text('[' * 100_000)
 
-    with pytest.raises(DeepGymError, match='is not JSON with unique keys'):
+    with pytest.raises(DeepGymError, match='is not JSON with unique keys: nested too deep to read'):
         verify_dataset(tmp_path)
 
 

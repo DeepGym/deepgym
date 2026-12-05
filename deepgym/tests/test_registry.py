@@ -345,7 +345,7 @@ def _folder(folder: Path, metadata: str) -> Path:
         ('{"prompt_files": 5}', ': prompt_files must be a list of strings'),
         ('{"prompt_files": [1]}', ': prompt_files must be a list of strings'),
         ('{not json', ' is not valid JSON: '),
-        pytest.param(TOO_DEEP, ' is nested too deep to read', id='nested too deep'),
+        pytest.param(TOO_DEEP, ' is not valid JSON: nested too deep to read', id='nested too deep'),
     ],
 )
 def test_a_metadata_json_the_loader_cannot_use_is_refused_by_name(
@@ -389,7 +389,7 @@ def test_every_way_to_read_metadata_json_refuses_a_list(
         ('{"0": {}}', ' must be a list of JSON objects'),
         ('[5]', ' must be a list of JSON objects'),
         ('{not json', ' is not valid JSON: '),
-        pytest.param(TOO_DEEP, ' is nested too deep to read', id='nested too deep'),
+        pytest.param(TOO_DEEP, ' is not valid JSON: nested too deep to read', id='nested too deep'),
     ],
 )
 def test_a_variants_json_the_loader_cannot_use_is_refused_by_name(

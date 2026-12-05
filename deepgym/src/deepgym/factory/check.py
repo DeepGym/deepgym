@@ -14,7 +14,6 @@ change the result.
 from __future__ import annotations
 
 import ast
-import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +21,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 from deepgym.factory.approval import approval_check
+from deepgym.json_reading import read_json
 from deepgym.models import (
     REFERENCE_ACTIONS,
     REFERENCE_FILES,
@@ -93,7 +93,7 @@ def _metadata_check(env_dir: Path) -> tuple[EnvMetadata | None, QACheck]:
         details = 'metadata.json is missing; it needs at least {"name": "<env name>"}'
         return None, QACheck(name='metadata', status='fail', details=details)
     try:
-        metadata = EnvMetadata.model_validate(json.loads(path.read_text(encoding='utf-8')))
+        metadata = EnvMetadata.model_validate(read_json(path.read_text(encoding='utf-8')))
     except ValidationError as exc:
         errors = '; '.join(
             f'{".".join(map(str, error["loc"])) or "metadata"}: {error["msg"]}'

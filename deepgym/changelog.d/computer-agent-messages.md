@@ -1,3 +1,0 @@
-### Added
-
-- The computer agents record their model messages, as the API tool agents do. `AgentResult.messages` holds the system prompt, the task, each full response (Anthropic's summarized thinking, text, actions and usage) and each result sent back. Under `dg.trace` the first action of each reply carries the messages since the last step, and those no action followed, such as a closing answer, are the trace's `unattached_messages`, so a trace shows why each action was taken. A screenshot sent to the model is left out of the messages: it is the observation of the step before. Their traces now export as `--rows rl` rows, which skipped them. An OpenAI computer agent asks for no reasoning summary, so its responses hold no reasoning text.

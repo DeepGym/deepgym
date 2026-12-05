@@ -36,7 +36,8 @@ from deepgym.console.schemas import (
     TraceConflict,
 )
 from deepgym.models import RunResult, Trajectory
-from deepgym.traces import Trace, merge_copies
+from deepgym.traces import Trace, merge_copies, redact_trace
+from deepgym.traces.redacted import redact_trajectory
 
 # The total reward of an episode no step verifier graded is the sum of placeholder 0s the
 # session wrote for its steps: it is stored as recorded and read as none.
@@ -458,10 +459,12 @@ def record_episode(
     """
     store = EpisodeStore(db_path or DEFAULT_DB_PATH)
     if not isinstance(trajectory, Trace):
+        trajectory, result = redact_trajectory(trajectory, result)  # as a trace's events are
         episode = EpisodeCreate(environment=environment, trajectory=trajectory, result=result)
         return store.add(episode).id
     if result is not None:
         raise ValueError('A trace carries its own result; pass the trace alone')
+    trajectory = redact_trace(trajectory)  # stored as a trace file holds it
     episode = EpisodeCreate(
         environment=environment or trajectory.provenance.env.name or '',
         trajectory=trajectory.to_trajectory(),

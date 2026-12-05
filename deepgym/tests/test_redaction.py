@@ -5,7 +5,8 @@ import json
 
 import pytest
 
-from deepgym.redaction import redact_json, redact_output, redact_text, redactor
+from deepgym.json_redaction import redact_json, redact_output
+from deepgym.redaction import redact_text, redactor
 
 _KEY = 'sk-ant-api03-FAKE0fake1FAKE2fake3FAKE4fake5FAKE6fake7-xyzAA'
 _ENCODED = {
@@ -128,3 +129,39 @@ def test_duplicate_json_key_cannot_hide_a_key_from_the_stored_bytes(known: list[
     clean = redact_output(f'{line}\n{nested}\n', redactor(known))
     assert _KEY not in clean and _KEY[12:40] not in clean
     assert clean.count('[REDACTED]') == 2
+
+
+@pytest.mark.parametrize(
+    'found,written',
+    [
+        ('1000', '1e3'),
+        ('1000', '1000.0'),
+        ('49217366183', '49217366183.0'),
+        ('49217366183', '4.9217366183e10'),
+        ('4.9217366183e10', '49217366183'),
+        ('49217366183.0', '49217366183'),
+    ],
+)
+def test_a_found_number_is_hidden_in_a_json_line_however_either_is_spelled(found, written):
+    line = f'{{"type":"result","n":{written},"other":1001,"note":"fine"}}'
+    clean = redact_output(f'{line}\nplain\n', redactor([found]))
+    first, rest = clean.split('\n', 1)
+    assert json.loads(first) == {'type': 'result', 'n': '[REDACTED]', 'other': 1001, 'note': 'fine'}
+    assert rest == 'plain\n'
+
+
+def test_a_planted_small_number_does_not_blank_every_equal_number():
+    """`TOKEN=0.00000000` is found by its name, but a found number under 8 digits is only
+    hidden as written: the model cannot blank every 0 a step verifier reads in its output."""
+    result = '{"type":"result","is_error":false,"errors":0,"cost":0.0}'
+    clean = redact_output(f'TOKEN=0.00000000\n{result}\n', redactor([]))
+    assert clean == f'TOKEN=[REDACTED]\n{result}\n'
+
+
+@pytest.mark.parametrize(
+    'found',
+    ['49217366184', '3.00000000', '1e3'],  # another value; values of fewer than 8 digits
+)
+def test_a_number_that_holds_no_found_value_keeps_its_line_whole(found):
+    line = '{"type":"result","n":4.9217366183e10,"m":1000,"k":3}'
+    assert redact_output(line, redactor([found])) == line

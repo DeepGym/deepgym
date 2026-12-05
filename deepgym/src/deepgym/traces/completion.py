@@ -13,7 +13,7 @@ from deepgym.agents.providers import response_usage, stream_cut
 from deepgym.integrations.verl import extract_code
 from deepgym.models import Action, Environment, Observation, RunResult
 from deepgym.sandbox import error_result
-from deepgym.traces import Provenance, Trace, TraceMessage, TraceStep
+from deepgym.traces import Provenance, Trace, TraceMessage, TraceStep, redact_trace
 from deepgym.traces.schema import json_text
 
 if TYPE_CHECKING:
@@ -61,7 +61,8 @@ def grade_and_trace(
         prices: The model's rates, which give the step the cost of its usage.
 
     Returns:
-        The trace and its ``result``, the grade.
+        The trace, redacted as a trace file is (see :func:`redact_trace`), and its
+        ``result``, the grade, whole.
     """
     graded = answer.termination == 'completed'
     solution = extract_code(answer.text) if graded else ''
@@ -98,4 +99,4 @@ def grade_and_trace(
         usage_complete=usage is not None and not stream_cut(answer.response),
         finished_at=datetime.now(timezone.utc),
     )
-    return trace, grade
+    return redact_trace(trace), grade

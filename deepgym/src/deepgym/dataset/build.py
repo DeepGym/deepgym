@@ -74,6 +74,7 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 from deepgym.labels import PASS_MARK, Label, LabelSource, LabelValue, Name, current_labels
 from deepgym.models import SCORE_TOLERANCE
 from deepgym.passk import Band, task_difficulty
+from deepgym.traces.capture import redact_trace
 from deepgym.traces.schema import Trace, Usd, check_unique_ids, json_text, sha256_text
 
 Split = Literal['train', 'val', 'test']
@@ -237,7 +238,7 @@ class DatasetEntry(BaseModel):
 
     sha256: Sha256
     """SHA-256 of the trace as a whole-trace JSONL export writes it, the line without its
-    newline (``json_text(trace)``)."""
+    newline (``json_text(redact_trace(trace))``)."""
 
     passed: bool | None
     """Its verdict: the pooled human one, when a human judged it or a copy, else the
@@ -358,7 +359,8 @@ class Dataset(BaseModel):
 
     spec: DatasetSpec
     traces: tuple[Trace, ...] = Field(exclude=True, repr=False)
-    """The kept traces, by start time, then id."""
+    """The kept traces as given, by start time, then id; the entries describe them as an
+    export writes them, redacted (see :func:`deepgym.traces.redact_trace`)."""
 
     entries: dict[str, DatasetEntry]
     """Each kept trace by id."""
@@ -438,7 +440,11 @@ def build_dataset(
             some landed in val or test.
     """
     check_unique_ids(traces)
-    ordered = sorted(traces, key=lambda trace: (trace.provenance.started_at, trace.trace_id))
+    # Judged, grouped and hashed as an export writes them, and kept as given: the export
+    # redacts each once (see redact_trace), into the bytes hashed here.
+    given = {trace.trace_id: trace for trace in traces}
+    written = [redact_trace(trace) for trace in traces]
+    ordered = sorted(written, key=lambda trace: (trace.provenance.started_at, trace.trace_id))
     facts = _facts(ordered, spec, labels, episodes or {})
     marked: dict[str, DropReason | None] = {
         trace.trace_id: _marked(trace, spec, facts) for trace in ordered
@@ -482,7 +488,7 @@ def build_dataset(
         )
     return Dataset(
         spec=spec,
-        traces=tuple(kept),
+        traces=tuple(given[trace.trace_id] for trace in kept),
         entries=dict(sorted(entries.items())),
         dropped={
             reason: tuple(sorted(dropped[reason]))

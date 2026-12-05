@@ -8,12 +8,13 @@ import time
 from collections.abc import Sequence
 from typing import Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from deepgym.exceptions import DeepGymError, SessionClosedError, is_infrastructure_failure
 from deepgym.models import Action, Observation, RunResult, Trajectory
 from deepgym.session import Session, StepResult
 from deepgym.traces.capture import TracedSession
+from deepgym.traces.redacted import redact_trajectory
 from deepgym.traces.schema import TraceMessage, Usage, sum_usage
 
 logger = logging.getLogger(__name__)
@@ -147,10 +148,15 @@ class AgentResult(BaseModel):
     served_models: tuple[str | None, ...] = ()
     """API model identifier on each response, including missing identifiers."""
     messages: tuple[TraceMessage, ...] = ()
-    """Every model message as exchanged with the provider, for agents that record them (the
+    """Every model message exchanged with the provider, for agents that record them (the
     API tool and computer agents): the system prompt, the task, each full response with its
     usage, and each tool result, without screenshots. Complete however the run ended; empty
-    for other agents."""
+    for other agents. These agents redact it, ``final_text`` and ``error`` as one trace
+    event is redacted (see :meth:`.episode.Episode.result`); the session got the reply
+    whole."""
+    _replied: bool = PrivateAttr(default=False)
+    """Whether :meth:`BudgetTracker.result` gave the session ``final_text`` as the reply, as
+    the agents here have theirs given: :func:`play_episode` then gives it no copy."""
 
 
 @runtime_checkable
@@ -172,8 +178,10 @@ def play_episode(
     An agent that stopped through nothing the policy did (``provider_error``,
     ``setup_error``, ``model_mismatch``) gets no verdict, whichever agent it is; one cut
     short at a bound (:data:`CUT_SHORT`) is graded with ``truncated`` set. Its
-    ``final_text`` is the reply the final verifier reads (see :meth:`Session.reply`). The
-    caller closes *session*.
+    ``final_text`` is the reply the final verifier reads (see :meth:`Session.reply`), given
+    after any earlier reply, unless :meth:`BudgetTracker.result` already gave it: the agents
+    here give the whole reply that way, as their ``final_text`` is redacted. The caller
+    closes *session*.
 
     Args:
         session: An unstarted session, or a traced one to record the episode.
@@ -187,7 +195,7 @@ def play_episode(
     initial = session.start()
     result = agent.run(session, initial, task=task, budget=budget)
     reason = result.termination_reason
-    if result.final_text:  # any Agent, not only ours
+    if result.final_text and not result._replied:  # any Agent, not only ours
         session.reply(result.final_text)
     if reason in ('provider_error', 'setup_error', 'model_mismatch'):  # any Agent, not only ours
         session.abandon(reason, result.error or reason)
@@ -361,7 +369,8 @@ class BudgetTracker:
         not a 0. Under a TracedSession, usage no step took is recorded first (see
         :meth:`record_unattached`), so the trace's totals are the episode's. A *final_text*
         goes to the session as the agent's reply, for the final verifier to read (see
-        :meth:`Session.reply`).
+        :meth:`Session.reply`). The trajectory is a copy redacted as a trace's observations
+        are (see :func:`~deepgym.traces.redacted.redact_trajectory`).
         """
         self.record_unattached(session)
         if final_text:
@@ -370,8 +379,8 @@ class BudgetTracker:
             session.abandon(reason, error or reason)
         elif reason in CUT_SHORT:
             session.cut_short()
-        return AgentResult(
-            trajectory=session.trajectory.model_copy(deep=True),
+        result = AgentResult(
+            trajectory=redact_trajectory(session.trajectory)[0],
             usage=self.usage,
             cost=self.cost,
             termination_reason=reason,
@@ -381,6 +390,8 @@ class BudgetTracker:
             final_text=final_text,
             error=error,
         )
+        result._replied = bool(final_text)
+        return result
 
 
 def apply_action(

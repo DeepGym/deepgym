@@ -128,14 +128,18 @@ in the trace depends on the agent:
   partial CLI cost in `AgentResult.cost`, labelled incomplete, while the trace's cost
   total is null.
 - **Every result of `score()`:** the last is the verdict, with `has_verdict`, and earlier
-  ones stay in `prior_results`.
+  ones stay in `prior_results`. A trace holds their texts redacted (see
+  [Credentials in traces](#credentials-in-traces)); scores are kept as graded.
 - **The final reply:** `trace.final_reply` is the agent's
   [final reply](environments/sessions.md#grading-the-agents-reply) as the final verifier
   was given it at the last `score()`, so a task graded on the reply can be graded again
-  from its trace. It is the whole text, never cut; only tool credentials in it are
-  redacted, as they are in tool results. It is recorded before the grade, so a grade that
-  fails still leaves it. It is empty when the agent gave no reply, and null when none was
-  recorded: an episode never scored, or a single-turn attempt.
+  from its trace. It is the whole text, never cut, with tool credentials redacted as in
+  tool results. A trace also holds values that look like credentials redacted (see
+  [Credentials in traces](#credentials-in-traces)): the verifier reads them, so a reply
+  that held one cannot be graded again from the trace. It is recorded before the
+  grade, so a grade that fails still leaves it. It is empty when the agent gave no
+  reply, and null when none was recorded: an episode never scored, or a single-turn
+  attempt.
 - **The models that answered:** `provenance.agent.served_models` has the model ids the
   replies named, each once: an API agent's responses, or a CLI agent's output. A CLI
   agent's reply from another model than the one requested ends the episode with no
@@ -165,6 +169,91 @@ without the final reply, and 1.0 and 1.1 traces also without usage. A deepgym re
 before a schema version does not read its traces. Docker and Apple container report the
 image digest from the container, and Daytona from its snapshot; images Daytona builds,
 Modal, E2B and the local backend give a `digest_unavailable` reason instead.
+
+## Credentials in traces
+
+A trace file is redacted in one place, as each event is written (by `dg.trace()` and by
+`write_trace`), with the redaction the CLI agents use (`deepgym.redaction`): every value
+that looks like a credential becomes `[REDACTED]` in every key and every string of the
+event, for every agent, except the trace schema's own. Those are the field names of its
+models, values it types as a literal, an enum, a number or a time (a role, an action
+type), and what the framework itself sets: an event's name, schema version and trace id,
+the provenance's hashes, the agent's name and model, and a grade's sandbox id. Everything
+else is redacted, a case's id and a weight version included. A free-form field (a
+verifier's `metrics`, a step verifier's output, observation `metadata`, sampling
+settings) is data: its keys are redacted as well as its strings.
+
+- **Observation metadata:** the keys the session writes (`exit_code`, and for a CLI step
+  `stop_reason`, `cli_version`, `reasoning_effort`, `version_source`, `version_error`
+  and `web_search`) are the schema's own, so `TraceStep.exit_code` always reads its step.
+  `exit_code` and `web_search` are a number and a flag. `stop_reason`, `reasoning_effort`
+  and `version_source` are kept only when DeepGym defines the value (a termination reason,
+  a reasoning level, the version check), as an `error_type` is, and are replaced whole by
+  `[REDACTED]` otherwise; the session also drops a stop reason or effort the sandbox's
+  supervisor reports that is not one of those. The CLI's version and version error, which
+  the sandbox printed, are text. Any other metadata key is data.
+
+- **Verdicts:** a grade's `error_type` decides whether it has a verdict, so it is kept
+  when it is an error type DeepGym defines (the model-fault ones and those with no
+  verdict) and replaced whole by `[REDACTED]` otherwise: the verdict a trace reads back is
+  always the one graded.
+- **Every event validates:** a string that redaction would leave breaking its field's
+  constraint (a pattern or a length) is written as a placeholder that meets it.
+- **What is found:** a value written whole in one text, read after its JSON escapes: a
+  known token prefix (`sk-`, `ghp_`, `AKIA` and others), a URL password, a Bearer or
+  Authorization token, a private key, or a `.env` or config line whose name says secret
+  or whose value looks random. A found value has at least 8 characters. A key written
+  only in hex or base64, percent-escaped, or split over lines is not found, unless it is
+  the value of such a config line.
+- **Once a value is found:** it is replaced wherever it appears in the keys and strings
+  of that event and of every event written after it, the schema's own aside: bare, inside
+  a longer word, percent-escaped, in its hex and base64 forms, and split over lines. A
+  common word found as a value goes too: after a config line `sort_key: timestamp`, each
+  later `timestamp` in a text is `[REDACTED]`, while the field named `timestamp` stays.
+  Events already written are not redacted again, so a value written bare before the line
+  that reveals it stays in the file and in `tr.trace`.
+- **Provider payloads:** a message whose content is a JSON object, such as a model's full
+  response, is redacted as a free-form field, keys and strings, together with its raw
+  text, as a CLI's JSON output is: a value only the raw text shows (a `"name": "value"`
+  line of indented JSON) is found there and hidden in the payload too. A payload is
+  text, so its numbers are redacted as well, as are those of a JSON line of a CLI's
+  output: one that holds a found value, or equals a found value that is a number of
+  eight or more digits before the decimal point however either is written
+  (`4.9217366183e10` and `49217366183` alike), becomes the string `"[REDACTED]"`. A
+  smaller found number is only replaced as written, as a value shorter than eight
+  characters is: small numbers fill ordinary output, and a CLI step verifier reads the
+  redacted output, so a model that writes `TOKEN=0.00000000` must not blank every `0` in
+  it. The payload is written again as compact JSON when that changed it. Otherwise its
+  raw text is kept, redacted where only the raw text showed a value, which can leave it
+  no longer JSON. Content with a repeated key is not read as JSON (the parse would drop
+  a value), so it is redacted as text.
+- **Written whole:** a step's action, which a replay runs again exactly as the agent sent
+  it (a tool or computer call, a CLI command, a single-turn reply's graded code, or the
+  whole reply, key included, when it has no code fence), and screenshots, which are image
+  data that redaction cannot read and could only break.
+- **If redaction fails:** each key and string of that event it would redact is written as
+  `[REDACTED]`, so the recording and the grade go on, and a warning names the error's
+  type and how many it replaced, never what they held.
+- **Everything that leaves the run:** the same redaction also gives `tr.trace`,
+  `tr.trajectory` and every agent's `AgentResult.trajectory`, the API tool and
+  computer-use agents' `AgentResult.messages`, `final_text` and `error` (redacted as one
+  event), a trace or trajectory passed to `record_episode`, every export, and a dataset,
+  which is hashed as it is written. Only the provider and the verifier get raw text: the
+  model gets its own conversation back as it was, the session and the final verifier
+  read the reply whole, and `score()` returns the verifier's result
+  whole. So a reply that held such a value cannot be graded again from the trace.
+- **Claude Code and Codex:** their events and output are redacted as they arrive, each
+  event on its own, with the provider key (and Claude Code's workspace id) as well, and
+  the events again as one stream when the run ends (see
+  [Where the provider key goes](agent-harnesses.md#where-the-provider-key-goes)). Their
+  final reply is taken from each event as it arrives, so it is redacted on its own. The
+  final verifier reads it redacted: a task whose answer holds a value that looks like a
+  credential is graded on `[REDACTED]`. And a value found only in another event of the
+  run, such as a `.env` line a tool printed, stays bare in it, in `AgentResult.final_text`
+  and in the trace's final reply. Both are older than this redaction.
+
+Message token ids are numbers and are kept: a redacted message's token ids still encode
+what the model wrote.
 
 ## On disk
 

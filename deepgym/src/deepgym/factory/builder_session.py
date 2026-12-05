@@ -18,8 +18,9 @@ from pydantic import JsonValue
 from deepgym import __version__
 from deepgym.console import record_episode
 from deepgym.factory.build_store import BuildLog, session_events
+from deepgym.json_redaction import redact_json
 from deepgym.models import Action, MultiTurnEnvironment, Observation
-from deepgym.redaction import Scrub, redact_json
+from deepgym.redaction import Scrub
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, Trace, TraceStep
 from deepgym.traces.checkout import deepgym_checkout
 

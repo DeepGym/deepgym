@@ -38,8 +38,10 @@ from deepgym.models import (
     Trajectory,
     is_verdict,
 )
+from deepgym.redaction import redactor
 from deepgym.session import Session, StepResult
 from deepgym.tools import HttpTool
+from deepgym.traces.redacted import redact_trajectory, redacted_event
 from deepgym.traces.schema import (
     TRACE_SCHEMA_VERSION,
     Provenance,
@@ -109,6 +111,12 @@ class TracedSession:
     keeps everything recorded so far and marks the trace incomplete. The trace keeps
     its own copies of actions, observations and results, so changing the objects
     passed in or returned never changes it. Concurrent calls run one at a time.
+
+    The file is written redacted (see :func:`~deepgym.traces.redacted.redacted_event`):
+    in every key and string but the schema's own, every value that looks like a credential,
+    and any value found that way in an earlier event, is ``[REDACTED]``. :attr:`trace` and
+    :attr:`trajectory` are redacted the same way. The session, the final verifier and the
+    results :meth:`score` returns hold what the agent and the verifier wrote.
     """
 
     def __init__(
@@ -139,6 +147,7 @@ class TracedSession:
         self._file: TextIO | None = None
         self._session_closed = False
         self._lock = threading.Lock()
+        self._scrub = redactor((), carry=True)
 
     @property
     def step_count(self) -> int:
@@ -158,33 +167,41 @@ class TracedSession:
 
     @property
     def trajectory(self) -> Trajectory:
-        """Return a copy of the session trajectory for an agent's result."""
+        """Return a copy of the session trajectory for an agent's result, redacted as the
+        file's observations are (see :func:`~deepgym.traces.redacted.redact_trajectory`)."""
         with self._lock:
-            return self._session.trajectory.model_copy(deep=True)
+            return redact_trajectory(self._session.trajectory)[0]
 
     @property
     def trace(self) -> Trace:
-        """A copy of everything recorded so far."""
+        """A copy of everything recorded so far, redacted as the file holds it (see
+        :func:`redact_trace`)."""
         with self._lock:
             usage, cost_usd = sum_usage(self._unattached)
-            return Trace(
-                trace_id=self.trace_id,
-                task=self._env.task,
-                provenance=self._provenance,
-                initial_observation=self._initial,
-                steps=tuple(self._steps),
-                result=self._results[-1] if self._results else None,
-                prior_results=tuple(self._results[:-1]),
-                final_reply=self._final_reply,
-                error=self._error,
-                unattached_messages=tuple(self._unattached_messages),
-                unattached_usage=usage,
-                unattached_cost_usd=cost_usd,
-                usage_complete=self._usage_complete,
-                files_changed=self._files_changed,
-                files_unlisted=self._files_unlisted,
-                finished_at=self._finished_at,
-            ).model_copy(deep=True)
+            # ponytail: redacted again from the start, in write_trace's event order; it
+            # differs from the file only where the orders differ: a later grade's reply holds
+            # a value an earlier grade's texts revealed, or a step one that a listing failure
+            # at start revealed. Build it from the written records if that matters.
+            return redact_trace(
+                Trace(
+                    trace_id=self.trace_id,
+                    task=self._env.task,
+                    provenance=self._provenance,
+                    initial_observation=self._initial,
+                    steps=tuple(self._steps),
+                    result=self._results[-1] if self._results else None,
+                    prior_results=tuple(self._results[:-1]),
+                    final_reply=self._final_reply,
+                    error=self._error,
+                    unattached_messages=tuple(self._unattached_messages),
+                    unattached_usage=usage,
+                    unattached_cost_usd=cost_usd,
+                    usage_complete=self._usage_complete,
+                    files_changed=self._files_changed,
+                    files_unlisted=self._files_unlisted,
+                    finished_at=self._finished_at,
+                )
+            )
 
     def start(self) -> Observation:
         """Start the session and record its first observation.
@@ -594,10 +611,11 @@ class TracedSession:
         return self._file
 
     def _write(self, event: dict[str, object]) -> None:
-        """Append *event* to the trace file and flush it."""
+        """Append *event* to the trace file, redacted (see :func:`redacted_event`), and
+        flush it. Every event goes through here."""
         file = self._open()
         # ponytail: flush, not fsync: survives a crash or kill, not a power cut.
-        file.write(json_text(event) + '\n')
+        file.write(json_text(redacted_event(event, self._scrub)) + '\n')
         file.flush()
 
 
@@ -618,7 +636,19 @@ def load_trace(path: Path) -> Trace:
         pydantic.ValidationError: If a record doesn't match the trace schema.
     """
     head, records = _read_records(path)
-    rest = [_parse(path, line) for line in records]
+    return _trace_from(head, [_parse(path, line) for line in records], str(path))
+
+
+def redact_trace(trace: Trace) -> Trace:
+    """Return *trace* as :func:`write_trace` writes it: redacted (see
+    :func:`~deepgym.traces.redacted.redacted_event`), event by event in that order, so a
+    value found in one is hidden in every later one."""
+    head, *rest = _redacted_events(trace)
+    return _trace_from(head, rest, trace.trace_id)
+
+
+def _trace_from(head: dict, rest: list[object], source: str) -> Trace:
+    """The trace a start record *head* and the records after it hold."""
     fields = {key: head[key] for key in ('schema_version', 'trace_id', 'task', 'provenance')}
     fields['error'] = UNFINISHED
     steps = []
@@ -654,7 +684,7 @@ def load_trace(path: Path) -> Trace:
                 fields['error'] = event['error']
                 fields['finished_at'] = event['finished_at']
             case other:
-                raise DeepGymError(f'{path}: unknown trace event {other!r}')
+                raise DeepGymError(f'{source}: unknown trace event {other!r}')
     if results:
         fields['result'], fields['prior_results'] = results[-1], results[:-1]
     fields['unattached_usage'], fields['unattached_cost_usd'] = sum_usage(unattached)
@@ -758,7 +788,9 @@ def write_trace(trace: Trace, path: Path | None = None) -> Path:
     """Write an episode recorded some other way as a trace file, the inverse of load_trace.
 
     For an attempt with no live session to capture, such as one single-turn reply;
-    :class:`TracedSession` writes a session's trace as it runs.
+    :class:`TracedSession` writes a session's trace as it runs. The file is redacted as
+    TracedSession's is (see :func:`redacted_event`), so loading it back gives *trace* with
+    the values that look like credentials replaced.
 
     Args:
         trace: The finished trace.
@@ -771,6 +803,16 @@ def write_trace(trace: Trace, path: Path | None = None) -> Path:
         FileExistsError: If the file already exists; a trace never overwrites another.
     """
     path = path or traces_dir() / f'{trace.trace_id}.jsonl'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('x', encoding='utf-8') as file:
+        file.writelines(json_text(record) + '\n' for record in _redacted_events(trace))
+    return path
+
+
+def _redacted_events(trace: Trace) -> list[dict]:
+    """*trace*'s events in the order :func:`write_trace` writes them, each redacted (see
+    :func:`~deepgym.traces.redacted.redacted_event`) with the values found before it."""
+    scrub = redactor((), carry=True)
     head = trace.model_dump(include={'schema_version', 'trace_id', 'task', 'provenance'})
     reset = () if trace.initial_observation is None else (trace.initial_observation,)
     final_reply = () if trace.final_reply is None else (trace.final_reply,)
@@ -795,10 +837,7 @@ def write_trace(trace: Trace, path: Path | None = None) -> Path:
         *({'event': 'result', 'result': result} for result in grades),
         {'event': 'end', 'error': trace.error, 'finished_at': trace.finished_at},
     ]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('x', encoding='utf-8') as file:
-        file.writelines(json_text(event) + '\n' for event in events)
-    return path
+    return [redacted_event(event, scrub) for event in events]
 
 
 def is_trace_file(path: Path) -> bool:

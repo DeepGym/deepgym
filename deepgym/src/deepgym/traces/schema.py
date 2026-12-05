@@ -404,10 +404,12 @@ class Trace(BaseModel):
 
     final_reply: str | None = None
     """The agent's final reply as the final verifier was given it at the last ``score()``
-    (see ``Session.reply``), whole; only tool credentials in it are redacted, as in tool
-    results. A task graded on the reply can be graded again from it. Empty when the agent
-    gave no reply; None when none was recorded: an episode never scored, a single-turn
-    attempt (and in traces before schema 1.3)."""
+    (see ``Session.reply``), with its tool credentials redacted, as in tool results, and,
+    as every text of a trace, the values that look like credentials (see
+    ``docs/traces.md#credentials-in-traces``). A task graded on the reply can be graded
+    again from it, unless the reply held such a value. Empty when the agent gave no reply;
+    None when none was recorded: an episode never scored, a single-turn attempt (and in
+    traces before schema 1.3)."""
 
     error: str | None = None
     """What ended the episode early, if anything did."""

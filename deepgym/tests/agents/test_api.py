@@ -576,9 +576,14 @@ def test_lost_write_is_recorded_uncertain_and_never_retried(app, monkeypatch):
     assert result.termination_reason == 'completed'
 
 
-def _traced(app: App, path: Path) -> TracedSession:
-    """A traced local session of the loopback app's environment, written to *path*."""
-    env = app_env(app.url)
+def _traced(app: App, path: Path, **settings: object) -> TracedSession:
+    """A traced local session of the loopback app's environment (with *settings*), written
+    to *path*."""
+    return local_trace(app_env(app.url, **settings), path)
+
+
+def local_trace(env: MultiTurnEnvironment, path: Path) -> TracedSession:
+    """A traced local session of *env*, written to *path*."""
     provenance = Provenance(
         env=EnvFingerprint.of(env),
         agent=AgentMeta(name='api-tool', model='test'),

@@ -113,7 +113,11 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
   [agents](../agent-harnesses.md)): the last message of a Claude Code or Codex run, or the
   closing text of an API agent. An episode driven through `step()` gives its reply as the
   `content` of its `done` action, which also works in `reference_actions.json` and over
-  HTTP. `session.reply(text)` sets it directly. The last reply given counts.
+  HTTP. `session.reply(text)` sets it directly. The last reply given counts. Claude Code
+  and Codex hand over a reply taken from their redacted events, so a value in it that
+  looks like a credential reaches the verifier as `[REDACTED]` (see
+  [Credentials in traces](../traces.md#credentials-in-traces)); the API tool and
+  computer-use agents hand over theirs whole.
 - The file is always there, and empty when the agent gave no reply. So an agent that does
   nothing fails a task that needs an answer, as long as the verifier grades the reply: a
   check that only compares the sandbox with how setup left it passes an agent that did
@@ -128,7 +132,8 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
   has no verdict: the agent never touched the sandbox, so neither is its doing. A `done`
   action counts as an action, also when it carries the reply.
 - A [trace](../traces.md#what-a-trace-holds) keeps the reply as `trace.final_reply`, with
-  tool credentials redacted, so the task can be graded again from the trace.
+  tool credentials and values that look like credentials redacted, so the task can be
+  graded again from the trace unless the reply held such a value.
 - A step verifier does not get it.
 
 ## Step rewards and verdicts

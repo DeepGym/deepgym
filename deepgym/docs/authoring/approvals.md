@@ -41,7 +41,8 @@ tested. The folder must be self-contained: no symlinks, and no support files out
 - The lint warnings from `deepgym check`, under `lint` and marked `"advisory": true`:
   information for the reader, never evidence that the verifier isolates the solution.
 
-It is written once, read-only. Delete it to approve again.
+It is written once, read-only. Delete it to approve again. It never reaches the agent: a
+multi-turn or computer-use session leaves it out of the files the agent starts with.
 
 ## Checking an approved folder
 

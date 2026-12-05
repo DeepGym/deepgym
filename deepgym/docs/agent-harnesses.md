@@ -589,6 +589,13 @@ print(cli_install_command())  # npm install -g, both tested releases
 print({name: release.version for name, release in SUPPORTED_CLIS.items()})
 ```
 
+DeepGym names no E2B template by default. Build one from the repo's definition with
+`python scripts/build_e2b_cli_template.py NAME` (Node 22, Python 3, the sqlite3 CLI,
+util-linux and both CLIs at the tested releases), then pass NAME as the environment's
+`image`. Give each build a new name, so a recording still names the template it ran on.
+`deepgym-cli-agents-20261202`, the template the 2026-12-03 recordings ran on, has no sqlite3
+CLI: for a task that needs one, build a new template from this definition.
+
 To upgrade, change the version in that mapping, record sanitized stream fixtures
 under `tests/agents/fixtures/<command>/<version>/stream.jsonl` with capture
 provenance, run `python -m pytest tests/agents/test_cli_compat.py tests/agents/test_cli.py -q`,

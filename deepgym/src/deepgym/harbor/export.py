@@ -93,7 +93,10 @@ def export_environment(env: Environment | MultiTurnEnvironment, out_dir: Path) -
     for rel, content in files.items():
         path = task_dir / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding='utf-8')
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content, encoding='utf-8')
     return task_dir
 
 

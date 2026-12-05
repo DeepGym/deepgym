@@ -25,6 +25,7 @@ from pydantic import (
 )
 
 from deepgym.exceptions import InvalidScoreError
+from deepgym.file_content import FileContent
 from deepgym.tools import HttpTool
 
 logger = logging.getLogger(__name__)
@@ -620,8 +621,9 @@ class MultiTurnEnvironment(BaseModel):
     task: str
     """The task description / prompt presented to the agent."""
 
-    files: dict[str, str] = Field(default_factory=dict)
-    """Text files written into the work directory before setup (relative path -> content)."""
+    files: dict[str, FileContent] = Field(default_factory=dict)
+    """Files written into the work directory before setup (relative path -> content): text,
+    or bytes for a file that is not text (see :data:`~deepgym.file_content.FileContent`)."""
 
     setup_script: str = ''
     """Bash run in the work directory after files are written (start servers, open apps)."""

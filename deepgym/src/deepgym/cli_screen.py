@@ -20,7 +20,12 @@ A provider answers a wider burst on one key with rate-limit errors."""
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument('tasks', nargs='*', help='Registered task names or local task folders')
+    parser.add_argument(
+        'tasks',
+        nargs='*',
+        help='Registered task names, local task folders, or FILE.py:NAME for an environment '
+        "a Python file defines (the file's code runs)",
+    )
     parser.add_argument('--suite', help='Registered suite or family')
     parser.add_argument('--harbor', help='Harbor dataset directory or source')
     parser.add_argument('--agent', default='openai-completion', help='DeepGym agent harness name')

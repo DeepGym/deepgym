@@ -20,6 +20,39 @@ Pass registered names, a task directory, a directory of tasks, or a registered
 dataset name. `--suite` selects a registered family, type or difficulty.
 `--harbor` takes a local Harbor dataset or a source accepted by
 `deepgym harbor import`. Registry suites use the usual default variant (zero).
+
+An environment you define in Python needs no folder and no registration. Pass
+`FILE.py:NAME`, and the screen runs the file's code once and screens the `Environment` or
+`MultiTurnEnvironment` it names `NAME`. The file runs with its folder first on the import
+path, as under `python FILE.py`, but its `if __name__ == '__main__':` block does not run,
+and the neighbours it imports (the modules and packages beside it) are forgotten after it,
+so another file imports its own; a virtual environment kept in the same folder stays
+loaded. The file can live anywhere, and the report names the task by the file's full path
+and `NAME`. A relative `Path` in it is read from the folder you run the command in, so name
+a file beside it as `Path(__file__).with_name(...)`. For Claude Code or Codex, the
+environment boots an image with the CLIs (on E2B, a template you built, see
+[agent setup](agent-harnesses.md#upgrading-the-clis)) and allows CLI provider egress:
+
+```python
+# ~/private/envs.py
+from pathlib import Path
+
+from deepgym import MultiTurnEnvironment
+
+MY_TASK = MultiTurnEnvironment(
+    task='Find the order in shop.db whose total is wrong, and fix it.',
+    files={'shop.db': Path(__file__).with_name('shop.db')},
+    image='my-cli-template',  # the E2B template you built
+    cli_provider_egress=True,
+    final_verifier_code=Path(__file__).with_name('verifier.py').read_text(),
+)
+```
+
+```bash
+deepgym screen ~/private/envs.py:MY_TASK --agent claude-code --model "$CLAUDE_MODEL" \
+  --mode e2b --allow-model-credentials --attempts 8 --concurrency 4
+```
+
 The command checks the fit of every selected task and harness before sampling.
 
 | Task | Harness |

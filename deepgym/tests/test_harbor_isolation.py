@@ -42,6 +42,7 @@ _ENCODED = ('base64 /opt', base64.b64encode(_WORKSPACE).decode())
 _PASS = ('for name in reward.json', 'reward.txt\n1\n')
 _AS_AGENT = '/usr/bin/setpriv --reuid=997 --regid=997'
 _RUN_TESTS = '/bin/bash -c /tests/test.sh'
+_CHECK_START = 'case $line in'
 
 
 def _box(*answers: tuple[str, str], workdir: str = '/app', blocked: bool = True) -> FakeSandbox:
@@ -241,14 +242,17 @@ def test_grader_without_a_reward_returns_a_judged_failure_and_cleans_up() -> Non
 
 
 def test_offline_tasks_run_their_tests_in_the_offline_namespace(tmp_path: Path) -> None:
+    """The check that the tests can start runs as they do: offline only if they are."""
     online = _box(_PASS, blocked=False)
     grade(online, HarborTask.from_dir(HELLO), _WORKSPACE, '/app')
-    assert online.commands[_index(online, _RUN_TESTS)].startswith('/usr/bin/nsenter --net=')
+    for command in (_RUN_TESTS, _CHECK_START):
+        assert online.commands[_index(online, command)].startswith('/usr/bin/nsenter --net=')
 
     public = HarborTask.from_dir(HELLO).model_copy(update={'verifier_network': 'public'})
     box = _box(_PASS, blocked=False)
     grade(box, public, _WORKSPACE, '/app')
-    assert box.commands[_index(box, _RUN_TESTS)].startswith('/usr/bin/env -i ')
+    for command in (_RUN_TESTS, _CHECK_START):
+        assert box.commands[_index(box, command)].startswith('/usr/bin/env -i ')
 
 
 def test_shell_syntax_in_the_workdir_is_always_quoted(tmp_path: Path) -> None:

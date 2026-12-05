@@ -249,9 +249,14 @@ def make_verl_reward_fn(
         Callable taking a data batch dict and returning one score per output, or None
         for an output that got no verdict (its sandbox or verifier failed): leave that
         sample out of the loss and of its group's statistics. Like
-        :func:`compute_score`, it runs each response's last fenced code block.
+        :func:`compute_score`, it runs each response's last fenced code block. The share
+        without a verdict is watched (:class:`~deepgym.integrations.reward.MaskedRate`).
     """
+    # Imported here: deepgym.integrations.reward imports this module.
+    from deepgym.integrations.reward import MaskedRate
+
     _dg = dg or DeepGym(mode='auto')
+    masked = MaskedRate('verl batch reward function')
 
     def reward_fn(data_batch: dict) -> list[float | None]:
         """Score a verl data batch against the DeepGym environment.
@@ -270,6 +275,7 @@ def make_verl_reward_fn(
             raise ValueError('Token ID inputs not yet supported. Pass decoded strings.')
         solutions = [extract_code(output) for output in outputs]
         batch = _dg.run_batch(env, solutions, max_parallel=min(len(outputs), 32))
+        masked.record_batch(batch, outputs)
         return [r.score if r.has_verdict else None for r in batch.results]
 
     return reward_fn

@@ -241,7 +241,10 @@ with any exit code but 0, 1 and 2, whatever reward it wrote: the agent's code ca
 the submission is restored, DeepGym checks on the clean grader that `test.sh` can start:
 the program its `#!` line names, and any program `/usr/bin/env` runs from it, must be
 there, found with the very variables `test.sh` gets (so a program only on a PATH entry in
-the work directory, which `test.sh` doesn't get, is missing). If not, the task is broken and the run has no verdict. If it can start there, a
+the work directory, which `test.sh` doesn't get, is missing). When the task's verifier has
+no network, the check runs in the same offline network namespace as `test.sh`, so a
+namespace that fails there is caught too. If the check fails, the task is broken and the
+run has no verdict. If it can start there, a
 later failure to start (the submission took away a program in the work directory) is the
 agent's doing, a judged zero by its exit code. If `test.sh` exceeds its time
 limit, the submission receives zero with `error_type='solution_timeout'`. When the tests

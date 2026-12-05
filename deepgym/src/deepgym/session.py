@@ -1697,12 +1697,13 @@ class Session:
         except SandboxDiedError as exc:
             if not acted:
                 return error_result(exc, self.sandbox_id)
-            return failure_result(exc, self.sandbox_id)
+            return self._failure(exc)
         except VerifierUploadError as exc:
             if not acted:
                 raise VerifierError(str(exc)) from exc
-            return failure_result(exc, self.sandbox_id)
+            return self._failure(exc)
         except Exception as exc:
+            # The clock is read once: a second read could fall on the other side of the line.
             if acted and self._ran_out_the_clock(exc):
                 return failure_result(exc, self.sandbox_id, exhausted=True)
             raise
@@ -2067,7 +2068,8 @@ class Session:
 
     def _failure(self, exc: BaseException) -> RunResult:
         """The result of an episode that *exc* ended once the agent had acted (see
-        :func:`failure_result`): a failed step, or a failed stop of the agent's processes."""
+        :func:`failure_result`): a failed step, a failed stop of the agent's processes, or
+        a final verifier whose sandbox died or whose upload failed."""
         return failure_result(exc, self.sandbox_id, exhausted=self._ran_out_the_clock(exc))
 
     def _ran_out_the_clock(self, exc: BaseException) -> bool:

@@ -12,7 +12,8 @@ restore and used by the check that it can start too: the image's PATH entries th
 resolved in the grader, lie outside the work directory; HOME;
 the image's locale and TERM; and the task's ``[verifier].env``. Nothing else from the
 image reaches it, so no startup variable (BASH_ENV, PYTHONSTARTUP, ...) can name a file
-the agent left in the work directory.
+the agent left in the work directory. The check runs in the offline network namespace
+too when the task's verifier has no network, as tests/test.sh does.
 
 Reward precedence follows Harbor: reward.json wins over reward.txt, and both must be
 written during this run, since the folder is emptied first. Tests usually run the agent's
@@ -65,18 +66,24 @@ def can_start(first_line: str) -> str:
     )
 
 
-def _check_tests_start(backend: SandboxBackend, task: HarborTask, env: dict[str, str]) -> None:
+def _check_tests_start(
+    backend: SandboxBackend, task: HarborTask, env: dict[str, str], *, offline: bool
+) -> None:
     """Check that tests/test.sh can start on the clean grader, before any of the agent's
-    files are there, as it will run: as root, with *env*, the very variables it gets.
-    Nothing the agent wrote can change the answer, so if it can start here, a later
-    failure to start is the agent's doing, the agent's 0 by its exit code.
+    files are there, as it will run: as root, with *env*, the very variables it gets, in
+    the offline network namespace if *offline*. Nothing the agent wrote can change the
+    answer, so if it can start here, a later failure to start is the agent's doing, the
+    agent's 0 by its exit code.
 
     Raises:
         VerifierError: If it can't start: the task is broken.
     """
     first_line = task.tests['test.sh'].split(b'\n', 1)[0].decode('utf-8', 'replace')
-    if backend.exec_root(can_start(first_line), 60, offline=False, env=env).exit_code:
-        raise VerifierError(f'{TESTS_DIR}/test.sh can not start: its "#!" program is missing')
+    check = backend.exec_root(can_start(first_line), 60, offline=offline, env=env)
+    if check.exit_code:
+        # The check itself prints nothing; output is from what it ran under (a namespace, say).
+        why = check.output.strip() or 'its "#!" program is missing'
+        raise VerifierError(f'{TESTS_DIR}/test.sh can not start: {why}')
 
 
 def grade(sandbox: Sandbox, task: HarborTask, workspace: bytes, workdir: str) -> ExecutionResult:
@@ -116,7 +123,8 @@ def grade(sandbox: Sandbox, task: HarborTask, workspace: bytes, workdir: str) ->
             _stage_tests(sandbox, backend, task, preserve_baked=True)
         # Built once, on the clean grader: the start check and tests/test.sh get the same.
         env = _test_env(backend, task, image, workdir, *(source for source, _ in artifacts or ()))
-        _check_tests_start(backend, task, env)
+        offline = task.verifier_network == 'no-network'
+        _check_tests_start(backend, task, env, offline=offline)
         try:
             backend.restore_workdir(workspace, artifacts=artifacts, artifact_workdir=workdir)
         except ActionError as exc:
@@ -126,13 +134,15 @@ def grade(sandbox: Sandbox, task: HarborTask, workspace: bytes, workdir: str) ->
             )
         if not dedicated:
             _stage_tests(sandbox, backend, task, preserve_baked=False)
-        return _run_tests(backend, task, env)
+        return _run_tests(backend, task, env, offline=offline)
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the grade.
 
 
-def _run_tests(backend: SandboxBackend, task: HarborTask, env: dict[str, str]) -> ExecutionResult:
-    """Run tests/test.sh on the restored submission and read its reward.
+def _run_tests(
+    backend: SandboxBackend, task: HarborTask, env: dict[str, str], *, offline: bool
+) -> ExecutionResult:
+    """Run tests/test.sh on the restored submission, offline if *offline*, and read its reward.
 
     Before it starts, a failure is ours, with no verdict: the reward folder is emptied, so
     only what test.sh writes counts. Once it has started on the submission, whose code it
@@ -144,7 +154,6 @@ def _run_tests(backend: SandboxBackend, task: HarborTask, env: dict[str, str]) -
     Raises:
         SandboxError: If the reward folder can't be emptied, or the provider fails.
     """
-    offline = task.verifier_network == 'no-network'
     cleared = backend.exec_trusted(f'rm -rf {REWARD_DIR} && mkdir -p {REWARD_DIR}', timeout=60)
     if cleared.exit_code != 0:
         raise SandboxError(f'Could not empty {REWARD_DIR}: {cleared.output}')

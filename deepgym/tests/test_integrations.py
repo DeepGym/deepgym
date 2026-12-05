@@ -5,6 +5,7 @@ import logging
 import math
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
@@ -18,6 +19,7 @@ from deepgym.async_core import AsyncDeepGym
 from deepgym.core import DeepGym, build_batch_result
 from deepgym.exceptions import InvalidScoreError, NoVerdictError, SandboxError, VerifierError
 from deepgym.exceptions import TimeoutError as DeepGymTimeout
+from deepgym.harbor import HarborEnvironment, HarborTask
 from deepgym.integrations import axolotl, openrlhf
 from deepgym.integrations import verl as verl_module
 from deepgym.integrations.dapo import (
@@ -48,6 +50,10 @@ from deepgym.integrations.verl import (
 )
 from deepgym.models import BatchResult, Environment, RunResult
 from deepgym.sandbox import error_result
+from deepgym.sandboxes import ExecResult
+from tests.test_harbor import HELLO
+from tests.test_harbor_isolation import _ENCODED, _box
+from tests.test_harbor_isolation import _PASS as _HARBOR_PASS
 
 ENVS_DIR = Path(__file__).resolve().parent.parent / 'src' / 'deepgym' / 'envs'
 REVERSE_DIR = ENVS_DIR / 'reverse_string'
@@ -535,6 +541,10 @@ _MASKING_REWARD_FNS = {
         _TRL,
         lambda outs: axolotl.row_reward_fn(outs, data_source=['coin_change'] * len(outs)),
     ),
+    'verl_reward_fn': (
+        'verl batch reward function',
+        lambda outs: make_verl_reward_fn(MIXED, _OutageClient())({'responses': outs}),
+    ),
 }
 
 
@@ -579,6 +589,39 @@ def test_reward_fns_warn_when_too_many_samples_get_no_verdict(
 
     assert rewards == [None if output == 'down' else 1.0 for output in outputs]
     assert f'{source}: 10 of the last {MASKED_BATCH} samples got no verdict' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'score',
+    [
+        lambda env, dg: RewardFunction(env, dg)(['echo ok']),
+        lambda env, dg: make_verl_reward_fn(env, dg)({'responses': ['echo ok']}),
+    ],
+    ids=['RewardFunction', 'verl_reward_fn'],
+)
+def test_a_teardown_without_a_verdict_counts_as_masked(
+    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, score: Callable
+) -> None:
+    """The provider drops the connection while Harbor's agent phase stops the agent's
+    processes: no verdict, and the masked-rate warning counts it."""
+    agent, grader = _box(_ENCODED), _box(_HARBOR_PASS)
+    agent_exec = agent.exec
+
+    def outage(command: str, **kwargs: object) -> ExecResult:
+        if 'kill -9 -1' in command:
+            raise ConnectionError('provider connection reset')
+        return agent_exec(command, **kwargs)
+
+    monkeypatch.setattr(agent, 'exec', outage)
+    boxes = iter((agent, grader))
+    monkeypatch.setattr(local_dg, 'open_sandbox', lambda env: next(boxes))
+    counted: list[bool] = []
+    monkeypatch.setattr(
+        MaskedRate, 'record', lambda self, *, masked, length=None: counted.append(masked)
+    )
+
+    assert score(HarborEnvironment.from_task(HarborTask.from_dir(HELLO)), local_dg) == [None]
+    assert counted == [True]
 
 
 OPENRLHF_CONTEXT = '<|im_start|>user\n' + 'Strings are sequences of characters. ' * 12

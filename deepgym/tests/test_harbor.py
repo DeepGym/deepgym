@@ -28,7 +28,7 @@ from deepgym.harbor import (
     register_tasks,
     task_dirs,
 )
-from deepgym.harbor.grading import reward_result
+from deepgym.harbor.reward_file import reward_result
 from deepgym.harbor.task import HARNESS_PATHS
 from deepgym.qa import QACheck, run_qa
 from deepgym.registry import list_environments, load_environment, register_benchmark

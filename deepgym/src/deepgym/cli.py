@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='deepgym',
-        description='DeepGym — managed RL training and evaluation infrastructure',
+        description='DeepGym: managed RL training and evaluation infrastructure',
     )
     parser.add_argument('--version', action='version', version=f'deepgym {__version__}')
     sub = parser.add_subparsers(dest='command', required=True)

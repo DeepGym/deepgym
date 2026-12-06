@@ -12,7 +12,7 @@ import pytest
 from deepgym.core import DeepGym
 from deepgym.harbor import HarborEnvironment, HarborTask
 from deepgym.harbor.agent import AgentRun
-from deepgym.harbor.grading import reward_result
+from deepgym.harbor.reward_file import reward_result
 from deepgym.harbor.task import pack_files
 from deepgym.qa import QAOptions, run_qa
 from deepgym.sandbox import ExecutionResult

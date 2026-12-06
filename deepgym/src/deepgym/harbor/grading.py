@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import math
 import shlex
-import statistics
 
 from deepgym.exceptions import (
     ActionError,
@@ -35,9 +34,9 @@ from deepgym.exceptions import (
     TimeoutError,
     VerifierError,
 )
+from deepgym.harbor.reward_file import read_reward_command, reward_result
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask, pack_files
-from deepgym.json_reading import read_json
-from deepgym.models import SCORE_TOLERANCE, VerifierResult, checked_score
+from deepgym.models import VerifierResult
 from deepgym.sandbox import (
     ExecutionResult,
     _judged_zero,
@@ -53,36 +52,61 @@ _TESTS_ARCHIVE = f'{STAGING_DIR}/tests.tgz'
 # Image variables tests/test.sh may see, read before the restore with shell builtins.
 _PASSED_ON = ('PATH', 'LANG', 'LC_ALL', 'TERM')
 _IMAGE_ENV = "printf '%s\\0' " + ' '.join(f'"${{{name}-}}"' for name in _PASSED_ON)
-
-
-def can_start(first_line: str) -> str:
-    """Shell that exits 0 only if a test.sh whose first line is *first_line* can start:
-    bash runs a file without "#!" itself; with one, the program it names must be there,
-    and so must a program /usr/bin/env runs (found on PATH, or named by its path)."""
-    return (
-        f'set -f; line={shlex.quote(first_line)}; case $line in "#!"*) '
-        'set -- ${line#??}; test -x "$1" || exit 1; case $1 in */env) shift; '
-        '[ "$1" != -S ] || shift; [ $# -eq 0 ] || command -v -- "$1" > /dev/null;; esac;; esac'
-    )
+# tests/test.sh's first line alone, uploaded here, then copied into a fresh file that mktemp
+# makes from this template next to where test.sh will be (see _check_tests_start).
+_FIRST_LINE = f'{STAGING_DIR}/test.sh-first-line'
+_START_PROBE = f'{TESTS_DIR}/.test.sh-start-check.XXXXXX'
+# Seconds the start check may run. A probe starts in 1.8 to 11 ms; only an env line with no
+# program to run (env runs the file itself, over and over) or an installer launcher gets near.
+_START_TIMEOUT = 60
 
 
 def _check_tests_start(
-    backend: SandboxBackend, task: HarborTask, env: dict[str, str], *, offline: bool
+    sandbox: Sandbox,
+    backend: SandboxBackend,
+    task: HarborTask,
+    env: dict[str, str],
+    *,
+    offline: bool,
 ) -> None:
     """Check that tests/test.sh can start on the clean grader, before any of the agent's
-    files are there, as it will run: as root, with *env*, the very variables it gets, in
-    the offline network namespace if *offline*. Nothing the agent wrote can change the
-    answer, so if it can start here, a later failure to start is the agent's doing, the
-    agent's 0 by its exit code.
+    files are there, by letting Linux read its "#!" line: a file holding just that line
+    runs from where test.sh will be (a noexec mount counts too) as test.sh will run: as
+    root, with *env*, the very variables it gets, in the offline network namespace if
+    *offline*, with stdin empty. An empty script exits 0 under every real interpreter; an
+    odd one that fails on it errs to no verdict, never to a 0, and QA's reference run
+    flags it. Bash runs a file without "#!" itself, so nothing runs then. Nothing the
+    agent wrote can change the answer, so if it can start here, a later failure to start
+    is the agent's doing, the agent's 0 by its exit code.
 
     Raises:
-        VerifierError: If it can't start: the task is broken.
+        VerifierError: If it can't start, or never ends (env with no program to run runs
+            the file itself, over and over): the task is broken.
     """
-    first_line = task.tests['test.sh'].split(b'\n', 1)[0].decode('utf-8', 'replace')
-    check = backend.exec_root(can_start(first_line), 60, offline=offline, env=env)
+    first_line = task.tests['test.sh'].split(b'\n', 1)[0]
+    if not first_line.startswith(b'#!'):
+        return
+    sandbox.upload(first_line + b'\n', _FIRST_LINE)
+    # A new file mktemp makes, so the probe never replaces a task's file or follows a link.
+    made = backend.exec_trusted(
+        f'mkdir -p {TESTS_DIR} && probe=$(mktemp {_START_PROBE}) && cat {_FIRST_LINE} > "$probe"'
+        f' && rm -f {_FIRST_LINE} && chmod +x "$probe" && echo "$probe"',
+        timeout=60,
+    )
+    if made.exit_code:  # tests/test.sh never runs, and the grader goes with the grade
+        raise SandboxError(f'Could not write the start check: {made.output}')
+    probe = shlex.quote(made.output.strip())
+    try:
+        check = backend.exec_root(f'{probe} < /dev/null', _START_TIMEOUT, offline=offline, env=env)
+    except TimeoutError as exc:
+        raise VerifierError(
+            f'{TESTS_DIR}/test.sh can not start: its "#!" line did not end within '
+            f'{_START_TIMEOUT} s'
+        ) from exc
+    finally:
+        backend.exec_trusted(f'rm -f {probe}', timeout=60)  # also ends a loop of execs
     if check.exit_code:
-        # The check itself prints nothing; output is from what it ran under (a namespace, say).
-        why = check.output.strip() or 'its "#!" program is missing'
+        why = check.output.strip() or f'its "#!" program is missing or failed ({check.exit_code})'
         raise VerifierError(f'{TESTS_DIR}/test.sh can not start: {why}')
 
 
@@ -124,7 +148,7 @@ def grade(sandbox: Sandbox, task: HarborTask, workspace: bytes, workdir: str) ->
         # Built once, on the clean grader: the start check and tests/test.sh get the same.
         env = _test_env(backend, task, image, workdir, *(source for source, _ in artifacts or ()))
         offline = task.verifier_network == 'no-network'
-        _check_tests_start(backend, task, env, offline=offline)
+        _check_tests_start(sandbox, backend, task, env, offline=offline)
         try:
             backend.restore_workdir(workspace, artifacts=artifacts, artifact_workdir=workdir)
         except ActionError as exc:
@@ -230,54 +254,3 @@ def _test_env(
         **task.verifier_env,
         'PATH': resolve_outside(backend, image.get('PATH', ''), *submitted),
     }
-
-
-def read_reward_command(directory: str) -> str:
-    """Shell that prints the reward file's name, then its contents; ``none`` if missing.
-
-    reward.json wins over reward.txt, as in Harbor (see the module docstring).
-    """
-    folder = shlex.quote(directory)
-    return (
-        f'for name in reward.json reward.txt; do if [ -f {folder}/"$name" ]; then '
-        f'echo "$name"; cat {folder}/"$name"; exit $?; fi; done; echo none'
-    )
-
-
-def reward_result(listing: str, tests: ExecResult) -> VerifierResult:
-    """Turn the output of :func:`read_reward_command` into a verifier result.
-
-    reward.txt holds one number. reward.json maps labels to numbers: its ``reward`` is
-    the score if present, else the mean of all of them, and each becomes a reward component.
-
-    Raises:
-        InvalidScoreError: If the score isn't a finite number in [0, 1].
-        VerifierError: If tests/test.sh wrote no reward, or an unreadable one.
-    """
-    name, _, body = listing.partition('\n')
-    components: dict[str, float] | None = None
-    try:
-        if name == 'reward.txt':
-            score = float(body)
-        elif name == 'reward.json':
-            components = {str(key): float(value) for key, value in read_json(body).items()}
-            score = (
-                components['reward']
-                if 'reward' in components
-                else statistics.fmean(components.values())
-            )
-        else:
-            raise VerifierError(
-                f'tests/test.sh wrote no reward (exit {tests.exit_code}): {tests.output}'
-            )
-    # OverflowError: a whole number too large for a float, or a mean of values that overflows.
-    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
-        raise VerifierError(f'Unreadable {name}: {body!r}') from exc
-    score = checked_score(score)
-    return VerifierResult(
-        score=score,
-        passed=score >= 1 - SCORE_TOLERANCE,
-        details=f'{name}: {score:g} (tests/test.sh exit {tests.exit_code})',
-        reward_components=components,
-        metrics={'tests_exit_code': tests.exit_code},
-    )

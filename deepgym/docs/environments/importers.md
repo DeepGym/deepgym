@@ -239,12 +239,13 @@ read that fails or times out (on a huge file the tests left, say), and a test ru
 with any exit code but 0, 1 and 2, whatever reward it wrote: the agent's code can end it so
 (pytest exits 3 to 5 on an internal error, a usage error or no tests collected). Before
 the submission is restored, DeepGym checks on the clean grader that `test.sh` can start:
-the program its `#!` line names, and any program `/usr/bin/env` runs from it, must be
-there, found with the very variables `test.sh` gets (so a program only on a PATH entry in
-the work directory, which `test.sh` doesn't get, is missing). When the task's verifier has
-no network, the check runs in the same offline network namespace as `test.sh`, so a
-namespace that fails there is caught too. If the check fails, the task is broken and the
-run has no verdict. If it can start there, a
+a file holding only its `#!` line runs from `/tests` as `test.sh` will, with the very
+variables `test.sh` gets (so a program only on a PATH entry in the work directory, which
+`test.sh` doesn't get, is missing), and must exit 0. An empty script exits 0 under every
+usual interpreter. When the task's verifier has no network, the check runs in the same
+offline network namespace as `test.sh`, so a namespace that fails there is caught too. If
+the check fails or runs past 60 seconds, the task is broken and the run has no verdict.
+If it can start there, a
 later failure to start (the submission took away a program in the work directory) is the
 agent's doing, a judged zero by its exit code. If `test.sh` exceeds its time
 limit, the submission receives zero with `error_type='solution_timeout'`. When the tests

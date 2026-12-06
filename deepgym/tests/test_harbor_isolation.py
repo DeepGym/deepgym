@@ -42,13 +42,15 @@ _ENCODED = ('base64 /opt', base64.b64encode(_WORKSPACE).decode())
 _PASS = ('for name in reward.json', 'reward.txt\n1\n')
 _AS_AGENT = '/usr/bin/setpriv --reuid=997 --regid=997'
 _RUN_TESTS = '/bin/bash -c /tests/test.sh'
-_CHECK_START = 'case $line in'
+_PROBE = ('mktemp /tests/.test.sh-start-check', '/tests/.test.sh-start-check.AbC123')
+_CHECK_START = f'{_PROBE[1]} < /dev/null'
 
 
 def _box(*answers: tuple[str, str], workdir: str = '/app', blocked: bool = True) -> FakeSandbox:
-    """A fake sandbox whose setup reports the session users and *workdir* as its realpath."""
+    """A fake sandbox whose setup reports the session users and *workdir* as its realpath,
+    and whose mktemp names the start check's file."""
     users = ('useradd', f'{_IDS}\n{workdir}')
-    return FakeSandbox(network_blocked=blocked, answers=[users, *answers])
+    return FakeSandbox(network_blocked=blocked, answers=[users, _PROBE, *answers])
 
 
 def _inner(command: str) -> str:

@@ -8,14 +8,20 @@ from deepgym.sandboxes.daytona.sandbox import (
     snapshot_digest,
     sweep_labelled,
 )
+from deepgym.sandboxes.daytona.windows import WindowsSandbox
+from deepgym.sandboxes.daytona.windows_desktop import WindowsDesktop
+from deepgym.sandboxes.daytona.windows_snapshot import save_snapshot
 
 __all__ = [
     'DaytonaDesktop',
     'DaytonaSandbox',
+    'WindowsDesktop',
+    'WindowsSandbox',
     'cleanup_sandbox',
     'create_params',
     'create_sandbox',
     'is_timeout',
+    'save_snapshot',
     'snapshot_digest',
     'sweep_labelled',
 ]

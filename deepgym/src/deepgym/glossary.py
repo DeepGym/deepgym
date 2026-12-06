@@ -39,6 +39,17 @@ MODEL_FAULT_WORDS: dict[str, str] = {
         "The agent's solution crashed, or broke the verifier once its output was read. That is "
         "the agent's own fault, so the episode was graded as a fail."
     ),
+    'desktop_action_failure': (
+        'A click, key or screenshot failed on a Windows desktop after the agent had acted. The '
+        'agent is an administrator there and can break the desktop, so the episode was '
+        'graded as a fail.'
+    ),
+    'capture_provider_failure': (
+        "The sandbox provider failed while the agent's work was taken off a Windows desktop "
+        'or unpacked for the verifier, after the agent had acted. The agent is an '
+        'administrator on that desktop, and the archive unpacked is its own, so either may '
+        'be why, and the episode was graded as a fail.'
+    ),
 }
 """What each error type of ``MODEL_FAULT_ERRORS`` means on a result with a verdict."""
 

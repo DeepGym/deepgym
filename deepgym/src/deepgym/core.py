@@ -34,10 +34,16 @@ from deepgym.sandbox import (
     run_judge_in_sandbox,
 )
 from deepgym.sandboxes import PROVIDERS, Provider, Sandbox, check_provider, open_sandbox
-from deepgym.sandboxes.daytona import DaytonaDesktop, DaytonaSandbox
+from deepgym.sandboxes.daytona import (
+    DaytonaDesktop,
+    DaytonaSandbox,
+    WindowsDesktop,
+    WindowsSandbox,
+)
 from deepgym.session import LocalBackend, SandboxBackend, Session, run_episode
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, TracedSession
 from deepgym.traces.checkout import deepgym_checkout
+from deepgym.windows_session import WindowsBackend
 
 logger = logging.getLogger(__name__)
 
@@ -202,8 +208,15 @@ class DeepGym:
             An unstarted Session. Call start(), then step() until done, then score().
 
         Raises:
+            IncompatibleTaskError: If *env* runs on Windows and this client isn't on Daytona.
             SandboxError: If the sandbox cannot be created.
         """
+        if env.os == 'windows':
+            if self._daytona is None:
+                raise IncompatibleTaskError(f'Windows desktops need Daytona, not {self.backend}')
+            box = WindowsSandbox(self._daytona, env)
+            desktop = WindowsDesktop(box, env.timeout_per_step, env.setup_timeout)
+            return Session(env, WindowsBackend(box, desktop, self._daytona))
         if self._provider:
             egress = CLI_EGRESS_HOSTS if env.cli_provider_egress else ()
             return Session(env, SandboxBackend(open_sandbox(self._provider, env.image, egress)))

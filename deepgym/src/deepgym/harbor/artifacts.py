@@ -134,7 +134,7 @@ def unpack(artifacts: Selections, stream: BinaryIO, stage: Path) -> None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.extractfile(item) as content, target.open('xb') as output:
                     shutil.copyfileobj(content, output)
-                target.chmod(0o755 if item.mode & 0o111 else 0o644)
+                target.chmod(0o755 if item.mode & 0o100 else 0o644)  # as tarfile.data_filter
             else:
                 raise ValueError(f'invalid artifact member type: {path}')
 

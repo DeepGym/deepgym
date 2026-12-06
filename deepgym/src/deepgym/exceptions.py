@@ -53,6 +53,10 @@ _SANDBOX_GONE_ERRORS = (('e2b.exceptions', ('SandboxNotRunningException',)),)
 e2b raises one with the dropped connection that led it to check as its cause.
 """
 
+_PROVIDER_RECORD_ERRORS = (('daytona', ('DaytonaSpotEvictedError', 'DaytonaQueueTimeoutError')),)
+"""Exception classes, by module, of a provider's own record saying it stopped the sandbox (it
+evicted it, or timed it out in its queue): see ``DaytonaSandbox._raise_if_stopped``."""
+
 
 class DeepGymError(Exception):
     """Base exception for all DeepGym errors."""
@@ -97,6 +101,30 @@ class SandboxExpiredError(SandboxError):
     :func:`deepgym.session.failure_result`)."""
 
 
+class AgentReachableError(SandboxError):
+    """Raise, chained to what failed, when a call fails that the agent may have made fail: on
+    a Windows desktop, where it is an administrator and can break the provider's daemon, or
+    hand the grader the archive it unpacks (see :class:`~deepgym.windows_session.WindowsBackend`).
+
+    It counts as what failed does (see :func:`is_infrastructure_failure`), but for a provider
+    failure once the agent acted: that is the agent's judged 0 named ``kind`` (see
+    :class:`PolicyProviderError`), unless the provider's own records prove it
+    (:func:`provider_proven`).
+    """
+
+    kind = 'desktop_action_failure'
+
+
+class PolicyProviderError(SandboxError):
+    """Raise when a provider failure under an :class:`AgentReachableError` is charged to the
+    agent: its judged 0, named ``kind``. No cause is chained to it, so neither
+    :func:`is_infrastructure_failure` nor the agents read it as the provider's."""
+
+    def __init__(self, message: str, kind: str = AgentReachableError.kind) -> None:
+        super().__init__(message)
+        self.kind = kind  # pickle sets it back after building one from the message alone
+
+
 class TimeoutError(DeepGymError):
     """Raise when execution exceeds the configured timeout."""
 
@@ -135,6 +163,8 @@ def error_type_for(exc: BaseException) -> str:
         return 'timeout'
     if isinstance(exc, InvalidScoreError):
         return 'invalid_score'
+    if isinstance(exc, PolicyProviderError):
+        return exc.kind
     if isinstance(exc, SandboxError):
         return 'sandbox_error'
     if isinstance(exc, IncompatibleTaskError):
@@ -173,6 +203,18 @@ def is_infrastructure_failure(exc: BaseException) -> bool:
             return True
         status = _status_code(exc)
         if status is not None and is_provider_fault_status(status):
+            return True
+        exc = exc.__cause__
+    return False
+
+
+def provider_proven(exc: BaseException) -> bool:
+    """Return True if the provider's own record, which no code in the sandbox can fake, says
+    it stopped the sandbox (evicted it, or timed it out in its queue), anywhere along *exc*'s
+    ``__cause__`` chain."""
+    proven = _loaded(_PROVIDER_RECORD_ERRORS)
+    while exc is not None:
+        if isinstance(exc, proven):
             return True
         exc = exc.__cause__
     return False

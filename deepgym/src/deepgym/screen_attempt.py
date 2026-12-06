@@ -5,7 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from deepgym.agents.providers import SNAPSHOT_DATE
-from deepgym.models import RunResult
+from deepgym.models import CHARGED_PROVIDER_ERRORS, RunResult
 from deepgym.traces.schema import Usd
 
 _POLICY_FAILURES = frozenset({'output_limit', 'refusal', 'safety_check', 'error'})
@@ -88,7 +88,9 @@ class ScreenAttempt(BaseModel):
         """Use the verifier's verdict unless a policy-ended attempt must score zero.
 
         A verifier failure takes precedence even if the policy ended early. A cutoff
-        flag records what happened independently of whether the verifier could judge.
+        flag records what happened independently of whether the verifier could judge. A
+        provider failure charged to the policy (``CHARGED_PROVIDER_ERRORS``) is no miss here:
+        the provider may have failed on its own, so the attempt counts as unknown.
         """
         reason = None
         if result is None:
@@ -97,7 +99,7 @@ class ScreenAttempt(BaseModel):
                 if termination_reason in ('provider_error', 'setup_error')
                 else 'no_result'
             )
-        elif not result.has_verdict:
+        elif not result.has_verdict or result.error_type in CHARGED_PROVIDER_ERRORS:
             reason = result.error_type or 'verifier_error'
         elif termination_reason in ('provider_error', 'setup_error'):
             reason = termination_reason

@@ -233,9 +233,9 @@ def test_a_login_read_again_mid_run_is_hidden_from_the_run_at_once(monkeypatch, 
         return {**running, 'status': {'exit_code': 0, 'stop_reason': None}}
 
     monkeypatch.setattr(cli_runtime, '_poll', poll)
-    seen: list[dict] = []
+    seen: list[str] = []  # each event as it was handed over, before the run ended
     run = cli_request(env={}, allow_model_credentials=False, relay=relay, timeout=None)
-    execution = SandboxBackend(sandbox).run_cli(run, seen.append)
+    execution = SandboxBackend(sandbox).run_cli(run, lambda event: seen.append(json.dumps(event)))
     assert f'Bearer {fresh}'.encode() in upstream.requests[1]
-    assert fresh not in json.dumps(seen)  # as each event was seen, not only once the run ended
-    assert fresh not in json.dumps(execution.events) and '[REDACTED]' in json.dumps(seen)
+    assert fresh not in ''.join(seen) and '[REDACTED]' in ''.join(seen)
+    assert fresh not in json.dumps(execution.events)

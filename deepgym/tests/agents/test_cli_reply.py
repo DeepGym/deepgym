@@ -77,14 +77,19 @@ class _ReplyGrader(SandboxBackend):
         return VerifierOutput(0, json.dumps({'score': float(passed), 'passed': passed}), '')
 
 
-def prints(monkeypatch: pytest.MonkeyPatch, stream: list[dict | str], **status: object) -> None:
-    """Make the sandbox's CLI print *stream*, a JSON line per event and a text as it is, one
-    line each, and end with *status* (by default, exit code 0)."""
+def packet(stream: list[dict | str], status: dict | None, *, alive: bool = True) -> dict:
+    """What a poll reads when the CLI printed *stream*, a JSON line per event and a text as it
+    is, one line each: *status* is None while it runs, and *alive* whether its supervisor is."""
     lines = (line if isinstance(line, str) else json.dumps(line) for line in stream)
     data = ''.join(f'{line}\n' for line in lines).encode()
-    status = {'exit_code': 0, 'stop_reason': None, **status}
-    packet = {'data': base64.b64encode(data).decode(), 'status': status, 'relay': polled()}
-    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
+    read = {'data': base64.b64encode(data).decode(), 'status': status, 'relay': polled()}
+    return {**read, 'alive': alive, 'started': True}
+
+
+def prints(monkeypatch: pytest.MonkeyPatch, stream: list[dict | str], **status: object) -> None:
+    """Make the sandbox's CLI print *stream* and end with *status* (by default, exit code 0)."""
+    ended = packet(stream, {'exit_code': 0, 'stop_reason': None, **status})
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: ended)
 
 
 def graded(
@@ -172,6 +177,21 @@ def test_the_final_verifier_never_reads_the_runs_own_secrets(
 
     assert replies == [f'{ANSWER} It ran as {MARK}.'] and grade.score == 1.0
     assert OWN not in recorded and OWN not in result.model_dump_json()
+
+
+@pytest.mark.parametrize('agent_type', [ClaudeCodeAgent, CodexAgent])
+def test_a_key_written_twice_over_its_border_is_hidden_whole(monkeypatch, tmp_path, agent_type):
+    key = f'{OWN}f'  # its last character is its first: twice over it, the two overlap
+    said = f'{ANSWER} It ran as {key}{key[1:]}.'
+    stream = (
+        codex(said) if agent_type is CodexAgent else claude(said, subtype='success', result=said)
+    )
+    agent = agent_type(model='m', api_key=key, allow_model_credentials=True)
+
+    result, grade, recorded, replies = graded(monkeypatch, tmp_path, agent, stream)
+
+    assert replies == [f'{ANSWER} It ran as {MARK}.'] and grade.score == 1.0
+    assert key[1:] not in recorded and key[1:] not in result.model_dump_json()
 
 
 def test_plain_events_hide_only_the_runs_own_secrets_and_are_never_shown(monkeypatch):

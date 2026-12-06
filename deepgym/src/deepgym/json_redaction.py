@@ -9,9 +9,9 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 
 from pydantic import JsonValue
 
-from deepgym.json_reading import json_object
+from deepgym.json_reading import json_container
 from deepgym.json_walk import KeyPath, map_json
-from deepgym.redaction import MARK, Scrub, redactor, secret_values
+from deepgym.redaction import MARK, Scrub, found_in, redactor, secret_values
 
 
 def redact_json(
@@ -64,40 +64,91 @@ def redact_json(
     ]
 
 
-def redact_in_place(values: list[dict[str, JsonValue]], raw: list[JsonValue], scrub: Scrub) -> None:
-    """Redact *values* again from *raw*, the JSON they were redacted from, read as one
-    stream, so a value found in one is hidden in all of them. In place: whoever holds these
-    dicts (a CLI run's observers) sees them redacted."""
-    for value, clean in zip(values, redact_json(raw, scrub), strict=True):
-        if clean != value:
-            value.clear()
-            value.update(clean)
+def _strings(value: JsonValue) -> list[tuple[str, KeyPath | None]]:
+    """Each key and string of *value* in the order :func:`redact_json` reads them, a string
+    with its field's path and a key with None."""
+    strings: list[tuple[str, KeyPath | None]] = []
+
+    def text(string: str, path: KeyPath | None) -> str:
+        strings.append((string, path))
+        return string
+
+    map_json(value, text, lambda name, _path: text(name, None))
+    return strings
 
 
 def hide_found(
     values: list[dict[str, JsonValue]],
     raw: list[JsonValue],
+    kept: Collection[int],
     secrets: Collection[str],
     printed: str,
-) -> None:
-    """Hide in *values*, already redacted, *secrets* and every value detection finds in what
-    a run printed: in *raw*, the JSON *values* came from, read as :func:`redact_json` reads
-    it (each key and string, and each field's strings joined), and in *printed*, its whole
-    output, lines that are no JSON object included. Read as one stream, in place, as
-    :func:`redact_in_place`; it only adds :data:`MARK`. A value only *printed* shows is
-    hidden in a second pass, so it takes nothing from what the first one hides."""
-    learned = set(secrets)
+) -> Scrub:
+    """Redact *values* again from *raw*, the JSON they were read from, in one pass: *secrets*
+    and every value detection finds in what the run printed, hidden wherever each shows, so
+    values that overlap are hidden whole. In place: whoever holds these dicts (a CLI run's
+    observers) sees them redacted.
+
+    Detection reads *printed*, the run's whole output, as one text and as
+    :func:`redact_output` reads it; each key and string of *raw*, and each field's strings
+    joined across all of *raw*, across the values *kept* lists (by index) and within each
+    value; and *values* as they were handed over, each with its own finds hidden, where a
+    value can look like a credential only beside a hidden one (a token glued to the run's
+    key). Each value found is hidden in *raw* read as :func:`redact_json` reads it, and in
+    the values *kept* lists read as one stream, which a value split around one not kept still
+    shows. Detection then reads the hidden texts again, where the rest of a value glued to a
+    hidden one is found too (see :func:`~deepgym.redaction.secret_values`), and what it finds
+    there is hidden as well.
+
+    Returns:
+        What hid them, for the run's other copies: the output, redacted with it, needs no
+        detection of its own.
+    """
+    leaves: list[str] = []
+    in_kept: list[int] = []  # which leaves the values *kept* lists hold
+    fields: dict[tuple[object, ...], list[int]] = {}  # each stream's strings by field
+    for at, value in enumerate(raw):
+        taken = at in kept
+        streams = [('all',), ('one', at), *([('kept',)] if taken else [])]
+        for text, path in _strings(value):
+            if taken:
+                in_kept.append(len(leaves))
+            for stream in streams if path is not None else ():
+                fields.setdefault((*stream, path), []).append(len(leaves))
+            leaves.append(text)
+    field_groups = {tuple(group) for group in fields.values() if len(group) > 1}
+    found = {*secrets, *found_in(leaves, field_groups), *secret_values([printed])}
 
     def learn(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:
-        # What a carrying redactor finds and keeps: in each text, and each group joined.
-        joined = [''.join(texts[index] for index in group) for group in groups]
-        learned.update(secret_values([*texts, *joined]))
+        # What holds a mark is found again below, where every value is hidden.
+        found.update(value for value in found_in(texts, groups) if MARK not in value)
         return list(texts)
 
-    redact_json(raw, learn)  # learns, and redacts nothing
-    redact_in_place(values, values, redactor(learned))
-    if printed_only := secret_values([printed]) - learned:
-        redact_in_place(values, values, redactor(printed_only, detect=False))
+    redact_output(printed, learn)  # redacts nothing
+    redact_json(values, learn)  # as handed over, and redacts nothing either
+    orders = [*field_groups, in_kept] if 1 < len(in_kept) < len(leaves) else field_groups
+    hide = redactor(found, detect=False)
+    clean = hide(leaves, orders)
+    later = redactor(found_in(clean, field_groups) - found, detect=False)
+
+    def hidden(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:
+        groups = list(groups)
+        return later(hide(texts, groups), groups)
+
+    overwrite(values, raw, iter(later(clean, field_groups)).__next__)
+    return hidden
+
+
+def overwrite(
+    values: list[dict[str, JsonValue]], raw: Sequence[JsonValue], text: Callable[[], str]
+) -> None:
+    """Write each of *values* again, in place, as its *raw* parse with each key and string
+    replaced by the next *text*: whoever holds these dicts (a CLI run's observers) sees it."""
+    for value, source in zip(values, raw, strict=True):
+        written = map_json(source, lambda *_: text(), lambda *_: text())
+        if written != value:
+            value.clear()
+            value.update(written)
 
 
 def json_rewritten(parsed: JsonValue, clean: JsonValue, raw_clean: str) -> str:
@@ -109,8 +160,8 @@ def json_rewritten(parsed: JsonValue, clean: JsonValue, raw_clean: str) -> str:
 
 
 def redact_output(text: str, scrub: Scrub) -> str:
-    """Redact CLI stdout as events: each JSON object line, its numbers too, and other lines
-    as ``stdout``.
+    """Redact CLI stdout as events: each JSON object or array line, its numbers too, and
+    other lines as ``stdout``.
 
     A line keeps its bytes only when neither its event nor its raw text has a secret. A
     changed JSON line is written as compact JSON from its parse (see :func:`json_rewritten`),
@@ -118,7 +169,7 @@ def redact_output(text: str, scrub: Scrub) -> str:
     redacted text.
     """
     lines = text.split('\n')
-    parsed = [json_object(line) for line in lines]
+    parsed = [json_container(line) for line in lines]
     events: list[JsonValue] = [
         {'stdout': line} if event is None else event for event, line in zip(parsed, lines)
     ]

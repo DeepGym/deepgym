@@ -596,8 +596,7 @@ result = agent.run(session, session.start(), task=task, budget=budget)
 ```
 
 `deepgym screen` takes `--host-relay` for CLI agents in place of `--allow-model-credentials`
-(one of the two, never both), and a console job takes `"host_relay": true` in place of
-`"allow_model_credentials": true`:
+(one of the two, never both):
 
 ```bash
 deepgym screen my_task --agent claude-code --model claude-opus-5-5 --mode e2b --host-relay
@@ -607,8 +606,16 @@ For Claude Code the screen also asks the Anthropic models API for the model's to
 output with the host's key, through the same network path. A host with only a login is not
 asked: DeepGym sends no request of its own on a login, so Claude Code gets an output limit
 above every model's upper limit and clamps it to its upper limit for the model, as the trace
-records. The console's new-job dialog offers only
-the key opt-in so far; a job sent to the console API can take either.
+records.
+
+A job sent to `POST /api/jobs` takes `"host_relay": true` in place of
+`"allow_model_credentials": true`, but still needs the provider's key in the server's
+environment (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`). The relay then forwards with what
+the host's CLI would use (see below): for Claude Code a key in its environment wins over a
+login, so a job runs on a key unless Claude Code's user settings `env` clears it. A login
+works through `deepgym screen --host-relay` and the agents' `host_relay=True`. The DeepGym
+UI's new-job dialog offers only the key opt-in so far; a job sent to the API can take
+either.
 
 - **What the host uses** is what its own CLI would use, read when the run starts.
   - Claude Code: its environment, with the `env` of its user settings

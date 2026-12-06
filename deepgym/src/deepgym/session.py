@@ -24,7 +24,8 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol
 from uuid import uuid4
@@ -41,8 +42,10 @@ from deepgym.cli_runtime import (
 )
 from deepgym.exceptions import (
     ActionError,
+    AgentReachableError,
     DeepGymError,
     IncompatibleTaskError,
+    PolicyProviderError,
     SandboxDiedError,
     SandboxError,
     SandboxExpiredError,
@@ -50,6 +53,7 @@ from deepgym.exceptions import (
     TimeoutError,
     VerifierError,
     is_infrastructure_failure,
+    provider_proven,
 )
 from deepgym.file_listing import LISTING_SCRIPT, FileStat, parse_listing
 from deepgym.json_reading import read_json
@@ -95,6 +99,7 @@ from deepgym.sandboxes import (
 )
 from deepgym.tools import HttpTool, lost_response, redact, run_command
 from deepgym.verifier_template import guard_crashes
+from deepgym.workdir_unpack import LIMIT_EXIT, SETUP_EXIT
 
 if TYPE_CHECKING:
     from deepgym.sandboxes.daytona import DaytonaDesktop
@@ -177,7 +182,43 @@ class VerifierUploadError(SandboxError):
     agent has acted it may be why (it filled the disk or its inodes): as for any write
     after an action, that is its judged 0 unless the network or provider failed (see
     :func:`failure_result`). Before any action, it is ours: no verdict.
+
+    Args:
+        message: What failed.
+        truncated: Whether what failed is a bound DeepGym sets on the agent's output (a
+            Windows capture's size, or what its archive unpacks to): the episode's judged 0
+            is then marked ``truncated``.
     """
+
+    def __init__(self, message: str, *, truncated: bool = False) -> None:
+        super().__init__(message)
+        self.truncated = truncated
+
+
+class GraderSetupError(SandboxError):
+    """Raise when a grader can't restore a submission for a reason of its own: it couldn't
+    start or set itself up, or prepare the empty work directory, all before the submission
+    is touched; its image lacks a command the restore runs; or its python3's tarfile doesn't
+    apply the limited unpack's header checks. No verdict, whatever the submission was (see
+    :func:`failure_result`)."""
+
+
+class GraderSetupTimeoutError(GraderSetupError, TimeoutError):
+    """Raise when a grader's own setup runs out of time: a :class:`GraderSetupError` that
+    still reads as a timeout (``timeout``)."""
+
+
+@contextmanager
+def graders_own(failed: str) -> Iterator[None]:
+    """Raise what fails inside, before any submission is involved, as the grader's own
+    failure: a :class:`GraderSetupError` that says *failed* and why, chained to what failed
+    (a :class:`GraderSetupTimeoutError` for a timeout)."""
+    try:
+        yield
+    except TimeoutError as exc:
+        raise GraderSetupTimeoutError(f'{failed}: {exc}') from exc
+    except Exception as exc:
+        raise GraderSetupError(f'{failed}: {exc}') from exc
 
 
 class StepResult(NamedTuple):
@@ -203,6 +244,9 @@ class SessionBackend(Protocol):
     sandbox_lifetime_s: int | None
     """The sandbox's ``lifetime_s`` (see :class:`~deepgym.sandboxes.Sandbox`). A session reads
     a backend class that leaves the attribute out as None."""
+    desktop_deadlines: bool
+    """Whether :meth:`act` and :meth:`screenshot` take a ``timeout``. A session reads a backend
+    class that leaves the attribute out as False."""
     python: str
 
     def exec(self, command: str, timeout: int, env: dict[str, str] | None = None) -> ExecResult:
@@ -283,6 +327,7 @@ class LocalBackend:
 
     sandbox_id = 'local-session'
     sandbox_lifetime_s = None
+    desktop_deadlines = False
     python = shlex.quote(sys.executable)
 
     def __init__(self) -> None:
@@ -460,10 +505,17 @@ _SEALED_PATH_CHECK = Path(sealed_path.__file__).read_text(encoding='utf-8')
 _ArtifactPaths = Sequence[tuple[str, Sequence[str]]]
 
 
+def _standalone(helper: str, *args: str) -> str:
+    """Invoke the library file *helper* (relative to this package; stdlib only) standalone
+    with a trusted interpreter inside the sandbox. Isolated (``-I``), so neither the work
+    directory it runs in nor any variable puts a module of the agent's ahead of the stdlib."""
+    source = (Path(__file__).parent / helper).read_text(encoding='utf-8')
+    return shlex.join(['python3', '-I', '-S', '-c', source, *args])
+
+
 def _artifact_command(operation: str, artifacts: _ArtifactPaths) -> str:
     """Invoke the framework's artifact reader with a trusted interpreter inside the sandbox."""
-    helper = (Path(__file__).parent / 'harbor' / 'artifacts.py').read_text(encoding='utf-8')
-    return shlex.join(['python3', '-I', '-S', '-c', helper, operation, json.dumps(artifacts)])
+    return _standalone('harbor/artifacts.py', operation, json.dumps(artifacts))
 
 
 class SandboxBackend:
@@ -489,6 +541,7 @@ class SandboxBackend:
     """
 
     python = 'python3'
+    desktop_deadlines = True
 
     def __init__(
         self,
@@ -873,6 +926,7 @@ class SandboxBackend:
         *,
         artifacts: _ArtifactPaths | None = None,
         artifact_workdir: str | None = None,
+        limits: tuple[int, int] | None = None,
     ) -> None:
         """Restore *archive* (from :meth:`archive_workdir`) to the grader.
 
@@ -880,10 +934,18 @@ class SandboxBackend:
         For the default whole work directory, root takes the files over after extraction,
         so tools that check ownership (git) trust them, and strips privileged bits. An
         explicit manifest overlays only the declared artifacts at their original paths.
+        With *limits* (files, bytes), :mod:`deepgym.workdir_unpack` unpacks it in place of
+        GNU tar, one parser for the checks and the unpack: it refuses a link, a device or a
+        path out of the work directory, anything after the tar or its one gzip member, and,
+        as each header is read, an archive that would pass either limit or take memory or
+        folders past them.
 
         Raises:
             ActionError: If the submitted files cannot be extracted or installed.
             SandboxError: If the upload or verifier setup fails.
+            GraderSetupError: If preparing the empty work directory fails, the grader image
+                lacks a command the restore runs, or its python3 can't check headers.
+            VerifierUploadError: If it unpacks past *limits* (``truncated``).
         """
         if artifacts is not None:
             self._restore_artifacts(archive, artifacts, artifact_workdir or self._workdir)
@@ -893,27 +955,39 @@ class SandboxBackend:
         staged = f'{_STAGING_DIR}/{uuid4().hex}.tgz'
         self._sandbox.upload(archive, staged)
         quoted = shlex.quote(self._workdir)
+        unpack = (
+            f'tar -xzpf - -C {quoted}'
+            if limits is None
+            else _standalone('workdir_unpack.py', *map(str, limits), self._workdir)
+        )
         self._restore_submission(
             f'rm -rf {quoted} && mkdir -p {quoted} && chown {_AGENT_USER}: {quoted}',
-            f'{self._as_agent} tar -xzpf - -C {quoted} < {staged} && '
+            f'{self._as_agent} {unpack} < {staged} && '
             f'chown -hR 0:0 {quoted} && chmod -R a-st {quoted}; '
             f'status=$?; rm -f {staged}; exit $status',
             self._workdir,
         )
 
     def _restore_submission(self, prepare: str, extract: str, target: str) -> None:
-        # Preparation has no submission input. A timeout here is the verifier's failure.
-        setup = self.exec_trusted(prepare, _TRANSFER_TIMEOUT_S)
+        # Preparation has no submission input: however it fails, the grader's own failure.
+        with graders_own(f'Failed to prepare {target}'):
+            setup = self.exec_trusted(prepare, _TRANSFER_TIMEOUT_S)
         if setup.exit_code:
-            raise SandboxError(f'Failed to prepare {target}: {setup.output}')
+            raise GraderSetupError(f'Failed to prepare {target}: {setup.output}')
         try:
             result = self.exec_trusted(extract, _TRANSFER_TIMEOUT_S)
         except (TimeoutError, SandboxDiedError) as exc:
             raise ActionError(f'Failed to restore {target}: {exc}') from exc
         if result.exit_code:
             message = f'Failed to restore {target}: {result.output}'
-            if result.exit_code in (126, 127):  # an unavailable executable in the grader image
-                raise SandboxError(message)
+            # A command the grader image lacks, or a python3 whose tarfile the limited unpack
+            # can't check headers with (SETUP_EXIT, found before it reads the archive): commands
+            # resolve on TRUSTED_PATH only, never in the work directory the submission fills,
+            # so nothing in it can cause either.
+            if result.exit_code in (126, 127, SETUP_EXIT):
+                raise GraderSetupError(message)
+            if result.exit_code == LIMIT_EXIT:  # only the limited unpack exits so
+                raise VerifierUploadError(message, truncated=True)
             raise ActionError(message)
 
     def _restore_artifacts(
@@ -1383,8 +1457,9 @@ class Session:
         with ``truncated`` set.
 
         ``timeout`` bounds agent execution and the following screenshot by one remaining
-        wall-time deadline. Desktop overrides require SandboxBackend. Verifier time is
-        separate; provider transport can take its own cleanup grace after a deadline.
+        wall-time deadline. Desktop overrides need a backend that takes them
+        (``desktop_deadlines``). Verifier time is separate; provider transport can take its
+        own cleanup grace after a deadline.
 
         Raises:
             DeepGymError: If the session is not running or is closed.
@@ -1411,12 +1486,8 @@ class Session:
                 )
             if action.action_type == 'cli':
                 raise ActionError('CLI actions can only be executed through Session.run_cli')
-            if (
-                timeout is not None
-                and self._env.desktop
-                and not isinstance(self._backend, SandboxBackend)
-            ):
-                raise ActionError('Desktop deadline overrides require SandboxBackend')
+            if timeout is not None and self._env.desktop and not self._desktop_deadlines:
+                raise ActionError('Desktop deadline overrides need a backend that takes them')
             call = self._tool_call(action) if action.action_type == 'tool' else None
 
             self._step += 1
@@ -1426,8 +1497,9 @@ class Session:
             except ActionError:
                 raise
             except BaseException as exc:
-                self._end(action, None, exc)
-                raise
+                failed = self._charged(exc)
+                self._end(action, None, failed)
+                raise failed
             finished = action.action_type == 'done' or (
                 action.action_type != 'tool' and _signals_done(output)
             )
@@ -1441,8 +1513,9 @@ class Session:
                 reward = self._step_reward(output) if self._env.step_verifier_code else 0.0
             except BaseException as exc:
                 # Here an ActionError means the agent's own files blocked the step's output.
-                self._end(action, observation, exc)
-                raise
+                failed = self._charged(exc)
+                self._end(action, observation, failed)
+                raise failed
             if action.action_type == 'done' and action.content:
                 self._reply, self._recorded = action.content, None
             if at_limit and not finished:  # the step limit ended it, not the agent
@@ -1672,6 +1745,8 @@ class Session:
                 code couldn't be uploaded. After, any of these is the agent's judged 0
                 (``solution_error``), but for the agent's code failing to launch.
             TimeoutError: If the verifier timed out and the provider returned nothing.
+            GraderSetupError: If a grader the backend restores the agent's files in fails on
+                its own; no verdict (see :func:`failure_result`).
         """
         with self._lock:
             return self._stamped(self._score())
@@ -1695,7 +1770,7 @@ class Session:
         if unsettled := self._settle():
             return _unsettled_result(unsettled, self._unsettled, self.sandbox_id)
         start = time.perf_counter()
-        acted = bool(self._trajectory.steps)
+        acted = self._acted
         mark = uuid4().hex
         try:
             code = self._env.final_verifier_code
@@ -1712,7 +1787,8 @@ class Session:
         except VerifierUploadError as exc:
             if not acted:
                 raise VerifierError(str(exc)) from exc
-            return self._failure(exc)
+            self._cut_short = self._cut_short or exc.truncated
+            return self._failure(self._charged(exc))
         except Exception as exc:
             # The clock is read once: a second read could fall on the other side of the line.
             if acted and self._ran_out_the_clock(exc):
@@ -1786,6 +1862,13 @@ class Session:
         if self._closed:
             raise SessionClosedError('Session is closed; open a new session')
 
+    @property
+    def _desktop_deadlines(self) -> bool:
+        """Whether the backend's act and screenshot take a timeout (see
+        :attr:`SessionBackend.desktop_deadlines`); a backend class of the caller's own may
+        leave the attribute out."""
+        return getattr(self._backend, 'desktop_deadlines', False)
+
     def _apply(
         self,
         action: Action,
@@ -1827,7 +1910,7 @@ class Session:
                         return '', None
             except TimeoutError:
                 return f'[timed out after {timeout}s]', None
-            if bounded and isinstance(self._backend, SandboxBackend):
+            if bounded and self._desktop_deadlines:
                 self._backend.act(action, timeout=timeout)
             else:
                 self._backend.act(action)
@@ -1949,7 +2032,7 @@ class Session:
     ) -> Observation:
         screenshot = None
         if self._env.desktop:
-            if timeout is not None and isinstance(self._backend, SandboxBackend):
+            if timeout is not None and self._desktop_deadlines:
                 screenshot = self._backend.screenshot(timeout=timeout)
             else:
                 screenshot = self._backend.screenshot()
@@ -2083,6 +2166,30 @@ class Session:
         a final verifier whose sandbox died or whose upload failed."""
         return failure_result(exc, self.sandbox_id, exhausted=self._ran_out_the_clock(exc))
 
+    @property
+    def _acted(self) -> bool:
+        """Whether the agent has acted: a step of its is on the record. A step goes on it once
+        it ran and was observed, or once it failed, which ends the episode; an action the
+        environment rejects never does. The one rule, on every backend, for whether a
+        failure may be the agent's doing (see :meth:`_score` and :meth:`_charged`)."""
+        return bool(self._trajectory.steps)
+
+    def _charged(self, exc: BaseException) -> BaseException:
+        """Return *exc*, or the agent's judged 0 for it when the agent may have caused it: a
+        provider failure under an :class:`~deepgym.exceptions.AgentReachableError` once the
+        agent acted (:attr:`_acted`), raised as a
+        :class:`~deepgym.exceptions.PolicyProviderError` of its ``kind``. What the provider's
+        own records prove (an eviction) stays as on Linux, where a provider failure has no
+        verdict (see :func:`failure_result`)."""
+        if (
+            isinstance(exc, AgentReachableError)
+            and self._acted
+            and is_infrastructure_failure(exc)
+            and not provider_proven(exc)
+        ):
+            return PolicyProviderError(str(exc), exc.kind)
+        return exc
+
     def _ran_out_the_clock(self, exc: BaseException) -> bool:
         """Whether *exc* is a provider lifetime the agent's actions ran out (see
         :func:`ran_out_the_clock`)."""
@@ -2144,6 +2251,8 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
     * a verifier that couldn't run (its launch failed), failed, or timed out
       before it read the agent's output (:class:`~deepgym.exceptions.VerifierError`; after,
       the verifier reports the agent's 0 itself, see :meth:`Session._verify`);
+    * a grader that failed on its own, before it took the agent's files or for want of a
+      command or a python3 that can check them (:class:`GraderSetupError`);
     * the provider retiring the sandbox at the end of its lifetime
       (:class:`~deepgym.exceptions.SandboxExpiredError`), unless *exhausted*: the agent's
       own actions ran the clock out (see :meth:`Session._ran_out_the_clock`);
@@ -2152,21 +2261,23 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
     Anything else follows from the agent's actions (its sandbox died, its files blocked a
     harness write, a write failed on a disk it fills or a path it controls, a command that
     hung): a judged 0 (``policy_sandbox_failure``), or breaking the sandbox would dodge the
-    score. So is a failure the rule can't read. A lifetime the agent ran out (*exhausted*)
-    cut its run short, so that 0 is marked ``truncated``.
+    score. So is a failure the rule can't read. A failure that names its own judged 0 keeps
+    that name (a :class:`~deepgym.exceptions.PolicyProviderError`). A lifetime the agent ran
+    out (*exhausted*) cut its run short, so that 0 is marked ``truncated``.
     """
     if not isinstance(exc, Exception):
         return error_result(exc, sandbox_id)
     try:
         ours = isinstance(exc, VerifierError | SandboxExpiredError) and not exhausted
-        ours = ours or is_infrastructure_failure(exc)
+        ours = ours or isinstance(exc, GraderSetupError) or is_infrastructure_failure(exc)
         result = error_result(exc, sandbox_id)
     except Exception:  # an exception that breaks the rule is never a reason to mask it
         ours = False
         result = error_result(SandboxError(type(exc).__name__), sandbox_id)
     if ours:
         return result
-    judged = {'error_type': 'policy_sandbox_failure', 'truncated': exhausted}
+    kind = result.error_type if result.has_verdict else 'policy_sandbox_failure'
+    judged = {'error_type': kind, 'truncated': exhausted}
     return result.model_copy(update=judged)
 
 

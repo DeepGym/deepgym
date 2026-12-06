@@ -342,6 +342,9 @@ class DaytonaSandbox:
 
     network_blocked = False
     lifetime_s = None
+    # Run first on a new sandbox: prints root if its commands already run as root, else the
+    # upload staging dir of the sudoer they run as.
+    _root_probe = _ROOT_PROBE
 
     def __init__(self, daytona: Daytona, env: Environment | MultiTurnEnvironment) -> None:
         """Create a sandbox for *env*.
@@ -379,7 +382,7 @@ class DaytonaSandbox:
             self._sudo = ''
             self._stage = ''
             try:
-                probe = self.exec(_ROOT_PROBE, timeout=30)
+                probe = self.exec(self._root_probe, timeout=30)
             except Exception as exc:
                 self.delete()
                 raise SandboxError(f'Sandbox {self.id} is not reachable: {exc}') from exc

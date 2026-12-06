@@ -42,15 +42,26 @@ MODEL_FAULT_ERRORS = frozenset(
         'policy_sandbox_failure',
         'solution_timeout',
         'solution_error',
+        'desktop_action_failure',
+        'capture_provider_failure',
     }
 )
 """error_type values that are the model's own fault (a patch that is malformed, doesn't
 apply, or touches test infrastructure; code it wrote that killed the grading harness once
 its tests ran, or a sandbox it broke, hung or exhausted, see
 :func:`~deepgym.exceptions.is_infrastructure_failure`; a solution that ran past its time
-limit, or failed or broke the verifier any other way once its output was in play): a real 0
-to learn from, not a missing verdict. A timeout on DeepGym's side is
-``timeout``, which has no verdict."""
+limit, or failed or broke the verifier any other way once its output was in play; a
+provider failure it may have caused, see ``CHARGED_PROVIDER_ERRORS``): a real 0 to learn
+from, not a missing verdict. A timeout on DeepGym's side is ``timeout``, which has no
+verdict."""
+
+CHARGED_PROVIDER_ERRORS = frozenset({'desktop_action_failure', 'capture_provider_failure'})
+"""Model faults that are provider failures the agent may have caused: on a Windows desktop,
+once it acted, under a click, key or screenshot (``desktop_action_failure``) or the capture
+of its work directory and its restore in the grader (``capture_provider_failure``), see
+:class:`~deepgym.exceptions.PolicyProviderError`. A judged 0 in training, since the agent can
+break the provider's daemon there, but a provider outage looks the same, so a difficulty
+screen counts them as unknown, never as a miss."""
 
 
 FINGERPRINT = 'deepgym_fingerprint'
@@ -454,7 +465,9 @@ class RunResult(_GradingRun, BaseModel):
     """How a local run isolated the solution: ``sandbox-exec``, ``bwrap``, or ``none`` when
     ``DEEPGYM_ALLOW_UNSANDBOXED`` let it run unsandboxed. A local session's agent actions
     always run unsandboxed (``none``). None for a run in a sandbox provider, where the
-    solution and the agent always run as a separate user."""
+    solution and the agent always run as a separate user, except on a Windows desktop
+    (``os='windows'``), whose agent is the sandbox's administrator (see
+    :class:`~deepgym.windows_session.WindowsBackend`)."""
 
     sandbox_lifetime_s: int | None = None
     """How many seconds after its creation the provider retires a session's sandbox, as the
@@ -627,7 +640,8 @@ class MultiTurnEnvironment(BaseModel):
     or bytes for a file that is not text (see :data:`~deepgym.file_content.FileContent`)."""
 
     setup_script: str = ''
-    """Bash run in the work directory after files are written (start servers, open apps)."""
+    """Bash run in the work directory after files are written (start servers, open apps);
+    PowerShell on a Windows desktop (``os='windows'``)."""
 
     root_service_start: str = ''
     """Trusted image service startup, as root in the offline namespace before desktop/setup.
@@ -700,10 +714,21 @@ class MultiTurnEnvironment(BaseModel):
     """Start a desktop (Xvfb + xfce) and return screenshots. Needs the Daytona backend."""
 
     snapshot: str | None = None
-    """Daytona snapshot to boot. None uses Daytona's default image (has xfce + Chromium)."""
+    """Daytona snapshot to boot. None uses Daytona's default image (has xfce + Chromium).
+    A Windows snapshot can only be taken of a stopped VM: see
+    :func:`~deepgym.sandboxes.daytona.windows_snapshot.save_snapshot`."""
 
     image: str | None = None
     """Image to boot the sandbox from; see :attr:`Environment.image`."""
+
+    os: Literal['linux', 'windows'] = 'linux'
+    """The sandbox's operating system. ``'windows'`` boots the Daytona Windows desktop that
+    ``snapshot`` names, a fresh one each episode, with GUI actions only and ``setup_script``
+    in PowerShell. ``score()`` stops the agent and runs the final verifier in a fresh Linux
+    sandbox, over the work directory (``C:\\deepgym``) as the agent left it, so it ends the
+    episode: call it once, after the last step. See
+    :class:`~deepgym.windows_session.WindowsBackend` for what that keeps of Linux's isolation
+    and what it can't."""
 
     difficulty: Difficulty = 'medium'
     """Task difficulty level."""
@@ -731,6 +756,24 @@ class MultiTurnEnvironment(BaseModel):
             raise ValueError('cli_provider_egress requires bash or cli in allowed_actions')
         if self.cli_web_search and not self.cli_provider_egress:
             raise ValueError('cli_web_search requires cli_provider_egress')
+        return self
+
+    @model_validator(mode='after')
+    def check_windows(self) -> MultiTurnEnvironment:
+        """Refuse on Windows what needs the Linux sandbox: Python in it (setup code, step
+        verifiers), root apart from the agent (root_service_start), volumes at POSIX paths,
+        and every action but a GUI one."""
+        if self.os == 'linux':
+            return self
+        if not self.desktop or not self.snapshot or self.image:
+            raise ValueError(
+                "os='windows' needs desktop=True and a Daytona Windows snapshot, not an image"
+            )
+        fields = ('setup_code', 'step_verifier_code', 'root_service_start', 'volumes')
+        if refused := [name for name in fields if getattr(self, name)]:
+            raise ValueError(f"os='windows' can't run {', '.join(refused)}")
+        if others := self.allowed_actions - {*GUI_ACTIONS, 'done'}:
+            raise ValueError(f"os='windows' allows only GUI actions and done, not {sorted(others)}")
         return self
 
     @model_validator(mode='after')

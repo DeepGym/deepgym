@@ -83,6 +83,125 @@ action or act at random, each of which must earn nothing. See the
   helper, a desktop already running, or a session that would start as Daytona's sudoer
   raises `SandboxError` instead of handing the agent an open desktop.
 
+## Windows desktops
+
+`os='windows'` runs an episode on a Daytona Windows desktop. Each episode boots a fresh
+sandbox from the environment's `snapshot` and deletes it at close, and the same
+`dg.session()`, computer-use agents and runners drive it.
+
+Not run live yet: this backend has not run on a live Windows sandbox. Everything below is
+checked against a stand-in for Daytona, built from Daytona's Windows behavior as measured on
+2026-10-19.
+
+```python
+env = ComputerUseEnvironment(
+    task='Save the report as C:\\deepgym\\report.txt',
+    os='windows',
+    snapshot='my-app-windows',            # a Daytona Windows snapshot with the app in it
+    setup_script='Start-Process notepad.exe',  # PowerShell, in the desktop session
+    final_verifier_code=VERIFIER,         # Python, run in a Linux sandbox of its own
+)
+```
+
+What works:
+
+- GUI actions only. Keys use Daytona's names: a lone key is pressed, a chord such as
+  `ctrl+s` is a hotkey, and a name Daytona doesn't know raises `ActionError` before it is
+  sent, since Daytona's Windows daemon would ignore it. A drag is the desktop user's own
+  press, moves and release, run in the desktop session: Daytona's own drag drew nothing in
+  the Windows app tried.
+- `setup_script` is Windows PowerShell 5.1, run as the desktop user, elevated, in its
+  session, from the work directory `C:\deepgym`. It runs as a scheduled task, so a long
+  setup outlives any one request, and what it starts stays on screen after it ends. An app
+  that ends its own session (a trial that closes after 20 minutes, say) can be relaunched
+  by a watcher that the setup script starts.
+- `files` go to `C:\deepgym`, which the desktop user may change. At start the desktop
+  user's TEMP is pointed at its own folder: Daytona's image points it at SYSTEM's, which
+  an unelevated app can't write.
+- A command, upload or download that Daytona drops (a 502 or 503 from its proxy, or a
+  connection that broke) is sent again for up to 5 minutes. Clicks, keys and screenshots
+  are sent once.
+- The sandbox's network is blocked: a Windows environment can't ask for egress, which needs
+  bash or cli. Before the agent acts the session checks it from inside, and if a connection
+  to a public address goes through, the session is refused, with no verdict.
+
+Scoring: `score()` stops the agent for good (every local account is disabled, its sessions
+logged off and what it still runs killed), packs `C:\deepgym` with tar.exe, and restores the
+archive in a fresh Linux sandbox from Daytona's default snapshot, where the final verifier
+runs exactly as in a Linux session: as its own user, offline, with `deepgym_solution`. So the
+verifier, its files and its answer key never enter the Windows sandbox, and the capture is
+never unpacked on the host. A folder link (a junction or a folder symlink) in the work
+directory fails the capture, since tar.exe would follow it out, and so does an archive over
+256 MiB. The grader unpacks it with Python's own gzip and tar readers, one parser for the
+checks and the unpack: it refuses any link, device or path out of the work directory, and
+anything after the tar or its one gzip member. As it reads each header, before anything is
+built from it, it also refuses what would take its memory, disk or folders past the limits,
+a truncated 0: more than 100,000 files and folders or 1 GiB, a sparse file, a global pax
+header, a negative size, over 256 KiB of headers for one file, and anything listed before
+its folder (tar.exe lists a folder first). Python's tar reader runs those header checks from
+private methods that its security releases have changed, so before it reads the archive the
+grader makes sure its python3 applies them. `score()` ends the episode, so call it once,
+after the last step. Keep inputs the verifier doesn't need outside `C:\deepgym` (in the snapshot,
+say): the capture packs the whole folder.
+
+Failures and verdicts. The agent has acted once a step of its is on the record, the rule
+Linux uses: `done` and `wait` are steps, an action the environment rejects is not. Until
+then every failure counts exactly as on Linux: a failed capture has no verdict, a provider
+failure in the first step has none (a drag that outruns its step included, as Daytona's drag
+call timing out is on Linux), and any other failure of that step, a click on a sandbox
+that's not running say, is the agent's 0. A record that the sandbox stopped changes none of
+that, as on Linux, where a desktop call reads no record. After it:
+
+- A failed capture is the agent's judged 0 (`policy_sandbox_failure`), marked `truncated`
+  when it passed a bound, and so is a failure taking or unpacking its archive in the grader,
+  since the archive is the agent's. The grader's own failures have no verdict, as in Harbor's
+  grading: one that can't start, one that fails before the archive is involved, a command
+  its image lacks (commands resolve only on the trusted system folders, never in the work
+  directory the archive fills), and a python3 that doesn't apply the unpack's checks.
+  `score()` raises them as `GraderSetupError`, and every caller gives them no verdict: the
+  session's own rule (`failure_result`), verl's tool and `deepgym screen`.
+- A provider failure is the agent's judged 0 too, where Linux gives it no verdict: on its
+  desktop because the agent is an administrator there and can break Daytona's toolbox, the
+  network or the disk (`desktop_action_failure` under a click, key or screenshot,
+  `capture_provider_failure` under the capture), and in the grader because the archive it
+  takes and unpacks is the agent's (`capture_provider_failure`). Their own names let a
+  provider outage (many runs failing at once) be told from one agent's doing, and the
+  difficulty gate of `deepgym screen` counts them as unknown, not as a miss.
+- An eviction that Daytona's own records show stays the provider's, with no verdict, as on
+  Linux.
+
+That provider rule is stricter than Linux, whose agent user can't reach Daytona's toolbox,
+and should be revisited if the desktop ever runs as a standard user.
+
+Known limit: the final verifier runs on Linux, so it can't use Windows or a Windows app to
+judge the work. A check that has to open the saved file in the app that made it, or run that
+app's own tools on it, can't be written for a Windows session.
+
+What Linux guarantees and Windows can't:
+
+- An unprivileged agent. The desktop runs as the administrator account Daytona's image logs
+  on, so setup and anything the agent starts can do anything SYSTEM can in the sandbox,
+  Daytona's toolbox and the capture's paths included. Running it as a standard user would
+  need another account logged on in the image and the toolbox fenced off on loopback, which
+  hasn't been built. Hence the judged 0s above for provider failures after the agent acted.
+- A locked-down desktop. Terminals, Run and PowerShell are a click away, so an agent can
+  leave the GUI.
+- A loopback-only network namespace. Daytona's `network_block_all`, set as for Linux, is
+  the only boundary. It is checked at the start, but if Daytona keeps it inside the VM, the
+  administrator agent can lift it later; neither has been checked live.
+- A live verifier. It sees the work directory and the reply, not the registry, other folders
+  or a running app. Step verifiers, `setup_code`, `root_service_start` and `volumes` are
+  refused.
+- A stop that ends all the agent started. A service or task it registered (as SYSTEM, LOCAL
+  SERVICE or NETWORK SERVICE) survives the stop and can still change the work directory, the
+  archive or tar.exe before the capture comes back.
+- Traces don't list the files an episode changed.
+
+Snapshots: Daytona snapshots a Windows VM only while it is stopped, and refuses a running
+one. Build the image on a sandbox that isn't ephemeral, then
+`deepgym.sandboxes.daytona.save_snapshot(sandbox, name)` stops it and snapshots it.
+Stopping `windows-large` took 36 s, and a sandbox from the snapshot boots in about 6 s.
+
 ## Training
 
 verl's multi-turn agent loop runs computer-use episodes with one sandbox per rollout and

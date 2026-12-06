@@ -27,6 +27,8 @@ MODEL_FAULTS = frozenset(  # deepgym.models.MODEL_FAULT_ERRORS
         'policy_sandbox_failure',
         'solution_timeout',
         'solution_error',
+        'desktop_action_failure',
+        'capture_provider_failure',
     }
 )
 # The words the judge's model reads as a pass or a fail, in any letter case.

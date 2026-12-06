@@ -42,6 +42,8 @@ They are listed in `deepgym.models.MODEL_FAULT_ERRORS`:
 | `solution_error` | The verifier crashed, gave no verdict it can report (an invalid score included), or returned a result it can't report, after the solution's output came into play. |
 | `solution_timeout` | The solution, or the verifier handling its output, ran past the time limit. |
 | `policy_sandbox_failure` | The policy broke its own grading: code its patch added stopped the test run, the sandbox died after the solution started, or a session's agent broke its sandbox or a step. |
+| `desktop_action_failure` | On a Windows desktop, the provider failed a click, key or screenshot once the agent had acted. The agent is an administrator there and can break Daytona's toolbox, so it is scored, where Linux gives such a failure no verdict. The difficulty gate of `deepgym screen` counts it as unknown, not as a miss. |
+| `capture_provider_failure` | On a Windows desktop, the provider failed once the agent had acted, while its work directory was captured, which the administrator agent can break, or while the grader took or unpacked the archive of it, which is the agent's. The difficulty gate counts it as unknown too. |
 
 Everything else that carries an `error_type`, such as `sandbox_error`, `runtime_error`,
 `verifier_error`, `incompatible_task`, `timeout` or `invalid_score`, has no verdict. A

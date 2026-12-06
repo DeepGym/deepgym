@@ -270,15 +270,23 @@ class DaytonaDesktop:
             marker=_LOCKED,
         )
         _confirm('lockdown', as_root(lockdown, 60))
-        try:
-            self._box.computer_use.start(request_timeout=self._start_timeout)
-        except Exception as exc:
-            raise SandboxError(f'Failed to start desktop: {exc}') from exc
+        self.start_computer_use()
         check = _CHECK_STARTED.format(
             home=shlex.quote(home), flags=_X11VNC_FLAGS, rc_value=rc,
             remote_off=_X11VNC_REMOTE_OFF.format(display=_DISPLAY), marker=_LOCKED,
         )  # fmt: skip
         _confirm('check', as_root(check, 60))
+
+    def start_computer_use(self) -> None:
+        """Start Daytona's computer use: the screen, its input relay and VNC.
+
+        Raises:
+            SandboxError: If it doesn't start.
+        """
+        try:
+            self._box.computer_use.start(request_timeout=self._start_timeout)
+        except Exception as exc:
+            raise SandboxError(f'Failed to start desktop: {exc}') from exc
 
     def act(self, action: Action, *, timeout: float | None = None) -> None:
         """Apply a GUI action through Daytona computer use.
@@ -289,6 +297,8 @@ class DaytonaDesktop:
         """
         try:
             self._dispatch(action, timeout=timeout)
+        except ActionError:
+            raise
         except Exception as exc:
             # ponytail: Daytona reports bad input as a generic daemon 500, so match its wording.
             message = str(exc).lower()
@@ -296,12 +306,15 @@ class DaytonaDesktop:
                 raise ActionError(f'{action.action_type} rejected: {exc}') from exc
             raise SandboxError(f'{action.action_type} failed: {exc}') from exc
 
+    def _deadline(self, timeout: float | None) -> float:
+        """Seconds one computer-use call may take: the action timeout, or less if *timeout*
+        says so."""
+        return self._action_timeout if timeout is None else min(timeout, self._action_timeout)
+
     def _dispatch(self, action: Action, *, timeout: float | None = None) -> None:
         mouse = self._box.computer_use.mouse
         keyboard = self._box.computer_use.keyboard
-        deadline = (
-            min(timeout, self._action_timeout) if timeout is not None else self._action_timeout
-        )
+        deadline = self._deadline(timeout)
         match action.action_type:
             case 'click':
                 mouse.click(action.x, action.y, request_timeout=deadline)
@@ -330,12 +343,9 @@ class DaytonaDesktop:
         """
         from daytona import ScreenshotOptions
 
-        deadline = (
-            min(timeout, self._action_timeout) if timeout is not None else self._action_timeout
-        )
         try:
             shot = self._box.computer_use.screenshot.take_compressed(
-                ScreenshotOptions(fmt='png', scale=1.0), request_timeout=deadline
+                ScreenshotOptions(fmt='png', scale=1.0), request_timeout=self._deadline(timeout)
             )
         except Exception as exc:
             raise SandboxError(f'Failed to take screenshot: {exc}') from exc

@@ -2,7 +2,9 @@
 
 The agent sees screenshots and acts with mouse and keyboard. The final verifier
 runs inside the same sandbox and checks the resulting state (files, app state,
-browser URL via Chromium's debug port), never pixels.
+browser URL via Chromium's debug port), never pixels. On a Windows desktop
+(``os='windows'``) it runs in a Linux sandbox of its own, over the work directory
+(see :class:`~deepgym.windows_session.WindowsBackend`).
 """
 
 from __future__ import annotations

@@ -140,11 +140,13 @@ def secret_values(texts: Iterable[str]) -> set[str]:
     return {value for value in found if len(value) >= MIN_STREAM and value.replace(MARK, '')}
 
 
-def found_in(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> set[str]:
+def found_in(
+    texts: Sequence[str], groups: Iterable[Sequence[int]] = (), *, marked: bool = False
+) -> set[str]:
     """Return the credential-looking values in *texts*, and in each group of their indices
-    joined: a token split over a group's texts is only whole once they are joined."""
+    joined, where a token split over them is whole; with *marked*, only where :data:`MARK` is."""
     joined = (''.join(texts[index] for index in group) for group in groups)
-    return secret_values([*texts, *joined])
+    return secret_values(text for text in (*texts, *joined) if not marked or MARK in text)
 
 
 def _forms(secret: str) -> set[str]:
@@ -252,23 +254,45 @@ class Scrub(Protocol):
     def __call__(self, texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]: ...
 
 
-def redactor(secrets: Collection[str], *, detect: bool = True, carry: bool = False) -> Scrub:
-    """Return a function that redacts *secrets*, and with *detect* any secret-looking value,
-    across a sequence of strings read as one stream. With *carry*, a value one call finds is
-    redacted in every later call too, as *secrets* are, even where it is written bare."""
-    known = set(secrets)
+def redactor(
+    secrets: Collection[str], *, detect: bool = True, carry: bool = False, again: bool = True
+) -> Scrub:
+    """Return a function that redacts *secrets* (read at each call: what a caller adds to a set
+    it passed counts) and with *detect* any secret-looking value, across strings read as one
+    stream, then again unless *again* is false (:class:`GluedHider`); *carry* keeps finds."""
+    carried: set[str] = set()
     built: dict[frozenset[str], LiteralSpans] = {}
 
     def scrub(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:
         groups = list(groups)
+        known = carried.union(secrets)
         if not detect:
             return _redact(texts, known, groups, built)
         found = known | found_in(texts, groups)
         if carry:
-            known.update(found)
+            carried.update(found)
         return _redact(texts, found, groups, built)
 
-    return scrub
+    return GluedHider(scrub, carry=carry) if detect and again else scrub
+
+
+class GluedHider:
+    """*hide*, then :meth:`again`: what detection finds in each text it returned that holds a
+    mark, and in their groups joined, is hidden too (a value glued to a hidden one, see
+    :func:`secret_values`); *hide* or its caller read the rest. *carry* keeps it in `glued`."""
+
+    def __init__(self, hide: Scrub, *, carry: bool = False) -> None:
+        self.hide, self.carry, self.glued = hide, carry, set[str]()
+        self._built: dict[frozenset[str], LiteralSpans] = {}
+
+    def __call__(self, texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:
+        return self.again(self.hide(texts, groups := list(groups)), groups)
+
+    def again(self, clean: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:
+        groups = list(groups)
+        found = self.glued | found_in(clean, groups, marked=True)
+        self.glued |= found if self.carry else set()
+        return _redact(clean, found, groups, self._built) if found else list(clean)
 
 
 def redact_text(text: str, secrets: Collection[str]) -> str:

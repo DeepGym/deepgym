@@ -36,6 +36,7 @@ from deepgym.exceptions import (
     SandboxUnreachableError,
 )
 from deepgym.glossary import TERMINATION_WORDS
+from deepgym.hidden_kept import HiddenKept
 from deepgym.json_reading import read_json, read_json_cut, whole_characters
 from deepgym.json_redaction import hide_found, overwrite, redact_json, redact_output
 from deepgym.json_walk import nesting
@@ -192,7 +193,7 @@ VERSION_SOURCE = 'sandbox CLI --version'
 runs the sandbox CLI's ``--version``."""
 
 
-class CliExecution(BaseModel):
+class CliExecution(HiddenKept):
     """Return protected capture of a CLI process after all agent processes stop."""
 
     model_config = ConfigDict(frozen=True)
@@ -321,7 +322,8 @@ def execute_cli(
     def secrets() -> tuple[str, ...]:  # as they are now: the relay can read its own again
         return (*request.secrets, *(forwarder.secrets if forwarder else ()))
 
-    scrub_for = functools.cache(redactor)  # one per set of secrets, so it reuses its automata
+    # One per set of secrets, so it reuses its automata; hide_found says why not again.
+    scrub_for = functools.cache(functools.partial(redactor, again=False))
     try:
         _checked(backend, f'mkdir -m 700 {directory}')
         backend._sandbox.upload(_WORKER.read_bytes(), worker)
@@ -388,10 +390,11 @@ def execute_cli(
                 raise SandboxUnreachableError(failed)
             raise CliExecutionError(failed, status.get('cli_version'))
         printed = ''.join(chunks)
-        hide = hide_found(observed, observed_raw, kept_at, secrets(), printed)
-        return CliExecution(
+        hide, found = hide_found(observed, observed_raw, kept_at, secrets(), printed)
+        output = redact_output(printed, hide)  # what it finds glued goes in hide.glued
+        execution = CliExecution(
             events=tuple(events),
-            output=redact_output(printed, hide),
+            output=output,
             exit_code=status['exit_code'],
             stop_reason=reason or _known(status['stop_reason'], TERMINATION_WORDS),
             cli_version=status.get('cli_version'),
@@ -400,6 +403,8 @@ def execute_cli(
             relay_full=forwarder is not None and forwarder.full,
             plain_events=tuple(redact_json(observed_raw, redactor(secrets(), detect=False))),
         )
+        execution.hidden.update(found, hide.glued)
+        return execution
     except BaseException as exc:
         ended = exc
         try:  # A failed session stores what it observed.

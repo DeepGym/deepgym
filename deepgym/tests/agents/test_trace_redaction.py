@@ -37,29 +37,37 @@ SEES_KEY = (
     'print(json.dumps({"score": float(ok), "passed": ok, "details": reply, "cases": [case]}))\n'
 )
 FAILS = 'import json\nprint(json.dumps({"score": 0.0, "passed": False}))\n'
-COMPUTER = {
-    'anthropic': (
-        AnthropicComputerAgent,
-        [
-            anthropic_response([{'type': 'text', 'text': SAID}, CLICK]),
-            anthropic_response([{'type': 'text', 'text': SAID}]),
-        ],
-    ),
-    'openai': (
-        OpenAIComputerAgent,
-        [
-            openai_response(
-                [
-                    {'type': 'message', 'content': [{'type': 'output_text', 'text': SAID}]},
-                    OPENAI_CLICK,
-                ]
-            ),
-            openai_response(
-                [{'type': 'message', 'content': [{'type': 'output_text', 'text': SAID}]}]
-            ),
-        ],
-    ),
-}
+
+
+def computer(said: str) -> dict[str, tuple[type, list[dict]]]:
+    """Each computer agent by provider, and its model's responses: *said* and a click, then
+    *said* alone."""
+    return {
+        'anthropic': (
+            AnthropicComputerAgent,
+            [
+                anthropic_response([{'type': 'text', 'text': said}, CLICK]),
+                anthropic_response([{'type': 'text', 'text': said}]),
+            ],
+        ),
+        'openai': (
+            OpenAIComputerAgent,
+            [
+                openai_response(
+                    [
+                        {'type': 'message', 'content': [{'type': 'output_text', 'text': said}]},
+                        OPENAI_CLICK,
+                    ]
+                ),
+                openai_response(
+                    [{'type': 'message', 'content': [{'type': 'output_text', 'text': said}]}]
+                ),
+            ],
+        ),
+    }
+
+
+COMPUTER = computer(SAID)
 # An action the model names by the key: the agent rejects it, quoting the name in what it
 # sends back, a tool result for Anthropic and a text note for OpenAI.
 REJECTED = {

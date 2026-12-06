@@ -83,9 +83,10 @@ def redact_trajectory(
     trajectory: Trajectory, result: RunResult | None = None
 ) -> tuple[Trajectory, RunResult | None]:
     """A copy of *trajectory*, and of *result*, redacted as a trace's observation and result
-    events are: each observation in order, then the result, with one carrying redactor.
-    Actions are kept whole, as in a trace."""
-    scrub = redactor((), carry=True)
+    events are: each observation in order, then the result, with one carrying redactor that
+    starts from what its CLI runs hid, which the copy does not keep. Actions are kept whole,
+    as in a trace."""
+    scrub = redactor(trajectory.hidden, carry=True)
 
     def redacted(observation: Observation) -> Observation:
         record = redacted_event({'observation': observation}, scrub)['observation']
@@ -96,7 +97,9 @@ def redact_trajectory(
     update = {'steps': steps, 'final_observation': None if final is None else redacted(final)}
     if result is not None:
         result = RunResult.model_validate(redacted_event({'result': result}, scrub)['result'])
-    return trajectory.model_copy(deep=True, update=update), result
+    copied = trajectory.model_copy(deep=True, update=update)
+    copied.hidden.clear()  # the deep copy's own set
+    return copied, result
 
 
 def _redacted(record: dict[str, JsonValue], scrub: Scrub) -> dict[str, JsonValue]:

@@ -18,7 +18,7 @@ import os
 import shlex
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, TextIO, TypeVar
@@ -147,7 +147,7 @@ class TracedSession:
         self._file: TextIO | None = None
         self._session_closed = False
         self._lock = threading.Lock()
-        self._scrub = redactor((), carry=True)
+        self._scrub = redactor(session.trajectory.hidden, carry=True)  # as its CLI runs add to it
 
     @property
     def step_count(self) -> int:
@@ -200,7 +200,8 @@ class TracedSession:
                     files_changed=self._files_changed,
                     files_unlisted=self._files_unlisted,
                     finished_at=self._finished_at,
-                )
+                ),
+                self._session.trajectory.hidden,
             )
 
     def start(self) -> Observation:
@@ -639,11 +640,12 @@ def load_trace(path: Path) -> Trace:
     return _trace_from(head, [_parse(path, line) for line in records], str(path))
 
 
-def redact_trace(trace: Trace) -> Trace:
+def redact_trace(trace: Trace, hidden: Collection[str] = ()) -> Trace:
     """Return *trace* as :func:`write_trace` writes it: redacted (see
     :func:`~deepgym.traces.redacted.redacted_event`), event by event in that order, so a
-    value found in one is hidden in every later one."""
-    head, *rest = _redacted_events(trace)
+    value found in one is hidden in every later one, as *hidden* (what the episode's CLI
+    runs hid, see ``Trajectory.hidden``) is in all of them."""
+    head, *rest = _redacted_events(trace, hidden)
     return _trace_from(head, rest, trace.trace_id)
 
 
@@ -809,10 +811,11 @@ def write_trace(trace: Trace, path: Path | None = None) -> Path:
     return path
 
 
-def _redacted_events(trace: Trace) -> list[dict]:
+def _redacted_events(trace: Trace, hidden: Collection[str] = ()) -> list[dict]:
     """*trace*'s events in the order :func:`write_trace` writes them, each redacted (see
-    :func:`~deepgym.traces.redacted.redacted_event`) with the values found before it."""
-    scrub = redactor((), carry=True)
+    :func:`~deepgym.traces.redacted.redacted_event`) with *hidden* and the values found
+    before it."""
+    scrub = redactor(hidden, carry=True)
     head = trace.model_dump(include={'schema_version', 'trace_id', 'task', 'provenance'})
     reset = () if trace.initial_observation is None else (trace.initial_observation,)
     final_reply = () if trace.final_reply is None else (trace.final_reply,)

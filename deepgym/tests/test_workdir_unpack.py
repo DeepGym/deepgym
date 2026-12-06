@@ -225,6 +225,9 @@ def test_a_cut_gzip_stream_a_file_twice_or_a_seek_back_is_refused(tmp_path: Path
         (gzip.compress(_tar(_member('big', b'x' * (SIZE + 1)))), LIMIT_EXIT),
         (gzip.compress(_tar(_member('../escaped.txt', b'pwned'))), 1),
     ],
+    # Named: a gzip header holds the time it was made, so the archives differ between the
+    # pytest-xdist workers that collect them a second apart, and so would ids made of them.
+    ids=['unpacked', 'past a limit', 'a path out'],
 )
 def test_the_grader_runs_it_standalone(tmp_path: Path, archive: bytes, code: int) -> None:
     assert run_standalone(archive, tmp_path / 'work', FILES, SIZE)[0] == code

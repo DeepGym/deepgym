@@ -45,7 +45,8 @@ jobs:
           bwrap --ro-bind / / --unshare-all true
 
       - name: Install dependencies
-        run: pip install -e ".[dev,anthropic,openai]"
+        # daytona: its stand-in tests (the Windows desktop, test_sandboxes) skip without the SDK.
+        run: pip install -e ".[dev,anthropic,openai,daytona]"
 
       - name: Lint (ruff)
         run: ruff check src/ tests/

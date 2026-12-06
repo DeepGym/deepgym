@@ -198,7 +198,7 @@ task's `not_run` lists it with its model, its number and the reason
 `attempts` counts the attempts that ran. `cost_usd` is their total, null when any of
 them has an unknown cost. `known_cost_usd` adds up the costs that are known.
 `unknown_cost_reasons` lists the reasons the attempts of unknown cost gave, and the
-printed total says them in place of "no --prices file".
+printed total says them in place of `no --prices file`.
 `limit_reached_at_usd` is what had been spent when the spend limit first kept an
 attempt from starting, null when it kept none or an unknown cost stopped them.
 

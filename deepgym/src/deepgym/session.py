@@ -1526,6 +1526,7 @@ class Session:
                 finally:  # counted before a failure is judged: the lifetime rule reads it
                     self._acting_s += time.monotonic() - started
                 self._cli_finalized = True
+                self._trajectory.hidden.update(result.hidden)
                 action = action.model_copy(update={'events': result.events})
                 observation = Observation(
                     content=result.output,

@@ -205,7 +205,12 @@ settings) is data: its keys are redacted as well as its strings.
   Authorization token, a private key, or a `.env` or config line whose name says secret
   or whose value looks random. A found value has at least 8 characters. A key written
   only in hex or base64, percent-escaped, or split over lines is not found, unless it is
-  the value of such a config line.
+  the value of such a config line. Once the values found are hidden, the text is read
+  again: a token right after a hidden value (`[REDACTED]ghp_...`) is found then, and so
+  is the whole value of a config line that holds `[REDACTED]` beside other text, whatever
+  its name. It is read again once, so a value glued three deep (a token glued to an AWS
+  key that is glued to a password found by its name) is hidden only when the trace is
+  redacted again, as an export or a dataset build does.
 - **Once a value is found:** it is replaced wherever it appears in the keys and strings
   of that event and of every event written after it, the schema's own aside: bare, inside
   a longer word, percent-escaped, in its hex and base64 forms, and split over lines. A
@@ -262,7 +267,21 @@ settings) is data: its keys are redacted as well as its strings.
   failed: a value found anywhere in it, such as a `.env` line a tool printed, is
   `[REDACTED]` in the reply too, and in every stored event and the step's output. A line
   that holds a JSON array is read through its parse and as text, as an object line is;
-  any other line is read as text.
+  any other line is read as text. Each value the run hid is then hidden in every record
+  the trace writes after the run as well (its final reply, the verifier's output), in
+  `tr.trace` and what `record_episode(tr.trace)` stores, and in a redacted copy of the
+  session's trajectory and its grade, such as `record_episode(trajectory, result)` stores.
+  The session's trajectory keeps those values in a private attribute, read as
+  `trajectory.hidden`: no dump, repr, `vars()`, `dict()` or iteration shows them, a copy
+  made in the process keeps them, and a redacted copy keeps none. A pickle leaves them
+  out, so none of them reaches another process. Record an episode in the process that ran
+  it: a trajectory pickled to another process, or loaded from JSON, brings none of them, and
+  a grade recorded with it there hides only what detection finds in it and in the
+  trajectory, so a value the run hid that the grade prints in a form detection does not
+  read alone, such as a token wrapped over two lines, is stored bare. In that flow 0.8.2
+  hid a token glued to a hidden value when the grade printed it wrapped, and this version
+  does not: 0.8.2's step output showed the token bare, so redacting the trajectory found
+  it there, while now the step output hides it and the values never leave the process.
 
 Message token ids are numbers and are kept: a redacted message's token ids still encode
 what the model wrote.

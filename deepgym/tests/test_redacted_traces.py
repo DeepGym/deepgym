@@ -269,10 +269,11 @@ def test_a_trace_stored_written_or_exported_is_redacted_with_its_score(tmp_path)
 
 
 def test_a_dataset_of_a_trace_recorded_before_redaction_is_written_redacted(tmp_path):
-    # As a trace file written before redaction loads. Its config value only looks random
-    # once the password in it is [REDACTED], so redacting it twice gives other bytes: the
-    # dataset must hash the one redaction it writes.
-    config = 'DB_PASSWORD=p4ssw0rd9z\nconnstr=user1-p4ssw0rd9z-host7x'
+    # As a trace file written before redaction loads. Its config value is found once the
+    # password in it is [REDACTED], and the token glued to an echo of it only once that value
+    # is, so redacting it twice gives other bytes: the dataset must hash the one it writes.
+    echo = 'user1-p4ssw0rd9z-host7xghp_' + 'Q7w2E9r4T1y6U3i8O5p0' * 2
+    config = f'DB_PASSWORD=p4ssw0rd9z\nconnstr=user1-p4ssw0rd9z-host7x\nvia {echo}'
     raw = _trace('t1', f'with {KEY}\n{config}')
     once = load_trace(write_trace(raw, tmp_path / 'once.jsonl'))
     assert load_trace(write_trace(once, tmp_path / 'twice.jsonl')) != once

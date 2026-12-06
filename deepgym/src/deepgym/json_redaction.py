@@ -11,7 +11,7 @@ from pydantic import JsonValue
 
 from deepgym.json_reading import json_container
 from deepgym.json_walk import KeyPath, map_json
-from deepgym.redaction import MARK, Scrub, found_in, redactor, secret_values
+from deepgym.redaction import MARK, GluedHider, Scrub, found_in, redactor, secret_values
 
 
 def redact_json(
@@ -83,7 +83,7 @@ def hide_found(
     kept: Collection[int],
     secrets: Collection[str],
     printed: str,
-) -> Scrub:
+) -> tuple[GluedHider, frozenset[str]]:
     """Redact *values* again from *raw*, the JSON they were read from, in one pass: *secrets*
     and every value detection finds in what the run printed, hidden wherever each shows, so
     values that overlap are hidden whole. In place: whoever holds these dicts (a CLI run's
@@ -94,15 +94,19 @@ def hide_found(
     joined across all of *raw*, across the values *kept* lists (by index) and within each
     value; and *values* as they were handed over, each with its own finds hidden, where a
     value can look like a credential only beside a hidden one (a token glued to the run's
-    key). Each value found is hidden in *raw* read as :func:`redact_json` reads it, and in
-    the values *kept* lists read as one stream, which a value split around one not kept still
-    shows. Detection then reads the hidden texts again, where the rest of a value glued to a
-    hidden one is found too (see :func:`~deepgym.redaction.secret_values`), and what it finds
-    there is hidden as well.
+    key). They are handed over not read again (see below): that would hide such a value
+    there, where it is learned whole, and reading again here misses it when a value found
+    elsewhere covers its start. Each value found is hidden in *raw* read as
+    :func:`redact_json` reads it, and in the values *kept* lists read as one stream, which a
+    value split around one not kept still shows. Detection then reads the hidden texts
+    again, each alone and each field's strings joined as before (the kept stream joins keys
+    to strings), where the rest of a value glued to a hidden one is found too (see
+    :class:`~deepgym.redaction.GluedHider`), and what it finds there is hidden as well.
 
     Returns:
-        What hid them, for the run's other copies: the output, redacted with it, needs no
-        detection of its own.
+        What hid them, for the run's other copies (the output, redacted with it, needs no
+        detection of its own but that second reading of its hidden texts), and the values
+        hidden before it: what the second reading finds is in the first's ``glued``.
     """
     leaves: list[str] = []
     in_kept: list[int] = []  # which leaves the values *kept* lists hold
@@ -128,15 +132,9 @@ def hide_found(
     redact_json(values, learn)  # as handed over, and redacts nothing either
     orders = [*field_groups, in_kept] if 1 < len(in_kept) < len(leaves) else field_groups
     hide = redactor(found, detect=False)
-    clean = hide(leaves, orders)
-    later = redactor(found_in(clean, field_groups) - found, detect=False)
-
-    def hidden(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:
-        groups = list(groups)
-        return later(hide(texts, groups), groups)
-
-    overwrite(values, raw, iter(later(clean, field_groups)).__next__)
-    return hidden
+    hidden = GluedHider(hide, carry=True)
+    overwrite(values, raw, iter(hidden.again(hide(leaves, orders), field_groups)).__next__)
+    return hidden, frozenset(found)
 
 
 def overwrite(

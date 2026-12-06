@@ -26,6 +26,7 @@ from pydantic import (
 
 from deepgym.exceptions import InvalidScoreError
 from deepgym.file_content import FileContent
+from deepgym.hidden_kept import HiddenKept
 from deepgym.tools import HttpTool
 
 logger = logging.getLogger(__name__)
@@ -576,7 +577,7 @@ class Action(BaseModel):
         return self
 
 
-class Trajectory(BaseModel):
+class Trajectory(HiddenKept):
     """Record of a complete multi-turn episode."""
 
     steps: list[tuple[Observation, Action]] = Field(default_factory=list)

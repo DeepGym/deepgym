@@ -534,10 +534,13 @@ on the host and the host forwards the CLI's model calls: see
   and the workspace id redacted (with the host relay, its credentials), so a task can
   be graded on an answer that looks like a credential; the agent's `final_text` and
   `error` and the session's record of the reply hold it redacted against all the run
-  printed (see [Credentials in traces](traces.md#credentials-in-traces)). The task in a
-  trace's first record is redacted only as every text of a trace is, by what looks like a
-  credential (see [Credentials in traces](traces.md#credentials-in-traces)), not by the
-  key itself.
+  printed (see [Credentials in traces](traces.md#credentials-in-traces)). A Claude Code or
+  Codex run that fails in the sandbox (its supervision or its cleanup) after replying
+  never reaches the final verifier: `score()` returns the result that failure fixed, the
+  agent's judged 0 (`policy_sandbox_failure`) or no verdict for a provider or network
+  failure, whatever the reply said. The task in a trace's first record is redacted only
+  as every text of a trace is, by what looks like a credential (see
+  [Credentials in traces](traces.md#credentials-in-traces)), not by the key itself.
   `CliRequest` leaves its environment out of its dumps and its repr, and the message of a
   refused request does not quote its input. That error's `.errors()` and `.json()` can
   still hold the input, the environment included: call them with `include_input=False`

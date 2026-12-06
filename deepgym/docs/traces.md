@@ -251,7 +251,11 @@ settings) is data: its keys are redacted as well as its strings.
   [Where the provider key goes](agent-harnesses.md#where-the-provider-key-goes)). Their
   final reply reaches the final verifier with only those secrets of the run redacted, a
   copy split over events included: a task whose answer holds a value that looks like a
-  credential is graded on that value. Every copy that is kept (`AgentResult.final_text`,
+  credential is graded on that value. A run that fails in the sandbox (its supervision or
+  its cleanup) after replying never reaches the final verifier: `score()` returns the
+  result that failure fixed, the agent's judged 0 (`policy_sandbox_failure`) or no verdict
+  for a provider or network failure, whatever the reply said.
+  Every copy that is kept (`AgentResult.final_text`,
   `AgentResult.error` when it is the CLI's own words, such as a refusal, the trace's final
   reply, a stored episode, an export) is redacted against all the run printed, its stderr
   and lines that are no event or too deep to keep as one included, also when the run

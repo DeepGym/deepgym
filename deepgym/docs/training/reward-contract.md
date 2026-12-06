@@ -55,8 +55,8 @@ submission, so a reward it writes that can't be read or isn't a valid score is t
 judged 0 (`policy_sandbox_failure`), as a missing reward is, and so is any exit of
 `test.sh` but 0, 1 and 2, whatever reward it wrote, a sandbox that dies while it runs and a
 reward read that fails or times out after it. Only a `test.sh` that can't start on the
-clean grader, before the submission is restored (the program its `#!` line names is
-missing: the task is broken), has no verdict, as does any failure before it starts.
+clean grader, before the submission is restored (its `#!` line can't run there: the task
+is broken), has no verdict, as does any failure before it starts.
 
 ## Infrastructure or policy
 

@@ -11,7 +11,8 @@ import pytest
 from deepgym import DeepGym
 from deepgym.exceptions import SandboxDiedError, SandboxError, SandboxUnreachableError
 from deepgym.harbor import HarborEnvironment, HarborTask
-from deepgym.harbor.grading import grade, read_reward_command
+from deepgym.harbor.grading import grade
+from deepgym.harbor.reward_file import read_reward_command
 from deepgym.harbor.task import HarborArtifact
 from deepgym.sandboxes import ExecResult, SandboxTimeoutError
 from tests.test_harbor import HELLO

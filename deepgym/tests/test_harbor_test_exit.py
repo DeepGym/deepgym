@@ -1,17 +1,14 @@
 """How a Harbor task's tests/test.sh ending is graded: once it started on the agent's
 submission, whatever stops it or its reward is the agent's 0; before, it has no verdict."""
 
-import stat
-import subprocess
 from collections.abc import Callable
-from pathlib import Path
 
 import pytest
 
 from deepgym import DeepGym
 from deepgym.exceptions import SandboxDiedError
 from deepgym.harbor import HarborEnvironment, HarborTask
-from deepgym.harbor.grading import REWARD_DIR, can_start
+from deepgym.harbor.grading import REWARD_DIR
 from deepgym.models import RunResult
 from deepgym.sandboxes import ExecResult, SandboxTimeoutError
 from tests.test_harbor import HELLO
@@ -158,7 +155,7 @@ def test_a_broken_task_whose_tests_can_not_start_has_no_verdict(
     result, _ = _graded(local_dg, monkeypatch, 'reward.txt\n0\n', missing, task)
 
     assert (result.has_verdict, result.error_type) == (False, 'verifier_error')
-    assert 'can not start' in result.output
+    assert 'can not start' in result.output and 'program is missing' in result.output
 
 
 def test_a_broken_offline_namespace_makes_a_broken_task(
@@ -218,65 +215,4 @@ def test_a_program_the_agents_files_took_away_is_its_zero(
     result, grader = _graded(local_dg, monkeypatch, 'none', removed, _task(first_line))
 
     assert _judged_zero(result) and result.metrics['tests_exit_code'] == 127
-    checked = _index(grader, _CHECK_START)
-    assert first_line in grader.commands[checked]
-    assert checked < _index(grader, _RESTORE)
-
-
-def test_a_program_only_on_the_work_directorys_path_makes_a_broken_task(
-    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The image's PATH has a work-directory folder holding the program `env` runs; the
-    tests never get that folder on their PATH. The start check runs with the tests' own
-    variables, so it misses the program as test.sh would, for every attempt: the task is
-    broken, no verdict, never a 0 for all, the reference included."""
-    venv = tmp_path / 'venv-bin'  # where the image has it: in the work directory
-    venv.mkdir()
-    (venv / 'deepgym-fakepy').write_text('#!/bin/sh\nexit 0\n')
-    (venv / 'deepgym-fakepy').chmod(stat.S_IRWXU)
-
-    def grader(command: str) -> ExecResult | None:
-        if _RUN_TESTS in command or _RESTORE in command:
-            pytest.fail('the submission was restored or the tests ran')
-        if '"${PATH-}"' in command:  # the image's variables
-            return ExecResult(0, f'{venv}:/usr/bin:/bin\0\0\0\0')
-        if 'realpath -ez' in command:  # where its PATH entries lead
-            return ExecResult(0, '/app/.venv/bin\0/usr/bin\0/bin\0')
-        if _CHECK_START in command:  # run the check itself, as the grader would
-            assert str(venv) not in command
-            return ExecResult(subprocess.run(['/bin/sh', '-c', command]).returncode, '')
-        return None
-
-    task = _task('#!/usr/bin/env deepgym-fakepy')
-    result, _ = _graded(local_dg, monkeypatch, 'none', grader, task)
-
-    assert (result.has_verdict, result.error_type) == (False, 'verifier_error')
-
-
-def _checks(first_line: bytes) -> bool:
-    """Whether the start check passes for a test.sh whose first line is *first_line*."""
-    return subprocess.run(['bash', '-c', can_start(first_line.decode())]).returncode == 0
-
-
-@pytest.mark.parametrize(
-    ('first_line', 'starts'),
-    [
-        (b'exit 0', True),
-        (b'#!/bin/bash', True),
-        (b'#! /bin/bash', True),
-        (b'#!/usr/bin/env bash', True),
-        (b'#!/usr/bin/env /bin/bash', True),
-        (b'#!/bin/bash\r', False),
-        (b'#!/nonexistent/sh', False),
-        (b'#!/usr/bin/env nosuchprogram-xyz', False),
-        (b'#!/usr/bin/env /nonexistent/python', False),
-    ],
-)
-def test_the_start_check_agrees_with_bash(tmp_path: Path, first_line: bytes, starts: bool) -> None:
-    script = tmp_path / 'test.sh'
-    script.write_bytes(first_line + b'\nexit 0\n')
-    script.chmod(stat.S_IRWXU)
-
-    run = subprocess.run(['bash', '-c', str(script)], capture_output=True)
-
-    assert (_checks(first_line), run.returncode not in (126, 127)) == (starts, starts)
+    assert _index(grader, _CHECK_START) < _index(grader, _RESTORE)

@@ -77,8 +77,10 @@ class RecordedBackend(SandboxBackend):
         pass
 
 
-def make_trace(path: Path, backend: SandboxBackend) -> TracedSession:
-    env = MultiTurnEnvironment(task='Complete the fixture task', cli_provider_egress=True)
+def make_trace(path: Path, backend: SandboxBackend, **settings: object) -> TracedSession:
+    env = MultiTurnEnvironment(
+        task='Complete the fixture task', cli_provider_egress=True, **settings
+    )
     provenance = Provenance(
         env=EnvFingerprint.of(env),
         agent=AgentMeta(name='codex'),

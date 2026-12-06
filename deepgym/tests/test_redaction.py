@@ -165,3 +165,16 @@ def test_a_planted_small_number_does_not_blank_every_equal_number():
 def test_a_number_that_holds_no_found_value_keeps_its_line_whole(found):
     line = '{"type":"result","n":4.9217366183e10,"m":1000,"k":3}'
     assert redact_output(line, redactor([found])) == line
+
+
+def test_a_known_number_split_by_a_comma_is_redacted():
+    assert redactor(['12345678'], detect=False)(['code 1234,5678 ok']) == ['code [REDACTED] ok']
+
+
+def test_a_known_key_split_over_a_string_a_number_and_a_string_is_redacted():
+    scrub = redactor(['sk-ab1234cdef'], detect=False)
+    parts = ['[REDACTED]'] * 3
+    (clean,) = redact_json([{'parts': ['sk-ab', 1234, 'cdef']}], scrub, numbers=lambda _: True)
+    assert clean == {'parts': parts}
+    line = redact_output('{"parts":["sk-ab",1234,"cdef"]}', scrub)
+    assert json.loads(line) == {'parts': parts}

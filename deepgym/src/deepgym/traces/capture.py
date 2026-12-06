@@ -379,11 +379,11 @@ class TracedSession:
             self._check_open()
             self._session.cut_short()
 
-    def reply(self, text: str) -> None:
-        """Keep the agent's final reply for the final verifier, as :meth:`Session.reply`;
-        :meth:`score` records it."""
+    def reply(self, text: str, *, recorded: str | None = None) -> None:
+        """Keep the agent's final reply for the final verifier, and any copy for records, as
+        :meth:`Session.reply`; :meth:`score` records it."""
         with self._lock:
-            self._session.reply(text)
+            self._session.reply(text, recorded=recorded)
 
     def finalize_cli(self) -> None:
         """Finalize CLI containment without inventing an action in the trace.

@@ -56,6 +56,11 @@ class _CliAgent(BaseModel):
     ) -> AgentResult:
         """Run once and record a single Session action containing nested CLI events.
 
+        The final verifier reads the CLI's final reply with only the run's own secrets
+        redacted: the key or the relay's credentials, and the workspace id. The result's
+        ``final_text`` and the session's record of the reply (a trace's) are redacted
+        against all the run printed, a line not kept as an event included.
+
         Args:
             session: Started sandbox Session with supervised CLI support.
             initial: Observation returned by Session.start.
@@ -158,7 +163,8 @@ class _CliAgent(BaseModel):
         else:
             reason = events.finish(execution.exit_code, execution.stop_reason)
             hold(completed=reason == 'completed')
-            result = tracker.result(session, reason, events.final_text, events.error)
+            plain = events.plain_reply(execution.plain_events)  # the final verifier's copy
+            result = tracker.result(session, reason, events.final_text, events.error, plain)
         return result.model_copy(update={'cli_version': execution.cli_version})
 
     def _credentials(self) -> tuple[HostRelay | None, dict[str, str]]:

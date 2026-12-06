@@ -188,7 +188,7 @@ def test_a_key_in_a_computer_agents_reply_is_redacted(monkeypatch, sdk, tmp_path
     agent, responses = COMPUTER[provider]
     sdk(provider, responses)
     replies = []
-    monkeypatch.setattr(_Startable, 'reply', lambda _session, text: replies.append(text))
+    monkeypatch.setattr(_Startable, 'reply', lambda _session, text, **_: replies.append(text))
     with _traced(tmp_path / 't.jsonl') as tr:
         result = agent('m').run(tr, tr.start(), task='Do it', budget=Budget())
 

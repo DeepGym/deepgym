@@ -1234,8 +1234,9 @@ class Session:
         # The episode's result, once a failed step fixed it (see step()).
         self._failed_result: RunResult | None = None
         self._cut_short = False
-        # The agent's final reply, for the final verifier (see reply()).
+        # The agent's final reply, for the final verifier, and its copy for records (see reply()).
         self._reply = ''
+        self._recorded: str | None = None
         # The session's start, and the seconds spent applying the agent's actions since.
         self._opened = time.monotonic()
         self._acting_s = 0.0
@@ -1278,11 +1279,13 @@ class Session:
 
     @property
     def final_reply(self) -> str:
-        """The agent's final reply (see :meth:`reply`) as a record keeps it: the whole text of
-        the file the final verifier reads, with every tool credential redacted as in a tool's
-        result (see :func:`~deepgym.tools.redact`). Empty while the agent gave none."""
+        """The agent's final reply (see :meth:`reply`) as a record keeps it: the copy it gave
+        for records, else the whole text of the file the final verifier reads, with every tool
+        credential redacted as in a tool's result (see :func:`~deepgym.tools.redact`). Empty
+        while the agent gave none."""
+        text = self._reply if self._recorded is None else self._recorded
         # As score() writes the file: a lone surrogate in the model's text is a '?'.
-        text = self._reply.encode('utf-8', 'replace').decode('utf-8')
+        text = text.encode('utf-8', 'replace').decode('utf-8')
         return redact(text, self._env.tools, plain=True)
 
     @property
@@ -1441,23 +1444,26 @@ class Session:
                 self._end(action, observation, exc)
                 raise
             if action.action_type == 'done' and action.content:
-                self._reply = action.content
+                self._reply, self._recorded = action.content, None
             if at_limit and not finished:  # the step limit ended it, not the agent
                 self._cut_short = True
             self._record(action, observation, reward=reward, done=done)
             return StepResult(observation, reward, done)
 
-    def reply(self, text: str) -> None:
+    def reply(self, text: str, *, recorded: str | None = None) -> None:
         """Keep *text* as the agent's final reply: what it said when it finished, apart from
         anything it did in the sandbox.
 
         :meth:`score` hands it to the final verifier in the file ``DEEPGYM_FINAL_REPLY``
         names, so a task can be graded on the answer the agent gave. The agent harnesses
-        call this with their ``final_text``; a ``done`` action's content counts the same
-        way, for an episode driven through :meth:`step`. The last reply given is kept.
+        call this with their reply; a ``done`` action's content counts the same way, for an
+        episode driven through :meth:`step`. The last reply given is kept. *recorded*, when
+        given, is the copy records keep in its place (:attr:`final_reply`, a trace's): the
+        CLI agents give their reply with only their run's own secrets redacted, and this
+        copy redacted against all their run printed.
         """
         with self._lock:
-            self._reply = text
+            self._reply, self._recorded = text, recorded
 
     def run_cli(self, request: CliRequest, on_event: EventObserver) -> CliExecution:
         """Record one real CLI action with nested events, without replaying its commands.

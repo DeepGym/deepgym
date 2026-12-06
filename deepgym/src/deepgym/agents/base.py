@@ -8,7 +8,7 @@ import time
 from collections.abc import Sequence
 from typing import Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field
 
 from deepgym.exceptions import DeepGymError, SessionClosedError, is_infrastructure_failure
 from deepgym.models import Action, Observation, RunResult, Trajectory
@@ -154,9 +154,10 @@ class AgentResult(BaseModel):
     for other agents. These agents redact it, ``final_text`` and ``error`` as one trace
     event is redacted (see :meth:`.episode.Episode.result`); the session got the reply
     whole."""
-    _replied: bool = PrivateAttr(default=False)
-    """Whether :meth:`BudgetTracker.result` gave the session ``final_text`` as the reply, as
-    the agents here have theirs given: :func:`play_episode` then gives it no copy."""
+    replied: bool = False
+    """Whether the agent gave the session its reply itself, as the agents here do: then
+    :func:`play_episode` gives it no copy of ``final_text``, which these agents redact. A
+    field, so a result rebuilt from its dump keeps it."""
 
 
 @runtime_checkable
@@ -179,8 +180,8 @@ def play_episode(
     ``setup_error``, ``model_mismatch``) gets no verdict, whichever agent it is; one cut
     short at a bound (:data:`CUT_SHORT`) is graded with ``truncated`` set. Its
     ``final_text`` is the reply the final verifier reads (see :meth:`Session.reply`), given
-    after any earlier reply, unless :meth:`BudgetTracker.result` already gave it: the agents
-    here give the whole reply that way, as their ``final_text`` is redacted. The caller
+    after any earlier reply, unless the agent gave it already (:attr:`AgentResult.replied`):
+    the agents here give the reply that way, as their ``final_text`` is redacted. The caller
     closes *session*.
 
     Args:
@@ -195,7 +196,7 @@ def play_episode(
     initial = session.start()
     result = agent.run(session, initial, task=task, budget=budget)
     reason = result.termination_reason
-    if result.final_text and not result._replied:  # any Agent, not only ours
+    if result.final_text and not result.replied:  # any Agent, not only ours
         session.reply(result.final_text)
     if reason in ('provider_error', 'setup_error', 'model_mismatch'):  # any Agent, not only ours
         session.abandon(reason, result.error or reason)
@@ -361,6 +362,7 @@ class BudgetTracker:
         reason: TerminationReason,
         final_text: str = '',
         error: str | None = None,
+        plain_reply: str | None = None,
     ) -> AgentResult:
         """Snapshot accounting and the session's real actions without grading.
 
@@ -369,17 +371,18 @@ class BudgetTracker:
         not a 0. Under a TracedSession, usage no step took is recorded first (see
         :meth:`record_unattached`), so the trace's totals are the episode's. A *final_text*
         goes to the session as the agent's reply, for the final verifier to read (see
-        :meth:`Session.reply`). The trajectory is a copy redacted as a trace's observations
-        are (see :func:`~deepgym.traces.redacted.redact_trajectory`).
+        :meth:`Session.reply`); with a *plain_reply* (the same reply, less redacted), the
+        verifier reads that and records keep *final_text*. The trajectory is a copy redacted
+        as a trace's observations are (see :func:`~deepgym.traces.redacted.redact_trajectory`).
         """
         self.record_unattached(session)
         if final_text:
-            session.reply(final_text)
+            session.reply(final_text if plain_reply is None else plain_reply, recorded=final_text)
         if reason in ('provider_error', 'setup_error', 'model_mismatch'):
             session.abandon(reason, error or reason)
         elif reason in CUT_SHORT:
             session.cut_short()
-        result = AgentResult(
+        return AgentResult(
             trajectory=redact_trajectory(session.trajectory)[0],
             usage=self.usage,
             cost=self.cost,
@@ -389,9 +392,8 @@ class BudgetTracker:
             elapsed_seconds=time.monotonic() - self.started,
             final_text=final_text,
             error=error,
+            replied=bool(final_text),
         )
-        result._replied = bool(final_text)
-        return result
 
 
 def apply_action(

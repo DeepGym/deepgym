@@ -80,3 +80,10 @@ def json_object(text: str) -> dict[str, JsonValue] | None:
     except ValueError:
         return None
     return value if isinstance(value, dict) else None
+
+
+def json_dict(value: JsonValue, label: str) -> dict[str, JsonValue]:
+    """*value*, read JSON, when it is an object; else a ValueError that names it *label*."""
+    if not isinstance(value, dict):
+        raise ValueError(f'{label} must be a JSON object')
+    return value

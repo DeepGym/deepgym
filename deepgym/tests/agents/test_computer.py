@@ -114,7 +114,7 @@ class FakeSession:
     def cut_short(self) -> None:
         self.truncated = True
 
-    def reply(self, text: str) -> None:
+    def reply(self, text: str, *, recorded: str | None = None) -> None:
         self.final_reply = text
 
     def step(self, action: Action, *, timeout=None):

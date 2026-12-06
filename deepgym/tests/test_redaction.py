@@ -1,7 +1,9 @@
 """Redaction of known and secret-looking values. Every key here is fake."""
 
 import base64
+import itertools
 import json
+import random
 
 import pytest
 
@@ -165,6 +167,102 @@ def test_a_planted_small_number_does_not_blank_every_equal_number():
 def test_a_number_that_holds_no_found_value_keeps_its_line_whole(found):
     line = '{"type":"result","n":4.9217366183e10,"m":1000,"k":3}'
     assert redact_output(line, redactor([found])) == line
+
+
+_TOKEN = 'ghp_' + 'A1b2C3d4' * 5
+_BORDER = 'fixture-own-secret-7f3a9cf'  # its last character is its first
+_OVERLAPS = {
+    # `is` and the token's first 16 characters, read with the space dropped, start before
+    # the token: both are hidden, not the first and the token's last 28 characters.
+    'value before a token': (
+        [f'is{_TOKEN[:16]}', _TOKEN],
+        f'The token is {_TOKEN}.',
+        'The token [REDACTED].',
+    ),
+    'value after a token': (
+        [_TOKEN, f'{_TOKEN[-4:]}QRSTUVWX'],
+        f'{_TOKEN} QRSTUVWX end',
+        '[REDACTED] end',
+    ),
+    'key written twice over its border': (
+        [_BORDER],
+        f'ran as {_BORDER}{_BORDER[1:]} end',
+        'ran as [REDACTED] end',
+    ),
+    'short values': (['abcd', 'cdef'], 'see abcdef end', 'see [REDACTED] end'),
+    'short value over a long one': (
+        [_TOKEN, f'xyz{_TOKEN[:2]}'],
+        f'see xyz{_TOKEN} end',
+        'see [REDACTED] end',
+    ),
+    'value that starts another': (
+        ['passcode', 'passcode-2024-x'],
+        'see passcode-2024-x and passcode-2023 end',
+        'see [REDACTED] and [REDACTED]-2023 end',
+    ),
+    'value that ends another': (
+        ['code-2024-x9', 'passcode-2024-x9'],
+        'see passcode-2024-x9 and pincode-2024-x9 end',
+        'see [REDACTED] and pin[REDACTED] end',
+    ),
+    'value written over and over': (['abababab'], 'x abababababab y', 'x [REDACTED] y'),
+    # Read with the space dropped the two only touch: each is hidden, and the space stays.
+    'values a space apart': (
+        ['fragment+secret', 'query+secret'],
+        'fragment+secret query+secret',
+        '[REDACTED] [REDACTED]',
+    ),
+    'values in other scripts': (
+        ['пароль🔑секрет', 'секрет🔑ключ'],
+        'см. пароль🔑секрет🔑ключ !',
+        'см. [REDACTED] !',
+    ),
+}
+
+
+@pytest.mark.parametrize(('known', 'text', 'clean'), _OVERLAPS.values(), ids=_OVERLAPS)
+def test_values_that_overlap_are_hidden_whole(known: list[str], text: str, clean: str) -> None:
+    assert redactor(known, detect=False)([text]) == [clean]
+
+
+@pytest.mark.parametrize('alphabet', ['ab', 'aб🔑'])
+def test_what_is_hidden_is_every_place_a_value_is(alphabet: str) -> None:
+    # Letters only: no encoded form of a value can be in such a text, and nothing is dropped
+    # to read it, so every place a value is, overlaps included, is its own span.
+    rng = random.Random(139)
+    for _ in range(3000):
+        lengths = [rng.randint(2, 12) for _ in range(rng.randint(1, 3))]
+        known = [''.join(rng.choices(alphabet, k=length)) for length in lengths]
+        text = ''.join(rng.choices(alphabet, k=rng.randint(0, 60)))
+        hidden = [False] * len(text)
+        for value in known:
+            for at in range(len(text)):
+                if text.startswith(value, at):
+                    hidden[at : at + len(value)] = [True] * len(value)
+        runs = itertools.groupby(zip(text, hidden), key=lambda pair: pair[1])
+        clean = ''.join('[REDACTED]' if run else ''.join(c for c, _ in part) for run, part in runs)
+        assert redactor(known, detect=False)([text]) == [clean], (known, text)
+
+
+def test_a_json_line_that_is_no_object_is_redacted_as_json_and_as_text() -> None:
+    line = json.dumps(['API_KEY=Xk9mQ2vLp7RtZ8wq', 12345678, {'note': f'see {_TOKEN}'}])
+    first, rest = redact_output(f'{line}\nplain\n', redactor(['12345678'])).split('\n', 1)
+    assert json.loads(first) == ['API_KEY=[REDACTED]', '[REDACTED]', {'note': 'see [REDACTED]'}]
+    assert rest == 'plain\n'
+
+
+# Escapes as a line that is no JSON writes them, and the character an event holds for them:
+# json.loads joins a pair (in either case), and a CLI event stores half a character as U+FFFD.
+_SPELLED = {
+    'pair': ('\\ud83d\\ude00', '\N{GRINNING FACE}'),
+    'pair-in-capitals': ('\\uD83D\\uDE00', '\N{GRINNING FACE}'),
+    'half': ('\\ud800', '\N{REPLACEMENT CHARACTER}'),
+}
+
+
+@pytest.mark.parametrize(('escaped', 'char'), _SPELLED.values(), ids=_SPELLED)
+def test_a_value_written_with_escapes_is_hidden_as_its_events_hold_it(escaped, char):
+    assert redact_text(f'see ab{escaped}cdefghij', [f'ab{char}cdefghij']) == 'see [REDACTED]'
 
 
 def test_a_known_number_split_by_a_comma_is_redacted():

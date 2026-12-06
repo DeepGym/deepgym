@@ -18,22 +18,28 @@ import math
 import re
 from bisect import bisect_right
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from typing import Protocol
+
+from deepgym.literal_spans import LiteralSpans
 
 MARK = '[REDACTED]'
 # Shorter values also occur in ordinary text, so they are replaced only as written.
 MIN_STREAM = 8
+# How many automata a redactor keeps for reuse (see _automaton).
+_AUTOMATA = 8
 _URL_SAFE = str.maketrans('+/', '-_')
 # A base64 run shorter than one 4-character group also turns up in unrelated text.
 _MIN_BASE64 = 4
 _DROPPED = frozenset('"\'`,+\\')
+# A \u escape's code: a surrogate pair's two halves (one character), else one code.
+_U_HEX = r'[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|[0-9a-fA-F]{4}'
 _UNIT = re.compile(
-    r'(?P<run>[^\s"\'`,+\\%]+)|\\u(?P<u>[0-9a-fA-F]{4})|%(?P<pct>[0-9a-fA-F]{2})'
+    rf'(?P<run>[^\s"\'`,+\\%]+)|\\u(?P<u>{_U_HEX})|%(?P<pct>[0-9a-fA-F]{{2}})'
     r'|\\(?P<esc>[nrtbf"\'\\/])|.',
     re.S,
 )
-_ESCAPE = re.compile(r'\\u([0-9a-fA-F]{4})|\\([nrt"\\/])')
+_ESCAPE = re.compile(rf'\\u({_U_HEX})|\\([nrt"\\/])')
 _ESCAPED = {'n': '\n', 'r': '\r', 't': '\t'}
 _TOKEN = re.compile(
     r'(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}'
@@ -68,14 +74,22 @@ _NUMBER = re.compile(r'-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
 def base64_forms(needle: str) -> set[str]:
     """The base64 characters *needle*'s bytes alone determine, at each of the three byte
     alignments it can have inside a longer encoding, in the standard and URL-safe alphabets.
-    Matched as they are: base64 is case-sensitive."""
-    raw = needle.encode('utf-8')
+    Matched as they are: base64 is case-sensitive. A lone surrogate (half a character, which a
+    JSON escape can spell) is encoded as UTF-8 would encode its code point."""
+    raw = needle.encode('utf-8', 'surrogatepass')
     forms = set()
     for shift in range(3):
         encoded = base64.b64encode(bytes(shift) + raw).decode('ascii')
         inner = encoded[(8 * shift + 5) // 6 : 8 * (shift + len(raw)) // 6]
         forms |= {inner, inner.translate(_URL_SAFE)}
     return {form for form in forms if len(form) >= _MIN_BASE64}
+
+
+def _decoded(code: str) -> str:
+    """The character an escape's hex *code* spells (see _U_HEX), half a character alone as
+    U+FFFD: as a CLI event that holds one is stored (see json_reading.whole_characters)."""
+    halves = ''.join(chr(int(part, 16)) for part in code.split('\\u'))
+    return halves.encode('utf-16-le', 'surrogatepass').decode('utf-16-le', 'replace')
 
 
 def _units(text: str) -> Iterator[tuple[str, int, int]]:
@@ -85,7 +99,7 @@ def _units(text: str) -> Iterator[tuple[str, int, int]]:
             yield unit['run'], unit.start(), unit.end()
             continue
         code = unit['u'] or unit['pct']
-        char = chr(int(code, 16)) if code else '/' if unit['esc'] == '/' else unit.group()
+        char = _decoded(code) if code else '/' if unit['esc'] == '/' else unit.group()
         if not unit['esc'] or char == '/':
             if not char.isspace() and char not in _DROPPED:
                 yield char, unit.start(), unit.end()
@@ -106,33 +120,47 @@ def _high_entropy(value: str) -> bool:
 
 
 def secret_values(texts: Iterable[str]) -> set[str]:
-    """Return credential-looking values found in *texts* (JSON escapes are decoded first)."""
+    """Return credential-looking values found in *texts* (JSON escapes are decoded first).
+
+    In a text that holds :data:`MARK` where a value was hidden, an assignment's value that
+    holds one is the rest of a value glued to the hidden one: it is taken whatever its name or
+    entropy. A value of marks alone shows nothing and is not taken."""
     found = set()
     for text in texts:
-        text = _ESCAPE.sub(lambda m: chr(int(m[1], 16)) if m[1] else _ESCAPED.get(m[2], m[2]), text)
+        text = _ESCAPE.sub(lambda m: _decoded(m[1]) if m[1] else _ESCAPED.get(m[2], m[2]), text)
         found |= {match.group() for match in _TOKEN.finditer(text)}
         found |= {value for match in _CARRIED.finditer(text) for value in match.groups() if value}
         for name, value in _ASSIGNMENT.findall(text):
-            if _REFERENCE.match(value) or value.lower() == name.lower():
-                continue
-            if _SECRET_NAME.search(name) or _high_entropy(value):
+            if MARK in value:
                 found.add(value)
-    return {value for value in found if len(value) >= MIN_STREAM}
+            elif _REFERENCE.match(value) or value.lower() == name.lower():
+                continue
+            elif _SECRET_NAME.search(name) or _high_entropy(value):
+                found.add(value)
+    return {value for value in found if len(value) >= MIN_STREAM and value.replace(MARK, '')}
+
+
+def found_in(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> set[str]:
+    """Return the credential-looking values in *texts*, and in each group of their indices
+    joined: a token split over a group's texts is only whole once they are joined."""
+    joined = (''.join(texts[index] for index in group) for group in groups)
+    return secret_values([*texts, *joined])
 
 
 def _forms(secret: str) -> set[str]:
-    hexed = secret.encode().hex()
+    hexed = secret.encode('utf-8', 'surrogatepass').hex()  # as base64_forms encodes it
     return {secret, hexed, hexed.upper(), *base64_forms(secret)}
 
 
 def _match(
-    pattern: re.Pattern[str],
+    find: Callable[[str], Iterator[tuple[int, int]]],
     order: Sequence[int],
     units: list[list[tuple[str, int, int]]],
     texts: Sequence[str],
     spans: list[list[tuple[int, int]]],
 ) -> None:
-    """Add the span of every match in the texts listed in *order*, read as one stream."""
+    """Add each span *find* gives (see :meth:`LiteralSpans.find`) in the texts listed in
+    *order*, read as one stream."""
     # One entry per normalized piece, not per character, keeps large traces small.
     stream: list[str] = []
     offsets: list[int] = []
@@ -152,8 +180,8 @@ def _match(
         start += at - offsets[unit]
         return position, start, start + 1
 
-    for match in pattern.finditer(''.join(stream)):
-        (first, start, _), (last, _, end) = source(match.start()), source(match.end() - 1)
+    for begin, finish in find(''.join(stream)):
+        (first, start, _), (last, _, end) = source(begin), source(finish - 1)
         for position in range(first, last + 1):
             index = order[position]
             spans[index].append(
@@ -161,8 +189,21 @@ def _match(
             )
 
 
+def _automaton(built: dict[frozenset[str], LiteralSpans], values: frozenset[str]) -> LiteralSpans:
+    """The automaton of *values*, from *built* when a call before built it. *built* keeps the
+    last few: most calls repeat a set (a run's own secrets), and a carrying one's set grows."""
+    if values not in built:
+        if len(built) == _AUTOMATA:
+            del built[next(iter(built))]
+        built[values] = LiteralSpans(values)
+    return built[values]
+
+
 def _redact(
-    texts: Sequence[str], secrets: Collection[str], groups: Iterable[Sequence[int]]
+    texts: Sequence[str],
+    secrets: Collection[str],
+    groups: Iterable[Sequence[int]],
+    built: dict[frozenset[str], LiteralSpans],
 ) -> list[str]:
     forms = {
         normal
@@ -171,7 +212,7 @@ def _redact(
         for form in _forms(secret)
         if len(normal := _normalized(form)) >= MIN_STREAM
     }
-    short = sorted((s for s in secrets if 0 < len(s) < MIN_STREAM), key=len, reverse=True)
+    short = {secret for secret in secrets if 0 < len(secret) < MIN_STREAM}
     numbers = {
         value
         for secret in secrets
@@ -179,25 +220,28 @@ def _redact(
     }
     spans: list[list[tuple[int, int]]] = [[] for _ in texts]
     if forms:
-        pattern = re.compile('|'.join(map(re.escape, sorted(forms, key=len, reverse=True))))
         units = [list(_units(text)) for text in texts]
+        # A form longer than all the texts read as one is in none of their streams.
+        stream = sum(len(piece) for pieces in units for piece, _, _ in pieces)
+        find = _automaton(built, frozenset(form for form in forms if len(form) <= stream)).find
         for order in (range(len(texts)), *groups):
-            _match(pattern, order, units, texts, spans)
+            _match(find, order, units, texts, spans)
+    written = _automaton(built, frozenset(short)).find if short else None
     clean = []
     for text, cuts in zip(texts, spans, strict=True):
         if numbers and _NUMBER.fullmatch(text) and float(text) in numbers:
             clean.append(MARK)
             continue
+        if written:
+            cuts.extend(written(text))
         merged: list[tuple[int, int]] = []
-        for start, end in sorted(cuts):  # The main stream and a field can match the same text.
+        for start, end in sorted(cuts):  # Matches overlap, in a stream and across streams.
             if merged and start <= merged[-1][1]:
                 merged[-1] = (merged[-1][0], max(merged[-1][1], end))
             else:
                 merged.append((start, end))
         for start, end in reversed(merged):
             text = text[:start] + MARK + text[end:]
-        for secret in short:
-            text = text.replace(secret, MARK)
         clean.append(text)
     return clean
 
@@ -213,17 +257,16 @@ def redactor(secrets: Collection[str], *, detect: bool = True, carry: bool = Fal
     across a sequence of strings read as one stream. With *carry*, a value one call finds is
     redacted in every later call too, as *secrets* are, even where it is written bare."""
     known = set(secrets)
+    built: dict[frozenset[str], LiteralSpans] = {}
 
     def scrub(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:
         groups = list(groups)
         if not detect:
-            return _redact(texts, known, groups)
-        # A token split over a group's texts is only whole once they are joined.
-        joined = (''.join(texts[index] for index in group) for group in groups)
-        found = known | secret_values([*texts, *joined])
+            return _redact(texts, known, groups, built)
+        found = known | found_in(texts, groups)
         if carry:
             known.update(found)
-        return _redact(texts, found, groups)
+        return _redact(texts, found, groups, built)
 
     return scrub
 

@@ -11,6 +11,23 @@ from typing import Any
 
 from pydantic import JsonValue
 
+from deepgym.json_walk import KeyPath, map_json
+
+# Half a character: a lone surrogate, which a JSON escape can spell and no UTF-8 text can hold.
+_HALF = re.compile('[\ud800-\udfff]')
+
+
+def whole_characters(value: JsonValue, text: str) -> JsonValue:
+    """*value*, read from JSON *text*, with each half a character in its keys and strings as
+    U+FFFD, as invalid UTF-8 reads, so it can be stored. Walked only when *text* escapes one."""
+    if '\\u' not in text:
+        return value
+
+    def whole(string: str, _path: KeyPath) -> str:
+        return _HALF.sub('\N{REPLACEMENT CHARACTER}', string)
+
+    return map_json(value, whole, whole)
+
 
 def read_json(
     text: str | bytes,
@@ -73,12 +90,19 @@ def _unique_keys(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
     return dict(pairs)
 
 
-def json_object(text: str) -> dict[str, JsonValue] | None:
-    """The JSON object *text* holds, or None when it holds none or a duplicate key hides text."""
+def json_container(text: str) -> dict[str, JsonValue] | list[JsonValue] | None:
+    """The JSON object or array *text* holds (see :func:`whole_characters`), or None when it
+    holds neither or a duplicate key hides text."""
     try:
         value = read_json(text, object_pairs_hook=_unique_keys)
     except ValueError:
         return None
+    return whole_characters(value, text) if isinstance(value, dict | list) else None
+
+
+def json_object(text: str) -> dict[str, JsonValue] | None:
+    """The JSON object *text* holds, or None when it holds none or a duplicate key hides text."""
+    value = json_container(text)
     return value if isinstance(value, dict) else None
 
 

@@ -532,10 +532,10 @@ on the host and the host forwards the CLI's model calls: see
   run ends. Values that only look like credentials (known token prefixes, URL passwords,
   private keys) are hidden as well. The reply the final verifier reads has only the key
   and the workspace id redacted (with the host relay, its credentials), so a task can
-  be graded on an answer that looks like a credential; the agent's `final_text` and the
-  session's record of the reply hold it redacted against all the run printed (see
-  [Credentials in traces](traces.md#credentials-in-traces)). The task in a trace's
-  first record is redacted only as every text of a trace is, by what looks like a
+  be graded on an answer that looks like a credential; the agent's `final_text` and
+  `error` and the session's record of the reply hold it redacted against all the run
+  printed (see [Credentials in traces](traces.md#credentials-in-traces)). The task in a
+  trace's first record is redacted only as every text of a trace is, by what looks like a
   credential (see [Credentials in traces](traces.md#credentials-in-traces)), not by the
   key itself.
   `CliRequest` leaves its environment out of its dumps and its repr, and the message of a

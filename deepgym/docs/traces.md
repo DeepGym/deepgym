@@ -211,6 +211,7 @@ settings) is data: its keys are redacted as well as its strings.
   a longer word, percent-escaped, in its hex and base64 forms, and split over lines. A
   common word found as a value goes too: after a config line `sort_key: timestamp`, each
   later `timestamp` in a text is `[REDACTED]`, while the field named `timestamp` stays.
+  Values that overlap where they appear (one starts inside the other) are hidden whole.
   Events already written are not redacted again, so a value written bare before the line
   that reveals it stays in the file and in `tr.trace`.
 - **Provider payloads:** a message whose content is a JSON object, such as a model's full
@@ -251,11 +252,13 @@ settings) is data: its keys are redacted as well as its strings.
   final reply reaches the final verifier with only those secrets of the run redacted, a
   copy split over events included: a task whose answer holds a value that looks like a
   credential is graded on that value. Every copy that is kept (`AgentResult.final_text`,
-  the trace's final reply, a stored episode, an export) is redacted against all the run
-  printed, its stderr and lines that are no event or too deep to keep as one included, also
-  when the run failed: a value found anywhere in it, such as a `.env` line a tool printed,
-  is `[REDACTED]` in the reply too, and in every stored event. A line that is no JSON
-  object is read as text, as the output's redaction reads it.
+  `AgentResult.error` when it is the CLI's own words, such as a refusal, the trace's final
+  reply, a stored episode, an export) is redacted against all the run printed, its stderr
+  and lines that are no event or too deep to keep as one included, also when the run
+  failed: a value found anywhere in it, such as a `.env` line a tool printed, is
+  `[REDACTED]` in the reply too, and in every stored event and the step's output. A line
+  that holds a JSON array is read through its parse and as text, as an object line is;
+  any other line is read as text.
 
 Message token ids are numbers and are kept: a redacted message's token ids still encode
 what the model wrote.

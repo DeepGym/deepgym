@@ -115,7 +115,7 @@ def failed_call(
 ) -> tuple[CallFailure, str]:
     """Name whose failure a model call is that ended in *message*, the CLI's words for it,
     and HTTP *status* (None when the CLI gave none). Return how it ends the run and its
-    error.
+    error, which ends with *message*.
 
     The provider's own failures, refused credentials and an account it turned down (out
     of credit, over a spend limit, or *out_of_credit* as the CLI said earlier) are never

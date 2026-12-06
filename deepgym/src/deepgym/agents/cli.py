@@ -58,8 +58,8 @@ class _CliAgent(BaseModel):
 
         The final verifier reads the CLI's final reply with only the run's own secrets
         redacted: the key or the relay's credentials, and the workspace id. The result's
-        ``final_text`` and the session's record of the reply (a trace's) are redacted
-        against all the run printed, a line not kept as an event included.
+        ``final_text`` and ``error`` and the session's record of the reply (a trace's) are
+        redacted against all the run printed, a line not kept as an event included.
 
         Args:
             session: Started sandbox Session with supervised CLI support.

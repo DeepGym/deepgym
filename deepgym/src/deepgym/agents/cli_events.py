@@ -12,7 +12,7 @@ import functools
 import operator
 import re
 from collections.abc import Sequence
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from pydantic import JsonValue
 
@@ -44,9 +44,6 @@ _CODEX_REROUTE = re.compile(
 )
 # The reasons Codex gives for a reroute the provider's safety system made.
 _SAFETY_REROUTES = frozenset({'HighRiskCyberActivity'})
-# How a run ends that another model than the one requested answered, or that the requested
-# model refused, and why. No later event changes it.
-_Outcome = tuple[Literal['model_mismatch', 'safety_check', 'refusal', 'provider_error'], str]
 
 
 # Where an event holds its reply: the keys down to a text, and a text block's list index.
@@ -76,12 +73,30 @@ def _reply_paths(event: dict[str, JsonValue]) -> tuple[_Path, ...]:
 
 
 def _read(event: JsonValue, paths: tuple[_Path, ...]) -> str:
-    """The texts at *paths* in *event*, joined by newlines; :data:`MARK` whole when redaction
-    renamed a key on one (a found value can spell it): it changes no type and no length."""
+    """The texts at *paths* in *event* (a value that is none as :class:`str` writes it), joined
+    by newlines; :data:`MARK` whole when redaction renamed a key on one (a found value can
+    spell it): it changes no type and no length."""
     try:
-        return '\n'.join(functools.reduce(operator.getitem, path, event) for path in paths)
+        return '\n'.join(str(functools.reduce(operator.getitem, path, event)) for path in paths)
     except KeyError:
         return MARK
+
+
+class _Said(NamedTuple):
+    """*head* and then the CLI's own words, read from *event* at *paths* when shown."""
+
+    head: str
+    event: dict[str, JsonValue]
+    paths: tuple[_Path, ...]
+
+    def __str__(self) -> str:
+        return self.head + _read(self.event, self.paths)
+
+
+_Error = str | _Said
+# How a run ends that another model than the one requested answered, or that the requested
+# model refused, and why. No later event changes it.
+_Outcome = tuple[Literal['model_mismatch', 'safety_check', 'refusal', 'provider_error'], _Error]
 
 
 class CliEvents:
@@ -124,10 +139,9 @@ class CliEvents:
         self.outcome: _Outcome | None = None
         self.completed = False
         self._current = -1  # which event consume reads, counting every event it was handed
-        self._reply_event: dict[str, JsonValue] | None = None  # the event the reply came from
-        self._reply_at = -1  # its place among the events consume was handed
-        self._reply_paths: tuple[_Path, ...] = ()  # where in it the reply is
-        self.error: str | None = None
+        self._reply: _Said | None = None  # the reply, where it is in the event it came from
+        self._reply_at = -1  # that event's place among the events consume was handed
+        self._error: _Error | None = None
         self._error_reason: CallFailure = 'error'
         self._answered = False  # the model's own output arrived in this run
         self._out_of_credit = False  # Claude Code said the account could not pay for a call
@@ -157,15 +171,15 @@ class CliEvents:
             else:
                 self._codex(event)
         except (ValueError, TypeError) as exc:
-            self.error = f'Invalid {self.provider} CLI event: {exc}'
+            self._error = f'Invalid {self.provider} CLI event: {exc}'
             self._error_reason = 'error'
         if self.outcome:  # another model answered or the model refused: nothing changes that
-            self.stop_reason, self.error = self.outcome
+            self.stop_reason, self._error = self.outcome
             return self.stop_reason
         if first_stop is not None:
             self.stop_reason = first_stop
             return first_stop
-        if self.error:
+        if self._error:
             self.stop_reason = self._error_reason
         elif self.tracker.remaining_seconds <= 0:
             self.stop_reason = 'time_budget'
@@ -204,13 +218,13 @@ class CliEvents:
             'refusal',
         )
         if reason not in (*passthrough, *decided):
-            if self.error is None and exit_code != 0:
-                self.error = f'{self.provider} CLI exited with code {exit_code}'
-            if self.error is None and not self.completed:
-                self.error = f'{self.provider} CLI exited without a terminal completion event'
-            if self.error is None and (not self._reported_usage or self._unreported_messages):
-                self.error = f'{self.provider} CLI completed without token usage'
-            reason = self._error_reason if self.error else 'completed'
+            if self._error is None and exit_code != 0:
+                self._error = f'{self.provider} CLI exited with code {exit_code}'
+            if self._error is None and not self.completed:
+                self._error = f'{self.provider} CLI exited without a terminal completion event'
+            if self._error is None and (not self._reported_usage or self._unreported_messages):
+                self._error = f'{self.provider} CLI completed without token usage'
+            reason = self._error_reason if self._error else 'completed'
         if reason != 'completed':
             self.tracker.cost = self.tracker.cost.model_copy(
                 update={
@@ -237,9 +251,13 @@ class CliEvents:
         has ended the runtime has redacted every event it handed out again, kept or not,
         against all the run's output (see :func:`~deepgym.json_redaction.hide_found`), so
         this is the copy to keep."""
-        if self._reply_event is None:
-            return ''
-        return _read(self._reply_event, self._reply_paths)
+        return '' if self._reply is None else str(self._reply)
+
+    @property
+    def error(self) -> str | None:
+        """Why the run failed, if it did. The CLI's own words in it (a refusal, a failed
+        call's message) are read from their event when asked, as :attr:`final_text` is."""
+        return None if self._error is None else str(self._error)
 
     def plain_reply(self, plain_events: Sequence[dict[str, JsonValue]]) -> str:
         """Return the reply :attr:`final_text` holds, read from the same event in
@@ -249,15 +267,14 @@ class CliEvents:
         Args:
             plain_events: Every event this reader was handed, in order.
         """
-        if self._reply_event is None or self._reply_at >= len(plain_events):
+        if self._reply is None or self._reply_at >= len(plain_events):
             return self.final_text
-        return _read(plain_events[self._reply_at], self._reply_paths)
+        return _read(plain_events[self._reply_at], self._reply.paths)
 
     def _take_reply(self, event: dict[str, JsonValue]) -> None:
         """Take the reply *event* gives as :attr:`final_text`: where it is is fixed now,
         while redaction has changed no key of it (see :func:`_reply_paths`)."""
-        self._reply_event, self._reply_at = event, self._current
-        self._reply_paths = _reply_paths(event)
+        self._reply, self._reply_at = _Said('', event, _reply_paths(event)), self._current
 
     def _served(self, model: JsonValue, rerouted: _Outcome | None = None) -> None:
         """Note the model a reply names (None when it names none), and the first reply that
@@ -288,8 +305,9 @@ class CliEvents:
             return 'safety_check', notice
         return 'model_mismatch', f'{TASK_TRIGGERS_SAFETY}: {notice}'
 
-    def _refused(self, said: JsonValue) -> None:
-        """End the run on a refusal of the requested model; *said* is the CLI's text for it.
+    def _refused(self, event: dict[str, JsonValue], paths: tuple[_Path, ...]) -> None:
+        """End the run on a refusal of the requested model; the texts *event* holds at
+        *paths* are the CLI's words for it.
 
         Claude Code asks the same model once more after a refusal, so what it reports is a
         refusal that ended the run. The boundary is the first model output, as for a safety
@@ -301,11 +319,9 @@ class CliEvents:
         """
         if self.stop_reason is not None or self.outcome:
             return
-        text = said if isinstance(said, str) and said else 'The model refused'
-        if self._answered:
-            self.outcome = 'refusal', text
-        else:
-            self.outcome = 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {text}'
+        head = '' if self._answered else f'{TASK_TRIGGERS_SAFETY}: '
+        said = _Said(head, event, paths) if _read(event, paths) else f'{head}The model refused'
+        self.outcome = ('refusal' if self._answered else 'provider_error'), said
 
     def _record_usage(self, usage: Usage, *, cumulative: bool = False) -> None:
         if cumulative:
@@ -375,7 +391,7 @@ class CliEvents:
             # The CLI writes this message when a refusal ends the run. A subagent's is
             # under the call that started it, and the main thread goes on.
             if message.get('stop_reason') == 'refusal' and event.get('parent_tool_use_id') is None:
-                self._refused('\n'.join(texts))
+                self._refused(event, _reply_paths(event))
         elif kind == 'result':
             subtype = event.get('subtype')
             if subtype == 'error_max_turns':
@@ -383,12 +399,11 @@ class CliEvents:
             elif subtype == 'error_max_budget_usd':
                 self.stop_reason = 'cost_budget'
             elif event.get('stop_reason') == 'refusal':
-                self._refused(event.get('result'))
+                self._refused(event, (('result',),) if isinstance(event.get('result'), str) else ())
             elif event.get('is_error') is True or subtype != 'success':
-                self._failed(
-                    str(event.get('errors') or event.get('result') or subtype),
-                    event.get('api_error_status'),
-                )
+                said = next((key for key in ('errors', 'result') if event.get(key)), None)
+                words = _Said('', event, ((said,),)) if said else str(subtype)
+                self._failed(words, event.get('api_error_status'))
             else:
                 self.completed = True
                 if isinstance(event.get('result'), str):
@@ -432,16 +447,20 @@ class CliEvents:
             # exec can strip willRetry; only a terminal event/exit proves failure.
             json_dict(event.get('error', event), 'CLI error')
         elif kind == 'turn.failed':
-            detail = event.get('error', event)
-            detail = json_dict(detail, 'CLI error')
-            message = str(detail.get('message') or 'CLI turn failed')
+            detail = json_dict(event.get('error', event), 'CLI error')
+            said = ('error', 'message') if 'error' in event else ('message',)
+            words = _Said('', event, (said,)) if detail.get('message') else 'CLI turn failed'
             if codex_error_reason(detail) == 'provider_error':
-                self.error, self._error_reason = message, 'provider_error'
+                self._error, self._error_reason = words, 'provider_error'
             else:  # no code: the message is all there is
-                self._failed(message, codex_status(message))
+                self._failed(words, codex_status(str(words)))
 
-    def _failed(self, message: str, status: JsonValue) -> None:
-        """Keep the error of a model call that failed with *message* and HTTP *status*."""
-        self._error_reason, self.error = failed_call(
+    def _failed(self, words: _Error, status: JsonValue) -> None:
+        """Keep the error of a model call that failed with *words*, the CLI's for it, and
+        HTTP *status*: :func:`failed_call` ends its error with them."""
+        message = str(words)
+        self._error_reason, error = failed_call(
             message, status, answered=self._answered, out_of_credit=self._out_of_credit
         )
+        head = error.removesuffix(message)
+        self._error = words._replace(head=head) if isinstance(words, _Said) else error

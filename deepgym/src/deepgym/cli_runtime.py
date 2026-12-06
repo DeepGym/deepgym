@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import codecs
+import functools
 import json
 import logging
 import math
@@ -35,10 +36,10 @@ from deepgym.exceptions import (
     SandboxUnreachableError,
 )
 from deepgym.glossary import TERMINATION_WORDS
-from deepgym.json_reading import read_json, read_json_cut
-from deepgym.json_redaction import hide_found, redact_in_place, redact_json, redact_output
+from deepgym.json_reading import read_json, read_json_cut, whole_characters
+from deepgym.json_redaction import hide_found, overwrite, redact_json, redact_output
 from deepgym.json_walk import nesting
-from deepgym.redaction import redact_text, redactor
+from deepgym.redaction import MARK, redact_text, redactor
 
 if TYPE_CHECKING:
     from deepgym.session import SandboxBackend
@@ -205,7 +206,8 @@ class CliExecution(BaseModel):
     relay_full: bool = False
     """Whether a relayed request had to wait for room (:data:`~deepgym.cli_relay.MAX_IN_FLIGHT`)."""
     plain_events: tuple[dict[str, JsonValue], ...] = Field(default=(), exclude=True, repr=False)
-    """The events handed to the observer, with only the run's own secrets redacted; unrecorded."""
+    """The events handed to the observer, in order, with only the run's own secrets redacted;
+    unrecorded."""
 
 
 def without_web_search(request: CliRequest) -> CliRequest:
@@ -302,11 +304,9 @@ def execute_cli(
         if request.anthropic_output_tokens is not None:
             config['env']['CLAUDE_CODE_MAX_OUTPUT_TOKENS'] = str(request.anthropic_output_tokens)
     events: list[dict[str, JsonValue]] = []
-    raw_events: list[JsonValue] = []
     observed: list[dict[str, JsonValue]] = []  # every event the observer gets, kept or not
     observed_raw: list[JsonValue] = []
-    secrets = request.secrets
-    scrub = redactor(secrets)
+    kept_at: set[int] = set()  # which of them are kept
     chunks: list[str] = []
     pending = ''
     decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
@@ -317,6 +317,11 @@ def execute_cli(
     cleanup_deadline = deadline + 20
     ended: BaseException | None = None
     forwarder = None
+
+    def secrets() -> tuple[str, ...]:  # as they are now: the relay can read its own again
+        return (*request.secrets, *(forwarder.secrets if forwarder else ()))
+
+    scrub_for = functools.cache(redactor)  # one per set of secrets, so it reuses its automata
     try:
         _checked(backend, f'mkdir -m 700 {directory}')
         backend._sandbox.upload(_WORKER.read_bytes(), worker)
@@ -336,9 +341,6 @@ def execute_cli(
                 reason = 'time_budget'
                 _request_stop(backend, directory, reason)
             packet = _poll(backend, directory, offset, forwarder.part() if forwarder else '')
-            if forwarder is not None and (fresh := set(forwarder.secrets) - set(secrets)):
-                secrets = (*secrets, *fresh)  # read again mid-run: hidden from this poll on
-                scrub = redactor(secrets)
             raw = base64.b64decode(packet['data'])
             offset += len(raw)
             text = decoder.decode(raw, final=packet['status'] is not None)
@@ -355,9 +357,9 @@ def execute_cli(
                 if read is None:
                     continue  # it stays in the output, as text
                 event, kept = read
-                (clean,) = redact_json([event], scrub)
+                (clean,) = redact_json([event], scrub_for(secrets()))
                 if kept:
-                    raw_events.append(event)
+                    kept_at.add(len(observed))
                     events.append(clean)
                 observed.append(clean)
                 observed_raw.append(event)
@@ -379,31 +381,32 @@ def execute_cli(
                 raise SandboxError('CLI supervisor did not finish before its cleanup deadline')
             if status is None:
                 time.sleep(0.1)
-        if forwarder is not None and (fresh := set(forwarder.secrets) - set(secrets)):
-            scrub = redactor(secrets := (*secrets, *fresh))  # read again after the last poll
         if status.get('error'):
-            failed = f'CLI supervision failed: {redact_text(status["error"], secrets)}'
+            failed = f'CLI supervision failed: {redact_text(status["error"], secrets())}'
             own = status['error'] in _SETUP_FAILURES and not packet['started']
             if own and request.first_action:  # nothing the policy did can be why
                 raise SandboxUnreachableError(failed)
             raise CliExecutionError(failed, status.get('cli_version'))
-        redact_in_place(events, raw_events, scrub)
-        hide_found(observed, observed_raw, secrets, ''.join(chunks))  # all it printed
+        printed = ''.join(chunks)
+        hide = hide_found(observed, observed_raw, kept_at, secrets(), printed)
         return CliExecution(
             events=tuple(events),
-            output=redact_output(''.join(chunks), scrub),
+            output=redact_output(printed, hide),
             exit_code=status['exit_code'],
             stop_reason=reason or _known(status['stop_reason'], TERMINATION_WORDS),
             cli_version=status.get('cli_version'),
             version_error=status.get('version_error'),
             reasoning_effort=_known(status.get('reasoning_effort'), REASONING_EFFORTS),
             relay_full=forwarder is not None and forwarder.full,
-            plain_events=tuple(redact_json(observed_raw, redactor(secrets, detect=False))),
+            plain_events=tuple(redact_json(observed_raw, redactor(secrets(), detect=False))),
         )
     except BaseException as exc:
         ended = exc
-        redact_in_place(events, raw_events, scrub)  # A failed session stores what it observed.
-        hide_found(observed, observed_raw, secrets, ''.join(chunks))
+        try:  # A failed session stores what it observed.
+            hide_found(observed, observed_raw, kept_at, secrets(), ''.join(chunks))
+        except Exception as error:  # then all of it is hidden: none is stored half redacted
+            logger.warning('CLI redaction failed (%s): all events hidden', type(error).__name__)
+            overwrite(observed, observed, lambda: MARK)
         raise
     finally:
         failures: dict[str, Exception] = {}
@@ -480,7 +483,8 @@ def _checked(backend: SandboxBackend, command: str) -> str:
 
 
 def _read_event(line: str) -> tuple[dict[str, JsonValue], bool] | None:
-    """Return the event *line* holds and whether it is kept as one; None when it holds none.
+    """Return the event *line* holds (see :func:`~deepgym.json_reading.whole_characters`)
+    and whether it is kept as one; None when it holds none.
 
     Every event counts for turns, cost, the models that answered and the first output,
     however deep it nests. One nested deeper than :data:`EVENT_NESTING` comes back with
@@ -497,7 +501,7 @@ def _read_event(line: str) -> tuple[dict[str, JsonValue], bool] | None:
             event = read_json_cut(line, EVENT_NESTING)
         except ValueError:
             return None
-    return (event, kept) if isinstance(event, dict) else None
+    return (whole_characters(event, line), kept) if isinstance(event, dict) else None
 
 
 def _known(value: object, allowed: Collection[str]) -> str | None:

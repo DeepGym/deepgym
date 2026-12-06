@@ -36,9 +36,9 @@ from deepgym.exceptions import (
 )
 from deepgym.glossary import TERMINATION_WORDS
 from deepgym.json_reading import read_json, read_json_cut
-from deepgym.json_redaction import redact_json, redact_output
+from deepgym.json_redaction import hide_found, redact_in_place, redact_json, redact_output
 from deepgym.json_walk import nesting
-from deepgym.redaction import Scrub, redact_text, redactor
+from deepgym.redaction import redact_text, redactor
 
 if TYPE_CHECKING:
     from deepgym.session import SandboxBackend
@@ -204,6 +204,8 @@ class CliExecution(BaseModel):
     reasoning_effort: str | None = None
     relay_full: bool = False
     """Whether a relayed request had to wait for room (:data:`~deepgym.cli_relay.MAX_IN_FLIGHT`)."""
+    plain_events: tuple[dict[str, JsonValue], ...] = Field(default=(), exclude=True, repr=False)
+    """The events handed to the observer, with only the run's own secrets redacted; unrecorded."""
 
 
 def without_web_search(request: CliRequest) -> CliRequest:
@@ -301,6 +303,8 @@ def execute_cli(
             config['env']['CLAUDE_CODE_MAX_OUTPUT_TOKENS'] = str(request.anthropic_output_tokens)
     events: list[dict[str, JsonValue]] = []
     raw_events: list[JsonValue] = []
+    observed: list[dict[str, JsonValue]] = []  # every event the observer gets, kept or not
+    observed_raw: list[JsonValue] = []
     secrets = request.secrets
     scrub = redactor(secrets)
     chunks: list[str] = []
@@ -355,6 +359,8 @@ def execute_cli(
                 if kept:
                     raw_events.append(event)
                     events.append(clean)
+                observed.append(clean)
+                observed_raw.append(event)
                 observed_reason = on_event(clean)
                 if reason is None and observed_reason:
                     reason = observed_reason
@@ -373,13 +379,16 @@ def execute_cli(
                 raise SandboxError('CLI supervisor did not finish before its cleanup deadline')
             if status is None:
                 time.sleep(0.1)
+        if forwarder is not None and (fresh := set(forwarder.secrets) - set(secrets)):
+            scrub = redactor(secrets := (*secrets, *fresh))  # read again after the last poll
         if status.get('error'):
             failed = f'CLI supervision failed: {redact_text(status["error"], secrets)}'
             own = status['error'] in _SETUP_FAILURES and not packet['started']
             if own and request.first_action:  # nothing the policy did can be why
                 raise SandboxUnreachableError(failed)
             raise CliExecutionError(failed, status.get('cli_version'))
-        _redact_across(events, raw_events, scrub)
+        redact_in_place(events, raw_events, scrub)
+        hide_found(observed, observed_raw, secrets, ''.join(chunks))  # all it printed
         return CliExecution(
             events=tuple(events),
             output=redact_output(''.join(chunks), scrub),
@@ -389,10 +398,12 @@ def execute_cli(
             version_error=status.get('version_error'),
             reasoning_effort=_known(status.get('reasoning_effort'), REASONING_EFFORTS),
             relay_full=forwarder is not None and forwarder.full,
+            plain_events=tuple(redact_json(observed_raw, redactor(secrets, detect=False))),
         )
     except BaseException as exc:
         ended = exc
-        _redact_across(events, raw_events, scrub)  # A failed session stores what it observed.
+        redact_in_place(events, raw_events, scrub)  # A failed session stores what it observed.
+        hide_found(observed, observed_raw, secrets, ''.join(chunks))
         raise
     finally:
         failures: dict[str, Exception] = {}
@@ -466,17 +477,6 @@ def _checked(backend: SandboxBackend, command: str) -> str:
     if result.exit_code:
         raise SandboxError(f'CLI supervisor operation failed: {result.output}')
     return result.output
-
-
-def _redact_across(
-    events: list[dict[str, JsonValue]], raw_events: list[JsonValue], scrub: Scrub
-) -> None:
-    """Redact *events* again from their raw text read as one stream, so a value found in one
-    event is hidden in all of them. In place: observers keep these same dicts."""
-    for event, clean in zip(events, redact_json(raw_events, scrub), strict=True):
-        if clean != event:
-            event.clear()
-            event.update(clean)
 
 
 def _read_event(line: str) -> tuple[dict[str, JsonValue], bool] | None:

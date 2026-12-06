@@ -136,10 +136,11 @@ in the trace depends on the agent:
   from its trace. It is the whole text, never cut, with tool credentials redacted as in
   tool results. A trace also holds values that look like credentials redacted (see
   [Credentials in traces](#credentials-in-traces)): the verifier reads them, so a reply
-  that held one cannot be graded again from the trace. It is recorded before the
-  grade, so a grade that fails still leaves it. It is empty when the agent gave no
-  reply, and null when none was recorded: an episode never scored, or a single-turn
-  attempt.
+  that held one cannot be graded again from the trace. A Claude Code or Codex run records
+  its reply redacted against all the run printed, further than the verifier's copy (see
+  `Session.reply`'s `recorded`). It is recorded before the grade, so a grade that fails
+  still leaves it. It is empty when the agent gave no reply, and null when none was
+  recorded: an episode never scored, or a single-turn attempt.
 - **The models that answered:** `provenance.agent.served_models` has the model ids the
   replies named, each once: an API agent's responses, or a CLI agent's output. A CLI
   agent's reply from another model than the one requested ends the episode with no
@@ -239,19 +240,22 @@ settings) is data: its keys are redacted as well as its strings.
   computer-use agents' `AgentResult.messages`, `final_text` and `error` (redacted as one
   event), a trace or trajectory passed to `record_episode`, every export, and a dataset,
   which is hashed as it is written. The run itself still works on unredacted text: the
-  model gets its own conversation back as it was, the session and the final verifier
-  read an API tool or computer-use agent's reply whole (a Claude Code or Codex reply is
-  redacted as it arrives, see below), and `score()` returns the verifier's result whole.
+  model gets its own conversation back as it was, the final verifier reads an API tool or
+  computer-use agent's reply whole (a Claude Code or Codex reply with only the run's own
+  secrets redacted, see below), and `score()` returns the verifier's result whole.
   So a reply that held such a value cannot be graded again from the trace.
 - **Claude Code and Codex:** their events and output are redacted as they arrive, each
-  event on its own, with the provider key (and Claude Code's workspace id) as well, and
-  the events again as one stream when the run ends (see
+  event on its own, with the provider key (and Claude Code's workspace id, or a host
+  relay's credentials) as well, and the events again as one stream when the run ends (see
   [Where the provider key goes](agent-harnesses.md#where-the-provider-key-goes)). Their
-  final reply is taken from each event as it arrives, so it is redacted on its own. The
-  final verifier reads it redacted: a task whose answer holds a value that looks like a
-  credential is graded on `[REDACTED]`. And a value found only in another event of the
-  run, such as a `.env` line a tool printed, stays bare in it, in `AgentResult.final_text`
-  and in the trace's final reply. Both are older than this redaction.
+  final reply reaches the final verifier with only those secrets of the run redacted, a
+  copy split over events included: a task whose answer holds a value that looks like a
+  credential is graded on that value. Every copy that is kept (`AgentResult.final_text`,
+  the trace's final reply, a stored episode, an export) is redacted against all the run
+  printed, its stderr and lines that are no event or too deep to keep as one included, also
+  when the run failed: a value found anywhere in it, such as a `.env` line a tool printed,
+  is `[REDACTED]` in the reply too, and in every stored event. A line that is no JSON
+  object is read as text, as the output's redaction reads it.
 
 Message token ids are numbers and are kept: a redacted message's token ids still encode
 what the model wrote.

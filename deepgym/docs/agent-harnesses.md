@@ -10,9 +10,11 @@ drive the Claude Code and Codex CLIs inside the sandbox; there is no Claude Agen
 integration. The computer agents and the API tool agents run on the host and drive the
 sandbox through the Session.
 
-Every agent hands its `final_text`, the last thing the model said, to the session as the
-reply the final verifier can read, so a task can be graded on the answer the agent gave.
-An agent that gives no reply leaves that file empty. See
+Every agent hands the last thing the model said to the session as the reply the final
+verifier can read, so a task can be graded on the answer the agent gave; its
+`AgentResult.final_text` keeps that reply redacted (see
+[Credentials in traces](traces.md#credentials-in-traces)). An agent that gives no reply
+leaves that file empty. See
 [grading the agent's reply](environments/sessions.md#grading-the-agents-reply).
 
 An episode that stops through nothing the policy did gets no verdict, never a 0:
@@ -528,9 +530,14 @@ on the host and the host forwards the CLI's model calls: see
   their base64, hex and percent-encoded forms too, and when split over lines or strings.
   A copy split over consecutive events is hidden in the stored events and output when the
   run ends. Values that only look like credentials (known token prefixes, URL passwords,
-  private keys) are hidden as well. The task in a trace's first record is redacted only
-  as every text of a trace is, by what looks like a credential (see
-  [Credentials in traces](traces.md#credentials-in-traces)), not by the key itself.
+  private keys) are hidden as well. The reply the final verifier reads has only the key
+  and the workspace id redacted (with the host relay, its credentials), so a task can
+  be graded on an answer that looks like a credential; the agent's `final_text` and the
+  session's record of the reply hold it redacted against all the run printed (see
+  [Credentials in traces](traces.md#credentials-in-traces)). The task in a trace's
+  first record is redacted only as every text of a trace is, by what looks like a
+  credential (see [Credentials in traces](traces.md#credentials-in-traces)), not by the
+  key itself.
   `CliRequest` leaves its environment out of its dumps and its repr, and the message of a
   refused request does not quote its input. That error's `.errors()` and `.json()` can
   still hold the input, the environment included: call them with `include_input=False`

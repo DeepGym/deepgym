@@ -109,15 +109,17 @@ ok = 'Schmidt' in reply
 print(json.dumps({'score': float(ok), 'passed': ok}))
 ```
 
-- The agent harnesses hand over their `final_text` (see
+- The agent harnesses hand over their final reply (see
   [agents](../agent-harnesses.md)): the last message of a Claude Code or Codex run, or the
   closing text of an API agent. An episode driven through `step()` gives its reply as the
   `content` of its `done` action, which also works in `reference_actions.json` and over
-  HTTP. `session.reply(text)` sets it directly. The last reply given counts. Claude Code
-  and Codex hand over a reply taken from their redacted events, so a value in it that
-  looks like a credential reaches the verifier as `[REDACTED]` (see
-  [Credentials in traces](../traces.md#credentials-in-traces)); the API tool and
-  computer-use agents hand over theirs whole.
+  HTTP. `session.reply(text)` sets it directly; with `recorded=`, `Session.final_reply`
+  and a trace keep that copy in its place. The last reply given counts. The API tool and
+  computer-use agents hand over theirs whole. Claude Code and Codex hand over theirs with
+  only the run's own secrets redacted (the key, the workspace id, a host relay's
+  credentials), so a value in it that only looks like a credential reaches the verifier
+  as the model wrote it, and record it redacted against all their run printed (see
+  [Credentials in traces](../traces.md#credentials-in-traces)).
 - The file is always there, and empty when the agent gave no reply. So an agent that does
   nothing fails a task that needs an answer, as long as the verifier grades the reply: a
   check that only compares the sandbox with how setup left it passes an agent that did

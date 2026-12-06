@@ -541,7 +541,7 @@ class RecordingSession:
     def cut_short(self) -> None:
         self.truncated = True
 
-    def reply(self, text: str) -> None:
+    def reply(self, text: str, *, recorded: str | None = None) -> None:
         self.replies.append(text)
 
     def finalize_cli(self) -> None:

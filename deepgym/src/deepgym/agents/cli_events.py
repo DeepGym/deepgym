@@ -1,14 +1,17 @@
 """Interpret CLI JSON events as observations, never executable Session actions.
 
 Claude usage is per assistant message until a result arrives with the run's totals so far
-(see :func:`_result_usage`). Codex reports usage only at ``turn.completed`` (the entire
-user task, not one model call).
+(see :func:`~deepgym.agents.cli_usage.result_usage`). Codex reports usage only at
+``turn.completed`` (the entire user task, not one model call).
 Unknown event types remain in the Session's raw nested events for forward fidelity.
 """
 
 from __future__ import annotations
 
+import functools
+import operator
 import re
+from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import JsonValue
@@ -28,7 +31,10 @@ from deepgym.agents.cli_failures import (
     codex_status,
     failed_call,
 )
+from deepgym.agents.cli_usage import result_usage, token_usage
 from deepgym.agents.providers import same_model
+from deepgym.json_reading import json_dict
+from deepgym.redaction import MARK
 
 # What Claude Code names as the model of a message it wrote itself, such as an API error.
 _SYNTHETIC_MODEL = '<synthetic>'
@@ -43,72 +49,39 @@ _SAFETY_REROUTES = frozenset({'HighRiskCyberActivity'})
 _Outcome = tuple[Literal['model_mismatch', 'safety_check', 'refusal', 'provider_error'], str]
 
 
-def _object(value: JsonValue, label: str) -> dict[str, JsonValue]:
-    if not isinstance(value, dict):
-        raise ValueError(f'{label} must be a JSON object')
-    return value
+# Where an event holds its reply: the keys down to a text, and a text block's list index.
+_Path = tuple[str | int, ...]
 
 
-def _tokens(data: dict[str, JsonValue], key: str, *, optional: bool = False) -> int:
-    value = data.get(key, 0 if optional else None)
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-        raise ValueError(f'{key} must be a non-negative integer')
-    return value
+def _text_blocks(content: list[JsonValue]) -> list[int]:
+    """The indices of the text blocks in a Claude Code message's *content*."""
+    return [
+        index
+        for index, block in enumerate(content)
+        if isinstance(block, dict)
+        and block.get('type') == 'text'
+        and isinstance(block.get('text'), str)
+    ]
 
 
-def _usage(data: dict[str, JsonValue], provider: str) -> Usage:
-    codex = provider == 'openai'
-    cached = _tokens(
-        data, 'cached_input_tokens' if codex else 'cache_read_input_tokens', optional=True
-    )
-    written = _tokens(
-        data, 'cache_write_input_tokens' if codex else 'cache_creation_input_tokens', optional=True
-    )
-    input_tokens = _tokens(data, 'input_tokens')
-    if codex:
-        # Codex counts the cached and the cache-written tokens inside input_tokens.
-        input_tokens -= cached + written
-        if input_tokens < 0:
-            raise ValueError('cached and cache-written input tokens exceed input_tokens')
-    return Usage(
-        input_tokens=input_tokens,
-        output_tokens=_tokens(data, 'output_tokens'),
-        cache_read_tokens=cached,
-        cache_write_tokens=written,
-        # A part of output_tokens, which only Codex reports.
-        reasoning_tokens=(
-            _tokens(data, 'reasoning_output_tokens')
-            if codex and 'reasoning_output_tokens' in data
-            else None
-        ),
-    )
+def _reply_paths(event: dict[str, JsonValue]) -> tuple[_Path, ...]:
+    """Where *event* holds the reply it gives: a Claude Code message's text blocks, a
+    result's text, or a Codex agent message's text."""
+    if event['type'] == 'assistant':
+        blocks = _text_blocks(event['message']['content'])
+        return tuple(('message', 'content', index, 'text') for index in blocks)
+    if event['type'] == 'result':
+        return (('result',),)
+    return (('item', 'text'),)
 
 
-def _result_usage(result: dict[str, JsonValue]) -> Usage | None:
-    """Read the run's token totals so far from a Claude Code result; None when it has none.
-
-    ``modelUsage`` counts every model call of the run by model, a subagent's included.
-    ``usage`` is one turn of the main thread, and a run whose subagent ran in the background
-    has a result for each of its turns, so it is read only from a result without
-    ``modelUsage``.
-    """
-    by_model = result.get('modelUsage')
-    if by_model is None:
-        usage = result.get('usage')
-        return None if usage is None else _usage(_object(usage, 'result usage'), 'anthropic')
-    models = (_object(model, 'model usage') for model in _object(by_model, 'modelUsage').values())
-    return sum(
-        (
-            Usage(
-                input_tokens=_tokens(model, 'inputTokens'),
-                output_tokens=_tokens(model, 'outputTokens'),
-                cache_read_tokens=_tokens(model, 'cacheReadInputTokens', optional=True),
-                cache_write_tokens=_tokens(model, 'cacheCreationInputTokens', optional=True),
-            )
-            for model in models
-        ),
-        Usage(),
-    )
+def _read(event: JsonValue, paths: tuple[_Path, ...]) -> str:
+    """The texts at *paths* in *event*, joined by newlines; :data:`MARK` whole when redaction
+    renamed a key on one (a found value can spell it): it changes no type and no length."""
+    try:
+        return '\n'.join(functools.reduce(operator.getitem, path, event) for path in paths)
+    except KeyError:
+        return MARK
 
 
 class CliEvents:
@@ -150,7 +123,10 @@ class CliEvents:
         self.model = model
         self.outcome: _Outcome | None = None
         self.completed = False
-        self.final_text = ''
+        self._current = -1  # which event consume reads, counting every event it was handed
+        self._reply_event: dict[str, JsonValue] | None = None  # the event the reply came from
+        self._reply_at = -1  # its place among the events consume was handed
+        self._reply_paths: tuple[_Path, ...] = ()  # where in it the reply is
         self.error: str | None = None
         self._error_reason: CallFailure = 'error'
         self._answered = False  # the model's own output arrived in this run
@@ -171,6 +147,7 @@ class CliEvents:
         Returns:
             A termination reason, or None to keep reading.
         """
+        self._current += 1
         first_stop = self.stop_reason
         try:
             if not isinstance(event.get('type'), str):
@@ -254,6 +231,34 @@ class CliEvents:
         complete = completed and not self._unreported_messages
         self.tracker.hold(usage, self.tracker.cost.usd, complete=complete)
 
+    @property
+    def final_text(self) -> str:
+        """The run's final reply, read from the event it came from when asked. Once the run
+        has ended the runtime has redacted every event it handed out again, kept or not,
+        against all the run's output (see :func:`~deepgym.json_redaction.hide_found`), so
+        this is the copy to keep."""
+        if self._reply_event is None:
+            return ''
+        return _read(self._reply_event, self._reply_paths)
+
+    def plain_reply(self, plain_events: Sequence[dict[str, JsonValue]]) -> str:
+        """Return the reply :attr:`final_text` holds, read from the same event in
+        *plain_events* (see :attr:`~deepgym.cli_runtime.CliExecution.plain_events`) with only
+        the run's own secrets redacted, for the final verifier; ``final_text`` without it.
+
+        Args:
+            plain_events: Every event this reader was handed, in order.
+        """
+        if self._reply_event is None or self._reply_at >= len(plain_events):
+            return self.final_text
+        return _read(plain_events[self._reply_at], self._reply_paths)
+
+    def _take_reply(self, event: dict[str, JsonValue]) -> None:
+        """Take the reply *event* gives as :attr:`final_text`: where it is is fixed now,
+        while redaction has changed no key of it (see :func:`_reply_paths`)."""
+        self._reply_event, self._reply_at = event, self._current
+        self._reply_paths = _reply_paths(event)
+
     def _served(self, model: JsonValue, rerouted: _Outcome | None = None) -> None:
         """Note the model a reply names (None when it names none), and the first reply that
         another model than the one requested wrote: *rerouted* is the CLI's own word for
@@ -327,7 +332,7 @@ class CliEvents:
     def _claude(self, event: dict[str, JsonValue]) -> None:
         kind = event['type']
         if kind == 'assistant':
-            message = _object(event.get('message'), 'assistant message')
+            message = json_dict(event.get('message'), 'assistant message')
             identity = message.get('id')
             if not isinstance(identity, str) or not identity:
                 raise ValueError('assistant message requires an id')
@@ -348,7 +353,7 @@ class CliEvents:
                 if self.tracker.budget.max_cost_usd is not None:
                     raise ValueError('assistant usage is required for a finite USD budget')
             else:
-                usage = _usage(_object(message['usage'], 'assistant usage'), self.provider)
+                usage = token_usage(json_dict(message['usage'], 'assistant usage'), self.provider)
                 previous = self._messages.get(identity) or Usage()
                 delta = {
                     key: value - getattr(previous, key)
@@ -362,15 +367,9 @@ class CliEvents:
             content = message.get('content')
             if not isinstance(content, list):
                 raise ValueError('assistant content must be an array')
-            texts = [
-                block['text']
-                for block in content
-                if isinstance(block, dict)
-                and block.get('type') == 'text'
-                and isinstance(block.get('text'), str)
-            ]
+            texts = [content[index]['text'] for index in _text_blocks(content)]
             if texts:
-                self.final_text = '\n'.join(texts)
+                self._take_reply(event)
             if self.tracker.cut_at_output_limit(message.get('stop_reason')):
                 self.stop_reason = 'output_limit'
             # The CLI writes this message when a refusal ends the run. A subagent's is
@@ -393,8 +392,8 @@ class CliEvents:
             else:
                 self.completed = True
                 if isinstance(event.get('result'), str):
-                    self.final_text = event['result']
-            usage = _result_usage(event)
+                    self._take_reply(event)
+            usage = result_usage(event)
             if usage is not None:
                 self._record_usage(usage, cumulative=True)
             if event.get('total_cost_usd') is not None:
@@ -408,7 +407,7 @@ class CliEvents:
     def _codex(self, event: dict[str, JsonValue]) -> None:
         kind = event['type']
         if kind == 'item.completed':
-            item = _object(event.get('item'), 'completed item')
+            item = json_dict(event.get('item'), 'completed item')
             identity = item.get('id')
             if not isinstance(identity, str) or not identity:
                 raise ValueError('completed item requires an id')
@@ -421,19 +420,20 @@ class CliEvents:
             if item.get('type') == 'agent_message':
                 if not isinstance(item.get('text'), str):
                     raise ValueError('agent_message requires text')
-                self.final_text = item['text']
+                self._take_reply(event)
             elif item.get('type') == 'error' and isinstance(item.get('message'), str):
                 if reroute := _CODEX_REROUTE.fullmatch(item['message']):
                     self._served(reroute['served'], self._rerouted(**reroute.groupdict()))
         elif kind == 'turn.completed':
-            self._record_usage(_usage(_object(event.get('usage'), 'turn usage'), self.provider))
+            usage = token_usage(json_dict(event.get('usage'), 'turn usage'), self.provider)
+            self._record_usage(usage)
             self.completed = True
         elif kind == 'error':
             # exec can strip willRetry; only a terminal event/exit proves failure.
-            _object(event.get('error', event), 'CLI error')
+            json_dict(event.get('error', event), 'CLI error')
         elif kind == 'turn.failed':
             detail = event.get('error', event)
-            detail = _object(detail, 'CLI error')
+            detail = json_dict(detail, 'CLI error')
             message = str(detail.get('message') or 'CLI turn failed')
             if codex_error_reason(detail) == 'provider_error':
                 self.error, self._error_reason = message, 'provider_error'

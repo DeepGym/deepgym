@@ -235,13 +235,14 @@ settings) is data: its keys are redacted as well as its strings.
   `[REDACTED]`, so the recording and the grade go on, and a warning names the error's
   type and how many it replaced, never what they held.
 - **Everything that leaves the run:** the same redaction also gives `tr.trace`,
-  `tr.trajectory` and every agent's `AgentResult.trajectory`, the API tool and
+  `tr.trajectory` and the built-in agents' `AgentResult.trajectory`, the API tool and
   computer-use agents' `AgentResult.messages`, `final_text` and `error` (redacted as one
   event), a trace or trajectory passed to `record_episode`, every export, and a dataset,
-  which is hashed as it is written. Only the provider and the verifier get raw text: the
+  which is hashed as it is written. The run itself still works on unredacted text: the
   model gets its own conversation back as it was, the session and the final verifier
-  read the reply whole, and `score()` returns the verifier's result
-  whole. So a reply that held such a value cannot be graded again from the trace.
+  read an API tool or computer-use agent's reply whole (a Claude Code or Codex reply is
+  redacted as it arrives, see below), and `score()` returns the verifier's result whole.
+  So a reply that held such a value cannot be graded again from the trace.
 - **Claude Code and Codex:** their events and output are redacted as they arrive, each
   event on its own, with the provider key (and Claude Code's workspace id) as well, and
   the events again as one stream when the run ends (see

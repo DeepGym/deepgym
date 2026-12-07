@@ -137,8 +137,11 @@ checks and the unpack: it refuses any link, device or path out of the work direc
 anything after the tar or its one gzip member. As it reads each header, before anything is
 built from it, it also refuses what would take its memory, disk or folders past the limits,
 a truncated 0: more than 100,000 files and folders or 1 GiB, a sparse file, a global pax
-header, a negative size, over 256 KiB of headers for one file, and anything listed before
-its folder (tar.exe lists a folder first). Python's tar reader runs those header checks from
+header, a negative size, over 256 KiB of headers for one file, anything listed before its
+folder (tar.exe lists a folder first), and a path longer than Linux takes (a name over 255
+bytes, say). It keeps no list of the folders it made, so deep or many folders take it no
+memory. The grader readies its empty work directory before the archive is sent, so all it
+does before the archive arrives is its own. Python's tar reader runs those header checks from
 private methods that its security releases have changed, so before it reads the archive the
 grader makes sure its python3 applies them. `score()` ends the episode, so call it once,
 after the last step. Keep inputs the verifier doesn't need outside `C:\deepgym` (in the snapshot,

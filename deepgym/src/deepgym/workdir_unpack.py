@@ -14,6 +14,7 @@ anything is built from it.
 
 from __future__ import annotations
 
+import errno
 import io
 import shutil
 import sys
@@ -151,8 +152,8 @@ def unpack(raw: BinaryIO, target: Path, files: int, size: int) -> None:
     Raises:
         LimitError: If it holds more than *files* members, folders included, or *size* bytes
             in its files, its tar is over twice *size*, a member's folder isn't an earlier
-            member (tar.exe lists a folder before what is in it), or a header is refused (see
-            ``_checked_headers``).
+            member (tar.exe lists a folder before what is in it), a path is longer than this
+            file system takes, or a header is refused (see ``_checked_headers``).
         SetupError: If this Python's tarfile doesn't apply the header checks, found before
             *raw* is read.
         ValueError: If a member is a link, a device or a path out of *target*, or anything
@@ -161,7 +162,6 @@ def unpack(raw: BinaryIO, target: Path, files: int, size: int) -> None:
     _check_this_python()
     stream = Gunzip(raw, 2 * size)
     count = total = 0
-    made = {()}  # the folders unpacked so far, as path parts: the target itself first
     with tarfile.open(fileobj=stream, mode='r:', tarinfo=_checked_headers()) as archive:
         while (member := archive.next()) is not None:
             archive.members.clear()  # tarfile keeps every member it reads: keep none
@@ -173,20 +173,24 @@ def unpack(raw: BinaryIO, target: Path, files: int, size: int) -> None:
             relative = PurePosixPath(member.name)
             if relative.is_absolute() or '..' in relative.parts:
                 raise ValueError(f'{member.name!r} is a path out of the work directory')
-            parts = relative.parts
-            if parts[:-1] not in made:
-                raise LimitError(f'{member.name!r} comes before its folder')
-            path = target.joinpath(*parts)
-            if member.isdir():
-                if parts not in made:
-                    path.mkdir()
-                    made.add(parts)
-            elif member.isreg():
-                with archive.extractfile(member) as content, path.open('xb') as output:
-                    shutil.copyfileobj(content, output)
-                path.chmod(0o755 if member.mode & 0o100 else 0o644)
-            else:
-                raise ValueError(f'{member.name!r} is a link or a special file')
+            path = target.joinpath(*relative.parts)
+            try:
+                # Only this unpack makes folders in the empty target, never a link, so a folder
+                # there is a member listed earlier: memory holds no record of them.
+                if not path.parent.is_dir():
+                    raise LimitError(f'{member.name!r} comes before its folder')
+                if member.isdir():
+                    path.mkdir(exist_ok=True)
+                elif member.isreg():
+                    with archive.extractfile(member) as content, path.open('xb') as output:
+                        shutil.copyfileobj(content, output)
+                    path.chmod(0o755 if member.mode & 0o100 else 0o644)
+                else:
+                    raise ValueError(f'{member.name!r} is a link or a special file')
+            except OSError as exc:
+                if exc.errno != errno.ENAMETOOLONG:
+                    raise
+                raise LimitError(f'{member.name!r} is a longer path than the grader takes') from exc
         end = archive.offset
     if stream.position != end + tarfile.BLOCKSIZE or stream.last.strip(b'\0'):
         raise ValueError('the tar does not end with an end-of-archive block')

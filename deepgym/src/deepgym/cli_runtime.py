@@ -36,9 +36,9 @@ from deepgym.exceptions import (
     SandboxUnreachableError,
 )
 from deepgym.glossary import TERMINATION_WORDS
-from deepgym.hidden_kept import HiddenKept
+from deepgym.hidden_kept import hand_over
 from deepgym.json_reading import read_json, read_json_cut, whole_characters
-from deepgym.json_redaction import hide_found, overwrite, redact_json, redact_output
+from deepgym.json_redaction import overwrite, redact_json, redact_run
 from deepgym.json_walk import nesting
 from deepgym.redaction import MARK, redact_text, redactor
 
@@ -193,7 +193,7 @@ VERSION_SOURCE = 'sandbox CLI --version'
 runs the sandbox CLI's ``--version``."""
 
 
-class CliExecution(HiddenKept):
+class CliExecution(BaseModel):
     """Return protected capture of a CLI process after all agent processes stop."""
 
     model_config = ConfigDict(frozen=True)
@@ -318,6 +318,7 @@ def execute_cli(
     cleanup_deadline = deadline + 20
     ended: BaseException | None = None
     forwarder = None
+    hid: set[str] = set()  # what the run's copies hide, however it ends (see hand_over)
 
     def secrets() -> tuple[str, ...]:  # as they are now: the relay can read its own again
         return (*request.secrets, *(forwarder.secrets if forwarder else ()))
@@ -343,6 +344,10 @@ def execute_cli(
                 reason = 'time_budget'
                 _request_stop(backend, directory, reason)
             packet = _poll(backend, directory, offset, forwarder.part() if forwarder else '')
+            if not _well_formed(packet['status']):
+                # Read in the sandbox. A supervision failure none of _SETUP_FAILURES names is
+                # one the policy may be why, so it is scored (see Raises).
+                raise CliExecutionError('CLI supervision failed: its status is malformed', None)
             raw = base64.b64decode(packet['data'])
             offset += len(raw)
             text = decoder.decode(raw, final=packet['status'] is not None)
@@ -389,10 +394,9 @@ def execute_cli(
             if own and request.first_action:  # nothing the policy did can be why
                 raise SandboxUnreachableError(failed)
             raise CliExecutionError(failed, status.get('cli_version'))
-        printed = ''.join(chunks)
-        hide, found = hide_found(observed, observed_raw, kept_at, secrets(), printed)
-        output = redact_output(printed, hide)  # what it finds glued goes in hide.glued
-        execution = CliExecution(
+        output, found = redact_run(observed, observed_raw, kept_at, secrets(), ''.join(chunks))
+        hid.update(found)
+        return CliExecution(
             events=tuple(events),
             output=output,
             exit_code=status['exit_code'],
@@ -403,17 +407,12 @@ def execute_cli(
             relay_full=forwarder is not None and forwarder.full,
             plain_events=tuple(redact_json(observed_raw, redactor(secrets(), detect=False))),
         )
-        execution.hidden.update(found, hide.glued)
-        return execution
     except BaseException as exc:
-        ended = exc
-        try:  # A failed session stores what it observed.
-            hide_found(observed, observed_raw, kept_at, secrets(), ''.join(chunks))
-        except Exception as error:  # then all of it is hidden: none is stored half redacted
-            logger.warning('CLI redaction failed (%s): all events hidden', type(error).__name__)
-            overwrite(observed, observed, lambda: MARK)
+        ended = exc  # nothing else before _stored: a line here that raised would skip its backstop
+        hid.update(_stored(observed, observed_raw, kept_at, secrets, chunks, status))
         raise
     finally:
+        hand_over({*secrets(), *hid})
         failures: dict[str, Exception] = {}
         try:
             # Setup descendants also need teardown when staging exhausts the deadline.
@@ -461,6 +460,44 @@ def execute_cli(
             # itself, and with it the caller's session, until a garbage collection.
             ended = None
             failures.clear()
+
+
+_STATUS_TEXTS = ('error', 'cli_version', 'version_error')
+"""The status fields read as they are, so text or None. Its stop reason and effort are read
+only when they are known words (see :func:`_known`)."""
+
+
+def _well_formed(status: object) -> bool:
+    """Whether a poll's *status*, read in the sandbox, is what the supervisor writes: None
+    while the CLI runs, then a dict with an integer ``exit_code`` and :data:`_STATUS_TEXTS`."""
+    return status is None or (
+        isinstance(status, dict)
+        and isinstance(status.get('exit_code'), int)
+        and all(isinstance(status.get(name), str | None) for name in _STATUS_TEXTS)
+    )
+
+
+def _stored(
+    observed: list[dict[str, JsonValue]],
+    observed_raw: list[JsonValue],
+    kept_at: set[int],
+    secrets: Callable[[], tuple[str, ...]],
+    chunks: list[str],
+    status: object,
+) -> frozenset[str]:
+    """Redact a failed run's events in place, as a run that ends well has them, with what the
+    supervisor reported read too, and return every value hidden. It fails closed: if anything
+    here fails, every text of the events is hidden instead, so none is stored half redacted."""
+    try:
+        error = status.get('error') if isinstance(status, dict) else None
+        printed = ''.join(chunks) if error is None else f'{"".join(chunks)}\n{error}'
+        return redact_run(observed, observed_raw, kept_at, secrets(), printed)[1]
+    except BaseException as failed:
+        logger.warning('CLI redaction failed (%s): all events hidden', type(failed).__name__)
+        overwrite(observed, observed, lambda: MARK)
+        if isinstance(failed, Exception):
+            return frozenset()
+        raise
 
 
 def _start(backend: SandboxBackend, worker: str, directory: str) -> None:

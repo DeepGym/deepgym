@@ -214,8 +214,8 @@ def test_what_the_run_hid_is_hidden_in_the_trace_where_the_grader_prints_it(
 @pytest.mark.parametrize('agent_type', [ClaudeCodeAgent, CodexAgent])
 def test_what_the_run_hid_is_hidden_in_a_stored_grade_without_a_trace(monkeypatch, agent_type):
     # What record_episode(trajectory, result) stores: the session's trajectory carries what its
-    # CLI run hid, and so does a copy of it made in the process, so the grade printed after it
-    # is redacted with that too. A redacted copy keeps none of it.
+    # CLI run hid, and so does a copy of it made in the process, the agent's result's redacted
+    # one included, so the grade printed after it is redacted with that too.
     monkeypatch.setattr(_ReplyGrader, 'verify', _prints_what_the_run_hid)
     prints(
         monkeypatch, [f'curl: (22) auth failed with {KEY}{GITHUB}', *_replying('Done.', agent_type)]
@@ -224,15 +224,21 @@ def test_what_the_run_hid_is_hidden_in_a_stored_grade_without_a_trace(monkeypatc
         task='Find it', cli_provider_egress=True, final_verifier_code='print(1)'
     )
     session = Session(env, _ReplyGrader())
-    _, grade = play_episode(session, keyed(agent_type), task='Find it', budget=Budget())
+    result, grade = play_episode(session, keyed(agent_type), task='Find it', budget=Budget())
 
     raw = session.trajectory
-    given = {'trajectory': raw, 'model_copy()': raw.model_copy(), 'deepcopy': copy.deepcopy(raw)}
+    given = {
+        'trajectory': raw,
+        'model_copy()': raw.model_copy(),
+        'deepcopy': copy.deepcopy(raw),
+        'result.trajectory': result.trajectory,
+    }
     stored = {name: redact_trajectory(trajectory, grade) for name, trajectory in given.items()}
 
     assert GITHUB[24:] in grade.stderr and KEY in raw.hidden
     for trajectory, grade_stored in stored.values():
-        assert f'key {MARK}, file: {MARK}' in grade_stored.stderr and trajectory.hidden == set()
+        assert f'key {MARK}, file: {MARK}' in grade_stored.stderr
+        assert trajectory.hidden == raw.hidden
     shown = {name: t.model_dump_json() + g.model_dump_json() for name, (t, g) in stored.items()}
     assert [name for name, text in shown.items() if GITHUB[24:] in text or KEY in text] == []
 

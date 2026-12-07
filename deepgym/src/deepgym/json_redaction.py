@@ -137,6 +137,22 @@ def hide_found(
     return hidden, frozenset(found)
 
 
+def redact_run(
+    values: list[dict[str, JsonValue]],
+    raw: list[JsonValue],
+    kept: Collection[int],
+    secrets: Collection[str],
+    printed: str,
+) -> tuple[str, frozenset[str]]:
+    """Redact a CLI run's events (see :func:`hide_found`) and what it *printed* (see
+    :func:`redact_output`). Return that output, and every value hidden in them: the secrets,
+    what detection found and what was glued to those. A run that ends well uses it, and so
+    does one that fails, whose output is not kept."""
+    hide, found = hide_found(values, raw, kept, secrets, printed)
+    output = redact_output(printed, hide)  # what it finds glued goes in hide.glued
+    return output, found | hide.glued
+
+
 def overwrite(
     values: list[dict[str, JsonValue]], raw: Sequence[JsonValue], text: Callable[[], str]
 ) -> None:

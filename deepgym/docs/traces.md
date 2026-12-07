@@ -271,12 +271,16 @@ settings) is data: its keys are redacted as well as its strings.
   the trace writes after the run as well (its final reply, the verifier's output), in
   `tr.trace` and what `record_episode(tr.trace)` stores, and in a redacted copy of the
   session's trajectory and its grade, such as `record_episode(trajectory, result)` stores.
+  A run that fails (its supervisor dies or reports an error, the sandbox's lifetime ends,
+  or the agent's stop fails after the reply) hides them the same way: what it showed
+  before it failed, and what its supervisor's error showed, join the trajectory's values.
   The session's trajectory keeps those values in a private attribute, read as
-  `trajectory.hidden`: no dump, repr, `vars()`, `dict()` or iteration shows them, a copy
-  made in the process keeps them, and a redacted copy keeps none. A pickle leaves them
-  out, so none of them reaches another process. Record an episode in the process that ran
-  it: a trajectory pickled to another process, or loaded from JSON, brings none of them, and
-  a grade recorded with it there hides only what detection finds in it and in the
+  `trajectory.hidden`: no dump, repr, `vars()`, `dict()` or iteration shows them, and a
+  copy made in the process keeps them, a redacted one too, such as the trajectory of the
+  agent's result: `record_episode(result.trajectory, grade)` hides them. A pickle leaves
+  them out, so none of them reaches another process. Record an episode in the process that
+  ran it: a trajectory pickled to another process, or loaded from JSON, brings none of
+  them, and a grade recorded with it there hides only what detection finds in it and in the
   trajectory, so a value the run hid that the grade prints in a form detection does not
   read alone, such as a token wrapped over two lines, is stored bare. In that flow 0.8.2
   hid a token glued to a hidden value when the grade printed it wrapped, and this version

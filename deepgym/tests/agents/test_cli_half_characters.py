@@ -82,7 +82,7 @@ def test_a_redaction_that_fails_hides_every_text_the_runs_observers_hold(monkeyp
     def fails(*args: object) -> None:
         raise RuntimeError('redaction failed')
 
-    monkeypatch.setattr(cli_runtime, 'hide_found', fails)
+    monkeypatch.setattr(cli_runtime, 'redact_run', fails)
     deep = too_deep_to_keep(_printed('API_KEY=Xk9mQ2vLp7RtZ8wq'))  # observed, not kept
     prints(monkeypatch, [_printed('API_KEY=Xk9mQ2vLp7RtZ8wq'), deep, *claude(f'See {TOKEN}.')])
     handed: list[dict] = []  # the dicts a session stores when a run fails

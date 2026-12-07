@@ -6,7 +6,7 @@ from typing import Literal
 
 import pytest
 
-from deepgym import cli_runtime
+from deepgym import cli_runtime, json_redaction
 from deepgym.agents.base import Budget, play_episode
 from deepgym.agents.cli import ClaudeCodeAgent
 from deepgym.exceptions import SandboxExpiredError
@@ -69,8 +69,11 @@ def backend_ended_by(
 
     monkeypatch.setattr(backend, 'exec_trusted', execute)
     monkeypatch.setattr(cli_runtime, '_poll', poll)
-    if at == 'output':
-        monkeypatch.setattr(cli_runtime, 'redact_output', end)
+    if at == 'output':  # once: a failed run reads its output again, and that is not stopped
+        read = json_redaction.redact_output
+        monkeypatch.setattr(
+            json_redaction, 'redact_output', lambda *a: read(*a) if ended else end()
+        )
     return backend
 
 

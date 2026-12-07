@@ -2,9 +2,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from pydantic import BaseModel, PrivateAttr
+
+_INTO: ContextVar[set[str] | None] = ContextVar('hidden_into', default=None)
+
+
+@contextmanager
+def hidden_into(kept: set[str]) -> Iterator[None]:
+    """Add to *kept* what each CLI run started inside hides (see :func:`hand_over`), however
+    it ends: well, failed, or failed in its cleanup after it ended well."""
+    token = _INTO.set(kept)
+    try:
+        yield
+    finally:
+        _INTO.reset(token)
+
+
+def hand_over(values: Iterable[str]) -> None:
+    """Add *values*, which a CLI run hides in its copies, to the set :func:`hidden_into` names."""
+    if (kept := _INTO.get()) is not None:
+        kept.update(values)
 
 
 class HiddenKept(BaseModel):

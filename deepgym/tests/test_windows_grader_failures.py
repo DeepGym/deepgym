@@ -18,7 +18,7 @@ from deepgym.workdir_unpack import SETUP_EXIT
 from tests.test_integrations_verl_tool import verl  # noqa: F401 - the stand-in verl
 from tests.test_windows_session import BAD_GATEWAY, UNPACK, _env
 from tests.test_windows_verdicts import _grader_fails
-from tests.windows_stand_in import windows_client
+from tests.windows_stand_in import ARCHIVE, windows_client
 
 daytona = pytest.importorskip('daytona')
 
@@ -66,6 +66,20 @@ def test_the_session_raises_it_and_its_rule_gives_it_no_verdict(
     result = failure_result(raised.value, session.sandbox_id)
 
     assert (type(raised.value), result.has_verdict, result.error_type) == (raised_as, False, kind)
+
+
+def test_a_grader_whose_preparation_fails_never_gets_the_archive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dg, client = windows_client(monkeypatch)
+    with dg.session(_env()) as session:
+        session.start()
+        session.step(CLICK)
+        _grader_fails(client, *OWN_FAILURES['prepare failed'][0])
+        with pytest.raises(GraderSetupError):
+            session.score()
+
+    assert client.boxes[0].files[ARCHIVE] not in client.grader.uploads.values()
 
 
 @pytest.mark.parametrize('failure', list(CALLERS))

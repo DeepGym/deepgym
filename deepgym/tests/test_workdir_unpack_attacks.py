@@ -162,6 +162,19 @@ def test_a_negative_size_from_a_pax_header_is_refused(tmp_path: Path) -> None:
         unpack(io.BytesIO(gzip.compress(archive)), tmp_path / 'work', FILES, 1024)
 
 
+def test_folders_deep_and_many_keep_no_paths_in_memory(tmp_path: Path) -> None:
+    """A chain of 400 folders, then 30,000 beside its deepest: unpacked, and no folder's path
+    is kept in memory (a set of them took over 100 MiB)."""
+    chain = ['/'.join(['a'] * depth) for depth in range(1, 401)]
+    folders = [*chain, *(f'{chain[-1]}/s{n}' for n in range(30_000))]
+    archive = _tar(*(_member(folder, kind=tarfile.DIRTYPE) for folder in folders))
+    code, peak = run_standalone(
+        gzip.compress(archive, compresslevel=1), tmp_path / 'work', FILES, SIZE
+    )
+
+    assert (code, peak < PEAK_MIB) == (0, True), f'{peak} MiB'
+
+
 def test_headers_are_bounded_per_member_and_members_are_not_kept(tmp_path: Path) -> None:
     """300 files, each with 250 KiB of pax header: within the bound one by one, and not kept,
     so the unpack stays small though they add up to 75 MiB."""
@@ -212,6 +225,12 @@ UNTESTED_TARFILES = {  # run before the unpacker: a tarfile that skips a hook or
         "        raise tarfile.ReadError('this sparse map is not supported')\n"
         '    return pax(self, tar)\n'
         'tarfile.TarInfo._proc_pax = _proc_pax\n'
+    ),
+    'a probe tarfile refuses to write': (  # the probes are built inside the check too
+        'import tarfile\n'
+        'def refusing(*args, **kwargs):\n'
+        "    raise ValueError('this tarfile writes no global pax headers')\n"
+        'tarfile.TarInfo.create_pax_global_header = classmethod(refusing)\n'
     ),
 }
 

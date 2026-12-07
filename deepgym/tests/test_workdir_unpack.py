@@ -167,6 +167,19 @@ def test_a_link_a_device_or_a_path_out_is_refused(tmp_path: Path, members: objec
     assert not list(tmp_path.rglob('escaped.txt'))
 
 
+@pytest.mark.parametrize('kind', [tarfile.REGTYPE, tarfile.DIRTYPE], ids=['file', 'folder'])
+def test_a_name_longer_than_the_file_system_takes_is_a_limit(tmp_path: Path, kind: bytes) -> None:
+    with pytest.raises(LimitError, match='longer path'):  # names stop at 255 bytes there
+        _unpacked(gzip.compress(_tar(_member('x' * 300, kind=kind))), tmp_path / 'work')
+
+
+@pytest.mark.parametrize('kind', [tarfile.REGTYPE, tarfile.DIRTYPE], ids=['file', 'folder'])
+def test_a_member_under_a_file_comes_before_its_folder(tmp_path: Path, kind: bytes) -> None:
+    archive = gzip.compress(_tar(_member('x', b'1'), _member('x/y', kind=kind)))
+    with pytest.raises(LimitError, match='before its folder'):  # 'x' is there, not a folder
+        _unpacked(archive, tmp_path / 'work')
+
+
 @pytest.mark.parametrize(
     ('archive', 'said'),
     [

@@ -953,7 +953,6 @@ class SandboxBackend:
         if self._workdir == '/tmp':
             raise SandboxError('restoring /tmp requires declared artifacts')
         staged = f'{_STAGING_DIR}/{uuid4().hex}.tgz'
-        self._sandbox.upload(archive, staged)
         quoted = shlex.quote(self._workdir)
         unpack = (
             f'tar -xzpf - -C {quoted}'
@@ -962,18 +961,24 @@ class SandboxBackend:
         )
         self._restore_submission(
             f'rm -rf {quoted} && mkdir -p {quoted} && chown {_AGENT_USER}: {quoted}',
+            (archive, staged),
             f'{self._as_agent} {unpack} < {staged} && '
             f'chown -hR 0:0 {quoted} && chmod -R a-st {quoted}; '
             f'status=$?; rm -f {staged}; exit $status',
             self._workdir,
         )
 
-    def _restore_submission(self, prepare: str, extract: str, target: str) -> None:
-        # Preparation has no submission input: however it fails, the grader's own failure.
+    def _restore_submission(
+        self, prepare: str, upload: tuple[bytes, str], extract: str, target: str
+    ) -> None:
+        """Prepare *target*, then upload the submission (*upload*: its archive and where it
+        goes) and *extract* it: preparation has no submission input, so however it fails, the
+        grader's own failure, and the archive is never sent to a grader that failed it."""
         with graders_own(f'Failed to prepare {target}'):
             setup = self.exec_trusted(prepare, _TRANSFER_TIMEOUT_S)
         if setup.exit_code:
             raise GraderSetupError(f'Failed to prepare {target}: {setup.output}')
+        self._sandbox.upload(*upload)
         try:
             result = self.exec_trusted(extract, _TRANSFER_TIMEOUT_S)
         except (TimeoutError, SandboxDiedError) as exc:
@@ -1005,7 +1010,6 @@ class SandboxBackend:
                 external.append((path, patterns))
         stage = f'{_STAGING_DIR}/{uuid4().hex}'
         payload = stage + '.tgz'
-        self._sandbox.upload(archive, payload)
         # Only the original owned workspace may be updated with root privileges.
         # Everywhere else (including shared /tmp) retains the solver's ordinary rights.
         commands = [
@@ -1020,7 +1024,10 @@ class SandboxBackend:
         if owned:
             commands.append(_artifact_command('install', owned))
         self._restore_submission(
-            f'install -d -m 700 -o {_AGENT_USER} {stage}', '\n'.join(commands), 'declared artifacts'
+            f'install -d -m 700 -o {_AGENT_USER} {stage}',
+            (archive, payload),
+            '\n'.join(commands),
+            'declared artifacts',
         )
 
     def write_file(self, path: str, content: bytes) -> None:

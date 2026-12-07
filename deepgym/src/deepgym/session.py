@@ -56,6 +56,7 @@ from deepgym.exceptions import (
     provider_proven,
 )
 from deepgym.file_listing import LISTING_SCRIPT, FileStat, parse_listing
+from deepgym.hidden_kept import hidden_into
 from deepgym.json_reading import read_json
 from deepgym.judge import (
     DEADLINE_GRACE_S,
@@ -1601,12 +1602,12 @@ class Session:
                 return on_event(event)
 
             try:
-                try:
-                    result = self._backend.run_cli(request, observe)
+                try:  # what the run hid joins the trajectory's, also when it fails
+                    with hidden_into(self._trajectory.hidden):
+                        result = self._backend.run_cli(request, observe)
                 finally:  # counted before a failure is judged: the lifetime rule reads it
                     self._acting_s += time.monotonic() - started
                 self._cli_finalized = True
-                self._trajectory.hidden.update(result.hidden)
                 action = action.model_copy(update={'events': result.events})
                 observation = Observation(
                     content=result.output,

@@ -1,8 +1,8 @@
 """A Claude Code event that holds half a character (a lone surrogate: Claude Code writes the
 escape `\\ud83d` when it cuts a string inside an emoji) is redacted and stored as any other,
-with U+FFFD in its place, and a line that is no event reads that escape as the event does. If
-the redaction at a run's end still fails, every text the run's observers hold is hidden: none
-is stored half redacted."""
+with U+FFFD in its place, and a line that is no event reads that escape as the event does, as
+does a text of the supervisor's status. If the redaction at a run's end still fails, every text
+the run's observers hold is hidden: none is stored half redacted."""
 
 import json
 import sqlite3
@@ -19,7 +19,7 @@ from deepgym.session import SandboxBackend
 from deepgym.traces import load_trace
 from tests.agents.test_cli_reply import TOKEN, claude, graded, keyed, prints, too_deep_to_keep
 from tests.agents.test_cli_reply_stored import _replying, _shown_by_a_tool
-from tests.test_cli_runtime import request
+from tests.test_cli_runtime import _Shell, request
 from tests.test_sandboxes import _USERS, FakeSandbox
 
 
@@ -102,6 +102,15 @@ def test_a_redaction_that_fails_hides_every_text_the_runs_observers_hold(monkeyp
 
 def test_an_escape_with_capital_hex_digits_is_made_whole_too():
     assert json_container('["a\\uD83Db"]') == ['a\N{REPLACEMENT CHARACTER}b']
+
+
+@pytest.mark.parametrize('field', ['error', 'cli_version', 'version_error'])
+def test_half_a_character_in_a_status_text_reads_as_u_fffd(tmp_path, field):
+    # The real poll, on the status as the supervisor's JSON escapes it: kept, it can't be stored.
+    status = f'{{"exit_code": 1, "stop_reason": null, "{field}": "a\\ud800"}}'
+    (tmp_path / 'status.json').write_text(status)
+    read = cli_runtime._poll(_Shell(), str(tmp_path), 0)['status'][field]
+    assert read.encode() == 'a\N{REPLACEMENT CHARACTER}'.encode()
 
 
 # A value found by its name with half a character in it, or a whole one that JSON writes as

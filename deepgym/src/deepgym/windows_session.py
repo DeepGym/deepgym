@@ -121,7 +121,7 @@ class WindowsBackend:
       SYSTEM, LOCAL SERVICE or NETWORK SERVICE) survives, and can still change the work
       directory, the archive or tar.exe before the capture comes back.
 
-    ``score()`` ends the episode: it stops the agent, so call it once, after the last step.
+    ``score()`` stops the agent for good, so call it once, after the last step.
     """
 
     # No Python runs in the sandbox: os='windows' refuses setup code and code and tool actions.

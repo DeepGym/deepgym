@@ -724,9 +724,9 @@ class MultiTurnEnvironment(BaseModel):
     os: Literal['linux', 'windows'] = 'linux'
     """The sandbox's operating system. ``'windows'`` boots the Daytona Windows desktop that
     ``snapshot`` names, a fresh one each episode, with GUI actions only and ``setup_script``
-    in PowerShell. ``score()`` stops the agent and runs the final verifier in a fresh Linux
-    sandbox, over the work directory (``C:\\deepgym``) as the agent left it, so it ends the
-    episode: call it once, after the last step. See
+    in PowerShell. ``score()`` stops the agent for good and runs the final verifier in a fresh
+    Linux sandbox, over the work directory (``C:\\deepgym``) as the agent left it, so call it
+    once, after the last step. See
     :class:`~deepgym.windows_session.WindowsBackend` for what that keeps of Linux's isolation
     and what it can't."""
 

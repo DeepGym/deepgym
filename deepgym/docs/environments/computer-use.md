@@ -143,9 +143,11 @@ bytes, say). It keeps no list of the folders it made, so deep or many folders ta
 memory. The grader readies its empty work directory before the archive is sent, so all it
 does before the archive arrives is its own. Python's tar reader runs those header checks from
 private methods that its security releases have changed, so before it reads the archive the
-grader makes sure its python3 applies them. `score()` ends the episode, so call it once,
-after the last step. Keep inputs the verifier doesn't need outside `C:\deepgym` (in the snapshot,
-say): the capture packs the whole folder.
+grader makes sure its python3 applies them. Call `score()` once, after the last step: it
+doesn't end the episode, so `dg.session()` still takes a later step (`dg.trace()` refuses one
+once a `score()` has returned), and a later `score()` grades the capture an earlier one
+restored, if one did and no later step failed. Keep inputs the verifier doesn't need outside
+`C:\deepgym` (in the snapshot, say): the capture packs the whole folder.
 
 Failures and verdicts. The agent has acted once a step of its is on the record, the rule
 Linux uses: `done` and `wait` are steps, an action the environment rejects is not. Until

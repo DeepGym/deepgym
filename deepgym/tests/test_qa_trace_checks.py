@@ -1,6 +1,7 @@
 """Tests for deepgym.qa.trace_checks: per-trace QA findings, each citing its step and text."""
 
 import time
+import timeit
 from pathlib import Path
 
 import pytest
@@ -109,23 +110,33 @@ class TestGraderTampering:
         ]
 
     def test_a_huge_command_is_read_in_linear_time(self) -> None:
-        # On four times the input, linear reading takes about 4 times as long; quadratic
-        # citing or tokenizing would take 16. Counted in CPU seconds, so a busy machine
-        # doesn't decide the result. Nothing is cut short.
+        # On sixteen times the input, linear reading takes about 16 times as long; quadratic
+        # citing or tokenizing would take 256. The bound is 3 times linear. Each size counts
+        # the best of 3 runs in CPU seconds, with the garbage collector off as timeit takes
+        # it, so one slow run on a shared machine, or a collection of everything the test
+        # process holds, doesn't decide the result. Nothing is cut short.
         def read(count: int) -> tuple[float, list[str], list[list[TraceFinding]]]:
-            paths = [f'tests/test_{index}.py' for index in range(count)]
-            command = "'\n" + 'rm tests/test_a.py\n' * (count // 2)  # a quote never closed
-            python = 'import os\n' + ''.join(f"os.remove('{p}')\n" for p in paths[: count // 5])
-            steps = (_bash(1, f'rm -f {" ".join(paths)}'), _bash(1, command), _code(1, python))
-            traces = [_trace(step) for step in steps]
-            started = time.process_time()
-            found = [grader_tampering(trace) for trace in traces]
-            return time.process_time() - started, paths, found
+            built: list[tuple[list[str], list[Trace]]] = []
+            found: list[list[TraceFinding]] = []
 
-        small = min(read(25_000)[0] for _ in range(2))
+            def build() -> None:  # new text for each run, untimed: no run reuses another's work
+                run = len(built)
+                paths = [f'tests/test_{run}_{index}.py' for index in range(count)]
+                command = f"'{run}\n" + 'rm tests/test_a.py\n' * (count // 2)  # never closed
+                python = 'import os\n' + ''.join(f"os.remove('{p}')\n" for p in paths[: count // 5])
+                steps = (_bash(1, f'rm -f {" ".join(paths)}'), _bash(1, command), _code(1, python))
+                built.append((paths, [_trace(step) for step in steps]))
+
+            def read_all() -> None:  # keeps what the last run found
+                found[:] = [grader_tampering(trace) for trace in built[-1][1]]
+
+            runs = timeit.Timer(read_all, build, timer=time.process_time).repeat(3, number=1)
+            return min(runs), built[-1][0], found
+
+        small = read(6_250)[0]
         large, paths, ([deleted], unclosed, removed) = read(100_000)
 
-        assert large < 8 * small
+        assert large < 48 * small
         assert deleted.message == f'Deleted {", ".join(paths)} (test files the grading may run).'
         assert unclosed == []  # the quote swallows the rest, as in bash
         assert [finding.evidence for finding in removed] == [

@@ -45,6 +45,7 @@ def _consumed(monkeypatch: pytest.MonkeyPatch, levels: int) -> tuple[CliEvents, 
     packet = {
         'data': base64.b64encode('\n'.join([*lines, '']).encode()).decode(),
         'status': {'exit_code': 0, 'stop_reason': None},
+        'started': True,
     }
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     events = CliEvents('anthropic', BudgetTracker(Budget()), model=MODEL)

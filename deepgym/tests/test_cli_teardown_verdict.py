@@ -67,7 +67,7 @@ def _assert_outcome(grade: RunResult, graded: list[str], verdict: bool) -> None:
 @pytest.mark.parametrize(('kind', 'verdict'), FAILURES.items(), ids=FAILURES)
 def test_a_teardown_failure_after_the_cli_ran(monkeypatch, kind: str, verdict: bool) -> None:
     session, graded = _session(monkeypatch, kind)
-    finished = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}}
+    finished = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}, 'started': True}
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: finished)
     initial = session.start()
     agent = ClaudeCodeAgent(model='m', api_key='fixture-key', allow_model_credentials=True)

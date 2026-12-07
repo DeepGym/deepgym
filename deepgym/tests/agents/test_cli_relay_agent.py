@@ -56,7 +56,7 @@ def _session(sandbox: _Recorded) -> Session:
 def _finished(stream: str):
     data = base64.b64encode((FIXTURES / stream).read_bytes()).decode()
     status = {'exit_code': 0, 'stop_reason': None}
-    return lambda *args: {'data': data, 'status': status, 'relay': polled()}
+    return lambda *args: {'data': data, 'status': status, 'started': True, 'relay': polled()}
 
 
 def _codex_provider(home: Path, *settings: str) -> None:

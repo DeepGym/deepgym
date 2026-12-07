@@ -165,12 +165,20 @@ With no budget, these still end or hold a run:
   then removes a sandbox that was left behind.
 - A CLI that prints more than 256 MiB stops as `output_limit` and is graded with
   `truncated` set.
-- A CLI run with no deadline stops as `provider_error`, with no verdict, once the host has
-  not polled the sandbox for two minutes (a laptop that went to sleep, say).
-- A CLI whose supervisor process in the sandbox does not start, or dies before it starts
-  the CLI, ends there with no verdict. One that dies after it started the CLI is graded 0
-  (`policy_sandbox_failure`): from then on the model's own commands may be why (memory,
-  disk), and the host cannot tell a death before the model's first reply from a later one.
+- A CLI run with no deadline stops as `provider_error` once the host has not polled the
+  sandbox for two minutes. It has no verdict only if the host's own clocks show it was asleep
+  that long (a laptop that went to sleep, say), its wall clock running on while its monotonic
+  clock stopped, and it read the stop within 30 s of waking. Otherwise the run is graded 0
+  (`policy_sandbox_failure`): so is a host that only fell behind, because the CLI printed a
+  lot or the sandbox was starved of CPU, which moves both clocks, and a host that was awake
+  but stalled. A Windows host, on any Python, has a monotonic clock that counts standby and
+  hibernation, so a real sleep there is graded 0 too; macOS and Linux stop it. A run with a
+  deadline never stops this way.
+- A CLI whose supervisor process in the sandbox does not start ends there with no verdict.
+  One that dies before it starts the CLI has no verdict on the agent's first action only;
+  after an earlier step it is graded 0 (`policy_sandbox_failure`), as is one that dies after
+  it started the CLI: the model's own commands may be why (memory, disk), and the host
+  cannot tell a death before the model's first reply from a later one.
 - Provider calls are sent with no timeout, so a connection that stalls without closing
   holds a host-side agent until it returns.
 - An API tool agent reminds a model that replies without a tool call and asks again, and
@@ -353,8 +361,13 @@ it. With an older one the run ends with no verdict, and its error is
 The tested releases are in `deepgym.agents.SUPPORTED_CLIS`. Each run checks the
 installed version inside the sandbox before launching the task: the tested release or a
 later one in its major version (below 1.0, its minor version) runs; anything else is
-refused as a `setup_error`, whose error names the version the sandbox has and the
-releases accepted. The observed version is retained in result and trace
+refused, with an error that names the version the sandbox has and the releases accepted.
+On the agent's first action, before the CLI starts, that refusal is a `setup_error`, with
+no verdict. Once the agent has acted, a version error is graded 0
+(`policy_sandbox_failure`), even for a wrong image, since an earlier step may be why the
+check failed: so is Codex's failure to read its maximum effort, and a version check that
+outruns its 10 s. A check the run's deadline stopped ends the run as `time_budget` either
+way. The observed version is retained in result and trace
 provenance. Their flags must match the adapters. The environment
 must allow `bash` or `cli`, and its backend must retain a separate network
 namespace. LocalBackend and provider-only network blocking without that namespace

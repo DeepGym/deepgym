@@ -30,6 +30,10 @@ PROVIDER_HOSTS = {'anthropic': 'api.anthropic.com', 'openai': 'api.openai.com'}
 # agents of its own unasked, and its requests ask for the model's multi-agent level, which
 # can be under `max`.
 REASONING_EFFORTS = ('max', 'ultra', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none')
+# With no wall deadline, the supervisor loses the credential-bearing CLI, as provider_error, when
+# its host goes this many seconds without a poll. Four 30s transport windows leave room for a
+# slow poll without limiting a live episode.
+UNPOLLED_S = 120
 _LOOPBACK_NO_PROXY = 'localhost,localhost.,127.0.0.1,::1,[::1],0:0:0:0:0:0:0:1,[0:0:0:0:0:0:0:1]'
 
 
@@ -351,9 +355,8 @@ def _stop_reason(directory: Path, deadline: float) -> str | None:
     marker = directory / 'stop'
     if marker.exists():
         return marker.read_text()
-    # With no wall deadline, lose the credential-bearing CLI when its host stops polling.
-    # Four 30s transport windows leave room for a slow poll without limiting a live episode.
-    if math.isinf(deadline) and time.time() - (directory / 'request.json').stat().st_mtime > 120:
+    polled = directory / 'request.json'  # touched by every poll
+    if math.isinf(deadline) and time.time() - polled.stat().st_mtime > UNPOLLED_S:
         return 'provider_error'
     return 'time_budget' if time.monotonic() >= deadline else None
 

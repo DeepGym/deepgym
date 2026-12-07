@@ -102,6 +102,7 @@ def test_a_deep_cli_event_counts_but_is_kept_as_text(
     packet = {
         'data': base64.b64encode(raw).decode(),
         'status': {'exit_code': 0, 'stop_reason': None},
+        'started': True,
     }
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     observed: list[object] = []

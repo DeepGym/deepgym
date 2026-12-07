@@ -49,7 +49,7 @@ def test_a_session_refuses_a_request_changed_after_its_checks_before_a_step_is_r
 def test_a_request_corrected_after_a_refusal_runs_as_the_first_step(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ran = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}}
+    ran = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}, 'started': True}
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: ran)
     session = _session(SandboxBackend(FakeSandbox(False, [_USERS])))
     with pytest.raises(SandboxError, match='model-readable'):

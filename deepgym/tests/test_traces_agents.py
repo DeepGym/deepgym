@@ -119,6 +119,7 @@ def test_a_key_the_model_echoes_never_reaches_the_trace(
     packet = {
         'data': base64.b64encode(raw.encode()).decode(),
         'status': {'exit_code': 0, 'stop_reason': None},
+        'started': True,
     }
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     box = FakeSandbox(False, [_USERS])

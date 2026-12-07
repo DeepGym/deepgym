@@ -469,10 +469,12 @@ only when they are known words (see :func:`_known`)."""
 
 def _well_formed(status: object) -> bool:
     """Whether a poll's *status*, read in the sandbox, is what the supervisor writes: None
-    while the CLI runs, then a dict with an integer ``exit_code`` and :data:`_STATUS_TEXTS`."""
+    while the CLI runs, then a dict with an integer ``exit_code`` (a bool is not one), a
+    ``stop_reason`` and :data:`_STATUS_TEXTS`."""
     return status is None or (
         isinstance(status, dict)
-        and isinstance(status.get('exit_code'), int)
+        and type(status.get('exit_code')) is int
+        and 'stop_reason' in status
         and all(isinstance(status.get(name), str | None) for name in _STATUS_TEXTS)
     )
 
@@ -562,4 +564,5 @@ def _poll(backend: SandboxBackend, directory: str, offset: int, relay: str = '')
     of the poll (:meth:`~deepgym.cli_relay.Forwarder.part`): what it prints is ``relay``."""
     command = f'python3 -I -c {shlex.quote(_POLL + relay)} {shlex.quote(directory)} {offset}'
     state, *part = _checked(backend, command).splitlines()
-    return {**json.loads(state), **({'relay': json.loads(part[0])} if part else {})}
+    read = whole_characters(json.loads(state), state)  # a status text can hold half a character
+    return {**read, **({'relay': json.loads(part[0])} if part else {})}

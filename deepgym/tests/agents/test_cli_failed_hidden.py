@@ -48,8 +48,16 @@ MALFORMED = {  # a status the supervisor never writes, as a tampered or broken o
     'a dict whose error is a list': {'exit_code': 1, 'stop_reason': None, 'error': [GLUED]},
     'a dict whose exit code is text': {'exit_code': '0', 'stop_reason': None},
     'a dict whose exit code is a fraction': {'exit_code': 1.5, 'stop_reason': None},
+    'a dict whose exit code is true': {'exit_code': True, 'stop_reason': None},
+    'a dict whose exit code is false': {'exit_code': False, 'stop_reason': None},
+    'a dict with no stop reason': {'exit_code': 0},
+    'a dict with no exit code': {'stop_reason': None},
     'a dict whose version is a number': {'exit_code': 0, 'stop_reason': None, 'cli_version': 1.2},
-    'a dict whose version error is a number': {'exit_code': 0, 'version_error': 3},
+    'a dict whose version error is a number': {
+        'exit_code': 0,
+        'stop_reason': None,
+        'version_error': 3,
+    },
 }
 
 

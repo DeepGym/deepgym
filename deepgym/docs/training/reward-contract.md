@@ -70,9 +70,10 @@ agent's work directory.
 - After it, the same failure came from handling the policy's output, so it is a judged 0:
   `solution_error`, `solution_timeout` or `policy_sandbox_failure`. A score the verifier
   printed before crashing is never kept.
-- A provider or network failure has no verdict at any point. In a single run, so does a
-  sandbox that dies on Daytona, or in an E2B or Modal call that raises, since those
-  return nothing the judge printed.
+- A provider or network failure has no verdict at any point, except some on a Windows
+  desktop once the agent has acted (see below). In a single run, so does a sandbox that
+  dies on Daytona, or in an E2B or Modal call that raises, since those return nothing the
+  judge printed.
 - A reply the provider ended at a token limit (the output maximum, or the model's context
   window) is the policy's output, so the run is graded, never masked. An API tool or
   computer [agent](../agent-harnesses.md) that cannot go on from such a reply stops as
@@ -91,7 +92,12 @@ provider retiring the sandbox at the end of its lifetime (`SandboxExpiredError`)
 agent's own actions took at least half the session's time (then it is the agent's 0, marked
 `truncated`: its run was cut short). Anything else, a
 `SandboxDiedError` or a failed write included, is the agent's 0, and so is a failure the
-rule can't read. An interrupt on the host (Ctrl-C, an exit or a cancelled call) has no
+rule can't read. On a [Windows desktop](../environments/computer-use.md#windows-desktops),
+once the agent has acted, a provider or network failure under a desktop action or a
+screenshot, the capture of its work directory, or the grader taking or unpacking that
+capture is the agent's 0 too (`desktop_action_failure` or `capture_provider_failure`),
+unless Daytona records an eviction.
+An interrupt on the host (Ctrl-C, an exit or a cancelled call) has no
 verdict, and it goes on to the caller. The rule covers stopping a CLI agent's processes
 once it has acted, too: a stop that times out or finds a process still alive is the
 agent's 0, and one the provider or the network failed has no verdict. Sessions, verl's

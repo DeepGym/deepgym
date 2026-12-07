@@ -135,11 +135,12 @@ Setup for each provider is in [sandboxes](sandboxes.md).
 A run either has a verdict or it doesn't (`result.has_verdict`):
 
 - **Infrastructure failures give no verdict.** A sandbox or verifier that fails before
-  the answer is in play, or a provider or network failure at any point, leaves the
-  result's score a placeholder 0.0. `dg.run` and `DeepGymEnv.step` raise on sandbox,
-  provider and timeout failures; `run_batch` and `eval` return them as results without a
-  verdict. What each trainer integration does with such a sample is in the reward
-  contract.
+  the answer is in play, or a provider or network failure at any point (but for some on a
+  [Windows desktop](environments/computer-use.md#windows-desktops) once the agent has
+  acted), leaves the result's score a placeholder 0.0. `dg.run` and `DeepGymEnv.step`
+  raise on sandbox, provider and timeout failures; `run_batch` and `eval` return them as
+  results without a verdict. What each trainer integration does with such a sample is in
+  the reward contract.
 - **Failures caused by the policy are scored.** Failing tests, a malformed patch, a patch
   that touches test infrastructure, a solution that crashes or hangs the verifier, or a
   sandbox the policy killed is a real 0 to learn from.

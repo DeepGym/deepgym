@@ -75,7 +75,7 @@ belong in a [sandbox provider][sandboxes].
 | You get | What it does |
 |---|---|
 | A QA gate | Before you train, `deepgym qa` attacks each environment with answers that should earn nothing: empty, stubbed or reward-hacking ones, depending on the task. If any of them earns reward, the environment fails ([QA gate][qa-gate]) |
-| No verdict on infrastructure failures | When the provider or network fails, or the sandbox or verifier fails before the answer is in play, the run gets no verdict in place of a 0. The trainer integrations keep it out of training where the trainer allows ([reward contract][reward-contract]) |
+| No verdict on infrastructure failures | When the provider or network fails (but for some failures on a [Windows desktop][windows-desktops] once the agent has acted), or the sandbox or verifier fails before the answer is in play, the run gets no verdict in place of a 0. The trainer integrations keep it out of training where the trainer allows ([reward contract][reward-contract]) |
 | Traces | Agent episodes are recorded step by step with their provenance, token usage and cost, and exported as JSONL, Parquet rows for verl and TRL, or ATIF, the Agent Trajectory Interchange Format ([traces][traces]) |
 | The DeepGym UI | A local web app: browse environments, score solutions on any provider, replay episodes step by step with screenshots, and read QA reports ([DeepGym UI][ui]) |
 
@@ -321,6 +321,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [built-ins]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/built-ins.md
 [importers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md
 [computer-use]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/computer-use.md
+[windows-desktops]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/computer-use.md#windows-desktops
 [sessions]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/sessions.md
 [agents]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/agent-harnesses.md
 [authoring]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/new-check-qa.md

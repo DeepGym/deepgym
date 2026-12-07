@@ -134,7 +134,9 @@ between two actions. If one of those agents has an action still running when `ma
 runs out, the action fails and the run ends there, also with `truncated` set. An API tool
 agent is then graded 0 (`policy_sandbox_failure`). So is a computer agent whose desktop
 answers after the deadline; when the deadline cuts the request to the desktop itself, the
-run has no verdict (`sandbox_error`). Console jobs with a CLI agent still require an
+run has no verdict (`sandbox_error`; on a
+[Windows desktop](environments/computer-use.md#windows-desktops) once the agent has acted, a
+judged 0, `desktop_action_failure`). Console jobs with a CLI agent still require an
 explicit deadline.
 
 With no budget, these still end or hold a run:

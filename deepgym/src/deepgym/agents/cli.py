@@ -161,7 +161,9 @@ class _CliAgent(BaseModel):
             )
             result = tracker.result(session, reason, error=execution.version_error)
         else:
-            reason = events.finish(execution.exit_code, execution.stop_reason)
+            reason = events.finish(
+                execution.exit_code, execution.stop_reason, first_action=execution.first_action
+            )
             hold(completed=reason == 'completed')
             plain = events.plain_reply(execution.plain_events)  # the final verifier's copy
             result = tracker.result(session, reason, events.final_text, events.error, plain)

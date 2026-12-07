@@ -37,11 +37,15 @@ TerminationReason = Literal[
 """Why an agent stopped. ``provider_error`` (the model or sandbox provider, or the network,
 failed), ``setup_error`` (the harness never started the model: its CLI missing or
 refused) and ``model_mismatch`` (a CLI named another model than the one requested as the
-author of a reply) are nothing the requested policy did, so the episode gets no verdict (see
+author of a reply, where the policy can't be behind that: see
+:meth:`~deepgym.agents.cli_events.CliEvents.finish`) are nothing the requested policy did,
+so the episode gets no verdict (see
 :meth:`BudgetTracker.result`). Every other reason is scored. A CLI run the provider's safety
 system moved to another model is scored too (``safety_check``) once the first model output
 has arrived, since the conversation set that off; before any output the task did, and it is
-a ``model_mismatch`` (see :data:`TASK_TRIGGERS_SAFETY`). A Claude Code run the model refused
+a ``model_mismatch`` (see :data:`TASK_TRIGGERS_SAFETY`) on the agent's first action, on a
+later one ``error``, scored (see :meth:`~deepgym.agents.cli_events.CliEvents.finish`). A
+Claude Code run the model refused
 has the same boundary: ``refusal`` after the first model output, and before it a
 ``provider_error`` that names the task the same way. A run cut short at a bound is
 graded with ``truncated`` set, so it shows as cut short rather than failed: a turn, time or
@@ -59,7 +63,9 @@ CUT_SHORT: frozenset[TerminationReason] = frozenset(
 TASK_TRIGGERS_SAFETY = 'Task triggers provider safety'
 """Starts the error of an episode the provider's safety system stopped before the first
 model output: any reasoning, message or action. The task itself set it off, so the episode
-gets no verdict and the gym's owner should look at the task."""
+gets no verdict and the gym's owner should look at the task. A CLI run a reroute stopped so
+keeps that only on the agent's first action; on a later one it ends as ``error``, scored
+(see :meth:`~deepgym.agents.cli_events.CliEvents.finish`)."""
 
 # Error types a provider names in an error body, mid-stream too (sent under the stream's 200).
 _PROVIDER_ERROR_TYPES = frozenset(

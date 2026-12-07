@@ -111,8 +111,9 @@ class CliEvents:
     one on every assistant message; those of the subagents it starts are not counted.
     Codex names one only when the provider served another than the one requested. A reply
     from another model stops the run as ``model_mismatch`` (see :func:`same_model`), unless
-    a stop was already requested. A reroute the provider's safety system made after the
-    first model output stops it as ``safety_check`` instead (see :meth:`_rerouted`).
+    a stop was already requested, and keeps that no verdict only before the policy's first
+    action (see :meth:`finish`). A reroute the provider's safety system made after the first
+    model output stops it as ``safety_check`` instead (see :meth:`_rerouted`).
 
     A Claude Code run the requested model refused stops as ``refusal`` after the first
     model output, and with no verdict before it (see :meth:`_refused`).
@@ -137,6 +138,7 @@ class CliEvents:
         self.prices = prices
         self.model = model
         self.outcome: _Outcome | None = None
+        self._unprompted = False  # no model output came before the reply that set the outcome
         self.completed = False
         self._current = -1  # which event consume reads, counting every event it was handed
         self._reply: _Said | None = None  # the reply, where it is in the event it came from
@@ -197,17 +199,29 @@ class CliEvents:
             self.stop_reason = 'turn_budget'
         return self.stop_reason
 
-    def finish(self, exit_code: int, stop_reason: str | None) -> TerminationReason:
+    def finish(
+        self, exit_code: int, stop_reason: str | None, *, first_action: bool = False
+    ) -> TerminationReason:
         """Validate terminal evidence and label incomplete accounting on interruption.
+
+        A reply from another model keeps its ``model_mismatch``, no verdict, only before the
+        policy's first action: on its *first_action*, before any model output. Nothing the
+        policy runs can print it then, and none of its content is in the conversation. Later
+        the line may be the agent's own, written into the CLI's output, and a real swap may be
+        one its content set off (a provider's safety reroute, say): the run ends as ``error``,
+        scored, whatever the host relay saw.
 
         Args:
             exit_code: Supervised process exit code.
             stop_reason: Supervisor deadline or event-bound stop reason.
+            first_action: Whether the run was the policy's first action in its session.
 
         Returns:
             The observed episode termination reason.
         """
         reason = self.stop_reason or stop_reason
+        if reason == 'model_mismatch' and not (first_action and self._unprompted):
+            reason = 'error'
         passthrough = ('turn_budget', 'time_budget', 'cost_budget', 'output_limit')
         decided = (
             'provider_error',
@@ -287,6 +301,7 @@ class CliEvents:
             rerouted = 'model_mismatch', f'Requested model {self.model}, but {name} answered'
         if self.stop_reason is None:
             self.outcome = rerouted
+            self._unprompted = not self._answered
 
     def _rerouted(self, requested: str, served: str, why: str) -> _Outcome:
         """Say how a reroute Codex reports ends the run.
@@ -295,8 +310,9 @@ class CliEvents:
         the model's own content is in the conversation, so a reroute the provider's safety
         system makes is the conversation's doing: the run is scored as it stands
         (``safety_check``), like a refusal. Before it the task itself set the reroute off,
-        so the run keeps no verdict and its error says so. Any other reroute is another
-        model answering, whenever it comes.
+        and its error says so: the run keeps no verdict on the agent's first action, and on a
+        later one ends as ``error``, scored (see :meth:`finish`). Any other reroute is
+        another model answering, whenever it comes.
         """
         notice = f'Requested model {requested}, but {served} answered ({why})'
         if why not in _SAFETY_REROUTES:
@@ -439,6 +455,9 @@ class CliEvents:
             elif item.get('type') == 'error' and isinstance(item.get('message'), str):
                 if reroute := _CODEX_REROUTE.fullmatch(item['message']):
                     self._served(reroute['served'], self._rerouted(**reroute.groupdict()))
+        elif kind == 'item.started':  # printed before the CLI runs the model's command
+            if json_dict(event.get('item'), 'started item').get('type') != 'error':
+                self._answered = True
         elif kind == 'turn.completed':
             usage = token_usage(json_dict(event.get('usage'), 'turn usage'), self.provider)
             self._record_usage(usage)

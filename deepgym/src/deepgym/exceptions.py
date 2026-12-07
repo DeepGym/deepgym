@@ -91,8 +91,10 @@ class SandboxDiedError(SandboxError):
 class SandboxUnreachableError(SandboxError):
     """Raise when the provider gave no answer about a command, or none to trust: its daemon
     hung or can't be reached, before the command started or while it ran. So is a CLI
-    supervisor that did not start, or died before it started its CLI. Infrastructure, never
-    the policy's doing (see :func:`is_infrastructure_failure`)."""
+    supervisor that did not start, died or failed its own setup before it started its CLI,
+    or printed a poll the host cannot read then, on the policy's first action; once the
+    policy may be why, those are scored (see :func:`deepgym.cli_runtime.execute_cli`).
+    Infrastructure, never the policy's doing (see :func:`is_infrastructure_failure`)."""
 
 
 class SandboxExpiredError(SandboxError):

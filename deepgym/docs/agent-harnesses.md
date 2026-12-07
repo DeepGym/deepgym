@@ -25,7 +25,8 @@ provider refused the task before any model output of a Claude Code run,
 `setup_error` when the harness never started the model (its CLI missing or refused, on the
 agent's first action: see [CLI isolation](#cli-isolation-and-its-exposure)) and
 `model_mismatch` when a CLI agent's reply came from another model than the one requested
-(see [Which model answered](#which-model-answered)). The
+and nothing the policy did can be behind that (see
+[Which model answered](#which-model-answered)). The
 session is then abandoned, so `run_episode`, or `score()` under `dg.trace()`, returns
 `has_verdict=False` with that `error_type`, whatever state the policy reached. Every other
 reason is scored, including a reply the provider cut at a token limit.
@@ -93,7 +94,8 @@ no verdict, and its `error` starts with `Task triggers provider safety`, so the 
 owner can find the task and change it. A single-turn reply has no earlier reply, so only
 output in the blocked response itself counts. With output there, the reply fails with a
 verdict, as a refused one does; with none, it has no verdict. The CLI agents apply the
-same rule to a safety reroute (see [Which model answered](#which-model-answered)).
+same rule to a safety reroute on the agent's first action; on a later one a reroute before
+the first output ends as `error`, scored (see [Which model answered](#which-model-answered)).
 
 An Anthropic key that belongs to a user, not to one workspace, is accepted only when each
 request names the workspace. Set `ANTHROPIC_WORKSPACE_ID` and every Anthropic client the
@@ -178,11 +180,25 @@ With no budget, these still end or hold a run:
   host, on any Python, has a monotonic clock that counts standby and hibernation, so a real
   sleep there is graded 0 too; macOS and Linux stop it. A run with a deadline never stops
   this way.
-- A CLI whose supervisor process in the sandbox does not start ends there with no verdict.
-  One that dies before it starts the CLI has no verdict on the agent's first action only;
-  after an earlier step it is graded 0 (`policy_sandbox_failure`), as is one that dies after
-  it started the CLI: the model's own commands may be why (memory, disk), and the host
-  cannot tell a death before the model's first reply from a later one.
+- A CLI whose supervisor process in the sandbox does not start, or dies before it starts
+  the CLI, has no verdict on the agent's first action only; after an earlier step it is
+  graded 0 (`policy_sandbox_failure`), as is one that dies after it started the CLI: the
+  model's own commands may be why (memory, disk, processes), and the host cannot tell a
+  death before the model's first reply from a later one. Output the host has read counts as
+  the CLI started. So is a poll of the supervisor that the host cannot read, once a poll
+  saw the CLI start or brought the host any of its output, or after an earlier step
+  (`CLI supervision failed: its status is malformed`); before that, when the agent can't
+  have acted, it has no verdict. No supervisor or poll prints one: only root in the sandbox,
+  or a sandbox provider that garbled the poll's output, makes it.
+- In DeepGym's sandboxes the supervisor's folder is root's and the agent's processes run as
+  another user with no capabilities, so the agent can't write the supervisor's status or
+  its stop file without root. The checks against a status the agent wrote (its shape, a
+  stop the host did not ask for) are defense in depth, for a setup where it can write that
+  folder. A status its use of the sandbox shapes (a version check its load makes time out,
+  a setup its full disk makes fail) is what the first-action rules are for: it is scored once
+  the agent has acted. The CLI's own output is written by the agent's user, which is why a
+  model read from it is judged by when it came (see
+  [Which model answered](#which-model-answered)).
 - Provider calls are sent with no timeout, so a connection that stalls without closing
   holds a host-side agent until it returns.
 - An API tool agent reminds a model that replies without a tool call and asks again, and
@@ -361,8 +377,9 @@ and its cost total null. So an incomplete CLI run keeps its partial CLI cost in
 
 CLIs must already be installed in the sandbox image; the library installs nothing.
 The image's `python3` must be 3.10 or newer: the supervisor that starts the CLI runs on
-it. With an older one the run ends with no verdict, and its error is
-`The CLI supervisor did not start:` followed by that interpreter's own `TypeError`.
+it. With an older one the run ends with no verdict on the agent's first action, and is
+graded 0 after an earlier step, and its error is `The CLI supervisor did not start:`
+followed by that interpreter's own `TypeError`.
 The tested releases are in `deepgym.agents.SUPPORTED_CLIS`. Each run checks the
 installed version inside the sandbox before launching the task: the tested release or a
 later one in its major version (below 1.0, its minor version) runs; anything else is
@@ -428,19 +445,29 @@ reads the model's name from the CLI's own output and checks it.
   of it: `claude-x-20260101` or `gpt-x-2026-01-01` for `claude-x` or `gpt-x`. A `[1m]`
   at the end of the requested id is ignored. Anything else is another model. That
   includes a CLI's short alias such as `opus`: request the provider's model id.
-- **On a mismatch** the run stops at that reply. It ends as `model_mismatch` with no
-  verdict, and the result's `error` and the trace say which model was requested and
-  which answered. A trace without a verdict is left out by `--only-valid` exports. A run
-  the harness was already stopping (a budget ran out, or it hit the output limit) keeps
-  that reason: a reply that comes in after the stop does not change it.
-- **A safety reroute** is the one mismatch that can count against the model. Codex gives
-  the reason `HighRiskCyberActivity` when the provider's safety system moved the run to
-  another model. What decides is the first model output: any reasoning, message or
-  action. After it, the model's own content is in the conversation, so the conversation
-  set the reroute off. The run ends as `safety_check`, and the state it reached is
-  scored, as it is after a refusal. Before it, the task itself set the reroute off. The
-  run ends as `model_mismatch` with no verdict, and its `error` starts with
-  `Task triggers provider safety`, so the gym's owner can find the task and change it.
+- **On a mismatch** the run stops at that reply, and the result's `error` and the trace
+  say which model was requested and which answered. A run the harness was already
+  stopping (a budget ran out, or it hit the output limit) keeps that reason: a reply that
+  comes in after the stop does not change it.
+- **No verdict only before the agent's first action.** The CLI runs as the agent's user
+  and its output is the CLI's own stdout, so the agent's processes can make it print a line
+  that names any model. And once the agent's content is in the conversation, a real swap
+  may be one it set off: the provider's safety system can answer with another model. A
+  mismatch therefore ends as `model_mismatch`, with no verdict, only when the reply came
+  before any model output on the agent's first action in its session. Any other ends as
+  `error` and is graded on the state the run reached, with the
+  [host relay](#with-the-host-relay) too. That includes a real swap the provider or a
+  proxy makes after the model's first output, or on any action after the first. A trace
+  without a verdict is left out by `--only-valid` exports.
+- **A safety reroute** is named as one. Codex gives the reason `HighRiskCyberActivity`
+  when the provider's safety system moved the run to another model. What decides is the
+  first model output: any reasoning, message or action. After it, the model's own content
+  is in the conversation, so the conversation set the reroute off. The run ends as
+  `safety_check`, and the state it reached is scored, as it is after a refusal. Before it,
+  the task set the reroute off, and its `error` starts with
+  `Task triggers provider safety`, so the gym's owner can find the task and change it. On
+  the agent's first action the run then ends as `model_mismatch`, with no verdict; on a
+  later one as `error`, scored, as above.
 - **A refusal in Claude Code** follows the same rule. The CLI asks the same model once
   more after a refusal, and a run that goes on from there is an ordinary run. A refusal
   that ends the run is named in the CLI's own output: its last message and its `result`
@@ -457,7 +484,8 @@ reads the model's name from the CLI's own output and checks it.
   `CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1`. With it, in the recorded runs, such a
   refusal ends like any other and no other model is asked, by the main thread or by a
   subagent. Should the CLI still ask another model, that model's first reply ends the
-  run as `model_mismatch`, as above.
+  run, as above. It comes after the refused reply, the model's own output, so the run
+  ends as `error` and is graded.
 
 ```python
 import os
@@ -765,7 +793,11 @@ either.
   price the CLI prints for such a run is a list price, not what the login pays, and is not
   used. A finite `max_cost_usd` is refused there. With a key the cost is reported as before.
 - **The model that answered** is read from the CLI's own output, as described above: the
-  relay leaves the stream as it came.
+  relay leaves the stream as it came, and a reply from another model gets no verdict only
+  before the agent's first action, as without the relay. What the relay sees of a swap
+  can't show more: the agent can call the relay's endpoint as the CLI does, and the relay
+  can't tell those calls apart, nor a swap that the agent's content set off from one a
+  proxy made.
 
 What the relay does not cover:
 

@@ -67,7 +67,7 @@ class RecordedBackend(SandboxBackend):
             on_event(event)
         if self.failure:
             raise self.failure
-        return self.result
+        return self.result.model_copy(update={'first_action': request.first_action})
 
     def exec(self, command: str, timeout: float, env: dict[str, str] | None = None) -> ExecResult:
         self.shell_calls.append((command, timeout))
@@ -144,7 +144,7 @@ def test_cli_capture_round_trips_nested_events_without_replaying(tmp_path: Path)
     with make_trace(tmp_path / 'episode.jsonl', backend) as traced:
         traced.start()
         result = traced.run_cli(request(), lambda event: received.append(event))
-        assert result == backend.result
+        assert result == backend.result.model_copy(update={'first_action': True})
         assert traced.done
         assert len(traced.trajectory.steps) == 1
         assert len(traced.trace.steps) == 1
@@ -286,9 +286,11 @@ def test_the_trace_names_the_models_that_answered(tmp_path: Path) -> None:
         assert agent.served_models == ('claude-opus-5-5-20261101',)
 
 
-def test_a_reply_from_another_model_leaves_the_trace_without_a_verdict(tmp_path: Path) -> None:
+def test_a_first_reply_from_another_model_leaves_the_trace_without_a_verdict(
+    tmp_path: Path,
+) -> None:
     backend = RecordedBackend()
-    backend.result = _claude_run('claude-opus-5-5', 'claude-haiku-5-5', 'claude-opus-5-5')
+    backend.result = _claude_run('claude-haiku-5-5', 'claude-opus-5-5')
     with make_trace(tmp_path / 'mismatch.jsonl', backend) as traced:
         result = _claude_code('claude-opus-5-5').run(
             traced, traced.start(), task='task', budget=Budget(max_seconds=60)
@@ -300,7 +302,7 @@ def test_a_reply_from_another_model_leaves_the_trace_without_a_verdict(tmp_path:
     assert (graded.has_verdict, graded.error_type) == (False, 'model_mismatch')
     assert graded.output == f'Not graded: {detail}'
     trace = load_trace(traced.path)
-    assert trace.provenance.agent.served_models == ('claude-opus-5-5', 'claude-haiku-5-5')
+    assert trace.provenance.agent.served_models == ('claude-haiku-5-5', 'claude-opus-5-5')
     assert trace.result == graded
     assert not trace.has_verdict
     # Not valid: an export of valid traces leaves it out.
@@ -310,6 +312,21 @@ def test_a_reply_from_another_model_leaves_the_trace_without_a_verdict(tmp_path:
     before = trace.model_dump(mode='json') | {'schema_version': '1.4'}
     del before['provenance']['agent']['served_models']
     assert Trace.model_validate(before).provenance.agent.served_models == ()
+
+
+def test_a_later_reply_from_another_model_is_scored(tmp_path: Path) -> None:
+    # After the model's own output the agent may have written that line into the CLI's output.
+    backend = RecordedBackend()
+    backend.result = _claude_run('claude-opus-5-5', 'claude-haiku-5-5', 'claude-opus-5-5')
+    with make_trace(tmp_path / 'later.jsonl', backend, final_verifier_code='print(0)') as traced:
+        result = _claude_code('claude-opus-5-5').run(
+            traced, traced.start(), task='task', budget=Budget(max_seconds=60)
+        )
+        graded = traced.score()
+
+    detail = 'Requested model claude-opus-5-5, but claude-haiku-5-5 answered'
+    assert (result.termination_reason, result.error) == ('error', detail)
+    assert graded.has_verdict and load_trace(traced.path).has_verdict
 
 
 def test_an_error_escaping_a_cli_run_keeps_its_usage_marked_incomplete(

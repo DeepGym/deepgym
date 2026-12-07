@@ -279,7 +279,8 @@ class CodexAgent(_CliAgent):
     The CLI runs at the top reasoning level its own bundled catalog lists for the model,
     which the supervisor reads in the sandbox; the step's metadata records the level as
     ``reasoning_effort``. A model the catalog does not list cannot start that way
-    (``setup_error``): pass ``maximum_effort=False`` to run it at the CLI's own default.
+    (``setup_error`` on the agent's first action, a judged 0 once it has acted): pass
+    ``maximum_effort=False`` to run it at the CLI's own default.
     """
 
     provider: ClassVar[Literal['openai']] = 'openai'

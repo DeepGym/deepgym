@@ -15,6 +15,7 @@ import pytest
 from deepgym import _cli_worker, cli_runtime
 from deepgym.exceptions import SandboxError, SandboxUnreachableError
 from deepgym.models import Action
+from deepgym.sandboxes import ExecResult
 from deepgym.session import SandboxBackend
 from tests.test_cli_runtime import _eventually, _session, request
 from tests.test_sandboxes import _USERS, FakeSandbox
@@ -93,6 +94,35 @@ def test_a_supervisor_that_dies_before_the_cli_has_no_verdict_only_on_the_first_
     assert isinstance(raised.value, SandboxUnreachableError) is not acted
 
 
+@pytest.mark.parametrize('acted', [False, True], ids=['first-action', 'after-a-step'])
+def test_a_supervisor_that_does_not_start_has_no_verdict_only_on_the_first_action(
+    monkeypatch: pytest.MonkeyPatch, acted: bool
+) -> None:
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+    launch = backend.exec_trusted
+
+    def execute(command: str, timeout: int) -> ExecResult:
+        if ' supervise ' in command:  # no process left to fork, say
+            return ExecResult(1, 'BlockingIOError: [Errno 11] Resource temporarily unavailable')
+        return launch(command, timeout)
+
+    monkeypatch.setattr(backend, 'exec_trusted', execute)
+    gone = {'data': '', 'status': None, 'alive': False, 'started': False}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: gone)
+    monkeypatch.setattr(backend, 'verify', lambda *args, **kwargs: pytest.fail('graded'))
+    session = _session(backend)
+    if acted:  # an earlier step can have used up the processes or the disk
+        session.step(Action(action_type='bash', content='true'))
+    with pytest.raises(SandboxError, match='did not start: BlockingIOError') as raised:
+        session.run_cli(request(timeout=None), lambda event: None)
+    # No CLI ran: on the first action nothing the policy did can be why.
+    assert isinstance(raised.value, SandboxUnreachableError) is not acted
+    result = session.score()
+    assert result.has_verdict is acted
+    assert result.error_type == ('policy_sandbox_failure' if acted else 'sandbox_error')
+    assert 'Resource temporarily unavailable' in result.stderr + result.output
+
+
 _UNSTARTED = {  # a last poll that says the CLI never started, after the host read its output
     'version-error': {'exit_code': -1, 'stop_reason': None, 'version_error': 'old'},
     'effort-error': {'exit_code': -1, 'stop_reason': None, 'version_error': 'Cannot resolve x'},
@@ -101,12 +131,16 @@ _UNSTARTED = {  # a last poll that says the CLI never started, after the host re
 }
 
 
+@pytest.mark.parametrize('started', [True, False], ids=['said-started', 'output-only'])
 @pytest.mark.parametrize('says', _UNSTARTED.values(), ids=_UNSTARTED)
-def test_what_the_host_read_of_the_cli_shows_it_started(monkeypatch, says) -> None:
+def test_what_the_host_read_of_the_cli_shows_it_started(
+    monkeypatch: pytest.MonkeyPatch, says: dict | None, started: bool
+) -> None:
     # The sandbox says whether the output file exists, and its agent can remove it: the bytes
-    # the host already read cannot be taken back, so the run is scored, on the first action too.
+    # the host already read cannot be taken back, so the run is scored, on the first action too,
+    # whether or not the poll that brought them said the CLI had started.
     printed = base64.b64encode(b'{"type": "assistant"}\n').decode()
-    packets = iter([{'data': printed, 'status': None, 'alive': True, 'started': True}])
+    packets = iter([{'data': printed, 'status': None, 'alive': True, 'started': started}])
     later = {'data': '', 'status': says, 'alive': False, 'started': False}  # cleanup's polls too
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: next(packets, later))
     monkeypatch.setattr(cli_runtime.time, 'sleep', lambda seconds: None)

@@ -175,7 +175,8 @@ def test_a_subagents_refusal_does_not_end_the_run() -> None:
 def test_without_the_switch_another_models_reply_is_what_ends_the_run() -> None:
     # What the switch prevents. After two refusals the CLI says it moves to another model,
     # and that model answers. The notice itself changes nothing here: the other model's
-    # reply ends the run with no verdict, as any reply from another model does.
+    # reply ends the run, as any reply from another model does. It came after the model's
+    # own output, the refusals, so the host can't rule out the agent's doing: it is scored.
     events, stream = reader(), recording('fallback')
     notice, reply = stream[6], stream[7]
     assert notice['subtype'] == 'model_refusal_fallback'
@@ -184,7 +185,7 @@ def test_without_the_switch_another_models_reply_is_what_ends_the_run() -> None:
     stops = [events.consume(event) for event in stream]
 
     assert stops == [None] * 7 + ['model_mismatch'] * 2
-    assert events.finish(-9, 'model_mismatch') == 'model_mismatch'
+    assert events.finish(-9, 'model_mismatch', first_action=True) == 'error'
     assert events.error == f'Requested model {MODEL}, but claude-opus-4-8 answered'
 
 

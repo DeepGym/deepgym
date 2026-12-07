@@ -32,6 +32,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel
+
 from deepgym.cli_host_login import HostRelay
 from deepgym.cli_relay_exchange import Exchange
 from deepgym.cli_relay_upstream import Upstream
@@ -93,6 +95,25 @@ def _relay_poll(folder, room, budget, swept):
     answer['failed'] = [number(path) for path in folder.glob('*.failed')]
     return answer
 """
+
+
+class _Answer(BaseModel):
+    """What the relay's part of a poll prints (:data:`_PART`), for :meth:`Forwarder.take`."""
+
+    claimed: list[tuple[str, int]]
+    refused: list[str]
+    gone: list[str]
+    failed: list[str]
+    full: bool
+
+
+def read_answer(line: str) -> dict:
+    """Read the line the relay's part of a poll printed (see :meth:`Forwarder.part`).
+
+    Raises:
+        ValueError: If it is not of that part's shape.
+    """
+    return _Answer.model_validate_json(line).model_dump(mode='json')
 
 
 def check_relayed(relay: HostRelay, provider: str, argv: tuple[str, ...]) -> None:

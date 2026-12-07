@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from deepgym._cli_worker import PROVIDER_HOSTS, REASONING_EFFORTS, UNPOLLED_S
 from deepgym.cli_host_login import HostRelay
-from deepgym.cli_relay import Forwarder, check_relayed
+from deepgym.cli_relay import Forwarder, check_relayed, read_answer
 from deepgym.exceptions import (
     IncompatibleTaskError,
     SandboxError,
@@ -88,6 +88,7 @@ if output.exists():
 packet = {'status': status, 'alive': alive, 'started': output.exists()}
 print(json.dumps({'data': base64.b64encode(data).decode(), **packet}))
 """
+_PACKET = frozenset({'data', 'status', 'alive', 'started'})  # what _POLL prints
 
 _CUSTOM_HEADERS = 'ANTHROPIC_CUSTOM_HEADERS'
 _WORKSPACE_HEADER = 'anthropic-workspace-id: '
@@ -211,6 +212,8 @@ class CliExecution(BaseModel):
     reasoning_effort: str | None = None
     relay_full: bool = False
     """Whether a relayed request had to wait for room (:data:`~deepgym.cli_relay.MAX_IN_FLIGHT`)."""
+    first_action: bool = False
+    """:attr:`CliRequest.first_action`, as the session set it."""
     plain_events: tuple[dict[str, JsonValue], ...] = Field(default=(), exclude=True, repr=False)
     """The events handed to the observer, in order, with only the run's own secrets redacted;
     unrecorded."""
@@ -271,10 +274,11 @@ def execute_cli(
             lifetime ended the run: the run keeps that ending. Raised, its cause is what
             ended the run, or the first cleanup that failed after a run that ended well.
             :class:`SandboxUnreachableError` (no verdict) for a supervision failure only
-            when nothing the policy did can be why: one of :data:`_SETUP_FAILURES`, or a
-            supervisor gone, before the CLI started, on the policy's first action
-            (:attr:`CliRequest.first_action`). A scored :class:`CliExecutionError` for a status
-            the supervisor never writes, a version error once the policy may be why, and a
+            when nothing the policy did can be why: one of :data:`_SETUP_FAILURES`, a
+            supervisor that did not start or is gone, or a poll the host cannot read, before
+            the CLI started, on the policy's first action (:attr:`CliRequest.first_action`).
+            A scored :class:`CliExecutionError` for a status the supervisor never writes, a
+            poll the host cannot read or a version error once the policy may be why, and a
             ``provider_error`` stop unless the run has no deadline and the host's own clocks
             show it was asleep that long, just before (:data:`_WOKE_WITHIN_S`).
         ValueError: If the request changed since it was made and no longer passes
@@ -348,14 +352,23 @@ def execute_cli(
         backend._sandbox.upload(json.dumps(config).encode(), f'{directory}/request.json')
         launch_attempted = True
         started = False  # once a poll saw the CLI started: the sandbox can hide that later
+
+        def acted() -> bool:  # the policy may be why the run fails: it is not ours (see Raises)
+            return started or not request.first_action
+
         drift, woke = time.time() - time.monotonic(), -math.inf  # drift grows only in host sleep
-        _start(backend, worker, directory)
+        _start(backend, worker, directory, acted())
         while status is None:
             if reason is None and time.monotonic() >= deadline:
                 reason = 'time_budget'
                 _request_stop(backend, directory, reason)
-            packet = _poll(backend, directory, offset, forwarder.part() if forwarder else '')
-            started = started or packet['started']
+            try:
+                packet = _poll(backend, directory, offset, forwarder.part() if forwarder else '')
+            except ValueError as exc:  # no poll prints that (see _poll)
+                if acted():
+                    raise CliExecutionError(_MALFORMED, None) from exc
+                raise SandboxUnreachableError('The CLI supervisor poll could not be read') from exc
+            started = started or packet['started'] or bool(packet['data'])  # output: it started
             if not _well_formed(packet['status']):
                 # Read in the sandbox. A supervision failure none of _SETUP_FAILURES names is
                 # one the policy may be why, so it is scored (see Raises).
@@ -394,9 +407,7 @@ def execute_cli(
                 # policy's first action, it is ours; otherwise the policy may be why (memory, disk).
                 when = 'after' if started else 'before'
                 died = f'The CLI supervisor died {when} it started the CLI'
-                if started or not request.first_action:
-                    raise SandboxError(died)
-                raise SandboxUnreachableError(died)
+                raise (SandboxError if acted() else SandboxUnreachableError)(died)
             if time.monotonic() > cleanup_deadline:
                 raise SandboxError('CLI supervisor did not finish before its cleanup deadline')
             drift, before = time.time() - time.monotonic(), drift
@@ -406,8 +417,7 @@ def execute_cli(
                 time.sleep(0.1)
         if status.get('error'):
             failed = f'CLI supervision failed: {redact_text(status["error"], secrets())}'
-            own = status['error'] in _SETUP_FAILURES and not started
-            if own and request.first_action:  # nothing the policy did can be why
+            if status['error'] in _SETUP_FAILURES and not acted():
                 raise SandboxUnreachableError(failed)
             raise CliExecutionError(failed, status.get('cli_version'))
         # A version error, found before the CLI starts, holds only if nothing the policy did can be
@@ -415,7 +425,7 @@ def execute_cli(
         # supervisor's own hold, and provider_error only on a run with no deadline, read within
         # _WOKE_WITHIN_S of the host's own clocks showing it was asleep that long.
         version_error, stop = status.get('version_error'), reason or status.get('stop_reason')
-        if version_error and stop != 'time_budget' and (started or not request.first_action):
+        if version_error and stop != 'time_budget' and acted():
             failed = redact_text(version_error, secrets())
             raise CliExecutionError(f'CLI supervision failed: {failed}', status.get('cli_version'))
         unasked = None if reason else status.get('stop_reason')
@@ -436,6 +446,7 @@ def execute_cli(
             version_error=status.get('version_error'),
             reasoning_effort=_known(status.get('reasoning_effort'), REASONING_EFFORTS),
             relay_full=forwarder is not None and forwarder.full,
+            first_action=request.first_action,
             plain_events=tuple(redact_json(observed_raw, redactor(secrets(), detect=False))),
         )
     except BaseException as exc:
@@ -533,12 +544,13 @@ def _stored(
         raise
 
 
-def _start(backend: SandboxBackend, worker: str, directory: str) -> None:
+def _start(backend: SandboxBackend, worker: str, directory: str, acted: bool) -> None:
     """Launch the supervisor: back once it holds its lock and runs on in its own session.
 
     Raises:
-        SandboxUnreachableError: If the launcher failed, with what it printed. It fails
-            before the supervisor exists, so no CLI ran and the policy cannot be why.
+        SandboxError: If the launcher failed, with what it printed. No CLI ran, so unless the
+            policy *acted* in an earlier step (which can fill the disk, say), the policy cannot
+            be why: then it is a :class:`SandboxUnreachableError`, no verdict.
     """
     errors = f'{directory}/launch.err'
     result = backend.exec_trusted(
@@ -547,7 +559,8 @@ def _start(backend: SandboxBackend, worker: str, directory: str) -> None:
         30,
     )
     if result.exit_code:
-        raise SandboxUnreachableError(f'The CLI supervisor did not start: {result.output}')
+        failed = f'The CLI supervisor did not start: {result.output}'
+        raise (SandboxError if acted else SandboxUnreachableError)(failed)
 
 
 def _checked(backend: SandboxBackend, command: str) -> str:
@@ -592,8 +605,19 @@ def _request_stop(backend: SandboxBackend, directory: str, reason: str) -> None:
 
 def _poll(backend: SandboxBackend, directory: str, offset: int, relay: str = '') -> dict:
     """Read the run's state and output from *offset*, and run *relay*, the host relay's part
-    of the poll (:meth:`~deepgym.cli_relay.Forwarder.part`): what it prints is ``relay``."""
+    of the poll (:meth:`~deepgym.cli_relay.Forwarder.part`): what it prints is ``relay``.
+
+    Raises:
+        ValueError: If what came back is not what :data:`_POLL` and *relay* print: a line of
+            JSON with :data:`_PACKET`, the output in base64, then the relay's line. Only root
+            in the sandbox (a python3 replaced, say) or a provider that garbled it makes that.
+    """
     command = f'python3 -I -c {shlex.quote(_POLL + relay)} {shlex.quote(directory)} {offset}'
     state, *part = _checked(backend, command).splitlines()
-    read = whole_characters(json.loads(state), state)  # a status text can hold half a character
-    return {**read, **({'relay': json.loads(part[0])} if part else {})}
+    read = whole_characters(read_json(state), state)  # a status text can hold half a character
+    if not (isinstance(read, dict) and read.keys() == _PACKET and isinstance(read['data'], str)):
+        raise ValueError('A CLI supervisor poll printed no packet')
+    base64.b64decode(read['data'], validate=True)
+    if len(part) != (1 if relay else 0):
+        raise ValueError(f'A CLI supervisor poll printed {len(part)} lines after its packet')
+    return {**read, **({'relay': read_answer(part[0])} if part else {})}

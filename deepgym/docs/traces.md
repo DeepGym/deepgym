@@ -143,9 +143,9 @@ in the trace depends on the agent:
   recorded: an episode never scored, or a single-turn attempt.
 - **The models that answered:** `provenance.agent.served_models` has the model ids the
   replies named, each once: an API agent's responses, or a CLI agent's output. A CLI
-  agent's reply from another model than the one requested ends the episode with no
-  verdict (`error_type` `model_mismatch`). The one exception is a safety reroute after
-  the first model output (any reasoning, message or action), which is scored; see
+  agent's reply from another model than the one requested ends the episode, with no
+  verdict (`error_type` `model_mismatch`) only before any model output (any reasoning,
+  message or action) on the agent's first action. Any other is scored; see
   [Which model answered](agent-harnesses.md#which-model-answered).
 - **The files a desktop episode changed:** a computer-use agent saves its work through
   the applications on the desktop, so no action names the file. `trace.files_changed`

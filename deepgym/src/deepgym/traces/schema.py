@@ -123,8 +123,8 @@ class AgentMeta(BaseModel):
     appearance: an API agent reads them from each response, a CLI agent from the CLI's
     output. Empty when none was named, for agents that don't report them, and in traces
     before schema 1.5. A CLI agent's reply from another model than the one requested ends
-    the episode without a verdict (``error_type`` ``model_mismatch``), unless the
-    provider's safety system rerouted the run after the first model output."""
+    the episode, without a verdict (``error_type`` ``model_mismatch``) only where nothing the
+    policy did can be behind it (see :meth:`deepgym.agents.cli_events.CliEvents.finish`)."""
 
     sampling: dict[str, SamplingValue] = Field(default_factory=dict)
     """Sampling config, e.g. {'temperature': 0.7, 'top_p': 0.95, 'max_tokens': 2048}."""

@@ -325,6 +325,7 @@ def test_first_terminal_error_reason_survives_later_events(provider_failure: boo
     [
         {},
         {'type': 'item.completed', 'item': []},
+        {'type': 'item.started', 'item': 'a command'},
         {'type': 'item.completed', 'item': {'id': 'a', 'type': 'agent_message', 'text': 2}},
         {'type': 'turn.completed', 'usage': {'input_tokens': -1, 'output_tokens': 1}},
         {'type': 'turn.completed', 'usage': {'input_tokens': True, 'output_tokens': 1}},
@@ -409,7 +410,9 @@ def test_claude_replies_name_the_models_that_answered() -> None:
     assert events.outcome is None
 
 
-def test_a_reply_from_another_model_stops_the_run_as_a_mismatch() -> None:
+@pytest.mark.parametrize('first_action', [False, True], ids=['after-a-step', 'first-action'])
+def test_a_reply_from_another_model_after_the_models_own_is_scored(first_action: bool) -> None:
+    # Its line may be the agent's, written into the output, or a swap its content set off.
     events = CliEvents('anthropic', BudgetTracker(Budget()), model='claude-opus-5-5')
     assert events.consume(reply('one', 'claude-opus-5-5')) is None
     assert events.consume(reply('two', 'claude-sonnet-5-5')) == 'model_mismatch'
@@ -418,7 +421,7 @@ def test_a_reply_from_another_model_stops_the_run_as_a_mismatch() -> None:
     done = {'type': 'result', 'subtype': 'success', 'result': 'done', 'usage': usage}
     assert events.consume(reply('three', 'claude-opus-5-5')) == 'model_mismatch'
     assert events.consume(done) == 'model_mismatch'
-    assert events.finish(0, None) == 'model_mismatch'
+    assert events.finish(0, None, first_action=first_action) == 'error'
     assert events.error == 'Requested model claude-opus-5-5, but claude-sonnet-5-5 answered'
     assert events.tracker.served_models == [
         'claude-opus-5-5',
@@ -426,6 +429,22 @@ def test_a_reply_from_another_model_stops_the_run_as_a_mismatch() -> None:
         'claude-opus-5-5',
     ]
     assert 'incomplete observed CLI subtotal' in events.tracker.cost.provenance
+
+
+@pytest.mark.parametrize(
+    'first_action,ending',
+    [
+        (True, 'model_mismatch'),  # nothing the policy did can be behind it
+        (False, 'error'),  # a process an earlier step left may write the line
+    ],
+)
+def test_a_first_reply_from_another_model_is_ours_only_on_the_first_action(
+    first_action: bool, ending: str
+) -> None:
+    events = CliEvents('anthropic', BudgetTracker(Budget()), model='claude-opus-5-5')
+    assert events.consume(reply('zero', '<synthetic>')) is None  # the CLI's own, not output
+    assert events.consume(reply('one', 'claude-sonnet-5-5')) == 'model_mismatch'
+    assert events.finish(-9, 'model_mismatch', first_action=first_action) == ending
 
 
 @pytest.mark.parametrize(
@@ -466,6 +485,7 @@ REROUTED = 'model rerouted: gpt-6-astra -> gpt-6-mini ({})'
 ANOTHER_ANSWERED = 'Requested model gpt-6-astra, but gpt-6-mini answered ({})'
 SAFETY = 'HighRiskCyberActivity'  # the reason Codex gives for a safety reroute
 RAN = stream('codex')[3]  # a command the model ran
+RUNNING = stream('codex')[2]  # the same command, started and not yet done
 # Reasoning alone, no action: the model's own content is in the conversation all the same.
 THOUGHT: dict[str, JsonValue] = {
     'type': 'item.completed',
@@ -479,20 +499,24 @@ def notice(message: str) -> dict[str, JsonValue]:
 
 
 @pytest.mark.parametrize(
-    'own,why,reason,flag',
+    'own,why,reason,flag,ending',
     [
         # The provider's safety system moved the run. After the first model output, any
         # reasoning, message or action, the conversation set that off; before, the task did.
-        (RAN, SAFETY, 'safety_check', ''),
-        (THOUGHT, SAFETY, 'safety_check', ''),
-        (None, SAFETY, 'model_mismatch', 'Task triggers provider safety: '),
-        # Any other reroute is another model answering, whenever it comes.
-        (RAN, 'AnotherReason', 'model_mismatch', ''),
-        (None, 'AnotherReason', 'model_mismatch', ''),
+        (RAN, SAFETY, 'safety_check', '', 'safety_check'),
+        (THOUGHT, SAFETY, 'safety_check', '', 'safety_check'),
+        # A command the model started: the CLI runs it as the agent's user after this event.
+        (RUNNING, SAFETY, 'safety_check', '', 'safety_check'),
+        (None, SAFETY, 'model_mismatch', 'Task triggers provider safety: ', 'model_mismatch'),
+        # Any other reroute is another model answering, whenever it comes. After the model's
+        # own output its notice may be the agent's, printed by the CLI it runs as.
+        (RAN, 'AnotherReason', 'model_mismatch', '', 'error'),
+        (RUNNING, 'AnotherReason', 'model_mismatch', '', 'error'),
+        (None, 'AnotherReason', 'model_mismatch', '', 'model_mismatch'),
     ],
 )
 def test_a_codex_safety_reroute_is_a_safety_check_only_after_the_models_own_output(
-    own: dict[str, JsonValue] | None, why: str, reason: str, flag: str
+    own: dict[str, JsonValue] | None, why: str, reason: str, flag: str, ending: str
 ) -> None:
     events = CliEvents('openai', BudgetTracker(Budget()), PRICES, model='gpt-6-astra')
     said, done = stream('codex')[4:]
@@ -503,7 +527,9 @@ def test_a_codex_safety_reroute_is_a_safety_check_only_after_the_models_own_outp
     # Nothing after it changes how the run ended, or why.
     failed = {'type': 'turn.failed', 'error': {'message': 'stopped'}}
     assert [events.consume(event) for event in (said, failed, done)] == [reason] * 3
-    assert events.finish(-9, reason) == reason
+    assert events.finish(-9, reason, first_action=True) == ending
+    # On a later action an earlier step may have left a process that writes the notice.
+    assert events.finish(-9, reason) == ('error' if reason == 'model_mismatch' else reason)
     assert events.error == flag + ANOTHER_ANSWERED.format(why)
     assert events.tracker.served_models == ['gpt-6-mini']
 
@@ -517,9 +543,28 @@ def test_only_the_models_own_output_counts_as_its_answer() -> None:
 
     codex = parser('openai')
     codex.consume(notice('stream error: reconnecting'))
+    codex.consume({**notice('reconnecting'), 'type': 'item.started'})
     assert not codex._answered
     codex.consume(THOUGHT)
     assert codex._answered
+
+
+@pytest.mark.parametrize(
+    'provider,started',
+    [
+        ('openai', RUNNING),
+        ('openai', stream('codex/0.173.0/stream')[11]),  # a file change, recorded
+        ('anthropic', stream('claude')[1]),
+    ],
+    ids=['codex-command-started', 'codex-file-change-started', 'claude-tool-use'],
+)
+def test_the_model_has_answered_before_the_cli_runs_its_command(
+    provider: str, started: dict[str, JsonValue]
+) -> None:
+    # What a command prints into the CLI's output comes after the event that starts it.
+    events = parser(provider)
+    events.consume(started)
+    assert events._answered
 
 
 class RecordingSession:
@@ -1043,6 +1088,7 @@ def test_an_episode_a_safety_reroute_ended_is_judged_only_after_the_models_own_o
                 exit_code=-9,
                 stop_reason=stop,
                 cli_version=request.supported_version,
+                first_action=request.first_action,
             )
 
     backend = ReroutedBackend()

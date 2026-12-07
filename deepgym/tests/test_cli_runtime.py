@@ -540,7 +540,7 @@ time.sleep(60)
 def test_the_launch_returns_while_the_supervisor_runs_on(tmp_path: Path) -> None:
     (tmp_path / 'worker.py').write_text(_DETACHES)
     began = time.monotonic()
-    cli_runtime._start(_Shell(), f'{tmp_path}/worker.py', str(tmp_path))
+    cli_runtime._start(_Shell(), f'{tmp_path}/worker.py', str(tmp_path), acted=False)
     waited = time.monotonic() - began
     os.kill(_pid_written(tmp_path), signal.SIGKILL)
     assert waited < 30
@@ -550,7 +550,7 @@ def test_a_supervisor_that_fails_to_start_says_why(tmp_path: Path) -> None:
     # It dies before it detaches, as the real worker does where python3 is too old for it.
     (tmp_path / 'worker.py').write_text("raise SystemExit('unsupported operand type')")
     with pytest.raises(SandboxUnreachableError, match='did not start: unsupported operand'):
-        cli_runtime._start(_Shell(), f'{tmp_path}/worker.py', str(tmp_path))
+        cli_runtime._start(_Shell(), f'{tmp_path}/worker.py', str(tmp_path), acted=False)
     # It never took the lock, and the cleanup's poll reads that as gone, not as an error.
     gone = {'data': '', 'status': None, 'alive': False, 'started': False}
     assert cli_runtime._poll(_Shell(), str(tmp_path), 0) == gone
@@ -563,29 +563,6 @@ def _session(backend: SandboxBackend) -> Session:
     )
     session.start()
     return session
-
-
-def test_a_supervisor_that_does_not_start_ends_the_run_with_no_verdict(monkeypatch) -> None:
-    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
-    original = backend.exec_trusted
-
-    def execute(command: str, timeout: int) -> ExecResult:
-        if ' supervise ' in command:
-            return ExecResult(1, 'TypeError: unsupported operand type')
-        return original(command, timeout)
-
-    monkeypatch.setattr(backend, 'exec_trusted', execute)
-    gone = {'data': '', 'status': None, 'alive': False, 'started': False}
-    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: gone)
-    monkeypatch.setattr(backend, 'verify', lambda *args, **kwargs: pytest.fail('graded a dead run'))
-    session = _session(backend)
-    # No CLI ran, so the policy cannot be why.
-    with pytest.raises(SandboxUnreachableError, match='did not start: TypeError'):
-        session.run_cli(request(timeout=None), lambda event: None)
-    result = session.score()
-    assert not result.has_verdict
-    assert result.error_type == 'sandbox_error'
-    assert 'unsupported operand type' in result.stderr + result.output
 
 
 @pytest.mark.parametrize(

@@ -29,6 +29,7 @@ def _traced(
     packet = {
         'data': base64.b64encode(f'{line}\n'.encode()).decode(),
         'status': {'exit_code': 0, 'stop_reason': None},
+        'started': True,
     }
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))

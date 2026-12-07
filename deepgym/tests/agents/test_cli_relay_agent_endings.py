@@ -41,7 +41,7 @@ def test_a_failed_request_of_the_agent_own_leaves_the_verdict_to_the_cli(
     session = _session(sandbox)
     finished = _finished(CLAUDE)()
     claimed = polled(claimed=[['0', 40]])
-    polls = iter([{'data': '', 'status': None, 'alive': True, 'relay': claimed}])
+    polls = iter([{'data': '', 'status': None, 'alive': True, 'started': True, 'relay': claimed}])
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: next(polls, finished))
     agent = ClaudeCodeAgent(model='claude-opus-5-5', host_relay=True)
 

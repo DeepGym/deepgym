@@ -44,6 +44,11 @@ MALFORMED = {  # a status the supervisor never writes, as a tampered or broken o
     'a list': ['exit_code', 0],
     'a string': 'exit_code=0',
     'a number': 7,
+    # Stops the host did not ask for and the supervisor never makes itself.
+    'an unasked setup_error stop': {'exit_code': -9, 'stop_reason': 'setup_error'},
+    'an unasked model_mismatch stop': {'exit_code': -9, 'stop_reason': 'model_mismatch'},
+    'an unasked refusal stop': {'exit_code': -9, 'stop_reason': 'refusal'},
+    'an unasked stop that is a list': {'exit_code': -9, 'stop_reason': ['time_budget']},
     'a dict whose error is a dict': {'exit_code': 1, 'stop_reason': None, 'error': {'at': GLUED}},
     'a dict whose error is a list': {'exit_code': 1, 'stop_reason': None, 'error': [GLUED]},
     'a dict whose exit code is text': {'exit_code': '0', 'stop_reason': None},

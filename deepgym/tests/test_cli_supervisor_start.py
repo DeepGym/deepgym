@@ -1,6 +1,9 @@
 """How the CLI supervisor starts the CLI's transport, in either mode: its bridge's port, and what a
-failure before the CLI starts means for the run's verdict."""
+failure before the CLI starts, or a stop the supervisor makes itself, means for the run's
+verdict."""
 
+import base64
+import functools
 import re
 import socketserver
 import threading
@@ -45,6 +48,135 @@ def test_a_supervision_failure_has_no_verdict_only_when_nothing_the_policy_did_c
         session.run_cli(request(timeout=None), lambda event: None)
     assert isinstance(raised.value, SandboxUnreachableError) is not verdict
     assert session.score().has_verdict is verdict
+
+
+_LATE = {  # a version error beside a stop, after a step or not, the CLI started or not: scored?
+    'first-action': (None, False, False, False),
+    'after-a-step': (None, True, False, True),
+    'beside-output-limit-once-started': ('output_limit', False, True, True),
+    'the-deadline-stopped-the-check-after-a-step': ('time_budget', True, False, False),
+}
+
+
+@pytest.mark.parametrize(('stop', 'acted', 'started', 'scored'), _LATE.values(), ids=_LATE)
+def test_a_version_error_holds_only_on_the_first_action(
+    monkeypatch, stop, acted, started, scored
+) -> None:
+    # The supervisor checks the CLI, fixed at setup, before it starts it: once the agent acted,
+    # the agent may be why the check failed, so the run is scored, even for a wrong image. The
+    # poll tries the lock before it reads the status, so a real one can come with alive set.
+    status = {'exit_code': -1, 'stop_reason': stop, 'version_error': 'old'}
+    ended = {'data': '', 'status': status, 'alive': True, 'started': started}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: ended)
+    session = _session(SandboxBackend(FakeSandbox(False, [_USERS])))
+    if acted:
+        session.step(Action(action_type='bash', content='true'))
+    run = functools.partial(session.run_cli, request(timeout=None), lambda event: None)
+    if scored:
+        with pytest.raises(cli_runtime.CliExecutionError, match='CLI supervision failed: old'):
+            run()
+    else:  # the agent ends its run as setup_error, no verdict, or beside time_budget as that
+        assert run().version_error == 'old'
+
+
+@pytest.mark.parametrize('acted', [False, True], ids=['first-action', 'after-a-step'])
+def test_a_supervisor_that_dies_before_the_cli_has_no_verdict_only_on_the_first_action(
+    monkeypatch, acted
+) -> None:
+    gone = {'data': '', 'status': None, 'alive': False, 'started': False}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: gone)
+    session = _session(SandboxBackend(FakeSandbox(False, [_USERS])))
+    if acted:  # an earlier step can have filled the disk, say
+        session.step(Action(action_type='bash', content='true'))
+    with pytest.raises(SandboxError, match='died before it started the CLI') as raised:
+        session.run_cli(request(timeout=None), lambda event: None)
+    assert isinstance(raised.value, SandboxUnreachableError) is not acted
+
+
+_UNSTARTED = {  # a last poll that says the CLI never started, after the host read its output
+    'version-error': {'exit_code': -1, 'stop_reason': None, 'version_error': 'old'},
+    'effort-error': {'exit_code': -1, 'stop_reason': None, 'version_error': 'Cannot resolve x'},
+    'setup-failure': {'exit_code': -1, 'stop_reason': None, 'error': _BRIDGE},
+    'supervisor-gone': None,
+}
+
+
+@pytest.mark.parametrize('says', _UNSTARTED.values(), ids=_UNSTARTED)
+def test_what_the_host_read_of_the_cli_shows_it_started(monkeypatch, says) -> None:
+    # The sandbox says whether the output file exists, and its agent can remove it: the bytes
+    # the host already read cannot be taken back, so the run is scored, on the first action too.
+    printed = base64.b64encode(b'{"type": "assistant"}\n').decode()
+    packets = iter([{'data': printed, 'status': None, 'alive': True, 'started': True}])
+    later = {'data': '', 'status': says, 'alive': False, 'started': False}  # cleanup's polls too
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: next(packets, later))
+    monkeypatch.setattr(cli_runtime.time, 'sleep', lambda seconds: None)
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+    with pytest.raises(SandboxError) as raised:
+        backend.run_cli(request(timeout=None, first_action=True), lambda event: None)
+    assert not isinstance(raised.value, SandboxUnreachableError)
+
+
+_AWAKE, _FORGED = 'the host was not asleep', 'its status is malformed'
+_ASLEEP = {  # seconds the host sleeps at each pause between polls (its wall clock runs on, its
+    # monotonic clock stops), seconds each poll and its read of the output take (both clocks
+    # run), the stop the host asked for, the run's deadline, and how the run fails (None: the
+    # supervisor's provider_error holds, with no verdict)
+    'asleep-between-polls': ([130], 0, 0, None, None, None),
+    'asleep-two-polls-before-the-status': ([130, 0, 0], 0, 0, None, None, None),  # being written
+    'asleep-then-awake-20-s-before-it': ([130, 0, 0], 10, 0, None, None, None),
+    'asleep-then-awake-40-s-before-it': ([130, 0, 0, 0, 0], 10, 0, None, None, _AWAKE),
+    'asleep-twice': ([118, 0, 0, 0, 130], 10, 0, None, None, None),
+    'asleep-within-the-slack': ([118], 0, 0, None, None, None),
+    'asleep-too-briefly': ([100], 0, 0, None, None, _AWAKE),
+    'asleep-but-the-wall-clock-went-back': ([-170], 0, 0, None, None, _AWAKE),
+    'asleep-on-a-run-with-a-deadline': ([130], 0, 0, None, 3600, _FORGED),
+    'polls-on-time': ([0], 0, 0, None, None, _AWAKE),  # written in the sandbox
+    'slow-poll': ([0], 130, 0, None, None, _AWAKE),  # a big output, a starved sandbox, a stall
+    'slow-read-of-the-output': ([0], 0, 130, None, None, _AWAKE),
+    'asked-for-by-the-host': ([0], 0, 0, 'provider_error', None, None),  # and written back
+    'model-mismatch-asked-for': ([0], 0, 0, 'model_mismatch', None, None),
+    'setup-error-asked-for': ([0], 0, 0, 'setup_error', None, None),
+}
+
+
+@pytest.mark.parametrize(
+    ('pauses', 'polling', 'reading', 'asked', 'deadline', 'failure'), _ASLEEP.values(), ids=_ASLEEP
+)
+def test_a_host_gone_stop_holds_only_if_the_host_slept(
+    monkeypatch, pauses, polling, reading, asked, deadline, failure
+) -> None:
+    wall, mono, shift, sleeps = time.time, time.monotonic, [0.0, 0.0], iter(pauses)
+
+    def move(seconds: float, *, asleep: bool = False) -> None:
+        shift[0] += seconds
+        shift[1] += 0 if asleep else seconds
+
+    monkeypatch.setattr(cli_runtime.time, 'time', lambda: wall() + shift[0])
+    monkeypatch.setattr(cli_runtime.time, 'monotonic', lambda: mono() + shift[1])
+    monkeypatch.setattr(cli_runtime.time, 'sleep', lambda seconds: move(next(sleeps), asleep=True))
+    running = {'data': '', 'status': None, 'alive': True, 'started': True}
+    printed = {**running, 'data': base64.b64encode(b'{"type": "assistant"}\n').decode()}
+    stop = asked or 'provider_error'  # as the supervisor writes it
+    ended = {**running, 'status': {'exit_code': -9, 'stop_reason': stop}}
+    packets = iter([printed, *[running] * (len(pauses) - 1), ended])
+
+    def poll(*args: object) -> dict:
+        move(polling)
+        return next(packets)
+
+    def read(event: dict) -> str | None:  # the host reading the CLI's output
+        move(reading)
+        return asked
+
+    monkeypatch.setattr(cli_runtime, '_poll', poll)
+    run = functools.partial(
+        SandboxBackend(FakeSandbox(False, [_USERS])).run_cli, request(timeout=deadline), read
+    )
+    if failure is None:  # the agent ends its run with that stop, with no verdict
+        assert run().stop_reason == stop
+    else:
+        with pytest.raises(cli_runtime.CliExecutionError, match=failure):
+            run()
 
 
 def test_the_supervisor_reports_its_bridge_failure_as_one_of_its_own() -> None:

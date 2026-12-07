@@ -26,7 +26,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-from deepgym._cli_worker import PROVIDER_HOSTS, REASONING_EFFORTS
+from deepgym._cli_worker import PROVIDER_HOSTS, REASONING_EFFORTS, UNPOLLED_S
 from deepgym.cli_host_login import HostRelay
 from deepgym.cli_relay import Forwarder, check_relayed
 from deepgym.exceptions import (
@@ -187,6 +187,11 @@ EVENT_NESTING = 200 - 5
 # Failures of the supervisor's own setup (_cli_worker._supervise). Once the policy has acted, its
 # earlier actions can cause even these (a full disk, a process limit reached).
 _SETUP_FAILURES = frozenset({'Could not start the isolated provider proxy'})
+_MALFORMED = 'CLI supervision failed: its status is malformed'
+_AWAKE_SLACK_S = 5  # of a gap the supervisor counts, the host's waking time between two polls
+# A supervisor writes its status at most 20.5 s after it decides to stop (two 10 s waits and a
+# 0.5 s server stop), so a host that really slept reads it within this long of waking.
+_WOKE_WITHIN_S = 30
 
 VERSION_SOURCE = 'sandbox CLI --version'
 """Where a CLI step's version comes from, as its observation's metadata says: the supervisor
@@ -266,8 +271,12 @@ def execute_cli(
             lifetime ended the run: the run keeps that ending. Raised, its cause is what
             ended the run, or the first cleanup that failed after a run that ended well.
             :class:`SandboxUnreachableError` (no verdict) for a supervision failure only
-            when nothing the policy did can be why: one of :data:`_SETUP_FAILURES`, before
-            the CLI started, on the policy's first action (:attr:`CliRequest.first_action`).
+            when nothing the policy did can be why: one of :data:`_SETUP_FAILURES`, or a
+            supervisor gone, before the CLI started, on the policy's first action
+            (:attr:`CliRequest.first_action`). A scored :class:`CliExecutionError` for a status
+            the supervisor never writes, a version error once the policy may be why, and a
+            ``provider_error`` stop unless the run has no deadline and the host's own clocks
+            show it was asleep that long, just before (:data:`_WOKE_WITHIN_S`).
         ValueError: If the request changed since it was made and no longer passes
             :meth:`CliRequest.check_credentials`; nothing is staged then.
     """
@@ -338,16 +347,19 @@ def execute_cli(
             )
         backend._sandbox.upload(json.dumps(config).encode(), f'{directory}/request.json')
         launch_attempted = True
+        started = False  # once a poll saw the CLI started: the sandbox can hide that later
+        drift, woke = time.time() - time.monotonic(), -math.inf  # drift grows only in host sleep
         _start(backend, worker, directory)
         while status is None:
             if reason is None and time.monotonic() >= deadline:
                 reason = 'time_budget'
                 _request_stop(backend, directory, reason)
             packet = _poll(backend, directory, offset, forwarder.part() if forwarder else '')
+            started = started or packet['started']
             if not _well_formed(packet['status']):
                 # Read in the sandbox. A supervision failure none of _SETUP_FAILURES names is
                 # one the policy may be why, so it is scored (see Raises).
-                raise CliExecutionError('CLI supervision failed: its status is malformed', None)
+                raise CliExecutionError(_MALFORMED, None)
             raw = base64.b64decode(packet['data'])
             offset += len(raw)
             text = decoder.decode(raw, final=packet['status'] is not None)
@@ -378,22 +390,41 @@ def execute_cli(
             if forwarder is not None:  # a relay failure ends the run once its output is kept
                 forwarder.take(packet['relay'])
             if status is None and not packet['alive']:
-                # No later poll can change this, so the run ends here, deadline or not.
-                # Before the CLI was started the policy had not acted: the failure is
-                # ours. After that the policy may be why (memory, disk), so it is scored.
-                if packet['started']:
-                    raise SandboxError('The CLI supervisor died after it started the CLI')
-                raise SandboxUnreachableError('The CLI supervisor died before it started the CLI')
+                # No later poll changes this, so the run ends here. Before the CLI started, on the
+                # policy's first action, it is ours; otherwise the policy may be why (memory, disk).
+                when = 'after' if started else 'before'
+                died = f'The CLI supervisor died {when} it started the CLI'
+                if started or not request.first_action:
+                    raise SandboxError(died)
+                raise SandboxUnreachableError(died)
             if time.monotonic() > cleanup_deadline:
                 raise SandboxError('CLI supervisor did not finish before its cleanup deadline')
+            drift, before = time.time() - time.monotonic(), drift
+            if drift - before >= UNPOLLED_S - _AWAKE_SLACK_S:  # it slept that long, calls included
+                woke = time.monotonic()
             if status is None:
                 time.sleep(0.1)
         if status.get('error'):
             failed = f'CLI supervision failed: {redact_text(status["error"], secrets())}'
-            own = status['error'] in _SETUP_FAILURES and not packet['started']
+            own = status['error'] in _SETUP_FAILURES and not started
             if own and request.first_action:  # nothing the policy did can be why
                 raise SandboxUnreachableError(failed)
             raise CliExecutionError(failed, status.get('cli_version'))
+        # A version error, found before the CLI starts, holds only if nothing the policy did can be
+        # why, or if the deadline stopped the check. Of stops the host did not ask for only the
+        # supervisor's own hold, and provider_error only on a run with no deadline, read within
+        # _WOKE_WITHIN_S of the host's own clocks showing it was asleep that long.
+        version_error, stop = status.get('version_error'), reason or status.get('stop_reason')
+        if version_error and stop != 'time_budget' and (started or not request.first_action):
+            failed = redact_text(version_error, secrets())
+            raise CliExecutionError(f'CLI supervision failed: {failed}', status.get('cli_version'))
+        unasked = None if reason else status.get('stop_reason')
+        if unasked not in (None, 'time_budget', 'output_limit', 'provider_error') or (
+            unasked == 'provider_error' and request.timeout is not None
+        ):
+            raise CliExecutionError(_MALFORMED, None)
+        if unasked == 'provider_error' and time.monotonic() - woke > _WOKE_WITHIN_S:
+            raise CliExecutionError('CLI supervision failed: the host was not asleep', None)
         output, found = redact_run(observed, observed_raw, kept_at, secrets(), ''.join(chunks))
         hid.update(found)
         return CliExecution(

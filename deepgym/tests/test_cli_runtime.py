@@ -70,7 +70,7 @@ def test_cli_runs_on_a_provider_that_allowlists_the_model_api_hosts(monkeypatch,
     box, fake, created = provider_box(monkeypatch, provider, cli_runtime.CLI_EGRESS_HOSTS)
     uploads = {}
     monkeypatch.setattr(fake, 'upload', lambda content, path: uploads.update({path: content}))
-    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}}
+    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}, 'started': True}
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
 
     result = SandboxBackend(box).run_cli(request(), lambda event: None)
@@ -217,6 +217,7 @@ def test_cli_supervisor_retains_namespace_and_collects_events_once(monkeypatch) 
     packet = {
         'data': base64.b64encode(b'{"type":"assistant"}\nDONE\n').decode(),
         'status': {'exit_code': 0, 'stop_reason': None},
+        'started': True,
     }
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     observed = []
@@ -270,7 +271,7 @@ def test_the_key_enters_the_sandbox_in_one_staged_file_and_no_other_host_key_doe
     monkeypatch.setattr(box, 'exec', record)
     monkeypatch.setattr(box, 'upload', lambda content, path: uploads.update({path: content}))
     backend = SandboxBackend(box)
-    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}}
+    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}, 'started': True}
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     backend.run_cli(request(), lambda event: None)
 
@@ -308,7 +309,7 @@ def test_claude_code_is_told_to_ask_no_other_model_after_a_refusal(
     box = FakeSandbox(False, [_USERS])
     uploads: dict[str, bytes] = {}
     monkeypatch.setattr(box, 'upload', lambda content, path: uploads.update({path: content}))
-    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}}
+    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}, 'started': True}
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     SandboxBackend(box).run_cli(request(**changes), lambda event: None)
 
@@ -348,8 +349,13 @@ def test_callback_budget_stop_reaches_root_supervisor(monkeypatch) -> None:
                 'data': base64.b64encode(b'{"type":"assistant"}\n').decode(),
                 'status': None,
                 'alive': True,
+                'started': True,
             },
-            {'data': '', 'status': {'exit_code': -9, 'stop_reason': 'turn_budget'}},
+            {
+                'data': '',
+                'status': {'exit_code': -9, 'stop_reason': 'turn_budget'},
+                'started': True,
+            },
         ]
     )
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: next(packets))
@@ -363,16 +369,18 @@ def test_callback_budget_stop_reaches_root_supervisor(monkeypatch) -> None:
     'stop,effort,read',
     [
         ('time_budget', 'xhigh', ('time_budget', 'xhigh')),
-        ('sk-ant-api03-FAKE0fake1FAKE2fake3', 'high sk-ant', (None, None)),
-        (['time_budget'], {'effort': 'high'}, (None, None)),
+        ('output_limit', None, ('output_limit', None)),  # the supervisor's own stops
+        (None, 'high sk-ant', (None, None)),  # other stops: test_cli_failed_hidden.MALFORMED
+        (None, {'effort': 'high'}, (None, None)),
     ],
-    ids=['known', 'any other text', 'not text'],
+    ids=['known', 'output limit', 'any other text', 'not text'],
 )
 def test_the_supervisor_status_gives_only_a_known_stop_reason_and_effort(
     monkeypatch, stop, effort, read
 ) -> None:
     status = {'exit_code': 0, 'stop_reason': stop, 'reasoning_effort': effort}
-    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: {'data': '', 'status': status})
+    ended = {'data': '', 'status': status, 'started': True}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: ended)
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
 
     result = backend.run_cli(request(), lambda event: None)
@@ -714,7 +722,7 @@ def test_a_run_that_failed_frees_its_session_once_dropped(monkeypatch, cleanup_f
 
 def test_the_host_waits_for_the_supervisor_launch(monkeypatch) -> None:
     box = FakeSandbox(False, [_USERS])
-    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}}
+    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}, 'started': True}
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     SandboxBackend(box).run_cli(request(), lambda event: None)
     (launch,) = [command for command in box.commands if ' supervise ' in command]
@@ -744,7 +752,11 @@ def test_launch_then_rpc_failure_independently_destroys_containment(monkeypatch)
     monkeypatch.setattr(
         cli_runtime,
         '_poll',
-        lambda *args: {'data': '', 'status': {'exit_code': -9, 'stop_reason': 'cancelled'}},
+        lambda *args: {
+            'data': '',
+            'status': {'exit_code': -9, 'stop_reason': 'cancelled'},
+            'started': True,
+        },
     )
     with pytest.raises(SandboxError, match='launch RPC response lost'):
         backend.run_cli(request(), lambda event: None)
@@ -780,7 +792,11 @@ def test_containment_cleanup_failure_refuses_grading(monkeypatch) -> None:
     monkeypatch.setattr(
         cli_runtime,
         '_poll',
-        lambda *args: {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}},
+        lambda *args: {
+            'data': '',
+            'status': {'exit_code': 0, 'stop_reason': None},
+            'started': True,
+        },
     )
 
     def stop() -> None:
@@ -990,6 +1006,7 @@ def test_events_and_output_redact_known_key_before_observer(monkeypatch) -> None
     packet = {
         'data': base64.b64encode(raw).decode(),
         'status': {'exit_code': 0, 'stop_reason': None},
+        'started': True,
     }
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     observed = []
@@ -1010,6 +1027,7 @@ def test_value_found_in_one_event_is_redacted_in_observed_events(monkeypatch) ->
     packet = {
         'data': base64.b64encode(raw).decode(),
         'status': {'exit_code': 0, 'stop_reason': None},
+        'started': True,
     }
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     observed = []
@@ -1073,6 +1091,7 @@ def test_observer_accounts_for_trailing_events_after_budget_stop(monkeypatch) ->
     packet = {
         'data': base64.b64encode(raw).decode(),
         'status': {'exit_code': 0, 'stop_reason': None},
+        'started': True,
     }
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     observed = []

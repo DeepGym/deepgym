@@ -281,11 +281,14 @@ settings) is data: its keys are redacted as well as its strings.
   them out, so none of them reaches another process. Record an episode in the process that
   ran it: a trajectory pickled to another process, or loaded from JSON, brings none of
   them, and a grade recorded with it there hides only what detection finds in it and in the
-  trajectory, so a value the run hid that the grade prints in a form detection does not
-  read alone, such as a token wrapped over two lines, is stored bare. In that flow 0.8.2
-  hid a token glued to a hidden value when the grade printed it wrapped, and this version
-  does not: 0.8.2's step output showed the token bare, so redacting the trajectory found
-  it there, while now the step output hides it and the values never leave the process.
+  trajectory. So a token glued to a hidden value is stored bare when the grade prints it in
+  a form detection does not read alone: wrapped over two lines, in base64 or hex, or glued
+  to the run's key. 0.8.2 hid the wrapped, base64 and hex forms when the session's own
+  trajectory showed the token on stderr or a JSON array line, since its step output showed
+  the token bare there and redacting the trajectory found it; of the form glued to the
+  run's key it hid the token and left the key bare. This version stores all of them bare in
+  that flow, the key with the token too: its step output hides the token, and the values
+  never leave the process. DeepGym's own code passes no such trajectory to `record_episode`.
 
 Message token ids are numbers and are kept: a redacted message's token ids still encode
 what the model wrote.

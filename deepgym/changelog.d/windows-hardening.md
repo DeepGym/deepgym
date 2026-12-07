@@ -1,4 +1,0 @@
-### Fixed
-
-- **A restore readies the empty work directory before the archive is sent.** `SandboxBackend.restore_workdir` (a Windows session's grader, Harbor's grading) uploaded the agent's archive first: a grader whose preparation then failed had the archive, though that failure is the grader's own. It now uploads the archive only after the preparation succeeds, for declared artifacts too.
-- **The Windows grader's unpack keeps no list of the folders it made.** It kept every folder's path to check that each member's folder came first: a chain of 400 folders with 30,000 beside its deepest took over 100 MiB, and paths as deep as Linux allows, within the 100,000-member limit, could take gigabytes. It now checks the folder on disk, where only it makes folders. A path longer than Linux takes (a name over 255 bytes, say) is now a limit, a truncated 0, where it was a 0 not marked truncated.

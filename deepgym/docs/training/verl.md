@@ -116,7 +116,9 @@ tools:
 
 Only failures that are ours for certain get no verdict and are kept out of training the
 same way (`error` 1.0): a sandbox that fails to start, a provider, network or auth
-failure, a provider lifetime that ran out, and a step or final verifier that couldn't
+failure (but for some on a
+[Windows desktop](../environments/computer-use.md#windows-desktops) once the agent has
+acted), a provider lifetime that ran out, and a step or final verifier that couldn't
 run or timed out before it read the agent's output (`deepgym.session.failure_result`);
 an expiry only if the policy's own actions didn't take most of the time. Everything else
 is scored:
@@ -135,7 +137,11 @@ is scored:
   answer. Even in strict mode it adds no invalid action and gets no rejection penalty.
 - Any other failed action (a failed write, a sandbox the policy killed) comes back as an
   error and ends the episode with a 0, `error_type` `policy_sandbox_failure`, as does a
-  final verifier that can't run in a sandbox the policy killed or hung.
+  final verifier that can't run in a sandbox the policy killed or hung. On a Windows
+  desktop once the agent has acted, a provider failure under an action or a screenshot is
+  a 0 too (`desktop_action_failure`), and so is one under the capture of its work or the
+  grader taking or unpacking it (`capture_provider_failure`), unless Daytona records an
+  eviction.
 - A verifier that times out after reading the agent's output scores 0 with
   `solution_timeout`.
 - A rollout where the model never calls the tool scores 0.

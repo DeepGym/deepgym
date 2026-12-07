@@ -151,7 +151,9 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
   action stays on the trajectory with no step reward (so `step_rewards` is one shorter
   than `steps`), and `score()` returns the result that failure fixed instead of running
   the final verifier. Only a failure that is ours for certain has no verdict
-  (`deepgym.session.failure_result`): a provider, network or auth failure, a step
+  (`deepgym.session.failure_result`): a provider, network or auth failure (on a
+  [Windows desktop](computer-use.md#windows-desktops) once the agent has acted, only an
+  eviction Daytona records, and any other scores 0 as `desktop_action_failure`), a step
   verifier that couldn't run or failed (bad output, exit 2, an `error_type` that isn't the
   model's fault, or a timeout before it read the agent's output), or the provider retiring
   the sandbox at the end of its lifetime, unless the agent's own actions took at least half

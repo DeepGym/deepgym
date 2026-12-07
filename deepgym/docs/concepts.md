@@ -137,7 +137,9 @@ A run either has a verdict or it doesn't (`result.has_verdict`):
 - **Infrastructure failures give no verdict.** A sandbox or verifier that fails before
   the answer is in play, or a provider or network failure at any point (but for some on a
   [Windows desktop](environments/computer-use.md#windows-desktops) once the agent has
-  acted), leaves the result's score a placeholder 0.0. `dg.run` and `DeepGymEnv.step`
+  acted, and one that holds up the polls of a CLI run with no deadline for two minutes
+  while the host is awake: see [agent harnesses](agent-harnesses.md)), leaves the result's
+  score a placeholder 0.0. `dg.run` and `DeepGymEnv.step`
   raise on sandbox, provider and timeout failures; `run_batch` and `eval` return them as
   results without a verdict. What each trainer integration does with such a sample is in
   the reward contract.

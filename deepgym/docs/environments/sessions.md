@@ -122,8 +122,9 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
   [Credentials in traces](../traces.md#credentials-in-traces)). A Claude Code or Codex run
   that fails in the sandbox (its supervision or its cleanup) after replying never reaches
   the final verifier: `score()` returns the result that failure fixed, the agent's
-  judged 0 (`policy_sandbox_failure`) or no verdict for a provider or network failure,
-  whatever the reply said.
+  judged 0 (`policy_sandbox_failure`) or no verdict for a provider or network failure
+  (but for one that holds up the polls of a run with no deadline for two minutes while the
+  host is awake: see [agent harnesses](../agent-harnesses.md)), whatever the reply said.
 - The file is always there, and empty when the agent gave no reply. So an agent that does
   nothing fails a task that needs an answer, as long as the verifier grades the reply: a
   check that only compares the sandbox with how setup left it passes an agent that did

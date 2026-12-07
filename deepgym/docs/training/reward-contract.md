@@ -71,7 +71,9 @@ agent's work directory.
   `solution_error`, `solution_timeout` or `policy_sandbox_failure`. A score the verifier
   printed before crashing is never kept.
 - A provider or network failure has no verdict at any point, except some on a Windows
-  desktop once the agent has acted (see below). In a single run, so does a sandbox that
+  desktop once the agent has acted (see below), and one that holds up the polls of a CLI
+  run with no deadline for two minutes while the host is awake, which is scored (see
+  [agent harnesses](../agent-harnesses.md)). In a single run, so does a sandbox that
   dies on Daytona, or in an E2B or Modal call that raises, since those return nothing the
   judge printed.
 - A reply the provider ended at a token limit (the output maximum, or the model's context

@@ -17,11 +17,13 @@ verifier can read, so a task can be graded on the answer the agent gave; its
 leaves that file empty. See
 [grading the agent's reply](environments/sessions.md#grading-the-agents-reply).
 
-An episode that stops through nothing the policy did gets no verdict, never a 0:
+An episode that stops through nothing the policy did gets no verdict, never a 0 (but see
+the CLI `provider_error` rule below):
 `termination_reason` is `provider_error` when the model provider or the network failed (a
 dropped or cut stream, a 5xx, 429 or overloaded error, our credentials refused) or the
 provider refused the task before any model output of a Claude Code run,
-`setup_error` when the harness never started the model (its CLI missing or refused) and
+`setup_error` when the harness never started the model (its CLI missing or refused, on the
+agent's first action: see [CLI isolation](#cli-isolation-and-its-exposure)) and
 `model_mismatch` when a CLI agent's reply came from another model than the one requested
 (see [Which model answered](#which-model-answered)). The
 session is then abandoned, so `run_episode`, or `score()` under `dg.trace()`, returns
@@ -166,14 +168,16 @@ With no budget, these still end or hold a run:
 - A CLI that prints more than 256 MiB stops as `output_limit` and is graded with
   `truncated` set.
 - A CLI run with no deadline stops as `provider_error` once the host has not polled the
-  sandbox for two minutes. It has no verdict only if the host's own clocks show it was asleep
-  that long (a laptop that went to sleep, say), its wall clock running on while its monotonic
-  clock stopped, and it read the stop within 30 s of waking. Otherwise the run is graded 0
+  sandbox for two minutes. It has no verdict only if the host's own clocks show it slept at
+  least 115 s between one poll and the next (a laptop that went to sleep, say), its wall
+  clock running on while its monotonic clock stopped, and it read the stop at most 30 s
+  after its clocks showed that sleep. Otherwise the run is graded 0
   (`policy_sandbox_failure`): so is a host that only fell behind, because the CLI printed a
   lot or the sandbox was starved of CPU, which moves both clocks, and a host that was awake
-  but stalled. A Windows host, on any Python, has a monotonic clock that counts standby and
-  hibernation, so a real sleep there is graded 0 too; macOS and Linux stop it. A run with a
-  deadline never stops this way.
+  but stalled (a stopped process, or a network outage that held up its polls). A Windows
+  host, on any Python, has a monotonic clock that counts standby and hibernation, so a real
+  sleep there is graded 0 too; macOS and Linux stop it. A run with a deadline never stops
+  this way.
 - A CLI whose supervisor process in the sandbox does not start ends there with no verdict.
   One that dies before it starts the CLI has no verdict on the agent's first action only;
   after an earlier step it is graded 0 (`policy_sandbox_failure`), as is one that dies after
@@ -202,7 +206,8 @@ catalog entry sets `multi_agent_reasoning_effort` its requests ask for that leve
 can be lower than `max`. So it is chosen only for a model that lists no `max`. At `max`
 Codex still has its agent tools, and is told to use them only where the task, an
 `AGENTS.md` or a skill asks for agents. A model the catalog does not list ends as
-`setup_error`.
+`setup_error` on the agent's first action, and is graded 0 once the agent has acted, as a
+[version error](#cli-isolation-and-its-exposure) is.
 `maximum_effort=False` leaves either CLI its own default effort.
 
 The OpenAI computer and API tool agents ask for no summary of the model's reasoning unless
@@ -368,8 +373,10 @@ no verdict. Once the agent has acted, a version error is graded 0
 check failed: so is Codex's failure to read its maximum effort, and a version check that
 outruns its 10 s. A check the run's deadline stopped ends the run as `time_budget` either
 way. The observed version is retained in result and trace
-provenance. Their flags must match the adapters. The environment
-must allow `bash` or `cli`, and its backend must retain a separate network
+provenance, but not, for example, when the run fails as `CLI supervision failed: its status
+is malformed` or `CLI supervision failed: the host was not asleep`, or has no verdict for a
+failure of the supervisor's own setup. Their flags must match the adapters.
+The environment must allow `bash` or `cli`, and its backend must retain a separate network
 namespace. LocalBackend and provider-only network blocking without that namespace
 are refused. GUI-only environments cannot gain shell access via an agent adapter.
 
@@ -553,8 +560,9 @@ on the host and the host forwards the CLI's model calls: see
   Codex run that fails in the sandbox (its supervision or its cleanup) after replying
   never reaches the final verifier: `score()` returns the result that failure fixed, the
   agent's judged 0 (`policy_sandbox_failure`) or no verdict for a provider or network
-  failure, whatever the reply said. The task in a trace's first record is redacted only
-  as every text of a trace is, by what looks like a credential (see
+  failure (but for one that holds up the polls of a run with no deadline for two minutes
+  while the host is awake, as above), whatever the reply said. The task in a trace's first
+  record is redacted only as every text of a trace is, by what looks like a credential (see
   [Credentials in traces](traces.md#credentials-in-traces)), not by the key itself.
   `CliRequest` leaves its environment out of its dumps and its repr, and the message of a
   refused request does not quote its input. That error's `.errors()` and `.json()` can

@@ -190,8 +190,8 @@ settings) is data: its keys are redacted as well as its strings.
   `exit_code` and `web_search` are a number and a flag. `stop_reason`, `reasoning_effort`
   and `version_source` are kept only when DeepGym defines the value (a termination reason,
   a reasoning level, the version check), as an `error_type` is, and are replaced whole by
-  `[REDACTED]` otherwise; the session also drops a stop reason or effort the sandbox's
-  supervisor reports that is not one of those. The CLI's version and version error, which
+  `[REDACTED]` otherwise; the session also drops an effort the sandbox's supervisor
+  reports that is not one of those. The CLI's version and version error, which
   the sandbox printed, are text. Any other metadata key is data.
 
 - **Verdicts:** a grade's `error_type` decides whether it has a verdict, so it is kept
@@ -259,7 +259,9 @@ settings) is data: its keys are redacted as well as its strings.
   credential is graded on that value. A run that fails in the sandbox (its supervision or
   its cleanup) after replying never reaches the final verifier: `score()` returns the
   result that failure fixed, the agent's judged 0 (`policy_sandbox_failure`) or no verdict
-  for a provider or network failure, whatever the reply said.
+  for a provider or network failure (but for one that holds up the polls of a run with no
+  deadline for two minutes while the host is awake: see
+  [agent harnesses](agent-harnesses.md)), whatever the reply said.
   Every copy that is kept (`AgentResult.final_text`,
   `AgentResult.error` when it is the CLI's own words, such as a refusal, the trace's final
   reply, a stored episode, an export) is redacted against all the run printed, its stderr

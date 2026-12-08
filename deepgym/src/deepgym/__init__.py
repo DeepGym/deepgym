@@ -1,6 +1,6 @@
 """DeepGym: managed RL training and evaluation infrastructure."""
 
-__version__ = '0.8.6.dev0'
+__version__ = '0.8.6'
 
 from deepgym.async_core import AsyncDeepGym
 from deepgym.benchmark_envs import (

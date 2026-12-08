@@ -27,7 +27,6 @@ from deepgym.console.db import (
     verdict_columns,
 )
 from deepgym.console.schemas import (
-    EpisodeCreate,
     EpisodeDetail,
     EpisodePage,
     EpisodeSummary,
@@ -85,8 +84,19 @@ class EpisodeStore:
         self._path = path
         init_db(path)
 
-    def add(self, episode: EpisodeCreate, trace: Trace | None = None) -> EpisodeSummary:
-        """Store an episode, and the *trace* it came from if any.
+    def add(
+        self,
+        trajectory: Trajectory | Trace,
+        result: RunResult | None = None,
+        *,
+        environment: str = '',
+    ) -> EpisodeSummary:
+        """Store an episode given as :func:`record_episode` takes it, redacted before anything
+        is written, so a redaction that fails stores nothing.
+
+        A trajectory and *result* are redacted as a trace's observation and result events
+        are, starting from what its CLI runs hid (``redact_trajectory``); a trace as a trace
+        file holds it (``redact_trace``), which is kept and gives the frames and the result.
 
         Its screenshots are decoded and kept per frame. A trace no step verifier graded
         keeps no step rewards, and neither does a trajectory that says none graded it
@@ -94,18 +104,27 @@ class EpisodeStore:
         total reward either.
 
         Raises:
+            ValueError: If *result* is given with a trace, or redacting or storing the episode
+                fails (a text holding a lone surrogate, say). Nothing is stored then.
             binascii.Error: If an observation's screenshot isn't valid base64.
         """
-        trajectory = episode.trajectory
+        trace = None
+        if isinstance(trajectory, Trace):
+            if result is not None:
+                raise ValueError('A trace carries its own result; pass the trace alone')
+            trace = redact_trace(trajectory)
+            environment = environment or trace.provenance.env.name or ''
+            trajectory, result = trace.to_trajectory(), trace.result
+        else:
+            trajectory, result = redact_trajectory(trajectory, result)
         frames, screenshots = split_frames(trajectory)
         frames = _with_step_rewards(frames, trace)
-        result = episode.result
         score, passed, error_type = (
             (None, None, None) if result is None else verdict_columns(result)
         )
         summary = EpisodeSummary(
             id=uuid4().hex[:12],
-            environment=episode.environment,
+            environment=environment,
             steps=len(trajectory.steps),
             total_reward=None if trajectory.step_verified is False else trajectory.total_reward,
             score=score,
@@ -437,7 +456,8 @@ def record_episode(
     environment: str = '',
     db_path: Path | None = None,
 ) -> str:
-    """Store an episode so ``deepgym console`` can replay it.
+    """Store an episode, redacted (see :meth:`EpisodeStore.add`), so ``deepgym console``
+    can replay it.
 
     Args:
         trajectory: The episode's steps, e.g. from ``dg.run_episode()``, or a whole
@@ -451,23 +471,12 @@ def record_episode(
         The new episode's id.
 
     Raises:
-        ValueError: If *result* is given with a trace.
+        ValueError: If *result* is given with a trace, or redacting or storing the episode
+            fails. Nothing is stored then.
 
     Example:
         >>> trajectory, result = dg.run_episode(load_environment('todo_list'), agent)
         >>> record_episode(trajectory, result, environment='todo_list')
     """
     store = EpisodeStore(db_path or DEFAULT_DB_PATH)
-    if not isinstance(trajectory, Trace):
-        trajectory, result = redact_trajectory(trajectory, result)  # as a trace's events are
-        episode = EpisodeCreate(environment=environment, trajectory=trajectory, result=result)
-        return store.add(episode).id
-    if result is not None:
-        raise ValueError('A trace carries its own result; pass the trace alone')
-    trajectory = redact_trace(trajectory)  # stored as a trace file holds it
-    episode = EpisodeCreate(
-        environment=environment or trajectory.provenance.env.name or '',
-        trajectory=trajectory.to_trajectory(),
-        result=trajectory.result,
-    )
-    return store.add(episode, trajectory).id
+    return store.add(trajectory, result, environment=environment).id

@@ -23,13 +23,20 @@ router = APIRouter(prefix='/episodes', tags=['episodes'])
 
 @router.post('', response_model=EpisodeSummary, status_code=status.HTTP_201_CREATED)
 def create_episode(body: EpisodeCreate, episodes: EpisodeStoreDep) -> EpisodeSummary:
-    """Store a trajectory (and optional final result) for replay."""
+    """Store a trajectory (and optional final result) for replay, redacted as
+    ``record_episode`` stores one; one that redaction fails on is refused, not stored."""
     try:
-        return episodes.add(body)
+        return episodes.add(body.trajectory, body.result, environment=body.environment)
     except binascii.Error as exc:
         raise HTTPException(
             status_code=422,
             detail=f'A screenshot is not valid base64: {exc}',
+        ) from exc
+    except ValueError as exc:  # add() stores nothing when it raises
+        raise HTTPException(
+            status_code=422,
+            detail='The episode was not stored: redacting or storing it failed '
+            f'({type(exc).__name__})',
         ) from exc
 
 

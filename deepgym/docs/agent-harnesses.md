@@ -22,8 +22,8 @@ the CLI `provider_error` rule below):
 `termination_reason` is `provider_error` when the model provider or the network failed (a
 dropped or cut stream, a 5xx, 429 or overloaded error, our credentials refused) or the
 provider refused the task before any model output of a Claude Code run,
-`setup_error` when the harness never started the model (its CLI missing or refused, on the
-agent's first action: see [CLI isolation](#cli-isolation-and-its-exposure)) and
+`setup_error` when the harness never started the model (its CLI failed its version check, on
+the agent's first action: see [CLI isolation](#cli-isolation-and-its-exposure)) and
 `model_mismatch` when a CLI agent's reply came from another model than the one requested
 and nothing the policy did can be behind that (see
 [Which model answered](#which-model-answered)). The
@@ -379,6 +379,11 @@ and its cost total null. So an incomplete CLI run keeps its partial CLI cost in
 ## CLI isolation and its exposure
 
 CLIs must already be installed in the sandbox image; the library installs nothing.
+Where the command line starts the CLI itself, as both agents' do, a CLI that is not in a
+folder of the image's PATH that only root can change (a command line that names it by its
+path takes that path) is refused before its version is checked (see
+[Where the provider key goes](#where-the-provider-key-goes)): with no verdict
+on the agent's first action, as a `provider_error`, and graded 0 after an earlier step.
 The image's `python3` must be 3.10 or newer: the supervisor that starts the CLI runs on
 it. With an older one the run ends with no verdict on the agent's first action, and is
 graded 0 after an earlier step, and its error is `The CLI supervisor did not start:`
@@ -452,8 +457,9 @@ reads the model's name from the CLI's own output and checks it.
   say which model was requested and which answered. A run the harness was already
   stopping (a budget ran out, or it hit the output limit) keeps that reason: a reply that
   comes in after the stop does not change it.
-- **No verdict only before the agent's first action.** Once the agent's content is in the
-  conversation, a real swap may be one it set off: the provider's safety system can answer
+- **No verdict only on the agent's first action, before any model output.** Once the
+  agent's content is in the conversation, a real swap may be one it set off: the
+  provider's safety system can answer
   with another model. And a command line that starts the CLI through a wrapper leaves the
   CLI's process open to the agent's processes, which can make it print a line that names
   any model (see [Where the provider key goes](#where-the-provider-key-goes)). A
@@ -534,7 +540,8 @@ allow one provider only, open the sandbox yourself:
 Docker containers have no network, so CLI agents are refused there: the run raises a
 `SandboxError` before a step is recorded, and a CLI agent's episode has no verdict. Apple
 containers always have a network. The allowlists are tested against stand-ins for both
-SDKs; no Modal sandbox has run a CLI agent yet.
+SDKs; no Modal sandbox has run a CLI agent yet, and a Claude Code or Codex run on Modal is
+refused before the CLI starts (see [Where the provider key goes](#where-the-provider-key-goes)).
 
 `allow_model_credentials=True` explicitly permits the model and its commands to
 read the real provider key. A root-owned CONNECT proxy outside the namespace and
@@ -592,8 +599,9 @@ on the host and the host forwards the CLI's model calls: see
   Codex run that fails in the sandbox (its supervision or its cleanup) after replying
   never reaches the final verifier: `score()` returns the result that failure fixed, the
   agent's judged 0 (`policy_sandbox_failure`) or no verdict for a provider or network
-  failure (but for one that holds up the polls of a run with no deadline for two minutes
-  while the host is awake, as above), whatever the reply said. The task in a trace's first
+  failure (but for a poll the sandbox provider garbled, and one that holds up the polls of
+  a run with no deadline for two minutes while the host is awake, as above), whatever the
+  reply said. The task in a trace's first
   record is redacted only as every text of a trace is, by what looks like a credential (see
   [Credentials in traces](traces.md#credentials-in-traces)), not by the key itself.
   `CliRequest` leaves its environment out of its dumps and its repr, and the message of a
@@ -624,12 +632,16 @@ can't read away from that user's other processes, so no process of the CLI's sta
 they can get into: the CLI's own tools, which run as `dgagent` too, and processes an
 earlier step left running can't read or change its memory, read its environment, or write
 through the files it holds open, its output among them. That needs the kernel setting
-`fs.suid_dumpable` at 0 or 2, as most distributions ship it: at 1 the kernel leaves such a
-process open to its user, so there, or where the setting can't be read, the run is refused
-before the CLI starts, as below. The image's own files are not changed.
-The supervisor finds the CLI only in folders of the image's PATH that only root can change,
-and copies it only if only root can change it and every folder it is in, the rule the
-session's setup checks root's own PATH by; for Codex, so must the parts it links beside
+`fs.suid_dumpable` at 0 or 2, as most distributions ship it (`cat /proc/sys/fs/suid_dumpable`
+in a sandbox shows it): at 1 the kernel leaves such a process open to its user, so there,
+or where the setting can't be read, the run is refused before the CLI starts, as below.
+Modal runs its sandboxes on gVisor by default, which doesn't provide the setting, so every
+Claude Code and Codex run on Modal is refused that way. The image's own files are not
+changed.
+The supervisor finds the CLI only in folders of the image's PATH that only root can change
+(a command line that names it by its path takes that path), and copies it only if only
+root can change it and every folder it is in, the rule the session's setup checks root's
+own PATH by; for Codex, so must the parts it links beside
 the copy (its bundled search tool, say), with everything in them. If that fails, the CLI
 does not start: an install the agent can change could have been changed in an earlier step.
 That ends the run with no verdict on the agent's first action, and graded 0 after an
@@ -811,20 +823,21 @@ either.
   CLI supervisor fail in key mode; it has no verdict only when the sandbox provider's
   transport failed, or when the sandbox cannot hold the CLI's first model call before any
   went out, on the policy's first action in its session. A failure of the CLI supervisor's
-  own setup before the CLI starts (its
-  bridge cannot listen) has no verdict only when the run is the policy's first action in its
-  session, since nothing it did can be why; once the policy has acted, or for any other
-  failure (a full disk, a process that cannot start), it is the agent's judged 0.
+  own setup before the CLI starts (its bridge cannot listen, or it cannot run the CLI from a
+  protected copy: see [Where the provider key goes](#where-the-provider-key-goes)) has no
+  verdict only when the run is the policy's first action in its session, since nothing it
+  did can be why; once the policy has acted, or for any other failure (a process that
+  cannot start, say), it is the agent's judged 0.
 - **Cost.** A login has no per-token price: on a Claude Code login, or a Codex provider that
   signs its calls itself, the run's USD cost is unknown, and its provenance says why. The
   price the CLI prints for such a run is a list price, not what the login pays, and is not
   used. A finite `max_cost_usd` is refused there. With a key the cost is reported as before.
 - **The model that answered** is read from the CLI's own output, as described above: the
   relay leaves the stream as it came, and a reply from another model gets no verdict only
-  before the agent's first action, as without the relay. What the relay sees of a swap
-  can't show more: the agent can call the relay's endpoint as the CLI does, and the relay
-  can't tell those calls apart, nor a swap that the agent's content set off from one a
-  proxy made.
+  on the agent's first action, before any model output, as without the relay. What the
+  relay sees of a swap can't show more: the agent can call the relay's endpoint as the
+  CLI does, and the relay can't tell those calls apart, nor a swap that the agent's
+  content set off from one a proxy made.
 
 What the relay does not cover:
 
@@ -899,9 +912,11 @@ DEEPGYM_LIVE_AGENTS=1 DEEPGYM_AGENT_MODEL=claude-opus-5-5 python -m pytest tests
 ```
 
 The CLI smoke is independently gated by `DEEPGYM_LIVE_CLI_AGENTS=1`. It runs on
-Daytona, E2B or Modal. Set `DEEPGYM_CLI_SNAPSHOT` to your trusted Daytona snapshot,
-`DEEPGYM_CLI_TEMPLATE` to your trusted E2B template, or `DEEPGYM_CLI_MODAL_IMAGE` to a
-trusted registry image for Modal, with the supported CLIs already installed. A case whose
+Daytona, E2B or Modal, though a run on Modal is refused before the CLI starts (see
+[Where the provider key goes](#where-the-provider-key-goes)). Set `DEEPGYM_CLI_SNAPSHOT`
+to your trusted Daytona snapshot, `DEEPGYM_CLI_TEMPLATE` to your trusted E2B template, or
+`DEEPGYM_CLI_MODAL_IMAGE` to a trusted registry image for Modal, with the supported CLIs
+already installed. A case whose
 variables are not all set is skipped, and the skip names each one missing. A Modal case is
 also skipped, with the reason, where the installed modal is older than 1.7, as on Python
 3.10: an older modal cannot let the CLI reach its model provider. It creates a unique file

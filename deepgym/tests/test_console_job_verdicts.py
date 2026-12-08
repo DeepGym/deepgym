@@ -53,16 +53,16 @@ class TestTotals:
         assert sent['no_verdict_reasons'] == reasons
         assert listed['no_verdict_reasons'] == reasons
 
-    def test_an_error_type_a_verifier_made_up_is_counted_under_its_exact_text(
-        self, tmp_path: Path
-    ) -> None:
+    def test_an_odd_error_type_is_counted_under_its_exact_text(self, tmp_path: Path) -> None:
         store = JobStore(tmp_path / 'console.db')
         spec = JobCreate(environments=['two_sum'], agent='anthropic-completion', model='m')
         job = store.create(spec, 'local')
         key = EpisodeKey(job.id, 'two_sum', 0)
         odd = 'no "tests", found\\here'
         store.claim(key)
-        store.complete(key, _result(0.0, error_type=odd), 'completed', None, 1.0)
+        # A grade's made-up error type is stored redacted, so the odd text comes in as a
+        # failure's, which is stored as given (as an older version stored a grade's).
+        store.fail(key, odd, 'boom', 1.0)
 
         assert (job.partial, job.no_verdict_reasons) == (0, [])  # as queued: nothing finished
         assert store.get(job.id).no_verdict_reasons == [ErrorTypeCount(error_type=odd, count=1)]

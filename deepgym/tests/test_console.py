@@ -464,7 +464,7 @@ class TestRunStats:
         unjudged = {'score': 0.0, 'passed': False, 'exit_code': 2}
         store.complete(judged.id, result, 1.0)
         store.complete(
-            crashed.id, result.model_copy(update={**unjudged, 'error_type': 'boom'}), 1.0
+            crashed.id, result.model_copy(update={**unjudged, 'error_type': 'timeout'}), 1.0
         )
         store.complete(silent.id, result.model_copy(update=unjudged), 1.0)
 
@@ -476,7 +476,7 @@ class TestRunStats:
             1.0, 1, 2,
         )  # fmt: skip
         assert current.errors == 2
-        assert {count.error_type for count in stats.error_types} == {'boom', 'verifier_error'}
+        assert {count.error_type for count in stats.error_types} == {'timeout', 'verifier_error'}
         assert (store.get(crashed.id).score, store.get(crashed.id).passed) == (None, None)
 
     def test_window_with_no_judged_run_has_no_mean_or_pass_rate(self, tmp_path: Path) -> None:

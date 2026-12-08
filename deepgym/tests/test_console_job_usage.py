@@ -128,7 +128,11 @@ class TestUsage:
             pytest.param(None, {'status': 'completed', 'passed': True, 'error': None}, None),
             pytest.param(
                 'agent broke',
-                {'status': 'failed', 'error_type': 'unknown_error', 'error': 'agent broke'},
+                {
+                    'status': 'failed',
+                    'error_type': 'unknown_error',
+                    'error': 'RuntimeError: agent broke',
+                },
                 'RuntimeError: agent broke',
             ),
         ],

@@ -10,8 +10,9 @@ import pytest
 
 from deepgym.compare import Attempt
 from deepgym.console import environments as environments_module
-from deepgym.console.run_store import RunStore, run_attempt
+from deepgym.console.run_store import RunStore
 from deepgym.console.runner import Runner
+from deepgym.console.runs import run_attempt
 from deepgym.console.schemas import RunSpec, RunSummary
 from deepgym.console.security import TOKEN_HEADER
 from deepgym.harbor import HarborEnvironment

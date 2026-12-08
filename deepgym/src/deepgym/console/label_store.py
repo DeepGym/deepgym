@@ -52,9 +52,9 @@ _RECORD_KEYS = {'seq', 'id', 'target', 'type', 'source', 'author', 'created_at'}
 class LabelStore:
     """Labels table of the console database."""
 
-    def __init__(self, path: Path) -> None:
-        self._path = path
-        init_db(path)
+    def __init__(self, path: str | Path) -> None:
+        self._path = Path(path)
+        init_db(self._path)
 
     def add(self, label: LabelCreate) -> Label:
         """Store one label; see :meth:`add_many`."""
@@ -107,12 +107,13 @@ class LabelStore:
         query = LabelQuery(type='invalidate', current=True)
         return excluded_targets(self.page(query, 0, None).labels)
 
-    def export_jsonl(self, out: Path) -> int:
+    def export_jsonl(self, out: str | Path) -> int:
         """Write every record, superseded ones included, to *out* as JSON Lines in ``seq`` order.
 
         Returns:
             How many records were written.
         """
+        out = Path(out)
         out.parent.mkdir(parents=True, exist_ok=True)
         written = 0
         with connect(self._path) as conn, out.open('w', encoding='utf-8') as file:
@@ -122,27 +123,27 @@ class LabelStore:
         return written
 
 
-def read_labels(path: Path) -> list[Label]:
+def read_labels(path: str | Path) -> list[Label]:
     """Return every label record in the console database at *path*, in ``seq`` order.
 
     *path* is opened read-only, so it is never created or migrated; a database from before
     labels has none.
     """
-    with connect_read_only(path) as conn:
+    with connect_read_only(Path(path)) as conn:
         if 'record' not in table_columns(conn, 'labels'):
             return []
         rows = conn.execute('SELECT record FROM labels ORDER BY seq').fetchall()
     return [_stored(row['record']) for row in rows]
 
 
-def load_jsonl(path: Path) -> list[Label]:
+def load_jsonl(path: str | Path) -> list[Label]:
     """Read the records :meth:`LabelStore.export_jsonl` wrote, as they were written.
 
     Raises:
         ValueError: If a line isn't a stored label record.
     """
     labels: list[Label] = []
-    with path.open(encoding='utf-8') as file:
+    with Path(path).open(encoding='utf-8') as file:
         for number, line in enumerate(file, 1):
             if not line.strip():
                 continue

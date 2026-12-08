@@ -693,3 +693,14 @@ def test_jsonl_round_trip(store: LabelStore, tmp_path: Path) -> None:
     assert [json.loads(line)['value'] for line in lines] == [True, False, 'rambling', 0.75, None]
     assert [json.loads(line)['seq'] for line in lines] == [1, 2, 3, 4, 5]
     assert json.loads(lines[0])['id'] == 'ana-1'
+
+
+def test_paths_may_be_str(tmp_path: Path) -> None:
+    db, out = str(tmp_path / 'console.db'), str(tmp_path / 'out' / 'labels.jsonl')
+    store = LabelStore(db)
+    stored = store.add_many([_passed(), _invalidate(target={'kind': 'run', 'id': 'r2'})])
+
+    written = store.export_jsonl(out)
+
+    assert written == 2
+    assert label_store.load_jsonl(out) == label_store.read_labels(db) == stored

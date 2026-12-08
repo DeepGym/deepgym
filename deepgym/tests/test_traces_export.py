@@ -5,6 +5,7 @@ Regenerate the golden files after an intended format change with
 """
 
 import base64
+import binascii
 import json
 import os
 import sys
@@ -334,6 +335,13 @@ class TestExporters:
         assert report.written == 1
         _check_golden(out / 'trace0001.json', 'atif/trace0001.json')
         assert (out / 'images' / 'trace0001' / 'reset.png').read_bytes() == PNG
+
+    def test_atif_refuses_a_screenshot_that_is_not_ascii(self) -> None:
+        trace = graded_trace()
+        start = trace.initial_observation.model_copy(update={'screenshot': 'aGVsbG8=é'})
+
+        with pytest.raises(binascii.Error):
+            to_atif(trace.model_copy(update={'initial_observation': start}))
 
     def test_changed_files_travel_with_the_whole_trace_and_add_no_column(
         self, tmp_path: Path

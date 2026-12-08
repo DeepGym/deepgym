@@ -104,8 +104,9 @@ given every record of the targets in question.
 
 Records read back as they were written: a rule added since a record was stored never
 makes it unreadable. `store.add_many(labels)` stores a batch in one transaction: one
-refused record stores none. `store.export_jsonl(path)` writes every record, superseded ones included, one JSON
-object per line.
+refused record stores none. `store.export_jsonl(path)` writes every record, superseded ones
+included, one JSON object per line, and `deepgym.console.label_store.load_jsonl(path)` reads
+them back. Either path, like the database path `LabelStore` takes, can be a `str` or a `Path`.
 
 `deepgym console` serves the same under `/api/labels`:
 

@@ -42,6 +42,27 @@ def test_version_probe_is_unprivileged_keyless_and_bounded(monkeypatch, provider
     assert status == {'cli_version': release.version}
 
 
+def test_a_protected_cli_is_checked_from_its_copy_and_named_as_asked(monkeypatch) -> None:
+    # _cli_protect points the command line at a copy only root can read, and keeps the name.
+    captured = {}
+
+    def run(argv, **kwargs):
+        captured['argv'] = argv
+        return SimpleNamespace(stdout='claude 1.0.0', returncode=0)
+
+    monkeypatch.setattr(_cli_worker.subprocess, 'run', run)
+    monkeypatch.setattr(_cli_worker.time, 'monotonic', lambda: 0)
+    copy = '/opt/deepgym-cli-run/bin/claude.exe'
+    tested = SUPPORTED_CLIS['anthropic'].version
+    config = {'prefix': ['setpriv'], 'argv': [copy], 'command': 'claude', 'cwd': '/workspace',
+              'version_env': {}, 'supported_version': tested}  # fmt: skip
+    status = {}
+    _cli_worker._check_version(config, status, 10)
+    assert captured['argv'] == ['setpriv', copy, '--version']
+    assert status['version_error'].startswith('Unsupported claude 1.0.0 in the sandbox.')
+    assert copy not in status['version_error']
+
+
 @pytest.mark.parametrize('output', ['unversioned', '1.2.3 4.5.6', '1.2.3-beta', 'v1.2.3'])
 def test_malformed_or_ambiguous_versions_fail_closed(output: str) -> None:
     assert _cli_worker.parse_cli_version(output) is None

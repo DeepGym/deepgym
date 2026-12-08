@@ -207,9 +207,9 @@ class CliEvents:
         A reply from another model keeps its ``model_mismatch``, no verdict, only before the
         policy's first action: on its *first_action*, before any model output. Nothing the
         policy runs can print it then, and none of its content is in the conversation. Later
-        the line may be the agent's own, written into the CLI's output, and a real swap may be
-        one its content set off (a provider's safety reroute, say): the run ends as ``error``,
-        scored, whatever the host relay saw.
+        a real swap may be one its content set off (a provider's safety reroute, say), and
+        where a wrapper starts the CLI the line may be the agent's own, written into the CLI's
+        output: the run ends as ``error``, scored, whatever the host relay saw.
 
         Args:
             exit_code: Supervised process exit code.

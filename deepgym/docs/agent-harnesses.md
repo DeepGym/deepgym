@@ -196,9 +196,12 @@ With no budget, these still end or hold a run:
   stop the host did not ask for) are defense in depth, for a setup where it can write that
   folder. A status its use of the sandbox shapes (a version check its load makes time out,
   a setup its full disk makes fail) is what the first-action rules are for: it is scored once
-  the agent has acted. The CLI's own output is written by the agent's user, which is why a
-  model read from it is judged by when it came (see
-  [Which model answered](#which-model-answered)).
+  the agent has acted. The CLI's own output is written by the CLI, which runs as the agent's
+  user, but the agent's other processes, its own tools or ones an earlier step left running,
+  can't get into the CLI's process (see
+  [Where the provider key goes](#where-the-provider-key-goes)). A model read from that
+  output is still judged by when it came (see [Which model answered](#which-model-answered)),
+  which also covers a command line that starts the CLI through a wrapper.
 - Provider calls are sent with no timeout, so a connection that stalls without closing
   holds a host-side agent until it returns.
 - An API tool agent reminds a model that replies without a tool call and asks again, and
@@ -449,10 +452,11 @@ reads the model's name from the CLI's own output and checks it.
   say which model was requested and which answered. A run the harness was already
   stopping (a budget ran out, or it hit the output limit) keeps that reason: a reply that
   comes in after the stop does not change it.
-- **No verdict only before the agent's first action.** The CLI runs as the agent's user
-  and its output is the CLI's own stdout, so the agent's processes can make it print a line
-  that names any model. And once the agent's content is in the conversation, a real swap
-  may be one it set off: the provider's safety system can answer with another model. A
+- **No verdict only before the agent's first action.** Once the agent's content is in the
+  conversation, a real swap may be one it set off: the provider's safety system can answer
+  with another model. And a command line that starts the CLI through a wrapper leaves the
+  CLI's process open to the agent's processes, which can make it print a line that names
+  any model (see [Where the provider key goes](#where-the-provider-key-goes)). A
   mismatch therefore ends as `model_mismatch`, with no verdict, only when the reply came
   before any model output on the agent's first action in its session. Any other ends as
   `error` and is graded on the state the run reached, with the
@@ -607,7 +611,30 @@ limited to the routes the CLI uses, and there is no live dollar metering.
 The CLI runs as `dgagent` with capabilities and privilege escalation disabled.
 CLI-capable sessions create a persistent PID namespace before any agent execution,
 including setup and desktop processes. Each CLI invocation runs as PID 1 inside a
-nested PID namespace, created before dropping privileges. Teardown kills the
+nested PID namespace, created before dropping privileges.
+The CLI runs from a copy of its program that only root can read: Claude Code's binary, or
+for Codex the platform binary its npm launcher would hand over to, started directly, with
+the variables the launcher sets and its other program copied beside it. Before any of the
+CLI runs, its supervisor copies them into a new folder under `/opt` that only root can
+write, which is removed after the run: the sandbox needs that much free disk while it runs,
+417 MB for Claude Code 2.1.334 and 365 MB for Codex 0.173.0's two programs.
+`/usr/bin/env`, which enters the work folder between the drop to `dgagent` and the CLI, is
+copied and run the same way. The kernel keeps a process started from a program its user
+can't read away from that user's other processes, so no process of the CLI's start is one
+they can get into: the CLI's own tools, which run as `dgagent` too, and processes an
+earlier step left running can't read or change its memory, read its environment, or write
+through the files it holds open, its output among them. That needs the kernel setting
+`fs.suid_dumpable` at 0 or 2, as most distributions ship it: at 1 the kernel leaves such a
+process open to its user, so there, or where the setting can't be read, the run is refused
+before the CLI starts, as below. The image's own files are not changed.
+The supervisor finds the CLI only in folders of the image's PATH that only root can change,
+and copies it only if only root can change it and every folder it is in, the rule the
+session's setup checks root's own PATH by; for Codex, so must the parts it links beside
+the copy (its bundled search tool, say), with everything in them. If that fails, the CLI
+does not start: an install the agent can change could have been changed in an earlier step.
+That ends the run with no verdict on the agent's first action, and graded 0 after an
+earlier step, like the supervisor's other setup failures. A command line that starts the CLI
+through a wrapper is run as given, without this. Teardown kills the
 persistent namespace's pinned init through a pidfd and waits for kernel destruction
 before verifying that no live agent-UID process remains. The UID scan never serves
 as the termination mechanism. Root services and verifiers stay outside containment.

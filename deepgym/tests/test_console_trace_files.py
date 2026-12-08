@@ -259,6 +259,20 @@ class TestDetail:
         assert client.get(f'{base}/2/screenshot').status_code == 404
         assert client.get(f'{base}/-1/screenshot').status_code == 422
 
+    @pytest.mark.parametrize('route', ['trace-files', 'traces'])
+    def test_a_screenshot_that_is_not_ascii_is_refused(
+        self, client: TestClient, trace_dir: Path, monkeypatch: pytest.MonkeyPatch, route: str
+    ) -> None:
+        monkeypatch.setattr(_Desktop, 'screenshot', lambda self: 'aGVsbG8=é')
+        with _desktop_trace(trace_dir) as tr:
+            tr.start()
+            tr.step(WRITE)
+
+        refused = client.get(f'/api/{route}/{tr.trace_id}/steps/0/screenshot')
+
+        assert refused.status_code == 422
+        assert refused.json()['detail'].startswith('The screenshot is not valid base64')
+
     def test_a_shell_trace_has_no_screenshots(self, client: TestClient) -> None:
         trace_id = _episode('printf hi > out.txt')
 

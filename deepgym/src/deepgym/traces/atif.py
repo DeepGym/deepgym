@@ -53,14 +53,13 @@ Mapping, one ATIF document per trace:
 
 from __future__ import annotations
 
-import base64
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from pydantic import JsonValue
 
 from deepgym.exceptions import DeepGymError
-from deepgym.models import Observation
+from deepgym.models import Observation, decode_screenshot
 from deepgym.traces.schema import (
     Trace,
     TraceMessage,
@@ -95,7 +94,7 @@ def to_atif(trace: Trace) -> tuple[dict[str, JsonValue], dict[str, bytes]]:
         if not observation.screenshot:
             return observation.content
         path = f'images/{trace.trace_id}/{name}.png'
-        images[path] = base64.b64decode(observation.screenshot, validate=True)
+        images[path] = decode_screenshot(observation.screenshot)
         return [
             {'type': 'text', 'text': observation.content},
             {'type': 'image', 'source': {'media_type': 'image/png', 'path': path}},

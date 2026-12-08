@@ -9,7 +9,6 @@ with the same helpers.
 
 from __future__ import annotations
 
-import base64
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -34,7 +33,7 @@ from deepgym.console.schemas import (
 from deepgym.console.security import TOKEN_HEADER
 from deepgym.console.trace_index import TraceScan
 from deepgym.console.trace_source import MergedTraces
-from deepgym.models import Observation, RunResult
+from deepgym.models import Observation, RunResult, decode_screenshot
 from deepgym.traces import Trace, TraceSummary, load_trace
 
 # Headers of a screenshot served by trace step or episode frame. DeepGym never changes one
@@ -301,4 +300,4 @@ def screenshot(trace: Trace, index: int) -> bytes | None:
         observation = trace.steps[index - 1].observation if index <= len(trace.steps) else None
     if observation is None or observation.screenshot is None:
         return None
-    return base64.b64decode(observation.screenshot, validate=True)
+    return decode_screenshot(observation.screenshot)

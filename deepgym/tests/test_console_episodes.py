@@ -1,6 +1,7 @@
 """Tests for recording and replaying episodes in the console."""
 
 import base64
+import json
 import sqlite3
 from pathlib import Path
 
@@ -389,16 +390,29 @@ def test_listed_episodes_carry_no_trace(client: TestClient, db: Path) -> None:
     assert 'trace' not in listed
 
 
-def test_bad_screenshot_is_rejected(client: TestClient) -> None:
+@pytest.mark.parametrize(
+    'shot',
+    ['not base64!', 'aGVsbG8=é', 'aGVsbG8=\ud83d'],
+    ids=['not-base64', 'not-ascii', 'half-a-surrogate-pair'],
+)
+def test_bad_screenshot_is_rejected(client: TestClient, db: Path, shot: str) -> None:
     trajectory = _trajectory().model_dump(mode='json')
-    trajectory['steps'][0][0]['screenshot'] = 'not base64!'
+    trajectory['steps'][0][0]['screenshot'] = shot
+    # As JSON text: httpx can't encode half a surrogate pair from json=.
+    body = json.dumps({'trajectory': trajectory})
 
-    response = client.post('/api/episodes', json={'trajectory': trajectory})
+    response = client.post(
+        '/api/episodes', content=body, headers={'content-type': 'application/json'}
+    )
 
     assert response.status_code == 422
     # binascii.Error is a ValueError: the route must catch it before its ValueError branch.
     assert response.json()['detail'].startswith('A screenshot is not valid base64')
-    assert client.get('/api/episodes').json() == {'episodes': [], 'total': 0, 'environments': []}
+    with connect(db) as conn:
+        stored = conn.execute(
+            'SELECT (SELECT COUNT(*) FROM episodes), (SELECT COUNT(*) FROM screenshots)'
+        ).fetchone()
+    assert tuple(stored) == (0, 0)
 
 
 def test_record_episode_helper(client: TestClient, db: Path) -> None:

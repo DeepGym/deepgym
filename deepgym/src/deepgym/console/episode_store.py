@@ -6,7 +6,6 @@ An episode recorded from a :class:`Trace` also keeps the whole trace, for
 
 from __future__ import annotations
 
-import base64
 import json
 import sqlite3
 from collections.abc import Iterable, Sequence
@@ -34,7 +33,7 @@ from deepgym.console.schemas import (
     Frame,
     TraceConflict,
 )
-from deepgym.models import RunResult, Trajectory
+from deepgym.models import RunResult, Trajectory, decode_screenshot
 from deepgym.traces import Trace, merge_copies, redact_trace
 from deepgym.traces.redacted import redact_trajectory
 
@@ -433,7 +432,7 @@ def split_frames(trajectory: Trajectory) -> tuple[list[Frame], dict[int, bytes]]
     screenshots: dict[int, bytes] = {}
     for index, (observation, action) in enumerate(shown):
         if observation.screenshot:
-            screenshots[index] = base64.b64decode(observation.screenshot, validate=True)
+            screenshots[index] = decode_screenshot(observation.screenshot)
         has_reward = action is not None and index < len(rewards)
         frames.append(
             Frame(

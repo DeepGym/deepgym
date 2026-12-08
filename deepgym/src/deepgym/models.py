@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import logging
 import math
@@ -503,6 +504,17 @@ class Observation(BaseModel):
 
     metadata: dict[str, Any] | None = None
     """Optional structured metadata for the observation."""
+
+
+def decode_screenshot(screenshot: str) -> bytes:
+    """Return the bytes of a base64 :attr:`Observation.screenshot`.
+
+    Raises:
+        binascii.Error: If it isn't valid base64, as when it holds a character that isn't ASCII.
+    """
+    # b64decode raises a plain ValueError for a str holding a character that isn't ASCII;
+    # encoded, such a character is a '?', which it refuses with binascii.Error like any other.
+    return base64.b64decode(screenshot.encode('ascii', 'replace'), validate=True)
 
 
 ShellActionType = Literal['code', 'bash', 'write_file']

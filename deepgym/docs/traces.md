@@ -259,9 +259,9 @@ settings) is data: its keys are redacted as well as its strings.
   credential is graded on that value. A run that fails in the sandbox (its supervision or
   its cleanup) after replying never reaches the final verifier: `score()` returns the
   result that failure fixed, the agent's judged 0 (`policy_sandbox_failure`) or no verdict
-  for a provider or network failure (but for one that holds up the polls of a run with no
-  deadline for two minutes while the host is awake: see
-  [agent harnesses](agent-harnesses.md)), whatever the reply said.
+  for a provider or network failure (but for a poll the sandbox provider garbled, and one
+  that holds up the polls of a run with no deadline for two minutes while the host is
+  awake: see [agent harnesses](agent-harnesses.md)), whatever the reply said.
   Every copy that is kept (`AgentResult.final_text`,
   `AgentResult.error` when it is the CLI's own words, such as a refusal, the trace's final
   reply, a stored episode, an export) is redacted against all the run printed, its stderr

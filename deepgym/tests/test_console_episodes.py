@@ -11,7 +11,6 @@ from deepgym import DeepGym
 from deepgym.console import record_episode
 from deepgym.console.db import connect
 from deepgym.console.episode_store import EpisodeStore
-from deepgym.console.schemas import EpisodeCreate
 from deepgym.models import Action, MultiTurnEnvironment, Observation, RunResult, Trajectory
 from deepgym.traces import Trace
 from tests.console_client import make_client
@@ -178,9 +177,10 @@ def test_an_episode_an_older_deepgym_stored_replays_its_trace_step_rewards(
     # Its trajectories did not say whether a step verifier graded them.
     placeholders = _unverified().to_trajectory().model_copy(update={'step_verified': None})
     assert placeholders.step_rewards == [0.0, 0.0]
-    episode = EpisodeCreate(trajectory=placeholders, result=graded_trace().result)
     store = EpisodeStore(db)
-    unverified, imported, unreadable, bare = (store.add(episode).id for _ in range(4))
+    unverified, imported, unreadable, bare = (
+        store.add(placeholders, graded_trace().result).id for _ in range(4)
+    )
     with connect(db) as conn:
         conn.executemany(
             'UPDATE episodes SET trace = ? WHERE id = ?',
@@ -210,7 +210,7 @@ def test_frames_that_are_not_the_stored_trace_trajectory_keep_their_rewards(
         total_reward=0.25,
         step_rewards=[0.25],
     )
-    episode_id = EpisodeStore(db).add(EpisodeCreate(trajectory=shorter)).id
+    episode_id = EpisodeStore(db).add(shorter).id
     with connect(db) as conn:
         conn.execute(
             'UPDATE episodes SET trace = ? WHERE id = ?',
@@ -396,6 +396,8 @@ def test_bad_screenshot_is_rejected(client: TestClient) -> None:
     response = client.post('/api/episodes', json={'trajectory': trajectory})
 
     assert response.status_code == 422
+    # binascii.Error is a ValueError: the route must catch it before its ValueError branch.
+    assert response.json()['detail'].startswith('A screenshot is not valid base64')
     assert client.get('/api/episodes').json() == {'episodes': [], 'total': 0, 'environments': []}
 
 
@@ -500,8 +502,7 @@ def test_old_database_gains_verdicts_from_stored_results(tmp_path: Path, db: Pat
 
 def test_every_episode_is_reachable_a_page_at_a_time(client: TestClient, db: Path) -> None:
     store = EpisodeStore(db)
-    episode = EpisodeCreate(environment='todo_list', trajectory=Trajectory())
-    newest_first = [store.add(episode).id for _ in range(201)][::-1]
+    newest_first = [store.add(Trajectory(), environment='todo_list').id for _ in range(201)][::-1]
 
     everything = client.get('/api/episodes').json()
     first = client.get('/api/episodes?limit=25').json()

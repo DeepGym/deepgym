@@ -240,12 +240,15 @@ settings) is data: its keys are redacted as well as its strings.
   data that redaction cannot read and could only break.
 - **If redaction fails:** each key and string of that event it would redact is written as
   `[REDACTED]`, so the recording and the grade go on, and a warning names the error's
-  type and how many it replaced, never what they held.
+  type and how many it replaced, never what they held. An episode that can't be redacted
+  even so (its observation metadata nested deeper than pydantic serializes, say) is not
+  stored: `record_episode` raises `ValueError`, and `POST /api/episodes` answers 422.
 - **Everything that leaves the run:** the same redaction also gives `tr.trace`,
   `tr.trajectory` and the built-in agents' `AgentResult.trajectory`, the API tool and
   computer-use agents' `AgentResult.messages`, `final_text` and `error` (redacted as one
-  event), a trace or trajectory passed to `record_episode`, every export, and a dataset,
-  which is hashed as it is written. The run itself still works on unredacted text: the
+  event), a trace or trajectory passed to `record_episode`, an episode posted to
+  `POST /api/episodes`, every export, and a dataset, which is hashed as it is written.
+  The run itself still works on unredacted text: the
   model gets its own conversation back as it was, the final verifier reads an API tool or
   computer-use agent's reply whole (a Claude Code or Codex reply with only the run's own
   secrets redacted, see below), and `score()` returns the verifier's result whole.

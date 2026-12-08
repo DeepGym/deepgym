@@ -248,22 +248,26 @@ def test_an_episode_stored_without_a_trace_is_redacted_with_its_score(tmp_path):
 
 def test_a_trace_stored_written_or_exported_is_redacted_with_its_score(tmp_path):
     written, _ = _single_turn(DeepGym(mode='local'), SAID, 'output_limit', tmp_path / 's.jsonl')
-    # A trace in hand as a loop of one's own could build it: the key and a value revealed by
-    # its name in a message, the value bare in later events, and a passing score.
+    # A trace in hand as a loop of one's own could build it: the key in its first observation
+    # (its replay frame) and a message, a value revealed by its name in that message, the value
+    # bare in later events, and a passing score.
     said = written.steps[0].messages[1].model_copy(update={'content': f'{SAID}\n{REVEALED}'})
     step = written.steps[0].model_copy(update={'messages': (written.steps[0].messages[0], said)})
+    first = written.initial_observation.model_copy(update={'content': SAID})
     output = f'{SAID} {PASSWORD}'
     passed = written.result.model_copy(update={'score': 1.0, 'passed': True, 'output': output})
     update = {'result': passed, 'steps': (step,), 'final_reply': f'Used {PASSWORD}.'}
-    trace = written.model_copy(update=update)
+    trace = written.model_copy(update={**update, 'initial_observation': first})
 
     write_trace(trace, tmp_path / 't.jsonl')
     record_episode(trace, db_path=tmp_path / 'console.db')
     with sqlite3.connect(tmp_path / 'console.db') as db:
-        (stored, score) = db.execute('SELECT trace, score FROM episodes').fetchone()
+        stored, frames, result, score = db.execute(
+            'SELECT trace, frames, result, score FROM episodes'
+        ).fetchone()
     export_traces([trace], 'jsonl', tmp_path / 'out.jsonl')
     exported = (tmp_path / 'out.jsonl').read_text()
-    for text in (stored, exported, (tmp_path / 't.jsonl').read_text()):
+    for text in (stored, frames, result, exported, (tmp_path / 't.jsonl').read_text()):
         assert KEY not in text and PASSWORD not in text and REDACTED in text
     assert score == 1.0 and json.loads(exported)['result']['score'] == 1.0
 

@@ -12,21 +12,24 @@ from pathlib import Path
 
 import pytest
 
-from deepgym import _cli_worker, cli_runtime
+from deepgym import _cli_protect, _cli_worker, cli_runtime
 from deepgym.exceptions import SandboxError, SandboxUnreachableError
 from deepgym.models import Action
-from deepgym.sandboxes import ExecResult
+from deepgym.sandboxes import ExecResult, SandboxTimeoutError
 from deepgym.session import SandboxBackend
 from tests.test_cli_runtime import _eventually, _session, request
 from tests.test_sandboxes import _USERS, FakeSandbox
 
 _BRIDGE = 'Could not start the isolated provider proxy'
+_PROTECT = 'Could not protect the CLI: claude is in no PATH folder only root owns'
 _ENDINGS = {
     # The supervisor's own setup, on the policy's first action: nothing it did can be why (its
     # port is any free one, so there was none to take first).
     'own-setup-first-action': (_BRIDGE, False, False, False),
     # The same once the policy has acted: an earlier step can have filled the disk, say.
     'own-setup-after-a-step': (_BRIDGE, True, False, True),
+    'protect-first-action': (_PROTECT, False, False, False),
+    'protect-after-a-step': (_PROTECT, True, False, True),
     'disk-full': ('[Errno 28] No space left on device', False, False, True),
     'spawn-failed': ('[Errno 11] Resource temporarily unavailable', False, False, True),
     'after-the-cli-started': (_BRIDGE, False, True, True),
@@ -94,17 +97,28 @@ def test_a_supervisor_that_dies_before_the_cli_has_no_verdict_only_on_the_first_
     assert isinstance(raised.value, SandboxUnreachableError) is not acted
 
 
+def _fails(command: str, timeout: int) -> ExecResult:  # no process left to fork, say
+    return ExecResult(1, 'BlockingIOError: [Errno 11] Resource temporarily unavailable')
+
+
+def _stalls(command: str, timeout: int) -> ExecResult:  # a sandbox too slow to answer in time
+    raise SandboxTimeoutError(f'command exceeded {timeout}s')
+
+
+@pytest.mark.parametrize(
+    ('launcher', 'printed'),
+    [(_fails, 'BlockingIOError'), (_stalls, 'command exceeded 30s')],
+    ids=['fails', 'times-out'],
+)
 @pytest.mark.parametrize('acted', [False, True], ids=['first-action', 'after-a-step'])
 def test_a_supervisor_that_does_not_start_has_no_verdict_only_on_the_first_action(
-    monkeypatch: pytest.MonkeyPatch, acted: bool
+    monkeypatch: pytest.MonkeyPatch, acted: bool, launcher, printed: str
 ) -> None:
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
     launch = backend.exec_trusted
 
     def execute(command: str, timeout: int) -> ExecResult:
-        if ' supervise ' in command:  # no process left to fork, say
-            return ExecResult(1, 'BlockingIOError: [Errno 11] Resource temporarily unavailable')
-        return launch(command, timeout)
+        return (launcher if ' supervise ' in command else launch)(command, timeout)
 
     monkeypatch.setattr(backend, 'exec_trusted', execute)
     gone = {'data': '', 'status': None, 'alive': False, 'started': False}
@@ -113,14 +127,14 @@ def test_a_supervisor_that_does_not_start_has_no_verdict_only_on_the_first_actio
     session = _session(backend)
     if acted:  # an earlier step can have used up the processes or the disk
         session.step(Action(action_type='bash', content='true'))
-    with pytest.raises(SandboxError, match='did not start: BlockingIOError') as raised:
+    with pytest.raises(SandboxError, match=f'did not start: {printed}') as raised:
         session.run_cli(request(timeout=None), lambda event: None)
     # No CLI ran: on the first action nothing the policy did can be why.
     assert isinstance(raised.value, SandboxUnreachableError) is not acted
     result = session.score()
     assert result.has_verdict is acted
     assert result.error_type == ('policy_sandbox_failure' if acted else 'sandbox_error')
-    assert 'Resource temporarily unavailable' in result.stderr + result.output
+    assert printed in result.stderr + result.output
 
 
 _UNSTARTED = {  # a last poll that says the CLI never started, after the host read its output
@@ -213,11 +227,18 @@ def test_a_host_gone_stop_holds_only_if_the_host_slept(
             run()
 
 
-def test_the_supervisor_reports_its_bridge_failure_as_one_of_its_own() -> None:
+_RAISED = {  # how each module the supervisor runs raises its own setup failures
+    'bridge': (_cli_worker, f"RuntimeError('{_BRIDGE}')"),
+    'protect': (_cli_protect, "RuntimeError(f'Could not protect the CLI: {exc}')"),
+}
+
+
+@pytest.mark.parametrize(('source', 'raised'), _RAISED.values(), ids=_RAISED)
+def test_the_supervisor_reports_its_setup_failures_as_its_own(source, raised: str) -> None:
     # What the supervisor writes is what the host looks for: tests/test_cli_relay_supervisor.py
-    # runs it to that failure.
-    assert _BRIDGE in cli_runtime._SETUP_FAILURES
-    assert f"raise RuntimeError('{_BRIDGE}')" in Path(_cli_worker.__file__).read_text()
+    # and tests/test_cli_protect_linux.py run it to those failures.
+    assert raised in Path(source.__file__).read_text()
+    assert raised.split("'")[1].startswith(cli_runtime._SETUP_FAILURES)
 
 
 def test_two_runs_bridges_listen_side_by_side_on_free_ports(monkeypatch, tmp_path) -> None:

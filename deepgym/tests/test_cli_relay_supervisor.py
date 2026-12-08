@@ -13,9 +13,13 @@ from deepgym.cli_relay import RELAY_WORKER
 ENDPOINT = f'http://127.0.0.1:{RELAY_PORT}'
 
 
-def _supervise(monkeypatch, folder: Path, config: dict, bound: str | None = '24680') -> dict:
+def _supervise(
+    monkeypatch, folder: Path, config: dict, bound: str | None = '24680', clock: list | None = None
+) -> dict:
     """Run the supervisor on *config* with its processes stood in for; the bridge binds
-    *bound* (None: it dies first). Return what it served and started, and the CLI's env."""
+    *bound* (None: it dies first). With a *clock*, the supervisor's time (seconds, in
+    clock[0]) passes only as it sleeps, and the bridge binds during the supervisor's first
+    wait for it, not at launch. Return what it served and started, and the CLI's env."""
     shutil.copy(RELAY_WORKER, folder / 'relay.py')
     base = {'provider': 'anthropic', 'timeout': 10, 'namespace': ['nsenter'], 'cwd': str(folder)}
     (folder / 'request.json').write_text(json.dumps({**base, 'prefix': ['setpriv'], **config}))
@@ -25,10 +29,19 @@ def _supervise(monkeypatch, folder: Path, config: dict, bound: str | None = '246
         seen['started'].append(argv)
         if 'bridge' not in argv:
             seen['env'] = kwargs['env']
-        elif bound is not None:
+        elif bound is not None and clock is None:
             (folder / 'port').write_text(bound)
-        dead = 'bridge' in argv and bound is None
-        return SimpleNamespace(pid=999, poll=lambda: 1 if dead else 0, wait=lambda **kwargs: 0)
+        ended = 0 if 'bridge' not in argv else None if bound else 1  # a bound bridge serves on
+        return SimpleNamespace(pid=999, poll=lambda: ended, wait=lambda **kwargs: 0)
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+        if any('bridge' in argv for argv in seen['started']):
+            (folder / 'port').write_text(bound)
+
+    if clock is not None:
+        monkeypatch.setattr(_cli_worker.time, 'monotonic', lambda: clock[0])
+        monkeypatch.setattr(_cli_worker.time, 'sleep', sleep)
 
     def server(path, handler):
         seen['served'].append(handler)

@@ -162,6 +162,8 @@ def _supervise(directory: Path) -> None:
         status['stop_reason'] = _stop_reason(directory, deadline)
         if status['stop_reason'] is not None:
             return
+        if config.get('protect'):  # the CLI then runs from a copy only root can read
+            runpy.run_path(str(directory / '_cli_protect.py'))['protect'](config, directory)
         if config.get('supported_version') is not None:
             _check_version(config, status, deadline)
             if status.get('version_error'):
@@ -179,11 +181,12 @@ def _supervise(directory: Path) -> None:
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
+        launched = time.monotonic()  # the bridge's 10 s count from here, not the copy before it
         while not (directory / 'port').exists():
             status['stop_reason'] = _stop_reason(directory, deadline)
             if status['stop_reason'] is not None:
                 return
-            if bridge.poll() is not None or time.monotonic() - started > 10:
+            if bridge.poll() is not None or time.monotonic() - launched > 10:
                 raise RuntimeError('Could not start the isolated provider proxy')
             time.sleep(0.01)
         port = (directory / 'port').read_text()
@@ -251,7 +254,7 @@ def parse_cli_version(output: str) -> str | None:
 
 
 def _check_version(config: dict, status: dict, deadline: float) -> None:
-    command = config['argv'][0]
+    command = config.get('command', config['argv'][0])  # as the request named it (_cli_protect)
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         status['stop_reason'] = 'time_budget'
@@ -261,7 +264,7 @@ def _check_version(config: dict, status: dict, deadline: float) -> None:
     banner = ''
     try:
         observed = subprocess.run(
-            [*config['prefix'], command, '--version'],
+            [*config['prefix'], config['argv'][0], '--version'],
             cwd=config['cwd'],
             env=config['version_env'],
             stdin=subprocess.DEVNULL,

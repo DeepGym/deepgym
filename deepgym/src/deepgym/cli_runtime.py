@@ -41,6 +41,7 @@ from deepgym.json_reading import read_json, read_json_cut, whole_characters
 from deepgym.json_redaction import overwrite, redact_json, redact_run
 from deepgym.json_walk import nesting
 from deepgym.redaction import MARK, redact_text, redactor
+from deepgym.sandboxes import ExecResult, SandboxTimeoutError, sealed_path
 
 if TYPE_CHECKING:
     from deepgym.session import SandboxBackend
@@ -48,6 +49,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 EventObserver = Callable[[dict[str, JsonValue]], str | None]
 _WORKER = Path(__file__).with_name('_cli_worker.py')
+_PROTECT = _WORKER.with_name('_cli_protect.py')  # with sealed_path.py, its check
+_SEALED_PATH = Path(sealed_path.__file__)
 CLI_EGRESS_HOSTS: tuple[str, ...] = tuple(PROVIDER_HOSTS.values())
 """Every host a CLI agent's transport connects to: what a provider that allowlists egress
 (Modal, E2B) lets a session's sandbox reach when its environment sets ``cli_provider_egress``."""
@@ -185,9 +188,9 @@ class CliRequest(BaseModel):
 EVENT_NESTING = 200 - 5
 """How many lists and objects deep a kept CLI event may go (see
 :func:`~deepgym.json_walk.nesting`)."""
-# Failures of the supervisor's own setup (_cli_worker._supervise). Once the policy has acted, its
-# earlier actions can cause even these (a full disk, a process limit reached).
-_SETUP_FAILURES = frozenset({'Could not start the isolated provider proxy'})
+# Failures of the supervisor's own setup (_cli_worker._supervise), as its error starts. Once the
+# policy has acted, its earlier actions can cause even these (a full disk, a process limit).
+_SETUP_FAILURES = ('Could not start the isolated provider proxy', 'Could not protect the CLI')
 _MALFORMED = 'CLI supervision failed: its status is malformed'
 _AWAKE_SLACK_S = 5  # of a gap the supervisor counts, the host's waking time between two polls
 # A supervisor writes its status at most 20.5 s after it decides to stop (two 10 s waits and a
@@ -288,7 +291,8 @@ def execute_cli(
     # checked again, as it is now.
     backend.check_cli(request)
     deadline = math.inf if request.timeout is None else time.monotonic() + request.timeout
-    directory = f'/opt/deepgym-staging/cli-{uuid4().hex}'
+    run = uuid4().hex
+    directory, programs = f'/opt/deepgym-staging/cli-{run}', f'/opt/deepgym-cli-{run}'
     worker = f'{directory}/worker.py'
     config = {
         'argv': request.argv,
@@ -308,6 +312,8 @@ def execute_cli(
         ],
         'uid': backend._agent_uid,
         'cwd': backend.workdir,
+        'protect': Path(request.argv[0]).name == _WEB_SEARCH_OFF[request.provider][0],
+        'program_dir': programs,
         'supported_version': request.supported_version,
         'codex_maximum_effort': request.codex_maximum_effort,
         'version_env': backend._agent_env,
@@ -341,6 +347,8 @@ def execute_cli(
     try:
         _checked(backend, f'mkdir -m 700 {directory}')
         backend._sandbox.upload(_WORKER.read_bytes(), worker)
+        for staged in (_PROTECT, _SEALED_PATH) if config['protect'] else ():
+            backend._sandbox.upload(staged.read_bytes(), f'{directory}/{staged.name}')
         if request.timeout is not None:
             config['timeout'] = deadline - time.monotonic()
         if config['timeout'] is not None and config['timeout'] <= 0:
@@ -417,7 +425,7 @@ def execute_cli(
                 time.sleep(0.1)
         if status.get('error'):
             failed = f'CLI supervision failed: {redact_text(status["error"], secrets())}'
-            if status['error'] in _SETUP_FAILURES and not acted():
+            if status['error'].startswith(_SETUP_FAILURES) and not acted():
                 raise SandboxUnreachableError(failed)
             raise CliExecutionError(failed, status.get('cli_version'))
         # A version error, found before the CLI starts, holds only if nothing the policy did can be
@@ -477,7 +485,7 @@ def execute_cli(
         if forwarder is not None:  # before the folder goes, so no late frame lands in it
             forwarder.close()
         try:
-            _checked(backend, f'rm -rf -- {directory}')
+            _checked(backend, f'rm -rf -- {directory} {programs}')
         except Exception as exc:
             failures['CLI credential staging cleanup'] = exc
         try:
@@ -548,16 +556,20 @@ def _start(backend: SandboxBackend, worker: str, directory: str, acted: bool) ->
     """Launch the supervisor: back once it holds its lock and runs on in its own session.
 
     Raises:
-        SandboxError: If the launcher failed, with what it printed. No CLI ran, so unless the
-            policy *acted* in an earlier step (which can fill the disk, say), the policy cannot
-            be why: then it is a :class:`SandboxUnreachableError`, no verdict.
+        SandboxError: If the launcher failed, with what it printed, or did not return in time.
+            The host saw no CLI start, so unless the policy *acted* in an earlier step (which
+            can fill the disk, say), the policy cannot be why: then it is a
+            :class:`SandboxUnreachableError`, no verdict.
     """
     errors = f'{directory}/launch.err'
-    result = backend.exec_trusted(
-        f'python3 -I {worker} supervise {directory} </dev/null >/dev/null 2>{errors}'
-        f' || {{ cat {errors}; exit 1; }}',
-        30,
-    )
+    try:
+        result = backend.exec_trusted(
+            f'python3 -I {worker} supervise {directory} </dev/null >/dev/null 2>{errors}'
+            f' || {{ cat {errors}; exit 1; }}',
+            30,
+        )
+    except SandboxTimeoutError as exc:
+        result = ExecResult(-1, str(exc))
     if result.exit_code:
         failed = f'The CLI supervisor did not start: {result.output}'
         raise (SandboxError if acted else SandboxUnreachableError)(failed)

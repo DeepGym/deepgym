@@ -242,12 +242,17 @@ settings) is data: its keys are redacted as well as its strings.
   `[REDACTED]`, so the recording and the grade go on, and a warning names the error's
   type and how many it replaced, never what they held. An episode that can't be redacted
   even so (its observation metadata nested deeper than pydantic serializes, say) is not
-  stored: `record_episode` raises `ValueError`, and `POST /api/episodes` answers 422.
+  stored: `record_episode` raises `ValueError`, and `POST /api/episodes` answers 422. A
+  run the DeepGym UI stores keeps its verdict even then: a result whose metrics are nested
+  that deeply is stored without them.
 - **Everything that leaves the run:** the same redaction also gives `tr.trace`,
   `tr.trajectory` and the built-in agents' `AgentResult.trajectory`, the API tool and
   computer-use agents' `AgentResult.messages`, `final_text` and `error` (redacted as one
   event), a trace or trajectory passed to `record_episode`, an episode posted to
-  `POST /api/episodes`, every export, and a dataset, which is hashed as it is written.
+  `POST /api/episodes`, what the DeepGym UI stores of a run (its result and error) and of
+  a job episode (its error and its grade's error type, a grade with its error as one
+  event, and an error its trace holds, as the trace holds it), every export, and a
+  dataset, which is hashed as it is written.
   The run itself still works on unredacted text: the
   model gets its own conversation back as it was, the final verifier reads an API tool or
   computer-use agent's reply whole (a Claude Code or Codex reply with only the run's own

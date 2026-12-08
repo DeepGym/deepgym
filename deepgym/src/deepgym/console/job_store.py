@@ -26,6 +26,7 @@ from deepgym.console.schemas import (
 )
 from deepgym.models import RunResult
 from deepgym.traces import Trace
+from deepgym.traces.redacted import redact_error, redact_outcome
 
 _JOB_COLUMNS = (
     'id, name, environments, agent, model, repeats, mode, provider, max_seconds, max_turns, '
@@ -172,10 +173,11 @@ class JobStore:
         error: str | None,
         duration_ms: float,
     ) -> None:
-        """Record an episode's grade and why its agent stopped.
+        """Record an episode's grade, redacted with *error*, and why its agent stopped.
 
         A grade without a verdict keeps no score or pass (see :func:`verdict_columns`).
         """
+        grade, error = redact_outcome(grade, error)
         with connect(self._path) as conn:
             conn.execute(
                 "UPDATE job_episodes SET status = 'completed', score = ?, passed = ?, "
@@ -185,12 +187,12 @@ class JobStore:
             )
 
     def fail(self, key: EpisodeKey, error_type: str, error: str, duration_ms: float) -> None:
-        """Record an episode that raised before it was graded; it has no verdict."""
+        """Record an episode that raised before it was graded, its error redacted: no verdict."""
         with connect(self._path) as conn:
             conn.execute(
                 "UPDATE job_episodes SET status = 'failed', error_type = ?, error = ?, "
                 f'duration_ms = ?, finished_at = ? WHERE {_KEY}',
-                (error_type, error, duration_ms, utc_now(), *key),
+                (error_type, redact_error(error), duration_ms, utc_now(), *key),
             )
 
     def cancel(self, job_id: str) -> JobSummary | None:

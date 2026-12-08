@@ -10,7 +10,7 @@ from pydantic_core import PydanticSerializationError
 from deepgym.compare import Attempt, CompareReport, compare
 from deepgym.console.deps import RunnerDep, RunStoreDep, strict_query
 from deepgym.console.environments import load_or_404, reference_solution
-from deepgym.console.run_store import RunStore, run_attempt
+from deepgym.console.run_store import RunStore
 from deepgym.console.schemas import (
     RunConfig,
     RunCreate,
@@ -185,6 +185,25 @@ def _finished_group(runs: RunStore, group_id: str) -> list[Attempt]:
             'compare it once they finish',
         )
     return [run_attempt(run) for run in group]
+
+
+def run_attempt(run: RunSummary) -> Attempt:
+    """Return *run* as an attempt at its environment, for :func:`deepgym.compare.compare`.
+
+    The key is the environment name. A run has a verdict when it completed with a score
+    (see :meth:`RunStore.complete`), and is solved when the verifier passed it. One
+    without a verdict counts under its error type, or its status while queued or running.
+    The fingerprint is the environment hash, None for runs stored before it was kept.
+    """
+    judged = run.status == 'completed' and run.score is not None
+    return Attempt(
+        key=run.environment,
+        score=run.score or 0.0,
+        has_verdict=judged,
+        solved=judged and run.passed is True,
+        error_type=run.error_type or (None if judged else run.status),
+        fingerprint=run.environment_sha256,
+    )
 
 
 @router.get('/{run_id}', response_model=RunDetail)

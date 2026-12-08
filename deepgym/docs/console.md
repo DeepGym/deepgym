@@ -49,7 +49,13 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   `POST /api/runs` with `{"environments": ["coin_change"], "mode": "local"}` queues one run
   per environment and answers 202 with the runs, which share a `group_id`. Give
   `"solution"` to score that source in place of each reference, and read a run with
-  `GET /api/runs/{id}`.
+  `GET /api/runs/{id}`. A run's result and error are stored redacted, as a trace's result
+  and error are (see [Credentials in traces](traces.md#credentials-in-traces)): a value
+  that looks like a credential is `[REDACTED]`, and so is an error type DeepGym does not
+  define, which the lists, stats and comparisons then count under that mark. A result whose
+  metrics nest too deeply to redact is stored without them. Runs an older version stored
+  keep what it stored. The solution is kept whole, as a trace keeps the code it graded, so
+  the run page's Run again runs the same code.
   `GET /api/runs/groups` lists the run groups, newest first, so that two can be picked
   to compare: each with its `group_id`, `created_at` (when it was started), `run_count`
   and `environments` (each name once, sorted). It pages as `GET /api/runs` does, with
@@ -105,8 +111,10 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   parse, JSON that SQLite's `json_valid` refuses (such as `NaN`) included. `GET /api/episodes` lists episodes without their
   traces.
 - **Jobs:** run an agent and model over environments in the background; each episode is
-  recorded as a trace file (`/api/jobs`). A job has at most 100,000 episodes, its
-  environments times its repeats, and a larger request is refused with 422. The server
+  recorded as a trace file (`/api/jobs`). An episode's `error` and the error type of its
+  grade are stored redacted, as a run's are, and an error its trace holds is stored as
+  the trace holds it, redacted with all the episode showed. A job has at most 100,000
+  episodes, its environments times its repeats, and a larger request is refused with 422. The server
   holds a job whole: every episode is queued when the job starts and is sent with each
   read of the job. Run a larger experiment as several jobs, one after another: the limit
   is per job, and the queued episodes of jobs waiting at once add up in memory. An

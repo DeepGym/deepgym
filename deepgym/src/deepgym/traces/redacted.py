@@ -1,5 +1,5 @@
 """Redact what leaves an agent run, event by event, by the trace schema: the one redaction of
-traces, stored episodes and agent results. What it keeps is listed in
+traces, stored episodes, runs and job episodes, and agent results. What it keeps is listed in
 :mod:`deepgym.traces.redaction_schema`.
 
 Every key and every string of an event is redacted, but the schema's own: the field names
@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from enum import Enum
 from types import NoneType, UnionType
-from typing import Annotated, Literal, Union, get_args, get_origin
+from typing import Annotated, Literal, Union, cast, get_args, get_origin
 
 from pydantic import AwareDatetime, BaseModel, JsonValue, TypeAdapter, ValidationError
 from pydantic_core import to_jsonable_python
@@ -99,6 +99,31 @@ def redact_trajectory(
     if result is not None:
         result = RunResult.model_validate(redacted_event({'result': result}, scrub)['result'])
     return trajectory.model_copy(deep=True, update=update), result
+
+
+def redact_outcome(result: RunResult, error: str | None = None) -> tuple[RunResult, str | None]:
+    """A copy of a grade *result*, and of the *error* that came with it, for a store to keep:
+    redacted as one trace event, so a value found in either is hidden in both.
+
+    A result that can't be read as an event (its metrics, the only free-form JSON it holds,
+    nested deeper than pydantic serializes inside one, say) is redacted without its metrics,
+    and a warning gives the error's type: the copy keeps its verdict and never holds what was
+    not read.
+    """
+    scrub = redactor(())
+    try:
+        record = redacted_event({'result': result, 'error': error}, scrub)
+    except ValueError as exc:
+        logger.warning('Result redaction failed (%s), its metrics left out', type(exc).__name__)
+        shallow = result.model_copy(update={'metrics': None})
+        record = redacted_event({'result': shallow, 'error': error}, scrub)
+    return RunResult.model_validate(record['result']), cast(str | None, record['error'])
+
+
+def redact_error(error: str) -> str:
+    """A copy of *error* for a store to keep, redacted as a trace's error is (see
+    :func:`redacted_event`): all of it is ``[REDACTED]`` if redaction fails."""
+    return cast(str, redacted_event({'error': error}, redactor(()))['error'])
 
 
 def _redacted(record: dict[str, JsonValue], scrub: Scrub) -> dict[str, JsonValue]:

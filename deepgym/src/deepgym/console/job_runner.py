@@ -35,6 +35,17 @@ Outcome = tuple[RunResult, TerminationReason, str | None]
 """An episode's grade, why its agent stopped, and the agent's error if any."""
 
 
+class _TracedError(Exception):
+    """An error a session episode raised once its trace began: as it was raised (``raised``)
+    and, for ``str()``, as the trace holds it, redacted with all the episode showed before.
+    When the trace holds no error (its close raised once the episode was done, say),
+    ``str()`` is the raised error's own text, which :meth:`JobStore.fail` redacts."""
+
+    def __init__(self, raised: Exception, said: str | None) -> None:
+        super().__init__(str(raised) if said is None else said)
+        self.raised = raised
+
+
 class JobRunner:
     """Run each job's episodes in the background, a bounded number at a time."""
 
@@ -86,8 +97,9 @@ class JobRunner:
             else:
                 outcome = self._episode(key, spec, dg, env, agent)
         except Exception as exc:  # Recorded on the episode; the pool would otherwise drop it.
-            logger.warning('Job episode %s failed: %s', key, exc)
-            self._jobs.fail(key, error_type_for(exc), str(exc), elapsed_ms(start))
+            raised = exc.raised if isinstance(exc, _TracedError) else exc
+            logger.warning('Job episode %s failed: %s', key, raised)
+            self._jobs.fail(key, error_type_for(raised), str(exc), elapsed_ms(start))
             return
         self._jobs.complete(key, *outcome, elapsed_ms(start))
 
@@ -100,8 +112,10 @@ class JobRunner:
         agent: AgentMeta,
     ) -> Outcome:
         """Drive one traced session with the job's harness, then grade it. Whether it ends
-        or raises, the episode keeps what its trace counted. One that got no session, such
-        as one whose sandbox never started, is recorded as having asked no model anything."""
+        or raises, the episode keeps what its trace counted, and an error it raises is kept
+        as the trace holds it when the trace holds one (see :class:`_TracedError`). One that
+        got no session, such as one whose sandbox never started, is recorded as having asked
+        no model anything."""
         budget = Budget(
             max_turns=spec.max_turns, max_seconds=spec.max_seconds, max_cost_usd=spec.max_cost_usd
         )
@@ -111,12 +125,15 @@ class JobRunner:
         except Exception:
             self._record_totals(key, None)
             raise
-        with traced:
-            try:
-                self._jobs.attach_trace(key, traced.trace_id)
-                result, grade = play_episode(traced, harness, task=env.task, budget=budget)
-            finally:
-                self._record_totals(key, traced.trace)
+        try:
+            with traced:
+                try:
+                    self._jobs.attach_trace(key, traced.trace_id)
+                    result, grade = play_episode(traced, harness, task=env.task, budget=budget)
+                finally:
+                    self._record_totals(key, traced.trace)
+        except Exception as exc:
+            raise _TracedError(exc, traced.trace.error) from exc
         return grade, result.termination_reason, result.error
 
     def _attempt(
@@ -127,14 +144,15 @@ class JobRunner:
         env: Environment,
         agent: AgentMeta,
     ) -> Outcome:
-        """Ask for one reply, grade the solution in it if it is whole, and trace both."""
+        """Ask for one reply, grade the solution in it if it is whole, and trace both. The
+        reply's error is kept as the trace holds it, redacted with the reply and its grade."""
         provenance = dg.provenance(env, agent, variant=0)
         answer = reply(spec, env.task)
         trace, grade = grade_and_trace(dg, env, provenance, answer, AGENTS[spec.agent].provider)
         write_trace(trace)
         self._jobs.attach_trace(key, trace.trace_id)
         self._record_totals(key, trace)
-        return grade, answer.termination, answer.error
+        return grade, answer.termination, trace.error
 
     def _record_totals(self, key: EpisodeKey, trace: Trace | None) -> None:
         """Store what *trace* counted on its episode; without a trace, that the episode

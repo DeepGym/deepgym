@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from deepgym.compare import Attempt
 from deepgym.console.db import connect, init_db, utc_now, verdict_columns
 from deepgym.console.schemas import (
     EnvironmentStats,
@@ -27,6 +26,7 @@ from deepgym.console.schemas import (
     RunTotals,
 )
 from deepgym.models import RunResult
+from deepgym.traces.redacted import redact_error, redact_outcome
 
 _SUMMARY_COLUMNS = (
     'id, group_id, environment, mode, provider, reference, status, score, passed, '
@@ -116,12 +116,13 @@ class RunStore:
             conn.execute('UPDATE runs SET environment_sha256 = NULL WHERE id = ?', (run_id,))
 
     def complete(self, run_id: str, result: RunResult, duration_ms: float) -> None:
-        """Record the verifier result of a run that finished.
+        """Record a finished run's verifier result, redacted (see :func:`redact_outcome`).
 
         A result without a verdict (``RunResult.has_verdict`` False) keeps no score or
         pass (see :func:`verdict_columns`): the means and pass rate leave it out, it counts
         in ``no_verdict_count``, and its error type counts it as an error.
         """
+        result, _ = redact_outcome(result)
         with connect(self._path) as conn:
             conn.execute(
                 "UPDATE runs SET status = 'completed', score = ?, passed = ?, error_type = ?, "
@@ -131,12 +132,15 @@ class RunStore:
             )  # fmt: skip
 
     def fail(self, run_id: str, error_type: str, error: str, duration_ms: float) -> None:
-        """Record a run that raised instead of producing a verifier result; it has no score."""
+        """Record a run that raised instead of producing a verifier result; it has no score.
+
+        Its *error* is stored redacted (see :func:`redact_error`).
+        """
         with connect(self._path) as conn:
             conn.execute(
                 "UPDATE runs SET status = 'failed', error_type = ?, "
                 'error = ?, duration_ms = ?, finished_at = ? WHERE id = ?',
-                (error_type, error, duration_ms, utc_now(), run_id),
+                (error_type, redact_error(error), duration_ms, utc_now(), run_id),
             )
 
     def fail_unfinished(self) -> int:
@@ -268,25 +272,6 @@ class RunStore:
             for row in rows
         ]
         return RunGroupPage(groups=groups, total=total)
-
-
-def run_attempt(run: RunSummary) -> Attempt:
-    """Return *run* as an attempt at its environment, for :func:`deepgym.compare.compare`.
-
-    The key is the environment name. A run has a verdict when it completed with a score
-    (see :meth:`RunStore.complete`), and is solved when the verifier passed it. One
-    without a verdict counts under its error type, or its status while queued or running.
-    The fingerprint is the environment hash, None for runs stored before it was kept.
-    """
-    judged = run.status == 'completed' and run.score is not None
-    return Attempt(
-        key=run.environment,
-        score=run.score or 0.0,
-        has_verdict=judged,
-        solved=judged and run.passed is True,
-        error_type=run.error_type or (None if judged else run.status),
-        fingerprint=run.environment_sha256,
-    )
 
 
 def _where(filters: dict[str, str | None]) -> tuple[str, list[str]]:

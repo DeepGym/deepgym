@@ -232,7 +232,8 @@ flowchart LR
 
 - A single-file answer never runs inside its verifier. The `deepgym_solution` helpers start
   it in a separate process with no network and pass back only plain data, so it can't read
-  the expected outputs, print a fake score or patch the verifier.
+  the expected outputs, print a fake score or patch the verifier
+  ([how isolation works][isolation]).
 - SWE-bench Pro, image-based repo tasks (`RepoPatchEnvironment`, such as MiMo), Harbor
   tasks and BigCodeBench run the answer's code next to the tests. There the sandbox, the
   test-infrastructure guard and a fresh grading sandbox do the isolating, and the reward
@@ -288,7 +289,7 @@ The same pages, with search, are at [deepgym.io/docs](https://deepgym.io/docs).
 |---|---|
 | Start here | [Core concepts][concepts] (how a run moves through environment, sandbox, verifier and trainer), [examples][examples] (every integration and workflow as code), [CLI reference][cli] (every `deepgym` command and its main flags) |
 | Environments | [Built-ins][built-ins], [importers][importers], [sessions][sessions], [computer use][computer-use] |
-| Authoring | [New, check, qa][authoring], [verifiers][verifiers], [the QA gate][qa-gate], [approvals][approvals] |
+| Authoring | [New, check, qa][authoring], [verifiers][verifiers], [verifier isolation][isolation], [the QA gate][qa-gate], [approvals][approvals] |
 | Training | [The reward contract][reward-contract], [rubric judge][rubric], [verl][verl], [TRL][trl], [OpenRLHF][openrlhf], [Axolotl][axolotl], [lm-eval][lm-eval] |
 | Running | [Sandboxes][sandboxes], [agents][agents], [DeepGym UI][ui], [API server][api-server] |
 | Traces and data | [Record and export][traces], [compare][compare], [scanners][scan-traces], [datasets][datasets], [labels][labels], [review queues][review-queues] |
@@ -326,6 +327,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [agents]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/agent-harnesses.md
 [authoring]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/new-check-qa.md
 [verifiers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifiers.md
+[isolation]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifier-isolation.md
 [qa-gate]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md
 [approvals]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/approvals.md
 [verl]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/training/verl.md

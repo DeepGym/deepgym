@@ -1,0 +1,115 @@
+# How verifier isolation works
+
+A solution comes from a policy you don't trust, so the verifier (the judge) never runs it
+in its own process. This page shows the boundary: what crosses it, what each backend does
+to hold it, which reward hacks it blocks, and how a slow or broken solution is scored. For
+the helpers themselves see [write a verifier](verifiers.md); for provider setup see
+[sandboxes](../sandboxes.md).
+
+## Two processes, one protocol
+
+The judge materializes the verifier and the solution in separate directories of the run and
+starts the solution as a separate process through `deepgym_solution`. Every `load_solution`
+call goes over a pipe as JSON: the call name, its arguments, and a marker for each value the
+solution sends back. The judge's own stdout carries the protocol verdict; the solution's
+stdout never reaches it.
+
+```mermaid
+flowchart LR
+  subgraph judge["Judge process"]
+    verifier["verifier.py"] --> proxy["deepgym_solution proxy"]
+  end
+  subgraph solution["Solution process"]
+    code["solution.py"]
+  end
+  proxy -- "call: name + plain data" --> code
+  code -- "result: plain data or handle" --> proxy
+  code -. "cannot read" .-> files[("judge files<br/>test_cases.json")]
+  code -. "cannot write" .-> verdict["judge stdout<br/>(the verdict)"]
+```
+
+## What crosses the boundary
+
+- **Plain data only**: `None`, `bool`, `int`, `float`, `str`, `bytes`, `list`, `tuple`,
+  `set`, `frozenset` and `dict`. Any other object the solution returns reaches the judge as
+  an opaque handle, not as the object, so the judge's comparison never runs the solution's
+  code.
+- **The judge's files stay behind**: a solution reads its own directory and the runtime next
+  to it, plus the directories a `run_solution` call is given as `cwd`, not the judge's files.
+- **deepgym stays hidden**: every deepgym package on the solution's import path is replaced
+  by a stub that raises `ImportError`, so imported helpers can't reach the judge's code.
+- **Time counts as the solution's** from the first `load_solution` or `solution_source`
+  call: a case that hangs in the solution is a solution timeout, not a verifier bug.
+
+## What each backend does
+
+| Backend | The solution gets |
+|---|---|
+| Daytona, Modal, E2B, Docker, Apple container | A separate unprivileged user, never the judge's, with every capability dropped, `no-new-privs`, and, where the sandbox supports it, its own network namespace with loopback only. It can't read the judge's files. |
+| `local` on macOS | `sandbox-exec`: no network, read access to the operating system, the Python installation and this run's own directories only, and no forking. |
+| `local` on Linux | `bwrap`: the same read set bound read-only into a fresh root, `--unshare-all`, so no network and no access to the host's processes or sockets. |
+| `local` with no sandbox | Refused with `SandboxError` unless `DEEPGYM_ALLOW_UNSANDBOXED=1` is set; the solution can then read every file you can, and the run records that. |
+
+With a sandbox provider the solution runs as the solver user, never as root and never as the
+judge's uid, and the ids are checked before anything starts. Files the verifier shares are
+handed over with `O_NOFOLLOW` walks, so a symlink swapped in mid-walk isn't followed into a
+judge-owned file.
+
+`bwrap` builds a fresh root: only the read trees are bound (read-only), `/proc` and `/dev`
+are new, and the run's own directory is the only writable path. `sandbox-exec` denies reads
+of `/` and then allows the same set, denies writes outside the run's directories, denies
+`mach-lookup`, AppleEvents and signals to processes outside the sandbox, and denies
+`process-fork` because without a separate user nothing contains a child that calls
+`setsid()`. The macOS profile runs the solution as the same user, so it can still read this
+process's own environment (with the provider keys in it) through `KERN_PROCARGS2`; a local
+run warns once when that environment holds secret-looking names, and a sandbox provider or
+Linux is the answer for untrusted code.
+
+Both local backends start the solution with an empty environment (`env -i`) and `HOME` and
+`TMPDIR` set to its own run directory, so the judge's variables aren't in it.
+
+Locally, each run gets its own directory under a hidden runs root, removed with the process.
+Sibling runs in a batch can't read each other's verifiers, solutions or scratch. On macOS the
+user's home, other runs' temporary files, mounted volumes and daemon sockets are unreadable,
+and Homebrew's service data directories are hidden again behind the trees Python links
+against. `local_isolation_kind()` reports which local sandbox is in use (`macos`, `bwrap`,
+`none`).
+
+There is one deliberate exception. A verifier that runs code in-process, such as a mutation
+test, can be confined with the whole run inside a single sandbox (`--confine`). The host is
+then protected from everything in the run, but the solution inside it can still read the
+judge's files, so this mode is for code that isn't adversarial.
+
+## Which reward hacks this blocks
+
+- **A fake score line**: the solution's stdout is not the verdict channel, and only the
+  judge's last JSON line counts.
+- **Patching the verifier**: the solution never imports or edits the judge's module; the
+  process is separate and its files are unreadable.
+- **An object that equals everything**: comparison happens in the judge, on plain data, so a
+  solution's `__eq__` can't make a failed case pass.
+- **Reading the expected answers**: test cases live in the judge's directory, and only the
+  directories the verifier shares are readable.
+- **Breaking the verifier to dodge the score**: whatever a call does (raise, exit, hang,
+  return garbage) reaches the verifier as a `SolutionError` and scores 0. A verifier that
+  can't judge raises instead, so the run has no verdict rather than a free pass.
+
+## Timeouts and partial credit
+
+- `case_timeout` (default 10 s) bounds each call; a `with case_timeout(seconds):` block
+  gives its calls a longer limit.
+- The run's `timeout` (default 30 s) and the solution-load limit (30 s) bound the whole
+  thing. A case that runs out raises a `SolutionError` that is also a `TimeoutError`.
+- Catch that error per case to keep partial credit: the other cases still score. Uncaught,
+  it ends the run as a judged 0 with `error_type` `solution_timeout`.
+- A verifier error (exit 2) before the solution's output is in play ends the run with no
+  verdict; the same failure after that point is a judged 0, so a solution can't turn its own
+  crash into a masked run.
+
+## Where this is tested
+
+`tests/test_isolation.py` covers the claims above: the reward-hack cases, that a local
+sandbox reads nothing a user or another process wrote, that every deepgym copy on the path
+stays hidden, that a run with no sandbox refuses unless allowed, the timeout and
+`SolutionError` classification, and the sandbox rules that refuse to run the solution as
+root or as the judge.

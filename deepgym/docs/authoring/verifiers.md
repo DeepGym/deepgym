@@ -78,6 +78,9 @@ makes the whole run a judged 0.
 
 ## Isolation
 
+See [how verifier isolation works](verifier-isolation.md) for the boundary diagram, what each
+backend guarantees and which reward hacks it blocks.
+
 - **Sandboxes (Daytona, Modal, E2B, Docker, Apple container):** the solution runs as a
   separate Linux user that can't read the judge's files, touch the judge's process, or
   write to its output, with no network.

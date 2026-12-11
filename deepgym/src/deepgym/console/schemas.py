@@ -31,7 +31,7 @@ from deepgym.traces import Trace, Usage
 from deepgym.traces.export import ExportFormat
 from deepgym.traces.schema import Usd
 
-RunMode = Literal['local', 'daytona', 'auto', 'apple', 'docker', 'modal', 'e2b']
+RunMode = Literal['local', 'daytona', 'auto', 'apple', 'docker', 'modal', 'e2b', 'floo']
 RunStatus = Literal['queued', 'running', 'completed', 'failed']
 EnvKind = Literal['single-turn', 'multi-turn', 'computer-use']
 EpisodeVerdict = Literal['passed', 'failed', 'no_verdict', 'unscored']

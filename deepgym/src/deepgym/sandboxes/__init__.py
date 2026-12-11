@@ -22,8 +22,8 @@ from deepgym.sandboxes.protocol import (
     SandboxTimeoutError,
 )
 
-Provider = Literal['apple', 'docker', 'modal', 'e2b']
-PROVIDERS: tuple[Provider, ...] = ('apple', 'docker', 'modal', 'e2b')
+Provider = Literal['apple', 'docker', 'modal', 'e2b', 'floo']
+PROVIDERS: tuple[Provider, ...] = ('apple', 'docker', 'modal', 'e2b', 'floo')
 
 __all__ = [
     'PROVIDERS',
@@ -64,6 +64,10 @@ def sandbox_class(provider: Provider) -> type[Sandbox]:
             from deepgym.sandboxes.e2b import E2BSandbox
 
             return E2BSandbox
+        case 'floo':
+            from deepgym.sandboxes.floo import FlooSandbox
+
+            return FlooSandbox
     raise DeepGymError(f'Unknown sandbox provider {provider!r}; choose from {PROVIDERS}')
 
 
@@ -76,14 +80,14 @@ def open_sandbox(
         provider: Which provider to use.
         image: :attr:`~deepgym.models.Environment.image`, or None for the provider's default.
         egress: Hostnames the sandbox may reach over TLS on port 443, for a session whose
-            CLI agent calls its model provider. Modal and E2B allow these and block
+            CLI agent calls its model provider. Modal, E2B and Floo allow these and block
             everything else. The container CLIs take no allowlist: Apple containers always
             have a network and Docker containers never do.
 
     Raises:
         SandboxError: If the sandbox can't be started.
     """
-    if egress and provider in ('modal', 'e2b'):
+    if egress and provider in ('modal', 'e2b', 'floo'):
         return sandbox_class(provider)(image, egress)
     return sandbox_class(provider)(image)
 

@@ -353,7 +353,7 @@ def test_unknown_provider_is_rejected() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Modal and E2B, against stand-ins for their SDKs
+# Modal, Floo and E2B, against stand-ins for their SDKs
 # ---------------------------------------------------------------------------
 
 
@@ -420,6 +420,66 @@ def test_modal_blocks_network_and_maps_results(monkeypatch: pytest.MonkeyPatch) 
 
     box._sandbox.terminate = refuse
     assert box.delete() is False
+
+
+def test_floo_blocks_network_and_maps_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    created: dict = {}
+
+    class Process:
+        stdout = types.SimpleNamespace(read=lambda: 'out')
+        stderr = types.SimpleNamespace(read=lambda: 'err')
+
+        def wait(self) -> int:
+            return 3
+
+    class Sandbox:
+        object_id = 'sb-1'
+        filesystem = types.SimpleNamespace(write_bytes=lambda data, path: created.update(w=path))
+
+        @staticmethod
+        def create(*args: str, **kwargs: object) -> 'Sandbox':
+            created.update(args=args, **kwargs)
+            return Sandbox()
+
+        def exec(self, *args: str, **kwargs: object) -> Process:
+            created.setdefault('execs', []).append(args)
+            return Process()
+
+        def poll(self) -> None:
+            return None
+
+        def terminate(self) -> None:
+            created['terminated'] = True
+
+    _install(monkeypatch, 'floo_sandbox', {
+        'App': types.SimpleNamespace(lookup=lambda name, create_if_missing: name),
+        'Image': types.SimpleNamespace(
+            debian_slim=lambda python_version: 'image', from_registry=lambda tag: f'reg:{tag}'
+        ),
+        'Sandbox': Sandbox,
+        'Error': Exception,
+    })  # fmt: skip
+    monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.floo.sandbox', raising=False)
+    module = importlib.import_module('deepgym.sandboxes.floo.sandbox')
+
+    box = module.FlooSandbox()
+    # No entrypoint command: a Floo sandbox lives until its timeout or delete().
+    assert created['args'] == () and created['block_network'] is True
+    assert created['outbound_domain_allowlist'] is None and created['image'] == 'image'
+    assert box.network_blocked is True and box.id == 'sb-1'
+    assert box.exec('false') == ExecResult(3, 'outerr')
+    box.upload(b'x', '/a/b/c.txt')
+    assert box.delete() is True
+    assert created['execs'][-1][:2] == ('/bin/sh', '-c')
+    assert 'mkdir -p /a/b' in created['execs'][-1][2]
+    assert created['w'] == '/a/b/c.txt' and created['terminated']
+    registry = module.FlooSandbox('python:3.11-slim', egress=('api.example.com',))
+    assert created['image'] == 'reg:python:3.11-slim'
+    assert created['block_network'] is False
+    assert created['outbound_domain_allowlist'] == ['api.example.com']
+    assert registry.network_blocked is False
+    for booted, name in ((box.booted_image(), None), (registry.booted_image(), 'python:3.11-slim')):
+        assert (booted.name, booted.digest) == (name, None) and booted.unavailable
 
 
 def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatch) -> None:

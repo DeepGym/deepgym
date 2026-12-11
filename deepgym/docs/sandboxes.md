@@ -22,6 +22,7 @@ dg = DeepGym(mode='docker')
 | `daytona` | A Daytona sandbox, cloud or self-hosted | `pip install "deepgym[daytona]"`, then `DAYTONA_API_KEY` (see below) |
 | `modal` | A Modal sandbox with no network | `pip install "deepgym[modal]"`, then `modal token set` |
 | `e2b` | An E2B sandbox with no network | `pip install "deepgym[e2b]"`, then `E2B_API_KEY` |
+| `floo` | A Floo sandbox with no network | `pip install "deepgym[floo]"`, then `FLOO_API_KEY` |
 | `auto` (default) | Daytona when `DAYTONA_API_KEY` is set, otherwise `local` | |
 
 - `auto` also falls back to `local`, with only a warning, if `DAYTONA_API_KEY` is set but
@@ -32,7 +33,7 @@ dg = DeepGym(mode='docker')
 - Desktop (computer-use) environments, OSWorld included, need Daytona, and so do
   [Windows desktops](environments/computer-use.md#windows-desktops).
 - SWE-bench Pro and Terminal-Bench 2.0 need a sandbox with network, such as Daytona:
-  Docker, Modal and E2B sandboxes never have one (see
+  Docker, Modal, E2B and Floo sandboxes never have one (see
   [importers](environments/importers.md)).
 - A provider that isn't ready fails fast: the Docker or Apple CLI not running, or the
   provider's SDK not installed.
@@ -79,12 +80,12 @@ one for anything shared or untrusted.
   program in one. E2B ends every template build by opening `/usr/local` to every user, so
   each E2B sandbox takes group and other write access off `/usr/local` and those folders
   as it boots. A program on the PATH that another user owns is still refused.
-- **Network:** Docker, Modal and E2B take the whole sandbox offline. Apple container
+- **Network:** Docker, Modal, E2B and Floo take the whole sandbox offline. Apple container
   doesn't block egress, and Daytona, though it blocks the network, serves its toolbox API
   (run any command as its sudoer) on loopback, so on both DeepGym gives untrusted code its
   own offline network namespace; that needs util-linux in the image, and a judge run fails
   rather than run online without it. A session whose environment sets
-  `cli_provider_egress` is the one exception on Modal and E2B: the provider then allows
+  `cli_provider_egress` is the one exception on Modal, E2B and Floo: the provider then allows
   only the model API hosts, and untrusted code gets the same offline namespace (see
   [agents](agent-harnesses.md#cli-isolation-and-its-exposure)).
 - **Locally:** the answer runs under `sandbox-exec` (macOS) or `bwrap` (Linux) and can
@@ -124,7 +125,7 @@ from deepgym import Environment
 env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
 ```
 
-- Docker, Apple container, Modal and Daytona pull it from a registry; E2B treats it as a
+- Docker, Apple container, Modal, Floo and Daytona pull it from a registry; E2B treats it as a
   template id. On Daytona a `snapshot` wins.
 - The image must run as root and have python3, bash, useradd and util-linux (setpriv,
   unshare, nsenter, mount). The official `python` images do; plain `debian` and `ubuntu`

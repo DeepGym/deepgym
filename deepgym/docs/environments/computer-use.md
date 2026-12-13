@@ -2,7 +2,7 @@
 
 This page covers desktop environments: how an episode runs, the actions an agent can
 take, seeded variants, how verifiers score the result, and how the desktop is locked
-down. For Linux, install `deepgym[e2b]` and set `E2B_API_KEY`, or install
+down. For Linux, install `deepgym[e2b-desktop]` and set `E2B_API_KEY`, or install
 `deepgym[daytona]` and set `DAYTONA_API_KEY`. Choose the provider explicitly.
 On a backend without a desktop, `Session.start` raises `IncompatibleTaskError`
 (`incompatible_task`, no verdict). [Windows desktops](#windows-desktops) need Daytona.
@@ -43,11 +43,12 @@ Google Chrome and curl. Closing the session deletes the sandbox.
 
 The agent's own user runs the display, the session and the input tools on E2B, so the agent
 can break them, as an administrator can break a [Windows desktop](#windows-desktops). A
-click, key or screenshot whose command fails or doesn't finish in time follows the Windows
-rule: no verdict in the agent's first step, and its judged 0 (`desktop_action_failure`)
-once it has acted, which the difficulty gate of `deepgym screen` counts as unknown. One
-`type` action has to finish within the step timeout: xdotool waits 12 ms per key, so that
-is about 2,500 characters at the default 30 seconds (`timeout_per_step`).
+click, key or screenshot whose command fails or doesn't finish in time, and a screenshot that
+prints no whole PNG, follow the Windows rule: no verdict in the agent's first step, and its
+judged 0 (`desktop_action_failure`) once it has acted, which the difficulty gate of
+`deepgym screen` counts as unknown. One `type` action has to finish within the step timeout:
+xdotool waits 12 ms per key, so that is about 2,500 characters at the default 30 seconds
+(`timeout_per_step`).
 
 ## Actions
 
@@ -195,8 +196,8 @@ that, as on Linux, where a desktop call reads no record. After it:
 - An eviction that Daytona's own records show stays the provider's, with no verdict, as on
   Linux.
 
-That provider rule is stricter than Linux, whose agent user can't reach Daytona's toolbox,
-and should be revisited if the desktop ever runs as a standard user.
+That provider rule is stricter than the Linux desktop on Daytona, whose agent user can't
+reach Daytona's toolbox, and should be revisited if the desktop ever runs as a standard user.
 
 Known limit: the final verifier runs on Linux, so it can't use Windows or a Windows app to
 judge the work. A check that has to open the saved file in the app that made it, or run that

@@ -1,6 +1,7 @@
 """Linux desktop sessions on a stand-in E2B SDK."""
 
 import base64
+import re
 import shlex
 import subprocess
 import sys
@@ -13,6 +14,11 @@ from deepgym import Action, ComputerUseEnvironment, DeepGym, MultiTurnEnvironmen
 from deepgym.exceptions import ActionError, DeepGymError, IncompatibleTaskError, SandboxError
 from deepgym.sandboxes import TRUSTED_PATH
 from tests.test_sandboxes import _LOCKED, FakeSandbox, _install, provider_box
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
 
 Desktop = tuple[DeepGym, FakeSandbox, dict[str, object]]
 
@@ -194,9 +200,19 @@ def test_a_missing_desktop_sdk_is_named_and_creates_no_sandbox(
     dg, fake, created = desktop
     for name in ('e2b_desktop', 'e2b_desktop.main'):
         monkeypatch.setitem(sys.modules, name, None)
-    with pytest.raises(DeepGymError, match=r"E2B desktops need pip install 'deepgym\[e2b\]'"):
+    with pytest.raises(DeepGymError, match=r"need pip install 'deepgym\[e2b-desktop\]'"):
         dg.session(ComputerUseEnvironment(task='t'))
     assert not created and not fake.commands
+
+
+def test_only_the_desktop_extra_installs_the_desktop_sdk() -> None:
+    """Code sandboxes install without the desktop SDK and the pillow, requests and urllib3 it
+    brings; the extra the missing-SDK message names installs both SDKs."""
+    pyproject = Path(__file__).resolve().parents[1] / 'pyproject.toml'
+    groups = tomllib.loads(pyproject.read_text('utf-8'))['project']['optional-dependencies']
+    extras = {name: {re.split('[<>=;]', s)[0] for s in specs} for name, specs in groups.items()}
+    assert 'e2b-desktop' not in extras['e2b']
+    assert {'e2b', 'e2b-desktop'} <= extras['e2b-desktop'] & extras['all']
 
 
 def test_boot_seals_programs_linked_from_the_desktop_path(

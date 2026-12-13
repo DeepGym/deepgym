@@ -175,26 +175,26 @@ class DaytonaDesktop:
     def _dispatch(self, action: Action, *, timeout: float | None = None) -> None:
         mouse = self._box.computer_use.mouse
         keyboard = self._box.computer_use.keyboard
-        deadline = self._deadline(timeout)
+        limit = self._deadline(timeout)
         match action.action_type:
             case 'click':
-                mouse.click(action.x, action.y, request_timeout=deadline)
+                mouse.click(action.x, action.y, request_timeout=limit)
             case 'double_click':
-                mouse.click(action.x, action.y, double=True, request_timeout=deadline)
+                mouse.click(action.x, action.y, double=True, request_timeout=limit)
             case 'right_click':
-                mouse.click(action.x, action.y, button='right', request_timeout=deadline)
+                mouse.click(action.x, action.y, button='right', request_timeout=limit)
             case 'move':
-                mouse.move(action.x, action.y, request_timeout=deadline)
+                mouse.move(action.x, action.y, request_timeout=limit)
             case 'drag':
-                mouse.drag(action.x, action.y, action.to_x, action.to_y, request_timeout=deadline)
+                mouse.drag(action.x, action.y, action.to_x, action.to_y, request_timeout=limit)
             case 'scroll':
                 mouse.scroll(
-                    action.x, action.y, action.content, action.amount, request_timeout=deadline
+                    action.x, action.y, action.content, action.amount, request_timeout=limit
                 )
             case 'type':
-                keyboard.type(action.content, request_timeout=deadline)
+                keyboard.type(action.content, request_timeout=limit)
             case 'key':
-                keyboard.hotkey(action.content, request_timeout=deadline)
+                keyboard.hotkey(action.content, request_timeout=limit)
 
     def screenshot(self, *, timeout: float | None = None) -> str:
         """Return a full-resolution PNG so pixel coordinates match click targets.

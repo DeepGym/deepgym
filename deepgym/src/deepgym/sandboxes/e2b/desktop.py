@@ -12,12 +12,7 @@ from collections.abc import Callable
 
 from e2b_desktop.main import KEYS, Sandbox
 
-from deepgym.exceptions import (
-    ActionError,
-    AgentReachableError,
-    SandboxError,
-    SandboxUnreachableError,
-)
+from deepgym.exceptions import ActionError, AgentReachableError, SandboxUnreachableError
 from deepgym.models import Action, decode_screenshot
 from deepgym.sandboxes.desktop import DISPLAY, LOCKED, SESSION_PATH, confirm, deadline, lockdown
 from deepgym.sandboxes.protocol import ExecResult, SandboxTimeoutError
@@ -96,13 +91,32 @@ def _input(action: Action) -> str:
     return shlex.join(['xdotool', *args])
 
 
+def _png(output: str) -> str:
+    """Return the base64 PNG a screenshot printed.
+
+    Raises:
+        SandboxUnreachableError: If it isn't one whole PNG: scrot exited 0 but the capture
+            was cut short, or a line it wrote to stderr follows it, as E2B returns a
+            command's stdout and then its stderr.
+    """
+    encoded = output.strip()
+    try:
+        data = decode_screenshot(encoded)
+    except binascii.Error as exc:
+        raise SandboxUnreachableError('Invalid E2B screenshot encoding') from exc
+    if not data.startswith(b'\x89PNG\r\n\x1a\n') or not data.endswith(b'IEND\xaeB`\x82'):
+        raise SandboxUnreachableError('Missing or incomplete E2B screenshot')
+    return encoded
+
+
 class E2BDesktop:
     """Run X, Xfce, screenshots and input as the agent, without a VNC server.
 
     The agent's own user runs the display, so the agent can break it, as an administrator can
-    break a Windows desktop. So a display command that fails or outruns its deadline raises an
-    :class:`~deepgym.exceptions.AgentReachableError`, as a Windows desktop call does: no
-    verdict until the agent has acted, and its judged 0 (``desktop_action_failure``) after.
+    break a Windows desktop. So a display command that fails or outruns its deadline, or a
+    screenshot that prints no whole PNG, raises an :class:`~deepgym.exceptions.AgentReachableError`,
+    as a Windows desktop call does: no verdict until the agent has acted, and its judged 0
+    (``desktop_action_failure``) after.
     """
 
     default_template = Sandbox.default_template
@@ -123,13 +137,14 @@ class E2BDesktop:
         )
         confirm('startup', as_root(self._agent + shlex.quote(_START), self._start_timeout))
 
-    def _run(self, command: str, timeout: float | None) -> str:
-        """Run *command* as the agent on its display; return what it printed.
+    def _run(self, command: str, timeout: float | None, read: Callable[[str], str] = str) -> str:
+        """Run *command* as the agent on its display; return what *read* makes of its output.
 
         Raises:
-            AgentReachableError: If it fails or outruns its deadline, chained to a
-                :class:`~deepgym.exceptions.SandboxUnreachableError`: the display gave no
-                answer, as a Windows drag that outruns its deadline gives none.
+            AgentReachableError: If it fails, outruns its deadline or prints what *read*
+                refuses, chained to a :class:`~deepgym.exceptions.SandboxUnreachableError`:
+                the display gave no answer, or none to trust, as a Windows drag that outruns
+                its deadline gives none.
         """
         limit = deadline(timeout, self._action_timeout)
         try:
@@ -139,9 +154,9 @@ class E2BDesktop:
                 raise SandboxUnreachableError(f'E2B desktop gave no answer in {limit}s') from exc
             if result.exit_code:
                 raise SandboxUnreachableError(f'E2B desktop command failed: {result.output}')
+            return read(result.output)
         except SandboxUnreachableError as exc:
             raise AgentReachableError(str(exc)) from exc
-        return result.output
 
     def act(self, action: Action, *, timeout: float | None = None) -> None:
         """Send one mouse or keyboard action on the session display."""
@@ -149,11 +164,4 @@ class E2BDesktop:
 
     def screenshot(self, *, timeout: float | None = None) -> str:
         """Return a full-resolution base64 PNG and reject an incomplete capture."""
-        encoded = self._run(_SCREENSHOT, timeout).strip()
-        try:
-            data = decode_screenshot(encoded)
-        except binascii.Error as exc:
-            raise SandboxError('Invalid E2B screenshot encoding') from exc
-        if not data.startswith(b'\x89PNG\r\n\x1a\n') or not data.endswith(b'IEND\xaeB`\x82'):
-            raise SandboxError('Missing or incomplete E2B screenshot')
-        return encoded
+        return self._run(_SCREENSHOT, timeout, _png)

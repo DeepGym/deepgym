@@ -105,11 +105,11 @@ class WindowsBackend:
       can be built or checked here without a live Windows sandbox. So once the agent acted
       (``Session._acted``, Linux's rule), a provider failure under a click, key or
       screenshot (``desktop_action_failure``) or the capture (``capture_provider_failure``)
-      is its judged 0, where Linux gives it no verdict, and so is one under the restore,
-      whose archive is the agent's; an eviction Daytona records, and the grader's own
-      failures, stay as on Linux. Stricter than Linux, whose agent user can't reach the
-      toolbox: revisit it if the desktop ever runs as a standard user. ``deepgym screen``
-      counts both kinds as unknown, not as a miss.
+      is its judged 0, where the Linux desktop on Daytona gives it no verdict, and so is one
+      under the restore, whose archive is the agent's; an eviction Daytona records, and the
+      grader's own failures, stay as on Linux. Stricter than the Linux desktop on Daytona,
+      whose agent user can't reach the toolbox: revisit it if the desktop ever runs as a
+      standard user. ``deepgym screen`` counts both kinds as unknown, not as a miss.
     * A locked-down desktop: terminals, Run and PowerShell stay one click away.
     * A loopback-only network namespace around the agent: Daytona's ``network_block_all`` is
       the only network boundary. If Daytona keeps it inside the VM, the administrator agent

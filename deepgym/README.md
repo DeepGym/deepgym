@@ -285,6 +285,7 @@ The rules are in [the reward contract][reward-contract], [the QA gate][qa-gate] 
 | Extra | Adds |
 |---|---|
 | `deepgym[daytona]`, `deepgym[modal]`, `deepgym[e2b]` | Those sandbox providers |
+| `deepgym[e2b-desktop]` | Linux desktops on E2B |
 | `deepgym[server]` | `deepgym serve` and the DeepGym UI (`deepgym console`) |
 | `deepgym[hf]` | Hugging Face Hub sharing and dataset loaders |
 | `deepgym[lm_eval]` | lm-evaluation-harness tasks |

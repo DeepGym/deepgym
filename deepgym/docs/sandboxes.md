@@ -29,7 +29,8 @@ dg = DeepGym(mode='docker')
 - `local` is for development. SWE-bench Pro, image-based repo tasks
   (`RepoPatchEnvironment`), Harbor (terminal) and CyberGym artifact tasks refuse it and
   raise `SandboxError`, and a local session runs the agent's actions without isolation.
-- [Linux desktops](environments/computer-use.md) run on E2B or Daytona.
+- [Linux desktops](environments/computer-use.md) run on E2B, with
+  `pip install "deepgym[e2b-desktop]"`, or on Daytona.
   [Windows desktops](environments/computer-use.md#windows-desktops) need Daytona.
 - SWE-bench Pro and Terminal-Bench 2.0 need a sandbox with network, such as Daytona:
   Docker, Modal and E2B sandboxes never have one (see

@@ -30,6 +30,18 @@ DeepGym scores that `return -1` at 0, runs each answer apart from the verifier w
 task allows, and gives a run no verdict when the infrastructure failed rather than the
 policy, so you can keep that run out of training.
 
+## A gym built by an agent
+
+The DeepGym UI shows a gym that Codex built from the python-slugify source with
+[`deepgym build`][build-with-an-agent], next to its QA gate: the reference solution scores
+1.00 on all 31 cases, while an empty answer and five shortcut answers score 0.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DeepGym/deepgym/main/deepgym/docs/images/build-qa-gate-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DeepGym/deepgym/main/deepgym/docs/images/build-qa-gate-light.png">
+  <img alt="The DeepGym UI with a gym that Codex built from python-slugify: the gym's files, its task and a passed QA gate" src="https://raw.githubusercontent.com/DeepGym/deepgym/main/deepgym/docs/images/build-qa-gate-light.png">
+</picture>
+
 ## Install
 
 ```bash
@@ -328,6 +340,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [verifiers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifiers.md
 [qa-gate]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md
 [approvals]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/approvals.md
+[build-with-an-agent]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/build-with-an-agent.md
 [verl]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/training/verl.md
 [trl]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/training/trl.md
 [openrlhf]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/training/openrlhf.md

@@ -92,6 +92,13 @@ def test_a_field_that_takes_only_deepgyms_values_keeps_one_and_hides_any_other(
         )
 
 
+def test_an_empty_value_in_a_field_that_takes_only_deepgyms_values_is_written_empty() -> None:
+    # It holds nothing to hide: never the mark, nor one of DeepGym's values in its place.
+    for model, name, _ in ALLOWED_FIELDS:
+        event = _at(_paths()[model], {name: ''})
+        assert redacted_event(event, redactor(())) == event, name
+
+
 def test_every_field_name_found_as_a_value_stays_a_key():
     names = {name for model in _models() for name in _fields(model)}
     # Known secrets as short as a name are replaced wherever a string is redacted.

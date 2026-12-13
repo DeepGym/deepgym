@@ -167,7 +167,7 @@ def build(
         workspace=str(workspace),
         started_at=datetime.now(timezone.utc),
     )
-    with BuildLog.start(record) as log:
+    with BuildLog.start(record, scrub) as log:
         session = Session(log, scrub) if headless else None
         # The history copy lives only while the CLI runs. The sandboxed CLI cannot reach a QA
         # backend, so in both modes its QA requests go to this process through the channel.

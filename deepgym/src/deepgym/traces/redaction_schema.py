@@ -89,8 +89,9 @@ _ALLOWED = {
     (_Metadata, 'reasoning_effort'): frozenset(REASONING_EFFORTS),
     (_Metadata, 'version_source'): frozenset({VERSION_SOURCE}),
 }
-"""Kept when DeepGym defines the value, else replaced whole: a grade's error type, which
-decides its verdict (so a trace reads back the verdict graded), and a CLI step's labels."""
+"""Kept when DeepGym defines the value or it is empty, else replaced whole: a grade's error
+type, which decides its verdict (so a trace reads back the verdict graded), and a CLI step's
+labels."""
 
 _Kind = type[BaseModel] | Literal['kept', 'text', 'data', 'payload', 'allowed']
 """What a value in an event is: a model, kept, a text, data, payload data, or allowed."""

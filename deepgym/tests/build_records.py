@@ -11,6 +11,7 @@ from pydantic import JsonValue
 from deepgym.factory.build_record import BuildRecord
 from deepgym.factory.build_store import BuildLog, new_build_id
 from deepgym.qa.report import QACheck, QAReport, QAStatus
+from deepgym.redaction import redactor
 
 HALF_EMOJI = '\ud83d'
 """What an agent CLI prints when it cuts its output inside an emoji."""
@@ -59,7 +60,7 @@ def a_report(status: QAStatus, *more: str, score: float | None = None) -> QARepo
 
 def a_build(outcome: QAReport | BaseException, *events: JsonValue, **fields: object) -> BuildRecord:
     """Store a build that printed *events* and ended with *outcome*; return its record."""
-    log = BuildLog.start(a_record(**fields))
+    log = BuildLog.start(a_record(**fields), redactor(()))
     for event in events:
         log.event(event)
     if isinstance(outcome, QAReport):

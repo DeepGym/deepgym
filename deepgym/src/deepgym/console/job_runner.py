@@ -22,7 +22,7 @@ from deepgym.console.schemas import JobCreate, JobSummary
 from deepgym.core import DeepGym
 from deepgym.exceptions import error_type_for
 from deepgym.models import Environment, MultiTurnEnvironment, RunResult
-from deepgym.traces import AgentMeta, Trace, write_trace
+from deepgym.traces import AgentMeta, Trace, TracedSession, write_trace
 from deepgym.traces.completion import grade_and_trace
 
 logger = logging.getLogger(__name__)
@@ -39,10 +39,11 @@ class _TracedError(Exception):
     """An error a session episode raised once its trace began: as it was raised (``raised``)
     and, for ``str()``, as the trace holds it, redacted with all the episode showed before.
     When the trace holds no error (its close raised once the episode was done, say),
-    ``str()`` is the raised error's own text, which :meth:`JobStore.fail` redacts."""
+    ``str()`` is the raised error's own text, redacted the same way."""
 
-    def __init__(self, raised: Exception, said: str | None) -> None:
-        super().__init__(str(raised) if said is None else said)
+    def __init__(self, raised: Exception, traced: TracedSession) -> None:
+        said = traced.trace.error
+        super().__init__(traced.redact_error(str(raised)) if said is None else said)
         self.raised = raised
 
 
@@ -98,8 +99,8 @@ class JobRunner:
                 outcome = self._episode(key, spec, dg, env, agent)
         except Exception as exc:  # Recorded on the episode; the pool would otherwise drop it.
             raised = exc.raised if isinstance(exc, _TracedError) else exc
-            logger.warning('Job episode %s failed: %s', key, raised)
-            self._jobs.fail(key, error_type_for(raised), str(exc), elapsed_ms(start))
+            error = self._jobs.fail(key, error_type_for(raised), str(exc), elapsed_ms(start))
+            logger.warning('Job episode %s failed: %s', key, error)
             return
         self._jobs.complete(key, *outcome, elapsed_ms(start))
 
@@ -112,10 +113,11 @@ class JobRunner:
         agent: AgentMeta,
     ) -> Outcome:
         """Drive one traced session with the job's harness, then grade it. Whether it ends
-        or raises, the episode keeps what its trace counted, and an error it raises is kept
-        as the trace holds it when the trace holds one (see :class:`_TracedError`). One that
-        got no session, such as one whose sandbox never started, is recorded as having asked
-        no model anything."""
+        or raises, the episode keeps what its trace counted, and its error, its agent's as it
+        stopped or one it raised, is kept as hidden as the trace holds it, or would: redacted
+        with all the episode showed (see :class:`_TracedError`). One that got no session,
+        such as one whose sandbox never started, is recorded as having asked no model
+        anything."""
         budget = Budget(
             max_turns=spec.max_turns, max_seconds=spec.max_seconds, max_cost_usd=spec.max_cost_usd
         )
@@ -133,8 +135,9 @@ class JobRunner:
                 finally:
                     self._record_totals(key, traced.trace)
         except Exception as exc:
-            raise _TracedError(exc, traced.trace.error) from exc
-        return grade, result.termination_reason, result.error
+            raise _TracedError(exc, traced) from exc
+        error = None if result.error is None else traced.redact_error(result.error)
+        return grade, result.termination_reason, error
 
     def _attempt(
         self,

@@ -186,14 +186,15 @@ class JobStore:
                 (*verdict_columns(grade), termination, error, duration_ms, utc_now(), *key),
             )
 
-    def fail(self, key: EpisodeKey, error_type: str, error: str, duration_ms: float) -> None:
-        """Record an episode that raised before it was graded, its error redacted: no verdict."""
+    def fail(self, key: EpisodeKey, error_type: str, error: str, duration_ms: float) -> str:
+        """Record an episode that raised before grading: no verdict. Return its error, redacted."""
         with connect(self._path) as conn:
             conn.execute(
                 "UPDATE job_episodes SET status = 'failed', error_type = ?, error = ?, "
                 f'duration_ms = ?, finished_at = ? WHERE {_KEY}',
-                (error_type, redact_error(error), duration_ms, utc_now(), *key),
+                (error_type, stored := redact_error(error), duration_ms, utc_now(), *key),
             )
+        return stored
 
     def cancel(self, job_id: str) -> JobSummary | None:
         """Cancel a job's queued episodes; those already running finish.
@@ -226,13 +227,12 @@ class JobStore:
         # ponytail: assumes one console process per database file, as RunStore does.
         with connect(self._path) as conn:
             conn.execute(f"UPDATE job_episodes SET {_NO_MODEL_CALL} WHERE status = 'queued'")
-            cursor = conn.execute(
+            return conn.execute(
                 "UPDATE job_episodes SET status = 'failed', error_type = 'interrupted', "
                 "error = 'The DeepGym UI stopped before this episode finished.', finished_at = ? "
                 "WHERE status IN ('queued', 'running')",
                 (utc_now(),),
-            )
-            return cursor.rowcount
+            ).rowcount
 
     def page(self, offset: int, limit: int | None) -> JobPage:
         """Return one page of jobs, newest first, with the total count.

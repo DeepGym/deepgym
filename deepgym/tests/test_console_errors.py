@@ -1,0 +1,123 @@
+"""Errors the DeepGym UI stores. A job episode's error is stored, and logged, as hidden as
+its trace would hold it: redacted with all the episode showed, whether its agent gave the
+error as it stopped or raised it, or its session's close raised it once the episode was
+done. An empty error type holds nothing, so it is named as 0.8.5 named it. Every value here
+is fake."""
+
+import json
+import logging
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from deepgym.agents.base import AgentResult, Budget, BudgetTracker, TerminationReason
+from deepgym.console import job_runner
+from deepgym.console.episode_store import EpisodeStore
+from deepgym.console.job_store import EpisodeKey, JobStore
+from deepgym.console.run_store import RunStore
+from deepgym.console.schemas import JobCreate
+from deepgym.exceptions import SandboxError
+from deepgym.models import Action, Observation, Trajectory
+from deepgym.redaction import MARK
+from deepgym.session import Session
+from deepgym.traces import TracedSession, load_trace, traces_dir
+from tests.console_jobs_support import serve_env, start_job, wait_job
+from tests.test_console_compare import _result
+from tests.test_console_jobs import CLI_JOB, _cli_env
+from tests.test_console_store_redaction import _logged, _queued, _rows, _shown
+from tests.test_redacted_traces import PASSWORD, REVEALED
+
+
+class _ReadsEnv:
+    """Prints the workspace's .env, then raises *ending* if it is an exception, else stops
+    for that reason, with *error* if given."""
+
+    def __init__(self, ending: TerminationReason | Exception, error: str | None = None) -> None:
+        self._ending, self._error = ending, error
+
+    def run(
+        self, session: TracedSession, initial: Observation, *, task: str, budget: Budget
+    ) -> AgentResult:
+        session.step(Action(action_type='bash', content='cat .env'))
+        if isinstance(self._ending, Exception):
+            raise self._ending
+        return BudgetTracker(budget).result(session, self._ending, error=self._error)
+
+
+def _episode(client: TestClient, monkeypatch: pytest.MonkeyPatch, agent: _ReadsEnv) -> dict:
+    """Run *agent* as a job's one episode, on a workspace whose .env shows the password."""
+    monkeypatch.setattr(job_runner, 'build_agent', lambda spec: agent)
+    serve_env(monkeypatch, _cli_env(files={'.env': REVEALED}))
+    job = start_job(client, environments=['shell'], **CLI_JOB)
+    (episode,) = wait_job(client, job['id'])['episodes']
+    return episode
+
+
+@pytest.mark.parametrize('reason', ['provider_error', 'error'])
+def test_an_agent_s_error_hides_what_an_earlier_step_showed(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: TerminationReason
+) -> None:
+    episode = _episode(client, monkeypatch, _ReadsEnv(reason, f'gave up on {PASSWORD}'))
+
+    # Only the step's NAME=value line showed the password is one, as the trace knows.
+    assert (episode['termination'], episode['error']) == (reason, f'gave up on {MARK}')
+    assert _shown(json.dumps(_rows(tmp_path / 'console.db', 'job_episodes'))) == []
+
+
+def test_a_session_s_error_is_stored_as_its_trace_holds_it(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    episode = _episode(client, monkeypatch, _ReadsEnv(SandboxError(f'gave up on {PASSWORD}')))
+
+    # Only the earlier step showed the password is one, as the trace knows.
+    trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+    assert episode['error'] == trace.error == f'SandboxError: gave up on {MARK}'
+    assert episode['error_type'] == 'sandbox_error'
+    assert _shown(json.dumps(_rows(tmp_path / 'console.db', 'job_episodes'))) == []
+
+
+def test_a_session_whose_close_raises_stores_and_logs_that_error_redacted(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    close = Session.close
+
+    def delete_fails(session: Session) -> None:
+        close(session)
+        raise ConnectionError(f'delete refused for {PASSWORD}')
+
+    monkeypatch.setattr(Session, 'close', delete_fails)
+    caplog.set_level(logging.WARNING, job_runner.__name__)
+
+    episode = _episode(client, monkeypatch, _ReadsEnv('completed'))
+
+    # The trace ended before the delete failed, so it holds no error to store. Only the
+    # earlier step showed the password is one, as the trace knows.
+    assert load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl').error is None
+    assert (episode['status'], episode['error_type'], episode['error']) == (
+        'failed', 'unknown_error', f'delete refused for {MARK}',
+    )  # fmt: skip
+    assert _shown(json.dumps(_rows(tmp_path / 'console.db', 'job_episodes'))) == []
+    assert _logged(caplog, job_runner.__name__).endswith(f' failed: {episode["error"]}')
+
+
+def test_an_empty_error_type_is_stored_as_verifier_error(tmp_path: Path) -> None:
+    db = tmp_path / 'console.db'
+    (run_id,) = _queued(db, 1)
+    jobs = JobStore(db)
+    spec = JobCreate(environments=['two_sum'], agent='anthropic-completion', model='m')
+    key = EpisodeKey(jobs.create(spec, 'local').id, 'two_sum', 0)
+    jobs.claim(key)
+    empty = _result(1.0, error_type='')  # It gives no verdict, as any type but a model fault.
+
+    RunStore(db).complete(run_id, empty, 1.0)
+    jobs.complete(key, empty, 'completed', None, 1.0)
+    posted = EpisodeStore(db).add(Trajectory(), empty, environment='two_sum')
+
+    stored = [RunStore(db).get(run_id), *jobs.get(key.job_id).episodes, posted]
+    assert [(row.score, row.passed, row.error_type) for row in stored] == [
+        (None, None, 'verifier_error')
+    ] * 3

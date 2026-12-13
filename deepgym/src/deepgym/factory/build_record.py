@@ -13,7 +13,10 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from deepgym.factory.builder_gate import ARTIFACT_COVERAGE, GateNotRunError
 from deepgym.factory.builder_sandbox import AgentName
+from deepgym.json_redaction import redact_json
+from deepgym.json_walk import KeyPath
 from deepgym.qa.report import QAReport, QAStatus
+from deepgym.redaction import Scrub
 
 BUILD_ID_PATTERN = r'^[0-9a-f]{32}$'
 """What a build's id is: 32 lowercase hex digits. It names the build's files."""
@@ -50,6 +53,16 @@ _GATE_STATUS: dict[QAStatus, BuildStatus] = {
     'inconclusive': 'gate_inconclusive',
     'skip': 'gate_inconclusive',
 }
+
+_WRITTEN = frozenset({'error', 'gym', 'gym_path', 'report'})
+"""The fields of a record the agent, the gate or an error wrote: the gym's name and the path
+that names it, the gate's report and the error that ended the build."""
+
+
+def _written(path: KeyPath) -> bool:
+    """Whether the string at *path* in a record's JSON is in :data:`_WRITTEN`, but for a
+    status or the time of the gate's report, which DeepGym sets."""
+    return path[0] in _WRITTEN and path[-1] not in ('status', 'created_at')
 
 
 def build_exit_code(report: QAReport) -> int:
@@ -135,6 +148,14 @@ class BuildRecord(BaseModel):
         if self.report is not None:
             ending['status'] = self.status
         return self.model_copy(update={'finished_at': at, **ending})
+
+    def redacted(self, scrub: Scrub) -> BuildRecord:
+        """Return this record as its file keeps it: what the agent, the gate or an error wrote
+        (see :data:`_WRITTEN`) redacted by *scrub*, the build's own, read as one stream. The
+        rest stays whole: DeepGym's values and the person's, such as what a rerun reads."""
+        stored = self.model_dump(mode='json')
+        (clean,) = redact_json([stored], scrub, texts=_written, keys=lambda _path: False)
+        return BuildRecord.model_validate(clean)
 
     def _error_status(self, error: BaseException) -> BuildStatus:
         """The status of a build *error* ended before the gate reported."""

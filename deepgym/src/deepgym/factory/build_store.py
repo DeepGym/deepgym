@@ -33,6 +33,7 @@ from pydantic import ConfigDict, JsonValue, TypeAdapter
 from deepgym.factory.build_record import BUILD_ID_PATTERN, BuildRecord
 from deepgym.json_reading import read_json
 from deepgym.qa.report import QAReport, write_atomically
+from deepgym.redaction import Scrub
 
 logger = logging.getLogger(__name__)
 
@@ -131,21 +132,24 @@ class BuildLog:
 
     Use it as a context manager around the build: an error that leaves it is written as how
     the build ended. Only the first write can fail the build. A later one that fails is said
-    once on stderr and the build goes on: a finished gate is worth more than its record.
+    once on stderr and the build goes on: a finished gate is worth more than its record. The
+    file is written redacted (see :meth:`BuildRecord.redacted`); :attr:`record` is whole.
     """
 
-    def __init__(self, record: BuildRecord, directory: Path, lock: int) -> None:
+    def __init__(self, record: BuildRecord, directory: Path, lock: int, scrub: Scrub) -> None:
         self.record = record
         self._directory = directory
         self._lock = lock
+        self._scrub = scrub
         self._warned = False
         # The agent CLI's lines arrive on their own thread, the final session on the main one.
         self._session = threading.Lock()
         self._live = True
 
     @classmethod
-    def start(cls, record: BuildRecord) -> BuildLog:
-        """Lock and write *record* in :func:`builds_dir`, before the agent starts.
+    def start(cls, record: BuildRecord, scrub: Scrub) -> BuildLog:
+        """Lock and write *record* in :func:`builds_dir`, before the agent starts. *scrub* is
+        the build's redaction, which the session and the authoring trace use too.
 
         Raises:
             ValueError: If the record cannot be written, or its id is taken.
@@ -153,7 +157,7 @@ class BuildLog:
         directory = builds_dir()
         try:
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            log = cls(record, directory, _hold(build_file(directory, record.id, '.lock')))
+            log = cls(record, directory, _hold(build_file(directory, record.id, '.lock')), scrub)
             try:
                 log._save()
             except OSError:
@@ -209,7 +213,8 @@ class BuildLog:
         self._write(self._save)
 
     def _save(self) -> None:
-        text = json.dumps(self.record.model_dump(mode='json'), indent=2) + '\n'
+        stored = self.record.redacted(self._scrub).model_dump(mode='json')
+        text = json.dumps(stored, indent=2) + '\n'
         write_atomically(build_file(self._directory, self.record.id, '.json'), text)
 
     def _append(self, event: JsonValue) -> None:

@@ -52,10 +52,12 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   `GET /api/runs/{id}`. A run's result and error are stored redacted, as a trace's result
   and error are (see [Credentials in traces](traces.md#credentials-in-traces)): a value
   that looks like a credential is `[REDACTED]`, and so is an error type DeepGym does not
-  define, which the lists, stats and comparisons then count under that mark. A result whose
-  metrics nest too deeply to redact is stored without them. Runs an older version stored
-  keep what it stored. The solution is kept whole, as a trace keeps the code it graded, so
-  the run page's Run again runs the same code.
+  define, which the lists, stats and comparisons then count under that mark. An empty error
+  type, which can hold nothing, is not redacted, and reads `verifier_error` there. A result
+  whose metrics nest too deeply to redact is stored without them. The server's log shows a
+  failed run's error as it is stored. Runs an older version stored keep what it stored. The
+  solution is kept whole, as a trace keeps the code it graded, so the run page's Run again
+  runs the same code.
   `GET /api/runs/groups` lists the run groups, newest first, so that two can be picked
   to compare: each with its `group_id`, `created_at` (when it was started), `run_count`
   and `environments` (each name once, sorted). It pages as `GET /api/runs` does, with
@@ -112,9 +114,14 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   traces.
 - **Jobs:** run an agent and model over environments in the background; each episode is
   recorded as a trace file (`/api/jobs`). An episode's `error` and the error type of its
-  grade are stored redacted, as a run's are, and an error its trace holds is stored as
-  the trace holds it, redacted with all the episode showed. A job has at most 100,000
-  episodes, its environments times its repeats, and a larger request is refused with 422. The server
+  grade are stored redacted, as a run's are, and an error that came once its trace began
+  is redacted with all the episode showed, as the trace holds it or would: a single-turn
+  reply's error, a session agent's error as it stopped, and an error its session raised
+  while it ran or as it closed. The server's log shows a failed episode's error as it is
+  stored. Other warnings it logs on the way can still hold an error whole, such as one for
+  a single-turn reply's grading run that raised or a sandbox that could not be deleted.
+  A job has at most 100,000 episodes, its environments times its repeats, and a larger
+  request is refused with 422. The server
   holds a job whole: every episode is queued when the job starts and is sent with each
   read of the job. Run a larger experiment as several jobs, one after another: the limit
   is per job, and the queued episodes of jobs waiting at once add up in memory. An

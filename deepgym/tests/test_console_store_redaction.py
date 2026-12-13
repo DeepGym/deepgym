@@ -1,9 +1,11 @@
 """Runs and job episodes are stored redacted, as a trace holds the same output: a run's
-result and error, a job episode's grade and error. No read of them shows a secret, a run
-redaction fails on is still recorded with its verdict, and a run's solution is kept whole,
-as a trace keeps the graded code. Every key here is fake."""
+result and error, a job episode's grade and error. No read of them shows a secret, nor does
+the log of a failed run or episode, a run redaction fails on is still recorded with its
+verdict, and a run's solution is kept whole, as a trace keeps the graded code. Every key
+here is fake."""
 
 import json
+import logging
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,26 +14,23 @@ import pytest
 from fastapi.testclient import TestClient
 
 from deepgym import DeepGym
-from deepgym.agents.base import AgentResult, Budget
 from deepgym.agents.completion import Reply
-from deepgym.console import job_runner
+from deepgym.console import job_runner, runner
 from deepgym.console.job_store import EpisodeKey, JobStore
 from deepgym.console.run_store import RunStore
 from deepgym.console.schemas import JobCreate, RunSpec
 from deepgym.exceptions import SandboxError
-from deepgym.models import Action, CaseResult, Environment, Observation, RunResult
+from deepgym.models import CaseResult, Environment, RunResult
 from deepgym.redaction import MARK
 from deepgym.registry import load_environment
-from deepgym.session import Session
-from deepgym.traces import TracedSession, load_trace, traces_dir
+from deepgym.traces import load_trace, traces_dir
 from tests.agents.test_cli_found_when_hidden import GITHUB
 from tests.agents.test_trace_redaction import KEY
 from tests.console_client import make_client
-from tests.console_jobs_support import serve_env, start_job, wait_job
+from tests.console_jobs_support import start_job, wait_job
 from tests.test_console import _wait_finished
 from tests.test_console_compare import _result
-from tests.test_console_job_usage import PricedAgent
-from tests.test_console_jobs import CLI_JOB, _cli_env
+from tests.test_console_jobs import _wait_until
 from tests.test_redacted_traces import PASSWORD, REVEALED
 from tests.test_redaction_glued import AWS
 
@@ -57,6 +56,16 @@ def _rows(db: Path, table: str) -> list[dict[str, object]]:
     with sqlite3.connect(db) as conn:
         conn.row_factory = sqlite3.Row
         return [dict(row) for row in conn.execute(f'SELECT * FROM {table}')]
+
+
+def _logged(caplog: pytest.LogCaptureFixture, name: str) -> str:
+    """The one message logger *name* gave, with no traceback, and no secret in any line
+    logged: either would show the raw exception. A runner logs once the row is stored: wait
+    for it."""
+    _wait_until(lambda: any(record.name == name for record in caplog.records))
+    (logged,) = (record for record in caplog.records if record.name == name)
+    assert logged.exc_info is None and _shown(caplog.text) == []
+    return logged.getMessage()
 
 
 def _grade_or_raise(self: DeepGym, env: Environment, model_output: str) -> RunResult:
@@ -106,6 +115,18 @@ def test_runs_are_stored_and_read_redacted_with_their_solution_whole(
     assert {run['solution'] for run in runs} == {SOLUTION}
 
 
+def test_a_failed_run_logs_its_error_as_stored(
+    runs_client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING, runner.__name__)
+    body = {'environments': ['coin_change'], 'mode': 'local'}
+    (run,) = runs_client.post('/api/runs', json=body).json()
+    failed = _wait_finished(runs_client, run['id'])
+
+    assert _logged(caplog, runner.__name__) == f'Run {run["id"]} failed: {failed["error"]}'
+    assert _shown(failed['error']) == [] and MARK in failed['error']
+
+
 @pytest.fixture()
 def replies(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stand-ins for the model and the grader: two_sum's request raises, coin_change's
@@ -127,8 +148,9 @@ def replies(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_job_episodes_are_stored_and_read_redacted(
-    client: TestClient, tmp_path: Path, replies: None
+    client: TestClient, tmp_path: Path, replies: None, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.WARNING, job_runner.__name__)
     environments = ['two_sum', 'coin_change', 'python_sorting']
     job = start_job(client, environments=environments, agent='anthropic-completion', model='m')
     done = wait_job(client, job['id'])
@@ -144,32 +166,7 @@ def test_job_episodes_are_stored_and_read_redacted(
     assert (refused['termination'], refused['error_type']) == ('provider_error', 'provider_error')
     assert MARK in raised['error'] and MARK in refused['error']
     assert (graded['status'], graded['error_type'], graded['error']) == ('completed', MARK, None)
-
-
-class _ReadsEnvThenRaises:
-    """Prints the workspace's .env, then raises naming its password alone."""
-
-    def run(
-        self, session: TracedSession, initial: Observation, *, task: str, budget: Budget
-    ) -> AgentResult:
-        session.step(Action(action_type='bash', content='cat .env'))
-        raise SandboxError(f'gave up on {PASSWORD}')
-
-
-def test_a_session_s_error_is_stored_as_its_trace_holds_it(
-    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(job_runner, 'build_agent', lambda spec: _ReadsEnvThenRaises())
-    serve_env(monkeypatch, _cli_env(files={'.env': REVEALED}))
-
-    job = start_job(client, environments=['shell'], **CLI_JOB)
-    (episode,) = wait_job(client, job['id'])['episodes']
-
-    # Only the earlier step showed the password is one, as the trace knows.
-    trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
-    assert episode['error'] == trace.error == f'SandboxError: gave up on {MARK}'
-    assert episode['error_type'] == 'sandbox_error'
-    assert _shown(json.dumps(_rows(tmp_path / 'console.db', 'job_episodes'))) == []
+    assert _logged(caplog, job_runner.__name__).endswith(f' failed: {raised["error"]}')
 
 
 def test_a_reply_s_error_is_stored_as_its_trace_holds_it(
@@ -189,29 +186,6 @@ def test_a_reply_s_error_is_stored_as_its_trace_holds_it(
     # Only the reply's NAME=value line showed the password is one, as the trace knows.
     trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
     assert episode['error'] == trace.error == f'Stream cut after {MARK}'
-
-
-def test_a_session_whose_close_raises_stores_that_error_redacted(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    close = Session.close
-
-    def delete_fails(session: Session) -> None:
-        close(session)
-        raise ConnectionError(f'delete refused for {KEY}')
-
-    monkeypatch.setattr(Session, 'close', delete_fails)
-    monkeypatch.setattr(job_runner, 'build_agent', lambda spec: PricedAgent())
-    serve_env(monkeypatch, _cli_env())
-
-    job = start_job(client, environments=['shell'], **CLI_JOB)
-    (episode,) = wait_job(client, job['id'])['episodes']
-
-    # The trace ended before the delete failed, so it holds no error to store.
-    assert load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl').error is None
-    assert (episode['status'], episode['error_type'], episode['error']) == (
-        'failed', 'unknown_error', f'delete refused for {MARK}',
-    )  # fmt: skip
 
 
 def test_a_value_a_grade_shows_is_hidden_in_the_error_stored_with_it(tmp_path: Path) -> None:

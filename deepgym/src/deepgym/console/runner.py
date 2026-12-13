@@ -93,8 +93,8 @@ class Runner:
             self._runs.start(run_id, fingerprint)
             result = dg.run(env, solution)
         except Exception as exc:  # Recorded on the run; the pool would otherwise drop it.
-            logger.warning('Run %s failed: %s', run_id, exc)
-            self._runs.fail(run_id, error_type_for(exc), str(exc), elapsed_ms(start))
+            error = self._runs.fail(run_id, error_type_for(exc), str(exc), elapsed_ms(start))
+            logger.warning('Run %s failed: %s', run_id, error)
             return
         if _hash_or_none(env) != fingerprint:  # changed while it ran: which one ran is unknown
             self._runs.forget_hash(run_id)

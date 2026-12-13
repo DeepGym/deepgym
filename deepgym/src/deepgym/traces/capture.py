@@ -41,7 +41,7 @@ from deepgym.models import (
 from deepgym.redaction import redactor
 from deepgym.session import Session, StepResult
 from deepgym.tools import HttpTool
-from deepgym.traces.redacted import redact_trajectory, redacted_event
+from deepgym.traces.redacted import redact_error, redact_trajectory, redacted_event
 from deepgym.traces.schema import (
     TRACE_SCHEMA_VERSION,
     Provenance,
@@ -203,6 +203,14 @@ class TracedSession:
                 ),
                 self._session.trajectory.hidden,
             )
+
+    def redact_error(self, error: str) -> str:
+        """A copy of *error*, which the trace does not hold, redacted as an error in its next
+        event would be: with every value the trace hid so far (see
+        :func:`~deepgym.traces.redacted.redact_error`). For an agent's error as it stops, say,
+        kept outside the trace. A value found in it is hidden in the trace's later events too."""
+        with self._lock:
+            return redact_error(error, self._scrub)
 
     def start(self) -> Observation:
         """Start the session and record its first observation.

@@ -11,6 +11,7 @@ from deepgym.console.app import create_app
 from deepgym.factory.build_record import BUILD_STATUSES
 from deepgym.factory.build_store import BuildLog, build_file
 from deepgym.factory.builder_gate import GateNotRunError
+from deepgym.redaction import redactor
 from tests.build_records import AGENT_CRASH, HALF_EMOJI, a_build, a_record, a_report, a_workspace
 from tests.console_client import TOKEN, make_client
 
@@ -26,7 +27,8 @@ def test_list_is_newest_first_with_a_count_per_status(tmp_path: Path) -> None:
     assert client.get('/api/builds').json() == {'builds': [], 'total': 0, 'counts': _counts()}
     passed = a_build(a_report('pass'), started_at=_STARTED, gym='ledger')
     crashed = a_build(AGENT_CRASH, started_at=_STARTED + timedelta(hours=1), agent='codex')
-    running = BuildLog.start(a_record(started_at=_STARTED + timedelta(hours=2), headless=False))
+    later = a_record(started_at=_STARTED + timedelta(hours=2), headless=False)
+    running = BuildLog.start(later, redactor(()))
     counts = _counts(gate_passed=1, agent_crashed=1, running=1)
 
     page = client.get('/api/builds').json()
@@ -78,7 +80,7 @@ def test_a_running_build_whose_process_is_gone_reads_as_interrupted(
     tmp_path: Path, builds_dir: Path
 ) -> None:
     client = make_client(tmp_path)
-    log = BuildLog.start(a_record())
+    log = BuildLog.start(a_record(), redactor(()))
     path = f'/api/builds/{log.record.id}'
     alive = client.get(path).json()
 

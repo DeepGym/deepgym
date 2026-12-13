@@ -41,7 +41,7 @@ from tests.trace_samples import TOO_DEEP
 def test_a_gate_report_ends_the_build_with_its_status_and_exit_code(
     report: QAReport, status: str, code: int, builds_dir: Path
 ) -> None:
-    with BuildLog.start(a_record()) as log:
+    with BuildLog.start(a_record(), redactor(())) as log:
         assert load_build(builds_dir, log.record.id).status == 'running'
         log.gated(report, 'ab' * 32)
 
@@ -65,7 +65,7 @@ def test_a_gate_report_ends_the_build_with_its_status_and_exit_code(
 def test_an_error_ends_the_build_by_what_the_agent_had_left(
     gym: str | None, error: BaseException, status: str, code: int, builds_dir: Path
 ) -> None:
-    with pytest.raises(type(error)), BuildLog.start(a_record()) as log:
+    with pytest.raises(type(error)), BuildLog.start(a_record(), redactor(())) as log:
         if gym:
             log.update(gym=gym)
         raise error
@@ -84,7 +84,7 @@ def test_an_error_after_the_gate_reported_keeps_the_gates_status(
     error: BaseException, code: int, builds_dir: Path
 ) -> None:
     report = a_report('pass')
-    with pytest.raises(type(error)), BuildLog.start(a_record()) as log:
+    with pytest.raises(type(error)), BuildLog.start(a_record(), redactor(())) as log:
         log.update(gym='ledger')
         log.gated(report, None)
         raise error  # Saving the QA report failed, say.
@@ -101,7 +101,8 @@ def test_a_record_left_running_by_a_killed_build_reads_as_interrupted(builds_dir
         'import sys, time\n'
         'from deepgym.factory.build_record import BuildRecord\n'
         'from deepgym.factory.build_store import BuildLog\n'
-        'BuildLog.start(BuildRecord.model_validate_json(sys.argv[1]))\n'
+        'from deepgym.redaction import redactor\n'
+        'BuildLog.start(BuildRecord.model_validate_json(sys.argv[1]), redactor(()))\n'
         'time.sleep(600)\n'
     )
     build = subprocess.Popen([sys.executable, '-c', script, record.model_dump_json()])
@@ -124,7 +125,7 @@ def test_a_record_left_running_by_a_killed_build_reads_as_interrupted(builds_dir
 def test_a_build_that_ends_while_it_is_read_reads_as_it_ended(
     builds_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    log = BuildLog.start(a_record())
+    log = BuildLog.start(a_record(), redactor(()))
 
     def end_the_build(_lock: Path) -> bool:
         """Stand in for the look at the lock: the build ends just before it, and lets go."""
@@ -193,7 +194,7 @@ def test_lines_are_redacted_as_they_arrive_and_as_one_stream_when_the_agent_exit
     key = 'sk-' + 'k' * 40
     lines = [f'whole {key}', f'cut {key[:20]}', f'{key[20:]} here']
     result = subprocess.CompletedProcess(['claude', '--print'], 0, '\n'.join(lines) + '\n')
-    with BuildLog.start(a_record()) as log:
+    with BuildLog.start(a_record(), redactor(())) as log:
         session = Session(log, redactor({key}))
         for line in lines:
             session.line(f'{line}\n')
@@ -216,7 +217,7 @@ def test_lines_are_redacted_as_they_arrive_and_as_one_stream_when_the_agent_exit
 
 def test_half_an_emoji_in_the_agents_output_is_kept(builds_dir: Path) -> None:
     event = {'type': 'message', 'text': f'cut here {HALF_EMOJI}'}
-    with BuildLog.start(a_record(error=f'said {HALF_EMOJI}')) as log:
+    with BuildLog.start(a_record(error=f'said {HALF_EMOJI}'), redactor(())) as log:
         Session(log, redactor(())).line(json.dumps(event) + '\n')
         log.session([event, event])
         log.gated(a_report('pass'), None)
@@ -226,7 +227,7 @@ def test_half_an_emoji_in_the_agents_output_is_kept(builds_dir: Path) -> None:
 
 
 def test_a_line_being_written_is_not_served_yet(builds_dir: Path) -> None:
-    with BuildLog.start(a_record()) as log:
+    with BuildLog.start(a_record(), redactor(())) as log:
         log.event({'type': 'message'})
         with build_file(builds_dir, log.record.id, '.jsonl').open('a') as session:
             session.write('{"type": "resu')
@@ -259,7 +260,7 @@ def test_session_text_reads_as_events() -> None:
     ids=['NaN', 'infinity', 'a float too large', 'nested 300 deep', 'nested 100,000 deep'],
 )
 def test_a_line_json_cannot_carry_is_kept_as_text(line: str, builds_dir: Path) -> None:
-    with BuildLog.start(a_record()) as log:
+    with BuildLog.start(a_record(), redactor(())) as log:
         Session(log, redactor(())).line(f'{line}\n')
         log.gated(a_report('pass'), None)
 
@@ -268,7 +269,7 @@ def test_a_line_json_cannot_carry_is_kept_as_text(line: str, builds_dir: Path) -
 
 def test_a_record_whose_times_have_no_zone_is_not_one(builds_dir: Path) -> None:
     kept = a_record()
-    with BuildLog.start(kept) as log:
+    with BuildLog.start(kept, redactor(())) as log:
         log.gated(a_report('pass'), None)
     naive = json.loads(build_file(builds_dir, kept.id, '.json').read_text())
     naive |= {'id': 'd' * 32, 'started_at': '2026-12-03T09:00:00'}
@@ -280,7 +281,7 @@ def test_a_record_whose_times_have_no_zone_is_not_one(builds_dir: Path) -> None:
 
 def test_a_record_nested_too_deep_is_skipped(builds_dir: Path) -> None:
     kept = a_record()
-    with BuildLog.start(kept) as log:
+    with BuildLog.start(kept, redactor(())) as log:
         log.gated(a_report('pass'), None)
     build_file(builds_dir, 'e' * 32, '.json').write_text(TOO_DEEP)
 
@@ -296,11 +297,11 @@ def test_a_build_id_names_files_so_only_hex_is_one(
         new_build_id()
     monkeypatch.setenv('DEEPGYM_BUILD_ID', 'c' * 32)
     taken = a_record(id=new_build_id())
-    with BuildLog.start(taken) as log:
+    with BuildLog.start(taken, redactor(())) as log:
         log.gated(a_report('pass'), None)
 
     with pytest.raises(ValueError, match='Cannot write the build record'):
-        BuildLog.start(taken)
+        BuildLog.start(taken, redactor(()))
     assert load_build(builds_dir, '../' + taken.id) is None
     assert load_build(builds_dir, taken.id).status == 'gate_passed'
 
@@ -308,7 +309,7 @@ def test_a_build_id_names_files_so_only_hex_is_one(
 def test_a_record_that_cannot_be_written_later_does_not_stop_the_build(
     builds_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with BuildLog.start(a_record()) as log:
+    with BuildLog.start(a_record(), redactor(())) as log:
         stored = build_file(builds_dir, log.record.id, '.json')
         stored.unlink()
         stored.mkdir()  # Nothing can take a folder's place, whoever runs the test.

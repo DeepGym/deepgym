@@ -6,11 +6,11 @@ Every key and every string of an event is redacted, but the schema's own: the fi
 of its models (read from the models), values whose type is a ``Literal``, an enum, a number
 or a time, what the framework itself sets (:data:`_FIXED`), the two fields kept whole on
 purpose (:data:`_WHOLE`), and a value DeepGym defines in a field that takes only those
-(:data:`_ALLOWED`; any other is replaced whole, so no verdict changes). Anything else is
-data: a free-form field's keys (metrics, a step verifier's output, metadata the session did
-not write, sampling settings, a provider payload) as well as its strings, and a payload's
-numbers. A string redaction would leave breaking its field's constraint becomes a
-placeholder that meets it, so the event still validates.
+(:data:`_ALLOWED`; any other but an empty one is replaced whole, so no verdict changes).
+Anything else is data: a free-form field's keys (metrics, a step verifier's output, metadata
+the session did not write, sampling settings, a provider payload) as well as its strings,
+and a payload's numbers. A string redaction would leave breaking its field's constraint
+becomes a placeholder that meets it, so the event still validates.
 """
 
 from __future__ import annotations
@@ -120,10 +120,11 @@ def redact_outcome(result: RunResult, error: str | None = None) -> tuple[RunResu
     return RunResult.model_validate(record['result']), cast(str | None, record['error'])
 
 
-def redact_error(error: str) -> str:
+def redact_error(error: str, scrub: Scrub | None = None) -> str:
     """A copy of *error* for a store to keep, redacted as a trace's error is (see
-    :func:`redacted_event`): all of it is ``[REDACTED]`` if redaction fails."""
-    return cast(str, redacted_event({'error': error}, redactor(()))['error'])
+    :func:`redacted_event`), by a trace's own carrying *scrub* if given, so it hides all that
+    trace hid as well: all of it is ``[REDACTED]`` if redaction fails."""
+    return cast(str, redacted_event({'error': error}, scrub or redactor(()))['error'])
 
 
 def _redacted(record: dict[str, JsonValue], scrub: Scrub) -> dict[str, JsonValue]:
@@ -161,12 +162,13 @@ def _messages(record: dict[str, JsonValue]) -> list[dict[str, JsonValue]]:
 
 def _settled(text: str, path: KeyPath) -> str:
     """*text* at *path* as its field lets it stand: a value :data:`_ALLOWED` does not allow
-    replaced whole, and one breaking its field's constraint by a placeholder meeting it."""
+    replaced whole (an empty one holds nothing, and stays), and one breaking its field's
+    constraint by a placeholder meeting it."""
     model = _kind_at(path[:-1])
     if not isinstance(model, type):  # free-form data, or a part kept whole
         return text
     if (allowed := _ALLOWED.get((model, path[-1]))) is not None:
-        return text if text in allowed else MARK
+        return text if not text or text in allowed else MARK
     check = _checks(model).get(path[-1])
     return text if check is None or _meets(check, text) else _placeholder(check)
 

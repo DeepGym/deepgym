@@ -189,15 +189,15 @@ settings) is data: its keys are redacted as well as its strings.
   and `web_search`) are the schema's own, so `TraceStep.exit_code` always reads its step.
   `exit_code` and `web_search` are a number and a flag. `stop_reason`, `reasoning_effort`
   and `version_source` are kept only when DeepGym defines the value (a termination reason,
-  a reasoning level, the version check), as an `error_type` is, and are replaced whole by
-  `[REDACTED]` otherwise; the session also drops an effort the sandbox's supervisor
-  reports that is not one of those. The CLI's version and version error, which
+  a reasoning level, the version check) or it is empty, as an `error_type` is, and are
+  replaced whole by `[REDACTED]` otherwise; the session also drops an effort the sandbox's
+  supervisor reports that is not one of those. The CLI's version and version error, which
   the sandbox printed, are text. Any other metadata key is data.
 
 - **Verdicts:** a grade's `error_type` decides whether it has a verdict, so it is kept
   when it is an error type DeepGym defines (the model-fault ones and those with no
-  verdict) and replaced whole by `[REDACTED]` otherwise: the verdict a trace reads back is
-  always the one graded.
+  verdict) or empty, which holds nothing, and replaced whole by `[REDACTED]` otherwise: the
+  verdict a trace reads back is always the one graded.
 - **Every event validates:** a string that redaction would leave breaking its field's
   constraint (a pattern or a length) is written as a placeholder that meets it.
 - **What is found:** a value written whole in one text, read after its JSON escapes: a
@@ -251,8 +251,9 @@ settings) is data: its keys are redacted as well as its strings.
   event), a trace or trajectory passed to `record_episode`, an episode posted to
   `POST /api/episodes`, what the DeepGym UI stores of a run (its result and error) and of
   a job episode (its error and its grade's error type, a grade with its error as one
-  event, and an error its trace holds, as the trace holds it), every export, and a
-  dataset, which is hashed as it is written.
+  event, and an error that came once its trace began, as the trace holds it or would,
+  redacted with all the episode showed), every export, and a dataset, which is hashed as
+  it is written.
   The run itself still works on unredacted text: the
   model gets its own conversation back as it was, the final verifier reads an API tool or
   computer-use agent's reply whole (a Claude Code or Codex reply with only the run's own

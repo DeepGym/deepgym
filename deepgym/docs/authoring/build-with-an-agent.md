@@ -227,9 +227,14 @@ trace stores it: without a URL's query and fragment, and without values that loo
 credentials. Each stdout line is redacted on its own as it arrives. When the CLI exits,
 the whole stream is redacted as one and replaces those lines. Until then, a credential
 the CLI printed over two lines is in the record, and it stays there if the build is
-stopped first. Two things are kept as they were printed: the error that ended a build, in
-its record, and the `<id>.log` of a build started from the DeepGym UI, which holds what
-the command printed and what the agent CLI printed on stderr.
+stopped first. What the agent, the gate or an error wrote in the record is redacted the
+same way, read as one stream: the gym's name and the path to it, the gate's report and the
+error that ended the build. The report's statuses, scores and time are DeepGym's and stay
+whole, as do the source, agent, mode and workspace that a rerun reads. Two copies are not
+redacted: the `<id>.log` of a build started from the DeepGym UI, which holds what the
+command printed and what the agent CLI printed on stderr, and from which a rerun reads why
+a build did not start; and the gate's report as the build also saves it with the QA
+reports in `~/.deepgym/qa/`, which `deepgym qa` writes whole and the QA pages read.
 
 If the record cannot be written when the build starts, the build stops before the agent
 starts. A later write that fails is reported once on stderr and the build goes on.

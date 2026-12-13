@@ -21,7 +21,8 @@ class BuildSummary(BaseModel):
     headless: bool
     status: BuildStatus
     gym: str | None
-    """The folder name under ``envs/``, once the agent has exited and left exactly one."""
+    """The folder name under ``envs/``, once the agent has exited and left exactly one,
+    redacted as the record keeps it."""
     started_at: datetime
     finished_at: datetime | None
     """None while the build runs, and for one that was stopped without a chance to write it."""
@@ -83,10 +84,12 @@ class BuildDetail(BuildSummary):
     """A command line that starts the same build, without ``--out``."""
     workspace: str
     gym_path: str | None
-    """The copy of the gym the gate checked: the path ``deepgym build`` prints after ``Gym:``."""
+    """The copy of the gym the gate checked: the path ``deepgym build`` prints after ``Gym:``,
+    redacted as the record keeps it."""
     exit_code: int | None
     error: str | None
-    """Why there is no gate report, in the words ``deepgym build`` printed after ``Error:``."""
+    """Why there is no gate report, in the words ``deepgym build`` printed after ``Error:``,
+    redacted as the record keeps it."""
     environment: str | None = None
     """What the Environments page opens the gym by. Always None for now: that page opens a
     registered name, and a delivered gym is a folder (*gym_path*) no registry holds."""

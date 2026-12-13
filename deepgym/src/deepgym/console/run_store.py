@@ -131,17 +131,18 @@ class RunStore:
                  run_id),
             )  # fmt: skip
 
-    def fail(self, run_id: str, error_type: str, error: str, duration_ms: float) -> None:
+    def fail(self, run_id: str, error_type: str, error: str, duration_ms: float) -> str:
         """Record a run that raised instead of producing a verifier result; it has no score.
 
-        Its *error* is stored redacted (see :func:`redact_error`).
+        Its *error* is stored redacted (see :func:`redact_error`), and returned as stored.
         """
         with connect(self._path) as conn:
             conn.execute(
                 "UPDATE runs SET status = 'failed', error_type = ?, "
                 'error = ?, duration_ms = ?, finished_at = ? WHERE id = ?',
-                (error_type, redact_error(error), duration_ms, utc_now(), run_id),
+                (error_type, stored := redact_error(error), duration_ms, utc_now(), run_id),
             )
+        return stored
 
     def fail_unfinished(self) -> int:
         """Fail runs a previous console process left queued or running; return how many.

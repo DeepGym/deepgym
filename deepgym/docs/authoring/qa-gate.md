@@ -152,7 +152,7 @@ An authored control with `max_steps` or more actions is cut short, and its check
 inconclusive.
 
 A verifier that pays for activity instead of the outcome fails. Computer-use envs need a
-desktop, so they run with `--mode daytona` and are skipped elsewhere. Multi-turn envs
+desktop. On Linux, use `--mode daytona` or `--mode e2b`. Other backends skip them. Multi-turn envs
 without a reference, and benchmark-backed ones such as `swebench_pro`, are skipped:
 neither passed nor failed.
 

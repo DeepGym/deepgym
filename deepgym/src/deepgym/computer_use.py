@@ -1,4 +1,4 @@
-"""Computer-use environments: agents drive a real desktop in a Daytona sandbox.
+"""Computer-use environments: agents drive a real desktop in a sandbox.
 
 The agent sees screenshots and acts with mouse and keyboard. The final verifier
 runs inside the same sandbox and checks the resulting state (files, app state,
@@ -25,3 +25,12 @@ class ComputerUseEnvironment(MultiTurnEnvironment):
 
     allowed_actions: frozenset[ActionType] = frozenset({*GUI_ACTIONS, 'done'})
     """GUI only, so the agent can't skip the interface with a shell."""
+
+
+def desktop_requirement(env: MultiTurnEnvironment, backend: str) -> str | None:
+    """Return the required provider flags if this backend cannot run the desktop."""
+    if not env.desktop or backend == 'daytona':
+        return None
+    if env.os == 'windows':
+        return '--mode daytona'
+    return None if backend == 'e2b' else '--mode daytona or --mode e2b'

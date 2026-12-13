@@ -141,7 +141,8 @@ is scored:
   desktop once the agent has acted, a provider failure under an action or a screenshot is
   a 0 too (`desktop_action_failure`), and so is one under the capture of its work or the
   grader taking or unpacking it (`capture_provider_failure`), unless Daytona records an
-  eviction.
+  eviction. On an E2B desktop once the agent has acted, an action or a screenshot that
+  fails or doesn't finish in time is a 0 too (`desktop_action_failure`).
 - A verifier that times out after reading the agent's output scores 0 with
   `solution_timeout`.
 - A rollout where the model never calls the tool scores 0.

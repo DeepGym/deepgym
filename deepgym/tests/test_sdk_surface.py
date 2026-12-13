@@ -29,6 +29,7 @@ OPTIONAL = frozenset(
         'daytona',
         'datasets',
         'e2b',
+        'e2b_desktop',
         'fastapi',
         'huggingface_hub',
         'lm_eval',

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
+from deepgym.computer_use import desktop_requirement
 from deepgym.factory.approval import approval_check
 from deepgym.json_reading import read_json
 from deepgym.models import (
@@ -57,7 +58,7 @@ def check_env(env_dir: Path, dg: DeepGym) -> list[QACheck]:
         files, metadata and verifier_source; then, if those pass, reference_passes,
         deterministic, empty_fails, stub_fails (single-turn), reference_execution and
         unchanged_fails where they apply, and protocol; then approval.
-        A desktop env off the Daytona backend reports a single inconclusive
+        A desktop env on an unsupported backend reports a single inconclusive
         reference_passes instead of the run checks: nothing here can replay it.
     """
     if (env_dir / 'task.toml').is_file():
@@ -230,7 +231,7 @@ def _code_lines(source: str) -> list[str]:
 def _run_checks(env_dir: Path, dg: DeepGym) -> list[QACheck]:
     """Run the reference, empty and stub solutions (or episodes) and judge them.
 
-    A desktop env off the Daytona backend reports a single inconclusive
+    A desktop env on an unsupported backend reports a single inconclusive
     ``reference_passes``: no local session can drive a desktop, so there is no evidence.
     """
     try:
@@ -244,8 +245,8 @@ def _run_checks(env_dir: Path, dg: DeepGym) -> list[QACheck]:
         except SyntaxError as exc:
             details = f'verifier.py with its support files prepended: line {exc.lineno}: {exc.msg}'
             return [QACheck(name='load', status='fail', details=details)]
-        if env.desktop and dg.backend != 'daytona':
-            details = 'a computer-use env needs a desktop: run with --mode daytona'
+        if flags := desktop_requirement(env, dg.backend):
+            details = f'a computer-use env needs a desktop: run with {flags}'
             return [QACheck(name='reference_passes', status='inconclusive', details=details)]
         results = episode_results(env, env.reference_actions or [], dg, _RERUNS)
         return [*run_verdicts(results, runs), protocol_check(results)]

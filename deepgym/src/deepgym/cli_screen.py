@@ -161,6 +161,7 @@ def _cost_lines(summary: dict, *, priced: bool, max_spend: float | None) -> list
 def run(args: argparse.Namespace) -> None:
     from deepgym import DeepGym, __version__
     from deepgym.cli import _guard_local_model_code
+    from deepgym.computer_use import desktop_requirement
     from deepgym.console.job_agents import AGENTS, misfit
     from deepgym.console.schemas import CLI_AGENTS
     from deepgym.harbor import HarborEnvironment
@@ -211,8 +212,8 @@ def run(args: argparse.Namespace) -> None:
                 raise ValueError(problem)
             if kind in CLI_AGENTS and args.mode == 'local':
                 raise ValueError('CLI agents require an isolated sandbox provider')
-        if isinstance(env, MultiTurnEnvironment) and env.desktop and args.mode != 'daytona':
-            raise ValueError(f'{task_id}: desktop sessions require --mode daytona')
+        if isinstance(env, MultiTurnEnvironment) and (flags := desktop_requirement(env, args.mode)):
+            raise ValueError(f'{task_id}: desktop sessions require {flags}')
         if isinstance(env, HarborEnvironment):
             if args.mode == 'local' or (not env.image and args.mode not in ('apple', 'docker')):
                 raise ValueError(f'{task_id}: Harbor needs a sandbox image this provider can boot')

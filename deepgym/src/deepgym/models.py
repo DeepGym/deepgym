@@ -60,9 +60,10 @@ CHARGED_PROVIDER_ERRORS = frozenset({'desktop_action_failure', 'capture_provider
 """Model faults that are provider failures the agent may have caused: on a Windows desktop,
 once it acted, under a click, key or screenshot (``desktop_action_failure``) or the capture
 of its work directory and its restore in the grader (``capture_provider_failure``), see
-:class:`~deepgym.exceptions.PolicyProviderError`. A judged 0 in training, since the agent can
-break the provider's daemon there, but a provider outage looks the same, so a difficulty
-screen counts them as unknown, never as a miss."""
+:class:`~deepgym.exceptions.PolicyProviderError`; on an E2B desktop, under a click, key or
+screenshot. A judged 0 in training, since the agent can break the provider's daemon on
+Windows and the display it runs on E2B, but a provider outage looks the same, so a
+difficulty screen counts them as unknown, never as a miss."""
 
 
 FINGERPRINT = 'deepgym_fingerprint'
@@ -723,7 +724,7 @@ class MultiTurnEnvironment(BaseModel):
     Never accept this from an agent."""
 
     desktop: bool = False
-    """Start a desktop (Xvfb + xfce) and return screenshots. Needs the Daytona backend."""
+    """Start a desktop (Xvfb + xfce) and return screenshots. Needs Daytona or E2B."""
 
     snapshot: str | None = None
     """Daytona snapshot to boot. None uses Daytona's default image (has xfce + Chromium).

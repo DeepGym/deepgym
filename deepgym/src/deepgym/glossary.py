@@ -40,9 +40,9 @@ MODEL_FAULT_WORDS: dict[str, str] = {
         "the agent's own fault, so the episode was graded as a fail."
     ),
     'desktop_action_failure': (
-        'A click, key or screenshot failed on a Windows desktop after the agent had acted. The '
-        'agent is an administrator there and can break the desktop, so the episode was '
-        'graded as a fail.'
+        'A click, key or screenshot failed on a Windows or E2B desktop after the agent had '
+        'acted. The agent can break that desktop (an administrator on Windows, the user '
+        'running the display on E2B), so the episode was graded as a fail.'
     ),
     'capture_provider_failure': (
         "The sandbox provider failed while the agent's work was taken off a Windows desktop "

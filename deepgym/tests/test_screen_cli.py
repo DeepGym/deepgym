@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from deepgym import load_environment
-from deepgym.cli import main
+from deepgym import ComputerUseEnvironment, cli_screen, load_environment
+from deepgym.cli import _build_parser, main
 from deepgym.screen import ScreenAttempt, policy_outcomes
 from deepgym.traces import load_trace
 from tests.sdk_stubs import install, openai_sse
@@ -249,6 +249,34 @@ def test_cli_samples_grades_and_writes_a_trace(
     trace = load_trace(tmp_path / 'traces' / (row['attempts'][0]['trace_id'] + '.jsonl'))
     assert trace.provenance.env.environment_sha256 == header['tasks']['coin_change']
     assert trace.result and trace.result.has_verdict and trace.result.score == 1
+
+
+@pytest.mark.parametrize(
+    ('mode', 'system', 'raised'),
+    [
+        ('e2b', 'linux', 'started'),
+        ('daytona', 'linux', 'started'),
+        ('docker', 'linux', 'desktop sessions require --mode daytona or --mode e2b'),
+        ('e2b', 'windows', 'desktop sessions require --mode daytona'),
+    ],
+)
+def test_screen_checks_the_desktop_provider_before_it_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, system: str, raised: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    snapshot = 'windows' if system == 'windows' else None
+    env = ComputerUseEnvironment(task='t', name='desk', os=system, snapshot=snapshot)
+    monkeypatch.setattr('deepgym.screen_tasks.resolve_screen_tasks', lambda *a, **k: {'desk': env})
+    monkeypatch.setattr('deepgym.DeepGym', lambda mode: None)
+
+    def start(*args: object, **kwargs: object) -> None:
+        raise ValueError('started')
+
+    monkeypatch.setattr('deepgym.screen_runner.make_runner', start)
+    argv = ['screen', 'desk', '--model', 'm', '--agent', 'anthropic-computer', '--mode', mode]
+    args = _build_parser().parse_args([*argv, '--attempts', '1', '--min-valid', '1'])
+    with pytest.raises(ValueError, match=f'{raised}$'):
+        cli_screen.run(args)
 
 
 def test_the_summary_adds_up_the_policy_stops_of_every_model_and_task() -> None:

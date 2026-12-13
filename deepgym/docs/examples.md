@@ -143,9 +143,9 @@ each step. `dg.run_episode(env, agent)` runs a whole episode in one call. More i
 
 ## Drive a desktop with a computer-use agent
 
-Computer-use tasks boot a locked-down desktop on Daytona and score what the agent changed,
-never pixels (`pip install "deepgym[daytona,anthropic]"`, plus `DAYTONA_API_KEY` and
-`ANTHROPIC_API_KEY`):
+Computer-use tasks boot a locked-down desktop on E2B or Daytona and score what the agent
+changed. For this example install `deepgym[daytona,anthropic]` and set
+`DAYTONA_API_KEY` and `ANTHROPIC_API_KEY`.
 
 ```python
 from deepgym import DeepGym, load_environment

@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import shlex
 from collections.abc import Callable
-from pathlib import PurePosixPath
 
 from deepgym.exceptions import ActionError, SandboxError
 from deepgym.models import Action
 from deepgym.sandboxes.daytona.sandbox import DaytonaSandbox
+from deepgym.sandboxes.desktop import DISPLAY, LOCKED, SESSION_PATH, confirm, deadline, lockdown
 from deepgym.sandboxes.protocol import ExecResult
-
-# PATH of the agent's xfce session, so of every app it starts.
-_SESSION_PATH = '/usr/local/bin:/usr/bin:/bin'
-# The X display Daytona runs the desktop on.
-_DISPLAY = ':0'
 
 # Daytona starts the xfce session by name, and no folder ahead of /usr/local/bin on its
 # PATH has one (the check after start proves the session is the agent's). The wrapper
@@ -35,62 +29,6 @@ _X11VNC_RC = 'novncconnect\nnoremote\nnocmds\nsafer\n'
 # as one that skips that file or undoes a line of it, refuses the desktop.
 _X11VNC_FLAGS = '-display -forever -shared -rfbport'
 
-_CHROMIUM_POLICY = json.dumps(
-    {
-        'DeveloperToolsAvailability': 2,
-        'URLBlocklist': [
-            'javascript://*',
-            'chrome://*',
-            'devtools://*',
-            'file://*',
-            'view-source:*',
-        ],
-    }
-)
-
-# Terminals, run dialogs, Python's IDLE, and the panel and desktop menus that can launch anything.
-# This names known launchers, so it can't be complete: it is defense in depth. What the agent
-# can still start runs as the agent, offline, with no way to root, the verifier or Daytona's
-# daemon; those boundaries don't depend on this list.
-_LAUNCHERS = (
-    'xfce4-terminal x-terminal-emulator xterm uxterm xfce4-appfinder exo-open idle idle3 '
-    'xfce4-panel xfdesktop xfce4-settings-manager xfce4-settings-editor xfce4-keyboard-settings'
-)
-
-# Printed last by both scripts below. Without it the desktop counts as not locked down.
-_LOCKED = 'deepgym-desktop-locked'
-
-# The managed policy goes in every dir a Chromium-family build reads its managed policy from
-# (Chromium, Google Chrome, Ubuntu's chromium-browser), so whichever build runs reads it,
-# with no binary inspected to guess which build it is.
-_POLICY_DIRS = (
-    '/etc/chromium/policies/managed',
-    '/etc/opt/chrome/policies/managed',
-    '/etc/chromium-browser/policies/managed',
-)
-# Each policy file and every folder above it below /etc: the agent must write none of them,
-# since a writable folder would let it swap the file.
-_POLICY_FILES = tuple(PurePosixPath(directory, 'deepgym.json') for directory in _POLICY_DIRS)
-_POLICY_PATHS = ' '.join(
-    str(path)
-    for policy in _POLICY_FILES
-    for path in (policy, *policy.parents)
-    if PurePosixPath('/etc') in path.parents
-)
-
-# Where the lockdown links the browser it pinned. launch_app.sh runs exactly this target, so
-# the launch is that binary, not whatever its own PATH would find later.
-_CHROMIUM_PIN = '/usr/local/bin/deepgym-chromium'
-
-# Finds the browser to pin, run as the agent: the first of these names that setup's own PATH
-# finds and the agent can run, the way main ran `chromium` from launch_app.sh as the agent.
-# A folder only root can enter (/root/.local/bin ahead of /usr/bin) is skipped, as main's
-# lookup skipped it, so the pin is always one the agent can launch. Prints it, or nothing.
-_DISCOVER_BROWSER = (
-    'PATH={path}; for name in chromium chromium-browser google-chrome; do '
-    'if p=$(command -v "$name") && [ -x "$p" ]; then echo "$p"; exit 0; fi; done; exit 1'
-)
-
 # Proves remote control is off by asking the running x11vnc, not by reading its argv. The
 # probe ignores any rc file (-norc), so an rc "connect" line can't send the query elsewhere.
 # Only the answer measured on a locked desktop means "off": the query went out over this
@@ -108,14 +46,7 @@ case "$probe_rc:$probe" in
   *) echo "the x11vnc remote-control probe proved nothing (exit $probe_rc): $probe"; exit 1;;
 esac"""
 
-# Runs as root before the desktop starts, so nothing the session loads predates it. Every
-# step must take (nothing is skipped quietly), and the end checks, as the agent, that
-# nothing it locked still runs or loads.
-_LOCKDOWN = """set -eu
-if pgrep -x 'Xvfb|xfce4-session|x11vnc' >/dev/null; then
-  echo 'the desktop is already running, ahead of its lockdown'; exit 1
-fi
-rm -f /usr/local/bin/xfce4-session
+_PREPARE = """rm -f /usr/local/bin/xfce4-session
 printf %s {wrapper} > /usr/local/bin/xfce4-session
 chmod 755 /usr/local/bin/xfce4-session
 # x11vnc reads ~/.x11vncrc, with the HOME Daytona's daemon (pid 1) runs with. It runs as
@@ -126,51 +57,6 @@ home=$(tr '\\0' '\\n' < /proc/1/environ | sed -n 's/^HOME=//p')
 printf %s {rc} > "$home/.x11vncrc"
 chown "$(stat -c %u:%g "$home")" "$home/.x11vncrc"
 chmod 600 "$home/.x11vncrc"
-for dir in {policy_dirs}; do
-  mkdir -p "$dir"
-  d=$dir
-  while [ "$d" != /etc ]; do chown 0:0 "$d"; chmod 755 "$d"; d=$(dirname "$d"); done
-  rm -f "$dir/deepgym.json"
-  printf %s {policy} > "$dir/deepgym.json"
-  chown 0:0 "$dir/deepgym.json"
-  chmod 644 "$dir/deepgym.json"
-  [ "$(stat -c %u "$dir/deepgym.json")" = 0 ] || {{
-    echo "$dir/deepgym.json is not owned by root"; exit 1; }}
-done
-# The agent looks the browser up (it skips what only root can reach); root pins the result.
-launch=$({as_agent} /bin/sh -c {discover_browser}) || launch=
-rm -f {chromium_pin}
-if [ -n "$launch" ]; then ln -s "$launch" {chromium_pin}; fi
-# Thunar's custom actions, "Open Terminal Here" included, all come from its uca plugin, and
-# every GLib "Open With" launch, a typed custom command included, runs through
-# gio-launch-desktop: find both wherever the image keeps them.
-found=$(find /usr \\( -name thunar-uca.so -o -name gio-launch-desktop \\))
-case "$found" in *gio-launch-desktop*) ;; *) echo 'gio-launch-desktop not found'; exit 1;; esac
-for path in $found; do
-  case "$path" in *.so) rm "$path";; *) chmod 000 "$path";; esac
-done
-rm -f /etc/xdg/Thunar/uca.xml
-for bin in {launchers}; do
-  if path=$(command -v "$bin"); then chmod 000 "$(readlink -f "$path")"; fi
-done
-left=$({as_agent} /bin/sh -c {agent_check} check $found)
-[ -z "$left" ] || {{ echo "$left"; exit 1; }}
-echo {marker}
-"""
-
-# Runs as the agent, on the session's PATH: prints each launcher it can still run, each
-# plugin or helper path (its arguments) it can still load or run, and each Chromium policy
-# file or folder it can still write.
-_AGENT_CHECK = """PATH={path}
-for bin in {launchers}; do
-  if p=$(command -v "$bin") && [ -x "$p" ]; then echo "the agent can still run $bin"; fi
-done
-for path in "$@"; do
-  if [ -r "$path" ] || [ -x "$path" ]; then echo "the agent can still use $path"; fi
-done
-for path in {unwritable}; do
-  if [ -w "$path" ]; then echo "the agent can still write $path"; fi
-done
 """
 
 # Runs as root once Daytona has started the desktop: the session must be the agent's (so the
@@ -209,16 +95,6 @@ echo {marker}
 """
 
 
-def _confirm(step: str, done: ExecResult) -> None:
-    """Accept a lockdown *step* only if its script exited 0 and printed :data:`_LOCKED` last.
-
-    Raises:
-        SandboxError: Otherwise.
-    """
-    if done.exit_code != 0 or done.output.split()[-1:] != [_LOCKED]:
-        raise SandboxError(f'Refusing the desktop, its {step} failed: {done.output}')
-
-
 class DaytonaDesktop:
     """Daytona's xfce desktop, run as a session's agent user instead of the sudoer.
 
@@ -252,30 +128,16 @@ class DaytonaDesktop:
         Raises:
             SandboxError: If a lockdown step or check fails, or the desktop doesn't start.
         """
-        wrapper = _SESSION_WRAPPER.format(as_agent=as_agent, home=home, path=_SESSION_PATH)
-        agent_check = _AGENT_CHECK.format(
-            path=_SESSION_PATH, launchers=_LAUNCHERS, unwritable=_POLICY_PATHS
-        )
+        wrapper = _SESSION_WRAPPER.format(as_agent=as_agent, home=home, path=SESSION_PATH)
         rc = shlex.quote(_X11VNC_RC)
-        lockdown = _LOCKDOWN.format(
-            wrapper=shlex.quote(wrapper),
-            rc=rc,
-            policy=shlex.quote(_CHROMIUM_POLICY),
-            policy_dirs=' '.join(_POLICY_DIRS),
-            launchers=_LAUNCHERS,
-            as_agent=as_agent,
-            agent_check=shlex.quote(agent_check),
-            discover_browser=shlex.quote(_DISCOVER_BROWSER.format(path=shlex.quote(path))),
-            chromium_pin=_CHROMIUM_PIN,
-            marker=_LOCKED,
-        )
-        _confirm('lockdown', as_root(lockdown, 60))
+        prepare = _PREPARE.format(wrapper=shlex.quote(wrapper), rc=rc)
+        confirm('lockdown', as_root(lockdown(as_agent, path, prepare), 60))
         self.start_computer_use()
         check = _CHECK_STARTED.format(
             home=shlex.quote(home), flags=_X11VNC_FLAGS, rc_value=rc,
-            remote_off=_X11VNC_REMOTE_OFF.format(display=_DISPLAY), marker=_LOCKED,
+            remote_off=_X11VNC_REMOTE_OFF.format(display=DISPLAY), marker=LOCKED,
         )  # fmt: skip
-        _confirm('check', as_root(check, 60))
+        confirm('check', as_root(check, 60))
 
     def start_computer_use(self) -> None:
         """Start Daytona's computer use: the screen, its input relay and VNC.
@@ -307,9 +169,8 @@ class DaytonaDesktop:
             raise SandboxError(f'{action.action_type} failed: {exc}') from exc
 
     def _deadline(self, timeout: float | None) -> float:
-        """Seconds one computer-use call may take: the action timeout, or less if *timeout*
-        says so."""
-        return self._action_timeout if timeout is None else min(timeout, self._action_timeout)
+        """Seconds one computer-use call may take (see :func:`deadline`)."""
+        return deadline(timeout, self._action_timeout)
 
     def _dispatch(self, action: Action, *, timeout: float | None = None) -> None:
         mouse = self._box.computer_use.mouse

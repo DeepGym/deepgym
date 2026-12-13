@@ -155,7 +155,9 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
   the final verifier. Only a failure that is ours for certain has no verdict
   (`deepgym.session.failure_result`): a provider, network or auth failure (on a
   [Windows desktop](computer-use.md#windows-desktops) once the agent has acted, only an
-  eviction Daytona records, and any other scores 0 as `desktop_action_failure`), a step
+  eviction Daytona records, and any other scores 0 as `desktop_action_failure`; on an
+  [E2B desktop](computer-use.md#e2b-templates) once the agent has acted, so does a desktop
+  command that fails or doesn't finish in time), a step
   verifier that couldn't run or failed (bad output, exit 2, an `error_type` that isn't the
   model's fault, or a timeout before it read the agent's output), or the provider retiring
   the sandbox at the end of its lifetime, unless the agent's own actions took at least half

@@ -124,7 +124,7 @@ dg = DeepGym(mode='docker')   # same for AsyncDeepGym and dg.session()
   `DEEPGYM_CONTAINER_IMAGE` or per environment), and sessions run offline while servers
   inside the sandbox still work on localhost. Stop Apple's service with
   `container system stop`.
-- Desktop (computer-use) environments need Daytona.
+- Linux desktops run on E2B or Daytona. Windows desktops need Daytona.
 - Each provider is one folder in `src/deepgym/sandboxes/` that implements a small
   `Sandbox` protocol (run a command as root, upload a file, delete).
 

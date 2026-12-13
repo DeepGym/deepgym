@@ -29,8 +29,8 @@ dg = DeepGym(mode='docker')
 - `local` is for development. SWE-bench Pro, image-based repo tasks
   (`RepoPatchEnvironment`), Harbor (terminal) and CyberGym artifact tasks refuse it and
   raise `SandboxError`, and a local session runs the agent's actions without isolation.
-- Desktop (computer-use) environments, OSWorld included, need Daytona, and so do
-  [Windows desktops](environments/computer-use.md#windows-desktops).
+- [Linux desktops](environments/computer-use.md) run on E2B or Daytona.
+  [Windows desktops](environments/computer-use.md#windows-desktops) need Daytona.
 - SWE-bench Pro and Terminal-Bench 2.0 need a sandbox with network, such as Daytona:
   Docker, Modal and E2B sandboxes never have one (see
   [importers](environments/importers.md)).
@@ -78,7 +78,8 @@ one for anything shared or untrusted.
   change a folder on root's PATH (`/usr/local/sbin` to `/bin`), a folder above one, or a
   program in one. E2B ends every template build by opening `/usr/local` to every user, so
   each E2B sandbox takes group and other write access off `/usr/local` and those folders
-  as it boots. A program on the PATH that another user owns is still refused.
+  as it boots, including root-owned programs linked from the PATH. A program on
+  the PATH that another user owns is still refused.
 - **Network:** Docker, Modal and E2B take the whole sandbox offline. Apple container
   doesn't block egress, and Daytona, though it blocks the network, serves its toolbox API
   (run any command as its sudoer) on loopback, so on both DeepGym gives untrusted code its

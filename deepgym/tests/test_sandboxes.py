@@ -2194,7 +2194,7 @@ def test_browser_pin_is_what_setups_path_finds_and_it_launches(
     """The pin is whatever setup's own PATH finds first (chromium, then chromium-browser, then
     google-chrome), with no binary inspected, and launching through it runs that browser: an
     install only under /opt on the image PATH, a compiled launcher, or Debian's wrapper."""
-    from deepgym.sandboxes.daytona.desktop import _DISCOVER_BROWSER
+    from deepgym.sandboxes.desktop import _DISCOVER_BROWSER
 
     entry = tmp_path / ('opt/chromium' if layout == 'opt_on_image_path' else 'bin')
     entry.mkdir(parents=True)
@@ -2225,7 +2225,7 @@ def test_browser_discovery_skips_a_path_entry_the_agent_cannot_enter(tmp_path: P
     """Discovery runs as the agent, so a Chromium in a folder only root can enter (say
     /root/.local/bin ahead of /usr/bin on PATH) is skipped, as main's lookup did, and the pin
     is one the agent can launch. Root resolving the same PATH would pin the private one."""
-    from deepgym.sandboxes.daytona.desktop import _DISCOVER_BROWSER
+    from deepgym.sandboxes.desktop import _DISCOVER_BROWSER
 
     private, public = tmp_path / 'private', tmp_path / 'public'
     for folder, label in ((private, 'private'), (public, 'public')):
@@ -2246,7 +2246,7 @@ def test_lockdown_writes_the_chromium_policy_to_every_dir_and_inspects_no_binary
     """The managed policy lands in the dir every Chromium-family build reads (Chromium, Google
     Chrome, chromium-browser), root-owned, and the agent may write neither file nor folder.
     The browser is pinned by name lookup only: no ELF check, wrapper following or grep."""
-    from deepgym.sandboxes.daytona.desktop import _POLICY_PATHS
+    from deepgym.sandboxes.desktop import _POLICY_PATHS
 
     dg, client = _daytona_client(monkeypatch, _LOCKDOWN_OK, _STARTED_OK)
     with dg.session(ComputerUseEnvironment(task='t')) as session:

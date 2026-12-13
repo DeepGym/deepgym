@@ -119,7 +119,7 @@ def test_a_model_fault_without_a_verdict_reads_as_a_verifier_error() -> None:
     ('raised', 'named'),
     [
         # LocalBackend.start_desktop: a desktop task on a backend with no display.
-        (IncompatibleTaskError('Desktop environments need the Daytona backend'), 'a desktop task'),
+        (IncompatibleTaskError('Desktop environments need Daytona or E2B'), 'a desktop task'),
         # Session.run_cli: a CLI agent on a task whose allowed actions have no shell.
         (
             IncompatibleTaskError('CLI agents require bash or cli in allowed_actions'),

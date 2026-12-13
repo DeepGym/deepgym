@@ -219,7 +219,17 @@ class DeepGym:
             return Session(env, WindowsBackend(box, desktop, self._daytona))
         if self._provider:
             egress = CLI_EGRESS_HOSTS if env.cli_provider_egress else ()
-            return Session(env, SandboxBackend(open_sandbox(self._provider, env.image, egress)))
+            image = env.image
+            desktop = None
+            if env.desktop and self._provider == 'e2b':
+                try:
+                    from deepgym.sandboxes.e2b.desktop import E2BDesktop
+                except ImportError as exc:
+                    raise DeepGymError("E2B desktops need pip install 'deepgym[e2b]'") from exc
+                desktop = E2BDesktop(env.timeout_per_step, env.setup_timeout)
+                image = image or desktop.default_template
+            box = open_sandbox(self._provider, image, egress)
+            return Session(env, SandboxBackend(box, desktop=desktop))
         if self._local_executor is not None:
             return Session(env, LocalBackend())
         box = DaytonaSandbox(self._daytona, env)

@@ -106,7 +106,9 @@ class SandboxExpiredError(SandboxError):
 class AgentReachableError(SandboxError):
     """Raise, chained to what failed, when a call fails that the agent may have made fail: on
     a Windows desktop, where it is an administrator and can break the provider's daemon, or
-    hand the grader the archive it unpacks (see :class:`~deepgym.windows_session.WindowsBackend`).
+    hand the grader the archive it unpacks (see :class:`~deepgym.windows_session.WindowsBackend`),
+    and on an E2B desktop, whose display its own user runs
+    (see :class:`~deepgym.sandboxes.e2b.desktop.E2BDesktop`).
 
     It counts as what failed does (see :func:`is_infrastructure_failure`), but for a provider
     failure once the agent acted: that is the agent's judged 0 named ``kind`` (see

@@ -42,7 +42,7 @@ They are listed in `deepgym.models.MODEL_FAULT_ERRORS`:
 | `solution_error` | The verifier crashed, gave no verdict it can report (an invalid score included), or returned a result it can't report, after the solution's output came into play. |
 | `solution_timeout` | The solution, or the verifier handling its output, ran past the time limit. |
 | `policy_sandbox_failure` | The policy broke its own grading: code its patch added stopped the test run, the sandbox died after the solution started, or a session's agent broke its sandbox or a step. |
-| `desktop_action_failure` | On a Windows desktop, the provider failed a click, key or screenshot once the agent had acted. The agent is an administrator there and can break Daytona's toolbox, so it is scored, where Linux gives such a failure no verdict. The difficulty gate of `deepgym screen` counts it as unknown, not as a miss. |
+| `desktop_action_failure` | A click, key or screenshot failed once the agent had acted: on a Windows desktop the provider failed it, and on an E2B desktop the command behind it failed or didn't finish in time. The agent can break both (an administrator on Windows can break Daytona's toolbox, and on E2B the agent's own user runs the display), so it is scored, where a Linux desktop on Daytona gives such a failure no verdict. The difficulty gate of `deepgym screen` counts it as unknown, not as a miss. |
 | `capture_provider_failure` | On a Windows desktop, the provider failed once the agent had acted, while its work directory was captured, which the administrator agent can break, or while the grader took or unpacked the archive of it, which is the agent's. The difficulty gate counts it as unknown too. |
 
 Everything else that carries an `error_type`, such as `sandbox_error`, `runtime_error`,
@@ -99,7 +99,10 @@ rule can't read. On a [Windows desktop](../environments/computer-use.md#windows-
 once the agent has acted, a provider or network failure under a desktop action or a
 screenshot, the capture of its work directory, or the grader taking or unpacking that
 capture is the agent's 0 too (`desktop_action_failure` or `capture_provider_failure`),
-unless Daytona records an eviction.
+unless Daytona records an eviction. On an
+[E2B desktop](../environments/computer-use.md#e2b-templates), once the agent has acted, a
+desktop action or a screenshot that fails or doesn't finish in time is its 0 as well
+(`desktop_action_failure`).
 An interrupt on the host (Ctrl-C, an exit or a cancelled call) has no
 verdict, and it goes on to the caller. The rule covers stopping a CLI agent's processes
 once it has acted, too: a stop that times out or finds a process still alive is the

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from deepgym.computer_use import desktop_requirement
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.integrations.zai import ZaiChatClient
 from deepgym.models import REFERENCE_ACTIONS, Environment, MultiTurnEnvironment, RunResult
@@ -68,7 +69,7 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     Multi-turn and computer-use envs with a reference_actions.json replay it and
     run scripted agents (one that quits at once, one that does everything, one that
     acts at random), each of which must earn nothing. Without one, or for a
-    computer-use env off Daytona (it needs a desktop), and for benchmark-backed envs
+    computer-use env on a backend without its desktop, and for benchmark-backed envs
     such as swebench_pro (they score through their own runner), the report has a
     single 'skipped' check with status 'skip': neither a pass nor a failure.
     Self-contained patch tasks such as mimo_code have no reference patch, so they
@@ -106,8 +107,8 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     if isinstance(env, MultiTurnEnvironment):
         if env.reference_actions is None:
             return _skipped(label, f'multi-turn env without {REFERENCE_ACTIONS} needs an agent')
-        if env.desktop and dg.backend != 'daytona':
-            return _skipped(label, 'computer-use env needs a desktop: run with --mode daytona')
+        if flags := desktop_requirement(env, dg.backend):
+            return _skipped(label, f'computer-use env needs a desktop: run with {flags}')
         checks, empty_result = _multi_turn_checks(env, dg, options)
         return QAReport.from_run(
             label, _with_controls(checks, target, env, dg, options, empty_result)

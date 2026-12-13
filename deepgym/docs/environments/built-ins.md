@@ -30,7 +30,7 @@ executable and held-out bus records from the report. See [jq command repair](jq-
 
 ## Computer use (5)
 
-Multi-turn desktop tasks on Daytona, each with 8 seeded variants: `signup_form`,
+Multi-turn desktop tasks on E2B or Daytona, each with 8 seeded variants: `signup_form`,
 `todo_list`, `settings_tabs`, `expense_sheet`, `file_manager`. See
 [computer use](computer-use.md).
 
@@ -107,5 +107,5 @@ an `app/` folder.
 The test suite runs every single-turn built-in through the
 [QA gate](../authoring/qa-gate.md): the reference scores 1.0 on every run, and empty, stub
 and reward-hack answers earn nothing. The computer-use built-ins are checked with
-`deepgym qa --mode daytona`, since they need a desktop. To add an environment, see
+`deepgym qa --mode daytona` or `deepgym qa --mode e2b`. To add an environment, see
 [authoring](../authoring/new-check-qa.md).

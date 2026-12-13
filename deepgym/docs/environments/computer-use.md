@@ -2,21 +2,22 @@
 
 This page covers desktop environments: how an episode runs, the actions an agent can
 take, seeded variants, how verifiers score the result, and how the desktop is locked
-down. Computer-use environments need Daytona (`pip install "deepgym[daytona]"` and
-`DAYTONA_API_KEY`). On any other backend `Session.start` refuses them with an
-`IncompatibleTaskError` (`incompatible_task`, no verdict).
+down. For Linux, install `deepgym[e2b]` and set `E2B_API_KEY`, or install
+`deepgym[daytona]` and set `DAYTONA_API_KEY`. Choose the provider explicitly.
+On a backend without a desktop, `Session.start` raises `IncompatibleTaskError`
+(`incompatible_task`, no verdict). [Windows desktops](#windows-desktops) need Daytona.
 
 ## An episode
 
-A computer-use environment boots Daytona's desktop (xfce and Chromium), runs a setup
-script, and hands the agent a screenshot. Actions are clicks, typing, keys, scrolls and
-drags in screenshot pixels. The verifier runs in the same sandbox and checks what the
+A computer-use environment starts an Xfce desktop, runs a setup script, and hands
+the agent a screenshot. Actions are clicks, typing, keys, scrolls and drags in
+screenshot pixels. The verifier runs in the same sandbox and checks what the
 agent changed (saved app state, files), never pixels.
 
 ```python
 from deepgym import Action, DeepGym, load_environment
 
-dg = DeepGym(mode='daytona')
+dg = DeepGym(mode='e2b')
 env = load_environment('settings_tabs')
 
 with dg.session(env) as session:
@@ -30,6 +31,23 @@ print(result.score, result.output)            # "3/3 changes made"
 
 Or in one call: `trajectory, result = dg.run_episode(env, my_agent)`. To keep the episode
 as training data, record it with [`dg.trace()`](../traces.md).
+
+### E2B templates
+
+E2B boots the `desktop` template at 1024 by 768 pixels. The sandbox is offline, so
+setup can serve a local app on loopback. For a task that needs extra software, set
+`image` to the ID of an E2B template with it installed. A Daytona `snapshot` does
+not select an E2B template. Keep Xvfb, Xfce, D-Bus, xdotool and scrot installed
+and let DeepGym start the display. The built-in browser tasks also need Chromium or
+Google Chrome and curl. Closing the session deletes the sandbox.
+
+The agent's own user runs the display, the session and the input tools on E2B, so the agent
+can break them, as an administrator can break a [Windows desktop](#windows-desktops). A
+click, key or screenshot whose command fails or doesn't finish in time follows the Windows
+rule: no verdict in the agent's first step, and its judged 0 (`desktop_action_failure`)
+once it has acted, which the difficulty gate of `deepgym screen` counts as unknown. One
+`type` action has to finish within the step timeout: xdotool waits 12 ms per key, so that
+is about 2,500 characters at the default 30 seconds (`timeout_per_step`).
 
 ## Actions
 
@@ -62,26 +80,27 @@ progress check passes and every guard holds, and 0 otherwise, so neither doing n
 clicking Save on untouched state, nor doing part of the task earns reward. The share of
 progress checks passed is in `metrics['pass_fraction']`.
 
-Each task ships a `reference_actions.json` with one scripted episode per variant. On
-`--mode daytona`, `deepgym qa` replays it and runs agents that quit at once, use every
-action or act at random, each of which must earn nothing. See the
+Each task ships a `reference_actions.json` with one scripted episode per variant.
+With `--mode e2b` or `--mode daytona`, `deepgym qa` replays it and runs agents that
+quit at once, use every action or act at random. Each of these must earn nothing. See the
 [QA gate](../authoring/qa-gate.md).
 
 ## Isolation and lockdown
 
 - The desktop session and every app it starts run as an unprivileged user with no
   network and no sudo, separate from the verifier's user, so anything the agent starts
-  from the GUI can't reach root, the internet or the score. Only Xvfb, x11vnc and
-  Daytona's input relay stay with Daytona's sudoer; none of them runs commands for X
-  clients. Setup scripts don't get sudo either.
+  from the GUI can't reach root, the internet or the score. On E2B the same user
+  runs Xvfb, captures screenshots and sends input. No VNC server is started.
+  On Daytona, Xvfb, x11vnc and the input service run as the default user.
+  Setup scripts don't get sudo on either provider.
 - Before setup runs, the lockdown removes the known ways out of the GUI: terminals, run
   dialogs, browser devtools, Thunar custom actions and "Open With" launches (custom
   commands included). That list can't be complete, so it is defense in depth; the
   boundaries above don't depend on it. Chromium runs under a root-owned managed policy
   that turns DevTools off and blocks `chrome://`, `file://` and similar URLs.
-- Every lockdown step is checked once applied and again once the desktop runs. A missing
-  helper, a desktop already running, or a session that would start as Daytona's sudoer
-  raises `SandboxError` instead of handing the agent an open desktop.
+- DeepGym checks the lockdown before starting the desktop and checks who runs the
+  session after startup. A missing helper, a desktop already running or a session
+  owned by the wrong user raises `SandboxError`.
 
 ## Windows desktops
 
@@ -165,7 +184,8 @@ that, as on Linux, where a desktop call reads no record. After it:
   directory the archive fills), and a python3 that doesn't apply the unpack's checks.
   `score()` raises them as `GraderSetupError`, and every caller gives them no verdict: the
   session's own rule (`failure_result`), verl's tool and `deepgym screen`.
-- A provider failure is the agent's judged 0 too, where Linux gives it no verdict: on its
+- A provider failure is the agent's judged 0 too, where a Linux desktop on Daytona gives it
+  no verdict ([E2B](#e2b-templates) follows this rule for its own desktop commands): on its
   desktop because the agent is an administrator there and can break Daytona's toolbox, the
   network or the disk (`desktop_action_failure` under a click, key or screenshot,
   `capture_provider_failure` under the capture), and in the grader because the archive it

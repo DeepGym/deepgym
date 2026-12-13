@@ -4,7 +4,7 @@ A Session keeps a sandbox alive across steps so agents can act on real state
 (shell, files, or a desktop), then runs the final verifier against that state.
 
 WARNING: LocalBackend runs agent actions on the host without isolation.
-Use a sandbox provider (Daytona for desktops) for untrusted agents.
+Use a sandbox provider (Daytona or E2B for Linux desktops) for untrusted agents.
 """
 
 from __future__ import annotations
@@ -98,12 +98,14 @@ from deepgym.sandboxes import (
     SandboxTimeoutError,
     sealed_path,
 )
+from deepgym.sandboxes.desktop import DISPLAY
 from deepgym.tools import HttpTool, lost_response, redact, run_command
 from deepgym.verifier_template import guard_crashes
 from deepgym.workdir_unpack import LIMIT_EXIT, SETUP_EXIT
 
 if TYPE_CHECKING:
     from deepgym.sandboxes.daytona import DaytonaDesktop
+    from deepgym.sandboxes.e2b.desktop import E2BDesktop
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +146,6 @@ _MAX_ARCHIVE_BYTES = 256 << 20
 # startup variable (LD_*, BASH_ENV, GCONV_PATH, PERL5OPT, ...) can point a root process at
 # a file the agent wrote. An allowlist needs no list of the dangerous names.
 _AGENT_KEEP = ('LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TZ')
-_DISPLAY = ':0'
 _STEP_OUTPUT = '_step_output.txt'
 # Names, for a final verifier, the file with the agent's final reply (see Session.reply):
 # always there, empty when the agent gave none, and never in the agent's work directory.
@@ -435,11 +436,11 @@ class LocalBackend:
 
     def start_desktop(self) -> None:
         """Refuse: the local backend has no display."""
-        raise IncompatibleTaskError('Desktop environments need the Daytona backend')
+        raise IncompatibleTaskError('Desktop environments need Daytona or E2B')
 
     def act(self, action: Action) -> None:
         """Refuse: the local backend has no display."""
-        raise IncompatibleTaskError('GUI actions need the Daytona backend')
+        raise IncompatibleTaskError('GUI actions need Daytona or E2B')
 
     def list_files(self) -> dict[str, FileStat]:
         """Refuse: only a sandbox lists files; the local backend runs no desktop episode."""
@@ -447,7 +448,7 @@ class LocalBackend:
 
     def screenshot(self) -> str:
         """Refuse: the local backend has no display."""
-        raise IncompatibleTaskError('Screenshots need the Daytona backend')
+        raise IncompatibleTaskError('Screenshots need Daytona or E2B')
 
     def booted_image(self) -> SandboxImage:
         """Return :data:`LOCAL_IMAGE`: there is no image."""
@@ -549,7 +550,7 @@ class SandboxBackend:
         sandbox: Sandbox,
         workdir: str = _SANDBOX_WORKDIR,
         *,
-        desktop: DaytonaDesktop | None = None,
+        desktop: DaytonaDesktop | E2BDesktop | None = None,
         allow_tmp: bool = False,
         own_workdir: bool = True,
         reserved: Sequence[str] = (),
@@ -853,7 +854,7 @@ class SandboxBackend:
         """
         return execute_cli(self, request, on_event)
 
-    def exec_trusted(self, command: str, timeout: int) -> ExecResult:
+    def exec_trusted(self, command: str, timeout: float) -> ExecResult:
         """Run a harness *command* as root with an empty environment and only trusted folders
         on PATH (see :func:`trusted`), in the work directory.
 
@@ -1160,7 +1161,7 @@ class SandboxBackend:
             self._agent_env['PATH'],
             self.exec_trusted,
         )
-        self._agent_env['DISPLAY'] = _DISPLAY
+        self._agent_env['DISPLAY'] = DISPLAY
 
     def act(self, action: Action, *, timeout: float | None = None) -> None:
         """Apply a GUI action.
@@ -1196,10 +1197,10 @@ class SandboxBackend:
         if self._sandbox.delete() is False:
             raise SandboxError(f'Could not delete sandbox {self.sandbox_id}')
 
-    def _need_desktop(self, what: str) -> DaytonaDesktop:
+    def _need_desktop(self, what: str) -> DaytonaDesktop | E2BDesktop:
         """Return the desktop, or refuse *what* if this provider has none."""
         if self._desktop is None:
-            raise IncompatibleTaskError(f'{what} need the Daytona backend')
+            raise IncompatibleTaskError(f'{what} need Daytona or E2B')
         return self._desktop
 
 

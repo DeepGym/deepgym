@@ -188,11 +188,14 @@ def test_computer_use_qa_needs_a_desktop(local_dg: DeepGym) -> None:
     assert report.checks[0].details.startswith('computer-use env needs a desktop')
 
 
-def test_computer_use_qa_replays_on_a_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize('backend', ['daytona', 'e2b'])
+def test_computer_use_qa_replays_on_a_desktop(
+    monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
     # A stand-in desktop backend that judges the episode by whether it is the reference.
     dg = DeepGym(mode='local')
     expected = load_environment('todo_list').reference_actions
-    monkeypatch.setattr(DeepGym, 'backend', property(lambda self: 'daytona'))
+    monkeypatch.setattr(DeepGym, 'backend', property(lambda self: backend))
 
     def run_episode(env, agent):
         actions = []

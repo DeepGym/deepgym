@@ -293,8 +293,8 @@ def test_session_verifiers_are_out_of_the_agents_reach(dg: DeepGym) -> None:
 
 
 def test_desktop_env_is_refused(dg: DeepGym) -> None:
-    if dg.backend == 'daytona':
-        pytest.skip('Daytona has a desktop; see test_computer_use_live.py')
+    if dg.backend in ('daytona', 'e2b'):
+        pytest.skip('It has a desktop; see test_computer_use_live.py and test_e2b_desktop_live.py')
     with dg.session(ComputerUseEnvironment(task='t')) as session:
         with pytest.raises(DeepGymError, match='Daytona'):
             session.start()

@@ -12,6 +12,7 @@ import re
 import shlex
 import time
 from collections.abc import Mapping, Sequence
+from uuid import uuid4
 
 from e2b import (
     ALL_TRAFFIC,
@@ -48,10 +49,21 @@ _WAIT_GRACE_S = 15
 # own daemon in /usr/bin the same way. Root runs programs from both, so each sandbox takes
 # group and other write access off /usr/local and every folder on root's PATH as it boots,
 # before anything else runs in it. A sandbox that can't be sealed is deleted, not used.
-_SEAL_ROOT_PATH = (
-    f'for folder in /usr/local {TRUSTED_PATH.replace(":", " ")}; do '
-    'if [ -e "$folder" ]; then chmod -R go-w "$folder" || exit 1; fi; done'
-)
+# Recursive chmod skips links. The desktop template links /usr/bin/code to a group-writable
+# program under /usr/share. Seal linked regular files owned by root too, without following
+# links to directories. Session setup still checks every owner and path component.
+_SEAL_ROOT_PATH = f"""set -eu
+for folder in /usr/local {TRUSTED_PATH.replace(':', ' ')}; do
+  [ -e "$folder" ] || continue
+  chmod -R go-w "$folder" || exit 1
+  set --
+  for program in "$folder"/*; do
+    if [ -L "$program" ] && [ -f "$program" ] && [ -O "$program" ]; then
+      set -- "$@" "$program"
+    fi
+  done
+  if [ "$#" -gt 0 ]; then chmod go-w "$@"; fi
+done"""
 # Sealing the default template takes under a second; this only ends a boot that hangs.
 _SEAL_TIMEOUT_S = 600
 
@@ -108,6 +120,7 @@ class E2BSandbox:
         self._expires_at = time.monotonic() + lifetime_s
         self._sandbox = E2BClient.create(
             template=self._template,
+            metadata={'deepgym_sandbox': uuid4().hex},
             timeout=lifetime_s,
             # False denies all egress, which an allowlist states itself.
             allow_internet_access=None if egress else False,
@@ -125,7 +138,7 @@ class E2BSandbox:
         *,
         cwd: str | None = None,
         env: Mapping[str, str] | None = None,
-        timeout: int | None = None,
+        timeout: float | None = None,
     ) -> ExecResult:
         """Run *command* as root; output is stdout followed by stderr.
 

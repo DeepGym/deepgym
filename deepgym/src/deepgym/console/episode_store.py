@@ -79,7 +79,7 @@ class HeldTraces(BaseModel):
 class EpisodeStore:
     """Episodes and screenshots tables of the console database."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: str | Path) -> None:
         self._path = path
         init_db(path)
 
@@ -257,7 +257,7 @@ def select_screenshot(conn: sqlite3.Connection, episode_id: str, frame: int) -> 
     return None if row is None else row['png']
 
 
-def read_traces(path: Path) -> tuple[list[Trace], int]:
+def read_traces(path: str | Path) -> tuple[list[Trace], int]:
     """Return the traces stored in the console database at *path*, in the order stored,
     and how many episodes were recorded without one.
 
@@ -275,7 +275,7 @@ def read_traces(path: Path) -> tuple[list[Trace], int]:
     return traces, len(rows) - len(traces)
 
 
-def read_held_traces(path: Path, trace_id: str | None = None) -> HeldTraces:
+def read_held_traces(path: str | Path, trace_id: str | None = None) -> HeldTraces:
     """Return the traces stored in the console database at *path*, one copy of each, and
     what doesn't read as one trace: copies that disagree, ids that differ only in case
     (both left out as conflicts), and stored traces that don't parse (left out as
@@ -284,7 +284,7 @@ def read_held_traces(path: Path, trace_id: str | None = None) -> HeldTraces:
     *path* is opened read-only, so it is never created or migrated.
 
     Args:
-        path: The console database.
+        path: The console database, a ``str`` or ``Path``.
         trace_id: Read only the copies of this trace and of ids differing only in case
             (their ``untraced`` is 0); None reads every stored trace.
     """
@@ -400,7 +400,7 @@ def _with_step_rewards(frames: list[Frame], trace: Trace | None) -> list[Frame]:
     return [frame.model_copy(update={'reward': next(rewards, None)}) for frame in frames]
 
 
-def read_trace_ids(path: Path) -> dict[str, str]:
+def read_trace_ids(path: str | Path) -> dict[str, str]:
     """Return the trace id of each episode recorded from a trace, by episode id.
 
     *path* is opened read-only, so it is never created or migrated; a database from before
@@ -453,7 +453,7 @@ def record_episode(
     result: RunResult | None = None,
     *,
     environment: str = '',
-    db_path: Path | None = None,
+    db_path: str | Path | None = None,
 ) -> str:
     """Store an episode, redacted (see :meth:`EpisodeStore.add`), so ``deepgym console``
     can replay it.
@@ -464,7 +464,7 @@ def record_episode(
         result: The final verifier result, if the episode was scored. A trace
             carries its own.
         environment: Environment name shown in the console; defaults to the trace's.
-        db_path: Console database; defaults to ``~/.deepgym/console.db``.
+        db_path: Console database, a ``str`` or ``Path``; defaults to ``~/.deepgym/console.db``.
 
     Returns:
         The new episode's id.

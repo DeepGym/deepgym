@@ -207,7 +207,8 @@ one another build created while it ran.
   forbids that matched no trace, and prints how many kept traces a human reversed.
 - Both commands open these databases read-only, never creating or migrating one
   (`deepgym.console.episode_store.read_traces` and `read_trace_ids`,
-  `deepgym.console.label_store.read_labels`); an older database reads as having none of
-  what it lacks. The DeepGym UI keeps its database in WAL mode: in a folder you can't write,
-  one with no uncommitted `-wal` content is read as it is on disk, and one with some can't
-  be read (open it once where you can write, or copy it).
+  `deepgym.console.label_store.read_labels`, each taking the path as a `str` or a `Path`);
+  an older database reads as having none of what it lacks. The DeepGym UI keeps its
+  database in WAL mode: in a folder you can't write, one with no uncommitted `-wal` content
+  is read as it is on disk, and one with some can't be read (open it once where you can
+  write, or copy it).

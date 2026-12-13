@@ -81,7 +81,7 @@ def ui_built() -> bool:
 
 
 def create_app(
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: str | Path = DEFAULT_DB_PATH,
     qa_dir: Path | None = None,
     *,
     allow_local_exec: bool = False,
@@ -95,7 +95,8 @@ def create_app(
     """Create the console application.
 
     Args:
-        db_path: SQLite file for runs, jobs, episodes, task sets, labels and review queues.
+        db_path: SQLite file, a ``str`` or ``Path``, for runs, jobs, episodes, task sets,
+            labels and review queues.
         qa_dir: Directory of QA report JSON files; defaults to ``deepgym qa``'s.
         allow_local_exec: Allow custom solutions to run on this machine (mode 'local',
             or 'auto' without Daytona). Reference solutions may run locally regardless.

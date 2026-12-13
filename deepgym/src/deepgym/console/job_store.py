@@ -96,7 +96,7 @@ class EpisodeKey(NamedTuple):
 class JobStore:
     """Jobs and job_episodes tables of the console database."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: str | Path) -> None:
         self._path = path
         init_db(path)
 

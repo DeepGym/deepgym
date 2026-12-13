@@ -53,8 +53,8 @@ class LabelStore:
     """Labels table of the console database."""
 
     def __init__(self, path: str | Path) -> None:
-        self._path = Path(path)
-        init_db(self._path)
+        self._path = path
+        init_db(path)
 
     def add(self, label: LabelCreate) -> Label:
         """Store one label; see :meth:`add_many`."""
@@ -129,7 +129,7 @@ def read_labels(path: str | Path) -> list[Label]:
     *path* is opened read-only, so it is never created or migrated; a database from before
     labels has none.
     """
-    with connect_read_only(Path(path)) as conn:
+    with connect_read_only(path) as conn:
         if 'record' not in table_columns(conn, 'labels'):
             return []
         rows = conn.execute('SELECT record FROM labels ORDER BY seq').fetchall()

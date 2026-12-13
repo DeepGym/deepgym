@@ -14,7 +14,7 @@ from deepgym.console.schemas import TaskSet, TaskSetCreate, TaskSetUpdate
 class TaskSetStore:
     """Task sets table of the console database."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: str | Path) -> None:
         self._path = path
         init_db(path)
 

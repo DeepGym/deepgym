@@ -208,9 +208,9 @@ CREATE TABLE IF NOT EXISTS queue_exposures (
 """
 
 
-def init_db(path: Path) -> None:
+def init_db(path: str | Path) -> None:
     """Create the console tables in *path* if they don't exist yet."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as conn:
         conn.execute('PRAGMA journal_mode=WAL')
         conn.executescript(_SCHEMA)
@@ -358,7 +358,7 @@ def _columns_of(
 
 
 @contextmanager
-def connect(path: Path) -> Iterator[sqlite3.Connection]:
+def connect(path: str | Path) -> Iterator[sqlite3.Connection]:
     """Open *path*, commit on success (roll back on error), and always close.
 
     One connection per call keeps the store safe to use from the run thread pool.
@@ -373,7 +373,7 @@ def connect(path: Path) -> Iterator[sqlite3.Connection]:
 
 
 @contextmanager
-def connect_read_only(path: Path) -> Iterator[sqlite3.Connection]:
+def connect_read_only(path: str | Path) -> Iterator[sqlite3.Connection]:
     """Open the existing database at *path* read-only, never creating or migrating it, and
     always close it.
 
@@ -385,6 +385,7 @@ def connect_read_only(path: Path) -> Iterator[sqlite3.Connection]:
         sqlite3.OperationalError: If it can't be read, such as a WAL database with
             uncommitted ``-wal`` content in a folder this process can't write.
     """
+    path = Path(path)
     uri = path.resolve().as_uri()
     conn = _open(f'{uri}?mode=ro')
     try:

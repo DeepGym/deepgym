@@ -212,7 +212,7 @@ class QueueStore:
     :class:`QueueInputError`, and any other refusal ``ValueError``.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: str | Path) -> None:
         self._path = path
         init_db(path)
 

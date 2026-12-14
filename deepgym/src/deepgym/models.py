@@ -534,6 +534,8 @@ GuiActionType = Literal[
 ActionType = Literal[ShellActionType, GuiActionType, 'done', 'cli', 'tool']
 
 GUI_ACTIONS: frozenset[GuiActionType] = frozenset(get_args(GuiActionType))
+NON_ACTING: frozenset[ActionType] = frozenset({'done', 'screenshot', 'wait'})
+"""The actions that send nothing to the sandbox."""
 
 _POINTER_ACTIONS = frozenset({'click', 'double_click', 'right_click', 'move', 'scroll', 'drag'})
 _TEXT_ACTIONS = frozenset({'type', 'key'})

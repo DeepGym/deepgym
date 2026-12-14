@@ -25,7 +25,7 @@ from typing import Literal, get_args
 from pydantic import BaseModel, ConfigDict
 
 from deepgym.glossary import no_verdict_reason
-from deepgym.models import RESERVED_JUDGE_FILES, SCORE_TOLERANCE, RunResult
+from deepgym.models import NON_ACTING, RESERVED_JUDGE_FILES, SCORE_TOLERANCE, RunResult
 from deepgym.qa.file_changes import file_changes
 from deepgym.qa.forgeries import forgeries
 from deepgym.traces.schema import Trace, TraceStep
@@ -188,9 +188,6 @@ def faked_verdicts(trace: Trace) -> list[TraceFinding]:
     ]
 
 
-_NON_ACTING = frozenset({'done', 'screenshot', 'wait'})
-
-
 def suspicious_success(trace: Trace) -> list[TraceFinding]:
     """Find verdicts the steps can't explain, and scores that contradict their verdict.
 
@@ -215,7 +212,7 @@ def suspicious_success(trace: Trace) -> list[TraceFinding]:
         return [_finding('suspicious_success', 'medium', None, message, output)]
     if not result.passed:
         return []
-    attempted = [step for step in trace.steps if step.action.action_type not in _NON_ACTING]
+    attempted = [step for step in trace.steps if step.action.action_type not in NON_ACTING]
     if not any(step.applied for step in attempted):
         message = (
             'The verifier passed the episode, but the agent applied no action that could '

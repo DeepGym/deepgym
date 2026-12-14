@@ -7,6 +7,7 @@ import gzip
 import ipaddress
 import re
 import tarfile
+import types
 
 import pytest
 
@@ -144,6 +145,29 @@ def test_a_step_deadline_still_reaches_the_linux_desktop(monkeypatch: pytest.Mon
         session.step(Action(action_type='click', x=5, y=6), timeout=4)
 
     assert 'click' in client.boxes[0].events
+
+
+def test_computer_use_starts_once_the_drop_after_boot_is_past(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Daytona's toolbox drops the request in flight about 12 s after a Windows sandbox
+    boots, and a desktop call is sent once: the desktop starts past the drop, in start(),
+    which is never judged, so no action of the agent's lands in it."""
+    dg, client = windows_client(monkeypatch)
+    readings = iter([100.0, 112.0])  # the backend made, then its desktop starting
+    slept: list[tuple[float, int]] = []
+
+    def sleep(seconds: float) -> None:  # and how often computer use had started by then
+        slept.append((seconds, [event[0] for event in client.boxes[0].events].count('start')))
+
+    clock = types.SimpleNamespace(monotonic=lambda: next(readings), sleep=sleep)
+    monkeypatch.setattr('deepgym.windows_session._BOOT_DROP_S', 20.0)
+    monkeypatch.setattr('deepgym.windows_session.time', clock)
+    with dg.session(_env()) as session:
+        session.start()
+
+    assert slept == [(8.0, 0)]  # 20 s after the backend was made, before computer use
+    assert ('start',) in client.boxes[0].events
 
 
 def test_the_network_check_tries_public_addresses_past_a_resent_syn() -> None:

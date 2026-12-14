@@ -44,11 +44,7 @@ Google Chrome and curl. Closing the session deletes the sandbox.
 The agent's own user runs the display, the session and the input tools on E2B, so the agent
 can break them, as an administrator can break a [Windows desktop](#windows-desktops). A
 click, key or screenshot whose command fails or doesn't finish in time, and a screenshot that
-prints no whole PNG, follow the Windows rule: no verdict in the agent's first step, and its
-judged 0 (`desktop_action_failure`) once it has acted, which the difficulty gate of
-`deepgym screen` counts as unknown. One `type` action has to finish within the step timeout:
-xdotool waits 12 ms per key, so that is about 2,500 characters at the default 30 seconds
-(`timeout_per_step`).
+prints no whole PNG, are [desktop failures](#desktop-failures).
 
 ## Actions
 
@@ -65,6 +61,36 @@ xdotool waits 12 ms per key, so that is about 2,500 characters at the default 30
 Computer-use environments allow only these GUI actions by default, so the agent can't
 skip the interface with a shell. An action the environment doesn't allow, or one the
 desktop rejects (an unknown key name, say), raises `ActionError`.
+
+A `type` action gets more time than the step timeout (`timeout_per_step`): as much again
+as the provider's typing may wait for its text. That is up to 12 ms per character on E2B,
+xdotool's delay between keystrokes (xdotool 3, which E2B's desktop template installs,
+waits half of it), and 13 ms on Daytona, the longest its typing waits for one character
+(an Enter). On E2B the text travels as one command-line argument, so it holds about
+130,000 ASCII characters, fewer with apostrophes or non-ASCII ones; a longer text is the
+agent's judged 0.
+
+### Desktop failures
+
+A desktop failure is one under a click, key, type or screenshot that something in the
+sandbox could have caused:
+
+- On E2B, a display command that fails or doesn't finish in time, or a screenshot that
+  prints no whole PNG. E2B's own failures (the sandbox unreachable, a connection error, a
+  refused key or rate) are the provider's.
+- On Daytona, a computer-use call that fails or doesn't finish in time: a 502, a read that
+  timed out, a stopped sandbox, an error from its daemon. A connection never made, and
+  Daytona refusing our key, payment or rate (401, 402, 403, 429), are the provider's.
+- On Windows, as on Daytona, but such a refusal is the agent's once an action of its was
+  delivered: an administrator can run a toolbox of its own that answers with those statuses.
+
+While the session starts, the desktop and its first screenshot included, a desktop failure
+has no verdict, and it has none until the agent's first action is sent: a `wait`, a
+`screenshot` or `done` sends nothing. From then on it is the agent's judged 0,
+`desktop_action_failure`: what the agent types or starts can hang or break the desktop, so
+a failure it may have caused can't be allowed to hide its own 0. The difficulty gate of
+`deepgym screen` counts it as unknown, not as a miss. The provider's own failures, and an
+eviction that Daytona's records show, have no verdict.
 
 ## Tasks and variants
 
@@ -140,7 +166,8 @@ What works:
   an unelevated app can't write.
 - A command, upload or download that Daytona drops (a 502 or 503 from its proxy, or a
   connection that broke) is sent again for up to 5 minutes. Clicks, keys and screenshots
-  are sent once.
+  are sent once, so the desktop starts no sooner than 20 s after the sandbox was made, past
+  the request Daytona drops most often, about 12 s after boot.
 - The sandbox's network is blocked: a Windows environment can't ask for egress, which needs
   bash or cli. Before the agent acts the session checks it from inside, and if a connection
   to a public address goes through, the session is refused, with no verdict.
@@ -169,13 +196,14 @@ once a `score()` has returned), and a later `score()` grades the capture an earl
 restored, if one did and no later step failed. Keep inputs the verifier doesn't need outside
 `C:\deepgym` (in the snapshot, say): the capture packs the whole folder.
 
-Failures and verdicts. The agent has acted once a step of its is on the record, the rule
-Linux uses: `done` and `wait` are steps, an action the environment rejects is not. Until
-then every failure counts exactly as on Linux: a failed capture has no verdict, a provider
-failure in the first step has none (a drag that outruns its step included, as Daytona's drag
-call timing out is on Linux), and any other failure of that step, a click on a sandbox
-that's not running say, is the agent's 0. A record that the sandbox stopped changes none of
-that, as on Linux, where a desktop call reads no record. After it:
+Failures and verdicts. A click, key or screenshot follows the rule of every
+[desktop](#desktop-failures): a failure under one that something in the sandbox could
+cause, a drag that outruns its step included, is the agent's judged 0 once its first action
+is sent. For the capture, the agent
+has acted once a step of its is on the record, the rule Linux's grading uses: `done` and
+`wait` are steps, an action the environment rejects is not. Until then a failed capture has
+no verdict. A record that the sandbox stopped, but for an eviction, changes none of that.
+After it:
 
 - A failed capture is the agent's judged 0 (`policy_sandbox_failure`), marked `truncated`
   when it passed a bound, and so is a failure taking or unpacking its archive in the grader,
@@ -185,19 +213,18 @@ that, as on Linux, where a desktop call reads no record. After it:
   directory the archive fills), and a python3 that doesn't apply the unpack's checks.
   `score()` raises them as `GraderSetupError`, and every caller gives them no verdict: the
   session's own rule (`failure_result`), verl's tool and `deepgym screen`.
-- A provider failure is the agent's judged 0 too, where a Linux desktop on Daytona gives it
-  no verdict ([E2B](#e2b-templates) follows this rule for its own desktop commands): on its
+- A provider failure under the capture is the agent's judged 0 too
+  (`capture_provider_failure`), where a Linux session's grading gives it no verdict: on its
   desktop because the agent is an administrator there and can break Daytona's toolbox, the
-  network or the disk (`desktop_action_failure` under a click, key or screenshot,
-  `capture_provider_failure` under the capture), and in the grader because the archive it
-  takes and unpacks is the agent's (`capture_provider_failure`). Their own names let a
-  provider outage (many runs failing at once) be told from one agent's doing, and the
-  difficulty gate of `deepgym screen` counts them as unknown, not as a miss.
+  network or the disk, and in the grader because the archive it takes and unpacks is the
+  agent's. Its own name, as `desktop_action_failure`'s, lets a provider outage (many runs
+  failing at once) be told from one agent's doing, and the difficulty gate of
+  `deepgym screen` counts it as unknown, not as a miss.
 - An eviction that Daytona's own records show stays the provider's, with no verdict, as on
   Linux.
 
-That provider rule is stricter than the Linux desktop on Daytona, whose agent user can't
-reach Daytona's toolbox, and should be revisited if the desktop ever runs as a standard user.
+That capture rule is stricter than a Linux session's, whose agent user can't reach Daytona's
+toolbox, and should be revisited if the desktop ever runs as a standard user.
 
 Known limit: the final verifier runs on Linux, so it can't use Windows or a Windows app to
 judge the work. A check that has to open the saved file in the app that made it, or run that
@@ -209,7 +236,7 @@ What Linux guarantees and Windows can't:
   on, so setup and anything the agent starts can do anything SYSTEM can in the sandbox,
   Daytona's toolbox and the capture's paths included. Running it as a standard user would
   need another account logged on in the image and the toolbox fenced off on loopback, which
-  hasn't been built. Hence the judged 0s above for provider failures after the agent acted.
+  hasn't been built. Hence the judged 0s above for provider failures under the capture.
 - A locked-down desktop. Terminals, Run and PowerShell are a click away, so an agent can
   leave the GUI.
 - A loopback-only network namespace. Daytona's `network_block_all`, set as for Linux, is

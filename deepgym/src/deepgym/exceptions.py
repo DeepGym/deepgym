@@ -57,6 +57,16 @@ _PROVIDER_RECORD_ERRORS = (('daytona', ('DaytonaSpotEvictedError', 'DaytonaQueue
 """Exception classes, by module, of a provider's own record saying it stopped the sandbox (it
 evicted it, or timed it out in its queue): see ``DaytonaSandbox._raise_if_stopped``."""
 
+_CONNECT_ERRORS = (
+    ('urllib3.exceptions', ('ConnectTimeoutError',)),  # NewConnectionError is one too
+    ('httpx', ('ConnectError', 'ConnectTimeout')),
+)
+"""Exception classes, by module, of a connection never made: refused, its host not found, or
+timed out while connecting. Daytona's SDK raises its own error with one as its cause."""
+
+_REFUSALS = (401, 402, 403, 429)
+"""HTTP statuses of a provider refusing our credentials (401, 403), payment (402) or rate (429)."""
+
 
 class DeepGymError(Exception):
     """Base exception for all DeepGym errors."""
@@ -107,13 +117,14 @@ class AgentReachableError(SandboxError):
     """Raise, chained to what failed, when a call fails that the agent may have made fail: on
     a Windows desktop, where it is an administrator and can break the provider's daemon, or
     hand the grader the archive it unpacks (see :class:`~deepgym.windows_session.WindowsBackend`),
-    and on an E2B desktop, whose display its own user runs
-    (see :class:`~deepgym.sandboxes.e2b.desktop.E2BDesktop`).
+    on an E2B desktop, whose display its own user runs
+    (see :class:`~deepgym.sandboxes.e2b.desktop.E2BDesktop`), and on a Linux desktop on
+    Daytona, whose apps it runs (see :class:`~deepgym.sandboxes.daytona.desktop.DaytonaDesktop`).
 
     It counts as what failed does (see :func:`is_infrastructure_failure`), but for a provider
-    failure once the agent acted: that is the agent's judged 0 named ``kind`` (see
-    :class:`PolicyProviderError`), unless the provider's own records prove it
-    (:func:`provider_proven`).
+    failure once the agent sent an action (see ``Session._charged``): that is the agent's
+    judged 0 named ``kind`` (see :class:`PolicyProviderError`), unless the provider's own
+    records prove it (:func:`provider_proven`).
     """
 
     kind = 'desktop_action_failure'
@@ -224,6 +235,27 @@ def provider_proven(exc: BaseException) -> bool:
     return False
 
 
+def never_connected(exc: BaseException) -> bool:
+    """Return True if the call that raised *exc* never connected (see ``_CONNECT_ERRORS``),
+    anywhere along its ``__cause__`` chain: its request never reached the sandbox."""
+    connect = _loaded(_CONNECT_ERRORS)
+    while exc is not None:
+        if isinstance(exc, connect):
+            return True
+        exc = exc.__cause__
+    return False
+
+
+def provider_refused(exc: BaseException) -> bool:
+    """Return True if the provider refused the call, with a status in ``_REFUSALS``, anywhere
+    along *exc*'s ``__cause__`` chain."""
+    while exc is not None:
+        if _status_code(exc) in _REFUSALS:
+            return True
+        exc = exc.__cause__
+    return False
+
+
 def is_provider_fault_status(status: int) -> bool:
     """Return True if HTTP *status* from a provider is never the policy's doing.
 
@@ -232,7 +264,7 @@ def is_provider_fault_status(status: int) -> bool:
     rule. A 408 is not in it: Daytona's toolbox answers 408 to a command call that timed
     out, and a command that ran past its time is the policy's.
     """
-    return status >= 500 or status in (401, 402, 403, 429)
+    return status >= 500 or status in _REFUSALS
 
 
 def _loaded(table: tuple[tuple[str, tuple[str, ...]], ...]) -> tuple[type, ...]:

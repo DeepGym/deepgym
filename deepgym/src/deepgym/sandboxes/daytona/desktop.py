@@ -3,13 +3,28 @@
 from __future__ import annotations
 
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
-from deepgym.exceptions import ActionError, SandboxError
+from deepgym.exceptions import (
+    ActionError,
+    AgentReachableError,
+    SandboxDiedError,
+    SandboxError,
+    never_connected,
+    provider_refused,
+)
 from deepgym.models import Action
 from deepgym.sandboxes.daytona.sandbox import DaytonaSandbox
 from deepgym.sandboxes.desktop import DISPLAY, LOCKED, SESSION_PATH, confirm, deadline, lockdown
 from deepgym.sandboxes.protocol import ExecResult
+
+# Daytona's computer-use daemon types with robotgo's TypeStr (its last public source, v0.190.0,
+# with robotgo v0.110.8). On Linux it waits 5 ms per ASCII character, 7 ms for any other, and
+# 13 ms for a newline, which it taps as Enter (3 ms down to up, then robotgo's KeySleep
+# of 10). Robotgo's Windows TypeStr waits less, and the Windows daemon's source isn't public.
+# So a type action gets this much more time per character on top of the step's deadline.
+TYPE_DELAY_S = 0.013
 
 # Daytona starts the xfce session by name, and no folder ahead of /usr/local/bin on its
 # PATH has one (the check after start proves the session is the agent's). The wrapper
@@ -106,6 +121,12 @@ class DaytonaDesktop:
     relay stay with the sudoer; none of them runs commands for X clients. The lockdown
     fails closed: a step that doesn't take, or an image laid out other than it expects,
     stops the session instead of starting a desktop that isn't locked down.
+
+    The agent can still make a call fail through what it types or starts (a hung app, a
+    text that outruns its time), so a failed call raises an
+    :class:`~deepgym.exceptions.AgentReachableError`, as on Windows: no verdict while the
+    session starts, and its judged 0 (``desktop_action_failure``) once its first action is
+    sent. A failure nothing in the sandbox can cause has no verdict (see :meth:`_failed`).
     """
 
     def __init__(self, box: DaytonaSandbox, action_timeout: int, start_timeout: int) -> None:
@@ -155,22 +176,60 @@ class DaytonaDesktop:
 
         Raises:
             ActionError: If the desktop rejects the input (e.g. an unknown key name).
-            SandboxError: If the Daytona computer-use call fails for any other reason.
+            SandboxError: If the Daytona computer-use call fails for any other reason (see
+                :meth:`_failed` and :meth:`_recorded`).
         """
-        try:
-            self._dispatch(action, timeout=timeout)
-        except ActionError:
-            raise
-        except Exception as exc:
-            # ponytail: Daytona reports bad input as a generic daemon 500, so match its wording.
-            message = str(exc).lower()
-            if 'invalid' in message or 'unsupported' in message:
-                raise ActionError(f'{action.action_type} rejected: {exc}') from exc
-            raise SandboxError(f'{action.action_type} failed: {exc}') from exc
+        with self._recorded():
+            try:
+                self._dispatch(action, timeout=timeout)
+            except ActionError:
+                raise
+            except Exception as exc:
+                # ponytail: Daytona reports bad input as a generic daemon 500: match its words.
+                message = str(exc).lower()
+                if 'invalid' in message or 'unsupported' in message:
+                    raise ActionError(f'{action.action_type} rejected: {exc}') from exc
+                raise self._failed(f'{action.action_type} failed', exc) from exc
 
-    def _deadline(self, timeout: float | None) -> float:
-        """Seconds one computer-use call may take (see :func:`deadline`)."""
-        return deadline(timeout, self._action_timeout)
+    def _failed(self, what: str, exc: Exception) -> SandboxError:
+        """Return what a computer-use call that failed with *exc* raises: an
+        :class:`~deepgym.exceptions.AgentReachableError`, but for a failure nothing in the
+        sandbox can cause, a plain :class:`~deepgym.exceptions.SandboxError` with no verdict: a
+        connection never made (:func:`~deepgym.exceptions.never_connected`), or Daytona refusing
+        our key, payment or rate (:func:`~deepgym.exceptions.provider_refused`) where no code of
+        the agent's can answer in its place (:meth:`_may_answer_for_daytona`)."""
+        message = f'{what}: {exc}'
+        if never_connected(exc) or (provider_refused(exc) and not self._may_answer_for_daytona()):
+            return SandboxError(message)
+        return AgentReachableError(message)
+
+    def _may_answer_for_daytona(self) -> bool:
+        """Whether code of the agent's may answer a call in place of Daytona's gateway: never on
+        Linux, where the agent's user holds no key and the sandbox reaches no network."""
+        return False
+
+    @contextmanager
+    def _recorded(self) -> Iterator[None]:
+        """Raise, when a call fails with the sandbox evicted or timed out in its queue, what
+        Daytona's own records say (see ``DaytonaSandbox._raise_if_stopped``) as an
+        :class:`~deepgym.exceptions.AgentReachableError` chained to it: a provider failure,
+        with no verdict. Else raise what failed. A record of a plain stop changes nothing: a
+        call that fails on a stopped sandbox is judged by what failed."""
+        try:
+            yield
+        except SandboxError as exc:
+            try:
+                self._box._raise_if_stopped(exc)
+            except SandboxDiedError:
+                pass  # a plain stop
+            except Exception as recorded:  # an eviction or a queue timeout
+                raise AgentReachableError(str(recorded)) from recorded
+            raise
+
+    def _deadline(self, timeout: float | None, typing: float = 0) -> float:
+        """Seconds one computer-use call may take (see :func:`deadline`), with *typing* more
+        for the characters of a type action."""
+        return deadline(timeout, self._action_timeout + typing)
 
     def _dispatch(self, action: Action, *, timeout: float | None = None) -> None:
         mouse = self._box.computer_use.mouse
@@ -192,7 +251,8 @@ class DaytonaDesktop:
                     action.x, action.y, action.content, action.amount, request_timeout=limit
                 )
             case 'type':
-                keyboard.type(action.content, request_timeout=limit)
+                typing = len(action.content) * TYPE_DELAY_S
+                keyboard.type(action.content, request_timeout=self._deadline(timeout, typing))
             case 'key':
                 keyboard.hotkey(action.content, request_timeout=limit)
 
@@ -200,14 +260,15 @@ class DaytonaDesktop:
         """Return a full-resolution PNG so pixel coordinates match click targets.
 
         Raises:
-            SandboxError: If the screenshot fails.
+            SandboxError: If the screenshot fails (see :meth:`_failed` and :meth:`_recorded`).
         """
         from daytona import ScreenshotOptions
 
-        try:
-            shot = self._box.computer_use.screenshot.take_compressed(
-                ScreenshotOptions(fmt='png', scale=1.0), request_timeout=self._deadline(timeout)
-            )
-        except Exception as exc:
-            raise SandboxError(f'Failed to take screenshot: {exc}') from exc
+        with self._recorded():
+            try:
+                shot = self._box.computer_use.screenshot.take_compressed(
+                    ScreenshotOptions(fmt='png', scale=1.0), request_timeout=self._deadline(timeout)
+                )
+            except Exception as exc:
+                raise self._failed('Failed to take screenshot', exc) from exc
         return shot.screenshot

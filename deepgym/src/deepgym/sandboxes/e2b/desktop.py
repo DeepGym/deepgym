@@ -43,6 +43,11 @@ scrot --pointer "$dir/screen.png"
 base64 -w0 "$dir/screen.png"
 """
 
+# xdotool type waits up to its --delay between keystrokes, 12 ms unless told otherwise
+# (cmd_type.c), and _input doesn't tell it. So a type action gets this much more time per
+# character on top of the step's deadline. (xdotool 3, as on Ubuntu 22.04, waits half of it.)
+TYPE_DELAY_S = 0.012
+
 _WHEEL = {'up': '4', 'down': '5', 'left': '6', 'right': '7'}
 # DeepGym key names not spelled the same way in the SDK.
 _KEYS = {
@@ -115,8 +120,10 @@ class E2BDesktop:
     The agent's own user runs the display, so the agent can break it, as an administrator can
     break a Windows desktop. So a display command that fails or outruns its deadline, or a
     screenshot that prints no whole PNG, raises an :class:`~deepgym.exceptions.AgentReachableError`,
-    as a Windows desktop call does: no verdict until the agent has acted, and its judged 0
-    (``desktop_action_failure``) after.
+    as a Daytona desktop call does: no verdict while the session starts, and its judged 0
+    (``desktop_action_failure``) once the agent's first action is sent. E2B's own failures
+    (the sandbox unreachable, a connection that failed, a refused key or rate) are raised as
+    they are, with no verdict.
     """
 
     default_template = Sandbox.default_template
@@ -137,8 +144,9 @@ class E2BDesktop:
         )
         confirm('startup', as_root(self._agent + shlex.quote(_START), self._start_timeout))
 
-    def _run(self, command: str, timeout: float | None, read: Callable[[str], str] = str) -> str:
-        """Run *command* as the agent on its display; return what *read* makes of its output.
+    def _run(self, command: str, limit: float, read: Callable[[str], str] = str) -> str:
+        """Run *command* as the agent on its display, for up to *limit* seconds; return what
+        *read* makes of its output.
 
         Raises:
             AgentReachableError: If it fails, outruns its deadline or prints what *read*
@@ -146,7 +154,6 @@ class E2BDesktop:
                 the display gave no answer, or none to trust, as a Windows drag that outruns
                 its deadline gives none.
         """
-        limit = deadline(timeout, self._action_timeout)
         try:
             try:
                 result = self._as_root(self._agent + shlex.quote(command), limit)
@@ -159,9 +166,11 @@ class E2BDesktop:
             raise AgentReachableError(str(exc)) from exc
 
     def act(self, action: Action, *, timeout: float | None = None) -> None:
-        """Send one mouse or keyboard action on the session display."""
-        self._run(_input(action), timeout)
+        """Send one mouse or keyboard action on the session display; a type action gets
+        :data:`TYPE_DELAY_S` more time for each character."""
+        typing = len(action.content) * TYPE_DELAY_S if action.action_type == 'type' else 0
+        self._run(_input(action), deadline(timeout, self._action_timeout + typing))
 
     def screenshot(self, *, timeout: float | None = None) -> str:
         """Return a full-resolution base64 PNG and reject an incomplete capture."""
-        return self._run(_SCREENSHOT, timeout, _png)
+        return self._run(_SCREENSHOT, deadline(timeout, self._action_timeout), _png)

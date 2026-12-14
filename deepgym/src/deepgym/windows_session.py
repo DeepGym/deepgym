@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+import time
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
 
-from deepgym.exceptions import ActionError, AgentReachableError, SandboxError
+from deepgym.exceptions import AgentReachableError, SandboxError
 from deepgym.models import MultiTurnEnvironment
 from deepgym.sandboxes.daytona.sandbox import DaytonaSandbox
 from deepgym.sandboxes.daytona.windows import DownloadLimitError, powershell_string
@@ -33,8 +33,6 @@ from deepgym.windows_scripts import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from daytona import Daytona
 
     from deepgym.models import Action
@@ -52,6 +50,13 @@ _GRADER = MultiTurnEnvironment(task='Grade the work directory of a Windows sessi
 # archive built to fill the grader passes either, and the capture is then a truncated 0.
 _UNPACK_LIMITS = (100_000, 4 * _MAX_ARCHIVE_BYTES)
 
+# Daytona's toolbox drops the request in flight about 12 s after a Windows sandbox boots and
+# answers it with a 502 some 30 s later (see deepgym.sandboxes.daytona.windows). The commands
+# that set the session up are sent again, but a desktop call is sent once, and an action in
+# flight then would be the agent's judged 0 for the provider's fault. So the desktop starts no
+# sooner than this long after the sandbox was made, which leaves room for a drop that is late.
+_BOOT_DROP_S = 20.0
+
 
 class CaptureError(VerifierUploadError, AgentReachableError):
     """Raise, chained to what failed, when a Windows session can't stop the agent, or capture
@@ -62,18 +67,6 @@ class CaptureError(VerifierUploadError, AgentReachableError):
     :class:`AgentReachableError`). The grader's own failures are no CaptureError."""
 
     kind = 'capture_provider_failure'
-
-
-@contextmanager
-def _reachable() -> Iterator[None]:
-    """Raise what fails in a desktop call as an :class:`AgentReachableError` chained to it: the
-    agent may have made it fail. An action the desktop rejects stays an ActionError."""
-    try:
-        yield
-    except ActionError:
-        raise
-    except Exception as exc:
-        raise AgentReachableError(str(exc)) from exc
 
 
 class WindowsBackend:
@@ -103,13 +96,15 @@ class WindowsBackend:
       commands as SYSTEM, and every path the capture uses. A standard desktop user would need
       another account logged on in the image and the toolbox fenced off on loopback; neither
       can be built or checked here without a live Windows sandbox. So once the agent acted
-      (``Session._acted``, Linux's rule), a provider failure under a click, key or
-      screenshot (``desktop_action_failure``) or the capture (``capture_provider_failure``)
-      is its judged 0, where the Linux desktop on Daytona gives it no verdict, and so is one
-      under the restore, whose archive is the agent's; an eviction Daytona records, and the
-      grader's own failures, stay as on Linux. Stricter than the Linux desktop on Daytona,
-      whose agent user can't reach the toolbox: revisit it if the desktop ever runs as a
-      standard user. ``deepgym screen`` counts both kinds as unknown, not as a miss.
+      (``Session._acted``, Linux's rule), a provider failure under the capture
+      (``capture_provider_failure``) or the restore, whose archive is the agent's, is its
+      judged 0, where a Linux session's grading has no verdict: revisit it if the desktop ever
+      runs as a standard user. One under a click, key or screenshot is its judged 0 from its
+      first action sent (``desktop_action_failure``), as on Linux, and so is Daytona
+      refusing our key, payment or rate once an action of its was delivered, which a
+      toolbox of its own could answer (see :class:`WindowsDesktop`). An eviction Daytona
+      records, a connection never made, and the grader's own failures, stay as on Linux.
+      ``deepgym screen`` counts both kinds as unknown, not as a miss.
     * A locked-down desktop: terminals, Run and PowerShell stay one click away.
     * A loopback-only network namespace around the agent: Daytona's ``network_block_all`` is
       the only network boundary. If Daytona keeps it inside the VM, the administrator agent
@@ -137,6 +132,7 @@ class WindowsBackend:
             SandboxError: If that fails, nobody is logged on to the desktop, or the sandbox
                 reaches outside: no verdict, since the agent hasn't acted.
         """
+        self._made = time.monotonic()  # the sandbox booted before this (see start_desktop)
         self._box = box
         self._desktop = desktop
         self._daytona = daytona
@@ -251,12 +247,14 @@ class WindowsBackend:
             raise CaptureError(f'Could not capture {WORKDIR}: {failed}', truncated=grown) from exc
 
     def start_desktop(self) -> None:
-        """Start Daytona's computer use on the desktop the image runs, and give the desktop
-        user's apps its own TEMP folder (see :data:`~deepgym.windows_scripts.USER_TEMP`).
+        """Start Daytona's computer use on the desktop the image runs, once the drop after
+        boot is past (see ``_BOOT_DROP_S``), and give the desktop user's apps its own TEMP
+        folder (see :data:`~deepgym.windows_scripts.USER_TEMP`).
 
         Raises:
             SandboxError: If either fails.
         """
+        time.sleep(max(0.0, self._made + _BOOT_DROP_S - time.monotonic()))
         self._desktop.start_computer_use()
         pointed = self._box.exec(USER_TEMP, timeout=60)
         _checked("Pointing the desktop user's TEMP at its folder", pointed)
@@ -264,22 +262,12 @@ class WindowsBackend:
         _checked('Reloading the desktop environment', reloaded)
 
     def act(self, action: Action, *, timeout: float | None = None) -> None:
-        """Apply a GUI action (see :class:`WindowsDesktop`).
-
-        Raises:
-            AgentReachableError: If it fails, but for the desktop rejecting it.
-        """
-        with _reachable():
-            self._desktop.act(action, timeout=timeout)
+        """Apply a GUI action (see :meth:`WindowsDesktop.act`)."""
+        self._desktop.act(action, timeout=timeout)
 
     def screenshot(self, *, timeout: float | None = None) -> str:
-        """Return the screen as a base64 PNG.
-
-        Raises:
-            AgentReachableError: If it fails.
-        """
-        with _reachable():
-            return self._desktop.screenshot(timeout=timeout)
+        """Return the screen as a base64 PNG (see :class:`WindowsDesktop`)."""
+        return self._desktop.screenshot(timeout=timeout)
 
     def booted_image(self) -> SandboxImage:
         """Return the snapshot the sandbox booted, as Daytona reports it."""

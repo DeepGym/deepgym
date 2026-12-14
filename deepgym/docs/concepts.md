@@ -136,8 +136,8 @@ A run either has a verdict or it doesn't (`result.has_verdict`):
 
 - **Infrastructure failures give no verdict.** A sandbox or verifier that fails before
   the answer is in play, or a provider or network failure at any point (but for some on a
-  [Windows desktop](environments/computer-use.md#windows-desktops) once the agent has
-  acted, and two in a CLI run: one that holds up the polls of a run with no deadline for
+  [desktop](environments/computer-use.md#desktop-failures) once the agent's first action is
+  sent, and two in a CLI run: one that holds up the polls of a run with no deadline for
   two minutes while the host is awake, and a poll the sandbox provider garbled once the
   CLI started or after an earlier step: see [agent harnesses](agent-harnesses.md)), leaves
   the result's score a placeholder 0.0. `dg.run` and `DeepGymEnv.step`

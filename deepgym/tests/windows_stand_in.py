@@ -163,8 +163,10 @@ class WindowsDaytona:
 
 
 def windows_client(monkeypatch: pytest.MonkeyPatch) -> tuple[DeepGym, WindowsDaytona]:
-    """A DeepGym client on Daytona whose Daytona is the stand-in."""
+    """A DeepGym client on Daytona whose Daytona is the stand-in, which drops no request after
+    boot, so a session starts without waiting for one (see test_windows_session.py)."""
     pytest.importorskip('daytona')
+    monkeypatch.setattr('deepgym.windows_session._BOOT_DROP_S', 0.0)
     client = WindowsDaytona()
     monkeypatch.setattr(DeepGym, '_init_daytona', staticmethod(lambda *args: client))
     return DeepGym(mode='daytona'), client

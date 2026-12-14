@@ -137,12 +137,14 @@ is scored:
   answer. Even in strict mode it adds no invalid action and gets no rejection penalty.
 - Any other failed action (a failed write, a sandbox the policy killed) comes back as an
   error and ends the episode with a 0, `error_type` `policy_sandbox_failure`, as does a
-  final verifier that can't run in a sandbox the policy killed or hung. On a Windows
-  desktop once the agent has acted, a provider failure under an action or a screenshot is
-  a 0 too (`desktop_action_failure`), and so is one under the capture of its work or the
-  grader taking or unpacking it (`capture_provider_failure`), unless Daytona records an
-  eviction. On an E2B desktop once the agent has acted, an action or a screenshot that
-  fails or doesn't finish in time is a 0 too (`desktop_action_failure`).
+  final verifier that can't run in a sandbox the policy killed or hung. On a desktop once
+  the agent's first action is sent, a failure under an action or a screenshot that something
+  in the sandbox could cause (on E2B a display command that fails or doesn't finish in
+  time, on Daytona or Windows a computer-use call that does) is a 0 too
+  (`desktop_action_failure`); the provider's own failures are not.
+  On a Windows desktop once the agent has acted, so is one under the capture of its work or
+  the grader taking or unpacking it (`capture_provider_failure`). Neither holds when
+  Daytona records an eviction.
 - A verifier that times out after reading the agent's output scores 0 with
   `solution_timeout`.
 - A rollout where the model never calls the tool scores 0.

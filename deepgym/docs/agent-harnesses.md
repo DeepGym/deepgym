@@ -139,9 +139,8 @@ runs out, the action fails and the run ends there, also with `truncated` set. An
 agent is then graded 0 (`policy_sandbox_failure`). So is a computer agent whose desktop
 answers after the deadline; when the deadline cuts the request to the desktop itself, the
 run has no verdict (`sandbox_error`; on a
-[Windows](environments/computer-use.md#windows-desktops) or
-[E2B](environments/computer-use.md#e2b-templates) desktop once the agent has acted, a
-judged 0, `desktop_action_failure`). Console jobs with a CLI agent still require an
+[desktop](environments/computer-use.md#desktop-failures) once the agent's first action is
+sent, a judged 0, `desktop_action_failure`). Console jobs with a CLI agent still require an
 explicit deadline.
 
 With no budget, these still end or hold a run:

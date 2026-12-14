@@ -3,21 +3,13 @@
 from __future__ import annotations
 
 import string
-from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING
 
-from deepgym.exceptions import (
-    ActionError,
-    SandboxDiedError,
-    SandboxError,
-    SandboxUnreachableError,
-)
+from deepgym.exceptions import ActionError, SandboxError, SandboxUnreachableError
 from deepgym.sandboxes.daytona.desktop import DaytonaDesktop
 from deepgym.sandboxes.protocol import SandboxTimeoutError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from deepgym.models import Action
     from deepgym.sandboxes.daytona.windows import WindowsSandbox
 
@@ -76,30 +68,17 @@ class WindowsDesktop(DaytonaDesktop):
     """
 
     _box: WindowsSandbox
+    _delivered = False  # whether an action of the agent's reached the desktop (see act)
 
     def act(self, action: Action, *, timeout: float | None = None) -> None:
-        """Apply a GUI action, as :meth:`DaytonaDesktop.act` does (see :meth:`_recorded`)."""
-        with self._recorded():
-            super().act(action, timeout=timeout)
+        """Apply a GUI action, as :meth:`DaytonaDesktop.act` does, and note it was delivered."""
+        super().act(action, timeout=timeout)
+        self._delivered = True
 
-    def screenshot(self, *, timeout: float | None = None) -> str:
-        """Return the screen, as :meth:`DaytonaDesktop.screenshot` does (see :meth:`_recorded`)."""
-        with self._recorded():
-            return super().screenshot(timeout=timeout)
-
-    @contextmanager
-    def _recorded(self) -> Iterator[None]:
-        """Raise, when a call fails with the sandbox evicted or timed out in its queue, what
-        Daytona's own records say (see ``DaytonaSandbox._raise_if_stopped``), else what
-        failed. A record of a plain stop changes nothing: a Linux desktop call reads no record
-        and is judged by what failed (see ``DaytonaDesktop.act`` and ``DaytonaDesktop.screenshot``),
-        so a 502 on a stopped sandbox is the provider's there, and here."""
-        try:
-            yield
-        except SandboxError as exc:
-            with suppress(SandboxDiedError):
-                self._box._raise_if_stopped(exc)
-            raise
+    def _may_answer_for_daytona(self) -> bool:
+        """Whether code of the agent's may answer a call in place of Daytona's gateway: once an
+        action of its was delivered, as an administrator can run a toolbox of its own."""
+        return self._delivered
 
     def _dispatch(self, action: Action, *, timeout: float | None = None) -> None:
         match action.action_type:

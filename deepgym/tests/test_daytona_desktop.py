@@ -42,5 +42,6 @@ def test_each_computer_use_call_gets_the_step_deadline(
         session.step(action)  # else the step timeout
 
     (first_call, first), (second_call, second) = calls
+    typing = len(action.content) * 0.013 if call == 'type' else 0  # only text gets more
     assert first_call == second_call == call
-    assert 0 < first <= 2.5 and second == 7
+    assert 0 < first <= 2.5 and second == 7 + typing

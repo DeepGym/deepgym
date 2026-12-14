@@ -42,7 +42,7 @@ They are listed in `deepgym.models.MODEL_FAULT_ERRORS`:
 | `solution_error` | The verifier crashed, gave no verdict it can report (an invalid score included), or returned a result it can't report, after the solution's output came into play. |
 | `solution_timeout` | The solution, or the verifier handling its output, ran past the time limit. |
 | `policy_sandbox_failure` | The policy broke its own grading: code its patch added stopped the test run, the sandbox died after the solution started, or a session's agent broke its sandbox or a step. |
-| `desktop_action_failure` | A click, key or screenshot failed once the agent had acted: on a Windows desktop the provider failed it, and on an E2B desktop the command behind it failed or didn't finish in time. The agent can break both (an administrator on Windows can break Daytona's toolbox, and on E2B the agent's own user runs the display), so it is scored, where a Linux desktop on Daytona gives such a failure no verdict. The difficulty gate of `deepgym screen` counts it as unknown, not as a miss. |
+| `desktop_action_failure` | A click, key, type or screenshot failed on a desktop once the agent's first action was sent (any action but `wait`, `screenshot` or `done`, which send nothing), in a way something in the sandbox could cause: on E2B the display command behind it failed or didn't finish in time or, for a screenshot, printed no whole PNG; on Daytona or Windows the computer-use call failed or didn't finish in time. What the agent types or starts can hang or break the desktop (an administrator on Windows can break Daytona's toolbox, and on E2B the agent's own user runs the display), so it is scored. The difficulty gate of `deepgym screen` counts it as unknown, not as a miss. |
 | `capture_provider_failure` | On a Windows desktop, the provider failed once the agent had acted, while its work directory was captured, which the administrator agent can break, or while the grader took or unpacked the archive of it, which is the agent's. The difficulty gate counts it as unknown too. |
 
 Everything else that carries an `error_type`, such as `sandbox_error`, `runtime_error`,
@@ -77,8 +77,9 @@ agent's work directory.
 - After it, the same failure came from handling the policy's output, so it is a judged 0:
   `solution_error`, `solution_timeout` or `policy_sandbox_failure`. A score the verifier
   printed before crashing is never kept.
-- A provider or network failure has no verdict at any point, except some on a Windows
-  desktop once the agent has acted (see below), and two in a CLI run, which are scored
+- A provider or network failure has no verdict at any point, except some on a desktop
+  once the agent's first action is sent and under a Windows capture once it has acted
+  (see below), and two in a CLI run, which are scored
   (see [agent harnesses](../agent-harnesses.md)): one that holds up the polls of a run with
   no deadline for two minutes while the host is awake, and a poll the sandbox provider
   garbled once the CLI started or after an earlier step. In a single run, so does a
@@ -102,14 +103,24 @@ provider retiring the sandbox at the end of its lifetime (`SandboxExpiredError`)
 agent's own actions took at least half the session's time (then it is the agent's 0, marked
 `truncated`: its run was cut short). Anything else, a
 `SandboxDiedError` or a failed write included, is the agent's 0, and so is a failure the
-rule can't read. On a [Windows desktop](../environments/computer-use.md#windows-desktops),
-once the agent has acted, a provider or network failure under a desktop action or a
-screenshot, the capture of its work directory, or the grader taking or unpacking that
-capture is the agent's 0 too (`desktop_action_failure` or `capture_provider_failure`),
-unless Daytona records an eviction. On an
-[E2B desktop](../environments/computer-use.md#e2b-templates), once the agent has acted, a
-desktop action or a screenshot that fails or doesn't finish in time is its 0 as well
-(`desktop_action_failure`).
+rule can't read. On a [desktop](../environments/computer-use.md#desktop-failures), once
+the agent's first action is sent (any action but `wait`, `screenshot` or `done`), a failure
+under a desktop action or a screenshot that something in the sandbox could cause is the
+agent's 0 too (`desktop_action_failure`): on E2B a display command that fails or doesn't
+finish in time, or a screenshot that prints no whole PNG; on Daytona or Windows a
+computer-use call that fails or doesn't finish in time, a 502 or a read timeout included.
+An action is sent once its call reaches the sandbox, so a first click whose own pointer
+move fails or hangs is the agent's 0 too: the rule doesn't split an action into its parts.
+The provider's own failures have no verdict: E2B's (the sandbox unreachable, a connection
+error, a refused key or rate), a connection to Daytona never made, and Daytona refusing
+our key, payment or rate (401, 402, 403 or 429), which on Windows holds only until an
+action of the agent's was delivered, since an administrator can answer with those statuses
+from a toolbox of its own. Before the first action is sent, while the session starts or
+under a first `wait`, `screenshot` or `done`, a desktop failure has no verdict. On
+a [Windows desktop](../environments/computer-use.md#windows-desktops), once the agent has
+acted, so is one under the capture of its work directory, or the grader taking or
+unpacking that capture (`capture_provider_failure`). Neither holds when Daytona records an
+eviction.
 An interrupt on the host (Ctrl-C, an exit or a cancelled call) has no
 verdict, and it goes on to the caller. The rule covers stopping a CLI agent's processes
 once it has acted, too: a stop that times out or finds a process still alive is the

@@ -69,6 +69,7 @@ from deepgym.judge import (
     sandbox_python,
 )
 from deepgym.models import (
+    NON_ACTING,
     Action,
     MultiTurnEnvironment,
     Observation,
@@ -1524,7 +1525,7 @@ class Session:
             except ActionError:
                 raise
             except BaseException as exc:
-                failed = self._charged(exc)
+                failed = self._charged(exc) if self._sent(action) else exc
                 self._end(action, None, failed)
                 raise failed
             finished = action.action_type == 'done' or (
@@ -1540,7 +1541,7 @@ class Session:
                 reward = self._step_reward(output) if self._env.step_verifier_code else 0.0
             except BaseException as exc:
                 # Here an ActionError means the agent's own files blocked the step's output.
-                failed = self._charged(exc)
+                failed = self._charged(exc) if self._sent(action) else exc
                 self._end(action, observation, failed)
                 raise failed
             if action.action_type == 'done' and action.content:
@@ -1908,7 +1909,7 @@ class Session:
         A tool action sends *call*, from :meth:`_tool_call`. Its time, however it ends,
         counts as the agent's (see :meth:`_ran_out_the_clock`).
         """
-        bounded = timeout is not None
+        remaining = timeout
         timeout = (
             min(timeout, self._env.timeout_per_step)
             if timeout is not None
@@ -1937,8 +1938,9 @@ class Session:
                         return '', None
             except TimeoutError:
                 return f'[timed out after {timeout}s]', None
-            if bounded and self._desktop_deadlines:
-                self._backend.act(action, timeout=timeout)
+            if remaining is not None and self._desktop_deadlines:
+                # The desktop bounds it by its own step deadline, which a long type extends.
+                self._backend.act(action, timeout=remaining)
             else:
                 self._backend.act(action)
             return '', None
@@ -2198,19 +2200,32 @@ class Session:
         """Whether the agent has acted: a step of its is on the record. A step goes on it once
         it ran and was observed, or once it failed, which ends the episode; an action the
         environment rejects never does. The one rule, on every backend, for whether a
-        failure may be the agent's doing (see :meth:`_score` and :meth:`_charged`)."""
+        failure after the steps may be the agent's doing (see :meth:`_score`)."""
         return bool(self._trajectory.steps)
+
+    def _sent(self, action: Action) -> bool:
+        """Whether an action of the agent's was sent to the sandbox: *action*, the one the
+        step applies, or one on the record. Every type is sent but those in
+        :data:`~deepgym.models.NON_ACTING` (a wait, a screenshot, done), and an action the
+        environment rejects never goes on the record. Until one is, nothing of the agent's
+        reached the sandbox, so a step's failure can't be its doing (see :meth:`_charged`)."""
+        return any(
+            sent.action_type not in NON_ACTING
+            for sent in (action, *(step for _, step in self._trajectory.steps))
+        )
 
     def _charged(self, exc: BaseException) -> BaseException:
         """Return *exc*, or the agent's judged 0 for it when the agent may have caused it: a
-        provider failure under an :class:`~deepgym.exceptions.AgentReachableError` once the
-        agent acted (:attr:`_acted`), raised as a
-        :class:`~deepgym.exceptions.PolicyProviderError` of its ``kind``. What the provider's
-        own records prove (an eviction) stays as on Linux, where a provider failure has no
-        verdict (see :func:`failure_result`)."""
+        provider failure under an :class:`~deepgym.exceptions.AgentReachableError`, raised as
+        a :class:`~deepgym.exceptions.PolicyProviderError` of its ``kind``. It is called only
+        once the agent may have: in a step once an action was sent (:meth:`_sent`), the step's
+        own included, or in :meth:`_score` once the agent acted (:attr:`_acted`). So the
+        window with no verdict ends when the agent's first action is sent: a failure while
+        the session starts, its first screenshot included, or under a first wait, screenshot
+        or done, has no verdict. Nor has what the provider's own records prove (an eviction;
+        see :func:`failure_result`)."""
         if (
             isinstance(exc, AgentReachableError)
-            and self._acted
             and is_infrastructure_failure(exc)
             and not provider_proven(exc)
         ):

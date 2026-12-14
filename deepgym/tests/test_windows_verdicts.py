@@ -1,9 +1,10 @@
 """Which failures of a Windows desktop session (os='windows') are the agent's judged 0 and which
 have no verdict, against the stand-in Daytona in windows_stand_in.py. The agent is an
 administrator in the Windows sandbox and can break Daytona's toolbox, so once it has acted, a
-provider failure under the capture, the restore or a desktop call is its own, where Linux
-masks it; what Daytona's records prove stays as on Linux. When it has acted is
-test_windows_acted.py's."""
+provider failure under the capture or the restore is its own, where Linux masks it; one under
+a desktop call is its own from its first action, as on every desktop
+(test_desktop_first_action.py). What Daytona's records prove stays as on Linux. When it has
+acted is test_windows_acted.py's."""
 
 import pickle
 import types

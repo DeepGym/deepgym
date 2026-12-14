@@ -45,7 +45,7 @@ the judged numbers beside the headline ones, for example
 | `deepgym register FOLDER ...` | List gym folders as `BENCHMARK/<folder name>` in `deepgym list` and the DeepGym UI. The folders are linked, not copied, and each must load first | `--as BENCHMARK` (default `local`), `--remove ID` (take one out; its folder stays) |
 | `deepgym create` | Print an environment as JSON for `POST /v1/environments` (it isn't saved) | `--name`, `--task`, `--verifier` (required); `--difficulty`, `--domain`, `--tags` |
 | `deepgym harbor import SOURCE` | Read and validate Harbor tasks from a folder, git URL or Hugging Face dataset | `--limit N`, `--register NAME` (load them as `NAME/<task>`) |
-| `deepgym harbor export ENV ...` | Write environments (registered names or folders) as Harbor task folders | `--out` (required) |
+| `deepgym harbor export ENV ...` | Write environments (registered names or sets, or folders) as Harbor task folders listed in a `manifest.json`; exits 1 when any did not export ([run them in Harbor](environments/run-in-harbor.md)) | `--out` (required), `--taskset ID` (a DeepGym UI task set), `--db` |
 
 For source requirements, permissions and gate results, see [Build a gym with an agent](authoring/build-with-an-agent.md).
 

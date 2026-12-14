@@ -99,12 +99,17 @@ def test_terminal_bench_runs_its_tasks_through_the_harbor_runner(dg: DeepGym) ->
     assert dg.run(env, 'echo nope > /app/hello.txt', task_id='hello').score == 0.0
 
 
+@pytest.mark.parametrize(
+    'name',
+    # A Python module, a unified diff and a jq filter: each answer kind is graded for real.
+    ['coin_change', 'oss_python_fixes/distinct_permutations', 'jq_repair/jq_784'],
+)
 def test_exported_environment_round_trips_through_a_built_image(
-    dg: DeepGym, tmp_path: Path
+    dg: DeepGym, tmp_path: Path, name: str
 ) -> None:
     if dg.backend not in ('apple', 'docker'):
         pytest.skip('only the container CLIs build Dockerfiles')
-    env = HarborEnvironment.from_dir(export_environment(load_environment('coin_change'), tmp_path))
+    env = HarborEnvironment.from_dir(export_environment(load_environment(name), tmp_path))
 
     assert dg.run(env, env.reference_solution).score == 1.0
     assert dg.run(env, '').score == 0.0

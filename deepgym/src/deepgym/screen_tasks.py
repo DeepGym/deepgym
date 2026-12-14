@@ -130,7 +130,6 @@ def resolve_screen_tasks(
             raise ValueError(f'No Harbor tasks in {harbor!r}')
         for folder in dirs:
             add_folder(folder, str(folder.resolve()))
-    entries = None
     for target in targets:
         file, colon, name = target.rpartition(':')
         if colon and file.endswith('.py'):
@@ -146,11 +145,7 @@ def resolve_screen_tasks(
             if len(tasks) == before:
                 raise ValueError(f'No screen tasks in {path}')
             continue
-        if entries is None:
-            entries = registry.list_environments()
-        members = [
-            entry for entry in entries if str(entry.get('benchmark', '')).lower() == target.lower()
-        ]
+        members = registry.set_entries(target)
         if members:
             add_entries(members)
             continue

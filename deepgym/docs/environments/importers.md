@@ -278,12 +278,19 @@ zero-reward shortcut coverage.
   code as root trust it.
 
 Export environments as Harbor tasks. In a single-turn task the agent writes
-`/app/solution.py` as a non-root user and a separate offline verifier runs the DeepGym
-verifier on it:
+`/app/solution.py` as a non-root user (`/app/solution.diff` or `/app/solution.jq` when
+the reference answer is a diff or a jq filter) and a separate offline verifier runs the
+DeepGym verifier on it:
 
 ```bash
 deepgym harbor export coin_change two_sum --out ./harbor-tasks
 ```
+
+A registered set such as `oss_python_fixes` exports every environment in it, and
+`--taskset ID` the environments of a DeepGym UI task set. The folder gets a
+`manifest.json` listing each task, where it came from and its QA checks. See
+[Run DeepGym gyms in Harbor](run-in-harbor.md) for running the folder with any Harbor
+agent.
 
 A multi-turn task that an agent CLI or a shell works on exports too. No built-in
 multi-turn task does (each needs a desktop), so give the command a folder, such as one

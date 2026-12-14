@@ -300,7 +300,7 @@ The same pages, with search, are at [deepgym.io/docs](https://deepgym.io/docs).
 | Topic | Pages |
 |---|---|
 | Start here | [Core concepts][concepts] (how a run moves through environment, sandbox, verifier and trainer), [examples][examples] (every integration and workflow as code), [CLI reference][cli] (every `deepgym` command and its main flags) |
-| Environments | [Built-ins][built-ins], [importers][importers], [sessions][sessions], [computer use][computer-use] |
+| Environments | [Built-ins][built-ins], [importers][importers], [sessions][sessions], [computer use][computer-use], [run in Harbor][run-in-harbor] |
 | Authoring | [New, check, qa][authoring], [verifiers][verifiers], [the QA gate][qa-gate], [approvals][approvals] |
 | Training | [The reward contract][reward-contract], [rubric judge][rubric], [verl][verl], [TRL][trl], [OpenRLHF][openrlhf], [Axolotl][axolotl], [lm-eval][lm-eval] |
 | Running | [Sandboxes][sandboxes], [agents][agents], [DeepGym UI][ui], [API server][api-server] |
@@ -333,6 +333,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [rubric]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/training/rubric-judge.md
 [built-ins]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/built-ins.md
 [importers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md
+[run-in-harbor]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/run-in-harbor.md
 [computer-use]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/computer-use.md
 [windows-desktops]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/computer-use.md#windows-desktops
 [sessions]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/sessions.md

@@ -1,14 +1,15 @@
 """Write a DeepGym environment as a Harbor task folder.
 
 The agent runs as the unprivileged ``agent`` user, with no network while it runs. In a
-single-turn task it writes ``/app/solution.py``; in a multi-turn one it works in ``/app``,
-which the image fills with the environment's starting files and setup. A separate, offline
-verifier sandbox gets only that file or folder (an artifact) and runs the environment's own
-DeepGym verifier, with the agent's code isolated from it as in any DeepGym sandbox:
-tests/test.sh replays the judge setup and the verifier runs that code as its own user,
-which can read neither /tests nor the judge's files. A multi-turn task's verifier sandbox
-has an image of its own, where ``/app`` starts empty, so the folder it grades holds what
-the agent left and nothing else.
+single-turn task it writes ``/app/solution.py`` (``.diff`` or ``.jq`` when the reference
+answer is a diff or a jq filter, ``.jq`` for a jq gym without one); in a multi-turn one it
+works in ``/app``, which the image fills with the environment's starting files and setup. A
+separate, offline verifier sandbox gets only that file or folder (an artifact) and runs the
+environment's own DeepGym verifier, with the agent's code isolated from it as in any DeepGym
+sandbox: tests/test.sh replays the judge setup and the verifier runs that code as its own
+user, which can read neither /tests nor the judge's files. A multi-turn task's verifier
+sandbox has an image of its own, where ``/app`` starts empty, so the folder it grades holds
+what the agent left and nothing else.
 
 This module is the entry and the single-turn task. The multi-turn task's files are built in
 :mod:`deepgym.harbor.export_multi_turn`, and what both share in
@@ -34,6 +35,19 @@ from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.sandboxes.cli import DEFAULT_IMAGE
 
 _HEREDOC_END = 'DEEPGYM_SOLUTION_EOF'
+
+_ANSWER_KINDS = {'.py': 'a Python module', '.diff': 'a unified diff', '.jq': 'a jq filter'}
+"""What the agent writes, by the answer file's suffix: that of the environment's reference
+answer (:data:`~deepgym.models.REFERENCE_FILES`), which it is graded like."""
+
+_INSTALL_JQ = (
+    'RUN command -v jq >/dev/null || { apt-get update '
+    '&& apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*; }\n'
+    "RUN jq --version | grep -Eq '^jq-(1\\.([7-9]|[1-9][0-9])|[2-9])' "
+    "|| { echo 'jq 1.7 or later required' >&2; exit 1; }\n"
+)
+"""The image steps a jq answer's verifier needs: it runs the agent's filter with jq 1.7 or
+later, which the default image lacks. An image whose own jq is older fails to build."""
 
 
 def export_environment(env: Environment | MultiTurnEnvironment, out_dir: Path) -> Path:
@@ -101,28 +115,31 @@ def export_environment(env: Environment | MultiTurnEnvironment, out_dir: Path) -
 
 
 def _single_turn_files(env: Environment) -> dict[str, str]:
-    """The task files of a single-turn *env*, whose agent writes SOLUTION_PATH.
+    """The task files of a single-turn *env*. Its agent writes SOLUTION_PATH, or
+    solution.diff or solution.jq beside it when its reference answer is a diff or a jq
+    filter, or when it is a jq gym without one.
 
     Raises:
         DeepGymError: If its reference solution contains the heredoc marker.
     """
+    reference = env.reference_solution_path
+    suffix = reference.suffix if reference else ('.jq' if env.language == 'jq' else '.py')
+    answer = str(PurePosixPath(SOLUTION_PATH).with_suffix(suffix))
+    dockerfile = DOCKERFILE.format(image=env.image or DEFAULT_IMAGE, workdir=WORKDIR)
+    ask = f'Write your solution as {_ANSWER_KINDS[suffix]} at `{answer}`.'
     files = {
-        'instruction.md': (
-            f'{env.task.rstrip()}\n\nWrite your solution as a Python module at `{SOLUTION_PATH}`.\n'
-        ),
-        'task.toml': task_toml(env, SOLUTION_PATH, env.timeout),
-        'environment/Dockerfile': DOCKERFILE.format(
-            image=env.image or DEFAULT_IMAGE, workdir=WORKDIR
-        ),
-        **verifier_folder(JudgeJob.for_environment(env, '')),
+        'instruction.md': f'{env.task.rstrip()}\n\n{ask}\n',
+        'task.toml': task_toml(env, answer, env.timeout),
+        'environment/Dockerfile': dockerfile + (_INSTALL_JQ if suffix == '.jq' else ''),
+        **verifier_folder(JudgeJob.for_environment(env, ''), answer),
     }
     if env.reference_solution is not None:
-        files['solution/solve.sh'] = _solve_script(env.reference_solution)
+        files['solution/solve.sh'] = _solve_script(env.reference_solution, answer)
     return files
 
 
-def _solve_script(reference: str) -> str:
-    """solution/solve.sh: write the reference solution to the solution path.
+def _solve_script(reference: str, answer: str) -> str:
+    """solution/solve.sh: write the reference solution to the agent's *answer* path.
 
     Raises:
         DeepGymError: If *reference* has a line equal to the heredoc's end marker.
@@ -130,5 +147,5 @@ def _solve_script(reference: str) -> str:
     if _HEREDOC_END in reference.splitlines():
         raise DeepGymError(f'The reference solution contains the line {_HEREDOC_END}')
     body = reference.rstrip('\n')
-    target = shlex.quote(SOLUTION_PATH)
+    target = shlex.quote(answer)
     return f"#!/bin/bash\ncat > {target} <<'{_HEREDOC_END}'\n{body}\n{_HEREDOC_END}\n"

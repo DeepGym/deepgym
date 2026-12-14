@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 from uuid import uuid4
 
-from deepgym.console.db import connect, init_db, utc_now
+from deepgym.console.db import connect, connect_read_only, init_db, table_columns, utc_now
 from deepgym.console.schemas import TaskSet, TaskSetCreate, TaskSetUpdate
 
 
@@ -49,8 +49,7 @@ class TaskSetStore:
     def get(self, taskset_id: str) -> TaskSet | None:
         """Return one task set, or None if unknown."""
         with connect(self._path) as conn:
-            row = conn.execute('SELECT * FROM tasksets WHERE id = ?', (taskset_id,)).fetchone()
-        return None if row is None else _taskset(row)
+            return _get(conn, taskset_id)
 
     def update(self, taskset_id: str, body: TaskSetUpdate) -> TaskSet | None:
         """Change the fields *body* gives (not None) and return the task set, or None if unknown."""
@@ -72,6 +71,36 @@ class TaskSetStore:
         with connect(self._path) as conn:
             cursor = conn.execute('DELETE FROM tasksets WHERE id = ?', (taskset_id,))
             return cursor.rowcount > 0
+
+
+def read_taskset(path: str | Path, taskset_id: str) -> TaskSet | None:
+    """Return task set *taskset_id* of the console database at *path*, or None if unknown.
+
+    *path* is opened read-only, so it is never created or migrated; a database from before
+    task sets has none.
+    """
+    with connect_read_only(path) as conn:
+        return _get(conn, taskset_id) if table_columns(conn, 'tasksets') else None
+
+
+def taskset_environments(taskset_id: str, db: Path) -> list[str]:
+    """The environments of task set *taskset_id* in the console database *db*, in order.
+
+    Raises:
+        ValueError: If *db* is not a file, or holds no task set *taskset_id*.
+    """
+    if not db.is_file():
+        raise ValueError(f'No DeepGym UI database at {db}')
+    taskset = read_taskset(db, taskset_id)
+    if taskset is None:
+        raise ValueError(f'No task set {taskset_id!r} in {db}')
+    return taskset.environments
+
+
+def _get(conn: sqlite3.Connection, taskset_id: str) -> TaskSet | None:
+    """Return task set *taskset_id* through *conn*, or None if unknown."""
+    row = conn.execute('SELECT * FROM tasksets WHERE id = ?', (taskset_id,)).fetchone()
+    return None if row is None else _taskset(row)
 
 
 def _taskset(row: sqlite3.Row) -> TaskSet:

@@ -14,6 +14,7 @@ Modules:
     grading: grading in a fresh sandbox, and reading the reward.
     environment: HarborEnvironment, which ties them together.
     export: export_environment, a DeepGym environment as a Harbor task folder.
+    export_set: export_set, many environments into one folder listed in manifest.json.
 """
 
 from deepgym.harbor.environment import HarborEnvironment

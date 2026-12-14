@@ -247,10 +247,24 @@ def _build_parser() -> argparse.ArgumentParser:
         '--register', metavar='NAME', default=None, help='Make valid tasks loadable as NAME/TASK'
     )
     harbor_export_p = harbor_sub.add_parser(
-        'export', help='Write environments as Harbor task folders'
+        'export',
+        help='Write environments as Harbor task folders',
+        description='Write each environment as a Harbor task folder in --out and list it in '
+        "the folder's manifest.json. A registered set, such as oss_python_fixes or a "
+        'deepgym register --as name, stands for every environment in it. Exits 1 when any '
+        'did not export.',
     )
     harbor_export_p.add_argument(
-        'envs', nargs='+', metavar='ENV', help='Registered environment names or folders'
+        'envs',
+        nargs='*',
+        metavar='ENV',
+        help='Registered environment or set names, or folders',
+    )
+    harbor_export_p.add_argument(
+        '--taskset', metavar='ID', help='Also export the environments of this DeepGym UI task set'
+    )
+    harbor_export_p.add_argument(
+        '--db', default=None, help='DeepGym UI database (~/.deepgym/console.db)'
     )
     harbor_export_p.add_argument(
         '--out', required=True, help='Folder to write the task folders into'
@@ -891,17 +905,35 @@ def _harbor_import(args: argparse.Namespace) -> None:
 
 
 def _harbor_export(args: argparse.Namespace) -> None:
-    from deepgym.harbor import export_environment
-    from deepgym.registry import load_environment, load_environment_dir
+    """Print each new task folder, then why any environment did not export; exit 1 if any."""
+    from deepgym.console.db import DEFAULT_DB_PATH
+    from deepgym.console.taskset_store import taskset_environments
+    from deepgym.harbor.export_set import export_set
+    from deepgym.registry import entry_label, set_entries
 
+    if not args.envs and args.taskset is None:
+        print('Error: name the environments to export, or a --taskset', file=sys.stderr)
+        sys.exit(1)
+    targets: list[str | Path] = []
     try:
-        targets = [_env_target(name) for name in args.envs]
+        for name in args.envs:
+            target = _env_target(name)
+            members = [] if isinstance(target, Path) else set_entries(name)
+            targets += [entry_label(entry) for entry in members] or [target]
     except ValueError as exc:
         print(f'Error: {exc}', file=sys.stderr)
         sys.exit(1)
-    for target in targets:
-        load = load_environment_dir if isinstance(target, Path) else load_environment
-        print(export_environment(load(target), Path(args.out)))
+    if args.taskset is not None:
+        db = Path(args.db) if args.db else DEFAULT_DB_PATH
+        targets += taskset_environments(args.taskset, db)
+    out = Path(args.out)
+    exported, failed = export_set(targets, out)
+    for task in exported:
+        print(out / task.folder)
+    for target, reason in failed.items():
+        print(f'Not exported: {target}: {reason}', file=sys.stderr)
+    if failed:
+        sys.exit(1)
 
 
 def _cmd_benchmark_audit(args: argparse.Namespace) -> None:

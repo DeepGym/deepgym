@@ -256,14 +256,25 @@ def approve(
 
 def approval_check(env_dir: Path) -> QACheck:
     """Check that approval.json, if any, still matches every file in *env_dir*."""
+    return read_approval(env_dir)[0]
+
+
+def read_approval(env_dir: Path) -> tuple[QACheck, Approval | None]:
+    """:func:`approval_check` of *env_dir*, and the approval record it read, if it read one."""
     path = env_dir / APPROVAL_FILE
     if not path.is_file():
         details = f'not approved yet: deepgym qa {env_dir} --approve --by NAME once it passes'
-        return QACheck(name='approval', status='skip', details=details)
+        return QACheck(name='approval', status='skip', details=details), None
     try:
         approval = Approval.model_validate_json(path.read_text(encoding='utf-8'))
     except ValueError as exc:
-        return QACheck(name='approval', status='fail', details=f'{APPROVAL_FILE} is invalid: {exc}')
+        details = f'{APPROVAL_FILE} is invalid: {exc}'
+        return QACheck(name='approval', status='fail', details=details), None
+    return _check_approval(env_dir, approval), approval
+
+
+def _check_approval(env_dir: Path, approval: Approval) -> QACheck:
+    """Check that *approval*, read from *env_dir*, still approves it."""
     if approval.report.status != 'pass':
         details = (
             f'{APPROVAL_FILE} holds a QA report that did not pass ({approval.report.status}), '

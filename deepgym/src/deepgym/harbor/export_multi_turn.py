@@ -129,7 +129,7 @@ def multi_turn_files(env: MultiTurnEnvironment) -> dict[str, str | bytes]:
         ),
         'task.toml': task_toml(env, WORKDIR, env.timeout_per_step),
         **_environment_files(env),
-        **verifier_folder(job, WORKDIR, _STAGE_WORKDIR),
+        **verifier_folder(job, WORKDIR, workdir=WORKDIR, stage=_STAGE_WORKDIR),
         'tests/Dockerfile': _VERIFIER_DOCKERFILE.format(
             image=env.image or DEFAULT_IMAGE, workdir=WORKDIR
         ),

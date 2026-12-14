@@ -62,6 +62,96 @@ def test_exported_task_toml_asks_for_a_separate_offline_verifier_and_a_nonroot_a
     assert 'useradd --create-home agent' in (folder / 'environment' / 'Dockerfile').read_text()
 
 
+@pytest.mark.parametrize(
+    ('name', 'answer', 'kind'),
+    [
+        ('two_sum', '/app/solution.py', 'a Python module'),
+        ('oss_python_fixes/distinct_permutations', '/app/solution.diff', 'a unified diff'),
+        ('jq_repair/jq_784', '/app/solution.jq', 'a jq filter'),
+    ],
+)
+def test_export_asks_for_the_kind_of_answer_the_verifier_grades(
+    tmp_path: Path, name: str, answer: str, kind: str
+) -> None:
+    """A task whose reference answer is a diff or a jq filter asks for one, in a file named
+    for it, and grades that file: not a Python module the task text never asked for."""
+    folder = export_environment(load_environment(name), tmp_path)
+
+    instruction = (folder / 'instruction.md').read_text()
+    assert instruction.endswith(f'\n\nWrite your solution as {kind} at `{answer}`.\n')
+    assert tomllib.loads((folder / 'task.toml').read_text())['artifacts'] == [answer]
+    test_sh = (folder / 'tests/test.sh').read_text()
+    assert f' cp -P {answer} /opt/deepgym/solution/solution.py ' in test_sh
+    assert (folder / 'solution/solve.sh').read_text().startswith(f'#!/bin/bash\ncat > {answer} ')
+
+
+_JQ_STEPS = (
+    'RUN command -v jq >/dev/null || { apt-get update '
+    '&& apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*; }\n'
+    "RUN jq --version | grep -Eq '^jq-(1\\.([7-9]|[1-9][0-9])|[2-9])' "
+    "|| { echo 'jq 1.7 or later required' >&2; exit 1; }\n"
+)
+"""The last lines of a jq answer's Dockerfile: jq if the image lacks it, and its version."""
+
+
+def test_export_installs_jq_where_a_jq_verifier_runs(tmp_path: Path) -> None:
+    """The default image has no jq, so without this step the reference scores no reward
+    on any Harbor environment whose image builder adds nothing of its own."""
+    jq = export_environment(load_environment('jq_repair/jq_784'), tmp_path)
+    python = ('two_sum', 'oss_python_fixes/distinct_permutations')  # a module, and a diff
+
+    assert (jq / 'environment/Dockerfile').read_text().endswith(_JQ_STEPS)
+    for name in python:
+        folder = export_environment(load_environment(name), tmp_path)
+        assert 'jq' not in (folder / 'environment/Dockerfile').read_text()
+
+
+def test_the_jq_step_follows_the_answer_file_not_the_gym_language(tmp_path: Path) -> None:
+    """Every bundled gym has a jq answer and the jq language, or neither: only a mix tells
+    the answer file's suffix from the language."""
+    jq_answer = load_environment('jq_repair/jq_784').model_copy(update={'language': 'python'})
+    py_answer = load_environment('two_sum').model_copy(update={'language': 'jq'})
+
+    jq_folder = export_environment(jq_answer, tmp_path / 'jq')
+    py_folder = export_environment(py_answer, tmp_path / 'py')
+
+    assert (jq_folder / 'environment/Dockerfile').read_text().endswith(_JQ_STEPS)
+    assert 'jq' not in (py_folder / 'environment/Dockerfile').read_text()
+
+
+def test_a_jq_gym_without_a_reference_answer_asks_for_a_jq_filter(tmp_path: Path) -> None:
+    env = Environment(
+        name='filter', task='Fix the filter.', verifier_code='return 1.0', language='jq'
+    )
+
+    folder = export_environment(env, tmp_path)
+
+    instruction = (folder / 'instruction.md').read_text()
+    assert instruction.endswith('\n\nWrite your solution as a jq filter at `/app/solution.jq`.\n')
+    assert tomllib.loads((folder / 'task.toml').read_text())['artifacts'] == ['/app/solution.jq']
+    test_sh = (folder / 'tests/test.sh').read_text()
+    assert ' cp -P /app/solution.jq /opt/deepgym/solution/solution.py ' in test_sh
+    dockerfile = (folder / 'environment/Dockerfile').read_text()
+    assert 'apt-get install -y --no-install-recommends jq' in dockerfile
+
+
+@pytest.mark.parametrize('kind', ['single-turn', 'multi-turn'])
+def test_exported_test_script_ends_the_solver_quietly(tmp_path: Path, kind: str) -> None:
+    """bash reports a command a signal killed on its own stderr, past the command's
+    redirect: when the solver's cleanup is killed itself, a grade's log ends with a
+    'Killed' line that reads as a failure, unless it runs in a group whose stderr is
+    dropped."""
+    if kind == 'multi-turn':
+        env = MultiTurnEnvironment(name='task', task='t', final_verifier_code='raise SystemExit(1)')
+    else:
+        env = load_environment('two_sum')
+    test_sh = (export_environment(env, tmp_path) / 'tests/test.sh').read_text()
+
+    kill = next(line for line in test_sh.splitlines() if "sh -c 'kill -9 -1'" in line)
+    assert kill.startswith('{ setpriv ')
+    assert kill.endswith(" -- sh -c 'kill -9 -1'; } 2>/dev/null")
+
+
 def test_exported_scripts_are_valid_bash_and_quote_the_judge_environment(
     tmp_path: Path,
 ) -> None:

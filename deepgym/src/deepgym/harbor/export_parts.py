@@ -73,7 +73,7 @@ timeout --signal=KILL {limit} \\
 /usr/bin/env -i PATH={path} {env} DEEPGYM_CONSULTED="${{run_uuid//-/}}" {command} > {verdict}
 status=$?
 fi
-{kill_solver} 2>/dev/null
+{{ {kill_solver}; }} 2>/dev/null
 cp {verdict} /logs/verifier/verifier.out
 /usr/bin/env -i PATH={path} python3 -I - {verdict} "$status" "${{run_uuid//-/}}" <<'EOF'
 {reward_script}
@@ -127,12 +127,14 @@ def task_toml(env: Environment | MultiTurnEnvironment, artifact: str, timeout: i
 
 
 def verifier_folder(
-    job: JudgeJob, workdir: str | None = None, stage: str = _STAGE_SOLUTION
+    job: JudgeJob, graded: str, workdir: str | None = None, stage: str = _STAGE_SOLUTION
 ) -> dict[str, str]:
     """tests/: test.sh, the judge's setup script, and the judge files under deepgym/.
 
     Args:
         job: The environment's verifier as a judge job, with an empty solution.
+        graded: What the verifier grades: the file a single-turn task's agent writes, or a
+            multi-turn task's *workdir*.
         workdir: The folder a multi-turn task's verifier grades; None for a single-turn
             task, whose verifier grades the solution file.
         stage: The step of test.sh that readies the agent's work for the verifier, within
@@ -151,7 +153,7 @@ def verifier_folder(
     del judge_env['DEEPGYM_CONSULTED']  # test.sh generates this at grading time
     solver = json.loads(judge_env['DEEPGYM_ISOLATION'])['prefix']
     paths = {
-        'graded': shlex.quote(workdir or SOLUTION_PATH),
+        'graded': shlex.quote(graded),
         'root': shlex.quote(SANDBOX_ROOT),
         'path': shlex.quote(TRUSTED_PATH),
         'verdict': shlex.quote(f'{SANDBOX_ROOT}/verdict.out'),

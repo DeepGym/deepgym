@@ -277,6 +277,20 @@ def _benchmark_entries(registry: list[dict], benchmark_name: str) -> list[dict]:
     return sorted(result, key=lambda entry: str(entry.get('path', '')))
 
 
+def set_entries(name: str) -> list[dict]:
+    """The registry entries of the set *name*, in registry order; none if it names no set.
+
+    The set is the environments whose benchmark is *name* (``envs`` for the built-ins, or a
+    ``deepgym register --as`` name) or, if none is, those in the folder *name*, such as
+    ``oss_python_fixes``. Both match without regard to case.
+    """
+    registry = _read_registry()
+    lowered = name.lower()
+    return [e for e in registry if str(e.get('benchmark', '')).lower() == lowered] or [
+        e for e in registry if entry_label(e).lower().startswith(f'{lowered}/')
+    ]
+
+
 _MULTI_TURN_SPEC_FILES = frozenset(
     {
         'task.md',

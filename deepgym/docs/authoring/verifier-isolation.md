@@ -60,10 +60,9 @@ are new, and the run's own directory is the only writable path. `sandbox-exec` d
 of `/` and then allows the same set, denies writes outside the run's directories, denies
 `mach-lookup`, AppleEvents and signals to processes outside the sandbox, and denies
 `process-fork` because without a separate user nothing contains a child that calls
-`setsid()`. The macOS profile runs the solution as the same user, so it can still read this
-process's own environment (with the provider keys in it) through `KERN_PROCARGS2`; a local
-run warns once when that environment holds secret-looking names, and a sandbox provider or
-Linux is the answer for untrusted code.
+`setsid()`. On macOS the solution still runs as your user, so keep local macOS runs for code
+you trust and use a sandbox provider or Linux for untrusted code. A local run warns once when
+the environment you start DeepGym with holds secret-looking names.
 
 Both local backends start the solution with an empty environment (`env -i`) and `HOME` and
 `TMPDIR` set to its own run directory, so the judge's variables aren't in it.

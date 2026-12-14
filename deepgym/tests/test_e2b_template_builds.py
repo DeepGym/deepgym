@@ -11,7 +11,7 @@ from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.harbor import HarborEnvironment
 from deepgym.sandboxes import build_image
 from deepgym.sandboxes.protocol import SandboxResources
-from tests.test_e2b_images import Template, registry  # noqa: F401
+from tests.e2b_image_support import Template, stub_registry  # noqa: F401
 from tests.test_harbor_isolation import _FakeClient
 from tests.test_harbor_task_config import task_folder
 
@@ -24,9 +24,9 @@ def test_tag_without_a_ready_build_is_rebuilt(status: str) -> None:
 
     Template.pending = status
     assert Template.get_tags('alias')[0].tag == 'default'
-    name = image_template('python:stable')
+    name, _ = image_template('python:stable')
     assert name in Template.builds
-    assert image_template('python:stable') == name
+    assert image_template('python:stable')[0] == name
 
 
 def test_recipe_version_partitions_the_cache(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -60,9 +60,9 @@ def test_build_rounds_up_to_e2b_units(
             tmp_path, f'[environment]\ndocker_image="python:stable"\ncpus={cpu}\nmemory_mb={memory}'
         )
     )
-    name = image_template('python:stable', env.harbor_task.resources)
+    name, _ = image_template('python:stable', env.harbor_task.resources)
     assert Template.builds[name].size == expected
-    assert image_template('python:stable', SandboxResources(*expected)) == name
+    assert image_template('python:stable', SandboxResources(*expected))[0] == name
 
 
 @pytest.mark.parametrize(
@@ -124,7 +124,7 @@ def test_older_sdk_does_not_trust_tags(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.delattr(Template, 'get_info', raising=False)
     Template.pending = 'error'
-    assert image_template('python:stable') in Template.builds
+    assert image_template('python:stable')[0] in Template.builds
 
 
 def test_cpu_alone_separates_cached_templates() -> None:

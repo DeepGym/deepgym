@@ -18,6 +18,7 @@ import httpx
 
 from deepgym._cli_relay_worker import DATA, END, FAILED, HEAD, error_body
 from deepgym.cli_host_login import HostRelay
+from deepgym.cli_relay_policy import offline_refusal
 from deepgym.cli_relay_upstream import BrokeOffError, Upstream, arrived, head_of, shut
 from deepgym.exceptions import SandboxError, is_infrastructure_failure
 
@@ -106,6 +107,10 @@ class Exchange:
             return self._answer(403, 'The DeepGym relay forwards only the model API calls')
         if len(body) > self._relay.limit:
             return self._answer(413, 'Request larger than the model API takes')
+        if not self._backend.cli_internet:
+            refusal = offline_refusal(body, web_search=self._backend.cli_web_search)
+            if refusal:
+                return self._answer(403, refusal)
         response = self._sent(head, body)
         if response is None:
             return None

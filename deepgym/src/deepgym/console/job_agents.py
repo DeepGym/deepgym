@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import importlib.util
 import os
+from collections.abc import Iterable
+from typing import TypeGuard
 
 from pydantic import BaseModel, ConfigDict
 
@@ -33,6 +35,8 @@ from deepgym.console.schemas import (
     ModelProvider,
     ProviderStatus,
 )
+from deepgym.exceptions import IncompatibleTaskError
+from deepgym.harbor import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment
 
 
@@ -109,8 +113,39 @@ def env_kind(env: Environment | MultiTurnEnvironment) -> EnvKind:
     return 'computer-use' if env.desktop else 'multi-turn'
 
 
+def check_harbor_job(
+    envs: Iterable[Environment | MultiTurnEnvironment],
+    kind: AgentKind,
+    provider: str,
+    *,
+    strict: bool,
+    allow_model_credentials: bool,
+) -> None:
+    """Validate a console job or screen before submitting any attempts."""
+    if any(isinstance(env, HarborEnvironment) for env in envs):
+        if kind in CLI_AGENTS and allow_model_credentials:
+            raise IncompatibleTaskError(
+                'Harbor CLI jobs require host_relay=true (--host-relay). '
+                'Remove allow_model_credentials.'
+            )
+        HarborEnvironment.check_backend(provider, strict=strict, cli=kind in CLI_AGENTS)
+
+
+def _harbor_cli(env: Environment | MultiTurnEnvironment, kind: AgentKind) -> bool:
+    return isinstance(env, HarborEnvironment) and kind in CLI_AGENTS
+
+
+def single_reply(
+    env: Environment | MultiTurnEnvironment, kind: AgentKind
+) -> TypeGuard[Environment]:
+    """A Harbor task accepts either a single Bash reply or a supervised CLI session."""
+    return isinstance(env, Environment) and not _harbor_cli(env, kind)
+
+
 def misfit(name: str, env: Environment | MultiTurnEnvironment, kind: AgentKind) -> str | None:
     """Why *kind* can't drive environment *name*; None when it can."""
+    if _harbor_cli(env, kind):
+        return None
     spec = AGENTS[kind]
     actual = env_kind(env)
     if actual != spec.env_kind:

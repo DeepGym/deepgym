@@ -210,10 +210,11 @@ def test_a_response_that_breaks_off_breaks_off_for_the_caller(tmp_path, serve, c
     ('method', 'target', 'body', 'status'),
     [
         ('POST', '@evil.example/v1/messages', b'', 403),
+        ('POST', '/v1/messages/batches', b'{}', 403),
         ('GET', '/v1/messages', b'', 403),
         ('POST', '/v1/messages', b'x' * 101, 413),
     ],
-    ids=['path', 'method', 'size'],
+    ids=['path', 'path-prefix', 'method', 'size'],
 )
 def test_the_host_refuses_what_the_sandbox_side_let_through(
     tmp_path, serve, caplog, monkeypatch, method, target, body, status

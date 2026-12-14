@@ -23,6 +23,7 @@ _TRANSPORT_ERRORS = (
         'e2b.exceptions',
         (
             'SandboxUnreachableException',
+            'TimeoutException',  # API deadline. Commands map theirs to DeepGym TimeoutError.
             'ServiceBusyException',
             'RateLimitException',
             'AuthenticationException',  # our credentials refused; it carries no status
@@ -47,7 +48,9 @@ _TRANSPORT_ERRORS = (
 A module that was never imported can't have raised one, so none is imported here.
 """
 
-_SANDBOX_GONE_ERRORS = (('e2b.exceptions', ('SandboxNotRunningException',)),)
+_SANDBOX_GONE_ERRORS = (
+    ('e2b.exceptions', ('SandboxNotRunningException', 'SandboxNotFoundException')),
+)
 """Exception classes, by module, of a provider confirming the sandbox stopped.
 
 e2b raises one with the dropped connection that led it to check as its cause.
@@ -207,20 +210,25 @@ def is_infrastructure_failure(exc: BaseException) -> bool:
     ponytail: a provider 5xx caused by a policy that exhausted its sandbox still reads as
     infrastructure; the masked-rate warning in :mod:`deepgym.integrations.reward` shows it.
     """
+    return infrastructure_failure_kind(exc) is not None
+
+
+def infrastructure_failure_kind(exc: BaseException) -> str | None:
+    """Identify the transport exception or provider status behind a masked result."""
     gone = _loaded(_SANDBOX_GONE_ERRORS)
     transport = _loaded(_TRANSPORT_ERRORS)
     while exc is not None:
         if isinstance(exc, (TimeoutError, SandboxDiedError, *gone)):
-            return False
-        if isinstance(exc, (ConnectionError, builtins.TimeoutError, SandboxUnreachableError)):
-            return True
-        if isinstance(exc, transport):
-            return True
+            return None
+        if isinstance(
+            exc, (ConnectionError, builtins.TimeoutError, SandboxUnreachableError, *transport)
+        ):
+            return type(exc).__name__
         status = _status_code(exc)
         if status is not None and is_provider_fault_status(status):
-            return True
+            return f'HTTP {status}'
         exc = exc.__cause__
-    return False
+    return None
 
 
 def provider_proven(exc: BaseException) -> bool:

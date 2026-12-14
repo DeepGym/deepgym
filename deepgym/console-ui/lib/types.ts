@@ -562,8 +562,9 @@ export interface JobCreate {
   mode: RunMode;
   /** CLI agents only, and required for them. */
   max_seconds: number | null;
-  /** CLI agents only, and required for them: the model's commands can read the API key. */
+  /** CLI agents either receive a key or make their model calls through the host. */
   allow_model_credentials: boolean;
+  host_relay?: boolean;
 }
 
 export interface JobTotals extends Spend {
@@ -651,7 +652,7 @@ export interface AgentOption {
   label: string;
   provider: ModelProvider;
   env_kind: EnvKind;
-  /** Needs max_seconds and allow_model_credentials. */
+  /** Needs max_seconds and a credential choice. */
   cli: boolean;
   /** Why it can't run on this machine; null when it can. */
   unavailable: string | null;

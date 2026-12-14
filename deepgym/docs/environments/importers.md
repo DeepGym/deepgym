@@ -212,10 +212,13 @@ env = HarborEnvironment.from_task(load_tasks('./my-tasks')[0])
 result = DeepGym(mode='apple').run(env, 'echo hello > /app/hello.txt')
 ```
 
-The script runs as an unprivileged user, offline by default. Grading
-starts in a fresh sandbox. DeepGym uses `[verifier.environment].docker_image` when
-supplied, or builds a verifier image from `tests/Dockerfile` with `tests/` as its
-build context. A task using the agent image for grading also gets a fresh sandbox.
+The [Harbor session settings](sessions.md#harbor-sessions) also apply to scripts.
+Modal supports default Bash submissions with prebuilt registry images only.
+It has no offline, unprivileged Bash mode. Use E2B strict mode for training.
+Grading starts in a fresh sandbox. DeepGym uses `[verifier.environment].docker_image`
+when supplied. Providers that support builds can use `tests/Dockerfile` with
+`tests/` as its build context. A task using the agent image for grading also gets
+a fresh sandbox.
 
 Declare outputs with a top-level `artifacts` list or `[[artifacts]]` tables. Each
 `source` names a file or directory in the agent sandbox. Relative sources resolve
@@ -224,10 +227,14 @@ The verifier receives the selected outputs at their original paths.
 
 On E2B, a task with no artifact paths and no separate verifier environment uses
 a full VM snapshot, including memory and disk. This includes an explicit empty
-artifact list. DeepGym stops the agent's process tree and checks its working
-directory first. The fresh grader resumes the snapshot with its own network policy.
-Services and processes detached from the agent's tree can keep running into grading,
-as in Harbor. The result reports `metrics['snapshot_mode'] = 'full'`.
+artifact list. DeepGym checks the working directory before capture. The fresh
+grader resumes the snapshot with its own network policy. In the default VM
+context, any background process a Bash script leaves running can survive into
+grading, as in Harbor. For a CLI, DeepGym stops the supervised process and its
+descendants. Services started outside that tree can survive.
+[Strict mode](sessions.md#strict-mode) stops the agent's entire process namespace.
+Use it for training on public tasks.
+The result reports `metrics['snapshot_mode'] = 'full'`.
 
 DeepGym checks the system PATH and work directory again, clears the test and reward
 directories, and stages the original tests. As with an archive, the grader takes
@@ -235,8 +242,13 @@ ownership of the work directory and strips privileged bits. Shared `/tmp` keeps 
 original ownership and permissions. DeepGym deletes the temporary snapshot after
 grading, including on errors. If deletion fails, it logs the ID and retries once.
 
-For other runs an empty list transfers nothing and an omitted list transfers the
-work directory. E2B and Modal report `metrics['grading_mode']` as `snapshot`,
+**Modal can score a correct answer 0.** For a shared task with no output paths,
+including an empty artifact list, the fresh Modal grader receives only the work
+directory. If tests need a file outside it or a running service, use E2B for a
+full snapshot.
+
+For separate verifiers an empty list transfers nothing and an omitted list
+transfers the work directory. E2B and Modal report `metrics['grading_mode']` as `snapshot`,
 `artifacts` or `workdir`.
 
 Collection skips every symlink encountered inside an artifact directory. For a
@@ -267,15 +279,56 @@ later failure to start (the submission took away a program in the work directory
 agent's doing, a judged zero by its exit code. If `test.sh` exceeds its time
 limit, the submission receives zero with `error_type='solution_timeout'`. When the tests
 finish, `metrics['tests_exit_code']` records their exit status. A failure to prepare a clean
-archive grader has no verdict. An E2B snapshot already contains the agent's final disk.
-A moved work directory or a failure to reset that disk, write the start check, stage
-tests or clear the reward folder scores zero. Provider and network failures still
-have no verdict. See the [reward contract](../training/reward-contract.md).
+archive grader has no verdict.
+
+For an E2B snapshot, DeepGym checks the interpreter on the clean image before
+the Bash script or CLI starts. A broken interpreter there gives no verdict.
+DeepGym repeats the check on the restored disk. A nonzero exit or a stopped VM
+during that check scores zero with `policy_sandbox_failure`. A moved work directory
+or a failure to capture the VM, boot the snapshot, reset that disk, stage tests
+or clear the reward folder also scores zero. An archive grader starts from a
+clean image, so a boot failure there has no verdict. Provider and network
+failures still have no verdict. See the
+[reward contract](../training/reward-contract.md).
 
 If the solve script exits nonzero, the tests still grade its workspace. The result
 preserves that reward, records the solve status in `metrics['agent_exit_code']`
 and sets `error_type` to `solution_error`. Such a run cannot establish clean
 zero-reward shortcut coverage.
+
+### Harbor CLI sessions
+
+To let an agent work in the task directory over multiple commands, use
+`DeepGym.run_episode` with `ClaudeCodeAgent` or `CodexAgent`. For example, with a
+Harbor task folder and the model provider configured on the host, run
+
+```python
+from pathlib import Path
+from deepgym import DeepGym
+from deepgym.agents import CodexAgent
+from deepgym.harbor import HarborEnvironment
+
+task = HarborEnvironment.from_dir(Path("my-tasks/hello-world"))
+agent = CodexAgent(model="gpt-6-luna", host_relay=True)
+result, grade = DeepGym(mode="e2b").run_episode(task, agent)
+print(result.termination_reason, grade.has_verdict, grade.score)
+```
+
+E2B builds a separate template from the task image with the supported CLIs. It
+uses npm and installs it with apt when missing. The template cache includes the
+base build and the installation command. Harbor CLI sessions require E2B,
+Python 3.10 or newer and the process isolation described in
+[agent harnesses](../agent-harnesses.md#cli-isolation-and-its-exposure).
+
+The CLI uses the [task account and network](#harbor-images-and-network).
+Use `strict=True` with `host_relay=True` to run offline as an unprivileged user.
+The [relay](../agent-harnesses.md#with-the-host-relay) rejects provider web and
+MCP tools for offline agents. A trace keeps the CLI's events in
+one action, including the commands and their results. DeepGym verifies process
+teardown before collecting the submission and running the original tests in a
+fresh grader. Provider or network failures get no verdict. A stopped VM, a
+full disk or a failed setup check on the agent's final filesystem scores zero.
+To submit one Bash script directly, keep using `dg.run(task, script)`.
 
 ### Harbor images and network
 
@@ -309,13 +362,15 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   then `[environment]`. In the environment tables, `network_mode` takes precedence
   over `allow_internet`. Missing settings, `no-network` and `allowlist` stay offline.
   Only use trusted graders. Their tests may run submitted code as root with internet.
-- Agents stay offline by default. Set `DEEPGYM_HARBOR_AGENT_INTERNET=1` on the host
-  process to opt in for Harbor runs on E2B or Modal. This applies to all eligible jobs
-  in that process, including console jobs. The task must set
-  `[environment].allow_internet = true`, and neither the agent nor the environment
-  may restrict the network. **An online agent can fetch public solutions, so its
-  score is not comparable to an offline run.** Check `metrics['agent_network']`
-  and `metrics['grader_network']` for the permissions used by each phase.
+- On E2B and Modal, agents follow the task by default. `[environment].allow_internet = true`
+  enables public access and `false` blocks it. Public is the default if omitted.
+  Restricted `network_mode` values in `[agent]` or `[environment]` keep the agent offline.
+  Set `[agent].user` to override the image user. For other registries where DeepGym
+  cannot read the image user, specify it explicitly or use strict mode on E2B. Bare E2B
+  templates default to root unless the task sets an agent user.
+- **An online agent can fetch public solutions.** For public training tasks, use
+  `DeepGym(mode="e2b", strict=True)`. See [Harbor sessions](sessions.md#harbor-sessions)
+  for the trust assumptions and the recorded settings.
 - Docker and Apple container can also build Dockerfiles. Modal and Daytona need a
   prebuilt image. Docker stays offline. Apple container and Daytona run the tests
   online unless the verifier requests `no-network`.

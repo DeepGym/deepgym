@@ -10,10 +10,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal, overload
 
+from pydantic import TypeAdapter, ValidationError
+
 from deepgym import __version__
 from deepgym.benchmark_envs import _infer_environment_name, build_run_requests, route_single_run
 from deepgym.cli_runtime import CLI_EGRESS_HOSTS
 from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxError
+from deepgym.harbor import HarborEnvironment
 from deepgym.judge import JudgeJob
 from deepgym.models import (
     Action,
@@ -51,6 +54,14 @@ if TYPE_CHECKING:
     from deepgym.agents.base import Agent, AgentResult, Budget
 
 
+def harbor_strict() -> bool:
+    """Read the same on/off values as a boolean in a task configuration."""
+    try:
+        return TypeAdapter(bool).validate_python(os.getenv('DEEPGYM_HARBOR_STRICT', 'off').strip())
+    except ValidationError:
+        raise ValueError('DEEPGYM_HARBOR_STRICT must be a boolean such as on or off') from None
+
+
 class DeepGym:
     """Provide the main client for running RL environments in sandboxed execution.
 
@@ -64,6 +75,7 @@ class DeepGym:
         mode: Literal['auto', 'daytona', 'local'] | Provider = 'auto',
         *,
         confine_local_judge: bool = False,
+        strict: bool = False,
     ) -> None:
         """Pick the backend: a sandbox provider, Daytona, or local subprocesses.
 
@@ -71,10 +83,13 @@ class DeepGym:
             api_key: Daytona API key; DAYTONA_API_KEY if None.
             mode: 'auto' (Daytona if configured, else local), 'daytona', 'local', or a
                 sandbox provider name.
+            strict: Run Harbor agents offline as an isolated, unprivileged user and
+                refuse sessions that request provider web search.
             confine_local_judge: In local mode, run each whole judge inside the local
                 sandbox too, for verifiers that might run code in-process (mutation
                 testing); needs sandbox-exec or bwrap.
         """
+        self.strict = harbor_strict() or strict
         self._daytona = None
         local = LocalExecutor(confined=confine_local_judge)
         self._local_executor: LocalExecutor | None = None
@@ -206,11 +221,11 @@ class DeepGym:
     # Multi-turn episodes
     # ------------------------------------------------------------------
 
-    def session(self, env: MultiTurnEnvironment) -> Session:
+    def session(self, env: MultiTurnEnvironment | HarborEnvironment) -> Session:
         """Open a live session for one episode of *env* on this client's backend.
 
         Args:
-            env: The multi-turn or computer-use environment.
+            env: The multi-turn, computer-use or Harbor environment.
 
         Returns:
             An unstarted Session. Call start(), then step() until done, then score().
@@ -219,6 +234,12 @@ class DeepGym:
             IncompatibleTaskError: If *env* runs on Windows and this client isn't on Daytona.
             SandboxError: If the sandbox cannot be created.
         """
+        if isinstance(env, HarborEnvironment):
+            from deepgym.harbor.session import HarborSession
+
+            return HarborSession(self, env)
+        if self.strict and env.cli_web_search:
+            raise IncompatibleTaskError('Strict mode does not allow cli_web_search=True')
         if env.os == 'windows':
             if self._daytona is None:
                 raise IncompatibleTaskError(f'Windows desktops need Daytona, not {self.backend}')
@@ -253,12 +274,16 @@ class DeepGym:
 
     @overload
     def run_episode(
-        self, env: MultiTurnEnvironment, agent: Agent, *, budget: Budget | None = None
+        self,
+        env: MultiTurnEnvironment | HarborEnvironment,
+        agent: Agent,
+        *,
+        budget: Budget | None = None,
     ) -> tuple[AgentResult, RunResult]: ...
 
     def run_episode(
         self,
-        env: MultiTurnEnvironment,
+        env: MultiTurnEnvironment | HarborEnvironment,
         agent: Callable[[Observation], Action] | Agent,
         *,
         budget: Budget | None = None,
@@ -266,7 +291,7 @@ class DeepGym:
         """Run one full episode of *env* driven by *agent* and score it.
 
         Args:
-            env: The multi-turn or computer-use environment.
+            env: The multi-turn, computer-use or Harbor environment.
             agent: An agent harness, or a callable mapping observations to actions.
             budget: Harness limits; omitted, the harness limits nothing.
 
@@ -282,6 +307,11 @@ class DeepGym:
         """
         from deepgym.agents.base import Agent, Budget, play_episode
 
+        if isinstance(env, HarborEnvironment):
+            from deepgym.agents import ClaudeCodeAgent, CodexAgent
+
+            if not isinstance(agent, ClaudeCodeAgent | CodexAgent):
+                raise IncompatibleTaskError('Harbor episodes require a CLI agent')
         if isinstance(agent, Agent):
             with self.session(env) as session:
                 return play_episode(session, agent, task=env.task, budget=budget or Budget())
@@ -291,7 +321,7 @@ class DeepGym:
 
     def trace(
         self,
-        env: MultiTurnEnvironment,
+        env: MultiTurnEnvironment | HarborEnvironment,
         agent: AgentMeta,
         *,
         variant: int | None = None,
@@ -304,7 +334,7 @@ class DeepGym:
         ``$DEEPGYM_TRACES_DIR``) event by event, so a crash keeps everything up to it.
 
         Args:
-            env: The multi-turn or computer-use environment.
+            env: The multi-turn, computer-use or Harbor environment.
             agent: The agent, model and sampling config acting in the episode.
             variant: Registry variant *env* was loaded with, for provenance.
             seed: Episode seed, for provenance.
@@ -328,8 +358,17 @@ class DeepGym:
         env = env.model_copy(deep=True)
         provenance = self.provenance(env, agent, variant=variant, seed=seed, reference=reference)
         session = self.session(env)
-        booted = provenance.env.booted(session.booted_image())
-        return TracedSession(session, env, provenance.model_copy(update={'env': booted}))
+        try:
+            booted = provenance.env.booted(session.booted_image())
+            episode = session.environment if isinstance(env, HarborEnvironment) else env
+            return TracedSession(
+                session,
+                episode,
+                provenance.model_copy(update={'env': booted, 'harbor': session.trajectory.harbor}),
+            )
+        except BaseException:
+            session.close()
+            raise
 
     def provenance(
         self,

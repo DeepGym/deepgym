@@ -83,7 +83,9 @@ export function serve(page: JobPage = { jobs: [], total: 0 }) {
     if (url === '/api/runs/config') return Response.json({ local_custom_code: true });
     if (url.startsWith('/api/environments?kind=')) {
       const kind = url.split('=')[1] as EnvironmentSummary['kind'];
-      return Response.json([env(`${kind}-a`, kind), env(`${kind}-b`, kind)]);
+      const rows = [env(`${kind}-a`, kind), env(`${kind}-b`, kind)];
+      if (kind === 'single-turn') rows.push({ ...env('imported'), tags: ['harbor'] });
+      return Response.json(rows);
     }
     return Response.json(page);
   });

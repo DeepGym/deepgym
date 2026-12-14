@@ -127,7 +127,7 @@ class _CliAgent(BaseModel):
             timeout=tracker.request_timeout,
             codex_maximum_effort=self.provider == 'openai' and self.maximum_effort,
             anthropic_output_tokens=self.anthropic_output_tokens,
-            allow_model_credentials=relay is None,
+            allow_model_credentials=self.allow_model_credentials,
             supported_version=SUPPORTED_CLIS[self.provider].version,
             relay=relay,
         )

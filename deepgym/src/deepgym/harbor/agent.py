@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import math
+import shlex
 import time
 from contextlib import ExitStack
 from typing import NamedTuple
 
-from deepgym.exceptions import DeepGymError, SandboxExpiredError, TimeoutError
+from deepgym.exceptions import DeepGymError, TimeoutError
+from deepgym.harbor.grading import check_snapshot_start
+from deepgym.harbor.outcomes import failure_metrics, with_conditions
 from deepgym.harbor.snapshot import Snapshot, check_snapshot_workdir
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask
-from deepgym.models import RunResult
+from deepgym.models import HarborConditions, RunResult
 from deepgym.sandboxes import Sandbox
 from deepgym.session import SandboxBackend, check_workdir, failure_result, ran_out_the_clock
+
+ISOLATED = HarborConditions(agent_user='dgagent', agent_network=False, process_context='isolated')
 
 DEFAULT_AGENT_TIMEOUT_S = 1800
 """Seconds the agent's script may run when task.toml sets no ``[agent].timeout_sec``."""
@@ -39,11 +44,62 @@ class AgentRun(NamedTuple):
     artifact_diagnostics: str = ''
     """Messages about declared outputs omitted during collection."""
 
-    network: bool = False
-    """Whether the script ran with public internet access."""
+    conditions: HarborConditions = ISOLATED
 
     snapshot: Snapshot | None = None
     """A temporary E2B snapshot and its stopped session, in place of the archive."""
+
+
+def agent_backend(
+    sandbox: Sandbox, task: HarborTask, conditions: HarborConditions, *, isolate_processes: bool
+) -> SandboxBackend:
+    """Prepare the task's work directory and execution user for either agent path."""
+    has_manifest = task.artifacts is not None
+    workdir = task.workdir or _image_workdir(sandbox, task.name, allow_tmp=has_manifest)
+    backend = SandboxBackend(
+        sandbox,
+        workdir,
+        allow_tmp=has_manifest,
+        reserved=HARNESS_PATHS,
+        isolate_processes=isolate_processes,
+        public_network=conditions.agent_network,
+        vm_user=conditions.agent_user if conditions.process_context == 'vm' else None,
+    )
+    if conditions.snapshot_mode:
+        try:
+            check_snapshot_start(sandbox, backend, task)
+        except BaseException:
+            backend.close()
+            raise
+    return backend
+
+
+def collect_submission(
+    backend: SandboxBackend,
+    artifacts: tuple[tuple[str, tuple[str, ...]], ...] | None,
+    exit_code: int | None,
+    conditions: HarborConditions,
+    snapshots: ExitStack | None,
+) -> AgentRun:
+    """Collect the declared transfer or snapshot the stopped agent for a fresh grader."""
+    diagnostics: list[str] = []
+    snapshot = None
+    if snapshots is None:
+        workspace = backend.archive_workdir(artifacts=artifacts, diagnostics=diagnostics)
+    else:
+        if not backend.agent_stopped:
+            raise DeepGymError('Cannot snapshot an active agent')
+        snapshot = Snapshot.capture(backend, snapshots)
+        workspace = b''
+    return AgentRun(
+        workspace,
+        backend.workdir,
+        exit_code is None,
+        exit_code,
+        '\n'.join(diagnostics),
+        conditions,
+        snapshot,
+    )
 
 
 def run_agent(
@@ -52,16 +108,14 @@ def run_agent(
     script: str,
     *,
     prepare_solution: bool = False,
-    internet: bool = False,
+    conditions: HarborConditions = ISOLATED,
+    isolate_processes: bool = False,
     snapshots: ExitStack | None = None,
 ) -> AgentRun | RunResult:
     """Run *script* in the agent workdir, then collect the task's declared outputs.
 
-    The script runs as an unprivileged user with no capabilities and by default no network
-    (:class:`~deepgym.session.SandboxBackend`). It owns an ordinary workdir. If the
-    task declares artifacts, it can instead work in shared /tmp with normal user rights.
-    Its processes are killed before collection or a snapshot. An archive holds the
-    whole workdir by default.
+    An isolated agent runs offline under an unprivileged account. A VM agent
+    uses the requested account and can leave services running into grading.
     A timeout ends the script; grading still runs on what the script produced.
 
     Returns:
@@ -76,7 +130,8 @@ def run_agent(
         task: The task; its workdir, else the image's WORKDIR, is the work directory.
         script: The model's output.
         prepare_solution: Give a recognized reference replay an empty private /solution.
-        internet: Run the script outside the offline namespace for an opted-in task.
+        conditions: User, network and process context for the agent.
+        isolate_processes: Require a dedicated PID namespace also for archive grading.
         snapshots: Keep the final filesystem for this run's E2B grader.
 
     Raises:
@@ -84,19 +139,17 @@ def run_agent(
         SandboxError: If setting up the sandbox or uploading the script fails.
     """
     opened = time.monotonic()
-    has_manifest = task.artifacts is not None
-    workdir = task.workdir or _image_workdir(sandbox, task.name, allow_tmp=has_manifest)
-    backend = SandboxBackend(
-        sandbox,
-        workdir,
-        allow_tmp=has_manifest,
-        reserved=HARNESS_PATHS,
-        isolate_processes=snapshots is not None,
+    backend = agent_backend(
+        sandbox, task, conditions, isolate_processes=isolate_processes or snapshots is not None
     )
+    if not backend.vm_context and not backend._agent_namespace:
+        conditions = conditions.model_copy(update={'process_context': 'sandbox'})
     try:
         if prepare_solution:
+            owner = shlex.quote(conditions.agent_user.partition(':')[0])
             setup = backend.exec_trusted(
-                'rm -rf /solution && install -d -m 700 -o dgagent /solution', 60
+                f'rm -rf /solution && install -d -m 700 -o {owner} /solution',
+                60,
             )
             if setup.exit_code:
                 raise DeepGymError(f'Could not prepare the reference directory: {setup.output}')
@@ -105,40 +158,28 @@ def run_agent(
         timeout = math.ceil(task.agent_timeout_sec or DEFAULT_AGENT_TIMEOUT_S)
         started = time.monotonic()
         acting_s = None
+        phase = 'agent'
         try:
             try:
-                exit_code = backend.exec(f'bash {_SCRIPT}', timeout, offline=not internet).exit_code
+                exit_code = backend.exec(
+                    f'bash {_SCRIPT}', timeout, offline=not conditions.agent_network
+                ).exit_code
             except TimeoutError:
                 exit_code = None
             acting_s = time.monotonic() - started
-            diagnostics: list[str] = []
-            if snapshots is None:
-                workspace = backend.archive_workdir(artifacts=artifacts, diagnostics=diagnostics)
-            else:
+            if isolate_processes or snapshots is not None or conditions.process_context == 'vm':
                 backend.stop_agent()
+            phase = 'snapshot' if snapshots is not None else 'archive'
+            if snapshots is not None:
                 check_snapshot_workdir(backend)
-                workspace = b''
-        except SandboxExpiredError as exc:
-            acting_s = time.monotonic() - started if acting_s is None else acting_s
+            return collect_submission(backend, artifacts, exit_code, conditions, snapshots)
+        except Exception as exc:
+            if acting_s is None:
+                acting_s = time.monotonic() - started
             exhausted = ran_out_the_clock(exc, acting_s, time.monotonic() - opened)
             result = failure_result(exc, sandbox.id, exhausted=exhausted)
-        except Exception as exc:
-            # The script has started: only a failure that is ours for certain has no verdict.
-            result = failure_result(exc, sandbox.id)
-        else:
-            snapshot = Snapshot.capture(backend, snapshots) if snapshots is not None else None
-            return AgentRun(
-                workspace,
-                backend.workdir,
-                exit_code is None,
-                exit_code,
-                '\n'.join(diagnostics),
-                internet,
-                snapshot,
-            )
-        return result.model_copy(
-            update={'metrics': {**(result.metrics or {}), 'agent_network': internet}}
-        )
+            result.metrics = failure_metrics(phase, exc)
+            return with_conditions(result, conditions)
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the run.
 

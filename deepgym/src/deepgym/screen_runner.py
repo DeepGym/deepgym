@@ -24,10 +24,9 @@ from deepgym.agents.completion import anthropic_reply, openai_reply
 from deepgym.agents.providers import SDK_RETRIES, AnthropicEffort, OpenAIMaximum, anthropic_client
 from deepgym.cli_codex_login import codex_login
 from deepgym.cli_host_login import claude_login, trusted_context
-from deepgym.console.job_agents import AGENTS, session_agent
+from deepgym.console.job_agents import AGENTS, session_agent, single_reply
 from deepgym.console.schemas import AgentKind
 from deepgym.core import DeepGym
-from deepgym.models import Environment
 from deepgym.sandbox import error_result
 from deepgym.screen import ScreenAttempt, Task, observed_models
 from deepgym.traces import AgentMeta, Trace, write_trace
@@ -149,7 +148,7 @@ def make_runner(
                     selected_effort = level
                     sampling = {**meta.sampling, 'effort': level, 'max_tokens': tokens}
                 meta = meta.model_copy(update={'sampling': sampling})
-            if isinstance(env, Environment):
+            if single_reply(env, agent_kind):
                 provenance = dg.provenance(env, meta)
                 prompt = single_turn_prompt(env)
                 answer = (

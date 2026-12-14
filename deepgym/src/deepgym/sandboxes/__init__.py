@@ -119,7 +119,7 @@ def build_image(
     if backend == 'e2b':
         from deepgym.sandboxes.e2b.images import build_context
 
-        return build_context(context, resources)
+        return build_context(context, resources)[0]
     if backend not in ('apple', 'docker'):
         raise IncompatibleTaskError(
             f'{backend} sandboxes boot registry images only; give the task a prebuilt image'

@@ -417,6 +417,11 @@ def test_list_without_a_datasets_directory_is_empty(client: TestClient, root: Pa
     assert not root.exists()
 
 
+def test_console_client_uses_temporary_datasets(tmp_path: Path) -> None:
+    with make_client(tmp_path) as client:
+        assert client.app.state.datasets_dir == (tmp_path / 'datasets').resolve()
+
+
 def test_datasets_directory_defaults_to_the_home_folder(tmp_path: Path) -> None:
     app = create_app(tmp_path / 'console.db', tmp_path / 'qa', token='t')
     assert DEFAULT_DATASETS_DIR == Path.home() / '.deepgym' / 'datasets'

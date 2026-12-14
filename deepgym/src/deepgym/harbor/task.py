@@ -156,6 +156,7 @@ class _EnvironmentTable(ResourceTable):
 
 
 class _AgentTable(_Table):
+    user: str | int | None = None
     network_mode: NetworkMode | None = None
     timeout_sec: float | None = Field(default=None, gt=0)
 
@@ -253,8 +254,11 @@ class HarborTask(BaseModel):
     verifier_resources: SandboxResources = SandboxResources()
     """A separate verifier can request its own allocation."""
 
-    agent_allow_internet: bool = False
-    """Whether the task explicitly permits the operator to put the agent online."""
+    agent_user: str | None = None
+    """The agent override, otherwise the image user at launch."""
+
+    agent_allow_internet: bool = True
+    """Harbor defaults to public internet unless the task restricts it."""
 
     verifier_network_declared: bool = False
     """Whether a network setting was supplied instead of using Harbor's implicit default."""
@@ -361,6 +365,11 @@ class HarborTask(BaseModel):
             raise ValueError('solution/ has no solve.sh')
         return value
 
+    @property
+    def shared_workdir(self) -> bool:
+        """A shared task without declared outputs needs the agent's final workspace."""
+        return not self.artifacts and self.verifier_environment_mode != 'separate'
+
     def resolved_artifacts(self, workdir: str) -> tuple[tuple[str, tuple[str, ...]], ...] | None:
         """Resolve the transfer roots. A different grader gets an overlay at the original path."""
         if self.artifacts is not None:
@@ -431,9 +440,10 @@ class HarborTask(BaseModel):
                 verifier_timeout_sec=config.verifier.timeout_sec,
                 resources=resources,
                 verifier_resources=verifier.resources(resources) if verifier else resources,
+                agent_user=None if config.agent.user is None else str(config.agent.user),
                 agent_allow_internet=(
-                    config.environment.allow_internet is True
-                    and config.environment.network == 'public'
+                    config.environment.allow_internet is not False
+                    and config.environment.network in (None, 'public')
                     and config.agent.network_mode in (None, 'public')
                 ),
                 verifier_network_declared=config.verifier_network is not None,

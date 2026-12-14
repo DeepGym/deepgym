@@ -40,9 +40,10 @@ def test_exported_multi_turn_task_is_graded_in_its_own_image(
     """DeepGym's Harbor runner, on fake sandboxes: the agent works in the image built from
     environment/, the grader boots the one built from tests/, and what it installs there is
     the agent's /app."""
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
     folder = export_environment(_fix_runs(tmp_path), tmp_path)
     monkeypatch.setattr(
-        'deepgym.harbor.environment.build_image',
+        'deepgym.harbor.images.build_image',
         lambda provider, context, *, resources: context.name,
     )
     client = _FakeClient()

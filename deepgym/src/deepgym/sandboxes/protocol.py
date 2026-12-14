@@ -3,7 +3,7 @@
 A sandbox is one throwaway Linux machine. ``exec`` runs a shell command as root,
 because the judge creates its own unprivileged users inside (see
 :data:`deepgym.judge.SANDBOX_SETUP`), and ``upload`` writes a file as root.
-Untrusted code never runs as root: the judge and sessions drop to those users.
+Judges and isolated sessions drop to those users. Harbor VM mode can run as root.
 
 ``exec`` starts ``/bin/sh`` by absolute path, so the image's PATH, which may include
 folders the agent writes, never picks the shell that runs as root. Commands that run as

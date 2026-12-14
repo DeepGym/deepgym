@@ -8,7 +8,7 @@ import random
 import stat
 import sys
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
 import pytest
@@ -42,6 +42,33 @@ from tests.trace_samples import STARTED, TOO_DEEP, graded_trace
 
 BASE = graded_trace()
 SPLITS = ('train', 'val', 'test')
+
+
+def test_snapshot_metrics_alone_do_not_imply_harbor_conditions() -> None:
+    result = BASE.result.model_copy(
+        update={'metrics': {'snapshot_mode': 'full', 'agent_network': True}}
+    )
+    trace = BASE.model_copy(update={'result': result})
+    assert trace.provenance.harbor is None
+    assert trace.to_trajectory().harbor is None
+    assert build_dataset([trace], DatasetSpec()).entries[trace.trace_id].harbor is None
+
+
+def test_non_harbor_manifest_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the manifest written by 14eaf6817 with the same timestamp and version."""
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return cls(2026, 12, 14, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(manifest_module, 'datetime', Frozen)
+    monkeypatch.setattr(manifest_module, '__version__', '0.8.7.dev0')
+    golden = Path(__file__).parent / 'golden/traces/traces.jsonl'
+    trace = Trace.model_validate_json(golden.read_text().splitlines()[0])
+    write_dataset(build_dataset([trace], DatasetSpec()), tmp_path, name='probe', version='1')
+    expected = '484cc1961fc3669682007a8b61025fc0a5f6ef8d59e5ef9ad54bf040e05f530d'
+    assert hashlib.sha256((tmp_path / MANIFEST).read_bytes()).hexdigest() == expected
 
 
 def _trace(trace_id: str, task: str = 'a', *, passed: bool = True, **changes: object) -> Trace:

@@ -13,11 +13,14 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+import tests.agents.test_cli as cli_fixtures
+import tests.conftest as fixtures
 from deepgym.agents.base import AgentResult, Budget
 from deepgym.agents.completion import Reply
 from deepgym.console import job_runner
 from deepgym.console.job_store import EpisodeKey, JobStore
 from deepgym.console.schemas import MAX_JOB_EPISODES, JobCreate
+from deepgym.dataset import DatasetSpec, build_dataset, verify_dataset, write_dataset
 from deepgym.models import Action, MultiTurnEnvironment, Observation
 from deepgym.registry import load_environment
 from deepgym.session import Session
@@ -25,16 +28,111 @@ from deepgym.traces import AgentMeta, Usage, load_trace, traces_dir
 from deepgym.traces.completion import single_turn_prompt
 from tests.console_client import make_client
 from tests.console_jobs_support import serve_env, start_job, wait_job
+from tests.harbor_cli_support import StandIn, _task, cli_service  # noqa: F401
 from tests.http_app import App, app_env
 from tests.sdk_stubs import FAKE_KEY, anthropic_sse, anthropic_tool_sse, install, openai_sse
 from tests.test_screen_runner import step_times
 
 PASSES = 'import json\nprint(json.dumps({"score": 1.0, "passed": True}))'
-SORTING = load_environment('python_sorting').reference_solution
+SORTING = (fixtures.SORTING_DIR / 'reference_solution.py').read_text(encoding='utf-8')
 CLI_JOB = {'agent': 'claude-code', 'model': 'claude-test', 'max_seconds': 60,
            'allow_model_credentials': True}  # fmt: skip
 NO_TOTALS = {'steps': None, 'usage': None, 'cost_usd': None, 'usage_complete': None}
 """What an episode row shows when it kept nothing of what its trace counted."""
+
+
+@pytest.mark.parametrize(('kind', 'binary'), [('claude-code', 'claude'), ('codex', 'codex')])
+def test_console_cli_trace_keeps_all_nested_events(
+    service: StandIn,
+    tmp_path: Path,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    binary: str,
+) -> None:
+    env = _task(tmp_path)
+    monkeypatch.setattr('deepgym.console.jobs.load_or_404', lambda name: env)
+    job = start_job(
+        client,
+        environments=['imported'],
+        mode='e2b',
+        agent=kind,
+        model='fixture-model',
+        max_seconds=600,
+        host_relay=True,
+    )
+    (episode,) = wait_job(client, job['id'])['episodes']
+    trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
+    assert trace.has_verdict and trace.result.passed
+    assert trace.provenance.harbor and trace.provenance.harbor.model_dump(exclude_none=True) == {
+        'agent_user': 'root',
+        'agent_network': False,
+        'process_context': 'vm',
+    }
+    assert trace.to_trajectory().harbor == trace.provenance.harbor
+    directory = tmp_path / 'export'
+    dataset = build_dataset([trace], DatasetSpec())
+    digest = write_dataset(dataset, directory, name='synthetic', version='1')
+    manifest = verify_dataset(directory, sha256=digest)
+    assert manifest.entries[trace.trace_id].harbor == trace.provenance.harbor
+    entry = json.loads((directory / 'manifest.json').read_text())['entries'][trace.trace_id]
+    assert entry['harbor']['process_context'] == 'vm'
+    (step,) = trace.steps
+    assert step.action.action_type == 'cli' and step.action.events == tuple(
+        cli_fixtures.stream(binary)
+    )
+    assert (
+        service.config['argv'][-1] == env.task and service.agent.deleted and service.grader.deleted
+    )
+
+
+@pytest.mark.parametrize('mixed', [False, True])
+def test_console_refuses_harbor_keys(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mixed: bool,
+    service: StandIn,
+) -> None:
+    env = _task(tmp_path)
+    plain = MultiTurnEnvironment(task='stand-in', cli_provider_egress=True)
+    monkeypatch.setattr(
+        'deepgym.console.jobs.load_or_404', lambda name: env if name == 'imported' else plain
+    )
+    response = client.post(
+        '/api/jobs',
+        json={
+            'mode': 'e2b',
+            'agent': 'codex',
+            'model': 'fixture-model',
+            'environments': ['plain', 'imported'] if mixed else ['imported'],
+            'max_seconds': 600,
+            'allow_model_credentials': True,
+        },
+    )
+    assert response.status_code == 400
+    assert 'host_relay' in response.json()['detail']
+
+
+def test_modal_cli_job_is_not_queued(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, service: StandIn
+) -> None:
+    monkeypatch.setattr('deepgym.core.check_provider', lambda name: None)
+    env = _task(tmp_path)
+    monkeypatch.setattr('deepgym.console.jobs.load_or_404', lambda name: env)
+    response = client.post(
+        '/api/jobs',
+        json={
+            'mode': 'modal',
+            'agent': 'codex',
+            'model': 'fixture-model',
+            'environments': ['imported'],
+            'max_seconds': 600,
+            'host_relay': True,
+        },
+    )
+    assert response.status_code == 400 and 'E2B' in response.json()['detail']
+    assert not service.opened
 
 
 class TestProviders:

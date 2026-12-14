@@ -70,10 +70,16 @@ function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
 
-  const agents = options?.agents.filter((agent) => agent.env_kind === envKind) ?? [];
+  const harbor =
+    envKind === 'single-turn' &&
+    selected.size > 0 &&
+    envs?.filter((env) => selected.has(env.id) && env.tags.includes('harbor')).length === selected.size;
+  const agents = options?.agents.filter((agent) => agent.env_kind === envKind || (harbor && agent.cli)) ?? [];
   // The chosen agent, else the first that can run here.
   const agent =
     agents.find((item) => item.kind === chosen) ?? agents.find((item) => !item.unavailable) ?? agents[0];
+  const harborCli = harbor && agent?.cli;
+  const supported = !harborCli || mode === 'e2b';
   const key = options?.providers.find((provider) => provider.provider === agent?.provider);
   const k = positiveInt(repeats);
   const seconds = Number(maxSeconds);
@@ -84,7 +90,8 @@ function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
     selected.size > 0 &&
     model.trim() !== '' &&
     k !== null &&
-    (!agent.cli || (seconds > 0 && exposeKey)) &&
+    supported &&
+    (!agent.cli || (seconds > 0 && (harbor || exposeKey))) &&
     !(localBlocked && mode === 'local');
 
   const pickKind = (next: EnvKind) => {
@@ -104,7 +111,8 @@ function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
       repeats: k,
       mode,
       max_seconds: agent.cli ? seconds : null,
-      allow_model_credentials: agent.cli && exposeKey,
+      allow_model_credentials: agent.cli && !harbor && exposeKey,
+      ...(harborCli && { host_relay: true }),
     };
     try {
       // Stays submitting: onCreated's navigation closes the dialog, so it can't start the job twice.
@@ -144,7 +152,7 @@ function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
       <div className="grid gap-4 sm:grid-cols-2">
         <Select
           label="Agent"
-          hint={AGENTS_FOR[envKind]}
+          hint={harbor ? 'Harbor accepts one Bash script or a live CLI session.' : AGENTS_FOR[envKind]}
           options={agents.map((item) => ({
             value: item.kind,
             label: item.label,
@@ -188,11 +196,17 @@ function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
             onChange={(event) => setMaxSeconds(event.target.value)}
             required
           />
-          <Checkbox
-            checked={exposeKey}
-            onChange={(event) => setExposeKey(event.target.checked)}
-            label={`Let the commands the model runs read ${key?.env_var ?? 'the API key'}. ${agent.label} needs it inside the sandbox.`}
-          />
+          {harbor ? (
+            <Notice tone={supported ? 'neutral' : 'warning'}>
+              {!supported && 'Choose E2B for a Harbor CLI session. '}The provider key stays on the host.
+            </Notice>
+          ) : (
+            <Checkbox
+              checked={exposeKey}
+              onChange={(event) => setExposeKey(event.target.checked)}
+              label={`Let the commands the model runs read ${key?.env_var ?? 'the API key'}. ${agent.label} needs it inside the sandbox.`}
+            />
+          )}
         </div>
       )}
       <TextField

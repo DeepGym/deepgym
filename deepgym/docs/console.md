@@ -113,7 +113,12 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   parse, JSON that SQLite's `json_valid` refuses (such as `NaN`) included. `GET /api/episodes` lists episodes without their
   traces.
 - **Jobs:** run an agent and model over environments in the background; each episode is
-  recorded as a trace file (`/api/jobs`). An episode's `error` and the error type of its
+  recorded as a trace file (`/api/jobs`). In New job, select only imported Harbor
+  tasks under single-turn to choose either one Bash reply or a live CLI agent.
+  Harbor CLI jobs require E2B and keep the provider key on the host. Modal
+  supports default Bash submissions only. See
+  [Harbor CLI sessions](environments/importers.md#harbor-cli-sessions).
+  An episode's `error` and the error type of its
   grade are stored redacted, as a run's are, and an error that came once its trace began
   is redacted with all the episode showed, as the trace holds it or would: a single-turn
   reply's error, a session agent's error as it stopped, and an error its session raised

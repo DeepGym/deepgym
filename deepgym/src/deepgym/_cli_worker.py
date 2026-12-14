@@ -1,7 +1,7 @@
 """Run the sandbox-side CLI supervisor and fixed-destination CONNECT transport.
 
 This file is copied into a root-only directory and runs with the standard library.
-It never imports the agent's work directory or executes a model-produced root command.
+It runs the CLI under the selected account, which may be root for a Harbor task.
 """
 
 import ipaddress
@@ -135,6 +135,37 @@ def _detach(directory: Path) -> None:
     os.setsid()
 
 
+def _adopt_descendants() -> None:
+    """Have Linux reparent even detached CLI descendants to this supervisor."""
+    import ctypes
+
+    pr_set_child_subreaper = 36
+    if ctypes.CDLL(None, use_errno=True).prctl(pr_set_child_subreaper, 1, 0, 0, 0):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def _stop_descendants() -> None:
+    """Reap the remaining children after the CLI and its transport have exited.
+
+    Only our direct unreaped children are signalled. They cannot have their PIDs
+    recycled before waitpid. A killed parent can leave new children for the next pass.
+    """
+    children = Path('/proc/thread-self/children')
+    while True:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return
+        if pid:
+            continue
+        for child in children.read_text().split():
+            try:
+                os.kill(int(child), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
 def _supervise(directory: Path) -> None:
     config = json.loads((directory / 'request.json').read_text())
     # A host relay run: its CLI calls the endpoint relay.py serves (_cli_relay_worker.py).
@@ -154,6 +185,8 @@ def _supervise(directory: Path) -> None:
         # the CLI's environment only, never in a file: the file stays, emptied, because its
         # modification time is how the host shows it is still polling (see _stop_reason).
         (directory / 'request.json').write_bytes(b'')
+        if config.get('vm_context'):
+            _adopt_descendants()
         descriptor = os.pidfd_open(os.getpid())
         try:
             signal.pidfd_send_signal(descriptor, 0)
@@ -191,7 +224,9 @@ def _supervise(directory: Path) -> None:
             time.sleep(0.01)
         port = (directory / 'port').read_text()
         proxied = ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy')
-        environment = {**config['env'], **dict.fromkeys(proxied, f'http://127.0.0.1:{port}')}
+        environment = dict(config['env'])
+        if config['namespace']:
+            environment |= dict.fromkeys(proxied, f'http://127.0.0.1:{port}')
         environment |= dict.fromkeys(('NO_PROXY', 'no_proxy'), _LOOPBACK_NO_PROXY)
         argv = config['argv']
         if relay:  # its CLI calls the relay's endpoint on that port, through no proxy
@@ -230,6 +265,9 @@ def _supervise(directory: Path) -> None:
             bridge.wait(timeout=10)
         server.shutdown()
         server.server_close()
+        if config.get('vm_context'):
+            _stop_descendants()
+            status['tree_stopped'] = True
         temporary = directory / 'status.tmp'
         temporary.write_text(json.dumps(status))
         temporary.replace(directory / 'status.json')

@@ -53,9 +53,92 @@ Computer-use environments use the same API with GUI actions; see
 [computer use](computer-use.md). To keep an episode as training data, record it with
 [`dg.trace()`](../traces.md).
 
+## Harbor sessions
+
+For a [Harbor task](importers.md#harbor-cli-sessions), use a CLI agent on E2B
+with `dg.run_episode(task, agent)`. To submit one Bash script, use
+`dg.run(task, script)` on E2B or in default mode on Modal. Modal's sandbox
+cannot create the PID and network namespaces required for strict mode and
+lacks a kernel setting required to protect the CLI. DeepGym refuses both cases
+before opening the sandbox.
+
+Modal has no offline, unprivileged Bash mode. Use E2B strict mode for training.
+**Modal can score a correct answer 0.** For a shared task with no output
+paths, the fresh Modal grader receives only the work directory. If tests need a
+file outside it or a running service, use E2B for a full snapshot.
+
+### Strict mode
+
+**Use `strict=True` for training on public tasks.** With internet access an agent can
+fetch public solutions. Scores from online and offline runs are not comparable.
+
+| Setting | Default | `DeepGym(mode="e2b", strict=True)` |
+|---|---|---|
+| Agent account | `[agent].user`, otherwise the image's `USER`, falling back to root | Unprivileged `dgagent` |
+| Public internet | Follows the task's network policy | Off, including provider search and URL inputs |
+| Process context | `vm`, with access to the VM's service manager | `isolated`, with private PID and mount namespaces |
+
+If a request names an existing hosted container or another provider resource by ID,
+that resource uses its own network settings, which the relay cannot see.
+
+In default mode, use only trusted tasks and agents. A root agent can change programs
+and libraries the grader runs. DeepGym stops the supervised CLI and its descendants,
+but services started by the VM's service manager can keep running into grading. This
+includes grading in a fresh sandbox restored from an E2B snapshot. Keep provider
+credentials on the host.
+
+Strict mode prevents the agent from replacing root-owned system programs and stops
+its entire process namespace before grading. Strict CLI runs require
+`host_relay=True` and refuse `allow_model_credentials=True`. The CLI can call its
+model through the relay. When the task denies public internet or strict mode is
+on, the relay accepts only the CLI tool types `function`, `custom`, `namespace`
+and `tool_search`, plus custom tools without a type. It checks nested tools
+and additions during a conversation. Other types get HTTP 403 naming the
+type until explicitly supported. This includes web search, web fetch, MCP,
+shell and code interpreter tools, regardless of their network settings.
+
+The relay refuses `mcp_servers`, affirmative MCP approvals and sources of type
+`url`. String values in fields named `url` or ending in `_url` or `_uri` must
+start with `data:`. This covers media, files, citations and results. The
+relay skips provider-written `output_text.annotations`, parameter schemas
+and model-written tool inputs, arguments, actions and patch operations.
+File IDs and ordinary text can still pass.
+Harbor imports cannot opt into `cli_web_search`. Strict mode rejects that
+setting on other environments before allocating a sandbox.
+
+The grader has its own [network policy](importers.md#harbor-images-and-network)
+and may execute submitted code, so use trusted tests. For console jobs, start the
+server with `DEEPGYM_HARBOR_STRICT=1` to select the same mode. The setting accepts
+boolean values such as `true` and `false`, `on` and `off`, or `1` and `0`, ignoring
+case. DeepGym refuses an unknown value before it can start an agent.
+
+In both modes the CLI gets the earlier of the task's `[agent].timeout_sec` and
+the time remaining under `Budget.max_seconds`. An omitted limit adds no deadline.
+At the deadline DeepGym grades the current state, sets `truncated=True` and
+reports `time_budget`. The recorded conditions name the limit that stopped the
+run in `time_limit` (`agent.timeout_sec` or `Budget.max_seconds`).
+
+The trade-off is task compatibility. In a 20-task E2B sample, six references missed
+under strict conditions. Five encountered permission or installation failures. One
+missed a timing threshold and passed five later repeats.
+
+Check `session.trajectory.harbor`, `trace.provenance.harbor` or the entry's `harbor`
+object in a dataset manifest. Each records `agent_user`, `agent_network` (public
+internet) and `process_context`. For snapshot grading, `snapshot_mode` is `full`,
+which includes memory and disk. The grade includes these settings in `metrics`.
+For Bash on Docker, Apple containers and Daytona, `isolated` means the agent
+actually ran in private PID and mount namespaces. With only the provider's
+sandbox boundary, `process_context` is `sandbox`. Both use the unprivileged
+account and keep the agent offline.
+
+When Harbor records a sandbox failure, `metrics['failure_phase']` identifies
+the operation (`agent`, `archive`, `snapshot`, `grader` or `grader_setup`).
+`metrics['failure_kind']` names the cause, such as `OSError` or `HTTP 503`.
+Check `has_verdict` to distinguish a judged zero from a provider outage.
+
 ## Backends and isolation
 
-Every provider runs sessions. In a sandbox, agent commands run as an unprivileged
+Every provider runs sessions. Outside the Harbor VM mode above, sandbox agents run as an unprivileged
 `dgagent` user in a loopback-only network namespace. Verifiers run offline as a separate
 `dgverifier` user, with `python -I`, from a file only that user can read, so the agent
 can't read, swap or hijack them, and leftover agent processes can't read or forge the

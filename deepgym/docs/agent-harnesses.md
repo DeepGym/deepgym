@@ -380,7 +380,14 @@ and its cost total null. So an incomplete CLI run keeps its partial CLI cost in
 
 ## CLI isolation and its exposure
 
-CLIs must already be installed in the sandbox image; the library installs nothing.
+For [Harbor CLI sessions](environments/importers.md#harbor-cli-sessions) on E2B, DeepGym
+builds a separate template with the supported CLIs. Other sessions need the CLIs
+installed in the sandbox image before launch. Harbor CLI sessions require E2B.
+Modal supports default Bash submissions only. Its sandbox cannot create the PID
+and network namespaces needed for strict mode. Default Harbor tasks can run
+as root with public internet. The process isolation
+guarantees below apply to [strict Harbor sessions](environments/sessions.md#harbor-sessions).
+
 Where the command line starts the CLI itself, as both agents' do, a CLI that is not in a
 folder of the image's PATH that only root can change (a command line that names it by its
 path takes that path) is refused before its version is checked (see
@@ -422,7 +429,10 @@ in the sandbox, so the network rule below does not stop them, and a search can f
 answer that is on the web: the later fix of a real bug, say. The session therefore starts
 Claude Code with `--disallowedTools WebSearch` and Codex with
 `--config web_search="disabled"`. `MultiTurnEnvironment.cli_web_search=True` leaves the
-tool on for a task that needs the web; it requires `cli_provider_egress`. The CLI step
+tool on for a task that needs the web. It requires `cli_provider_egress` and
+allows provider search through the host relay while the sandbox stays offline.
+Strict mode rejects this opt-in before allocating a sandbox. Imported Harbor
+tasks cannot set `cli_web_search`. The CLI step
 records which it was: the switch is on the command line in its action, and its observation
 metadata has `web_search`, the environment's setting. The switch needs a command line that
 starts the CLI itself, as both agents' do. While web search is off, `Session.run_cli`
@@ -430,9 +440,8 @@ refuses a command line whose first word is not a file named `claude` or `codex` 
 that wraps the CLI, say) with an `IncompatibleTaskError`: there the switch would land
 among the wrapper's arguments. Only that name is checked. Claude Code's WebFetch tool
 stays: the CLI fetches the page itself, from inside the sandbox, where the network rule
-applies. The switch removes a tool, it is not a network block: the model can read the
-provider key (see below), so a command it runs can still call the provider's API and ask
-for a search there.
+applies. With a key in the sandbox, a command can still call the provider's
+API and request a search. The host relay checks offline requests before signing.
 
 ### Which model answered
 
@@ -685,8 +694,8 @@ environments can retain it.
 ### With the host relay
 
 `ClaudeCodeAgent(model=..., host_relay=True)` or `CodexAgent(model=..., host_relay=True)`
-keeps the model credential on the host. It is opt in per agent; without it nothing changes.
-`allow_model_credentials` is not needed, since no credential enters the sandbox. The session
+keeps the model credential on the host. Strict Harbor CLI sessions require
+`host_relay=True` and refuse `allow_model_credentials=True`. The session
 still needs `cli_provider_egress=True`: a session builds the agent's network namespace only
 on a sandbox that has a network, though the relay itself uses no sandbox egress.
 
@@ -697,8 +706,9 @@ agent = ClaudeCodeAgent(model='claude-opus-5-5', host_relay=True)
 result = agent.run(session, session.start(), task=task, budget=budget)
 ```
 
-`deepgym screen` takes `--host-relay` for CLI agents in place of `--allow-model-credentials`
-(one of the two, never both):
+`deepgym screen` requires `--mode e2b --host-relay` for a Harbor task with a
+CLI agent. For other CLI screens, choose exactly one of `--host-relay` and
+`--allow-model-credentials`.
 
 ```bash
 deepgym screen my_task --agent claude-code --model claude-opus-5-5 --mode e2b --host-relay
@@ -715,9 +725,33 @@ A job sent to `POST /api/jobs` takes `"host_relay": true` in place of
 environment (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`). The relay then forwards with what
 the host's CLI would use (see below): for Claude Code a key in its environment wins over a
 login, so a job runs on a key unless Claude Code's user settings `env` clears it. A login
-works through `deepgym screen --host-relay` and the agents' `host_relay=True`. The DeepGym
-UI's new-job dialog offers only the key opt-in so far; a job sent to the API can take
-either.
+works through `deepgym screen --host-relay` and the agents' `host_relay=True`.
+For Harbor CLI jobs the dialog always uses the relay and the API requires
+`"host_relay": true`. It rejects `"allow_model_credentials": true` with HTTP 400.
+For other CLI jobs the dialog asks for the key opt-in and the API accepts either.
+
+For an offline agent the host checks each request before signing it. It accepts
+the CLIs' `function`, `custom`, `namespace` and `tool_search` tools, plus
+custom tools without a type. Codex uses namespaces to group tools and
+`tool_search` to find deferred tools. Provider `web_search*` requires the
+environment's `cli_web_search` opt-in. Strict mode always blocks web search.
+
+Any other provider tool type gets HTTP 403 naming the type until the relay
+explicitly supports it. This includes `mcp`, `web_fetch_*`, `code_interpreter`,
+`shell` and `image_generation`, even with an existing container or an inline
+mask. The rule applies to tool choices, nested tools, Responses input items
+and tools added in messages or compaction. Anthropic selection modes such as
+`auto` choose among declared tools. The relay checks each entry in OpenAI's
+`allowed_tools` list. It also refuses `mcp_servers` and affirmative MCP
+approvals.
+
+Even with search enabled, a string in a field named `url` or ending in
+`_url` or `_uri` must start with `data:`. This includes URLs in results,
+citations and media inputs. The relay also refuses sources of type `url`.
+It skips provider-written `output_text.annotations`, parameter schemas and
+model-written tool inputs, arguments, actions and patch operations.
+Ordinary text and file IDs can still pass. Offline requests must be readable
+JSON objects with unique keys.
 
 - **What the host uses** is what its own CLI would use, read when the run starts.
   - Claude Code: its environment, with the `env` of its user settings
@@ -843,13 +877,16 @@ either.
 
 What the relay does not cover:
 
+- If a request names an existing hosted container or another provider resource
+  by ID, that resource uses its own network settings, which the relay cannot see.
 - The agent can still make model calls through it, on the host's account, to the model API
   paths, and choose their query string and headers other than the credential's. It cannot
   take the credential out of the sandbox.
-- As in key mode, the model API's own server tools fetch what they are asked to, on the
-  provider's side: a web fetch or search tool, or an MCP connector, the agent turns on in
-  its own request can reach any URL, whatever the sandbox's network allows (see web search
-  above).
+- With public internet the relay permits provider web tools, MCP and URL
+  inputs. A provider can fetch public content on the agent's behalf. A direct
+  key connection uses a TLS tunnel whose contents the host cannot check, even
+  for a sandbox without public internet. Only trusted Python callers should
+  opt into that mode for Harbor.
 - As in key mode, the agent can spend the host account's rate limits: calls it makes in a
   loop can drive the host's login or key into `429`s, which the host's own CLI then meets
   too. So does the run's own CLI, which then ends as a provider failure with no verdict, as

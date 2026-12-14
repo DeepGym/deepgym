@@ -294,20 +294,28 @@ def execute_cli(
     run = uuid4().hex
     directory, programs = f'/opt/deepgym-staging/cli-{run}', f'/opt/deepgym-cli-{run}'
     worker = f'{directory}/worker.py'
+    network = '' if backend.cli_internet else backend._offline
     config = {
         'argv': request.argv,
         'env': {**backend._agent_env, **request.env},
         'provider': request.provider,
         'timeout': request.timeout,
-        'namespace': shlex.split(backend._offline),
+        'namespace': shlex.split(network),
+        'vm_context': backend.vm_context,
         'prefix': [
-            *shlex.split(backend._offline + backend._agent_namespace),
-            '/usr/bin/unshare',
-            '--pid',
-            '--fork',
-            '--mount-proc',
-            '--kill-child=KILL',
-            '--',
+            *shlex.split(network + backend._agent_namespace),
+            *(
+                []
+                if backend.vm_context
+                else [
+                    '/usr/bin/unshare',
+                    '--pid',
+                    '--fork',
+                    '--mount-proc',
+                    '--kill-child=KILL',
+                    '--',
+                ]
+            ),
             *shlex.split(f'{backend._agent_drop} {backend._chdir}'),
         ],
         'uid': backend._agent_uid,
@@ -319,6 +327,8 @@ def execute_cli(
         'version_env': backend._agent_env,
     }
     if request.provider == 'anthropic':
+        if backend.vm_context and backend._agent_uid == 0:
+            config['env']['IS_SANDBOX'] = '1'
         # After some refusals Claude Code would ask another model: with this the run ends.
         config['env']['CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK'] = '1'
         if request.anthropic_output_tokens is not None:
@@ -428,6 +438,10 @@ def execute_cli(
             if status['error'].startswith(_SETUP_FAILURES) and not acted():
                 raise SandboxUnreachableError(failed)
             raise CliExecutionError(failed, status.get('cli_version'))
+        if backend.vm_context and status.get('tree_stopped') is not True:
+            raise CliExecutionError(
+                'CLI process tree cleanup was not confirmed', status.get('cli_version')
+            )
         # A version error, found before the CLI starts, holds only if nothing the policy did can be
         # why, or if the deadline stopped the check. Of stops the host did not ask for only the
         # supervisor's own hold, and provider_error only on a run with no deadline, read within

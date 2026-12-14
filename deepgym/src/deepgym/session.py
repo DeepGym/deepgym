@@ -529,10 +529,11 @@ def _take_over(quoted: str) -> str:
 class SandboxBackend:
     """Run actions in a throwaway sandbox from any provider (see :mod:`deepgym.sandboxes`).
 
-    Agent commands, file writes and the desktop (given one) run as one unprivileged
-    user and verifiers as another, both with every capability dropped: root owns the
-    binaries every provider exec runs with full privileges, so the agent must never be
-    root, and a different user means it can't read, signal or write into a verifier.
+    A Harbor task with vm_user uses the image account and the VM's process context.
+    This mode trusts the agent, which can be root. In isolated sessions, agent commands,
+    file writes and the desktop run as one unprivileged user and verifiers as another,
+    both with every capability dropped. Separate users keep the agent from reading,
+    signalling or writing into a verifier.
     The agent also gets no-new-privs and an empty bounding set, so no setuid binary
     lifts it. Where sudo exists, the verifier keeps it, limited to starting the code it
     loads through ``deepgym_solution`` as a third user that can't touch the verifier,
@@ -560,10 +561,16 @@ class SandboxBackend:
         allow_tmp: bool = False,
         own_workdir: bool = True,
         isolate_processes: bool = False,
+        public_network: bool = False,
+        vm_user: str | None = None,
         reserved: Sequence[str] = (),
     ) -> None:
         self._sandbox = sandbox
         self.from_snapshot = False
+        self.agent_stopped = False
+        self.cli_internet = False
+        self.cli_web_search = False
+        self.vm_context = vm_user is not None
         self._reserved = reserved
         self._desktop = desktop
         self.sandbox_id = sandbox.id
@@ -630,9 +637,13 @@ class SandboxBackend:
                 self._workdir = check_workdir(real.strip(), reserved, allow_tmp=allow_tmp)
             except ValueError as exc:
                 raise SandboxError(f'{workdir!r} leads to {real.strip()!r}: {exc}') from exc
+            home, owner = _AGENT_HOME, _AGENT_USER + ':'
+            if vm_user is not None:
+                agent_uid, agent_gid, home = _vm_account(sandbox, vm_user)
+                owner = f'{agent_uid}:{agent_gid}'
             if own_workdir and self._workdir != '/tmp':
                 owned = sandbox.exec(
-                    trusted(f'chown -R {_AGENT_USER}: {shlex.quote(self._workdir)}'),
+                    trusted(f'chown -R {owner} {shlex.quote(self._workdir)}'),
                     timeout=_TRANSFER_TIMEOUT_S,
                 )
                 if owned.exit_code != 0:
@@ -641,7 +652,7 @@ class SandboxBackend:
             # it. Checked once the agent owns its work directory, which no folder on it may
             # lead into; anything but a clean pass refuses the sandbox.
             self._check_path()
-            self._as_agent = _drop_to(setpriv, agent_uid, agent_gid)
+            self._as_agent = _drop_to(setpriv, agent_uid, agent_gid, allow_sudo=agent_uid == '0')
             self._agent_drop = self._as_agent
             self._agent_namespace = ''
             self._as_agent_in_workdir = self._as_agent
@@ -668,17 +679,20 @@ class SandboxBackend:
             self._image = _image_env(sandbox)
             self._clear = dict.fromkeys(self._image, '')
             self._offline = ''
-            if isolate_processes or not sandbox.network_blocked:
+            # A public Harbor phase runs with its provider's network throughout.
+            # CLI supervision and snapshot transfers still need their namespaces.
+            if isolate_processes or (not sandbox.network_blocked and not public_network):
                 self._make_offline_namespace()
                 self._offline = f'{shlex.quote(nsenter)} --net={_NETNS} -- '
             locale = {name: self._image[name] for name in _AGENT_KEEP if self._image.get(name)}
             self._agent_env = {
-                'HOME': _AGENT_HOME,
+                'HOME': home,
                 'PATH': self._image.get('PATH') or TRUSTED_PATH,
                 **locale,
             }
             self._verifier_base = {'DEEPGYM_AGENT_HOME': _AGENT_HOME, **locale}
-            if self._offline:
+            self._chdir = f'/usr/bin/env --chdir={shlex.quote(self._workdir)}'
+            if self._offline and not self.vm_context:
                 self._make_agent_namespace()
         except BaseException:
             self.close()
@@ -718,7 +732,6 @@ class SandboxBackend:
         # Joining a mount namespace moves a process to its root (setns(2)), past the cwd the
         # provider set, so commands meant for the work directory change back to it inside,
         # as the agent: root never follows a link the agent put there.
-        self._chdir = f'/usr/bin/env --chdir={shlex.quote(self._workdir)}'
         self._as_agent_in_workdir = f'{self._as_agent} {self._chdir}'
 
     def check_cli(self, request: CliRequest) -> None:
@@ -747,24 +760,31 @@ class SandboxBackend:
         They are made where the sandbox has a network to cut the agent off from. A provider
         that blocks the network itself (Docker) gets none, so no CLI agent can run there.
         """
-        if not self._offline or not self._agent_namespace:
+        if not self._offline or (not self.vm_context and not self._agent_namespace):
             raise SandboxError('CLI egress needs a retained isolated namespace and provider egress')
 
     def stop_agent(self) -> None:
         """Destroy all setup and CLI descendants before grading; refuse uncertain cleanup.
 
-        Root services and the verifier never enter this PID namespace.
+        In the Harbor VM context the supervisor stops the CLI tree separately.
+        Only isolated agents have a private PID namespace to tear down here.
 
         Raises:
             SandboxError: If the sandbox has no agent namespace, or kernel teardown or the
                 no-survivor check fails.
         """
+        if self.vm_context:
+            # The script has returned or the CLI supervisor has reaped its tree.
+            # Services launched by the VM's init can survive a snapshot.
+            self.agent_stopped = True
+            return
         self._require_agent_namespace()
         directory = self._agent_scope
         _checked(
             'Agent PID namespace teardown',
             self.exec_trusted(f'python3 -I {directory}/control.py stop {directory}', 30),
         )
+        self.agent_stopped = True
 
     def _make_offline_namespace(self) -> None:
         """Make a loopback-only network namespace and bind-mount it at ``_NETNS``.
@@ -796,7 +816,7 @@ class SandboxBackend:
     def exec(
         self, command: str, timeout: int, env: dict[str, str] | None = None, *, offline: bool = True
     ) -> ExecResult:
-        """Run *command* as the session user. Only an opted-in Harbor solve goes online.
+        """Run *command* as the session user with the selected network.
 
         Raises:
             TimeoutError: If the command exceeds *timeout* seconds.
@@ -897,6 +917,9 @@ class SandboxBackend:
         """
         staged = f'{_STAGING_DIR}/{uuid4().hex}.tgz'
         quoted = shlex.quote(self._workdir)
+        # A CLI has already destroyed its PID namespace. Collect as the same uid,
+        # offline, without trying to join that dead namespace or kill its users again.
+        reader_user = self._offline + self._agent_drop if self.agent_stopped else self._as_agent
         if artifacts is None:
             if self._workdir == '/tmp':
                 raise ActionError('archiving /tmp requires declared artifacts')
@@ -905,13 +928,16 @@ class SandboxBackend:
             for path, _ in artifacts:
                 check_workdir(path, self._reserved)
             reader = _artifact_command('pack', artifacts)
-            pack = f'{self._as_agent} {reader} > {staged}'
+            pack = f'{reader_user} {reader} > {staged}'
+        stop = (
+            '' if self.agent_stopped else f"{self._as_agent} sh -c 'kill -9 -1' >/dev/null 2>&1; "
+        )
+
         # ponytail: the archive comes back through exec output, so it is held in memory
         # here; a provider download() would stream it if work directories outgrow the cap.
         packed = self._sandbox.exec(
             trusted(
-                f"{self._as_agent} sh -c 'kill -9 -1' >/dev/null 2>&1; "
-                f'[ "$(realpath {quoted})" = {quoted} ] || '
+                f'{stop}[ "$(realpath {quoted})" = {quoted} ] || '
                 f'{{ echo "the work directory was moved or replaced by a link"; exit 1; }}; '
                 f'{pack} && '
                 f'size=$(wc -c < {staged}) && if [ "$size" -gt {_MAX_ARCHIVE_BYTES} ]; then '
@@ -1223,6 +1249,30 @@ class SandboxBackend:
         return self._desktop
 
 
+def _vm_account(sandbox: Sandbox, user: str) -> tuple[str, str, str]:
+    """Resolve an image USER inside that VM, including a numeric UID or a group."""
+    if user in ('0', 'root'):
+        return '0', '0', '/root'
+    account, _, group = user.partition(':')
+    # An image can use a numeric UID without an entry in passwd.
+    lookup = trusted(
+        'set -eu\n'
+        f'user={shlex.quote(account)}; group={shlex.quote(group)}\n'
+        'if entry=$(getent passwd "$user"); then\n'
+        '  uid=$(id -u "$user"); gid=$(id -g "$user"); home=$(echo "$entry" | cut -d: -f6)\n'
+        'else uid=$user; gid=0; home=/; fi\n'
+        'case "$group" in "") ;; *[!0-9]*) gid=$(getent group "$group" | cut -d: -f3) ;; '
+        '*) gid=$group ;; esac\n'
+        'printf "%s:%s:%s" "$uid" "$gid" "$home"'
+    )
+    found = sandbox.exec(lookup, timeout=30)
+    uid, _, rest = found.output.partition(':')
+    gid, _, home = rest.partition(':')
+    if found.exit_code or not uid.isdecimal() or not gid.isdecimal() or not home.startswith('/'):
+        raise SandboxError(f'Cannot resolve Harbor user {user!r} in the task image')
+    return uid, gid, home
+
+
 def _image_env(sandbox: Sandbox) -> dict[str, str]:
     """Return the image's environment (every NAME=VALUE), read NUL-delimited.
 
@@ -1327,6 +1377,8 @@ class Session:
     def __init__(self, env: MultiTurnEnvironment, backend: SessionBackend) -> None:
         self._env = env
         self._backend = backend
+        if isinstance(backend, SandboxBackend):
+            backend.cli_web_search = env.cli_web_search
         self._trajectory = Trajectory(step_verified=bool(env.step_verifier_code))
         self._obs: Observation | None = None
         self._step = 0
@@ -1348,6 +1400,11 @@ class Session:
         self._lock = threading.Lock()
         # Set by close() whether or not the delete succeeds (see _check_open).
         self._closed = False
+
+    @property
+    def environment(self) -> MultiTurnEnvironment:
+        """A detached copy of the session environment, including an adapted Harbor task."""
+        return self._env.model_copy(deep=True)
 
     @property
     def done(self) -> bool:

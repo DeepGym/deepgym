@@ -72,7 +72,8 @@ one for anything shared or untrusted.
   output, with no network. The tests of SWE-bench Pro and of image-based repo tasks (MiMo)
   run the patched code as root inside the sandbox. Only plain
   data crosses back to the verifier (see [verifiers](authoring/verifiers.md)).
-- **Sessions:** agent commands run as an unprivileged user in a loopback-only network
+- **Sessions:** [Harbor VM mode](environments/sessions.md#harbor-sessions) follows the
+  image user and task network. Other agents run as an unprivileged user in a loopback-only network
   namespace, and verifiers as another user, from a file only that user can read (see
   [sessions](environments/sessions.md)). Setup refuses an image where anyone but root can
   change a folder on root's PATH (`/usr/local/sbin` to `/bin`), a folder above one, or a

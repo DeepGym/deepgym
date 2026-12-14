@@ -34,7 +34,9 @@ from pydantic import (
     Field,
     FiniteFloat,
     JsonValue,
+    SerializerFunctionWrapHandler,
     computed_field,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import to_json
@@ -230,6 +232,7 @@ class Provenance(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     env: EnvFingerprint
+    harbor: HarborConditions | None = None
     agent: AgentMeta
     provider: str
     """Where the episode ran: 'local', 'daytona', 'docker', ..."""
@@ -245,6 +248,14 @@ class Provenance(BaseModel):
     changed since deepgym was imported; None without a commit."""
 
     started_at: AwareDatetime
+
+    @model_serializer(mode='wrap')
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        """Preserve the exact export and hash of traces without Harbor metadata."""
+        fields = handler(self)
+        if self.harbor is None:
+            fields.pop('harbor', None)
+        return fields
 
 
 class TraceMessage(BaseModel):
@@ -539,15 +550,8 @@ class Trace(BaseModel):
 
     @property
     def harbor(self) -> HarborConditions | None:
-        """Carry snapshot settings through single-turn replay and dataset export."""
-        metrics = self.result.metrics if self.result else None
-        if (
-            metrics
-            and metrics.get('snapshot_mode') == 'full'
-            and isinstance(metrics.get('agent_network'), bool)
-        ):
-            return HarborConditions(agent_network=metrics['agent_network'], snapshot_mode='full')
-        return None
+        """Only explicit provenance identifies the agent's run conditions."""
+        return self.provenance.harbor
 
     def to_trajectory(self) -> Trajectory:
         """Return the episode as a session :class:`Trajectory`, for console replay.

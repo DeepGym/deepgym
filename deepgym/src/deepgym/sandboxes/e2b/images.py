@@ -10,30 +10,14 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import httpx
-
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.cli import context_digest
 from deepgym.sandboxes.protocol import Sandbox, SandboxResources
+from deepgym.sandboxes.registry import dockerfile_instructions, dockerfile_user, resolve_image
 
 if TYPE_CHECKING:
     from e2b import TemplateClass
 
-# Only contact known public registries from the host. A task can give E2B a digest
-# from another registry without sending the host to a task-controlled URL.
-_REGISTRIES = {
-    'docker.io': ('registry-1.docker.io', 'auth.docker.io', 'registry.docker.io'),
-    'ghcr.io': ('ghcr.io', 'ghcr.io', 'ghcr.io'),
-}
-_ACCEPT = ', '.join(
-    (
-        'application/vnd.oci.image.index.v1+json',
-        'application/vnd.oci.image.manifest.v1+json',
-        'application/vnd.docker.distribution.manifest.list.v2+json',
-        'application/vnd.docker.distribution.manifest.v2+json',
-    )
-)
-_SHA256 = re.compile('sha256:[a-f0-9]{64}')
 # Change when the steps applied to the same image or build context change.
 _RECIPE_VERSION = 1
 _RESOURCE_LIMIT = re.compile(
@@ -41,80 +25,6 @@ _RESOURCE_LIMIT = re.compile(
     re.I,
 )
 _FROM = re.compile(r'^[ \t]*FROM[ \t]+(?:--platform=linux/amd64[ \t]+)?(\S+)', re.I | re.M)
-
-
-def _manifest(client: httpx.Client, reference: str) -> tuple[str, dict]:
-    """Fetch a manifest or index, checking every digest the registry supplies."""
-    response = client.get(f'manifests/{reference}', headers={'Accept': _ACCEPT})
-    response.raise_for_status()
-    digest = 'sha256:' + hashlib.sha256(response.content).hexdigest()
-    if reference.startswith('sha256:') and digest != reference:
-        raise SandboxError('Registry manifest did not match the requested digest')
-    if response.headers.get('Docker-Content-Digest', digest) != digest:
-        raise SandboxError('Registry manifest did not match its digest header')
-    return digest, response.json()
-
-
-def _platform_manifest(client: httpx.Client, reference: str) -> tuple[str, dict]:
-    """Select the linux/amd64 entry when the reference names an image index."""
-    digest, manifest = _manifest(client, reference)
-    if 'manifests' not in manifest:
-        return digest, manifest
-    for entry in manifest['manifests']:
-        platform = entry.get('platform', {})
-        if platform.get('os') == 'linux' and platform.get('architecture') == 'amd64':
-            if _SHA256.fullmatch(entry['digest']):
-                return _manifest(client, entry['digest'])
-    raise IncompatibleTaskError('E2B needs a linux/amd64 image')
-
-
-def _workdir(client: httpx.Client, config: str) -> str:
-    """Read the working directory from the verified image configuration."""
-    if not _SHA256.fullmatch(config):
-        raise SandboxError('Invalid image configuration digest')
-    blob = client.get(f'blobs/{config}', follow_redirects=True)
-    blob.raise_for_status()
-    if 'sha256:' + hashlib.sha256(blob.content).hexdigest() != config:
-        raise SandboxError('Registry image configuration did not match its digest')
-    settings = blob.json()
-    if (settings['os'], settings['architecture']) != ('linux', 'amd64'):
-        raise IncompatibleTaskError('E2B needs a linux/amd64 image')
-    return settings['config'].get('WorkingDir') or '/'
-
-
-def _resolve(image: str, *, workdir: bool) -> tuple[str, str | None]:
-    """Pin a public image and, for a prebuilt image, recover its Docker WORKDIR."""
-    name, separator, digest = image.partition('@')
-    if separator and not _SHA256.fullmatch(digest):
-        raise IncompatibleTaskError('An image digest must use sha256')
-    host, slash, repo = name.partition('/')
-    if not slash or ('.' not in host and ':' not in host and host != 'localhost'):
-        host, repo = 'docker.io', name
-    if host not in _REGISTRIES:
-        if digest:
-            return image, None
-        raise IncompatibleTaskError('Pin images outside Docker Hub and GHCR with @sha256')
-    repo, _, tag = repo.partition(':')
-    if not re.fullmatch(r'[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*', repo) or (
-        tag and not re.fullmatch(r'[\w][\w.-]*', tag, re.ASCII)
-    ):
-        raise IncompatibleTaskError('Invalid registry image name or tag')
-    if host == 'docker.io' and '/' not in repo:
-        repo = 'library/' + repo
-    registry, auth, service = _REGISTRIES[host]
-    try:
-        with httpx.Client(base_url=f'https://{registry}/v2/{repo}/') as client:
-            token = client.get(
-                f'https://{auth}/token',
-                params={'service': service, 'scope': f'repository:{repo}:pull'},
-            )
-            token.raise_for_status()
-            client.headers['Authorization'] = 'Bearer ' + token.json()['token']
-            digest, manifest = _platform_manifest(client, digest or tag or 'latest')
-            directory = _workdir(client, manifest['config']['digest']) if workdir else None
-            return f'{host}/{repo}@{digest}', directory
-    except (httpx.HTTPError, KeyError, ValueError) as exc:
-        raise SandboxError(f'Could not resolve public image {image} for E2B') from exc
 
 
 @cache
@@ -152,49 +62,36 @@ def _build(
     return name
 
 
-def image_template(image: str, resources: SandboxResources = SandboxResources()) -> str:
+def image_template(
+    image: str, resources: SandboxResources = SandboxResources()
+) -> tuple[str, str | None]:
     """Build a registry image in E2B with the same default working directory."""
     from e2b import Template
 
-    pinned, workdir = _resolve(image, workdir=True)
+    pinned, workdir, user = resolve_image(image)
     template = Template().from_image(pinned)
     if workdir:
         template.set_workdir(workdir)
-    return _build(template, pinned.split('@')[1], resources)
+    return _build(template, pinned.split('@')[1], resources), user
 
 
-def _instruction_text(source: str) -> str:
-    """Keep instruction offsets while ignoring continuations and heredoc contents."""
-    # Join continued lines without changing the offsets used to pin the FROM image.
-    joined = source.replace('\\\n', '  ')
-    lines = iter(joined.splitlines(keepends=True))
-    headers = []
-    for line in lines:
-        headers.append(line)
-        if not re.match(r'^\s*(?:RUN|COPY|ADD)\s', line, re.I):
-            continue
-        for match in re.finditer(r"""(?<!<)<<(-?)[ \t]*(['"]?)([\w.-]+)\2""", line):
-            for body in lines:
-                headers.append(' ' * (len(body) - 1) + '\n')
-                end = body.lstrip('\t') if match[1] else body
-                if end.rstrip('\n') == match[3]:
-                    break
-    return ''.join(headers)
-
-
-def build_context(context: Path, resources: SandboxResources = SandboxResources()) -> str:
+def build_context(
+    context: Path, resources: SandboxResources = SandboxResources()
+) -> tuple[str, str | None]:
     """Build a single-stage Dockerfile using only this task's validated context."""
     from e2b import Template
 
     source = (context / 'Dockerfile').read_text(encoding='utf-8')
-    stages = list(_FROM.finditer(_instruction_text(source)))
+    headers = dockerfile_instructions(source)
+    stages = list(_FROM.finditer(headers))
     if len(stages) != 1 or stages[0][1].startswith('--'):
         raise IncompatibleTaskError('E2B needs one Dockerfile FROM with a linux/amd64 image')
     stage = stages[0]
-    pinned, _ = _resolve(stage[1], workdir=False)
+    pinned, _, user = resolve_image(stage[1])
+    user = dockerfile_user(headers, user)
     definition = source[: stage.start(1)] + pinned + source[stage.end(1) :]
     template = Template(file_context_path=context).from_dockerfile(definition)
-    return _build(template, f'{pinned}\0{context_digest(context)}', resources)
+    return _build(template, f'{pinned}\0{context_digest(context)}', resources), user
 
 
 def check_allocation(box: Sandbox, requested: SandboxResources) -> None:
@@ -213,3 +110,29 @@ def check_allocation(box: Sandbox, requested: SandboxResources) -> None:
     except BaseException:
         box.delete()
         raise
+
+
+def cli_template(base: str, resources: SandboxResources = SandboxResources()) -> str:
+    """Install the tested CLIs on a separate build of the task template."""
+    from e2b import Template
+
+    from deepgym.agents.versions import cli_install_command
+
+    setup = (
+        'set -eu\n'
+        'if ! command -v npm >/dev/null; then\n'
+        '  apt-get update\n'
+        '  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends '
+        'nodejs npm git ca-certificates\n'
+        'fi\n'
+        f'{cli_install_command()}\n'
+        'claude --version && codex --version'
+    )
+    build = base  # Older SDKs always rebuild in _build.
+    if hasattr(Template, 'get_info'):
+        ready = Template.get_info(base).default_build
+        if ready is None:
+            raise SandboxError('The Harbor task template has no ready build')
+        build = ready.build_id
+    template = Template().from_template(base).run_cmd(setup, user='root')
+    return _build(template, f'cli\0{build}\0{setup}', resources)

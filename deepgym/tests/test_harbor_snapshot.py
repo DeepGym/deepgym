@@ -36,6 +36,8 @@ class Service:
         self.events.append('snapshot')
         if self.failure == 'snapshot':
             raise SandboxError('snapshot failed')
+        if self.failure == 'snapshot-api':
+            raise ConnectionError('provider unavailable')
         return SimpleNamespace(snapshot_id='saved:tag')
 
     def create(self, *, template: str, allow_internet_access: bool, **kwargs: object) -> object:
@@ -43,6 +45,8 @@ class Service:
         fake = self.agent if template == 'fixture' else self.grader
         if self.failure == 'open' and fake is self.grader:
             raise SandboxError('open failed')
+        if self.failure == 'open-api' and fake is self.grader:
+            raise ConnectionError('provider unavailable')
 
         def run(command: str, **options: object) -> SimpleNamespace:
             if 'control.py stop' in command or 'realpath -- /tmp/work' in command:
@@ -65,8 +69,8 @@ class Service:
         )
 
 
-@pytest.fixture
-def service(monkeypatch: pytest.MonkeyPatch) -> Service:
+@pytest.fixture(name='service')
+def snapshot_service(monkeypatch: pytest.MonkeyPatch) -> Service:
     provider, _, _ = provider_box(monkeypatch, 'e2b')
     monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b'], 'E2BSandbox', type(provider))
     sdk = sys.modules['e2b'].Sandbox
@@ -75,7 +79,7 @@ def service(monkeypatch: pytest.MonkeyPatch) -> Service:
     monkeypatch.setattr(
         sdk, 'delete_snapshot', lambda key: service.events.append(f'drop {key}'), raising=False
     )
-    monkeypatch.delenv('DEEPGYM_HARBOR_AGENT_INTERNET', raising=False)
+    monkeypatch.setenv('DEEPGYM_HARBOR_STRICT', '1')
     return service
 
 
@@ -110,21 +114,6 @@ def test_grade_final_filesystem(tmp_path: Path, service: Service, artifacts: str
     assert any('rm -rf /tests' in c for c in commands)
     assert any('rm -rf /logs/verifier' in c for c in commands)
     assert any(_RUN_TESTS in c and '--net=' not in c for c in commands)
-
-
-@pytest.mark.parametrize('failure', ['stop', 'snapshot', 'open', 'path'])
-def test_snapshot_cleanup_on_failure(tmp_path: Path, service: Service, failure: str) -> None:
-    service.failure = failure
-    if failure == 'stop':
-        assert not DeepGym(mode='e2b').run(_task(tmp_path), 'true').passed
-        assert 'snapshot' not in service.events
-    else:
-        with pytest.raises(SandboxError):
-            DeepGym(mode='e2b').run(_task(tmp_path), 'true')
-    assert 'kill fixture' in service.events
-    assert ('drop saved:tag' in service.events) == (failure in ('open', 'path'))
-    assert ('kill saved:tag' in service.events) == (failure == 'path')
-    assert not any(_RUN_TESTS in c for c in service.grader.commands)
 
 
 def test_snapshot_grader_owns_the_workdir_before_testing(tmp_path: Path, service: Service) -> None:
@@ -191,8 +180,9 @@ def test_snapshot_ignores_planted_path(tmp_path: Path, service: Service) -> None
 
 def test_snapshot_rechecks_workdir_after_restore(tmp_path: Path, service: Service) -> None:
     service.grader = _box(('realpath -- /app', '/other'))
-    with pytest.raises(SandboxError, match='work directory moved'):
-        DeepGym(mode='e2b').run(_task(tmp_path), 'true')
+    result = DeepGym(mode='e2b').run(_task(tmp_path), 'true')
+    assert result.has_verdict and result.error_type == 'policy_sandbox_failure'
+    assert 'work directory moved' in result.output
     assert not service.grader.uploads
     assert service.events[-2:] == ['kill saved:tag', 'drop saved:tag']
 

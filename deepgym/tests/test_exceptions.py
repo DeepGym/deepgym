@@ -122,10 +122,14 @@ def test_e2b_errors_are_told_apart() -> None:
     e2b = pytest.importorskip('e2b.exceptions')
 
     assert is_infrastructure_failure(e2b.SandboxUnreachableException('connection lost'))
+    assert is_infrastructure_failure(e2b.TimeoutException('API request timed out'))
     assert is_infrastructure_failure(e2b.ServiceBusyException('no capacity'))
     assert is_infrastructure_failure(e2b.RateLimitException('slow down'))
     assert is_infrastructure_failure(e2b.SandboxException('503: unavailable'))
     assert not is_infrastructure_failure(e2b.SandboxNotRunningException('was not found'))
+    assert not is_infrastructure_failure(
+        _caused_by(e2b.SandboxNotFoundException('gone'), ConnectionError())
+    )
     assert not is_infrastructure_failure(e2b.SandboxException('400: bad request'))
     assert not is_infrastructure_failure(e2b.SandboxException('disk full'))
 

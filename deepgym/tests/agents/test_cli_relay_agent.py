@@ -4,19 +4,21 @@ stays unknown, and a relayed request never decides the run's verdict."""
 import base64
 import dataclasses
 import json
+from collections.abc import Callable
 from itertools import count
 from pathlib import Path
 
 import pytest
 
-from deepgym import cli_runtime
+from deepgym import DeepGym, cli_runtime
 from deepgym.agents.base import Budget
 from deepgym.agents.cli import ClaudeCodeAgent, CodexAgent
 from deepgym.cli_host_login import DUMMY, HostRelay
+from deepgym.exceptions import IncompatibleTaskError
 from deepgym.models import MultiTurnEnvironment
 from deepgym.sandboxes import ExecResult
 from deepgym.session import SandboxBackend, Session, VerifierOutput
-from tests.cli_relay_stand_ins import polled
+from tests.cli_relay_stand_ins import Upstream, json_answer, polled
 from tests.test_cli_relay_upstream import _refusing_once
 from tests.test_cli_runtime import _eventually
 from tests.test_cli_runtime import request as cli_request
@@ -57,6 +59,56 @@ def _finished(stream: str):
     data = base64.b64encode((FIXTURES / stream).read_bytes()).decode()
     status = {'exit_code': 0, 'stop_reason': None}
     return lambda *args: {'data': data, 'status': status, 'started': True, 'relay': polled()}
+
+
+def test_codex_web_search_uses_the_relay(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, serve: Callable[..., Upstream]
+) -> None:
+    upstream = serve(json_answer())
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path))
+    (tmp_path / 'config.toml').write_text(f'openai_base_url="{upstream.url}/v1"')
+    box = _Recorded()
+    head = {
+        'method': 'POST',
+        'target': '/responses',
+        'headers': [
+            ['Host', '127.0.0.1'],
+            ['Authorization', f'Bearer {DUMMY}'],
+        ],
+    }
+    body = b'{"input":"hi","tools":[{"type":"web_search","external_web_access":false}]}'
+    request = json.dumps(head).encode() + b'\n' + body
+    box.answers.insert(0, ('.taken', base64.b64encode(request).decode()))
+    polls = count()
+
+    def poll(*args: object) -> dict:
+        if next(polls) == 0:
+            claimed = polled(claimed=[['0', len(request)]])
+            return {'data': '', 'status': None, 'started': True, 'alive': True, 'relay': claimed}
+        assert _eventually(lambda: any(p.endswith('/0.2') for p in box.files))
+        return _finished(CODEX)()
+
+    monkeypatch.setattr(cli_runtime, '_poll', poll)
+    monkeypatch.setattr('deepgym.core.check_provider', lambda name: None)
+    monkeypatch.setattr('deepgym.core.open_sandbox', lambda *args: box)
+    monkeypatch.delenv('DEEPGYM_HARBOR_STRICT', raising=False)
+    env = MultiTurnEnvironment(task='hi', cli_provider_egress=True, cli_web_search=True)
+    agent = CodexAgent(model='gpt-x', host_relay=True, api_key=SECRET)
+    with DeepGym(mode='e2b').session(env) as session:
+        result = agent.run(session, session.start(), task=env.task, budget=Budget())
+        assert result.termination_reason == 'completed'
+    (received,) = upstream.requests
+    assert received.endswith(body) and SECRET.encode() in received
+    (config,) = [json.loads(v) for path, v in box.files.items() if path.endswith('/request.json')]
+    assert config['namespace'] and 'web_search="disabled"' not in config['argv']
+
+
+def test_strict_web_search_is_refused_before_allocation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('deepgym.core.check_provider', lambda name: None)
+    monkeypatch.setattr('deepgym.core.open_sandbox', lambda *args: pytest.fail('allocated a VM'))
+    env = MultiTurnEnvironment(task='hi', cli_provider_egress=True, cli_web_search=True)
+    with pytest.raises(IncompatibleTaskError, match='cli_web_search'):
+        DeepGym(mode='e2b', strict=True).session(env)
 
 
 def _codex_provider(home: Path, *settings: str) -> None:

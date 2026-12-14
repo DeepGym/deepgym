@@ -606,11 +606,18 @@ class Action(BaseModel):
 
 
 class HarborConditions(BaseModel):
-    """How the agent ran and which VM state the grader received."""
+    """The effective agent identity, public internet access and process context."""
 
     model_config = ConfigDict(frozen=True)
+    agent_user: str = Field(
+        pattern=r'^[a-zA-Z_0-9][a-zA-Z_0-9.-]*(?::[a-zA-Z_0-9][a-zA-Z_0-9.-]*)?$'
+    )
     agent_network: bool
+    process_context: Literal['vm', 'isolated', 'sandbox']
+    """VM account, private agent PID and mount namespaces, or the provider sandbox alone."""
     snapshot_mode: Literal['full'] | None = None
+    time_limit: Literal['agent.timeout_sec', 'Budget.max_seconds'] | None = None
+    """The deadline that stopped a CLI run, if either deadline did."""
 
 
 class Trajectory(HiddenKept):

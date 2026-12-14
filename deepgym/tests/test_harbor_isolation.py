@@ -25,7 +25,7 @@ from deepgym.exceptions import (
     SandboxExpiredError,
 )
 from deepgym.harbor import HarborEnvironment, HarborTask
-from deepgym.harbor.agent import run_agent
+from deepgym.harbor.agent import ISOLATED, run_agent
 from deepgym.harbor.grading import grade
 from deepgym.harbor.task import HarborArtifact, pack_files
 from deepgym.models import Environment
@@ -65,6 +65,14 @@ def _index(box: FakeSandbox, needle: str) -> int:
 # ---------------------------------------------------------------------------
 # Agent phase
 # ---------------------------------------------------------------------------
+
+
+def test_reference_directory_quotes_the_owner() -> None:
+    box = _box(_ENCODED)
+    # Exercise the shell boundary independently of the account name validator.
+    conditions = ISOLATED.model_copy(update={'agent_user': 'fixture user:group'})
+    run_agent(box, HarborTask.from_dir(HELLO), 'true', prepare_solution=True, conditions=conditions)
+    assert any("install -d -m 700 -o 'fixture user' /solution" in _inner(c) for c in box.commands)
 
 
 def test_agent_runs_unprivileged_and_hands_over_only_its_work_directory() -> None:
@@ -370,12 +378,13 @@ class _FakeClient:
     """Stands in for DeepGym: hands out a new fake sandbox per call."""
 
     backend = 'docker'
+    strict = True
 
     def __init__(self) -> None:
         self.boxes: list[FakeSandbox] = []
         self.images: list[str | None] = []
 
-    def open_sandbox(self, env: Environment) -> FakeSandbox:
+    def open_sandbox(self, env: Environment, *, internet: bool = False) -> FakeSandbox:
         self.images.append(env.image)
         box = _box(_ENCODED, _PASS, ('pwd', '/app'))  # every task here works in /app
         box.id = f'fake-{len(self.boxes)}'
@@ -438,7 +447,13 @@ def test_nonzero_solve_exit_is_typed_and_keeps_the_workspace_grade(
 
     assert result.error_type == 'solution_error' and result.has_verdict
     assert result.score == reward and not result.truncated
-    assert result.metrics == {'tests_exit_code': 0, 'agent_exit_code': 1}
+    assert result.metrics == {
+        'tests_exit_code': 0,
+        'agent_exit_code': 1,
+        'agent_user': 'dgagent',
+        'agent_network': False,
+        'process_context': 'sandbox',
+    }
     assert result.exit_code == 0 and agent.deleted and grader.deleted
     coverage = shortcut_check('solve.sh', 'exit 1', result)
     assert coverage.status == ('inconclusive' if reward == 0 else 'fail')
@@ -451,7 +466,7 @@ def test_a_dockerfile_task_boots_the_image_built_for_the_backend(
 ) -> None:
     built: list[tuple[str, Path]] = []
     monkeypatch.setattr(
-        'deepgym.harbor.environment.build_image',
+        'deepgym.harbor.images.build_image',
         lambda provider, context, *, resources: (
             built.append((provider, context)) or 'deepgym-build:abc'
         ),

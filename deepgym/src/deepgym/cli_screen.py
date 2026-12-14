@@ -162,8 +162,9 @@ def run(args: argparse.Namespace) -> None:
     from deepgym import DeepGym, __version__
     from deepgym.cli import _guard_local_model_code
     from deepgym.computer_use import desktop_requirement
-    from deepgym.console.job_agents import AGENTS, misfit
+    from deepgym.console.job_agents import AGENTS, check_harbor_job, misfit
     from deepgym.console.schemas import CLI_AGENTS
+    from deepgym.core import harbor_strict
     from deepgym.harbor import HarborEnvironment
     from deepgym.models import MultiTurnEnvironment
     from deepgym.screen import policy_outcomes, validate_screen_config
@@ -206,6 +207,14 @@ def run(args: argparse.Namespace) -> None:
     if args.mode == 'local':
         _guard_local_model_code(args.mode, args.allow_local_exec)
     tasks = resolve_screen_tasks(args.tasks, suite=args.suite, harbor=args.harbor)
+    for kind in models.values():
+        check_harbor_job(
+            tasks.values(),
+            kind,
+            args.mode,
+            strict=harbor_strict(),
+            allow_model_credentials=args.allow_model_credentials,
+        )
     for task_id, env in tasks.items():
         for kind in models.values():
             if problem := misfit(task_id, env, kind):

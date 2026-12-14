@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.core import DeepGym
-from deepgym.exceptions import DeepGymError, SandboxError
+from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxError
 from deepgym.harbor import HarborEnvironment
 from deepgym.harbor.agent import AgentRun
 from deepgym.models import Environment
@@ -18,6 +18,7 @@ from deepgym.sandboxes import ExecResult
 from deepgym.sandboxes.protocol import SandboxResources
 from tests.test_harbor import HELLO
 from tests.test_harbor_isolation import _ENCODED, _PASS, _box, _FakeClient, _inner
+from tests.test_harbor_task_config import task_folder
 from tests.test_sandboxes import FakeSandbox
 
 VERIFIER = 'registry.example/grader@sha256:' + 'a' * 64
@@ -71,7 +72,7 @@ def test_verifier_dockerfile_builds_from_its_own_context(
         assert (context / 'oracle').read_text() == 'private fixture'
         return 'deepgym-build:grader'
 
-    monkeypatch.setattr('deepgym.harbor.environment.build_image', build)
+    monkeypatch.setattr('deepgym.harbor.images.build_image', build)
     boxes = _FakeClient()
     result = HarborEnvironment.from_dir(folder).run_with_deepgym(boxes, 'true')  # type: ignore[arg-type]
 
@@ -83,11 +84,31 @@ def test_verifier_dockerfile_builds_from_its_own_context(
 def test_unsupported_verifier_build_stops_before_agent(tmp_path: Path) -> None:
     boxes = _FakeClient()
     boxes.backend = 'modal'
-    env = HarborEnvironment.from_dir(_task(tmp_path))
+    boxes.strict = False
+    # Use a resolved image so the test never needs a registry lookup.
+    env = HarborEnvironment.from_dir(_task(tmp_path)).model_copy(update={'image': 'fixture'})
 
     with pytest.raises(DeepGymError, match='give the task a prebuilt image'):
         env.run_with_deepgym(boxes, 'true')  # type: ignore[arg-type]
     assert not boxes.boxes
+
+
+@pytest.mark.parametrize(
+    ('dockerfile', 'config'),
+    [('', ''), ('USER app\n', ''), ('', '[agent]\nuser="root"\n')],
+)
+def test_modal_requires_registry_image_before_resolving_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dockerfile: str, config: str
+) -> None:
+    folder = task_folder(tmp_path, '[environment]\nworkdir="/app"\n' + config)
+    context = folder / 'environment'
+    context.mkdir()
+    (context / 'Dockerfile').write_text('FROM base\n' + dockerfile)
+    monkeypatch.delenv('DEEPGYM_HARBOR_STRICT', raising=False)
+    monkeypatch.setattr('deepgym.core.check_provider', lambda provider: None)
+    env = HarborEnvironment.from_dir(folder)
+    with pytest.raises(IncompatibleTaskError, match='^modal sandboxes boot registry images only'):
+        env.phases(DeepGym(mode='modal'))
 
 
 def test_removed_verifier_build_does_not_change_the_grading_image(tmp_path: Path) -> None:

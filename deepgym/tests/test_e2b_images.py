@@ -2,126 +2,20 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
 import pytest
 
 from deepgym import DeepGym
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.harbor import HarborEnvironment
 from deepgym.sandboxes import build_image
+from tests.e2b_image_support import Registry, Template, stub_registry  # noqa: F401
 from tests.test_harbor_isolation import _FakeClient
 from tests.test_harbor_task_config import task_folder
-from tests.test_sandboxes import provider_box
-
-
-def _digest(data: bytes) -> str:
-    return 'sha256:' + hashlib.sha256(data).hexdigest()
-
-
-class Registry:
-    """Serve an index, its platform manifest and the referenced image config."""
-
-    workdir = '/app'
-    platform = 'amd64'
-    corrupt = ''
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        if request.url.host == 'auth.docker.io':
-            return httpx.Response(200, json={'token': 'anonymous'})
-        assert request.url.host == 'registry-1.docker.io'
-        assert request.url.path.startswith('/v2/library/python/')
-        config = json.dumps(
-            {'os': 'linux', 'architecture': 'amd64', 'config': {'WorkingDir': self.workdir}}
-        ).encode()
-        manifest = json.dumps({'config': {'digest': _digest(config)}}).encode()
-        self.digest = _digest(manifest)
-        if request.url.path.endswith('/manifests/stable'):
-            entry = {
-                'platform': {'os': 'linux', 'architecture': self.platform},
-                'digest': self.digest,
-            }
-            return httpx.Response(200, json={'manifests': [entry]})
-        if request.url.path.endswith('/manifests/' + self.digest):
-            return httpx.Response(200, content=b'{}' if self.corrupt == 'manifest' else manifest)
-        assert request.url.path.endswith('/blobs/' + _digest(config))
-        return httpx.Response(200, content=b'{}' if self.corrupt == 'config' else config)
-
-
-class Template:
-    builds: dict[str, Template]
-    pending: str | None
-
-    def __init__(self, file_context_path: Path | None = None) -> None:
-        self.context = file_context_path
-        self.workdir = ''
-
-    def from_image(self, image: str) -> Template:
-        self.image = image
-        return self
-
-    def set_workdir(self, workdir: str) -> Template:
-        self.workdir = workdir
-        return self
-
-    def from_dockerfile(self, definition: str) -> Template:
-        self.definition = definition
-        return self
-
-    @classmethod
-    def exists(cls, name: str) -> bool:
-        return cls.pending is not None or name in cls.builds
-
-    @classmethod
-    def get_tags(cls, name: str) -> list[SimpleNamespace]:
-        return [SimpleNamespace(tag='default', build_id=name)] if cls.exists(name) else []
-
-    @classmethod
-    def get_info(cls, name: str) -> SimpleNamespace:
-        ready = SimpleNamespace(build_id=name) if name in cls.builds else None
-        return SimpleNamespace(default_build=ready, build_status=cls.pending or 'ready')
-
-    @classmethod
-    def build(
-        cls,
-        template: Template,
-        name: str,
-        *,
-        cpu_count: int | None = None,
-        memory_mb: int | None = None,
-    ) -> None:
-        template.size = (cpu_count, memory_mb)
-        assert name not in cls.builds
-        cls.builds[name] = template
-        cls.pending = None
-
-
-@pytest.fixture
-def registry(monkeypatch: pytest.MonkeyPatch) -> Registry:
-    registry = Registry()
-    client = httpx.Client
-    monkeypatch.setattr(
-        httpx, 'Client', lambda **kw: client(transport=httpx.MockTransport(registry), **kw)
-    )
-    provider_box(monkeypatch, 'e2b')
-    sdk = sys.modules['e2b']
-    monkeypatch.setattr(
-        sdk, 'BuildException', type('BuildException', (Exception,), {}), raising=False
-    )
-    monkeypatch.setattr(
-        sdk.Sandbox,
-        'get_info',
-        lambda sid: SimpleNamespace(cpu_count=2, memory_mb=4096),
-        raising=False,
-    )
-    Template.builds, Template.pending = {}, None
-    monkeypatch.setattr(sys.modules['e2b'], 'Template', Template, raising=False)
-    return registry
+from tests.test_sandboxes import FakeSandbox
 
 
 def test_prebuilt_image_pins_digest_and_preserves_workdir(
@@ -294,3 +188,68 @@ def test_verifier_can_resize_the_agent_image_without_another_source(
     monkeypatch.setattr(client, 'open_sandbox', boxes.open_sandbox)
     assert client.run(task, 'true').passed
     assert [Template.builds[name].size for name in boxes.images] == [(1, 2048), (1, 4096)]
+
+
+def test_cli_build_extends_the_pinned_image_without_changing_it(registry: Registry) -> None:
+    from deepgym.agents import cli_install_command
+    from deepgym.sandboxes.e2b.images import cli_template, image_template
+    from deepgym.sandboxes.protocol import SandboxResources
+
+    base, user = image_template('python:stable')
+    assert user == 'root'
+    cli = cli_template(base)
+    assert cli != base and cli_template(base) == cli
+    assert Template.builds[cli].base == base
+    sized = cli_template(base, SandboxResources(1, 4096))
+    assert sized != cli and Template.builds[sized].size == (1, 4096)
+    command, user = Template.builds[cli].setup
+    assert user == 'root' and cli_install_command() in command
+    assert image_template('python:stable')[0] == base
+    registry.workdir = '/changed'
+    assert cli_template(image_template('python:stable')[0]) != cli
+
+
+def test_variable_user_is_unknown(tmp_path: Path, registry: Registry) -> None:
+    folder = task_folder(tmp_path, '[environment]\nworkdir="/app"')
+    context = folder / 'environment'
+    context.mkdir()
+    (context / 'Dockerfile').write_text('FROM python:stable\nUSER app\nUSER $VAR\n')
+    env = HarborEnvironment.from_dir(folder)
+    with pytest.raises(IncompatibleTaskError, match='Unknown image USER'):
+        env.phases(DeepGym(mode='e2b'))
+
+
+@pytest.mark.parametrize('dockerfile', [False, True])
+@pytest.mark.parametrize('strict', [False, True])
+def test_image_account_survives_template_resolution(
+    tmp_path: Path,
+    registry: Registry,
+    monkeypatch: pytest.MonkeyPatch,
+    dockerfile: bool,
+    strict: bool,
+) -> None:
+    registry.user = 'builder'
+    config = 'artifacts=["output"]\n[environment]\nworkdir="/app"\nallow_internet=true\n'
+    if dockerfile:
+        folder = tmp_path / 'environment'
+        folder.mkdir()
+        (folder / 'Dockerfile').write_text('FROM python:stable\nUSER builduser:staff\n')
+    else:
+        config += 'docker_image="python:stable"'
+    env = HarborEnvironment.from_dir(task_folder(tmp_path, config))
+    boxes = _FakeClient()
+
+    def create(phase: HarborEnvironment, *, internet: bool = False) -> FakeSandbox:
+        box = boxes.open_sandbox(phase)
+        box.answers.append(('getent passwd', '1002:1003:/home/builduser'))
+        return box
+
+    client = DeepGym(mode='e2b', strict=strict)
+    monkeypatch.setattr(client, 'open_sandbox', create)
+    result = client.run(env, 'true')
+    assert result.passed and result.metrics
+    expect = 'builduser:staff' if dockerfile else 'builder'
+    assert result.metrics['agent_user'] == ('dgagent' if strict else expect)
+    assert result.metrics['agent_network'] is not strict
+    execution = next(c for c in boxes.boxes[0].commands if '/agent.sh' in c)
+    assert ('--reuid=997' if strict else '--reuid=1002 --regid=1003') in execution

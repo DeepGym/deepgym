@@ -25,29 +25,25 @@ from __future__ import annotations
 
 import math
 import shlex
-from collections.abc import Iterator
-from contextlib import contextmanager
 
 from deepgym.exceptions import (
     ActionError,
     SandboxDiedError,
     SandboxError,
-    SandboxExpiredError,
     TimeoutError,
     VerifierError,
-    is_infrastructure_failure,
 )
+from deepgym.harbor.outcomes import grader_setup, setup_zero
 from deepgym.harbor.reward_file import read_reward_command, reward_result
-from deepgym.harbor.snapshot import TESTS_DIR, Snapshot, reset, take_over
+from deepgym.harbor.snapshot import TESTS_DIR, Snapshot, check_snapshot_workdir, reset, take_over
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask, pack_files
 from deepgym.models import VerifierResult
 from deepgym.sandbox import (
     ExecutionResult,
-    _judged_zero,
     policy_sandbox_failure,
     solution_timeout,
 )
-from deepgym.sandboxes import ExecResult, Sandbox
+from deepgym.sandboxes import TRUSTED_PATH, ExecResult, Sandbox
 from deepgym.session import SandboxBackend, resolve_outside
 
 REWARD_DIR = '/logs/verifier'
@@ -64,19 +60,15 @@ _START_PROBE = f'{TESTS_DIR}/.test.sh-start-check.XXXXXX'
 _START_TIMEOUT = 60
 
 
-@contextmanager
-def _setup_write(backend: SandboxBackend) -> Iterator[None]:
-    """Only a snapshot grader writes to the disk the agent could have filled."""
-    try:
-        yield
-    except Exception as exc:
-        if (
-            not backend.from_snapshot
-            or isinstance(exc, SandboxExpiredError)
-            or is_infrastructure_failure(exc)
-        ):
-            raise
-        raise ActionError(f'Failed to prepare the snapshot grader: {exc}') from exc
+def check_snapshot_start(sandbox: Sandbox, backend: SandboxBackend, task: HarborTask) -> None:
+    """Before any agent action, test the interpreter a snapshot grader will need."""
+    if task.tests['test.sh'].startswith(b'#!'):
+        image = {key: backend._image.get(key, '') for key in _PASSED_ON}
+        image['PATH'] = TRUSTED_PATH
+        env = _test_env(backend, task, image, backend.workdir)
+        _check_tests_start(
+            sandbox, backend, task, env, offline=task.verifier_network == 'no-network'
+        )
 
 
 def _check_tests_start(
@@ -89,30 +81,24 @@ def _check_tests_start(
 ) -> None:
     """Run just the interpreter line with the verifier's environment and network.
 
-    An archive grader checks before restoring the submission. A snapshot grader
-    already has the agent's filesystem, so a failure to write the probe can be
-    the agent's doing. An interpreter that cannot start still invalidates the task.
+    An archive grader checks before restoring the submission. For a snapshot
+    we check twice. A VerifierError on the clean image means a broken task.
+    On the restored disk, grader_setup charges a failed probe to the submission.
     Bash handles a script without a "#!" itself and needs no probe.
-
-    Raises:
-        VerifierError: If it can't start, or never ends (env with no program to run runs
-            the file itself, over and over): the task is broken.
-        ActionError: If the submission prevented writing the probe on a snapshot.
     """
     first_line = task.tests['test.sh'].split(b'\n', 1)[0]
     if not first_line.startswith(b'#!'):
         return
-    with _setup_write(backend):
-        sandbox.upload(first_line + b'\n', _FIRST_LINE)
-        # A new file mktemp makes, so the probe never replaces a task's file or follows a link.
-        made = backend.exec_trusted(
-            f'mkdir -p {TESTS_DIR} && probe=$(mktemp {_START_PROBE})'
-            f' && cat {_FIRST_LINE} > "$probe"'
-            f' && rm -f {_FIRST_LINE} && chmod +x "$probe" && echo "$probe"',
-            timeout=60,
-        )
-        if made.exit_code:  # tests/test.sh never runs, and the grader goes with the grade
-            raise SandboxError(f'Could not write the start check: {made.output}')
+    sandbox.upload(first_line + b'\n', _FIRST_LINE)
+    # A new file mktemp makes, so the probe never replaces a task's file or follows a link.
+    made = backend.exec_trusted(
+        f'mkdir -p {TESTS_DIR} && probe=$(mktemp {_START_PROBE})'
+        f' && cat {_FIRST_LINE} > "$probe"'
+        f' && rm -f {_FIRST_LINE} && chmod +x "$probe" && echo "$probe"',
+        timeout=60,
+    )
+    if made.exit_code:
+        raise SandboxError(f'Could not write the start check: {made.output}')
     probe = shlex.quote(made.output.strip())
     try:
         check = backend.exec_root(f'{probe} < /dev/null', _START_TIMEOUT, offline=offline, env=env)
@@ -146,9 +132,7 @@ def grade(
         workdir: The agent's resolved working directory, used to locate its outputs.
 
     Returns:
-        The reward as a verifier result, the tests' whole output, and their exit code; a
-        judged 0 for whatever stops the tests or their reward once they started (see
-        :func:`_run_tests`).
+        The verifier result, test output and exit code (see :func:`_run_tests`).
 
     Raises:
         SandboxError: If setting up the sandbox fails.
@@ -167,35 +151,54 @@ def grade(
             task.verifier_workdir or workdir,
             allow_tmp=task.artifacts is not None,
             own_workdir=artifacts is None,
+            public_network=task.verifier_network_declared and task.verifier_network == 'public',
             reserved=HARNESS_PATHS,
         )
     try:
-        image_env = sandbox.exec(_IMAGE_ENV, timeout=30)
-        if image_env.exit_code:
-            raise SandboxError(f'Could not read the grader environment: {image_env.output}')
-        image = dict(zip(_PASSED_ON, image_env.output.split('\0'), strict=False))
         dedicated = bool(task.verifier_docker_image or task.verifier_dockerfile)
-        if snapshot:
-            with _setup_write(backend):
-                reset(backend, image)
-        if dedicated:
-            # Only the verifier image is present while we overlay its private tests.
-            _stage_tests(sandbox, backend, task, preserve_baked=True)
-        # The start check and tests/test.sh use the same environment.
-        env = _test_env(backend, task, image, workdir, *(source for source, _ in artifacts or ()))
+        env = _prepare_grader(
+            sandbox, backend, task, dedicated, workdir, *(source for source, _ in artifacts or ())
+        )
         offline = task.verifier_network == 'no-network'
-        _check_tests_start(sandbox, backend, task, env, offline=offline)
-        if snapshot:
-            take_over(backend)
-        else:
+        if not snapshot:
             backend.restore_workdir(workspace, artifacts=artifacts, artifact_workdir=workdir)
         if not dedicated:
             _stage_tests(sandbox, backend, task, preserve_baked=False)
         return _run_tests(backend, task, env, offline=offline)
     except ActionError as exc:
-        return _judged_zero(str(exc), 'policy_sandbox_failure')
+        return setup_zero(exc, 'grader_setup')
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the grade.
+
+
+def _prepare_grader(
+    sandbox: Sandbox,
+    backend: SandboxBackend,
+    task: HarborTask,
+    dedicated: bool,
+    workdir: str,
+    *submitted: str,
+) -> dict[str, str]:
+    """Prepare the image and check the interpreter before taking over the submission."""
+    with grader_setup(backend.from_snapshot):
+        if backend.from_snapshot:
+            backend._check_path()
+            check_snapshot_workdir(backend)
+        image_env = sandbox.exec(_IMAGE_ENV, timeout=30)
+        if image_env.exit_code:
+            raise SandboxError(f'Could not read the grader environment: {image_env.output}')
+        image = dict(zip(_PASSED_ON, image_env.output.split('\0'), strict=False))
+        if backend.from_snapshot:
+            reset(backend, image)
+    if dedicated:
+        _stage_tests(sandbox, backend, task, preserve_baked=True)
+    with grader_setup(backend.from_snapshot):
+        env = _test_env(backend, task, image, workdir, *submitted)
+        offline = task.verifier_network == 'no-network'
+        _check_tests_start(sandbox, backend, task, env, offline=offline)
+        if backend.from_snapshot:
+            take_over(backend)
+    return env
 
 
 def _run_tests(
@@ -213,7 +216,7 @@ def _run_tests(
     Raises:
         SandboxError: If the reward folder can't be emptied, or the provider fails.
     """
-    with _setup_write(backend):
+    with grader_setup(backend.from_snapshot):
         cleared = backend.exec_trusted(f'rm -rf {REWARD_DIR} && mkdir -p {REWARD_DIR}', timeout=60)
         if cleared.exit_code != 0:
             raise SandboxError(f'Could not empty {REWARD_DIR}: {cleared.output}')
@@ -268,7 +271,7 @@ def _stage_tests(
     sandbox: Sandbox, backend: SandboxBackend, task: HarborTask, *, preserve_baked: bool
 ) -> None:
     archive = pack_files(task.tests)
-    with _setup_write(backend):
+    with grader_setup(backend.from_snapshot):
         sandbox.upload(archive, _TESTS_ARCHIVE)
         clean = f'test ! -L {TESTS_DIR}' if preserve_baked else f'rm -rf {TESTS_DIR}'
         staged = backend.exec_trusted(

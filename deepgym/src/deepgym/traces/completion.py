@@ -14,8 +14,9 @@ from deepgym.adversarial import loaded_names, public_names
 from deepgym.agents.base import TokenPrices
 from deepgym.agents.completion import Reply, unanswered_result
 from deepgym.agents.providers import response_usage, stream_cut
+from deepgym.harbor import HarborEnvironment
 from deepgym.integrations.verl import extract_code
-from deepgym.models import Action, Environment, Observation, RunResult
+from deepgym.models import Action, Environment, HarborConditions, Observation, RunResult
 from deepgym.sandbox import error_result
 from deepgym.traces import Provenance, Trace, TraceMessage, TraceStep, redact_trace
 from deepgym.traces.schema import json_text
@@ -98,6 +99,10 @@ def grade_and_trace(
     solution = extract_code(answer.text, env) if graded else ''
     began = datetime.now(timezone.utc)
     grade = _grade_reply(dg, env, answer, solution)
+    if isinstance(env, HarborEnvironment) and grade.metrics and 'process_context' in grade.metrics:
+        provenance = provenance.model_copy(
+            update={'harbor': HarborConditions.model_validate(grade.metrics)}
+        )
     usage = response_usage(answer.response, provider)
     steps = ()
     if answer.response:

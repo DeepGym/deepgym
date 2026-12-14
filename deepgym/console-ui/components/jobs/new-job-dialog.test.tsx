@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { RUN_MODES } from '@/lib/types';
 import {
   buttonStartingWith as button,
   cleanup,
@@ -176,4 +177,61 @@ test('agents and environments that do not load say why, instead of empty lists w
   ]);
   expect(document.querySelector('dialog')?.textContent).not.toContain('No environment matches');
   expect(button('Start job')?.disabled).toBe(true);
+});
+
+const choice = (name: string) =>
+  [...document.querySelectorAll('[role="option"]')].find((item) => item.textContent === name);
+const keyCheckbox = () => document.querySelector('dialog label input[type="checkbox"]');
+
+test.each([false, true])('Harbor keeps the key on the host after key consent %s', async (consent) => {
+  const { posts } = serve();
+  await render(<JobsPage />);
+  await settle();
+  if (consent) {
+    await click(button('multi-turn'));
+    await click(keyCheckbox()?.closest('label'));
+    expect(keyCheckbox()).toHaveProperty('checked', true);
+    await click(button('single-turn'));
+  }
+  await click(option('imported'));
+  expect(message('Agent')).toContain('one Bash script or a live CLI session');
+  await click(select('Agent'));
+  await click(choice('Claude Code CLI'));
+  await type('Model', 'test-model');
+  await type('Deadline per run', '600');
+  const notices = () =>
+    [...document.querySelectorAll('dialog [role="status"]')].map((node) => node.textContent);
+  const warning = 'Choose E2B for a Harbor CLI session. The provider key stays on the host.';
+  for (const mode of RUN_MODES) {
+    if (mode === 'e2b') continue;
+    await click(select('Sandbox provider'));
+    await click(choice(mode));
+    expect(button('Start job')?.disabled).toBe(true);
+    expect(notices()).toContain(warning);
+    expect(keyCheckbox()).toBeNull();
+  }
+  await click(select('Sandbox provider'));
+  await click(choice('e2b'));
+  expect(notices()).not.toContain(warning);
+  expect(notices()).toContain('The provider key stays on the host.');
+  expect(keyCheckbox()).toBeNull();
+  await click(button('Start job'));
+  expect(posts[0]).toMatchObject({
+    environments: ['imported'],
+    agent: 'claude-code',
+    mode: 'e2b',
+    allow_model_credentials: false,
+    host_relay: true,
+  });
+});
+
+test('mixing Harbor with another single-turn task removes CLI agents', async () => {
+  serve();
+  await render(<JobsPage />);
+  await settle();
+  await click(option('imported'));
+  await click(option('single-turn-a'));
+  await click(select('Agent'));
+  expect(choice('Claude Code CLI')).toBeUndefined();
+  expect(choice('Codex CLI')).toBeUndefined();
 });

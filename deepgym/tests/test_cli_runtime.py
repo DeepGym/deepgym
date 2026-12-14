@@ -1168,15 +1168,17 @@ def test_worker_does_not_launch_cli_after_setup_exhausts_budget(
 
 
 @pytest.mark.parametrize('provider', ['anthropic', 'openai'])
+@pytest.mark.parametrize(('vm_context', 'online'), [(False, False), (True, False), (True, True)])
 def test_worker_passes_loopback_only_bypass_to_cli_and_child_environment(
-    monkeypatch, tmp_path, provider: str
+    monkeypatch, tmp_path, provider: str, vm_context: bool, online: bool
 ) -> None:
     config = {
         'provider': provider,
         'timeout': 10,
-        'namespace': ['nsenter'],
+        'namespace': [] if online else ['nsenter'],
         'prefix': ['setpriv'],
         'argv': ['fixture-cli'],
+        'vm_context': vm_context,
         'env': {'NO_PROXY': '*', 'no_proxy': '*'},
         'cwd': str(tmp_path),
     }
@@ -1204,8 +1206,14 @@ def test_worker_passes_loopback_only_bypass_to_cli_and_child_environment(
     monkeypatch.setattr(_cli_worker.os, 'pidfd_open', lambda pid: 123, raising=False)
     monkeypatch.setattr(_cli_worker.signal, 'pidfd_send_signal', lambda *args: None, raising=False)
     monkeypatch.setattr(_cli_worker.os, 'close', lambda fd: None)
+    lifecycle: list[str] = []
+    monkeypatch.setattr(_cli_worker, '_adopt_descendants', lambda: lifecycle.append('adopt'))
+    monkeypatch.setattr(_cli_worker, '_stop_descendants', lambda: lifecycle.append('reap'))
     _cli_worker._supervise(tmp_path)
 
+    assert lifecycle == (['adopt', 'reap'] if vm_context else [])
+    status = json.loads((tmp_path / 'status.json').read_text())
+    assert status.get('tree_stopped', False) is vm_context
     assert request_left == [b'', b'']
     assert captured['NO_PROXY'] == captured['no_proxy']
     bypass = {'no': captured['no_proxy']}
@@ -1232,7 +1240,10 @@ def test_worker_passes_loopback_only_bypass_to_cli_and_child_environment(
     ):
         assert not proxy_bypass_environment(host, bypass), host
     for variable in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'):
-        assert captured[variable] == 'http://127.0.0.1:12345'
+        if online:
+            assert variable not in captured
+        else:
+            assert captured[variable] == 'http://127.0.0.1:12345'
 
 
 @pytest.mark.parametrize('acted', [False, True])

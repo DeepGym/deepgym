@@ -4,20 +4,21 @@ from __future__ import annotations
 
 import base64
 import math
-import os
 import time
 from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from deepgym.exceptions import DeepGymError
-from deepgym.harbor.agent import AgentRun, run_agent
+from deepgym.exceptions import ActionError, IncompatibleTaskError
+from deepgym.harbor.agent import ISOLATED, AgentRun, run_agent
 from deepgym.harbor.grading import grade
+from deepgym.harbor.images import agent_image, verifier_image
+from deepgym.harbor.outcomes import grader_setup, setup_zero, with_conditions
 from deepgym.harbor.snapshot import use_snapshot
 from deepgym.harbor.task import HarborTask, pack_files
-from deepgym.models import Environment, RunResult
+from deepgym.models import Environment, HarborConditions, RunResult
 from deepgym.sandbox import build_run_result
-from deepgym.sandboxes import Sandbox, build_image, open_sandbox
+from deepgym.sandboxes import Sandbox, open_sandbox
 from deepgym.sandboxes.protocol import E2B_SNAPSHOT_MODE, SandboxResources
 
 if TYPE_CHECKING:
@@ -29,9 +30,9 @@ _REFERENCE_HEADER = 'solution=/solution\n'
 class HarborEnvironment(Environment):
     """One Harbor task: the model output is a bash script, and tests/test.sh scores it.
 
-    With a sandbox backend, ``dg.run(env, script)`` runs the script as an unprivileged,
-    normally offline user in the task's image (:func:`~deepgym.harbor.agent.run_agent`),
-    then grades its submitted work in a fresh sandbox from the verifier's image, or the
+    On E2B and Modal, the agent follows the task user and network unless E2B strict
+    mode selects an isolated, offline user (:func:`~deepgym.harbor.agent.run_agent`),
+    and DeepGym grades submitted work in a fresh sandbox from the verifier's image, or the
     agent image when no verifier image is supplied (:func:`~deepgym.harbor.grading.grade`).
     Local mode has no sandbox, so it refuses.
 
@@ -89,19 +90,48 @@ class HarborEnvironment(Environment):
         """Run only the agent phase, returning its archived submission for QA or grading."""
         env = self._agent_environment(dg)
         reference = self.reference_solution if script.startswith(_REFERENCE_HEADER) else None
-        online = (
-            dg.backend in ('e2b', 'modal')
-            and self.harbor_task.agent_allow_internet
-            and os.getenv('DEEPGYM_HARBOR_AGENT_INTERNET') == '1'
-        )
+        conditions = env.conditions(dg, snapshot=snapshots is not None)
+        online = conditions.agent_network
         return run_agent(
             env._open(dg, online, self.harbor_task.resources),
-            self.harbor_task,
+            self._transfer_task(dg),
             script,
-            internet=online,
+            conditions=conditions,
+            isolate_processes=dg.backend == 'e2b' and dg.strict,
             snapshots=snapshots,
             prepare_solution=reference is not None and script.startswith(reference),
         )
+
+    def conditions(self, dg: DeepGym, *, snapshot: bool = False) -> HarborConditions:
+        """Resolve both script and CLI policy after the image has been pinned."""
+        task = self.harbor_task
+        conditions = ISOLATED
+        if dg.backend in ('e2b', 'modal') and not dg.strict:
+            user = task.agent_user if task.agent_user is not None else 'root'
+            conditions = HarborConditions(
+                agent_user=user, agent_network=task.agent_allow_internet, process_context='vm'
+            )
+        if snapshot:
+            return conditions.model_copy(update={'snapshot_mode': E2B_SNAPSHOT_MODE})
+        return conditions
+
+    def phases(self, dg: DeepGym) -> tuple[HarborEnvironment, HarborEnvironment, bool]:
+        """Resolve both images and decide whether the grader needs the final filesystem."""
+        agent = self._agent_environment(dg)
+        verifier = verifier_image(agent, dg)
+        return agent, verifier, use_snapshot(dg.backend, self.harbor_task, verifier is agent)
+
+    @staticmethod
+    def check_backend(provider: str, *, strict: bool, cli: bool = False) -> None:
+        """Refuse unsupported isolation before opening a sandbox or queuing a job."""
+        if provider == 'modal' and strict:
+            raise IncompatibleTaskError(
+                'Strict Harbor runs need PID and network namespaces unavailable on Modal. Use E2B.'
+            )
+        if cli and provider != 'e2b':
+            raise IncompatibleTaskError(
+                f'Harbor CLI sessions require E2B. The {provider} provider cannot run them.'
+            )
 
     def _open(self, dg: DeepGym, online: bool, resources: SandboxResources) -> Sandbox:
         """Request the phase minimums on Modal and check E2B's template allocation."""
@@ -132,11 +162,9 @@ class HarborEnvironment(Environment):
                 :func:`~deepgym.sandbox.check_exit`).
         """
         start = time.perf_counter()
-        agent_env = self._agent_environment(dg)
-        verifier_env = agent_env._verifier_environment(dg)
-        task = self.harbor_task
+        agent_env, verifier_env, snapshot = self.phases(dg)
         with ExitStack() as snapshots:
-            if use_snapshot(dg.backend, task, verifier_env is agent_env):
+            if snapshot:
                 agent = agent_env.run_agent_phase(dg, model_output, snapshots=snapshots)
             else:
                 agent = agent_env.run_agent_phase(dg, model_output)
@@ -146,7 +174,7 @@ class HarborEnvironment(Environment):
 
     def grade_submission(self, dg: DeepGym, agent: AgentRun, start: float) -> RunResult:
         """Grade the collected artifacts or resume the full VM in a fresh sandbox."""
-        task = self.harbor_task
+        task = self._transfer_task(dg)
         cloud = dg.backend in ('e2b', 'modal')
         online = cloud and task.verifier_network_declared and task.verifier_network == 'public'
         verifier_env = self
@@ -155,17 +183,21 @@ class HarborEnvironment(Environment):
             method = 'snapshot'
         else:
             method = 'artifacts' if task.artifacts is not None else 'workdir'
-        grader = verifier_env._open(dg, online, task.verifier_resources)
-        result = grade(grader, task, agent.workspace, agent.workdir, snapshot=agent.snapshot)
-        phase_metrics = (
-            {'agent_network': agent.network, 'grader_network': online, 'grading_mode': method}
-            if cloud
-            else {}
-        )
-        if agent.snapshot:
-            phase_metrics['snapshot_mode'] = E2B_SNAPSHOT_MODE
+        try:
+            with grader_setup(agent.snapshot is not None):
+                grader = verifier_env._open(dg, online, task.verifier_resources)
+        except ActionError as exc:
+            assert agent.snapshot is not None
+            result = setup_zero(exc, 'grader')
+            sandbox_id = agent.snapshot.source.sandbox_id
+        else:
+            sandbox_id = grader.id
+            result = grade(grader, task, agent.workspace, agent.workdir, snapshot=agent.snapshot)
+        phase_metrics = {}
+        if cloud:
+            phase_metrics.update(grader_network=online, grading_mode=method)
         verdict = result.verifier_result
-        return build_run_result(
+        grade_result = build_run_result(
             verdict.model_copy(
                 update={
                     'truncated': agent.timed_out,
@@ -179,61 +211,20 @@ class HarborEnvironment(Environment):
                 }
             ),
             (time.perf_counter() - start) * 1000,
-            grader.id,
+            sandbox_id,
             stderr='\n'.join(filter(None, (agent.artifact_diagnostics, result.stderr))),
             exit_code=result.exit_code,
         )
+        return with_conditions(grade_result, agent.conditions)
+
+    def _transfer_task(self, dg: DeepGym) -> HarborTask:
+        """Use the work directory on both sides of a shared Modal file transfer."""
+        task = self.harbor_task
+        if dg.backend == 'modal' and task.shared_workdir and task.artifacts is not None:
+            return task.model_copy(update={'artifacts': None})
+        return task
 
     def _agent_environment(self, dg: DeepGym) -> HarborEnvironment:
         """Resolve the agent's prebuilt image or build its environment/ context."""
-        if self.image:
-            image = self._prebuilt(dg, self.image, self.harbor_task.resources)
-            return self if image == self.image else self.model_copy(update={'image': image})
-        task = self.harbor_task
-        if task.dockerfile is None:
-            raise DeepGymError(
-                f'{self.name} has neither [environment].docker_image nor environment/Dockerfile'
-            )
-        try:
-            image = build_image(dg.backend, task.build_context, resources=task.resources)
-        except ValueError as exc:
-            raise DeepGymError(f'{self.name}: {exc}') from exc
-        return self.model_copy(update={'image': image})
-
-    @staticmethod
-    def _prebuilt(dg: DeepGym, image: str, resources: SandboxResources) -> str:
-        """Resolve a Harbor registry image on E2B. Bare template ids still work."""
-        if dg.backend == 'e2b' and ('/' in image or ':' in image):
-            from deepgym.sandboxes.e2b.images import image_template
-
-            return image_template(image, resources)
-        return image
-
-    def _verifier_environment(self, dg: DeepGym) -> HarborEnvironment:
-        """Choose the verifier sandbox before running the agent."""
-        task = self.harbor_task
-        image = task.verifier_docker_image
-        if image is None:
-            if task.verifier_dockerfile is None:
-                if 'Dockerfile' in task.tests and task.verifier_environment_mode != 'shared':
-                    raise DeepGymError(f'{self.name}: the verifier tests/Dockerfile is unavailable')
-                if dg.backend != 'e2b' or task.verifier_resources == task.resources:
-                    return self
-                # Same source, different allocation. The E2B build fixes its size.
-                if task.docker_image:
-                    image = self._prebuilt(dg, task.docker_image, task.verifier_resources)
-                else:
-                    image = build_image(
-                        dg.backend, task.build_context, resources=task.verifier_resources
-                    )
-                return self.model_copy(update={'image': image, 'snapshot': None})
-            try:
-                image = build_image(
-                    dg.backend, task.verifier_build_context, resources=task.verifier_resources
-                )
-            except ValueError as exc:
-                raise DeepGymError(f'{self.name}: {exc}') from exc
-        else:
-            image = self._prebuilt(dg, image, task.verifier_resources)
-        # Daytona gives a snapshot precedence over the image.
-        return self.model_copy(update={'image': image, 'snapshot': None})
+        self.check_backend(dg.backend, strict=dg.strict)
+        return agent_image(self, dg)

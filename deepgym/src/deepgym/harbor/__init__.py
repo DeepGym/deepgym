@@ -2,9 +2,9 @@
 
 A Harbor task is a folder: instruction.md, task.toml, tests/test.sh, an image or
 environment/Dockerfile, and often solution/solve.sh. DeepGym runs one as a
-:class:`HarborEnvironment` whose model output is a bash script. The script runs as an
-unprivileged user, offline by default. The grade comes from tests/test.sh in a fresh sandbox
-that receives the task's declared artifacts or, for legacy tasks, the work directory.
+:class:`HarborEnvironment` that accepts a Bash script or a live CLI session.
+On E2B and Modal the user and network follow the task by default. Strict mode
+isolates an unprivileged, offline agent. A fresh sandbox runs tests/test.sh.
 
 Modules:
     task: HarborTask, one validated task folder.

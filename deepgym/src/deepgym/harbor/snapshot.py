@@ -15,12 +15,7 @@ TESTS_DIR = '/tests'
 
 def use_snapshot(provider: str, task: HarborTask, same_image: bool) -> bool:
     """Only shared E2B environments without declared output paths resume the VM."""
-    return (
-        provider == 'e2b'
-        and not task.artifacts
-        and task.verifier_environment_mode != 'separate'
-        and same_image
-    )
+    return provider == 'e2b' and task.shared_workdir and same_image
 
 
 def check_snapshot_workdir(backend: SandboxBackend) -> None:
@@ -47,14 +42,12 @@ class Snapshot(NamedTuple):
         return cls(stack.enter_context(sandbox.snapshot()), backend)
 
     def grader(self, sandbox: Sandbox) -> SandboxBackend:
-        """Bind the restored session to its new sandbox and check it before uploads."""
+        """Bind the restored session to its new sandbox for the grader's setup checks."""
         grader = copy.copy(self.source)
         grader._sandbox = sandbox
         grader.from_snapshot = True
         grader.sandbox_id = sandbox.id
         grader.sandbox_lifetime_s = sandbox.lifetime_s
-        grader._check_path()
-        check_snapshot_workdir(grader)
         return grader
 
 

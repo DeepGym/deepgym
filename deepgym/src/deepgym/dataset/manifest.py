@@ -307,6 +307,10 @@ def _write(
         'files': {path: _file_sha256(folder / path) for path in files},
     }
     data = json.loads(json_text(fields))
+    # An absent Harbor session must not change a dataset's bytes or digest.
+    for entry in data['entries'].values():
+        if entry['harbor'] is None:
+            del entry['harbor']
     data['content_sha256'] = _content_sha256(data)
     DatasetManifest.model_validate(data)
     manifest = (json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode()

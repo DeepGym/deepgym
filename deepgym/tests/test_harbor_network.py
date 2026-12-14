@@ -19,33 +19,34 @@ from deepgym.traces import AgentMeta, load_trace, traces_dir, write_trace
 from deepgym.traces.completion import grade_and_trace
 from tests.console_jobs_support import start_job, wait_job
 from tests.test_harbor_isolation import _ENCODED, _PASS, _RUN_TESTS, _box, _FakeClient
-from tests.test_harbor_snapshot import _task
-from tests.test_harbor_snapshot import service as snapshot_service  # noqa: F401
+from tests.test_harbor_snapshot import (
+    _task,
+    snapshot_service,  # noqa: F401
+)
 from tests.test_harbor_task_config import task_folder
 from tests.test_sandboxes import FakeSandbox, provider_box
 
 
 @pytest.mark.parametrize('provider', ['e2b', 'modal'])
 @pytest.mark.parametrize(
-    ('config', 'opt_in', 'agent', 'grader'),
+    ('config', 'strict', 'agent', 'grader'),
     [
-        ('', True, False, False),
-        ('allow_internet=true', False, False, True),
-        ('allow_internet=true', True, True, True),
-        ('allow_internet=false', True, False, False),
-        ('allow_internet=false\nnetwork_mode="public"', True, False, True),
-        *(('allow_internet=true', value, False, True) for value in ('0', 'true', 'yes', '')),
-        ('network_mode="public"', True, False, True),
-        ('network_mode="allowlist"', True, False, False),
-        ('allow_internet=true\nnetwork_mode="no-network"', True, False, False),
-        ('allow_internet=true\n[agent]\nnetwork_mode="no-network"', True, False, True),
-        ('allow_internet=true\n[verifier]\nnetwork_mode="no-network"', True, True, False),
-        ('allow_internet=false\n[verifier]\nnetwork_mode="public"', True, False, True),
-        ('[verifier.environment]\nnetwork_mode="public"', False, False, True),
+        ('', False, True, False),
+        ('allow_internet=true', True, False, True),
+        ('allow_internet=true', False, True, True),
+        ('allow_internet=false', False, False, False),
+        ('allow_internet=false\nnetwork_mode="public"', False, False, True),
+        ('network_mode="public"', False, True, True),
+        ('network_mode="allowlist"', False, False, False),
+        ('allow_internet=true\nnetwork_mode="no-network"', False, False, False),
+        ('allow_internet=true\n[agent]\nnetwork_mode="no-network"', False, False, True),
+        ('allow_internet=true\n[verifier]\nnetwork_mode="no-network"', False, True, False),
+        ('allow_internet=false\n[verifier]\nnetwork_mode="public"', False, False, True),
+        ('[verifier.environment]\nnetwork_mode="public"', False, True, True),
         (
             '[verifier]\nnetwork_mode="no-network"\n[verifier.environment]\nnetwork_mode="public"',
-            True,
             False,
+            True,
             False,
         ),
     ],
@@ -55,7 +56,7 @@ def test_harbor_phase_network(
     monkeypatch: pytest.MonkeyPatch,
     provider: str,
     config: str,
-    opt_in: bool | str,
+    strict: bool,
     agent: bool,
     grader: bool,
 ) -> None:
@@ -63,10 +64,6 @@ def test_harbor_phase_network(
         'artifacts=["output"]\n[environment]\nworkdir="/app"\ndocker_image="fixture"\n' + config
     )
     env = HarborEnvironment.from_dir(task_folder(tmp_path, config))
-    if opt_in is not False:
-        monkeypatch.setenv('DEEPGYM_HARBOR_AGENT_INTERNET', '1' if opt_in is True else opt_in)
-    else:
-        monkeypatch.delenv('DEEPGYM_HARBOR_AGENT_INTERNET', raising=False)
     opened: list[tuple[bool, FakeSandbox]] = []
 
     def create(image: str, *, internet: bool = False) -> FakeSandbox:
@@ -77,22 +74,54 @@ def test_harbor_phase_network(
 
     monkeypatch.setattr('deepgym.core.check_provider', lambda p: None)
     monkeypatch.setattr('deepgym.sandboxes.sandbox_class', lambda p: create)
-    result = DeepGym(mode=provider).run(env, 'true')
+    if provider == 'modal' and strict:
+        with pytest.raises(IncompatibleTaskError, match='Strict Harbor.*Modal'):
+            DeepGym(mode=provider, strict=True).run(env, 'true')
+        assert not opened
+        return
+    result = DeepGym(mode=provider, strict=strict).run(env, 'true')
     assert result.passed and result.metrics
     assert result.metrics['grading_mode'] == 'artifacts'
     assert result.metrics['agent_network'] is agent and result.metrics['grader_network'] is grader
     (solve_net, solve), (test_net, test) = opened
     assert (solve_net, test_net) == (agent, grader)
+    if provider == 'modal':
+        assert not any('unshare --net' in c for box in (solve, test) for c in box.commands)
     command = next(c for c in solve.commands if '/agent.sh' in c)
-    assert '--no-new-privs' in command and '--reuid=997' in command
-    assert '--net=' not in command
-    if agent:
-        assert '--pid=' in command
-    assert '/app/output' in next(c for c in solve.commands if 'kill -9 -1' in c)
+    assert result.metrics['agent_user'] == ('dgagent' if strict else 'root')
+    assert result.metrics['process_context'] == ('isolated' if strict else 'vm')
+    assert ('--reuid=997' if strict else '--reuid=0') in command
+    assert ('--no-new-privs' in command) is strict
+    assert ('--net=' in command) is strict
+    assert ('--pid=' in command) is strict
+    assert any('control.py stop' in c for c in solve.commands) is strict
+    assert any('/app/output' in c and 'pack' in c for c in solve.commands)
+    if not strict:
+        assert not any('kill -9 -1' in c for c in solve.commands)
     assert any('/app/output' in c and 'unpack' in c for c in test.commands)
     assert not any(p.startswith('/tests') for p in solve.uploads)
     assert any(_RUN_TESTS in c and '--net=' not in c for c in test.commands)
     assert solve.deleted and test.deleted
+
+
+@pytest.mark.parametrize('separate', [False, True])
+def test_modal_empty_artifacts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, separate: bool
+) -> None:
+    config = 'artifacts=[]\n[environment]\ndocker_image="fixture"\nworkdir="/app"'
+    if separate:
+        config += '\n[verifier.environment]\ndocker_image="grader"'
+    env = HarborEnvironment.from_dir(task_folder(tmp_path, config))
+    agent, grader = _box(_ENCODED, blocked=False), _box(_PASS)
+    boxes = iter((agent, grader))
+    monkeypatch.setattr('deepgym.core.check_provider', lambda provider: None)
+    monkeypatch.setattr('deepgym.sandboxes.sandbox_class', lambda p: lambda *a, **kw: next(boxes))
+    grade_result = DeepGym(mode='modal').run(env, 'true')
+    assert grade_result.passed and env.harbor_task.artifacts == ()
+    assert grade_result.metrics['grading_mode'] == ('artifacts' if separate else 'workdir')
+    assert any('tar -C /app' in c for c in agent.commands) is not separate
+    assert any('tar -xzpf' in c for c in grader.commands) is not separate
+    assert agent.deleted and grader.deleted
 
 
 @pytest.mark.parametrize('provider', ['e2b', 'modal'])
@@ -111,18 +140,6 @@ def test_public_network_is_one_sandbox_only(monkeypatch: pytest.MonkeyPatch, pro
     assert created.get('block_network', True) is True
     with pytest.raises(IncompatibleTaskError):
         open_sandbox(provider, egress=('api.example.com',), internet=True)
-
-
-def test_cloud_opt_in_does_not_enable_other_backends(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv('DEEPGYM_HARBOR_AGENT_INTERNET', '1')
-    config = '[environment]\nallow_internet=true\ndocker_image="fixture"'
-    env = HarborEnvironment.from_dir(task_folder(tmp_path, config))
-    client = DeepGym(mode='local')
-    boxes = _FakeClient()
-    monkeypatch.setattr(client, 'open_sandbox', boxes.open_sandbox)
-    assert client.run(env, 'true').passed
 
 
 def test_console_traces_the_message_it_sends(
@@ -149,9 +166,14 @@ def test_console_traces_the_message_it_sends(
     assert prompt.startswith(env.task.rstrip())
     assert trace.steps[0].messages[0].content == prompt
     assert trace.steps[0].action.content == 'true' and trace.result.passed
+    assert trace.provenance.harbor and trace.provenance.harbor.model_dump(exclude_none=True) == {
+        'agent_user': 'dgagent',
+        'agent_network': False,
+        'process_context': 'sandbox',
+    }
 
 
-@pytest.mark.usefixtures('snapshot_service')
+@pytest.mark.usefixtures('service')
 def test_full_snapshot_mode_survives_trace_replay_and_export(tmp_path: Path) -> None:
     task = _task(tmp_path)
     client = DeepGym(mode='e2b')
@@ -186,7 +208,6 @@ def test_agent_failure_keeps_its_network_record_without_a_grader(
         'workdir="/app"\ndocker_image="fixture"'
     )
     env = HarborEnvironment.from_dir(task_folder(tmp_path, config))
-    monkeypatch.setenv('DEEPGYM_HARBOR_AGENT_INTERNET', '1')
     monkeypatch.setattr('deepgym.core.check_provider', lambda _: None)
     box = _box(('base64 /opt', 'invalid!'), blocked=False)
 
@@ -196,7 +217,13 @@ def test_agent_failure_keeps_its_network_record_without_a_grader(
 
     monkeypatch.setattr('deepgym.sandboxes.sandbox_class', lambda p: create)
     result = DeepGym(mode='e2b').run(env, 'true')
-    assert not result.passed and result.metrics == {'agent_network': True}
+    assert not result.passed and result.metrics == {
+        'agent_network': True,
+        'agent_user': 'root',
+        'process_context': 'vm',
+        'failure_phase': 'archive',
+        'failure_kind': 'SandboxError',
+    }
     assert box.deleted
 
 

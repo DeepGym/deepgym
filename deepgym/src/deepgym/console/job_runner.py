@@ -15,12 +15,13 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 
 from deepgym.agents.base import Budget, TerminationReason, play_episode
-from deepgym.console.job_agents import AGENTS, build_agent, reply
+from deepgym.console.job_agents import AGENTS, build_agent, reply, single_reply
 from deepgym.console.job_store import EpisodeKey, JobStore
 from deepgym.console.runner import elapsed_ms
 from deepgym.console.schemas import JobCreate, JobSummary
 from deepgym.core import DeepGym
 from deepgym.exceptions import error_type_for
+from deepgym.harbor import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment, RunResult
 from deepgym.traces import AgentMeta, Trace, TracedSession, write_trace
 from deepgym.traces.completion import grade_and_trace, single_turn_prompt
@@ -93,9 +94,10 @@ class JobRunner:
         start = time.perf_counter()
         agent = AgentMeta(name=spec.agent, model=spec.model)
         try:
-            if isinstance(env, Environment):
+            if single_reply(env, spec.agent):
                 outcome = self._attempt(key, spec, dg, env, agent)
             else:
+                assert isinstance(env, MultiTurnEnvironment | HarborEnvironment)
                 outcome = self._episode(key, spec, dg, env, agent)
         except Exception as exc:  # Recorded on the episode; the pool would otherwise drop it.
             raised = exc.raised if isinstance(exc, _TracedError) else exc
@@ -109,7 +111,7 @@ class JobRunner:
         key: EpisodeKey,
         spec: JobCreate,
         dg: DeepGym,
-        env: MultiTurnEnvironment,
+        env: MultiTurnEnvironment | HarborEnvironment,
         agent: AgentMeta,
     ) -> Outcome:
         """Drive one traced session with the job's harness, then grade it. Whether it ends

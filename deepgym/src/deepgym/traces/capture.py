@@ -454,6 +454,9 @@ class TracedSession:
                 )
                 raise
             record['action'] = trajectory.steps[-1][1].model_copy(deep=True)
+            if trajectory.harbor != self._provenance.harbor:
+                self._provenance = self._provenance.model_copy(update={'harbor': trajectory.harbor})
+                self._write({'event': 'harbor', 'conditions': trajectory.harbor})
             if isinstance(result, CliExecution) and result.cli_version is not None:
                 self._cli_version(result.cli_version)
             observation = (
@@ -673,6 +676,8 @@ def _trace_from(head: dict, rest: list[object], source: str) -> Trace:
                 steps.append(event['step'])
             case 'agent_version':
                 fields['provenance']['agent']['version'] = event['version']
+            case 'harbor':
+                fields['provenance']['harbor'] = event['conditions']
             case 'served_models':
                 fields['provenance']['agent']['served_models'] = event['models']
             case 'result':
@@ -748,6 +753,8 @@ def read_summary(path: Path) -> TraceSummary:
                 pass
             case 'agent_version':
                 provenance['agent']['version'] = event['version']
+            case 'harbor':
+                provenance['harbor'] = event['conditions']
             case 'served_models':
                 provenance['agent']['served_models'] = event['models']
             case 'result':

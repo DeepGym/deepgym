@@ -141,6 +141,9 @@ class Local(_Shell):
     """The run's sandbox on this machine: commands run in its shell, files land on its disk.
     *ended* keeps the failure a relay ended the run with."""
 
+    cli_internet = False
+    cli_web_search = False
+
     def __init__(self, seconds: float = 0) -> None:
         self._sandbox = Disk(seconds)
         self.ended: SandboxError | None = None

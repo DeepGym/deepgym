@@ -6,8 +6,20 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from deepgym.console.deps import JobRunnerDep, JobStoreDep, RunnerDep
 from deepgym.console.environments import load_or_404
-from deepgym.console.job_agents import agent_options, misfit, provider_statuses, unavailable
-from deepgym.console.schemas import JobCreate, JobDetail, JobPage, JobProviders, JobSummary
+from deepgym.console.job_agents import (
+    agent_options,
+    check_harbor_job,
+    misfit,
+    provider_statuses,
+    unavailable,
+)
+from deepgym.console.schemas import (
+    JobCreate,
+    JobDetail,
+    JobPage,
+    JobProviders,
+    JobSummary,
+)
 from deepgym.exceptions import DeepGymError
 from deepgym.labels import SQLITE_MAX_INT
 
@@ -25,9 +37,16 @@ def start_job(body: JobCreate, runner: RunnerDep, job_runner: JobRunnerDep) -> J
     try:
         dg = runner.client(body.mode)
         runner.check_allowed(dg, custom_code=True)
+        envs = [(name, load_or_404(name)) for name in body.environments]
+        check_harbor_job(
+            (env for _, env in envs),
+            body.agent,
+            dg.backend,
+            strict=dg.strict,
+            allow_model_credentials=body.allow_model_credentials,
+        )
     except DeepGymError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    envs = [(name, load_or_404(name)) for name in body.environments]
     misfits = [why for name, env in envs if (why := misfit(name, env, body.agent))]
     if misfits:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='; '.join(misfits))

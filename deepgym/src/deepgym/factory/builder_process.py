@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 # Once the CLI's group is dead, its output pipe closes at once. Only a process that left
@@ -51,10 +52,13 @@ def run_cli(
     *,
     headless: bool,
     on_line: Callable[[str], None] | None = None,
+    while_running: AbstractContextManager[object] = contextlib.nullcontext(),
 ) -> subprocess.CompletedProcess[str]:
     """Run *argv* as a new process group and kill that group once the CLI itself exits.
 
     Each line a headless CLI prints on stdout goes to *on_line* as it arrives.
+    *while_running* is entered just before the CLI starts and left once its group is dead,
+    while the stop signals below are taken: none of them ends the builder at once in between.
 
     A headless CLI gets its own session and its stdout is captured. An interactive one keeps
     the terminal: its group becomes the foreground group, as a shell would make it, and the
@@ -85,41 +89,42 @@ def run_cli(
     for stop in stops:
         signal.signal(stop, lambda number, _frame: held.append(number))
     try:
-        process = subprocess.Popen(
-            argv,
-            cwd=cwd,
-            env=env,
-            stdin=subprocess.DEVNULL if headless else None,
-            stdout=subprocess.PIPE if headless else None,
-            encoding='utf-8',
-            errors='replace',
-            start_new_session=headless,
-            preexec_fn=None if headless else own_group,
-        )
-        output: list[str] = []
+        with while_running:
+            process = subprocess.Popen(
+                argv,
+                cwd=cwd,
+                env=env,
+                stdin=subprocess.DEVNULL if headless else None,
+                stdout=subprocess.PIPE if headless else None,
+                encoding='utf-8',
+                errors='replace',
+                start_new_session=headless,
+                preexec_fn=None if headless else own_group,
+            )
+            output: list[str] = []
 
-        def read() -> None:
-            for line in process.stdout or ():
-                output.append(line)
-                if on_line is not None:
-                    on_line(line)
+            def read() -> None:
+                for line in process.stdout or ():
+                    output.append(line)
+                    if on_line is not None:
+                        on_line(line)
 
-        reader = threading.Thread(target=read, daemon=True)
-        reader.start()
-        try:
-            for stop in stops:
-                signal.signal(stop, signal.default_int_handler)
-            if held:
-                raise KeyboardInterrupt
-            process.wait()
-        finally:
-            # The kernel keeps a group's id from new processes while any member lives, and
-            # gives out ids in sequence, so the kill reaches only processes the CLI left.
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(process.pid, signal.SIGKILL)
-            code = process.wait()  # Reaps the CLI if an interrupt cut the first wait short.
-            if terminal is not None:
-                _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
+            reader = threading.Thread(target=read, daemon=True)
+            reader.start()
+            try:
+                for stop in stops:
+                    signal.signal(stop, signal.default_int_handler)
+                if held:
+                    raise KeyboardInterrupt
+                process.wait()
+            finally:
+                # The kernel keeps a group's id from new processes while any member lives, and
+                # gives out ids in sequence, so the kill reaches only processes the CLI left.
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                code = process.wait()  # Reaps the CLI if an interrupt cut the first wait short.
+                if terminal is not None:
+                    _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
     finally:
         for stop, handler in previous.items():
             signal.signal(stop, handler)

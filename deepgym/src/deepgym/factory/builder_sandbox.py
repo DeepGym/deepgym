@@ -8,6 +8,7 @@ the provider key. A CLI, or a build mode of one, that cannot be held to that is 
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,10 +16,15 @@ from types import MappingProxyType
 from typing import Literal, get_args
 from urllib.parse import urlsplit
 
+from deepgym.cli_codex_login import codex_home, toml_value
 from deepgym.factory.builder_git import DENIED, ENV, IDENTITY, allowed_git
 
 AgentName = Literal['claude', 'codex']
 _CODEX_PROFILE = 'deepgym_build'
+# Codex reads a permission entry as a glob when it has one of * ? [ ] in it, and in a glob
+# { } and a backslash are special too (Codex 0.177.1).
+_GLOB = re.compile(r'[*?\[\]]')
+_GLOB_CHARACTER = re.compile(r'([\\\[\]{}*?])')
 # The variables Codex passes its shell commands: authoring_env sets each one.
 _CODEX_SHELL = [
     *('PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'GIT_CEILING_DIRECTORIES'),
@@ -96,29 +102,44 @@ def check_source(agent: str, source: str) -> None:
 
 
 def sandbox_args(
-    agent: AgentName, source: str, mode: str, history: Path | None, headless: bool
+    agent: AgentName, source: str, mode: str, history: Path | None, headless: bool, home: Path
 ) -> list[str]:
     """Allow workspace edits, source inspection and workspace-scoped QA requests.
 
     Claude Code gets the same sandbox in both build modes. Headless, it refuses a command
     these arguments do not allow. In a terminal it asks the person there, and a command they
-    approve still runs in the sandbox.
+    approve still runs in the sandbox. *home* is the CLI's own home.
     """
     host = urlsplit(source).hostname  # None for a local source.
     if agent == 'codex':
-        return _codex_args(host)
+        return _codex_args(host, home)
     return _claude_args(source, host, mode, history, headless)
 
 
-def _codex_args(host: str | None) -> list[str]:
-    """A permission profile: the workspace is the only writable root, *host* the only peer."""
+def _codex_args(host: str | None, home: Path) -> list[str]:
+    """A permission profile: the workspace is the only writable root, *host* the only peer,
+    and no command reads a build's login copy or the host Codex's own home."""
     # Codex's own model traffic is not sandboxed; its shell reaches only the source host.
-    network = (
-        f'{{enabled=true,mode="full",allow_local_binding=false,'
-        f'domains={{{json.dumps(host)}="allow"}}}}'
+    network: dict[str, object] = (
+        {'enabled': True, 'mode': 'full', 'allow_local_binding': False, 'domains': {host: 'allow'}}
         if host
-        else '{enabled=false}'
+        else {'enabled': False}
     )
+    # The CLI reads its login itself. Its commands read neither the copy in *home*, nor that of
+    # another build in the same builds folder, nor the host Codex's own home. authoring_env
+    # points TMPDIR into the workspace, which leaves it the only writable root.
+    # A folder entry that is a glob matches the folder alone, so its files need /**. Only
+    # then: on Linux, Codex expands a deny glob to the files there before each command, and
+    # stops past 8192 of them.
+    host_home = codex_home(os.environ)
+    codex = _as_glob(host_home)
+    denied = (
+        _as_glob(home / 'auth.json'),
+        f'{_in_glob(home.parent.parent)}/*/home/auth.json',
+        codex,
+        *([f'{codex}/**'] if codex != str(host_home) else []),
+    )
+    filesystem = {':slash_tmp': 'read'} | dict.fromkeys(denied, 'deny')
     return [
         'exec',
         '--json',
@@ -126,20 +147,24 @@ def _codex_args(host: str | None) -> list[str]:
         # The user's own config and command rules could each widen the profile below.
         '--ignore-user-config',
         '--ignore-rules',
+        # With a ChatGPT login, Codex's apps add an MCP server, codex_apps, that the profile
+        # below does not cover, and Codex lists the account's installed plugins at start.
+        '-c',
+        'features.apps=false',
+        '-c',
+        'features.plugins=false',
         '-c',
         f'default_permissions="{_CODEX_PROFILE}"',
         '-c',
         f'permissions.{_CODEX_PROFILE}.extends=":workspace"',
-        # authoring_env points TMPDIR into the workspace, which leaves it the only
-        # writable root.
         '-c',
-        f'permissions.{_CODEX_PROFILE}.filesystem={{":slash_tmp"="read"}}',
+        f'permissions.{_CODEX_PROFILE}.filesystem={toml_value(filesystem)}',
         '-c',
-        f'permissions.{_CODEX_PROFILE}.network={network}',
+        f'permissions.{_CODEX_PROFILE}.network={toml_value(network)}',
         '-c',
         'features.network_proxy=true',
         '-c',
-        f'shell_environment_policy.include_only={json.dumps(_CODEX_SHELL, separators=(",", ":"))}',
+        f'shell_environment_policy.include_only={toml_value(_CODEX_SHELL)}',
         # A login shell would put the system's /etc/paths, such as /usr/local/bin, ahead of
         # the build's launchers on the agent's PATH (seen with Codex 0.177.1 on macOS).
         '-c',
@@ -148,6 +173,19 @@ def _codex_args(host: str | None) -> list[str]:
         '-c',
         'project_root_markers=[]',
     ]
+
+
+def _as_glob(path: Path) -> str:
+    """*path* as a Codex permission entry. With none of * ? [ ] in it, it stays as it is, and
+    Codex reads it as *path* and, for a folder, everything under it. Else it is a glob that
+    matches *path* alone: see _in_glob."""
+    return _in_glob(path) if _GLOB.search(str(path)) else str(path)
+
+
+def _in_glob(path: Path) -> str:
+    """*path* as part of a Codex glob: each character a glob reads in a special way becomes a
+    class of that one character."""
+    return _GLOB_CHARACTER.sub(r'[\1]', str(path))
 
 
 def _source_rules(source: str, host: str | None) -> list[str]:

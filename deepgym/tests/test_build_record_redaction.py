@@ -10,7 +10,7 @@ import pytest
 
 from deepgym.cli import main
 from deepgym.factory.build_store import BuildLog, build_file, load_build, load_builds
-from deepgym.factory.builder_credentials import trace_scrubber
+from deepgym.factory.builder_credentials import HostCredential, trace_scrubber
 from deepgym.qa.report import QACheck, QAReport
 from deepgym.redaction import MARK
 from tests import test_builder
@@ -53,7 +53,8 @@ def test_a_record_keeps_what_the_gate_and_an_error_said_redacted(
 
 def test_only_what_the_agent_the_gate_or_an_error_wrote_is_redacted(builds_dir: Path) -> None:
     # The build hides its source's query values wherever they show, short ones as written.
-    scrub = trace_scrubber('https://example.com/repo?gym=ledger&since=2026&state=fail&by=name', {})
+    source = 'https://example.com/repo?gym=ledger&since=2026&state=fail&by=name'
+    scrub = trace_scrubber(source, HostCredential({}, {}, frozenset()))
     gym = {'gym': 'ledger', 'gym_path': '/work/ledger-gym-1/envs/ledger'}
     record = a_record(workspace='/work/ledger', error='ledger said fail', **gym)
     with BuildLog.start(record, scrub) as log:

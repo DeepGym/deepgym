@@ -283,6 +283,24 @@ def load_builds(directory: Path) -> list[BuildRecord]:
     return sorted(records, key=lambda record: (record.started_at, record.id), reverse=True)
 
 
+def left_in_homes(directory: Path, name: str) -> list[Path]:
+    """Return each file *name* in the agent home of a build in *directory* that has ended: no
+    living process holds its lock. Only a regular file in a build's own home counts: one that
+    is a link, or sits in a home or build folder that is one, or is not a file, is logged and
+    left out, as the build did not write it."""
+    left = []
+    for path in directory.glob(f'*/home/{name}'):
+        if not _ID.fullmatch(build_id := path.parent.parent.name):
+            continue
+        if any(os.path.islink(part) for part in (path.parent.parent, path.parent, path)):
+            logger.warning('Skipping %s: it, its home or its build folder is a link', path)
+        elif not os.path.isfile(path):
+            logger.warning('Skipping %s: it is not a file', path)
+        elif not _held(build_file(directory, build_id, '.lock')):
+            left.append(path)
+    return left
+
+
 def read_events(directory: Path, build_id: str) -> list[dict[str, JsonValue]]:
     """Return the session of a headless build so far: every whole line of it, in order."""
     try:

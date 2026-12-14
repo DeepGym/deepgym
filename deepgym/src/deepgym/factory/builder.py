@@ -14,7 +14,13 @@ from urllib.parse import urlsplit
 from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.factory.build_record import EXIT_INTERRUPTED, BuildRecord
 from deepgym.factory.build_store import BuildLog, new_build_id
-from deepgym.factory.builder_credentials import authoring_env, host_credential, trace_scrubber
+from deepgym.factory.builder_credentials import (
+    authoring_env,
+    host_credential,
+    remove_left_logins,
+    signed_in,
+    trace_scrubber,
+)
 from deepgym.factory.builder_gate import deliver, gate_build
 from deepgym.factory.builder_git import git_prompt, source_history
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
@@ -145,6 +151,7 @@ def build(
     if not binary:
         raise ValueError(f'{executable} is not on PATH. Install and sign in to the CLI first.')
     credential = host_credential(agent)
+    remove_left_logins()
     build_id = new_build_id()
     workspace = _workspace(source, out)
     print(f'Workspace: {workspace}', flush=True)
@@ -169,7 +176,8 @@ def build(
         started_at=datetime.now(timezone.utc),
     )
     with BuildLog.start(record, scrub) as log:
-        child_env = authoring_env(agent, workspace, log.agent_home(), credential, binary)
+        home = log.agent_home()
+        child_env = authoring_env(agent, workspace, home, credential.env, binary)
         session = Session(log, scrub) if headless else None
         # The history copy lives only while the CLI runs. The sandboxed CLI cannot reach a QA
         # backend, so in both modes its QA requests go to this process through the channel.
@@ -189,7 +197,7 @@ def build(
                 )
             argv = [
                 str(Path(binary).absolute()),
-                *sandbox_args(agent, source, mode, history, headless),
+                *sandbox_args(agent, source, mode, history, headless, home),
             ]
             if agent == 'claude':
                 argv.extend(['--effort', 'max'])
@@ -199,7 +207,15 @@ def build(
             started = datetime.now(timezone.utc)
             child_env['DEEPGYM_BUILD_CHANNEL'] = channel
             on_line = session.line if session else None
-            result = run_cli(argv, workspace, child_env, headless=headless, on_line=on_line)
+            # A login file is written last, and kept only while the CLI runs.
+            result = run_cli(
+                argv,
+                workspace,
+                child_env,
+                headless=headless,
+                on_line=on_line,
+                while_running=signed_in(home, credential),
+            )
         if session:
             session.store(result, started, prompt, source, guide)
         if result.returncode in _INTERRUPTED_EXITS:
@@ -207,7 +223,8 @@ def build(
             # so its ending on an interrupt is the build being stopped.
             raise KeyboardInterrupt
         if result.returncode:
-            raise ValueError(f'{agent} exited with code {result.returncode}. QA did not run.')
+            ending = f'{agent} exited with code {result.returncode}. QA did not run.'
+            raise ValueError(' '.join(filter(None, (ending, credential.renew))))
         gym = _only_gym(envs)
         log.update(gym=gym.name)
         delivered = deliver(workspace, gym.name)

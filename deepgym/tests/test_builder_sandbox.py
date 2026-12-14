@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import time
+from itertools import pairwise
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -25,11 +26,35 @@ def test_claude_code_may_read_a_local_source_and_nothing_else_outside(tmp_path: 
 
     record = tmp_path / 'records.jsonl'
     record.write_text('{}\n')
+    home = tmp_path / 'home'
     for source, rule in ((tmp_path, f'Read(/{tmp_path}/**)'), (record, f'Read(/{record})')):
-        claude = sandbox_args('claude', str(source), 'docker', None, headless=True)
+        claude = sandbox_args('claude', str(source), 'docker', None, headless=True, home=home)
         rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
         # One rule names the source, and it lets the file tools read it. Nothing writes it.
         assert [r for r in rules if not r.startswith(('Bash(deepgym ', 'Edit(./'))] == [rule]
+
+
+@pytest.mark.parametrize('named', [True, False], ids=['CODEX_HOME', '~/.codex'])
+def test_codex_commands_cannot_read_a_codex_login(
+    named: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither the login copy in the CLI's home, nor that of another build, nor the host
+    Codex's own home (checked with the real `codex sandbox`). The CLI reads its login itself,
+    outside the sandbox."""
+    from deepgym.factory.builder_sandbox import sandbox_args
+
+    host = tmp_path / ('codex-home' if named else '.codex')
+    if named:
+        monkeypatch.setenv('CODEX_HOME', str(host))
+    home = tmp_path / 'builds' / ('0' * 32) / 'home'
+
+    args = sandbox_args('codex', str(tmp_path / 'source'), 'docker', None, headless=True, home=home)
+
+    others = home.parent.parent / '*' / 'home' / 'auth.json'
+    denied = f'"{home}/auth.json" = "deny", "{others}" = "deny", "{host}" = "deny"'
+    assert f'permissions.deepgym_build.filesystem={{":slash_tmp" = "read", {denied}}}' in args
+    # With a ChatGPT login, Codex's apps would add an MCP server the profile does not cover.
+    assert ('-c', 'features.apps=false') in pairwise(args)
 
 
 def test_claude_code_gets_the_same_sandbox_in_both_build_modes(

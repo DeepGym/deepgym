@@ -89,7 +89,8 @@ def _snapshot(home: Path) -> dict[str, tuple[int, bytes]]:
 def _build_env(agent: str, source: Path, tmp_path: Path, headless: bool = True) -> dict:
     """Run a build with the installed stand-in, which exits 17, and return the CLI's env."""
     workspace = tmp_path / 'output'
-    with pytest.raises(ValueError, match='exited with code 17'):  # The CLI ran.
+    # The CLI ran, and with no login to renew the error ends there.
+    with pytest.raises(ValueError, match=r'exited with code 17\. QA did not run\.$'):
         build(str(source), agent, workspace, headless=headless, mode='docker')
     return json.loads((workspace / 'env.json').read_text())
 
@@ -249,31 +250,26 @@ def test_a_codex_build_takes_the_key_the_host_codex_signed_in_with(
 
 
 @pytest.mark.parametrize(
-    ('agent', 'login'),
+    ('agent', 'refusal'),
     [
-        ('claude', None),
-        ('codex', None),
-        ('codex', {'tokens': {'access_token': 'a', 'refresh_token': 'r', 'id_token': 'i'}}),
+        ('claude', "cannot use the host's Claude Code login"),
+        ('codex', "cannot use the host's Codex login"),
     ],
 )
 def test_a_build_with_no_host_credential_it_can_pass_stops_before_anything_starts(
     agent: str,
-    login: dict[str, object] | None,
+    refusal: str,
     tmp_path: Path,
     source: Path,
     monkeypatch: pytest.MonkeyPatch,
     builds_dir: Path,
 ) -> None:
-    """No login at all, or Codex's ChatGPT login, whose refresh token the host's Codex needs."""
+    """No login at all. An expired ChatGPT login is in test_builder_chatgpt_login.py."""
     _install(agent, source, 'crash', tmp_path, monkeypatch)
     monkeypatch.delenv('ANTHROPIC_API_KEY')
     monkeypatch.delenv('CODEX_API_KEY')
-    if login:
-        (tmp_path / '.codex').mkdir()
-        (tmp_path / '.codex/auth.json').write_text(json.dumps(login))
     workspace = tmp_path / 'output'
 
-    refusal = "cannot use the host's Claude Code login" if agent == 'claude' else 'ChatGPT login'
     with pytest.raises(ValueError, match=refusal):
         build(str(source), agent, workspace, headless=True, mode='docker')
 

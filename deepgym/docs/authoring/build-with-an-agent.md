@@ -99,10 +99,11 @@ read `verifier.py` before running `deepgym qa --approve`.
 
 The builder starts a CLI only in a sandbox the agent cannot widen: writes stay in the
 workspace, its shell reaches the source host at most, and the commands it runs never get
-the provider key. The CLI starts in the new workspace. DeepGym passes ordinary runtime
-settings and the credential your own CLI calls its model with (see [Agent home](#agent-home)).
-Neither sandbox limits what a command can read, so run in an account whose readable files
-the agent may inspect.
+the provider key in their environment. The CLI starts in the new workspace. DeepGym passes
+ordinary runtime settings and the credential your own CLI calls its model with (see
+[Agent home](#agent-home)). Apart from a Codex build, whose commands cannot read its login
+copy or your own Codex home, neither sandbox limits what a command can read, so run in an
+account whose readable files the agent may inspect.
 
 #### Agent home
 
@@ -144,7 +145,9 @@ builder <builder@deepgym.invalid>`. The builder sets that identity and `GIT_CONF
 and `GIT_CONFIG_GLOBAL`, and writes the identity and an empty `credential.helper` to
 `<id>/home/.gitconfig` for Claude Code, which drops `GIT_CONFIG_GLOBAL` from its commands.
 
-Your CLI's credential reaches the CLI in its environment, never in a file in the workspace.
+Your CLI's credential is never in a file in the workspace. The CLI gets it in its
+environment, or, for a Codex ChatGPT login, as a file in the build's own home without its
+refresh token, deleted when the build ends.
 For Claude Code it is the one your own Claude Code would use: `ANTHROPIC_AUTH_TOKEN` or
 `ANTHROPIC_API_KEY`, else `CLAUDE_CODE_OAUTH_TOKEN`, else your stored login, with
 `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS`, from your environment or your user
@@ -174,9 +177,25 @@ past its expiry stops with an authentication error. For a long build, set
 `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or an API key. In a terminal, Claude Code
 starts as on a first run, so it may ask you to choose a theme and to approve an
 `ANTHROPIC_API_KEY`. For Codex it is an OpenAI API key, as `CODEX_API_KEY`: your
-`CODEX_API_KEY` or `OPENAI_API_KEY`, else the key your Codex signed in with. A Codex build
-cannot use a ChatGPT login, whose refresh token works once: a build that renewed it would sign
-your own Codex out. The build stops before it starts when there is no credential it can pass.
+`CODEX_API_KEY` or `OPENAI_API_KEY`, else the key your Codex signed in with. Else it is your
+Codex's ChatGPT login: the build's Codex gets a copy of its mode, tokens, account id and last
+renewal time as `auth.json` in its home, readable by you only. Nothing else in your
+`auth.json` is copied. The copy is written just before the CLI starts and deleted when the
+CLI exits, also when you stop the build. A build that was killed cannot delete it, nor one
+you stop while it deletes it, so the next build deletes it when it starts. It checks that
+the copy, its home and its build folder are not links, then deletes the copy without
+following a link there; a copy it cannot delete is logged and stops no build.
+The agent's commands cannot read the copy, that of another build in the same builds
+folder, or your own Codex home (checked with Codex 0.177.1 on macOS). On Linux, a pattern
+such as `<builds>/*/home/auth.json` covers only the files that exist when a command
+starts, so a command still running when another build writes its copy can read that copy.
+The copy has no refresh token. Codex renews the login with
+that token and each one works once, so a build that renewed it would sign your own Codex
+out. The copy works until its access token expires or is revoked. Then run `codex login`,
+or set `OPENAI_API_KEY` for builds: a build stops before it starts when the token has
+expired or its expiry cannot be read, and when the CLI exits with an error the build says
+what to do if the login was refused. The build stops before it starts when there is no
+credential it can pass.
 
 - **Claude Code** gets the same sandbox in a terminal and headless. It starts without
   your user, project and local settings, so their hooks, permission rules and MCP
@@ -223,7 +242,15 @@ your own Codex out. The build stops before it starts when there is no credential
   one opened the sandbox when we tried it: a command your rules allow ran with no
   sandbox, a config table added a writable folder, and an MCP server started outside
   the sandbox. A command you approve there runs with no sandbox too. The headless
-  command leaves your config and rules out. It uses a permission profile that makes
+  command leaves your config and rules out, and turns off Codex's apps, which with a
+  ChatGPT login add an MCP server, `codex_apps`, to the session, and its plugins, which
+  it would list from the account at start. Its commands cannot read the login copy in the
+  CLI's home or in the home of another build in the same builds folder, or your own Codex
+  home (`CODEX_HOME`, else `~/.codex`; checked with Codex 0.177.1 on macOS, see
+  [Agent home](#agent-home) for Linux). A Codex home with `*`, `?`, `[` or `]` in its path
+  is denied as a pattern, which Codex on Linux expands before each command and refuses past
+  8192 files: with a larger such home, every command of the build fails before it reads
+  anything. It uses a permission profile that makes
   the workspace its only writable root; its temporary directory is the workspace's
   `.tmp`. Its shell has no network for a local source. For an HTTP(S) source, Codex's
   network proxy allows only the source host. Of the builder's variables, its shell gets

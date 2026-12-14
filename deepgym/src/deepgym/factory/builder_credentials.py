@@ -1,19 +1,25 @@
 """Give the authoring CLI a home of its own and the host's login, and keep both out of traces."""
 
+import logging
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote, unquote_plus, urlsplit
 
 from deepgym.cli_claude_login import claude_credential, claude_env
-from deepgym.cli_codex_login import codex_home, openai_key
+from deepgym.cli_codex_login import chatgpt_login, codex_home, openai_key
+from deepgym.factory.build_store import builds_dir, left_in_homes
 from deepgym.factory.builder_git import ENV as GIT_ENV
 from deepgym.factory.builder_git import IDENTITY as GIT_IDENTITY
 from deepgym.factory.builder_git import write_config
 from deepgym.factory.builder_path import search_path
 from deepgym.qa.report import QA_DIR_ENV
 from deepgym.redaction import MIN_STREAM, Scrub, redactor
+
+logger = logging.getLogger(__name__)
 
 _RUNTIME = (
     'SHELL',
@@ -84,42 +90,56 @@ _VERTEX = (
     'CLOUD_ML_REGION',
     'GOOGLE_APPLICATION_CREDENTIALS',
 )
+# The Claude Code variables whose values a trace hides.
 _KEYS = (
     'ANTHROPIC_API_KEY',
     'ANTHROPIC_AUTH_TOKEN',
     'ANTHROPIC_CUSTOM_HEADERS',
     'CLAUDE_CODE_OAUTH_TOKEN',
-    'CODEX_API_KEY',
-    'OPENAI_API_KEY',
+)
+_RENEW = (
+    "It signed in with a copy of Codex's saved ChatGPT login on this machine, which it cannot "
+    'renew. If that login was refused, it is expired or revoked: run `codex login`, or set '
+    'OPENAI_API_KEY for builds.'
 )
 TMP_DIR = '.tmp'
 """The folder at the top of a Codex build's workspace that holds its temporary files."""
+_LOGIN = 'auth.json'
+"""The file in a Codex home that holds its login."""
 
 
-def host_credential(agent: Literal['claude', 'codex']) -> dict[str, str]:
-    """Return the host CLI's own login or key as the variables that CLI reads it from.
+@dataclass(frozen=True)
+class HostCredential:
+    """The host CLI's login, as the authoring CLI reads it."""
+
+    env: Mapping[str, str]
+    """The variables that carry it."""
+    files: Mapping[str, str]
+    """The text of each file that carries it, by name in the CLI's home."""
+    secrets: frozenset[str]
+    """Every value in it a trace must not show."""
+    renew: str = ''
+    """What to do when the model API refuses it, for a login the CLI cannot renew."""
+
+
+def host_credential(agent: Literal['claude', 'codex']) -> HostCredential:
+    """Return the credential the host's own CLI would call its model with.
 
     The authoring CLI starts in a home of its own, where the host's stored login is not, so
-    the builder passes the credential the host's CLI would call its model with: for Claude
-    Code its Vertex settings, else its credential with its base URL and custom headers.
+    the builder passes it on: in variables (for Claude Code its Vertex settings, else its
+    credential with its base URL and custom headers), or for Codex's ChatGPT login in a copy
+    of its ``auth.json`` (see :func:`~deepgym.cli_codex_login.chatgpt_login`).
 
     Raises:
         ValueError: If the host has no credential the builder can pass.
     """
     if agent == 'codex':
-        try:
-            return {'CODEX_API_KEY': openai_key(os.environ, codex_home(os.environ))}
-        except ValueError as exc:
-            raise ValueError(
-                "A Codex build needs the host's OpenAI API key: set CODEX_API_KEY or "
-                'OPENAI_API_KEY, or sign Codex in with the key. It cannot use a ChatGPT login, '
-                'whose refresh token works once: a build that renewed it would sign your own '
-                'Codex out'
-            ) from exc
+        return _codex_credential()
     try:
-        return _claude_variables()
+        env = _claude_variables()
     except ValueError as exc:
         raise ValueError(f"The build cannot use the host's Claude Code login: {exc}") from exc
+    return HostCredential(env, {}, frozenset(_secrets(env)))
 
 
 def _claude_variables() -> dict[str, str]:
@@ -161,6 +181,49 @@ def _vertex(env: Mapping[str, str]) -> dict[str, str]:
     return found
 
 
+def _codex_credential() -> HostCredential:
+    """The host Codex's API key, else its ChatGPT login."""
+    folder = codex_home(os.environ)
+    try:
+        key = openai_key(os.environ, folder)
+    except ValueError:
+        try:
+            auth, secrets = chatgpt_login(folder)
+        except ValueError as exc:
+            raise ValueError(f"The build cannot use the host's Codex login: {exc}") from exc
+        return HostCredential({}, {_LOGIN: auth}, secrets, _RENEW)
+    return HostCredential({'CODEX_API_KEY': key}, {}, frozenset({key}))
+
+
+@contextmanager
+def signed_in(home: Path, credential: HostCredential) -> Iterator[None]:
+    """Keep the *credential*'s files in the CLI's *home*, readable by this user only, while
+    the CLI runs. A file that was there already is left as it was."""
+    written: list[Path] = []
+    try:
+        for name, text in credential.files.items():
+            path = home / name
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            written.append(path)
+            with open(fd, 'w') as file:
+                file.write(text)
+        yield
+    finally:
+        for path in written:
+            path.unlink(missing_ok=True)
+
+
+def remove_left_logins() -> None:
+    """Remove the login copy from the home of every build that has ended. A build removes its
+    own once its CLI exits, but one that was killed (SIGKILL), or stopped while it removed its
+    copy, never could. A copy that cannot be removed is logged, and the build goes on."""
+    for path in left_in_homes(builds_dir(), _LOGIN):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            logger.warning('Could not remove the login copy %s: %s', path, error)
+
+
 def authoring_env(
     agent: Literal['claude', 'codex'],
     workspace: Path,
@@ -197,9 +260,9 @@ def authoring_env(
     return child
 
 
-def trace_scrubber(source: str, credential: Mapping[str, str]) -> Scrub:
+def trace_scrubber(source: str, credential: HostCredential) -> Scrub:
     """Hide the host's credential, the source's query and fragment, and secret-looking values."""
-    secrets = _secrets(credential)
+    secrets = set(credential.secrets)
     url = urlsplit(source)
     clean = source
     if url.scheme in {'http', 'https'}:

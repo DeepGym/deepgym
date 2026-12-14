@@ -1,12 +1,15 @@
-"""Find what the host's own Codex calls its model with, for a host relay run (see
+"""Find what the host's own Codex calls its model with, for a host relay run or a build (see
 :mod:`deepgym.cli_host_login`, which holds what every host relay shares)."""
 
 from __future__ import annotations
 
+import base64
 import json
+import math
 import os
 import re
 import sys
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
@@ -32,6 +35,12 @@ _UNUSED = frozenset({'name', 'base_url', 'env_key_instructions'})
 # the relay's, so the host's own variable names stay out of the sandbox and the trace.
 _RELAY_KEY = 'DEEPGYM_RELAY_KEY'
 _BARE_KEY = re.compile(r'[A-Za-z0-9_-]+')
+# What a build's copy of a ChatGPT login keeps of the host's auth.json: these fields, these
+# tokens and an empty refresh token.
+_KEPT_FIELDS = ('auth_mode', 'last_refresh')
+_KEPT_TOKENS = ('id_token', 'access_token', 'account_id')
+# Only an exp in milliseconds lands more than a century ahead, so such an exp cannot be read.
+_CENTURY = 100 * 365.25 * 24 * 3600
 
 
 def codex_login(
@@ -78,7 +87,7 @@ def _codex_login(api_key: str | None, environ: Mapping[str, str], home: Path | N
     if provider == 'openai':
         upstream = config.get('openai_base_url') or 'https://api.openai.com/v1'
         key = api_key or openai_key(environ, folder)
-        args = ('--config', f'openai_base_url={_toml(ENDPOINT)}')
+        args = ('--config', f'openai_base_url={toml_value(ENDPOINT)}')
         headers = {'authorization': f'Bearer {key}'}
         return relay_for('openai', environ, upstream, headers, {'CODEX_API_KEY': DUMMY}, args, None)
     table = (config.get('model_providers') or {}).get(provider)
@@ -114,16 +123,93 @@ def _codex_login(api_key: str | None, environ: Mapping[str, str], home: Path | N
         '--config',
         'model_provider="deepgym_relay"',
         '--config',
-        f'model_providers.deepgym_relay={_toml(sandbox)}',
+        f'model_providers.deepgym_relay={toml_value(sandbox)}',
     )
     billing = None if headers else 'The host Codex provider signs its calls itself: USD unknown'
     return relay_for('openai', environ, table['base_url'], headers, env, args, billing)
 
 
+def chatgpt_login(codex_home: Path) -> tuple[str, frozenset[str]]:
+    """The host Codex's ChatGPT login as ``auth.json`` text for another Codex home, and every
+    value of it a trace must not show.
+
+    The copy holds the login's mode, tokens, account id and last renewal, and nothing else of
+    the host's file. It has no refresh token. Codex renews the login with it and each one
+    works once, so a second Codex that renewed it would sign the host's Codex out. The copy
+    works until its access token expires.
+
+    Raises:
+        ValueError: If the host's Codex has no ChatGPT login, or its access token expired or
+            has no expiry that can be read.
+    """
+    auth = _auth(codex_home)
+    tokens = auth.get('tokens')
+    access = tokens.get('access_token') if isinstance(tokens, dict) else None
+    if not isinstance(tokens, dict) or not isinstance(access, str) or not access:
+        raise ValueError(
+            'No Codex credential on the host: set CODEX_API_KEY or OPENAI_API_KEY, '
+            'or run `codex login`'
+        )
+    if auth.get('auth_mode') not in (None, 'chatgpt'):
+        raise ValueError(
+            "Codex's saved login on this machine is not a ChatGPT login: run `codex login`, or "
+            'set OPENAI_API_KEY for builds'
+        )
+    expires = _expiry(access)
+    if expires is None:
+        raise ValueError(
+            'Your Codex ChatGPT login cannot be read: run `codex login`, or set OPENAI_API_KEY '
+            'for builds'
+        )
+    if expires <= time.time():
+        raise ValueError(
+            "Codex's saved ChatGPT login on this machine has expired: run `codex login`, or set "
+            'OPENAI_API_KEY for builds'
+        )
+    kept = {name: tokens[name] for name in _KEPT_TOKENS if isinstance(tokens.get(name), str)}
+    copy = {name: auth[name] for name in _KEPT_FIELDS if isinstance(auth.get(name), str)}
+    copy['tokens'] = {**kept, 'refresh_token': ''}
+    # A trace hides every value of the copy, the email in its id_token and the host's refresh
+    # token, which the copy leaves out, but not the mode: hiding the word chatgpt would cut it
+    # from every trace and source that holds it.
+    email = _claims(kept.get('id_token', '')).get('email')
+    held = [*kept.values(), copy.get('last_refresh'), email, tokens.get('refresh_token')]
+    return json.dumps(copy), frozenset(value for value in held if isinstance(value, str) and value)
+
+
+def _expiry(token: str) -> float | None:
+    """When the JWT *token* expires, in seconds since the epoch: its ``exp`` claim when that is
+    a finite number and not a bool, else None."""
+    expires = _claims(token).get('exp')
+    if isinstance(expires, bool) or not isinstance(expires, int | float):
+        return None
+    try:
+        seconds = float(expires)
+    except OverflowError:  # An int too large for a float.
+        return None
+    return seconds if math.isfinite(seconds) and seconds < time.time() + _CENTURY else None
+
+
+def _claims(token: str) -> dict[str, object]:
+    """The claims of the JWT *token*, or none when its payload is not a JSON object in UTF-8."""
+    try:
+        payload = token.split('.')[1]
+        text = base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)).decode('utf-8')
+        claims = json.loads(text)
+    except (IndexError, ValueError, RecursionError):  # binascii and Unicode errors are ValueErrors
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
+def _auth(codex_home: Path) -> dict[str, object]:
+    """The host Codex's ``auth.json``: an API key or a ChatGPT login, or empty."""
+    path = codex_home / 'auth.json'
+    return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+
+
 def openai_key(environ: Mapping[str, str], codex_home: Path) -> str:
     """The host Codex's OpenAI API key: from its environment, else its ``auth.json``."""
-    path = codex_home / 'auth.json'
-    auth = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+    auth = _auth(codex_home)
     for key in (
         environ.get('CODEX_API_KEY'),
         environ.get('OPENAI_API_KEY'),
@@ -140,8 +226,10 @@ def openai_key(environ: Mapping[str, str], codex_home: Path) -> str:
     raise ValueError('No Codex credential on the host: set CODEX_API_KEY or OPENAI_API_KEY')
 
 
-def _toml(value: object) -> str:
-    """Write *value* as TOML, for a Codex ``--config`` option."""
+def toml_value(value: object) -> str:
+    """Write *value* as TOML, for a Codex ``--config`` option. A string keeps each character
+    outside the Basic Multilingual Plane as it is: TOML refuses the surrogate pair JSON would
+    write for it, and Codex then exits."""
     if isinstance(value, bool):
         return 'true' if value else 'false'
     if isinstance(value, int | float):
@@ -149,10 +237,10 @@ def _toml(value: object) -> str:
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, list):
-        return f'[{", ".join(map(_toml, value))}]'
+        return f'[{", ".join(map(toml_value, value))}]'
     if isinstance(value, dict):
         items = (
-            f'{key if _BARE_KEY.fullmatch(key) else _toml(key)} = {_toml(item)}'
+            f'{key if _BARE_KEY.fullmatch(key) else toml_value(key)} = {toml_value(item)}'
             for key, item in value.items()
         )
         return f'{{{", ".join(items)}}}'

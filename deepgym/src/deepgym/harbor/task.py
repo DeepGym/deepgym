@@ -35,6 +35,7 @@ from pydantic import (
     model_validator,
 )
 
+from deepgym.folder_links import refuse_link_outside
 from deepgym.harbor.resources import ResourceTable
 from deepgym.models import fingerprinting
 from deepgym.sandboxes.protocol import SandboxResources
@@ -518,10 +519,8 @@ def _read(task_dir: Path, rel: str) -> bytes:
 
     A dataset is untrusted: a link to a host file would carry it into a sandbox or a prompt.
     """
-    path = task_dir / rel
-    if not path.resolve().is_relative_to(task_dir.resolve()):
-        raise ValueError(f'{rel} links outside the task folder')
-    return path.read_bytes()
+    refuse_link_outside(task_dir, rel)
+    return (task_dir / rel).read_bytes()
 
 
 def _read_tree(task_dir: Path, rel: str) -> dict[str, bytes]:

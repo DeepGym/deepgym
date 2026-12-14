@@ -30,6 +30,11 @@ itself is the `longest_run` example until you rewrite it. `--dir` picks the pare
 | `metadata.json` | A JSON object: name, type, difficulty, tags and the `support_files` (a list of files or folders) the verifier imports or reads. Unknown keys are rejected. A file that is not an object, or whose `support_files` is not a list of strings, does not load: the error names the file. |
 | `controls/` | Put right answers in `must_pass/` and ordinary wrong answers in `must_fail/`. When heuristic attacks are skipped, QA needs a qualifying zero-reward shortcut in `must_zero/`. See [controls](qa-gate.md#controls). |
 
+`task.md`, `verifier.py`, `metadata.json` and the reference solution may be links to other
+files in the folder. A link that leads outside the folder stops the gym from loading; copy
+the file in instead. The same holds for a computer-use gym's `_checks.py`, which is read
+from the folder that holds the gym: it may not link outside that folder.
+
 How to write the verifier itself, and what it may and may not do with the solution, is
 in [verifiers](verifiers.md).
 

@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from string import Template
 
 from deepgym.computer_use import ComputerUseEnvironment
+from deepgym.folder_links import refuse_link_outside
 from deepgym.json_reading import read_json
 from deepgym.models import (
     DIFFICULTIES,
@@ -330,12 +331,10 @@ def _read_files(root: Path) -> dict[str, str | bytes]:
         ValueError: If a file links outside *root*: whatever it points at would be
             staged into the session as the env's own file.
     """
-    real = root.resolve()
     files: dict[str, str | bytes] = {}
     for rel in _walk_files(root):
+        refuse_link_outside(root, rel)
         path = root / rel
-        if not path.resolve().is_relative_to(real):
-            raise ValueError(f'{rel} links outside {root.name}; copy the file in')
         data = path.read_bytes()
         try:
             content = data if b'\0' in data else path.read_text(encoding='utf-8')
@@ -451,8 +450,9 @@ def _load_computer_use_env(env_dir: Path, metadata: dict, variant: int) -> Compu
     time. ``$name`` placeholders in task.md are filled from the same params.
 
     Raises:
-        ValueError: If variants.json is not a list of JSON objects, or *variant* is out of
-            range.
+        ValueError: If variants.json is not a list of JSON objects, *variant* is out of
+            range, or a file links outside its folder: ``_checks.py`` outside the folder
+            that holds *env_dir*.
     """
     variants_path = env_dir / 'variants.json'
     variants = _read_json(variants_path) if variants_path.exists() else [{}]
@@ -463,6 +463,7 @@ def _load_computer_use_env(env_dir: Path, metadata: dict, variant: int) -> Compu
     params = variants[variant]
     kept = _kept_from_agent(env_dir, _COMPUTER_USE_SPEC_FILES)
     files = _agent_files(env_dir.parent / '_shared', kept, '_shared/') | _agent_files(env_dir, kept)
+    refuse_link_outside(env_dir.parent, '_checks.py')
     setup_path = env_dir / 'setup.sh'
     return ComputerUseEnvironment(
         name=env_dir.name,
@@ -605,6 +606,10 @@ def _load_env_from_dir(
         from deepgym.harbor import HarborEnvironment
 
         return HarborEnvironment.from_dir(env_dir)
+    # The files a single-turn env reads by name; a multi-turn env's files are all checked
+    # as _read_files reads them.
+    for name in ('task.md', 'verifier.py', 'metadata.json', 'test_patch.diff', *REFERENCE_FILES):
+        refuse_link_outside(env_dir, name)
     task_path = env_dir / 'task.md'
     verifier_path = env_dir / 'verifier.py'
     metadata_path = env_dir / 'metadata.json'

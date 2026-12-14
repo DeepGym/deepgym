@@ -206,7 +206,7 @@ def build(
                     f'or {CURL} -- URL with a URL that starts there.'
                 )
             if agent == 'claude':
-                prompt += claude_command_notes(remote)
+                prompt += claude_command_notes(source)
             unreadable = unreadable_paths(workspace, home, source, history, binary, child_env)
             argv = [
                 str(Path(binary).absolute()),

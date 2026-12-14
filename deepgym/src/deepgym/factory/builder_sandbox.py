@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 from deepgym.cli_codex_login import toml_value
 from deepgym.factory.builder_git import DENIED, ENV, IDENTITY, allowed_git
+from deepgym.factory.builder_github import github_repository, pages_only
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_source import check_source as check_source
 
@@ -104,17 +105,22 @@ def source_origin(source: str) -> str:
     return f'{url.scheme}://{url.netloc}'
 
 
-def claude_command_notes(remote: bool) -> str:
-    """What the launch prompt tells Claude Code no rule allows, and for an HTTP(S) source how
-    to save a download. The rules match a command's text, so a quoted URL or a curl option of
-    the agent's own needs an approval, which a headless build refuses (seen with Claude Code
-    2.1.346)."""
+def claude_command_notes(source: str) -> str:
+    """What the launch prompt tells Claude Code no rule allows, for an HTTP(S) source how to
+    save a download, and for a source in a GitHub repository where its request and fix are.
+    The rules match a command's text, so a quoted URL or a curl option of the agent's own
+    needs an approval, which a headless build refuses (seen with Claude Code 2.1.346)."""
     notes = (
         ' No rule lets a command run mkdir, rm, mv or cp: make and change files with the file '
         'tools, and keep them in the workspace, not in $TMPDIR.'
     )
-    if remote:
+    if urlsplit(source).scheme in {'http', 'https'}:
         notes += ' Write a URL unquoted, and save a download in the workspace with > FILE.'
+    if repository := github_repository(source):
+        notes += (
+            ' For the request and its fix, WebFetch can also read the pages under '
+            f'{repository}/: its issues, pull requests and commits.'
+        )
     return notes
 
 
@@ -204,7 +210,7 @@ def _source_rules(source: str, host: str | None) -> list[str]:
     return [
         f'Bash(git clone -- {origin}/*)',
         f'Bash({CURL} -- {origin}/*)',
-        f'WebFetch(domain:{host})',
+        *(f'WebFetch(domain:{name})' for name in (host, *pages_only(source))),
     ]
 
 
@@ -232,14 +238,19 @@ def _claude_args(
         *allowed_git(history, remote=bool(host)),
         *_source_rules(source, host),
     ]
+    # Strict: any other host is refused, and a person in a terminal is not asked.
+    network: dict[str, object] = {'allowedDomains': [host] if host else [], 'strictAllowlist': True}
+    if pages := pages_only(source):
+        # Claude Code adds each WebFetch host to the shell's allowlist. Denied there, a host is
+        # out of the shell's reach and WebFetch still reads it (seen with Claude Code 2.1.346).
+        network['deniedDomains'] = pages
     settings = {
         'sandbox': {
             'enabled': True,
             'failIfUnavailable': True,
             'allowUnsandboxedCommands': False,
             'autoAllowBashIfSandboxed': False,
-            # Strict: any other host is refused, and a person in a terminal is not asked.
-            'network': {'allowedDomains': [host] if host else [], 'strictAllowlist': True},
+            'network': network,
             # A command a person approves in a terminal runs here too, and reads none of these.
             # Claude Code reads [ ] * ? in an entry as a pattern, which still denies the path;
             # escaped, an entry no longer denied it (seen with Claude Code 2.1.346).

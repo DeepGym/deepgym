@@ -62,6 +62,10 @@ _NOTE = (
     ' and keep them in the workspace, not in $TMPDIR.'
 )
 _DOWNLOAD = ' Write a URL unquoted, and save a download in the workspace with > FILE.'
+_PAGES = (
+    ' For the request and its fix, WebFetch can also read the pages under'
+    ' https://github.com/un33k/python-slugify/: its issues, pull requests and commits.'
+)
 _COPY = (
     f' You can reach only {_ORIGIN}/: to copy from it, use git clone -- URL or {CURL} -- URL'
     ' with a URL that starts there.'
@@ -71,8 +75,8 @@ _COPY = (
 @pytest.mark.parametrize(
     ('agent', 'remote', 'headless', 'ending'),
     [
-        ('claude', True, True, _COPY + _NOTE + _DOWNLOAD),
-        ('claude', True, False, _COPY + _NOTE + _DOWNLOAD),
+        ('claude', True, True, _COPY + _NOTE + _DOWNLOAD + _PAGES),
+        ('claude', True, False, _COPY + _NOTE + _DOWNLOAD + _PAGES),
         ('claude', False, True, _NOTE),
         ('codex', True, True, _COPY),  # Its sandbox lets its commands write in the workspace.
     ],
@@ -128,4 +132,5 @@ def test_a_build_from_a_web_source_gets_these_rules_and_no_more(tmp_path: Path) 
         f'Bash(git clone -- {_ORIGIN}/*)',
         f'Bash({CURL} -- {_ORIGIN}/*)',
         'WebFetch(domain:raw.githubusercontent.com)',
+        'WebFetch(domain:github.com)',
     ]

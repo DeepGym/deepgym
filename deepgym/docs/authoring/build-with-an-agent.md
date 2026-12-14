@@ -287,6 +287,10 @@ credential it can pass.
   repository's filter drivers, and `--output` is denied, because it writes files.
   For an HTTP(S) source Claude may also run
   `curl -fsSL --proto -all,http,https -- URL` and WebFetch on the source host.
+  For a file on `raw.githubusercontent.com`, WebFetch may also read `github.com`, where the
+  repository's issues, pull requests and commits hold the request a gym is built from and
+  its fix. The build prompt names those pages for a source in a GitHub repository. The shell
+  still reaches only the source host.
 - **Codex** builds only with `--headless`. Its terminal UI always loads your own
   Codex config, command rules and MCP servers, and no option leaves them out. Each
   one opened the sandbox when we tried it: a command your rules allow ran with no

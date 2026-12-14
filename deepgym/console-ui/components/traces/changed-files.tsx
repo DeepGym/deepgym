@@ -1,4 +1,5 @@
 import { Fragment } from 'react';
+import { hiddenOnPage } from '@/lib/account';
 import { formatBytes, plural } from '@/lib/format';
 import type { FileChange } from '@/lib/types';
 import { SECTION, SECTION_TITLE } from './styles';
@@ -12,7 +13,8 @@ const IN_DOT_FOLDER = /(^|\/)\.[^/]+\//;
  * breaks only when that part alone is wider than the line.
  */
 function PathText({ path }: { path: string }) {
-  const parts = path.split(/(?<=\/)/);
+  // Hidden before it is split into parts, which the page filter reads one at a time.
+  const parts = hiddenOnPage(path).split(/(?<=\/)/);
   return (
     <span className="min-w-0 flex-1 font-mono text-body-2-regular text-text-primary">
       {parts.map((part, at) => (

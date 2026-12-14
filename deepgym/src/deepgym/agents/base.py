@@ -6,7 +6,7 @@ import logging
 import math
 import time
 from collections.abc import Sequence
-from typing import Literal, Protocol, runtime_checkable
+from typing import Annotated, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -112,18 +112,29 @@ class Cost(BaseModel):
     provenance: str = Field(default='unavailable', min_length=1)
 
 
+MAX_USD_PER_MILLION = 10_000
+"""The highest rate ``TokenPrices`` takes. No list price comes near it: it stops a typo, and a
+rate so high that pricing a reply overflows after the paid model call and loses its trace."""
+
+_UsdPerMillion = Annotated[float, Field(ge=0, le=MAX_USD_PER_MILLION)]
+"""A rate in USD per million tokens, from 0 to ``MAX_USD_PER_MILLION``: one type, so every rate
+has the same bounds."""
+
+
 class TokenPrices(BaseModel):
     """Supply model-specific USD rates per million tokens and their dated source.
 
     Rates are caller-supplied, never silently inferred from a mutable model alias.
-    Cache prices are required so cached tokens cannot become silently free.
+    Cache prices are required so cached tokens cannot become silently free. A rate is a
+    number from 0 to ``MAX_USD_PER_MILLION``, never a bool or a number written as text, and
+    an unknown key is refused rather than dropped.
     """
 
-    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
-    input_per_million: float = Field(ge=0)
-    output_per_million: float = Field(ge=0)
-    cache_read_per_million: float = Field(ge=0)
-    cache_write_per_million: float = Field(ge=0)
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False, strict=True, extra='forbid')
+    input_per_million: _UsdPerMillion
+    output_per_million: _UsdPerMillion
+    cache_read_per_million: _UsdPerMillion
+    cache_write_per_million: _UsdPerMillion
     source: str = Field(min_length=1)
 
     def estimate(self, usage: Usage) -> Cost:

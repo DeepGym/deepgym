@@ -243,8 +243,10 @@ for Codex it is a completed activity item (message, reasoning, or tool), because
 Codex's JSON `turn` covers the entire invocation. These units are deliberately
 different and are not suitable for cross-provider model-call comparisons.
 
-`TokenPrices` requires all four token-category rates and a dated source. No price
-is guessed from a mutable model name. Costs distinguish caller-rate estimates,
+`TokenPrices` requires all four token-category rates and a dated source. Each rate
+is a number from 0 to 10,000 USD per million tokens (`MAX_USD_PER_MILLION`, far above
+any list price), never a bool or a number written as text, and an unknown key is
+refused. No price is guessed from a mutable model name. Costs distinguish caller-rate estimates,
 CLI-reported totals, and unavailable accounting. USD caps stop work when observed
 usage crosses the threshold; one in-flight response and polling latency can
 overshoot it. Computer agents let the SDK retry connection drops, 429s and 5xx responses up to 4 times with backoff; a retried request may be billed twice. Failed requests may have unknown

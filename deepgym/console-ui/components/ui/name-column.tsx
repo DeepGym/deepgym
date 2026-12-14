@@ -1,5 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Fragment, type ReactNode } from 'react';
+import { HIDDEN_ALREADY, hiddenOnPage } from '@/lib/account';
 import { cx } from '@/utils/cx';
 import { NAME_CELL } from './data-table';
 
@@ -20,15 +21,19 @@ const WORD = /[^_\-/]+[_\-/]*|[_\-/]+/g;
  * as in the Task sets list, grows with it.
  */
 export function NameLine({ text, className }: { text: string; className?: string }) {
+  // Hidden before it is split into words, which the page filter would read one at a time; the
+  // mark keeps it from hiding a word again that the split made (`team_` then `ann/`).
+  const shown = hiddenOnPage(text);
   return (
     <span
+      {...HIDDEN_ALREADY}
       title={text}
       className={cx(
         'truncate @min-[20rem]:@max-[40rem]:wrap-anywhere @min-[20rem]:@max-[40rem]:whitespace-normal',
         className,
       )}
     >
-      {(text.match(WORD) ?? [text]).map((word, index) => (
+      {(shown.match(WORD) ?? [shown]).map((word, index) => (
         <Fragment key={index}>
           {/* A browser breaks at a `wbr` even on a line that is cut, so only a line that wraps has one. */}
           {index > 0 && <wbr className="hidden @min-[20rem]:@max-[40rem]:inline" />}

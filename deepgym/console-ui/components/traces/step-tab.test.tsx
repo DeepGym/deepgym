@@ -190,6 +190,65 @@ test('each section copies its whole field, however long, and the raw JSON is the
   expect(await copy('Copy code')).toBe(JSON.stringify(failed, null, 2));
 });
 
+test("a model's reply shows its text, its thinking folded above it, and no signature anywhere", async () => {
+  const copied = fakeClipboard();
+  const response = {
+    role: 'assistant',
+    content: [
+      { type: 'thinking', thinking: 'Sort first.\nThen merge.', signature: 'EqQBsignature' },
+      { type: 'text', text: 'Here is the patch.' },
+    ],
+  };
+  const answered = step(1, { messages: reply(JSON.stringify(response)) });
+  const { container } = await render(<StepTab detail={detail('t', {}, [answered])} selected={0} />);
+
+  const message = section('Messages')?.querySelector('article');
+  const thinking = message?.querySelector('details');
+  expect(thinking?.hasAttribute('open')).toBe(false);
+  expect(thinking?.querySelector('summary')?.textContent).toBe('Thinking, 2 lines');
+  expect(thinking?.textContent).toContain('Sort first.\nThen merge.');
+  expect(message?.lastElementChild?.textContent).toBe('Here is the patch.');
+  expect(container.innerHTML).not.toContain('EqQBsignature');
+  await click(document.querySelector('button[aria-label="Copy messages"]'));
+  expect(copied.mock.calls.at(-1)?.[0]).toBe('assistant: Here is the patch.');
+  await click(document.querySelector('button[aria-label="Copy code"]'));
+  expect(copied.mock.calls.at(-1)?.[0]).not.toContain('EqQBsignature');
+});
+
+test('a reply of tool calls alone names the tools where its text would be, in its copy too', async () => {
+  const copied = fakeClipboard();
+  const response = {
+    content: [
+      { type: 'thinking', thinking: 'List the files.', signature: 'EqQBsignature' },
+      { type: 'tool_use', id: 't1', name: 'bash', input: { command: 'ls' } },
+    ],
+  };
+  const answered = step(1, { messages: reply(JSON.stringify(response)) });
+  await render(<StepTab detail={detail('t', {}, [answered])} selected={0} />);
+
+  const message = section('Messages')?.querySelector('article');
+  expect(message?.lastElementChild?.textContent).toBe('No text: it called bash.');
+  expect(message?.textContent).not.toContain('(empty)');
+  await click(document.querySelector('button[aria-label="Copy messages"]'));
+  expect(copied.mock.calls.at(-1)?.[0]).toBe('assistant: No text: it called bash.');
+});
+
+test('a reply that wrote and called shows what it wrote, and only a reply is read as one', async () => {
+  const response = JSON.stringify({
+    content: [
+      { type: 'text', text: 'Listing them.' },
+      { type: 'tool_use', id: 't1', name: 'bash', input: { command: 'ls' } },
+    ],
+  });
+  // A person's message that holds a response, as one pasted, shows as they wrote it.
+  const messages = [{ ...reply(response)[0], role: 'user' as const }, ...reply(response)];
+  await render(<StepTab detail={detail('t', {}, [step(1, { messages })])} selected={0} />);
+
+  const [pasted, answer] = section('Messages')?.querySelectorAll('article') ?? [];
+  expect(pasted?.lastElementChild?.textContent).toBe(response);
+  expect(answer?.lastElementChild?.textContent).toBe('Listing them.');
+});
+
 test('a step that failed before observing says so, and has nothing to copy there', async () => {
   const failed = step(1, { error: 'sandbox died', observation: null, exit_code: null });
   await render(<StepTab detail={detail('t', {}, [failed])} selected={0} />);

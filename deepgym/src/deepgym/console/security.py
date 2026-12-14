@@ -11,6 +11,7 @@ from __future__ import annotations
 import hmac
 import os
 import re
+from collections.abc import Mapping
 from html import escape
 from pathlib import Path
 from typing import Annotated
@@ -20,6 +21,8 @@ from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import FileResponse
 from starlette.types import Scope
+
+from deepgym.console.account import account_meta
 
 TOKEN_HEADER = 'X-DeepGym-Token'
 TOKEN_META = 'deepgym-token'
@@ -71,10 +74,14 @@ def require_console_access(
         )
 
 
-def with_token(page: bytes, token: str) -> bytes:
-    """Return the HTML *page* with the launch token in a meta tag before its first </head>."""
-    meta = f'<meta name="{TOKEN_META}" content="{escape(token)}"/>'.encode()
-    return re.sub(rb'</head>', lambda end: meta + end[0], page, count=1, flags=re.IGNORECASE)
+def with_meta(page: bytes, meta: Mapping[str, str]) -> bytes:
+    """Return the HTML *page* with a meta tag for each name in *meta* before its first </head>."""
+    tags = ''.join(
+        f'<meta name="{name}" content="{escape(value)}"/>' for name, value in meta.items()
+    )
+    return re.sub(
+        rb'</head>', lambda end: tags.encode() + end[0], page, count=1, flags=re.IGNORECASE
+    )
 
 
 def page_headers(*rules: str) -> dict[str, str]:
@@ -99,11 +106,12 @@ def page_headers(*rules: str) -> dict[str, str]:
 
 
 class TokenedStaticFiles(StaticFiles):
-    """The UI's static export, with the launch token written into every HTML page."""
+    """The UI's static export, with the launch token and the names of the account the
+    console runs as (see :mod:`deepgym.console.account`) written into every HTML page."""
 
     def __init__(self, directory: Path, token: str) -> None:
         super().__init__(directory=directory, html=True)
-        self._token = token
+        self._meta = {**account_meta(), TOKEN_META: token}
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         """Serve as StaticFiles does, with its 404.html fallback going through file_response."""
@@ -119,11 +127,11 @@ class TokenedStaticFiles(StaticFiles):
         scope: dict,
         status_code: int = 200,
     ) -> Response:
-        """Serve HTML with the token meta tag before its first </head>, never cached or framed."""
+        """Serve HTML with the meta tags before its first </head>, never cached or framed."""
         if not str(full_path).lower().endswith(('.html', '.htm')):
             return super().file_response(full_path, stat_result, scope, status_code)
         return Response(
-            with_token(Path(full_path).read_bytes(), self._token),
+            with_meta(Path(full_path).read_bytes(), self._meta),
             status_code=status_code,
             media_type='text/html',
             headers=page_headers(),

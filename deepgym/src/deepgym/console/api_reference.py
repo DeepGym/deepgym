@@ -16,7 +16,7 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.responses import HTMLResponse
 
-from deepgym.console.security import TOKEN_HEADER, TOKEN_META, page_headers, with_token
+from deepgym.console.security import TOKEN_HEADER, TOKEN_META, page_headers, with_meta
 
 # Files of the npm package swagger-ui-dist, unchanged, under its Apache-2.0 LICENSE and NOTICE;
 # the bundle's LICENSE.txt holds the notices of the code inside it. To move to another release,
@@ -94,4 +94,5 @@ def api_reference(request: Request) -> HTMLResponse:
     Returns:
         The page, with the policy that keeps it to its own script and this origin's files.
     """
-    return HTMLResponse(with_token(_PAGE, request.app.state.token), headers=page_headers(*_RULES))
+    page = with_meta(_PAGE, {TOKEN_META: request.app.state.token})
+    return HTMLResponse(page, headers=page_headers(*_RULES))

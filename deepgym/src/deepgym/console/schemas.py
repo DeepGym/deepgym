@@ -69,10 +69,9 @@ AGENT_LIMITS: dict[AgentKind, tuple[JobLimit, ...]] = {
     'anthropic-computer': _TURNS_AND_SPEND,
     'openai-computer': _TURNS_AND_SPEND,
 }
-"""The limits each agent takes. One that asks the model once takes none, and no prices
-either: there is no second call to stop, and its one reply is not priced. Codex takes no
-spend limit: it reports what it used only when its task ends, so ``CodexAgent``
-(``agents/cli.py``) refuses one."""
+"""The limits each agent takes. One that asks the model once takes none: there is no second
+call to stop. Codex takes no spend limit: it reports what it used only when its task ends,
+so ``CodexAgent`` (``agents/cli.py``) refuses one."""
 TraceStatus = Literal['complete', 'incomplete']
 TraceVerdict = Literal['pass', 'fail', 'no_verdict']
 TraceSort = Literal['newest', 'oldest', 'score-high', 'score-low', 'steps', 'longest']
@@ -699,9 +698,9 @@ class JobCreate(BaseModel):
 
     prices: TokenPrices | None = None
     """The model's token rates. They measure *max_cost_usd*, which needs them, and they
-    price each episode's usage in its trace. Claude Code is the exception: once the CLI
-    ends and reports its own cost, the trace keeps that one. Refused for an agent that asks
-    the model once: its reply is not priced."""
+    price each episode's usage in its trace, the one reply of an agent that asks the model
+    once included. Claude Code is the exception: once the CLI ends and reports its own
+    cost, the trace keeps that one."""
 
     allow_model_credentials: bool = False
     """CLI agents only: the model's commands can read the API key. They need this or
@@ -714,7 +713,7 @@ class JobCreate(BaseModel):
 
     @model_validator(mode='after')
     def check_limits(self) -> JobCreate:
-        """Require only limits and prices the agent takes, and prices with a spend limit."""
+        """Require only limits the agent takes, and prices with a spend limit."""
         limits = AGENT_LIMITS[self.agent]
         untaken = [
             limit
@@ -723,8 +722,6 @@ class JobCreate(BaseModel):
         ]
         if untaken:
             raise ValueError(f'{self.agent} takes no {" or ".join(untaken)} limit')
-        if self.prices is not None and not limits:
-            raise ValueError(f'{self.agent} takes no prices: its one reply is not priced')
         if self.max_cost_usd is not None and self.prices is None:
             raise ValueError('max_cost_usd needs prices: they measure the spend')
         return self
@@ -943,7 +940,7 @@ class AgentOption(BaseModel):
 
     limits: tuple[JobLimit, ...]
     """The limits a job can set for it (:data:`AGENT_LIMITS`); one that sets another is
-    refused. An agent with none takes no prices either."""
+    refused."""
 
     unavailable: str | None = None
     """Why it can't run here (a missing key or SDK); None when it can."""

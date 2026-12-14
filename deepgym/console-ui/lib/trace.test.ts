@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import type { JsonValue } from '@/lib/types';
 import { action, detail, reply, STEPS, step, UNJUDGED } from '@/test/traces';
 import {
   fileHistory,
@@ -214,6 +215,28 @@ test('logs hold every error, verifier output, step verifier result, CLI event an
   expect(sections[2].text).toBe(long);
   expect(sections[4].text).toBe('{"type":"tool_use"}');
   expect(JSON.parse(sections[5].text)).toEqual({ url: '/x' });
+});
+
+test("the Logs tab leaves out what only the provider can read in Claude Code's events", () => {
+  const event: Record<string, JsonValue> = {
+    type: 'assistant',
+    message: {
+      content: [
+        { type: 'thinking', thinking: 'Hm.', signature: 'Zx9sig' },
+        { type: 'redacted_thinking', data: 'Rd7data' },
+      ],
+    },
+  };
+  const trace = {
+    ...detail('t').trace,
+    steps: [step(1, { action: action({ action_type: 'cli', content: 'claude -p hi', events: [event] }) })],
+  };
+
+  const events = logSections(trace).find((section) => section.title === 'step 1 cli events')?.text;
+
+  expect(events).toContain('"signature":"(left out)"');
+  expect(events).toContain('"data":"(left out)"');
+  expect(events).not.toMatch(/Zx9sig|Rd7data/);
 });
 
 test('a trace with no end event logs no episode error: the reader only guesses that its process died', () => {

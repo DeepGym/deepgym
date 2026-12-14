@@ -7,6 +7,7 @@ import { ErrorTypeName } from '@/components/ui/explained-name';
 import { PageHeader } from '@/components/ui/page-header';
 import { JudgedScore, TraceStatusBadge, VerdictBadge } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
+import { hiddenOnPage } from '@/lib/account';
 import { useApi } from '@/lib/api';
 import { formatCost, formatCount, formatDuration, plural } from '@/lib/format';
 import { failedSteps, noVerdictReason } from '@/lib/trace';
@@ -139,7 +140,9 @@ export function TraceHeader({ detail, tabs }: TraceHeaderProps) {
   const { trace, environment } = detail;
   const named = traceTitle(detail);
   // An unjudged result's score and passed are placeholders; only its account of what failed is read.
-  const noVerdict = noVerdictReason(detail, trace.result?.output);
+  const output = trace.result?.output;
+  // Hidden before the reason is cut, so no half of a home folder or a login name shows.
+  const noVerdict = noVerdictReason(detail, output && hiddenOnPage(output));
   return (
     <>
       <PageHeader

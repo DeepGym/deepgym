@@ -8,6 +8,7 @@ import {
   click,
   fakeClipboard,
   fakeFetch,
+  nameAccount,
   pageText,
   render,
   settle,
@@ -104,6 +105,18 @@ test('the reason quotes the first line of what the verifier printed and counts t
   const line = [...document.querySelectorAll('p')].find((item) => item.textContent?.endsWith(reason));
   expect(line?.className).toContain('break-words');
   expect(pageText()).not.toContain('ValueError');
+});
+
+test('the reason is cut after the account is hidden, so no half of a home folder shows', async () => {
+  nameAccount('/Users/ann', 'ann');
+  const trace = detail('crashed', { ...UNJUDGED, error_type: 'verifier_error' });
+  // The home folder runs past the 100th character, where the reason is cut.
+  const output = `${'x'.repeat(90)} /Users/ann/gym/verifier.py: no rows`;
+  trace.trace.result = result({ ...trace.trace.result, output });
+  await show(trace);
+
+  expect(pageText()).toContain(`${'x'.repeat(90)} ~/gym/ver... (17 more characters on the Grade tab)`);
+  expect(pageText()).not.toContain('/Users/an');
 });
 
 test('a trace with no end event says it is not ended once, gives no time, and claims neither running nor a crash', async () => {

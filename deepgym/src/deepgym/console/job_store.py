@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import NamedTuple
 from uuid import uuid4
 
-from deepgym.agents.base import TerminationReason
+from deepgym.agents.base import TerminationReason, TokenPrices
 from deepgym.console.db import JOB_TOKEN_COLUMNS, connect, init_db, utc_now, verdict_columns
 from deepgym.console.schemas import (
     JobCreate,
@@ -287,7 +287,7 @@ class JobStore:
         job = jobs[0]
         order = {name: index for index, name in enumerate(job.environments)}
         return JobDetail(
-            **job.model_dump(),
+            **dict(job),  # its fields as read, so its prices are not checked again
             episodes=[JobEpisode.model_validate(_fields(row)) for row in episodes],
             environment_stats=sorted(
                 (JobEnvironmentStats.model_validate(_totals(row)) for row in stats),
@@ -311,11 +311,17 @@ def _summaries(
             {
                 **_totals(row),
                 'environments': json.loads(row['environments']),
-                'prices': None if row['prices'] is None else json.loads(row['prices']),
+                'prices': None if row['prices'] is None else _stored_prices(row['prices']),
             }
         )
         for row in rows
     ]
+
+
+def _stored_prices(text: str) -> TokenPrices:
+    """Return the prices a job was stored with, as written: a job that an earlier version stored
+    with a rate above ``MAX_USD_PER_MILLION`` still reads, and with it every other job."""
+    return TokenPrices.model_construct(**json.loads(text))
 
 
 def _fields(row: sqlite3.Row) -> dict[str, object]:

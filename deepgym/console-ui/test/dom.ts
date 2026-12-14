@@ -17,6 +17,19 @@ export function wideWindow() {
   window.innerWidth = 1440;
 }
 
+/** Name the account DeepGym runs as in the page's meta tags, as the server does, until `cleanup`. */
+export function nameAccount(home: string, user: string) {
+  for (const [name, content] of [
+    ['deepgym-home', home],
+    ['deepgym-user', user],
+  ]) {
+    const tag = document.createElement('meta');
+    tag.name = name;
+    tag.content = content;
+    document.head.append(tag);
+  }
+}
+
 /** Render `ui` into a fresh container and run its effects. */
 export async function render(ui: ReactNode) {
   const container = document.body.appendChild(document.createElement('div'));
@@ -27,8 +40,8 @@ export async function render(ui: ReactNode) {
 }
 
 /**
- * Unmount everything `render` mounted (stopping its polling), empty the page, undo spies and fake
- * timers, and give the window its desktop width back.
+ * Unmount everything `render` mounted (stopping its polling), empty the page, forget the account
+ * `nameAccount` named, undo spies and fake timers, and give the window its desktop width back.
  */
 export function cleanup() {
   act(() => {
@@ -36,6 +49,7 @@ export function cleanup() {
   });
   roots.clear();
   document.body.replaceChildren();
+  for (const tag of document.head.querySelectorAll('meta[name^="deepgym-"]')) tag.remove();
   mock.restore();
   jest.useRealTimers();
   window.innerWidth = DESKTOP_WIDTH;

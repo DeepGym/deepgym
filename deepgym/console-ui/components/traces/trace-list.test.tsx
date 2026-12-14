@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { cleanup, fakeFetch, pageText, render, settle } from '@/test/dom';
+import { accountHider, keepAccountOffPage, pageAccount } from '@/lib/account';
+import { cleanup, fakeFetch, nameAccount, pageText, render, settle } from '@/test/dom';
 import { navigation } from '@/test/navigation';
 import { cards, page, serving } from '@/test/trace-list';
 import { row } from '@/test/traces';
@@ -77,3 +78,23 @@ test('a store with nothing listed but something left out is not a new install', 
   expect(pageText()).toContain('1 stored episode holds a trace that could not be read');
   expect(pageText()).not.toContain('No traces recorded yet');
 });
+
+// A table's name line is cut into its words, which the page filter must not read one at a time.
+test.each(['grid', 'list'])(
+  'the %s view hides the login in a name as the other view does',
+  async (view: string) => {
+    navigation.reset('/traces/', `view=${view}`);
+    nameAccount('/Users/ann', 'ann');
+    const hide = accountHider(pageAccount());
+    if (!hide) throw new Error('no account named');
+    const stop = keepAccountOffPage(document.body, hide);
+    fakeFetch(serving(() => page([row('a', { environment: 'team_ann/ann-lee_gym' })])));
+    await render(<TracesPage />);
+    await settle();
+    const shown = pageText();
+    stop();
+
+    expect(shown).toContain('team_ann/<user>-lee_gym');
+    expect(shown).not.toContain('team_<user>');
+  },
+);

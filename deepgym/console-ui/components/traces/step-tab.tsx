@@ -8,10 +8,12 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Notice } from '@/components/ui/notice';
 import { plural } from '@/lib/format';
+import { readReply, shownJson } from '@/lib/reply';
 import { stepFailure } from '@/lib/trace';
 import type { Observation, Trace, TraceDetail, TraceMessage, TraceStep } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { ExpandableText } from './expandable-text';
+import { MoreLines } from './more-lines';
 import { StepFacts } from './step-facts';
 import { StepSpan } from './step-span';
 import { INSET, NOTE, SECTION, SECTION_TITLE } from './styles';
@@ -62,18 +64,34 @@ function Section({ title, copy, children }: SectionProps) {
   );
 }
 
-/** The messages new at the step, each under its role; a later action of a reply says where they are. */
+/** A message as the Messages section shows and copies it. */
+interface Said {
+  text: string;
+  /** A reply's thinking, folded above its text; '' for none. */
+  thinking: string;
+  /** What stands in place of the text of a reply that wrote none and called tools; null otherwise. */
+  note: string | null;
+}
+
+/** A message as the Messages section shows and copies it: a model's reply read by `readReply`. */
+function said({ role, content }: TraceMessage): Said {
+  if (role !== 'assistant') return { text: content, thinking: '', note: null };
+  const { text, thinking, calls } = readReply(content);
+  return { text, thinking, note: !text && calls.length ? `No text: it called ${calls.join(', ')}.` : null };
+}
+
+/**
+ * The messages new at the step, each under its role, a reply's thinking folded above its text,
+ * and the tools it called when it wrote none; a later action of a reply says where they are.
+ */
 function StepMessages({ step, replyStep }: { step: TraceStep; replyStep: TraceStep | null }) {
   const { messages } = step;
+  const copied = (message: TraceMessage) => {
+    const { text, note } = said(message);
+    return `${message.role}: ${note ?? text}`;
+  };
   return (
-    <Section
-      title="Messages"
-      copy={
-        messages.length
-          ? messages.map((message) => `${message.role}: ${message.content}`).join('\n\n')
-          : undefined
-      }
-    >
+    <Section title="Messages" copy={messages.length ? messages.map(copied).join('\n\n') : undefined}>
       {messages.length === 0 && (
         <p className={NOTE}>
           {replyStep
@@ -83,13 +101,25 @@ function StepMessages({ step, replyStep }: { step: TraceStep; replyStep: TraceSt
       )}
       {messages.map((message, index) => {
         const tokens = tokenNote(message);
+        const { text, thinking, note } = said(message);
         return (
           <article key={index} aria-label={`${ROLE[message.role]} message`} className={INSET}>
             <header className="mb-1 flex flex-wrap items-baseline justify-between gap-x-2 text-caption-1-medium text-text-tertiary">
               <span>{ROLE[message.role]}</span>
               {tokens && <span>{tokens}</span>}
             </header>
-            <ExpandableText text={message.content} mono={message.role === 'tool'} />
+            {thinking && (
+              <MoreLines
+                text={thinking}
+                summary={`Thinking, ${plural(thinking.split('\n').length, 'line')}`}
+                className="mb-1 text-body-2-regular text-text-secondary"
+              />
+            )}
+            {note ? (
+              <p className={NOTE}>{note}</p>
+            ) : (
+              <ExpandableText text={text} mono={message.role === 'tool'} />
+            )}
           </article>
         );
       })}
@@ -135,9 +165,12 @@ function StepObservation({ observation }: { observation: Observation | null }) {
   );
 }
 
-/** The step as the trace holds it. Folded: the sections above it already show every field. */
+/**
+ * The step as the trace holds it, with what only the provider can read left out (`shownJson`).
+ * Folded: the sections above it already show every field.
+ */
 function StepRawJson({ step }: { step: TraceStep }) {
-  const raw = JSON.stringify(step, null, 2);
+  const raw = shownJson(step, 2);
   return (
     <details>
       <summary

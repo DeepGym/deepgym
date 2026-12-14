@@ -147,11 +147,13 @@ class JobRunner:
         env: Environment,
         agent: AgentMeta,
     ) -> Outcome:
-        """Ask for one reply, grade the solution in it if it is whole, and trace both. The
-        reply's error is kept as the trace holds it, redacted with the reply and its grade."""
+        """Ask for one reply, grade the solution in it if it is whole, and trace both, the
+        reply priced with the job's prices when it has them. The reply's error is kept as
+        the trace holds it, redacted with the reply and its grade."""
         provenance = dg.provenance(env, agent, variant=0)
         answer = reply(spec, env.task)
-        trace, grade = grade_and_trace(dg, env, provenance, answer, AGENTS[spec.agent].provider)
+        provider = AGENTS[spec.agent].provider
+        trace, grade = grade_and_trace(dg, env, provenance, answer, provider, spec.prices)
         write_trace(trace)
         self._jobs.attach_trace(key, trace.trace_id)
         self._record_totals(key, trace)

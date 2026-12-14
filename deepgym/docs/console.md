@@ -149,10 +149,11 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   too: each episode's usage is then priced with them in its trace. Claude Code is the
   exception: once the CLI ends and reports its own cost, the trace keeps that one.
   `GET /api/jobs/providers` lists the limits each agent takes under `limits`. An agent
-  that asks the model once takes none, and no `prices` either, since its one reply is not
-  priced. Codex takes no spend limit, since it reports what it used only when its task
-  ends. A job is refused with 422 when it sends a spend limit without prices, sets a limit
-  or prices its agent does not take, or has a key the server does not know: a misspelled
+  that asks the model once takes none, and `prices` price its one reply. Codex takes no
+  spend limit, since it reports what it used only when its task ends. A job is refused
+  with 422 when it sends a spend limit without prices, sets a limit its agent does not
+  take, sends a rate that is not a number from 0 to 10,000 USD per million tokens, or has
+  a key the server does not know, in `prices` too: a misspelled
   limit would otherwise be no limit. What counts as a turn differs by agent: see
   [Agent harnesses](agent-harnesses.md).
   A job's totals (on its list row, on the job and
@@ -530,6 +531,22 @@ The DeepGym UI has no login, so other websites can't drive it:
   can't draw the UI under its own buttons and steer your clicks. A tool that shows pages
   inside a frame, such as an editor's preview pane or a notebook `IFrame`, can't show the
   UI either: open it in a browser tab.
+- No page of the UI shows the home folder or the login name of the account the server runs
+  as, read from that account's own entry, not from `HOME`: a record often holds them (an
+  agent's `pwd`, the owner column of `ls -la`, a traceback). Without an entry (Windows, or a
+  user id a container makes up), both come from the environment variables `USERPROFILE` or
+  `HOME`, and `USERNAME` or `USER`. A path that starts with the home folder shows as `~`, and
+  the login name standing as its own word shows as `<user>` in any letter case, since a login
+  is most often its owner's name; a longer word that holds it, such as `annual` for `ann`,
+  stays as it is. A login that is also an everyday word is hidden wherever that word stands
+  alone, the UI's own labels included. Only the screen changes: the API answers with the
+  records as stored, and a copy button copies the text as it was recorded. Every UI page
+  names both in `<meta name="deepgym-home" content="...">` and
+  `<meta name="deepgym-user" content="...">`, and leaves out a login that many machines
+  share, in any letter case (`root`, `user`, and `agent`, the sandbox user of Harbor
+  tasks), a home folder at the root of a file system (`/`, `C:\`) and a name that is not
+  UTF-8. The API reference at `/docs` names neither: its Try it out shows records as
+  stored.
 
 ## API reference
 
@@ -558,7 +575,8 @@ deepgym console --ui-dir ./my-ui/out   # or DEEPGYM_CONSOLE_UI_DIR=./my-ui/out
 
 The folder must hold an `index.html`; if it doesn't exist or has none, `deepgym console`
 refuses to start rather than serve the bundled UI. It is served the way the bundled UI is: every
-HTML page gets `<meta name="deepgym-token" content="...">` before its first `</head>`, is
+HTML page gets `<meta name="deepgym-token" content="...">` before its first `</head>`, after
+the account's tags (see [Security](#security)), is
 never cached and can't be shown in a frame (so your pages can't frame each other), and
 other files are served as they are. Your pages read the token from that
 tag and send it as `X-DeepGym-Token` on every `/api` call; the rules under

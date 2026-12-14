@@ -1,6 +1,7 @@
 /** Pure helpers behind the trace page: step outcomes, file history, screens, verdict and logs. */
 
 import { plural } from './format';
+import { readReply, shownJson } from './reply';
 import type { Observation, Trace, TraceRow, TraceStep } from './types';
 
 /** The start of a trace id: what a trace is called where the whole id would not fit. */
@@ -29,38 +30,6 @@ export function nextFailedStep(steps: TraceStep[], position: number, direction: 
   return next ?? (direction === 1 ? failed[0] : failed.at(-1)) ?? null;
 }
 
-/** The parts of a provider's response that hold what the model wrote. */
-interface ProviderReply {
-  /** An Anthropic message's blocks. */
-  content?: { type: string; text?: string }[];
-  /** An OpenAI response's items; a message item holds its own parts. */
-  output?: { type: string; content?: { type: string; text?: string }[] }[];
-}
-
-/**
- * What the model wrote in an assistant message. An API agent records the provider's whole
- * response as JSON (ids, thinking, tool calls and usage too), so an object is read as one and only
- * its text blocks are kept, a line each: a reply of tool calls alone wrote nothing. Any other
- * content is the text itself.
- */
-function modelText(content: string): string {
-  let reply: unknown;
-  try {
-    reply = JSON.parse(content);
-  } catch {
-    return content.trim();
-  }
-  if (typeof reply !== 'object' || reply === null || Array.isArray(reply)) return content.trim();
-  const { content: blocks = [], output = [] } = reply as ProviderReply;
-  const parts = [
-    ...blocks,
-    ...output.flatMap((item) => (item.type === 'message' ? (item.content ?? []) : [])),
-  ];
-  return parts
-    .flatMap(({ type, text }) => ((type === 'text' || type === 'output_text') && text ? [text.trim()] : []))
-    .join('\n');
-}
-
 /**
  * The model's message behind each step, by position: what it wrote in the last assistant message
  * recorded at the first step of its turn, which is where a reply is kept, so every action a reply
@@ -70,7 +39,7 @@ export function stepReplies({ steps, turns }: Trace): (string | null)[] {
   const replies: (string | null)[] = steps.map(() => null);
   for (const turn of turns) {
     const said = steps[turn[0] - 1].messages.findLast((message) => message.role === 'assistant');
-    for (const index of turn) replies[index - 1] = said ? modelText(said.content) : null;
+    for (const index of turn) replies[index - 1] = said ? readReply(said.content).text : null;
   }
   return replies;
 }
@@ -81,7 +50,7 @@ export function stepReplies({ steps, turns }: Trace): (string | null)[] {
  */
 export function finalAnswer({ unattached_messages }: Trace): string | null {
   const said = unattached_messages.findLast((message) => message.role === 'assistant');
-  return (said && modelText(said.content)) || null;
+  return (said && readReply(said.content).text) || null;
 }
 
 export interface FileWrite {
@@ -271,7 +240,7 @@ export function logSections(trace: Trace): LogSection[] {
     add(
       `events-${step.index}`,
       `${at} cli events`,
-      step.action.events.map((event) => JSON.stringify(event)).join('\n'),
+      step.action.events.map((event) => shownJson(event)).join('\n'),
     );
     const metadata = Object.entries(step.observation?.metadata ?? {}).filter(([key]) => key !== 'exit_code');
     if (metadata.length)

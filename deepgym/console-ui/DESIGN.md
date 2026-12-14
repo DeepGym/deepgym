@@ -393,6 +393,7 @@ wordmark. Do not rebuild it in markup, and do not use "DG" anywhere on a page.
 | ten rows, `10 of 31` and `All reports` on a summary card | a pager inside a card that sums up another page, or a short list that passes for the whole |
 | on a phone, the name cut with an ellipsis and its verdict beside it | a table that scrolls sideways to reach the verdict |
 | `<Button size="sm">New run</Button>` in the top bar, level with the range control | a taller button there, which outweighs the page under it |
+| a record's text as recorded, in props and state, for copy buttons and requests; the page filter in `lib/account` shows it as `~/work/gym` and `<user> staff`, and code that cuts a text short or splits it into pieces hides the account first (`hiddenOnPage`), as `NameLine` does, and marks the element that holds the pieces (`HIDDEN_ALREADY`) when a piece read alone could hide a word the whole did not | text changed for the screen before it reaches a component, a cut or a split that can leave `/Users/an...` on the page, or a page of its own that leaves out the filter in `Providers` |
 | `text-text-secondary` for a label | `text-neutral-500`, `text-[13px]`, `dark:text-white` |
 
 ## 9. Demo data

@@ -13,10 +13,8 @@ _UNNAMED_SOURCE = (
 )
 _SPACE_ENDED_SOURCE = (
     'Claude Code cannot author a gym from a local source with a name in its path that ends in '
-    'whitespace or in U+FEFF, a character that does not show. Its file tools ask before they '
-    'read such a path or read the path without that ending instead, and a permission rule for '
-    'it lets them read that other path (seen with Claude Code 2.1.346). Move or rename the '
-    'source so that no name in its path ends in whitespace or U+FEFF, then build again.'
+    'whitespace or in U+FEFF, a character that does not show. Move or rename the source so '
+    'that no name in its path ends in whitespace or U+FEFF, then build again.'
 )
 _DOT_ENDED_SOURCE = (
     'Claude Code cannot author a gym from a local source with a name in its path that ends in '

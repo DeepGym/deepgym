@@ -9,7 +9,7 @@ import pytest
 
 from deepgym.cli import main
 from deepgym.factory.builder_process import run_cli
-from deepgym.factory.builder_sandbox import check_source, sandbox_args
+from deepgym.factory.builder_sandbox import AgentRefusedError, check_source, sandbox_args
 from tests import test_builder
 from tests.test_builder import _install
 
@@ -115,6 +115,16 @@ def test_claude_code_is_refused_a_local_source_that_no_read_rule_names_alone(
     check_source('codex', str(odd))
     check_source('claude', 'https://example.com/lib?ref=main')
     check_source('claude', 'https://en.wikipedia.org/wiki/Washington,_D.C.')
+
+
+def test_the_refusal_of_a_name_that_ends_in_whitespace_says_what_to_do(tmp_path: Path) -> None:
+    with pytest.raises(AgentRefusedError) as refused:
+        check_source('claude', str(tmp_path / 'pass at k\ufeff' / 'task.md'))
+    assert str(refused.value) == (
+        'Claude Code cannot author a gym from a local source with a name in its path that ends '
+        'in whitespace or in U+FEFF, a character that does not show. Move or rename the source '
+        'so that no name in its path ends in whitespace or U+FEFF, then build again.'
+    )
 
 
 @pytest.mark.parametrize('name', ['v1.2', 'Data (2024) final', 'b\\x', '.hidden'])

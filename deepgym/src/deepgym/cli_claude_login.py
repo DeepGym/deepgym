@@ -52,8 +52,7 @@ def _credential(
         return found, None
     if settings.get('apiKeyHelper'):  # Claude Code asks it before a login token
         raise ValueError(
-            "DeepGym cannot run the host Claude Code's apiKeyHelper: set ANTHROPIC_API_KEY or "
-            'CLAUDE_CODE_OAUTH_TOKEN'
+            "DeepGym cannot run the host Claude Code's apiKeyHelper: set ANTHROPIC_API_KEY"
         )
     if token := env.get('CLAUDE_CODE_OAUTH_TOKEN', '').strip():
         return {'CLAUDE_CODE_OAUTH_TOKEN': token}, None

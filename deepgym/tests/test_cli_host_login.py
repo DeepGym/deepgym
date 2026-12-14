@@ -239,6 +239,18 @@ def test_an_api_key_helper_comes_before_a_login_token(tmp_path, linux) -> None:
         claude_login(environ={'CLAUDE_CODE_OAUTH_TOKEN': 'login-token'}, home=home)
 
 
+def test_each_variable_the_api_key_helper_refusal_names_gets_past_it(
+    tmp_path: Path, linux: None
+) -> None:
+    """It named CLAUDE_CODE_OAUTH_TOKEN too, which Claude Code reads after the helper."""
+    home = _claude(tmp_path, {'apiKeyHelper': '/bin/echo key'})
+    environ = {'CLAUDE_CODE_OAUTH_TOKEN': 'login-token'}
+    with pytest.raises(ValueError, match='apiKeyHelper: set ') as refused:
+        claude_login(environ=environ, home=home)
+    for name in str(refused.value).rpartition(': set ')[2].split(' or '):
+        assert claude_login(environ={**environ, name: 'host-value'}, home=home).headers
+
+
 def test_claude_config_dir_holds_the_settings_and_the_stored_login(tmp_path, linux) -> None:
     chosen = tmp_path / 'chosen'
     chosen.mkdir()

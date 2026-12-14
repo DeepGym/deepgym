@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_sandbox import AgentName, sandbox_args
 from tests.test_builder_commands import _launch
 
@@ -99,6 +100,4 @@ def test_the_prompt_names_the_repository_pages(
     ],
 )
 def test_github_repository(source: str, repository: str | None) -> None:
-    from deepgym.factory.builder_github import github_repository
-
     assert github_repository(source) == repository

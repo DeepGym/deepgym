@@ -286,7 +286,9 @@ credential it can pass.
   host is refused without asking. The file tools read a local source and edit the workspace
   without asking, and refuse to write anywhere else. Claude Code reads `?` in a
   permission rule as any character, so a local source with `?` in its path is refused
-  before the build starts: move or rename it first. So is one with a folder or file
+  before the build starts: move or rename it first. So is one with `\(` or `\)` in its
+  path or a name in it that ends in a dot, which the file tools ask before they read,
+  and one with a name that ends in U+FEFF, which does not show, or with a folder or file
   name in its path that ends in whitespace, which the file tools cannot read.
   The builder allows scaffolding and QA commands, and Git log, show, ls-tree and
   rev-parse. Claude Code keeps the

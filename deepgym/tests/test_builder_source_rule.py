@@ -69,6 +69,18 @@ def test_the_read_rule_reaches_claude_code_whole(name: str, tmp_path: Path) -> N
         ('pass at k ', None, ('ends in whitespace', 'so that no name in its path ends in')),
         ('pass at k', 'notes.md ', ('ends in whitespace', 'so that no name in its path ends in')),
         ('pass at k\t', 'task.md', ('ends in whitespace', 'so that no name in its path ends in')),
+        # Claude Code trims U+FEFF like a space: the rule for a folder t.py and U+FEFF let the
+        # file tools read a file t.py beside it, and a Read of a file f and U+FEFF read f.
+        ('pass at k\ufeff', None, ('ends in whitespace or in U+FEFF', 'so that no name in')),
+        # Its file tools asked before each read of a path with a name that ends in a dot, or with
+        # \( or \) in it, even with a rule for that path.
+        ('pass at k.', None, ('ends in a dot', 'so that no name in its path ends in a dot')),
+        ('pass at k', 'notes.', ('ends in a dot', 'so that no name in its path ends in a dot')),
+        ('pass \\(at k)', None, ('with \\( or \\) in its path', 'so that its path has no \\(')),
+        ('pass (at k\\)', None, ('with \\( or \\)', 'so that its path has no \\( or \\)')),
+        # A folder above the source counts too.
+        ('pass at k.', 'task.md', ('ends in a dot', 'so that no name in its path ends in a dot')),
+        ('pass at k\ufeff', 'task.md', ('ends in whitespace or in U+FEFF', 'so that no name in')),
     ],
 )
 def test_claude_code_is_refused_a_local_source_that_no_read_rule_names_alone(
@@ -102,3 +114,12 @@ def test_claude_code_is_refused_a_local_source_that_no_read_rule_names_alone(
     # Codex reads a source with no rule, and a rule for a URL names only its origin.
     check_source('codex', str(odd))
     check_source('claude', 'https://example.com/lib?ref=main')
+    check_source('claude', 'https://en.wikipedia.org/wiki/Washington,_D.C.')
+
+
+@pytest.mark.parametrize('name', ['v1.2', 'Data (2024) final', 'b\\x', '.hidden'])
+def test_a_dot_a_paren_or_a_backslash_inside_a_name_is_not_refused(
+    name: str, tmp_path: Path
+) -> None:
+    """Claude Code 2.1.346 read each of these sources unasked in a headless build."""
+    check_source('claude', str(tmp_path / name / 'lib.py'))

@@ -103,6 +103,7 @@ def test_the_build_gate_grades_each_wrong_version_of_a_json_answer(
     assert ARTIFACT_COVERAGE not in checks
 
 
+@pytest.mark.usefixtures('bare_host')  # The build reads the host's login: the test's own.
 @pytest.mark.parametrize(
     ('check', 'reference', 'code', 'status', 'where', 'details'),
     [
@@ -135,6 +136,7 @@ def test_build_checks_a_ledger_report_for_wrong_versions(
     )
     author.chmod(0o755)
     monkeypatch.setenv('PATH', os.pathsep.join([str(tmp_path), os.environ['PATH']]))
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'not-a-real-key')
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
     command = ['deepgym', 'build', str(source), '--agent', 'claude', '--mode', 'local']
     command += ['--unsafe-local-qa', '--out', str(tmp_path / 'workspace')]

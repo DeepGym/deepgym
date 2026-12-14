@@ -18,6 +18,9 @@ from deepgym.registry import load_environment_dir
 from deepgym.traces.schema import environment_sha256
 from tests.build_records import a_report
 
+# The host's own CLI homes are the test's: a build reads its login there and must not write.
+pytestmark = pytest.mark.usefixtures('bare_host')
+
 _SOURCE = 'https://github.com/DeepGym/deepgym/commit/3a5f086e950453e56389d8c5f673b007f7900e96'
 _NO_SDK = "No module named 'modal'"
 _DISK_FULL = 'No space left on device'
@@ -59,7 +62,7 @@ assert repr(str(source)) in sys.argv[-1]
 guide = Path('CLAUDE.md' if 'claude' in Path(__file__).name else 'AGENTS.md')
 assert guide.name in sys.argv[-1] and 'controls/must_zero/' in guide.read_text()
 Path('argv.json').write_text(json.dumps(sys.argv[1:]))
-Path('env.json').write_text(json.dumps(sorted(os.environ)))
+Path('env.json').write_text(json.dumps(dict(os.environ)))
 print(json.dumps({'type': 'message', 'text': 'Inspecting recorded cases'}))
 if config['kind'] == 'crash':
     sys.exit(17)
@@ -125,7 +128,9 @@ def _install(
     fake = tmp_path / agent
     fake.write_text(f'#!{sys.executable}\n' + _AGENT)
     fake.chmod(0o755)
-    # Exercise the real QA entry point in the agent process against this checkout.
+    # Exercise the real QA entry point in the agent process against this checkout: the build's
+    # <id>/bin/deepgym starts the deepgym in this Python's scripts folder, here this one, not the
+    # deepgym the test's Python has installed, which may be another checkout.
     cli = tmp_path / 'deepgym'
     library = Path(__file__).resolve().parents[1] / 'src'
     cli.write_text(
@@ -133,10 +138,15 @@ def _install(
         'from deepgym.cli import main\nmain()\n'
     )
     cli.chmod(0o755)
+    monkeypatch.setattr(
+        'deepgym.factory.builder_path.sysconfig', Mock(get_path=Mock(return_value=str(tmp_path)))
+    )
     if os.name == 'nt':
         fake.with_suffix('.cmd').write_text(f'@"{sys.executable}" "{fake}" %*\n')
         cli.with_suffix('.cmd').write_text(f'@"{sys.executable}" "{cli}" %*\n')
     monkeypatch.setenv('PATH', os.pathsep.join([str(tmp_path), os.environ['PATH']]))
+    for key in ('ANTHROPIC_API_KEY', 'CODEX_API_KEY'):  # Each CLI's login on the host.
+        monkeypatch.setenv(key, f'not-a-real-{key}')
     fake.with_suffix('.json').write_text(
         json.dumps(
             {
@@ -226,16 +236,22 @@ def test_build(
     assert forbidden.isdisjoint(option.partition('=')[0] for option in options)
     assert ('--json' in argv or 'stream-json' in argv) == headless
     if agent == 'claude':
-        assert 'Bash(deepgym qa envs/* --mode local)' in argv
-        # The source folder is not in a Git repository, so there is no history to read.
-        assert not any(rule.startswith(('Bash(git', 'Bash(cd')) for rule in argv)
         settings = json.loads(argv[argv.index('--settings') + 1])
+        allow = settings['permissions']['allow']
+        assert 'Bash(deepgym qa envs/* --mode local)' in allow
+        # The source folder is not in a Git repository, so there is no history to read.
+        assert not any(rule.startswith(('Bash(git', 'Bash(cd')) for rule in allow)
         assert settings['sandbox']['enabled'] and settings['sandbox']['failIfUnavailable']
         assert not settings['sandbox']['allowUnsandboxedCommands']
     else:
         # Headless only: this command can leave out the user's own config and command rules.
         assert argv[:3] == ['exec', '--json', '--skip-git-repo-check']
         assert argv[3:5] == ['--ignore-user-config', '--ignore-rules']
+        # Not a login shell, whose /etc/paths would come before the build's launchers, and no
+        # AGENTS.md of a repository around the workspace.
+        assert {('-c', 'allow_login_shell=false'), ('-c', 'project_root_markers=[]')} <= set(
+            pairwise(argv)
+        )
         assert 'permissions.deepgym_build.network={enabled=false}' in argv
         assert '--sandbox' not in argv and not any('network_access' in arg for arg in argv)
     assert '--mode local' in argv[-1]
@@ -337,14 +353,14 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
         assert _source(url) == url
     source = _source('https://GitHub.com/DeepGym/deepgym/commit/3a5f086e')
     claude = sandbox_args('claude', source, 'docker', None, headless=True)
-    rules = claude[claude.index('--allowedTools') + 1 :]
+    settings = json.loads(claude[claude.index('--settings') + 1])
+    rules = settings['permissions']['allow']
     # The agent clones the remote itself, so it may cd into that clone to run git there.
     assert 'Bash(cd *)' in rules and f'Bash({git_prefix(None)} rev-parse *)' in rules
     assert 'Bash(git clone -- https://GitHub.com/*)' in rules
     assert 'Bash(curl -fsSL --proto =http,https -- https://GitHub.com/*)' in rules
     assert 'WebFetch(domain:github.com)' in rules
     assert not {'Bash(git clone *)', 'Bash(curl *)'} & set(rules)
-    settings = json.loads(claude[claude.index('--settings') + 1])
     assert settings['sandbox']['network']['allowedDomains'] == ['github.com']
     assert settings['permissions']['deny'] == [
         'Bash(git *--ext-diff*)',

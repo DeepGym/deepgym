@@ -40,6 +40,7 @@ def _first_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     monkeypatch.setenv('PATH', str(tmp_path / 'bin'))  # No real agent CLI can start.
     monkeypatch.setenv('HOME', str(tmp_path / 'home'))  # Nor can its trace reach a real home.
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
+    monkeypatch.setenv('CODEX_API_KEY', 'not-a-real-key')  # The host login the build passes on.
     first = a_build(
         AGENT_CRASH,
         source=str(tmp_path / 'repo'),

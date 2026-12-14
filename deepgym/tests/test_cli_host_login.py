@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from deepgym import cli_host_login
+from deepgym import cli_claude_login
 from deepgym.cli_host_login import DUMMY, ENDPOINT, claude_login, relay_for
 from tests.cli_relay_stand_ins import certificates
 
@@ -27,7 +27,7 @@ def _claude(home: Path, settings: dict | None = None, login: dict | None = None)
 @pytest.fixture
 def linux(monkeypatch) -> None:
     """The stored login is the credentials file, as on a Linux host."""
-    monkeypatch.setattr(cli_host_login.sys, 'platform', 'linux')
+    monkeypatch.setattr(cli_claude_login.sys, 'platform', 'linux')
 
 
 def test_claude_takes_the_host_key_and_gives_the_sandbox_a_dummy(tmp_path) -> None:
@@ -146,8 +146,8 @@ def test_the_macos_keychain_item_is_the_one_claude_code_keeps(
         login = {'claudeAiOauth': {'accessToken': 'keychain-token'}}
         return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(login))
 
-    monkeypatch.setattr(cli_host_login.sys, 'platform', 'darwin')
-    monkeypatch.setattr(cli_host_login.subprocess, 'run', security)
+    monkeypatch.setattr(cli_claude_login.sys, 'platform', 'darwin')
+    monkeypatch.setattr(cli_claude_login.subprocess, 'run', security)
     relay = claude_login(environ=environ, home=tmp_path)
     assert relay.headers == {'authorization': 'Bearer keychain-token'}
     assert asked == [['security', 'find-generic-password', '-a', account, '-s', service, '-w']]

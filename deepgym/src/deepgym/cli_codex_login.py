@@ -58,9 +58,15 @@ def codex_login(
     return replace(found, reread=partial(codex_login, api_key=api_key, environ=environ, home=home))
 
 
+def codex_home(environ: Mapping[str, str], home: Path | None = None) -> Path:
+    """The folder the host's Codex keeps its config and login in: ``CODEX_HOME``, else
+    ``.codex`` in *home*, the user's home by default."""
+    return Path(environ.get('CODEX_HOME') or (home or Path.home()) / '.codex')
+
+
 def _codex_login(api_key: str | None, environ: Mapping[str, str], home: Path | None) -> HostRelay:
-    codex_home = Path(environ.get('CODEX_HOME') or (home or Path.home()) / '.codex')
-    path = codex_home / 'config.toml'
+    folder = codex_home(environ, home)
+    path = folder / 'config.toml'
     config = tomllib.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
     if 'profile' in config:  # Codex 0.172 refuses it too: never guess which provider it meant
         raise ValueError(
@@ -71,7 +77,7 @@ def _codex_login(api_key: str | None, environ: Mapping[str, str], home: Path | N
     provider = config.get('model_provider', 'openai')
     if provider == 'openai':
         upstream = config.get('openai_base_url') or 'https://api.openai.com/v1'
-        key = api_key or _openai_key(environ, codex_home)
+        key = api_key or openai_key(environ, folder)
         args = ('--config', f'openai_base_url={_toml(ENDPOINT)}')
         headers = {'authorization': f'Bearer {key}'}
         return relay_for('openai', environ, upstream, headers, {'CODEX_API_KEY': DUMMY}, args, None)
@@ -98,7 +104,7 @@ def _codex_login(api_key: str | None, environ: Mapping[str, str], home: Path | N
         headers['authorization'] = f'Bearer {api_key or token}'
         sandbox['experimental_bearer_token'] = DUMMY
     elif table.get('requires_openai_auth'):
-        key = api_key or _openai_key(environ, codex_home)
+        key = api_key or openai_key(environ, folder)
         headers['authorization'], env['CODEX_API_KEY'] = f'Bearer {key}', DUMMY
         sandbox['requires_openai_auth'] = True
     elif api_key:
@@ -114,7 +120,7 @@ def _codex_login(api_key: str | None, environ: Mapping[str, str], home: Path | N
     return relay_for('openai', environ, table['base_url'], headers, env, args, billing)
 
 
-def _openai_key(environ: Mapping[str, str], codex_home: Path) -> str:
+def openai_key(environ: Mapping[str, str], codex_home: Path) -> str:
     """The host Codex's OpenAI API key: from its environment, else its ``auth.json``."""
     path = codex_home / 'auth.json'
     auth = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}

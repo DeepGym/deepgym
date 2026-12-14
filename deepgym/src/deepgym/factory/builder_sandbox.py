@@ -8,16 +8,22 @@ the provider key. A CLI, or a build mode of one, that cannot be held to that is 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, get_args
 from urllib.parse import urlsplit
 
-from deepgym.factory.builder_git import DENIED, allowed_git
+from deepgym.factory.builder_git import DENIED, ENV, IDENTITY, allowed_git
 
 AgentName = Literal['claude', 'codex']
 _CODEX_PROFILE = 'deepgym_build'
+# The variables Codex passes its shell commands: authoring_env sets each one.
+_CODEX_SHELL = [
+    *('PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'GIT_CEILING_DIRECTORIES'),
+    *('DEEPGYM_BUILD_CHANNEL', 'DEEPGYM_QA_DIR', *ENV, *IDENTITY),
+]
 # CLIs the builder never starts, each with the reason.
 _REFUSED: Mapping[str, str] = MappingProxyType(
     {
@@ -38,6 +44,23 @@ _CODEX_NEEDS_HEADLESS = (
     'Codex config, command rules and MCP servers, and any of them can reach outside the '
     'sandbox. Only its headless command can leave them out (seen with Codex 0.172.0).'
 )
+# Claude Code reads a Read rule as a pattern (seen with Claude Code 2.1.346). A backslash makes
+# [, ] or * match itself, and a backslash is written as four, as the rule's text turns two into
+# one first. No form matched a ? alone.
+_PATTERN = re.compile(r'([\[\]*])')
+_UNNAMED_SOURCE = (
+    'Claude Code cannot author a gym from a local source with ? in its path. Its permission '
+    'rules read ? as any character, so no rule lets its file tools read that source alone '
+    '(seen with Claude Code 2.1.346). Move or rename the source so that its path has no ?, '
+    'then build again.'
+)
+_SPACE_ENDED_SOURCE = (
+    'Claude Code cannot author a gym from a local source with a name in its path that ends in '
+    'whitespace. Its file tools ask before they read such a path or read the path without that '
+    'whitespace instead, and a permission rule for it lets them read that other path (seen with '
+    'Claude Code 2.1.346). Move or rename the source so that no name in its path ends in '
+    'whitespace, then build again.'
+)
 
 
 class AgentRefusedError(ValueError):
@@ -56,6 +79,20 @@ def check_agent(agent: str, headless: bool) -> None:
         raise AgentRefusedError(f'Unknown agent {agent!r}. Use --agent claude or --agent codex.')
     if agent == 'codex' and not headless:
         raise AgentRefusedError(_CODEX_NEEDS_HEADLESS)
+
+
+def check_source(agent: str, source: str) -> None:
+    """Refuse a Claude Code build from a local source that no Read rule names alone.
+
+    Raises:
+        AgentRefusedError: With the reason.
+    """
+    if agent != 'claude' or urlsplit(source).scheme in {'http', 'https'}:
+        return
+    if '?' in source:
+        raise AgentRefusedError(_UNNAMED_SOURCE)
+    if any(part[-1:].isspace() for part in Path(source).parts):
+        raise AgentRefusedError(_SPACE_ENDED_SOURCE)
 
 
 def sandbox_args(
@@ -102,8 +139,14 @@ def _codex_args(host: str | None) -> list[str]:
         '-c',
         'features.network_proxy=true',
         '-c',
-        'shell_environment_policy.include_only=["PATH","HOME","TMPDIR","TEMP","TMP",'
-        '"GIT_CEILING_DIRECTORIES","DEEPGYM_BUILD_CHANNEL","DEEPGYM_QA_DIR"]',
+        f'shell_environment_policy.include_only={json.dumps(_CODEX_SHELL, separators=(",", ":"))}',
+        # A login shell would put the system's /etc/paths, such as /usr/local/bin, ahead of
+        # the build's launchers on the agent's PATH (seen with Codex 0.177.1 on macOS).
+        '-c',
+        'allow_login_shell=false',
+        # The workspace is the project root, so no AGENTS.md of a repository around it loads.
+        '-c',
+        'project_root_markers=[]',
     ]
 
 
@@ -112,7 +155,8 @@ def _source_rules(source: str, host: str | None) -> list[str]:
     if host is None:
         # The file tools ask before a read outside the workspace. Headless, that is a refusal.
         # Two leading slashes mark an absolute path in a rule.
-        return [f'Read(/{source}/**)' if Path(source).is_dir() else f'Read(/{source})']
+        path = _PATTERN.sub(r'\\\1', source.replace('\\', '\\' * 4))
+        return [f'Read(/{path}/**)' if Path(source).is_dir() else f'Read(/{path})']
     url = urlsplit(source)
     # Options end at `--`, so no --upload-pack, -c, --config or --output can follow.
     origin = f'{url.scheme}://{url.netloc}'
@@ -127,7 +171,7 @@ def _claude_args(
     source: str, host: str | None, mode: str, history: Path | None, headless: bool
 ) -> list[str]:
     """The shell sandbox with no unsandboxed fallback, and the tool uses that need no prompt."""
-    permissions = [
+    allow = [
         # authoring_env's scrub variable makes Claude Code ignore --permission-mode, so a
         # rule is what lets the file tools edit the workspace with nobody there to ask.
         'Edit(./**)',
@@ -147,6 +191,10 @@ def _claude_args(
             'network': {'allowedDomains': [host] if host else [], 'strictAllowlist': True},
         },
         'permissions': {
+            # Each rule is one string here. Claude Code cut an --allowedTools value at a space or
+            # comma after a ): the rule for a source `a (1) b` let the file tools read `a (1`,
+            # not the source (seen with Claude Code 2.1.346).
+            'allow': allow,
             'deny': [f'Bash(git *{denied}*)' for denied in DENIED],
             # The file tools are outside the shell sandbox. This keeps their writes in the
             # workspace too, whoever approves them.
@@ -161,8 +209,6 @@ def _claude_args(
         'Bash,Read,Write,Edit,Glob,Grep,WebFetch',
         '--settings',
         json.dumps(settings),
-        '--allowedTools',
-        *permissions,
     ]
     if not headless:
         return sandbox

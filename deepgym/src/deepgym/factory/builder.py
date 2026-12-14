@@ -14,12 +14,12 @@ from urllib.parse import urlsplit
 from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.factory.build_record import EXIT_INTERRUPTED, BuildRecord
 from deepgym.factory.build_store import BuildLog, new_build_id
-from deepgym.factory.builder_credentials import authoring_env, trace_scrubber
+from deepgym.factory.builder_credentials import authoring_env, host_credential, trace_scrubber
 from deepgym.factory.builder_gate import deliver, gate_build
 from deepgym.factory.builder_git import git_prompt, source_history
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_process import run_cli
-from deepgym.factory.builder_sandbox import AgentName, check_agent, sandbox_args
+from deepgym.factory.builder_sandbox import AgentName, check_agent, check_source, sandbox_args
 from deepgym.factory.builder_session import Session
 from deepgym.qa import QAReport, format_table, write_report
 from deepgym.registry import load_environment_dir
@@ -139,10 +139,12 @@ def build(
     check_agent(agent, headless)
     validate_preview_mode(mode, unsafe_local_qa)  # Before the workspace exists.
     source = _source(source)
+    check_source(agent, source)
     executable = SUPPORTED_CLIS['anthropic' if agent == 'claude' else 'openai'].command
     binary = shutil.which(executable)
     if not binary:
         raise ValueError(f'{executable} is not on PATH. Install and sign in to the CLI first.')
+    credential = host_credential(agent)
     build_id = new_build_id()
     workspace = _workspace(source, out)
     print(f'Workspace: {workspace}', flush=True)
@@ -152,8 +154,7 @@ def build(
     guide = _GUIDE.read_text(encoding='utf-8')
     (workspace / guide_name).write_text(guide, encoding='utf-8')
     remote = urlsplit(source).scheme in {'http', 'https'}
-    child_env = authoring_env(agent, workspace)
-    scrub = trace_scrubber(source, child_env)
+    scrub = trace_scrubber(source, credential)
     shown_source = scrub([source])[0]
     record = BuildRecord(
         id=build_id,
@@ -168,6 +169,7 @@ def build(
         started_at=datetime.now(timezone.utc),
     )
     with BuildLog.start(record, scrub) as log:
+        child_env = authoring_env(agent, workspace, log.agent_home(), credential, binary)
         session = Session(log, scrub) if headless else None
         # The history copy lives only while the CLI runs. The sandboxed CLI cannot reach a QA
         # backend, so in both modes its QA requests go to this process through the channel.

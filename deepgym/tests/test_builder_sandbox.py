@@ -17,6 +17,7 @@ from tests import test_builder
 from tests.test_builder import _install
 
 source = test_builder.source  # The same fixture, bound here so pytest finds it by name.
+pytestmark = test_builder.pytestmark  # The host's CLI homes are the test's, as there.
 
 
 def test_claude_code_may_read_a_local_source_and_nothing_else_outside(tmp_path: Path) -> None:
@@ -26,7 +27,7 @@ def test_claude_code_may_read_a_local_source_and_nothing_else_outside(tmp_path: 
     record.write_text('{}\n')
     for source, rule in ((tmp_path, f'Read(/{tmp_path}/**)'), (record, f'Read(/{record})')):
         claude = sandbox_args('claude', str(source), 'docker', None, headless=True)
-        rules = claude[claude.index('--allowedTools') + 1 :]
+        rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
         # One rule names the source, and it lets the file tools read it. Nothing writes it.
         assert [r for r in rules if not r.startswith(('Bash(deepgym ', 'Edit(./'))] == [rule]
 
@@ -69,13 +70,22 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
     }
     # The file tools edit the workspace by rule, in no permission mode, and nowhere else.
     assert settings['permissions']['blockWritesOutsideWorkingDirectories'] is True
-    rules = sandbox[sandbox.index('--allowedTools') + 1 : sandbox.index('--effort')]
-    assert 'Edit(./**)' in rules and '--permission-mode' not in sandbox
-    assert f'Read(/{source.resolve()}/**)' in rules  # They may read the source, not write it.
+    assert '--permission-mode' not in sandbox
+    # Every rule is in the settings, each one whole: no argument but the settings holds one.
+    assert not [arg for arg in sandbox if arg.startswith(('Read(', 'Edit(', 'Bash('))]
+    rules = settings['permissions']['allow']
+    pinned = 'Bash(git --no-pager --git-dir=COPY/.git --work-tree=COPY '
+    git = [rule for rule in rules if rule.startswith(pinned)]
+    assert len(git) == 4 and 'Bash(cd *)' not in rules  # log, show, ls-tree and rev-parse.
+    assert [rule for rule in rules if rule not in git] == [
+        'Edit(./**)',
+        'Bash(deepgym new *)',
+        'Bash(deepgym qa envs/* --mode docker)',
+        'Bash(deepgym qa envs/* --mode docker --mutants)',
+        f'Read(/{source.resolve()}/**)',  # They may read the source, not write it.
+    ]
     # No user, project or local settings, and no MCP server but the ones named here: none.
     assert sandbox[:3] == ['--setting-sources', '', '--strict-mcp-config']
-    pinned = 'Bash(git --no-pager --git-dir=COPY/.git --work-tree=COPY '
-    assert any(rule.startswith(pinned) for rule in rules) and 'Bash(cd *)' not in rules
 
 
 _SURVIVOR = """import sys, time

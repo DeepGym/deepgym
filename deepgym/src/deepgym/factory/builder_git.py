@@ -19,6 +19,14 @@ from pathlib import Path
 
 # Git reads config only from the repository and never fetches a missing object.
 ENV = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_NO_LAZY_FETCH': '1'}
+# A build agent's commits name the builder, never the host user (whose account name git
+# takes when no config names one).
+_NAME, _EMAIL = 'DeepGym builder', 'builder@deepgym.invalid'
+IDENTITY = {
+    f'GIT_{role}_{part}': value
+    for role in ('AUTHOR', 'COMMITTER')
+    for part, value in (('NAME', _NAME), ('EMAIL', _EMAIL))
+}
 _PINS = (
     'core.fsmonitor=false',
     'core.hooksPath=/dev/null',
@@ -35,6 +43,20 @@ COMMANDS = (
 # Options that turn a pinned program back on, %G placeholders, which check signatures, and
 # --output, which writes a file. Git rejects abbreviations of these options.
 DENIED = ('--ext-diff', '--textconv', '--show-signature', '--submodule', '--output', '%G')
+
+
+def write_config(home: Path) -> None:
+    """Give git in the agent's *home* the builder's identity and no credential helper.
+
+    Claude Code drops ``GIT_CONFIG_GLOBAL`` from the commands it runs, so their git reads this
+    file. Its empty helper clears any helper the system config names (the macOS keychain, say),
+    and git never takes an identity from the account.
+    """
+    (home / '.gitconfig').write_text(
+        f'[user]\n\tname = {_NAME}\n\temail = {_EMAIL}\n\tuseConfigOnly = true\n'
+        '[credential]\n\thelper =\n',
+        encoding='utf-8',
+    )
 
 
 def git_prefix(history: Path | None) -> str:
@@ -79,7 +101,8 @@ def allowed_git(history: Path | None, remote: bool) -> list[str]:
     """Claude Code Bash rules: git on the history copy, or cd and git in a remote's clone."""
     if history is None and not remote:
         return []
-    prefix = git_prefix(history)
+    # A * in a rule matches any text, in quotes too; \* matches a * (Claude Code 2.1.346).
+    prefix = git_prefix(history).replace('*', '\\*')
     rules = [f'Bash({prefix} {command} *)' for command in COMMANDS]
     # Without a copy the agent clones the remote itself and works inside it. A local
     # source gets no cd, so git never starts inside its working tree and submodules.

@@ -1,18 +1,21 @@
-"""Limit the authoring CLI environment and keep its credentials out of console traces."""
+"""Give the authoring CLI a home of its own and the host's login, and keep both out of traces."""
 
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote, unquote_plus, urlsplit
 
+from deepgym.cli_claude_login import claude_credential, claude_env
+from deepgym.cli_codex_login import codex_home, openai_key
 from deepgym.factory.builder_git import ENV as GIT_ENV
+from deepgym.factory.builder_git import IDENTITY as GIT_IDENTITY
+from deepgym.factory.builder_git import write_config
+from deepgym.factory.builder_path import search_path
 from deepgym.qa.report import QA_DIR_ENV
-from deepgym.redaction import Scrub, redactor
+from deepgym.redaction import MIN_STREAM, Scrub, redactor
 
 _RUNTIME = (
-    'HOME',
-    'PATH',
     'SHELL',
     'TMPDIR',
     'TMP',
@@ -22,8 +25,6 @@ _RUNTIME = (
     'LANG',
     'LC_ALL',
     'LC_CTYPE',
-    'XDG_CONFIG_HOME',
-    'XDG_DATA_HOME',
     'USERPROFILE',
     'APPDATA',
     'LOCALAPPDATA',
@@ -31,30 +32,162 @@ _RUNTIME = (
     'COMSPEC',
     'PATHEXT',
 )
-_KEYS = ('ANTHROPIC_API_KEY', 'CODEX_API_KEY', 'OPENAI_API_KEY')
+_HOMES = {'claude': 'CLAUDE_CONFIG_DIR', 'codex': 'CODEX_HOME'}
+"""The variable naming the folder each CLI keeps its settings, login and transcripts in."""
+_CLAUDE = {
+    # Claude Code keeps the credential for its own calls and strips it from its Bash, hook
+    # and MCP subprocesses.
+    'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB': '1',
+    # A second guard: --setting-sources '' already keeps the user's CLAUDE.md out (seen with
+    # Claude Code 2.1.346).
+    'CLAUDE_CODE_DISABLE_CLAUDE_MDS': '1',
+    # No auto memory, even a new one in the build's home.
+    'CLAUDE_CODE_DISABLE_AUTO_MEMORY': '1',
+    # No branch, file names, commits or git user of a repository around the workspace in the
+    # model's prompt.
+    'CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS': '1',
+    # No /login or /logout in a terminal build: a logout would revoke the host's own login.
+    'DISABLE_LOGIN_COMMAND': '1',
+    'DISABLE_LOGOUT_COMMAND': '1',
+    # In a new config folder, a terminal Claude Code clones its plugin marketplace from GitHub,
+    # over ssh with the account's keys when HTTPS fails (seen with Claude Code 2.1.346).
+    'CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL': '1',
+}
+# The values Claude Code reads a switch as on for, in any case and with spaces around (seen
+# with Claude Code 2.1.346); any other value is off.
+_ON = frozenset({'1', 'true', 'yes', 'on'})
+# The switches besides Vertex that pick where Claude Code 2.1.346 sends its model requests, and
+# so who pays: Amazon Bedrock, Bedrock's Mantle endpoint, Microsoft Foundry, Claude Platform on
+# AWS and on Google Cloud, and a Claude apps gateway. Each is picked over Vertex. A build sets
+# none of them up, so its Claude Code would send the requests on the host's Anthropic login or
+# key, billed to another account than the host's. Its other CLAUDE_CODE_USE_* switches pick no
+# provider.
+_UNPASSED_PROVIDERS = (
+    'CLAUDE_CODE_USE_BEDROCK',
+    'CLAUDE_CODE_USE_MANTLE',
+    'CLAUDE_CODE_USE_FOUNDRY',
+    'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+    'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
+    'CLAUDE_CODE_USE_GATEWAY',
+)
+# The certificate files the host's Claude Code trusts besides the public ones, as for a gateway
+# a private CA signed: passed with either endpoint, as paths. Its proxy settings are not: a
+# proxy URL can hold a password.
+_TRUST = ('NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE')
+# How the host's Claude Code reaches Vertex: passed as the host sets them, with each
+# VERTEX_REGION_<model> it sets.
+_VERTEX = (
+    'CLAUDE_CODE_USE_VERTEX',
+    'ANTHROPIC_VERTEX_PROJECT_ID',
+    'ANTHROPIC_VERTEX_BASE_URL',
+    'CLAUDE_CODE_SKIP_VERTEX_AUTH',
+    'CLOUD_ML_REGION',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+)
+_KEYS = (
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_CUSTOM_HEADERS',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'CODEX_API_KEY',
+    'OPENAI_API_KEY',
+)
 TMP_DIR = '.tmp'
 """The folder at the top of a Codex build's workspace that holds its temporary files."""
 
 
-def authoring_env(agent: Literal['claude', 'codex'], workspace: Path) -> dict[str, str]:
-    """Keep runtime and login settings plus at most the selected provider's key.
+def host_credential(agent: Literal['claude', 'codex']) -> dict[str, str]:
+    """Return the host CLI's own login or key as the variables that CLI reads it from.
 
-    Claude Code keeps the key for its own API calls and strips it from its Bash, hook and
-    MCP subprocesses; its git ignores system and global config. Codex filters its shell
-    environment in its own arguments; its temporary directory is the workspace's ``.tmp``,
-    the only writable root it gets. Neither CLI's git looks above the workspace, so a
-    workspace inside the source's repository never reads that repository's config.
+    The authoring CLI starts in a home of its own, where the host's stored login is not, so
+    the builder passes the credential the host's CLI would call its model with: for Claude
+    Code its Vertex settings, else its credential with its base URL and custom headers.
+
+    Raises:
+        ValueError: If the host has no credential the builder can pass.
     """
-    config = 'CLAUDE_CONFIG_DIR' if agent == 'claude' else 'CODEX_HOME'
-    child = {name: os.environ[name] for name in (*_RUNTIME, config) if name in os.environ}
-    keys = ('ANTHROPIC_API_KEY',) if agent == 'claude' else ('CODEX_API_KEY', 'OPENAI_API_KEY')
-    for key in keys:
-        if value := os.environ.get(key):
-            child[keys[0]] = value
-            break
+    if agent == 'codex':
+        try:
+            return {'CODEX_API_KEY': openai_key(os.environ, codex_home(os.environ))}
+        except ValueError as exc:
+            raise ValueError(
+                "A Codex build needs the host's OpenAI API key: set CODEX_API_KEY or "
+                'OPENAI_API_KEY, or sign Codex in with the key. It cannot use a ChatGPT login, '
+                'whose refresh token works once: a build that renewed it would sign your own '
+                'Codex out'
+            ) from exc
+    try:
+        return _claude_variables()
+    except ValueError as exc:
+        raise ValueError(f"The build cannot use the host's Claude Code login: {exc}") from exc
+
+
+def _claude_variables() -> dict[str, str]:
+    """The host Claude Code's Vertex settings, else its credential, base URL and custom headers,
+    with the certificate files it trusts. The CLI makes its own calls, so no check of the host
+    relay's applies. A model provider a build does not set up is refused (ValueError)."""
+    env = claude_env()
+    for name in _UNPASSED_PROVIDERS:
+        if _on(env, name):
+            raise ValueError(
+                f'{name} is on: your Claude Code sends its model requests to a provider a build '
+                'does not set up, so the build would send them on your Anthropic login or key '
+                f'instead. Unset {name} to build on that login or key'
+            )
+    trust = {name: env[name] for name in _TRUST if env.get(name)}
+    if _on(env, 'CLAUDE_CODE_USE_VERTEX'):
+        return _vertex(env) | trust
+    passed = ('ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS')
+    return claude_credential() | {name: env[name] for name in passed if env.get(name)} | trust
+
+
+def _on(env: Mapping[str, str], name: str) -> bool:
+    """Whether Claude Code reads the switch *name* in *env* as on."""
+    return env.get(name, '').strip().lower() in _ON
+
+
+def _vertex(env: Mapping[str, str]) -> dict[str, str]:
+    """The host's Vertex settings. Google's default credential file is in the host's home, not
+    the CLI's, so the CLI gets its path; nothing of it is copied or written."""
+    found = {
+        name: value
+        for name, value in env.items()
+        if value and (name in _VERTEX or name.startswith('VERTEX_REGION_'))
+    }
+    config = Path(env.get('CLOUDSDK_CONFIG') or Path.home() / '.config' / 'gcloud')
+    default = config / 'application_default_credentials.json'
+    if 'GOOGLE_APPLICATION_CREDENTIALS' not in found and default.is_file():
+        found['GOOGLE_APPLICATION_CREDENTIALS'] = str(default)
+    return found
+
+
+def authoring_env(
+    agent: Literal['claude', 'codex'],
+    workspace: Path,
+    home: Path,
+    credential: Mapping[str, str],
+    binary: str,
+) -> dict[str, str]:
+    """Keep runtime settings, give the CLI its own *home*, and add the host's *credential*.
+
+    *home* is the CLI's home folder and its config folder: it loads no settings, instructions,
+    memory, shell startup files or login of the host's, and keeps its own state and transcripts
+    there. Its ``PATH`` is the launchers in ``bin`` beside *home* (see :func:`search_path`) and
+    the system's folders. Its git reads neither the system's config nor the host user's, uses no
+    credential helper and commits as the builder. Codex filters its shell environment in its own
+    arguments; its temporary directory is the workspace's ``.tmp``, the only writable root it
+    gets. Neither CLI's git looks above the workspace, so a workspace inside the source's
+    repository never reads that repository's config.
+    """
+    child = {name: os.environ[name] for name in _RUNTIME if name in os.environ}
+    child['HOME'] = child[_HOMES[agent]] = str(home)
+    child['PATH'] = search_path(home.parent / 'bin', binary)
+    child.update(credential)
+    child.update(GIT_ENV)
+    child.update(GIT_IDENTITY)
+    write_config(home)
     if agent == 'claude':
-        child['CLAUDE_CODE_SUBPROCESS_ENV_SCRUB'] = '1'
-        child.update(GIT_ENV)
+        child.update(_CLAUDE)
     else:
         tmp = workspace / TMP_DIR
         tmp.mkdir(mode=0o700, exist_ok=True)
@@ -64,9 +197,9 @@ def authoring_env(agent: Literal['claude', 'codex'], workspace: Path) -> dict[st
     return child
 
 
-def trace_scrubber(source: str, child: dict[str, str]) -> Scrub:
-    """Hide the provider key, the source's query and fragment, and secret-looking values."""
-    secrets = {child[key] for key in _KEYS if key in child}
+def trace_scrubber(source: str, credential: Mapping[str, str]) -> Scrub:
+    """Hide the host's credential, the source's query and fragment, and secret-looking values."""
+    secrets = _secrets(credential)
     url = urlsplit(source)
     clean = source
     if url.scheme in {'http', 'https'}:
@@ -84,3 +217,15 @@ def trace_scrubber(source: str, child: dict[str, str]) -> Scrub:
         return redact(texts, groups)
 
     return scrub
+
+
+def _secrets(credential: Mapping[str, str]) -> set[str]:
+    """Each key and token in *credential*, and the value of each of its custom headers alone:
+    a header can carry a gateway's token, which a command may print without its name. A
+    `Bearer ` scheme is dropped, as the host relay drops it, so the token is hidden on its own
+    too. A value too short to be one, such as `on`, is left out: the trace would hide it in
+    every word."""
+    headers = credential.get('ANTHROPIC_CUSTOM_HEADERS', '').splitlines()
+    values = {line.partition(':')[2].strip().removeprefix('Bearer ') for line in headers}
+    keys = {credential[key] for key in _KEYS if key in credential}
+    return keys | {value for value in values if len(value) >= MIN_STREAM}

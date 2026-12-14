@@ -18,7 +18,6 @@ from deepgym.screen import ScreenAttempt
 from deepgym.screen_batch import Spend
 from deepgym.session import LOCAL_IMAGE
 from deepgym.traces import load_trace
-from tests.agents.conftest import _HOST_VARIABLES
 from tests.agents.test_cli_relay_agent import (
     CLAUDE,
     CODEX,
@@ -29,6 +28,7 @@ from tests.agents.test_cli_relay_agent import (
     _session,
 )
 from tests.cli_relay_stand_ins import json_answer
+from tests.host_fixtures import HOST_VARIABLES
 
 ENV = MultiTurnEnvironment(task='task', final_verifier_code='print(1)', cli_provider_egress=True)
 
@@ -38,7 +38,7 @@ def host(serve, monkeypatch, tmp_path) -> SimpleNamespace:
     """A host with only a Claude Code login, a stand-in model API that records what reaches it,
     and a screen client whose sandbox is a stand-in."""
     models = serve(json_answer())
-    for name in _HOST_VARIABLES:
+    for name in HOST_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))

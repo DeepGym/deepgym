@@ -4,13 +4,21 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from deepgym.factory.builder_credentials import authoring_env
 from deepgym.factory.builder_gate import reject_repository_data
-from deepgym.factory.builder_git import COMMANDS, DENIED, allowed_git, git_prefix, source_history
+from deepgym.factory.builder_git import (
+    COMMANDS,
+    DENIED,
+    allowed_git,
+    git_prefix,
+    git_prompt,
+    source_history,
+)
 
 pytestmark = pytest.mark.skipif(
     os.name != 'posix' or shutil.which('git') is None, reason='needs git and sh'
@@ -118,7 +126,8 @@ def test_local_history_is_a_fresh_copy_that_runs_nothing(tmp_path: Path) -> None
     assert {'gpg', 'textconv', 'submodule', 'fetch'} <= _ran(tmp_path)  # Plain git runs them.
     workspace = tmp_path / 'workspace'  # The agent's shell starts here and cannot cd out.
     workspace.mkdir()
-    env = authoring_env('claude', workspace)
+    (tmp_path / 'home').mkdir()
+    env = authoring_env('claude', workspace, tmp_path / 'home', {}, sys.executable)
     with source_history(str(repo / 'f.txt'), remote=False) as history:
         assert history is not None and sorted(p.name for p in history.iterdir()) == ['.git']
         config = (history / '.git' / 'config').read_text().lower()
@@ -132,12 +141,23 @@ def test_local_history_is_a_fresh_copy_that_runs_nothing(tmp_path: Path) -> None
     assert not history.exists()
 
 
+def test_a_star_in_the_path_of_the_history_copy_matches_only_itself_in_a_rule(
+    tmp_path: Path,
+) -> None:
+    """Claude Code 2.1.346 read a * in a Bash rule as any text, in quotes too, and \\* as a *.
+    The prompt names the copy as it is."""
+    history = tmp_path / 'h*x'
+    assert all(f"'--git-dir={tmp_path}/h\\*x/.git'" in r for r in allowed_git(history, False))
+    assert f"'--git-dir={history}/.git'" in git_prompt(history, remote=False)
+
+
 def test_cli_git_does_not_find_a_repository_around_the_workspace(tmp_path: Path) -> None:
     """A workspace inside the source's repository: the CLIs' own git must not reach it."""
     workspace = _hostile_repo(tmp_path) / 'deepgym-build-x'
     workspace.mkdir()
+    (tmp_path / 'home').mkdir()
     for agent in ('claude', 'codex'):
-        env = authoring_env(agent, workspace)
+        env = authoring_env(agent, workspace, tmp_path / 'home', {}, sys.executable)
         for args in (['status'], ['log', '-p'], ['diff']):
             done = subprocess.run(['git', *args], cwd=workspace, env=env, capture_output=True)
             assert done.returncode != 0 and b'not a git repository' in done.stderr.lower()
@@ -147,7 +167,9 @@ def test_cli_git_does_not_find_a_repository_around_the_workspace(tmp_path: Path)
 def test_pinned_settings_cover_a_clone_the_agent_makes(tmp_path: Path) -> None:
     """Defence in depth: the pins alone stop repo config read in place, from inside it."""
     repo = _hostile_repo(tmp_path)
-    _run_allowed(git_prefix(None), repo, authoring_env('claude', tmp_path / 'workspace'))
+    (tmp_path / 'home').mkdir()
+    env = authoring_env('claude', tmp_path / 'workspace', tmp_path / 'home', {}, sys.executable)
+    _run_allowed(git_prefix(None), repo, env)
     assert not _ran(tmp_path)
 
 

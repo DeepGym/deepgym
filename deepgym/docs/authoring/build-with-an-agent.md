@@ -100,9 +100,83 @@ read `verifier.py` before running `deepgym qa --approve`.
 The builder starts a CLI only in a sandbox the agent cannot widen: writes stay in the
 workspace, its shell reaches the source host at most, and the commands it runs never get
 the provider key. The CLI starts in the new workspace. DeepGym passes ordinary runtime
-and login settings and at most one provider key for the selected CLI. Existing CLI login
-files are available. Neither sandbox limits what a command can read, so run in an
-account whose readable files the agent may inspect.
+settings and the credential your own CLI calls its model with (see [Agent home](#agent-home)).
+Neither sandbox limits what a command can read, so run in an account whose readable files
+the agent may inspect.
+
+#### Agent home
+
+Each build gives the CLI a new, empty home of its own, `<id>/home` in the
+[build record](#the-build-record) folder. It is the CLI's `HOME` and its config folder,
+`CLAUDE_CONFIG_DIR` for Claude Code and `CODEX_HOME` for Codex, and none of your `XDG_*`
+variables or `ZDOTDIR` is passed. The CLI loads none of your settings, instructions, memory,
+history or login, nor the instructions of a Git repository around the workspace. It keeps its
+state and its session transcript in that home with the build, and runs none of your shell
+startup files, such as `.zshrc`, for the agent's shell.
+
+Before, a build ran in your own home (seen with Claude Code 2.1.346 and Codex 0.177.1). Its
+Claude Code wrote its session transcript, telemetry, a plugin store file, an auto memory
+folder and a backup of `~/.claude.json` under `~/.claude`, edited `~/.claude.json`, and
+created cache folders and `~/.config/git/ignore`. Its Codex wrote its session log, its memory,
+log and state databases, an installation id and its system skills under `~/.codex`, and put
+your `~/.codex/AGENTS.md` and the `AGENTS.md` of a repository around the workspace into the
+model's prompt. Both ran your shell startup files, so a variable exported there, such as a
+token, reached the agent's commands. The agent's Git used your name, email and credential
+helper, and Claude Code put your Git name into its prompt. The builder starts Claude Code with
+no setting sources, so it did not load your `~/.claude/CLAUDE.md` even then.
+
+Claude Code in a build keeps no auto memory, puts no branch, status, commits or Git user of a
+repository around the workspace into its prompt, has no `/login` or `/logout`, which could
+sign out the login the build shares with your own Claude Code, and does not clone its plugin
+marketplace from GitHub. It still leaves its temporary folder for the workspace, in
+`/tmp/claude-<uid>/`, after the build. In a Git repository around the workspace it still
+creates `.claude/` and `.claude/.cc-writes/` at the top, and five empty folders in `.git`:
+`branches`, `glab-cli`, `objects/info/commit-graphs`, `remotes` and `worktrees`.
+
+The CLI's `PATH` is `<id>/bin`, then `/usr/bin:/bin:/usr/sbin:/sbin`, and Codex puts only its
+own folders ahead of it for the agent's commands. `<id>/bin` holds
+launchers for the `deepgym` of the Python that runs the build, that Python as `python` and
+`python3`, `git` and, for a CLI that starts through `/usr/bin/env` (Codex's npm launcher),
+the program that line names, such as `node`. Nothing else on your `PATH`, such as
+`~/.local/bin`, is on it; the builder starts the CLI by its full path. Git in a build reads
+neither the system's config nor yours, has no credential helper and commits as `DeepGym
+builder <builder@deepgym.invalid>`. The builder sets that identity and `GIT_CONFIG_NOSYSTEM`
+and `GIT_CONFIG_GLOBAL`, and writes the identity and an empty `credential.helper` to
+`<id>/home/.gitconfig` for Claude Code, which drops `GIT_CONFIG_GLOBAL` from its commands.
+
+Your CLI's credential reaches the CLI in its environment, never in a file in the workspace.
+For Claude Code it is the one your own Claude Code would use: `ANTHROPIC_AUTH_TOKEN` or
+`ANTHROPIC_API_KEY`, else `CLAUDE_CODE_OAUTH_TOKEN`, else your stored login, with
+`ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS`, from your environment or your user
+settings. When your Claude Code uses Vertex (`CLAUDE_CODE_USE_VERTEX` set to 1, true, yes or
+on, in any case), the build passes your `CLAUDE_CODE_USE_VERTEX`,
+`ANTHROPIC_VERTEX_PROJECT_ID`, `ANTHROPIC_VERTEX_BASE_URL`, `CLAUDE_CODE_SKIP_VERTEX_AUTH`,
+`CLOUD_ML_REGION`, each `VERTEX_REGION_<model>` and `GOOGLE_APPLICATION_CREDENTIALS` instead,
+or the path of the default credential file in your gcloud folder (`CLOUDSDK_CONFIG`, else
+`~/.config/gcloud`) when there is one, which the CLI reads in place. Claude Code 2.1.346 has
+six other switches that pick where it sends its model requests, and so who pays, each picked
+over Vertex: `CLAUDE_CODE_USE_BEDROCK` (Amazon Bedrock), `CLAUDE_CODE_USE_MANTLE` (Bedrock's
+Mantle endpoint), `CLAUDE_CODE_USE_FOUNDRY` (Microsoft Foundry),
+`CLAUDE_CODE_USE_ANTHROPIC_AWS` (Claude Platform on AWS),
+`CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD` (Claude Platform on Google Cloud) and
+`CLAUDE_CODE_USE_GATEWAY` (a Claude apps gateway at `ANTHROPIC_BASE_URL`, with its own
+sign-in). When one of them is on, the build stops before it starts and names it: it sets up
+none of these providers, so its Claude Code would send the requests on your Anthropic login
+or key instead. Its other `CLAUDE_CODE_USE_*` switches, `CCR_V2`, `COWORK_PLUGINS`,
+`NATIVE_FILE_SEARCH` and `POWERSHELL_TOOL`, pick no provider and do not stop a build. With
+Vertex or without, the build uses your gateway and passes the certificate files your Claude
+Code trusts, `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`, so it reaches a gateway a private CA
+signed. It passes none of your proxy settings, such as `HTTPS_PROXY`, whose URL can hold a
+password, so a host that reaches its model only through a proxy cannot build yet.
+A stored login is passed
+as its current access token, which the build's Claude Code cannot renew: a build that runs
+past its expiry stops with an authentication error. For a long build, set
+`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or an API key. In a terminal, Claude Code
+starts as on a first run, so it may ask you to choose a theme and to approve an
+`ANTHROPIC_API_KEY`. For Codex it is an OpenAI API key, as `CODEX_API_KEY`: your
+`CODEX_API_KEY` or `OPENAI_API_KEY`, else the key your Codex signed in with. A Codex build
+cannot use a ChatGPT login, whose refresh token works once: a build that renewed it would sign
+your own Codex out. The build stops before it starts when there is no credential it can pass.
 
 - **Claude Code** gets the same sandbox in a terminal and headless. It starts without
   your user, project and local settings, so their hooks, permission rules and MCP
@@ -110,11 +184,18 @@ account whose readable files the agent may inspect.
   sandbox is required, with no unsandboxed fallback. Shell writes are limited to the
   workspace and Claude's temporary area, and a host other than the source host is
   refused without asking. The file tools read a local source and edit the workspace
-  without asking, and refuse to write anywhere else. The builder allows scaffolding
-  and QA commands, and Git log, show, ls-tree and rev-parse. Claude Code keeps the
+  without asking, and refuse to write anywhere else. Claude Code reads `?` in a
+  permission rule as any character, so a local source with `?` in its path is refused
+  before the build starts: move or rename it first. So is one with a folder or file
+  name in its path that ends in whitespace, which the file tools cannot read.
+  The builder allows scaffolding and QA commands, and Git log, show, ls-tree and
+  rev-parse. Claude Code keeps the
   provider key for its own requests and removes it from its shell, hook and MCP
-  processes. Tested with Claude Code 2.1.334. An older release may ignore the two
-  settings that refuse other hosts and outside edits, and ask you instead.
+  processes. Its commands get the builder's other variables except `CLAUDE_CONFIG_DIR`,
+  `GIT_CONFIG_GLOBAL`, your custom headers and `GOOGLE_APPLICATION_CREDENTIALS`, and
+  Claude Code's own session, sandbox, proxy and Git settings, with its temporary folder as
+  `TMPDIR`. Tested with Claude Code 2.1.346. An older release
+  may ignore the two settings that refuse other hosts and outside edits, and ask you instead.
 - **In a terminal**, Claude Code first asks whether you trust the workspace folder,
   and its default answer is no. Inside a Git repository that question covers the whole
   repository. Claude Code then asks you before any command the builder did not allow,
@@ -145,8 +226,17 @@ account whose readable files the agent may inspect.
   command leaves your config and rules out. It uses a permission profile that makes
   the workspace its only writable root; its temporary directory is the workspace's
   `.tmp`. Its shell has no network for a local source. For an HTTP(S) source, Codex's
-  network proxy allows only the source host. Its shell gets only the path, home,
-  temporary directory and workspace QA settings. Tested with Codex 0.172.0.
+  network proxy allows only the source host. Of the builder's variables, its shell gets
+  only `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `GIT_CEILING_DIRECTORIES`, the Git
+  settings and identity above, `GIT_NO_LAZY_FETCH`, `DEEPGYM_BUILD_CHANNEL` and
+  `DEEPGYM_QA_DIR`. Codex and its shell add `CODEX_*` variables, pager, color, terminal
+  and locale settings, `LOGNAME`, the shell's `PWD`, `SHLVL` and `_`, and on macOS
+  `__CF_USER_TEXT_ENCODING`. That shell is not a login shell, so its `PATH` is the CLI's
+  with only Codex's own folders ahead of `<id>/bin`, such as the one that holds its `rg`;
+  `/usr/local/bin` and the other folders macOS lists in `/etc/paths` are not added. Codex
+  loads no `AGENTS.md` but the builder's guide in the workspace. Tested with Codex 0.177.1,
+  whose terminal UI still has no option that leaves your config and rules out; the sandbox
+  openings above were seen with 0.172.0.
 
 The source URL must name one host: a DNS name or a literal IP address, with no
 wildcard or user info.
@@ -200,7 +290,8 @@ choose another folder). The DeepGym UI reads the records through its
 [build routes](../console.md#builds). A record is written when the build starts and again
 as it goes on: the source, agent and mode, the workspace, the gym the agent left, the copy
 the gate checked and the gate's report. A headless build also keeps the CLI's stdout events
-there as they arrive.
+there as they arrive. The folder `<id>/` beside the record holds the CLI's own home for that
+build (see [Agent home](#agent-home)).
 
 | Status | Meaning | Exit code |
 |---|---|---|

@@ -11,15 +11,9 @@ dummy of the same kind, so it starts and words its requests as the host's CLI wo
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import re
 import ssl
-import subprocess
-import sys
-import time
-import unicodedata
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -31,6 +25,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from deepgym._cli_relay_worker import RELAY_PORT
+from deepgym.cli_claude_login import _credential, _setup
 from deepgym.redaction import MIN_STREAM
 
 DUMMY = 'deepgym-host-relay'
@@ -39,6 +34,13 @@ DUMMY = 'deepgym-host-relay'
 ENDPOINT = f'http://127.0.0.1:{RELAY_PORT}'
 """The sandbox CLI's base URL. The sandbox fills in the port its endpoint bound; the host adds
 the path of its own base URL to each request it forwards."""
+
+# The header each of Claude Code's credential variables goes in, with its prefix.
+_HEADERS = {
+    'ANTHROPIC_AUTH_TOKEN': ('authorization', 'Bearer '),
+    'ANTHROPIC_API_KEY': ('x-api-key', ''),
+    'CLAUDE_CODE_OAUTH_TOKEN': ('authorization', 'Bearer '),
+}
 
 _API_PATHS = {
     'anthropic': ('/v1/messages', '/v1/messages/count_tokens'),
@@ -51,9 +53,6 @@ _API_PATHS = {
 # larger reading, so the relay never refuses a request the API would take.
 _REQUEST_LIMITS = {'anthropic': 128 * 1024 * 1024, 'openai': 512 * 1024 * 1024}
 _HEADER_VALUE = re.compile(r'[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?')
-# The keychain account Claude Code 2.1.337 files its login under: $USER, else the account's
-# name, when it is made of these characters; else its own fixed name.
-_KEYCHAIN_ACCOUNT = re.compile(r'[a-zA-Z0-9._-]+')
 
 
 @dataclass(frozen=True)
@@ -191,10 +190,7 @@ def claude_login(
 
 
 def _claude_login(api_key: str | None, environ: Mapping[str, str], home: Path | None) -> HostRelay:
-    config = Path(environ.get('CLAUDE_CONFIG_DIR') or (home or Path.home()) / '.claude')
-    settings = _settings(config / 'settings.json')
-    applied = settings.get('env') if isinstance(settings.get('env'), dict) else {}
-    env = {**environ, **{str(name): str(value) for name, value in applied.items()}}
+    config, settings, env = _setup(environ, home)
     if any(env.get(f'CLAUDE_CODE_USE_{cloud}') for cloud in ('BEDROCK', 'VERTEX', 'FOUNDRY')):
         raise ValueError("The host relay serves the Anthropic API, not the host's cloud provider")
     if env.get('ANTHROPIC_CUSTOM_HEADERS'):
@@ -202,93 +198,15 @@ def _claude_login(api_key: str | None, environ: Mapping[str, str], home: Path | 
             'The host relay cannot carry ANTHROPIC_CUSTOM_HEADERS, which can hold a credential'
         )
     upstream = env.get('ANTHROPIC_BASE_URL') or 'https://api.anthropic.com'
-    sandbox = {'ANTHROPIC_BASE_URL': ENDPOINT}
     api_key = (api_key or '').strip()  # as an .env line leaves it
-    if api_key:
-        sandbox['ANTHROPIC_API_KEY'] = DUMMY
-        return relay_for('anthropic', env, upstream, {'x-api-key': api_key}, sandbox, (), None)
-    headers = {}
-    if token := env.get('ANTHROPIC_AUTH_TOKEN', '').strip():
-        headers['authorization'], sandbox['ANTHROPIC_AUTH_TOKEN'] = f'Bearer {token}', DUMMY
-    if key := env.get('ANTHROPIC_API_KEY', '').strip():
-        headers['x-api-key'], sandbox['ANTHROPIC_API_KEY'] = key, DUMMY
-    if headers:
-        return relay_for('anthropic', env, upstream, headers, sandbox, (), None)
-    if settings.get('apiKeyHelper'):  # Claude Code asks it before a login token
-        raise ValueError(
-            "The host relay cannot run the host Claude Code's apiKeyHelper: set "
-            'ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN'
-        )
-    sandbox['CLAUDE_CODE_OAUTH_TOKEN'] = DUMMY
-    login = 'A Claude Code login is billed to its plan, not per token, so the USD cost is unknown'
-    if token := env.get('CLAUDE_CODE_OAUTH_TOKEN', '').strip():
-        headers = {'authorization': f'Bearer {token}'}
-        return relay_for('anthropic', env, upstream, headers, sandbox, (), login)
-    token, expires = _stored_login(config, environ)
-    headers = {'authorization': f'Bearer {token}'}
-    relay = relay_for('anthropic', env, upstream, headers, sandbox, (), login)
-    return replace(relay, expires=expires)
-
-
-def _settings(path: Path) -> dict:
-    """Claude Code's user settings, or none."""
-    try:
-        settings = json.loads(path.read_text(encoding='utf-8'))
-    except FileNotFoundError:
-        return {}
-    return settings if isinstance(settings, dict) else {}
-
-
-def _keychain_item(environ: Mapping[str, str]) -> tuple[str, str]:
-    """The keychain account and service the host's Claude Code keeps its login under on macOS,
-    as Claude Code 2.1.337 names them: ``Claude Code-credentials``, with the first 8 hex digits
-    of the SHA-256 of its config folder after a dash when ``CLAUDE_CONFIG_DIR`` names one (or
-    ``CLAUDE_SECURESTORAGE_CONFIG_DIR``, which takes its place there, even empty)."""
-    chosen = environ.get('CLAUDE_SECURESTORAGE_CONFIG_DIR')
-    folder = environ.get('CLAUDE_CONFIG_DIR') if chosen is None else chosen
-    digest = hashlib.sha256(unicodedata.normalize('NFC', folder or '').encode()).hexdigest()
-    service = f'Claude Code-credentials-{digest[:8]}' if folder else 'Claude Code-credentials'
-    if not (user := environ.get('USER')):
-        import pwd  # macOS and Linux only, like the keychain this names
-
-        user = pwd.getpwuid(os.getuid()).pw_name
-    return (user if _KEYCHAIN_ACCOUNT.fullmatch(user) else 'claude-code-user'), service
-
-
-def _stored_login(config: Path, environ: Mapping[str, str]) -> tuple[str, float | None]:
-    """The access token of the login the host's ``claude`` keeps, and when it expires: in the
-    login keychain on macOS (see :func:`_keychain_item`), else in ``.credentials.json`` in its
-    config folder."""
-    missing = (
-        'No Claude Code credential on the host: set ANTHROPIC_API_KEY or '
-        'CLAUDE_CODE_OAUTH_TOKEN, or log in with claude'
+    found, expires = (
+        ({'ANTHROPIC_API_KEY': api_key}, None)
+        if api_key
+        else _credential(config, settings, env, environ)
     )
-    if sys.platform == 'darwin':
-        account, service = _keychain_item(environ)
-        found = subprocess.run(
-            ['security', 'find-generic-password', '-a', account, '-s', service, '-w'],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        text = found.stdout if found.returncode == 0 else ''
-    else:
-        path = config / '.credentials.json'
-        text = path.read_text(encoding='utf-8') if path.is_file() else ''
-    if not text.strip():
-        raise ValueError(missing)
-    try:
-        login = json.loads(text)['claudeAiOauth']
-        token, expires = login['accessToken'], login.get('expiresAt')
-    except (ValueError, TypeError, KeyError):  # the message never quotes the file
-        raise ValueError("The host's stored Claude Code login cannot be read") from None
-    if not isinstance(token, str) or not token:
-        raise ValueError(missing)
-    if not isinstance(expires, int | float):
-        return token, None
-    if expires / 1000 <= time.time():
-        raise ValueError(
-            "The host's Claude Code login has expired: run claude on the host to refresh it, "
-            'or set CLAUDE_CODE_OAUTH_TOKEN'
-        )
-    return token, expires / 1000
+    headers = {_HEADERS[name][0]: _HEADERS[name][1] + value for name, value in found.items()}
+    sandbox = {'ANTHROPIC_BASE_URL': ENDPOINT, **dict.fromkeys(found, DUMMY)}
+    login = 'A Claude Code login is billed to its plan, not per token, so the USD cost is unknown'
+    billing = login if 'CLAUDE_CODE_OAUTH_TOKEN' in found else None
+    relay = relay_for('anthropic', env, upstream, headers, sandbox, (), billing)
+    return replace(relay, expires=expires)

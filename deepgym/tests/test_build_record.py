@@ -155,6 +155,7 @@ def test_ctrl_c_writes_interrupted_and_exits_130(tmp_path: Path, builds_dir: Pat
         'PATH': os.pathsep.join([str(agent.parent), os.environ['PATH']]),
         'HOME': str(tmp_path / 'home'),  # Nothing it stores can reach the developer's home.
         'DEEPGYM_QA_DIR': str(tmp_path / 'qa'),
+        'ANTHROPIC_API_KEY': 'not-a-real-key',  # The host login the build passes on.
     }
     # A test runner started in the background has Ctrl-C switched off; a terminal has not.
     deepgym = (

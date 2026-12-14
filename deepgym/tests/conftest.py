@@ -20,6 +20,8 @@ from tests.http_app import App
 from tests.live_providers import live
 from tests.sdk_stubs import FAKE_KEY
 
+pytest_plugins = ['tests.host_fixtures']  # bare_host
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------

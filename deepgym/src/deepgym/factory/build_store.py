@@ -10,6 +10,8 @@ A build keeps up to three files in :func:`builds_dir`, each named by the build's
   the lock when that process ends, however it ends, so a record that still says running
   while nobody holds the lock was left by a build that was stopped.
 
+Beside them, the folder ``<id>/`` holds ``home/``, the agent CLI's own home for that build.
+
 The record and the session are ASCII JSON: text an agent printed that is not valid Unicode
 (half of an emoji) is kept as its escape, where UTF-8 could not hold it.
 """
@@ -180,6 +182,17 @@ class BuildLog:
         if error is not None:
             self._replace(self.record.stopped(error, datetime.now(timezone.utc)))
         os.close(self._lock)
+
+    def agent_home(self) -> Path:
+        """Create the build's own folder and a new, empty home in it for the agent CLI.
+
+        The CLI keeps its settings, login state and transcripts there, apart from the host's.
+        """
+        folder = build_file(self._directory, self.record.id, '')
+        folder.mkdir(mode=0o700)
+        home = folder / 'home'
+        home.mkdir(mode=0o700)
+        return home
 
     def update(self, **changes: str) -> None:
         """Change fields of the record and write it."""

@@ -9,7 +9,11 @@ import pytest
 
 from deepgym.console.episode_store import read_held_traces
 from deepgym.factory.builder import build
+from deepgym.factory.builder_credentials import host_credential, trace_scrubber
 from deepgym.factory.builder_sandbox import AgentName
+
+# The host's own CLI homes are the test's: a build reads its login there and must not write.
+pytestmark = pytest.mark.usefixtures('bare_host')
 
 _SOURCE = 'https://example.org/project?download=query%2Bsecret#access_token=fragment%2Bsecret'
 # Fake values only. The CLI prints each as a .env or credential file would show it.
@@ -24,21 +28,29 @@ _DOTENV = {
 
 @pytest.mark.parametrize(
     ('agent', 'selected'),
-    [('claude', 'ANTHROPIC_API_KEY'), ('codex', 'CODEX_API_KEY'), ('codex', 'OPENAI_API_KEY')],
+    [
+        ('claude', 'ANTHROPIC_API_KEY'),
+        ('claude', 'ANTHROPIC_AUTH_TOKEN'),
+        ('claude', 'CLAUDE_CODE_OAUTH_TOKEN'),
+        ('codex', 'CODEX_API_KEY'),
+        ('codex', 'OPENAI_API_KEY'),
+    ],
 )
 def test_private_authoring_inputs(
     agent: AgentName, selected: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Echo credentials in many forms from a failing fake CLI and inspect the stored episode."""
-    keys = {'ANTHROPIC_API_KEY', 'CODEX_API_KEY', 'OPENAI_API_KEY'}
-    for key in keys:
+    claude = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN')
+    keys = {*claude, 'CODEX_API_KEY', 'OPENAI_API_KEY'}
+    # One Claude Code credential, the selected one if it is Claude Code's, and both Codex keys.
+    for key in (selected if selected in claude else claude[0], 'CODEX_API_KEY', 'OPENAI_API_KEY'):
         monkeypatch.setenv(key, f'private-{key}')
     if selected == 'OPENAI_API_KEY':
         monkeypatch.delenv('CODEX_API_KEY')
     monkeypatch.setenv('GITHUB_TOKEN', 'unrelated-private-value')
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'parent-qa'))
     db = tmp_path / 'console.db'
-    child_key = 'ANTHROPIC_API_KEY' if agent == 'claude' else 'CODEX_API_KEY'
+    child_key = selected if agent == 'claude' else 'CODEX_API_KEY'
     isolation = (
         'assert os.environ["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"\n'
         'assert os.environ["GIT_CONFIG_GLOBAL"] == os.devnull\n'
@@ -107,3 +119,33 @@ def test_private_authoring_inputs(
     assert 'aws_secret_access_key=[REDACTED]' in events[5]['content']
     assert events[6]['text'] == 'later: ' + ' '.join(['[REDACTED]'] * len(_DOTENV))
     assert list(events[7:]) == [{'stdout': '[REDACTED]'}] * 2
+
+
+def test_the_trace_hides_the_custom_headers_a_build_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """They can hold a gateway's token, so the trace hides them as it hides a key, and each
+    header's value alone, as a command may print it, unless it is too short to be one."""
+    token = 'gw-' + 'Fake0Gateway1' * 3
+    # Plain words, hidden only as a credential, a token the trace finds only as one, the
+    # shortest value hidden alone, and a switch the trace would hide in every word.
+    headers = f'x-team: the blue team\nx-gateway-token: {token}\nx-tier: goldtier\nx-debug: on'
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'not-a-real-key')
+    monkeypatch.setenv('ANTHROPIC_CUSTOM_HEADERS', headers)
+    scrub = trace_scrubber('/tmp/source.py', host_credential('claude'))
+    shown = scrub([f'sent {headers}', token, 'team: the blue team', 'tier goldtier', 'the onion'])
+    hidden = ['sent [REDACTED]', '[REDACTED]', 'team: [REDACTED]', 'tier [REDACTED]']
+    assert shown == [*hidden, 'the onion']
+    # The value's hex form on its own, as a command may print it.
+    assert scrub([token.encode().hex()]) == ['[REDACTED]']
+
+
+def test_the_trace_hides_a_custom_header_s_bearer_token_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As the host relay hides an authorization header's token: without its scheme."""
+    token = '3f9a1c7e5b2d4f6a8c0e1b3d5f7a9c2e'  # Hex: detection alone does not find it.
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'not-a-real-key')
+    monkeypatch.setenv('ANTHROPIC_CUSTOM_HEADERS', f'helicone-auth: Bearer {token}')
+    scrub = trace_scrubber('/tmp/source.py', host_credential('claude'))
+    assert scrub([token, f'Bearer {token}']) == ['[REDACTED]', 'Bearer [REDACTED]']

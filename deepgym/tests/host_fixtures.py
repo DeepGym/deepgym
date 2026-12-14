@@ -1,0 +1,46 @@
+"""A host with nothing of the developer's: no model credential, cloud setting or CLI home."""
+
+from pathlib import Path
+
+import pytest
+
+# Every variable a host may name a model credential, endpoint, cloud provider or certificate
+# file with, for its CLI agents on the host relay and its build agents; each test sets its own.
+HOST_VARIABLES = (
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_BASE_URL',
+    'ANTHROPIC_CUSTOM_HEADERS',
+    'ANTHROPIC_VERTEX_BASE_URL',
+    'ANTHROPIC_VERTEX_PROJECT_ID',
+    'ANTHROPIC_WORKSPACE_ID',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'CLAUDE_CODE_SKIP_VERTEX_AUTH',
+    'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+    'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
+    'CLAUDE_CODE_USE_BEDROCK',
+    'CLAUDE_CODE_USE_FOUNDRY',
+    'CLAUDE_CODE_USE_GATEWAY',
+    'CLAUDE_CODE_USE_MANTLE',
+    'CLAUDE_CODE_USE_VERTEX',
+    'CLAUDE_CONFIG_DIR',
+    'CLOUD_ML_REGION',
+    'CLOUDSDK_CONFIG',
+    'CODEX_API_KEY',
+    'CODEX_HOME',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'NODE_EXTRA_CA_CERTS',
+    'OPENAI_API_KEY',
+    'SSL_CERT_FILE',
+)
+
+
+@pytest.fixture
+def bare_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """A host with no model credential of its own and a home with no CLI settings. Its stored
+    Claude Code login is a file in that home, as on Linux: no test reaches a keychain."""
+    for name in HOST_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setattr('sys.platform', 'linux')
+    return tmp_path

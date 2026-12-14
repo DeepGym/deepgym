@@ -225,8 +225,14 @@ into its pages. It has no login of its own, and a blind queue hides grades only 
 queue routes. A shared setup must put reviewers behind a login that reaches only those
 routes and ties each reviewer name to it ([DeepGym UI][ui], [review queues][review-queues]).
 
-<!-- Screenshot slot: add deepgym/docs/images/console-qa.png and console-taskset.png, then uncomment the next line.
-<p align="center"><img src="https://raw.githubusercontent.com/DeepGym/deepgym/main/deepgym/docs/images/console-qa.png" alt="A QA report in the DeepGym UI" width="49%"> <img src="https://raw.githubusercontent.com/DeepGym/deepgym/main/deepgym/docs/images/console-taskset.png" alt="A task set's leaderboard in the DeepGym UI" width="49%"></p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DeepGym/deepgym/main/deepgym/docs/images/qa-report-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DeepGym/deepgym/main/deepgym/docs/images/qa-report-light.png">
+  <img alt="The QA report of the python-slugify gym in the DeepGym UI: the reference solution passes, and the empty and shortcut answers earn nothing" src="https://raw.githubusercontent.com/DeepGym/deepgym/main/deepgym/docs/images/qa-report-light.png">
+</picture>
+
+<!-- Screenshot slot: add deepgym/docs/images/console-taskset.png, then uncomment the next line.
+<p align="center"><img src="https://raw.githubusercontent.com/DeepGym/deepgym/main/deepgym/docs/images/console-taskset.png" alt="A task set's leaderboard in the DeepGym UI" width="92%"></p>
 -->
 
 ## Why the rewards hold up

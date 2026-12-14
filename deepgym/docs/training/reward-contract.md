@@ -56,9 +56,16 @@ counts the same way. A Harbor task's own `tests/test.sh` always runs on the agen
 submission, so a reward it writes that can't be read or isn't a valid score is the agent's
 judged 0 (`policy_sandbox_failure`), as a missing reward is, and so is any exit of
 `test.sh` but 0, 1 and 2, whatever reward it wrote, a sandbox that dies while it runs and a
-reward read that fails or times out after it. Only a `test.sh` that can't start on the
-clean grader, before the submission is restored (its `#!` line can't run there: the task
-is broken), has no verdict, as does any failure before it starts.
+reward read that fails or times out after it. If the interpreter named by the test
+cannot start on a clean grader, the task has no verdict.
+
+E2B snapshot grading uses the agent's final disk. After stopping the agent, DeepGym
+checks the work directory before taking the snapshot. Moving it or replacing it with a
+link scores 0. If the submission blocks resetting the grader, writing the interpreter
+probe, staging the tests or clearing the reward folder, the result is a judged 0
+(`policy_sandbox_failure`). This includes a full disk. Provider and transport faults
+still give no verdict. On a fresh archive grader the agent has no control over the
+initial disk, so setup failures before restoration give no verdict.
 
 ## Infrastructure or policy
 

@@ -452,7 +452,9 @@ def test_a_dockerfile_task_boots_the_image_built_for_the_backend(
     built: list[tuple[str, Path]] = []
     monkeypatch.setattr(
         'deepgym.harbor.environment.build_image',
-        lambda provider, context: built.append((provider, context)) or 'deepgym-build:abc',
+        lambda provider, context, *, resources: (
+            built.append((provider, context)) or 'deepgym-build:abc'
+        ),
     )
     client = _FakeClient()
 
@@ -532,8 +534,8 @@ def test_build_reuses_an_identical_image_and_builds_a_changed_one(
     assert DockerContainer.build(context) not in (moded, linked)
 
 
-def test_only_container_clis_build_images(tmp_path: Path) -> None:
-    for provider in ('modal', 'e2b', 'daytona'):
+def test_registry_only_backends_refuse_builds(tmp_path: Path) -> None:
+    for provider in ('modal', 'daytona'):
         with pytest.raises(DeepGymError, match='registry images only'):
             build_image(provider, tmp_path)
 
@@ -548,3 +550,11 @@ def test_backend_takes_over_a_given_workdir_and_refuses_its_own_paths() -> None:
         with pytest.raises(SandboxError, match='Work directory'):
             SandboxBackend(refused, workdir)
         assert refused.deleted and not refused.commands
+
+
+def test_agent_has_a_local_account_name_for_commits() -> None:
+    """Git falls back to the Unix account name when an image has no git identity."""
+    box = _box()
+    SandboxBackend(box, '/app')
+    create = next(c for c in box.commands if 'useradd --system --create-home' in c)
+    assert '--comment dgagent ' in create

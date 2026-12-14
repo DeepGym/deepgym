@@ -166,8 +166,9 @@ result = dg.run(env, '''```diff\n... unified diff ...\n```''')
 
 Terminal-Bench 2.0 is a Harbor dataset, so each run works like the Harbor tasks below:
 the model's shell commands run in the task's image and its tests grade the result. Its
-tests download their tools while grading and its images are amd64-only, so run it on
-Daytona.
+graders often download their tools. Upstream tasks already declare public internet
+in `task.toml`. E2B and Modal use that setting when grading.
+The [network rules](#harbor-images-and-network) apply to each phase.
 
 ```python
 from deepgym import DeepGym, load_environment
@@ -211,7 +212,7 @@ env = HarborEnvironment.from_task(load_tasks('./my-tasks')[0])
 result = DeepGym(mode='apple').run(env, 'echo hello > /app/hello.txt')
 ```
 
-The script runs as an unprivileged user with no network in the agent image. Grading
+The script runs as an unprivileged user, offline by default. Grading
 starts in a fresh sandbox. DeepGym uses `[verifier.environment].docker_image` when
 supplied, or builds a verifier image from `tests/Dockerfile` with `tests/` as its
 build context. A task using the agent image for grading also gets a fresh sandbox.
@@ -219,8 +220,25 @@ build context. A task using the agent image for grading also gets a fresh sandbo
 Declare outputs with a top-level `artifacts` list or `[[artifacts]]` tables. Each
 `source` names a file or directory in the agent sandbox. Relative sources resolve
 against the agent workdir. Matching `exclude` patterns leave files out of the transfer.
-The verifier receives the selected outputs at their original paths. An empty list
-transfers nothing. Omitting the list transfers the agent's work directory.
+The verifier receives the selected outputs at their original paths.
+
+On E2B, a task with no artifact paths and no separate verifier environment uses
+a full VM snapshot, including memory and disk. This includes an explicit empty
+artifact list. DeepGym stops the agent's process tree and checks its working
+directory first. The fresh grader resumes the snapshot with its own network policy.
+Services and processes detached from the agent's tree can keep running into grading,
+as in Harbor. Use strict mode (PR #179) for training on public tasks.
+The result reports `metrics['snapshot_mode'] = 'full'`.
+
+DeepGym checks the system PATH and work directory again, clears the test and reward
+directories, and stages the original tests. As with an archive, the grader takes
+ownership of the work directory and strips privileged bits. Shared `/tmp` keeps its
+original ownership and permissions. DeepGym deletes the temporary snapshot after
+grading, including on errors. If deletion fails, it logs the ID and retries once.
+
+For other runs an empty list transfers nothing and an omitted list transfers the
+work directory. E2B and Modal report `metrics['grading_mode']` as `snapshot`,
+`artifacts` or `workdir`.
 
 Collection skips every symlink encountered inside an artifact directory. For a
 separately declared answer file, such as `out/answer.json -> v1/result.json`,
@@ -238,7 +256,7 @@ started on the submission (whose code it may run as root), a sandbox that dies, 
 read that fails or times out (on a huge file the tests left, say), and a test run that ends
 with any exit code but 0, 1 and 2, whatever reward it wrote: the agent's code can end it so
 (pytest exits 3 to 5 on an internal error, a usage error or no tests collected). Before
-the submission is restored, DeepGym checks on the clean grader that `test.sh` can start:
+restoring an archive, DeepGym checks on the clean grader that `test.sh` can start:
 a file holding only its `#!` line runs from `/tests` as `test.sh` will, with the very
 variables `test.sh` gets (so a program only on a PATH entry in the work directory, which
 `test.sh` doesn't get, is missing), and must exit 0. An empty script exits 0 under every
@@ -249,20 +267,59 @@ If it can start there, a
 later failure to start (the submission took away a program in the work directory) is the
 agent's doing, a judged zero by its exit code. If `test.sh` exceeds its time
 limit, the submission receives zero with `error_type='solution_timeout'`. When the tests
-finish, `metrics['tests_exit_code']` records their exit status. A failure before
-`test.sh` starts (grader setup, staging, emptying the reward folder) and a provider or
-network failure at any point remain infrastructure errors.
+finish, `metrics['tests_exit_code']` records their exit status. A failure to prepare a clean
+archive grader has no verdict. An E2B snapshot already contains the agent's final disk.
+A moved work directory or a failure to reset that disk, write the start check, stage
+tests or clear the reward folder scores zero. Provider and network failures still
+have no verdict. See the [reward contract](../training/reward-contract.md).
 
 If the solve script exits nonzero, the tests still grade its workspace. The result
 preserves that reward, records the solve status in `metrics['agent_exit_code']`
 and sets `error_type` to `solution_error`. Such a run cannot establish clean
 zero-reward shortcut coverage.
 
-- Docker and Apple container also build `environment/Dockerfile` tasks; Modal and Daytona
-  need a prebuilt `docker_image`, and E2B needs an E2B template id there, since it boots
-  templates, not Docker images.
-- Tests get the network unless the task says `no-network`, but Docker, Modal and E2B
-  sandboxes never have one.
+### Harbor images and network
+
+With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` or
+`--mode e2b`. DeepGym builds templates in E2B's cloud without a local Docker daemon.
+
+- Use a tagged public Docker Hub or GHCR image in `docker_image`. DeepGym resolves the
+  Linux amd64 manifest and preserves the image's working directory. For other public
+  registries, supply an image pinned with `@sha256` and set `workdir`. A bare name
+  without a slash or colon still selects an E2B template.
+- Without an image, E2B builds a single-stage Dockerfile from the phase's own context.
+  The base image follows the same registry rules. Only use instructions supported by
+  [E2B's Dockerfile parser](https://docs.e2b.dev/template/base-image).
+- E2B builds use the phase's `cpus` and `memory_mb` from `task.toml` when declared.
+  E2B rounds CPU requests up to one vCPU or the next even count. For example,
+  2.5 and 3 both get 4 vCPUs. Memory rounds up to an even number of MiB.
+  The older `memory` field accepts K, M and G units.
+  DeepGym checks the actual allocation before running a script or verifier. If E2B
+  supplies less, DeepGym deletes the sandbox and reports the requested and available
+  amounts. A bare template ID selects an existing build and gets the same check.
+- Modal requests each phase's minimum CPU in physical cores and memory in MiB.
+  Fractional CPU requests round up to whole cores. Modal can allocate more.
+  If the provider refuses the request, the phase does not start.
+- Ready templates are reused by recipe version, image digest and rounded allocation.
+  SDKs without `Template.get_info` rebuild because they cannot confirm readiness.
+  A Dockerfile build includes the context's paths, permissions, contents and link
+  targets in the cache key. Even on a cache hit the agent and the grader get two
+  different, freshly created sandboxes.
+- On E2B and Modal, the grader gets internet only for an explicit public setting.
+  `[verifier].network_mode` takes precedence over `[verifier.environment]` and
+  then `[environment]`. In the environment tables, `network_mode` takes precedence
+  over `allow_internet`. Missing settings, `no-network` and `allowlist` stay offline.
+  Only use trusted graders. Their tests may run submitted code as root with internet.
+- Agents stay offline by default. Set `DEEPGYM_HARBOR_AGENT_INTERNET=1` on the host
+  process to opt in for Harbor runs on E2B or Modal. This applies to all eligible jobs
+  in that process, including console jobs. The task must set
+  `[environment].allow_internet = true`, and neither the agent nor the environment
+  may restrict the network. **An online agent can fetch public solutions, so its
+  score is not comparable to an offline run.** Check `metrics['agent_network']`
+  and `metrics['grader_network']` for the permissions used by each phase.
+- Docker and Apple container can also build Dockerfiles. Modal and Daytona need a
+  prebuilt image. Docker stays offline. Apple container and Daytona run the tests
+  online unless the verifier requests `no-network`.
 - On Apple container and Daytona the image needs python3 and util-linux to cut the agent
   off the network.
 - The agent owns its work directory (`[environment].workdir`, else the image's WORKDIR).

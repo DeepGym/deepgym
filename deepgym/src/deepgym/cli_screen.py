@@ -215,7 +215,9 @@ def run(args: argparse.Namespace) -> None:
         if isinstance(env, MultiTurnEnvironment) and (flags := desktop_requirement(env, args.mode)):
             raise ValueError(f'{task_id}: desktop sessions require {flags}')
         if isinstance(env, HarborEnvironment):
-            if args.mode == 'local' or (not env.image and args.mode not in ('apple', 'docker')):
+            if args.mode == 'local' or (
+                not env.image and args.mode not in ('apple', 'docker', 'e2b')
+            ):
                 raise ValueError(f'{task_id}: Harbor needs a sandbox image this provider can boot')
     outputs = [args.out] if args.keep is None else [args.out, args.keep]
     if len({path.resolve() for path in outputs}) != len(outputs):

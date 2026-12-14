@@ -1,7 +1,8 @@
 """Modal Sandboxes (extra ``modal``): containers on Modal's cloud, created with
 ``block_network=True`` so Modal itself stops all egress, or with an outbound policy that
-allows only the hosts a CLI agent's model provider is reached at. Credentials come from
-``modal token set`` or MODAL_TOKEN_ID / MODAL_TOKEN_SECRET.
+allows only the hosts a CLI agent's model provider is reached at. Harbor can request public
+internet for a single phase. Credentials come from ``modal token set`` or
+MODAL_TOKEN_ID / MODAL_TOKEN_SECRET.
 """
 
 from __future__ import annotations
@@ -11,14 +12,16 @@ import posixpath
 import shlex
 import time
 from collections.abc import Mapping, Sequence
+from uuid import uuid4
 
 import modal
 
-from deepgym.exceptions import SandboxError
+from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.protocol import (
     TRUSTED_PATH,
     ExecResult,
     SandboxImage,
+    SandboxResources,
     SandboxTimeoutError,
     stopped_error,
 )
@@ -50,35 +53,56 @@ def _network(egress: Sequence[str]) -> dict[str, object]:
 
 
 class ModalSandbox:
-    """A running Modal sandbox with no network, or one that reaches only its *egress* hosts."""
+    """A running Modal sandbox, offline by default."""
 
     network_blocked = True
     lifetime_s = LIFETIME_S
 
-    def __init__(self, image: str | None = None, egress: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        image: str | None = None,
+        egress: Sequence[str] = (),
+        *,
+        internet: bool = False,
+        resources: SandboxResources = SandboxResources(),
+    ) -> None:
         """Create the sandbox.
 
         Args:
             image: The registry image to boot, or None for Modal's own Debian image.
             egress: Hostnames Modal lets the sandbox reach, matched by the TLS server name
-                on port 443; everything else stays blocked. Empty blocks all egress.
+                on port 443; everything else stays blocked.
+            internet: Give a Harbor phase public internet.
+            resources: Minimum physical CPU cores and memory in MiB.
         """
         self._image = image
         app = modal.App.lookup(APP_NAME, create_if_missing=True)
         self._expires_at = time.monotonic() + LIFETIME_S
-        self._sandbox = modal.Sandbox.create(
-            'sleep', 'infinity',
-            app=app,
-            image=(
-                modal.Image.from_registry(image)
-                if image
-                else modal.Image.debian_slim(python_version='3.12')
-            ),
-            timeout=LIFETIME_S,
-            **_network(egress),
-        )  # fmt: skip
-        # With egress the sandbox is online, so sessions isolate untrusted code themselves.
-        self.network_blocked = not egress
+        image_spec = (
+            modal.Image.from_registry(image)
+            if image
+            else modal.Image.debian_slim(python_version='3.12')
+        )
+        network = {'block_network': False} if internet else _network(egress)
+        try:
+            self._sandbox = modal.Sandbox.create(
+                'sleep', 'infinity',
+                app=app,
+                tags={'deepgym_sandbox': uuid4().hex},
+                image=image_spec,
+                cpu=resources.cpus,
+                memory=resources.memory_mb,
+                timeout=LIFETIME_S,
+                **network,
+            )  # fmt: skip
+        except (modal.exception.InvalidError, modal.exception.ResourceExhaustedError) as exc:
+            if resources == SandboxResources() or (
+                isinstance(exc, modal.exception.InvalidError)
+                and not any(word in str(exc).lower() for word in ('cpu', 'memory'))
+            ):
+                raise
+            raise IncompatibleTaskError(f'Modal refused the requested {resources}: {exc}') from exc
+        self.network_blocked = not (internet or egress)
         self.id = self._sandbox.object_id
 
     def booted_image(self) -> SandboxImage:

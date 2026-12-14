@@ -44,6 +44,7 @@ from deepgym.models import (
     FINGERPRINT,
     Action,
     Environment,
+    HarborConditions,
     MultiTurnEnvironment,
     Observation,
     RunResult,
@@ -536,6 +537,18 @@ class Trace(BaseModel):
             step.step_verifier is not None or step.reward is not None for step in self.steps
         )
 
+    @property
+    def harbor(self) -> HarborConditions | None:
+        """Carry snapshot settings through single-turn replay and dataset export."""
+        metrics = self.result.metrics if self.result else None
+        if (
+            metrics
+            and metrics.get('snapshot_mode') == 'full'
+            and isinstance(metrics.get('agent_network'), bool)
+        ):
+            return HarborConditions(agent_network=metrics['agent_network'], snapshot_mode='full')
+        return None
+
     def to_trajectory(self) -> Trajectory:
         """Return the episode as a session :class:`Trajectory`, for console replay.
 
@@ -554,7 +567,11 @@ class Trace(BaseModel):
         verified = self.step_verified
         applied = [step for step in self.steps if step.applied]
         if self.initial_observation is None or not applied:
-            return Trajectory(final_observation=self.initial_observation, step_verified=verified)
+            return Trajectory(
+                final_observation=self.initial_observation,
+                step_verified=verified,
+                harbor=self.harbor,
+            )
         pairs: list[tuple[Observation, Action]] = []
         shown = self.initial_observation
         for step in applied:
@@ -569,6 +586,7 @@ class Trace(BaseModel):
             rewards.append(reward)
         return Trajectory(
             steps=pairs,
+            harbor=self.harbor,
             final_observation=applied[-1].observation,
             # The session's running total: sum() rounds differently from Python 3.12 on.
             total_reward=functools.reduce(operator.add, rewards, 0.0),

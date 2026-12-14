@@ -72,7 +72,7 @@ from typing import Annotated, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 
 from deepgym.labels import PASS_MARK, Label, LabelSource, LabelValue, Name, current_labels
-from deepgym.models import SCORE_TOLERANCE
+from deepgym.models import SCORE_TOLERANCE, HarborConditions
 from deepgym.passk import Band, task_difficulty
 from deepgym.traces.capture import redact_trace
 from deepgym.traces.schema import Trace, Usd, check_unique_ids, json_text, sha256_text
@@ -227,6 +227,7 @@ class DatasetEntry(BaseModel):
     model_config = ConfigDict(frozen=True, extra='forbid')
 
     split: Split
+    harbor: HarborConditions | None = None
     environment_sha256: str
     """The task its band is counted on."""
 
@@ -267,6 +268,7 @@ class DatasetEntry(BaseModel):
         passed, source, score, overridden = judged(trace, human)
         return cls(
             split=spec.split_of(env.task_sha256),
+            harbor=trace.harbor,
             environment_sha256=env.environment_sha256,
             task_sha256=env.task_sha256,
             content_sha256=copy_sha256(trace),
@@ -551,6 +553,7 @@ def copy_sha256(trace: Trace) -> str:
     closing = [[message.role, message.content] for message in trace.unattached_messages]
     return canonical_sha256({
         'environment_sha256': trace.provenance.env.environment_sha256,
+        **({'harbor': trace.harbor.model_dump()} if trace.harbor else {}),
         'task': trace.task,
         'initial_observation': None if start is None else start.content,
         'steps': steps,

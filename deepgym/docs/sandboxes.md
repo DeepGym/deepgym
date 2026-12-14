@@ -20,8 +20,8 @@ dg = DeepGym(mode='docker')
 | `docker` | A throwaway container with no network | A running Docker daemon |
 | `apple` | A throwaway Linux VM from Apple's [container](https://github.com/apple/container) CLI (macOS) | `brew install container`, then `container system start` |
 | `daytona` | A Daytona sandbox, cloud or self-hosted | `pip install "deepgym[daytona]"`, then `DAYTONA_API_KEY` (see below) |
-| `modal` | A Modal sandbox with no network | `pip install "deepgym[modal]"`, then `modal token set` |
-| `e2b` | An E2B sandbox with no network | `pip install "deepgym[e2b]"`, then `E2B_API_KEY` |
+| `modal` | A Modal sandbox, offline by default | `pip install "deepgym[modal]"`, then `modal token set` |
+| `e2b` | An E2B sandbox, offline by default | `pip install "deepgym[e2b]"`, then `E2B_API_KEY` |
 | `auto` (default) | Daytona when `DAYTONA_API_KEY` is set, otherwise `local` | |
 
 - `auto` also falls back to `local`, with only a warning, if `DAYTONA_API_KEY` is set but
@@ -32,9 +32,8 @@ dg = DeepGym(mode='docker')
 - [Linux desktops](environments/computer-use.md) run on E2B, with
   `pip install "deepgym[e2b-desktop]"`, or on Daytona.
   [Windows desktops](environments/computer-use.md#windows-desktops) need Daytona.
-- SWE-bench Pro and Terminal-Bench 2.0 need a sandbox with network, such as Daytona:
-  Docker, Modal and E2B sandboxes never have one (see
-  [importers](environments/importers.md)).
+- SWE-bench Pro needs a sandbox with network, such as Daytona. For Terminal-Bench 2.0
+  see [Harbor image and network settings](environments/importers.md#harbor-images-and-network).
 - A provider that isn't ready fails fast: the Docker or Apple CLI not running, or the
   provider's SDK not installed.
 
@@ -81,14 +80,16 @@ one for anything shared or untrusted.
   each E2B sandbox takes group and other write access off `/usr/local` and those folders
   as it boots, including root-owned programs linked from the PATH. A program on
   the PATH that another user owns is still refused.
-- **Network:** Docker, Modal and E2B take the whole sandbox offline. Apple container
+- **Network:** Docker is offline. Modal and E2B are offline by default. Apple container
   doesn't block egress, and Daytona, though it blocks the network, serves its toolbox API
   (run any command as its sudoer) on loopback, so on both DeepGym gives untrusted code its
   own offline network namespace; that needs util-linux in the image, and a judge run fails
   rather than run online without it. A session whose environment sets
-  `cli_provider_egress` is the one exception on Modal and E2B: the provider then allows
-  only the model API hosts, and untrusted code gets the same offline namespace (see
-  [agents](agent-harnesses.md#cli-isolation-and-its-exposure)).
+  `cli_provider_egress` on Modal and E2B can reach the model API hosts only, and
+  untrusted code gets the same offline namespace (see
+  [agents](agent-harnesses.md#cli-isolation-and-its-exposure)). Harbor tasks have
+  [separate network settings](environments/importers.md#harbor-images-and-network)
+  for the agent and grader.
 - **Locally:** the answer runs under `sandbox-exec` (macOS) or `bwrap` (Linux) and can
   read only the operating system, the software trees a Python links against, the Python
   installation and its own run's files: not your home directory, temp directories
@@ -137,5 +138,6 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
   verdict before the solution starts.
 - Root in the sandbox runs the image's binaries, so only use images you trust. What the
   HTTP API accepts is in [the API server](api-server.md) docs.
-- Docker and Apple container can also build a Dockerfile, as Harbor tasks with an
-  `environment/Dockerfile` use (see [importers](environments/importers.md#harbor-tasks)).
+- Docker, Apple container and E2B can build a Harbor task's `environment/Dockerfile`.
+  E2B can also turn a Harbor registry image into a template in the cloud
+  (see [importers](environments/importers.md#harbor-images-and-network)).

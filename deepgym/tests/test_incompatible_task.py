@@ -120,7 +120,7 @@ def test_a_task_that_scores_itself_gets_no_verdict_through_the_http_api() -> Non
     _assert_incompatible(batch.results[0])
 
 
-@pytest.mark.parametrize('backend', ['daytona', 'local', 'modal', 'e2b'])
+@pytest.mark.parametrize('backend', ['daytona', 'local', 'modal'])
 def test_an_image_to_build_is_refused_on_a_backend_that_boots_registry_images_only(
     backend: str, tmp_path: Path
 ) -> None:

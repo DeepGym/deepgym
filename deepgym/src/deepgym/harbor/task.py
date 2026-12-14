@@ -28,13 +28,16 @@ from pydantic import (
     ConfigDict,
     Field,
     SerializationInfo,
+    StrictBool,
     ValidationInfo,
     field_serializer,
     field_validator,
     model_validator,
 )
 
+from deepgym.harbor.resources import ResourceTable
 from deepgym.models import fingerprinting
+from deepgym.sandboxes.protocol import SandboxResources
 from deepgym.session import check_workdir
 
 if sys.version_info >= (3, 11):
@@ -136,11 +139,11 @@ class HarborArtifact(_Table):
         return check_workdir(str(PurePosixPath(workdir) / self.source), _ARTIFACT_RESERVED)
 
 
-class _EnvironmentTable(_Table):
+class _EnvironmentTable(ResourceTable):
     docker_image: str | None = None
     workdir: str | None = None
     network_mode: NetworkMode | None = None
-    allow_internet: bool | None = None
+    allow_internet: StrictBool | None = None
     os: Literal['linux'] = 'linux'
 
     @property
@@ -152,6 +155,7 @@ class _EnvironmentTable(_Table):
 
 
 class _AgentTable(_Table):
+    network_mode: NetworkMode | None = None
     timeout_sec: float | None = Field(default=None, gt=0)
 
 
@@ -194,15 +198,14 @@ class _TaskToml(_Table):
     artifacts: tuple[HarborArtifact, ...] | None = None
 
     @property
-    def verifier_network(self) -> NetworkMode:
+    def verifier_network(self) -> NetworkMode | None:
         """The tests' network: the [verifier] override, else the verifier's own sandbox's
-        baseline, else the task's, else Harbor's default ``public``."""
+        baseline, else the task's. None means the task has no network declaration."""
         separate = self.verifier.environment
         return (
             self.verifier.network_mode
             or (separate.network if separate else None)
             or self.environment.network
-            or 'public'
         )
 
 
@@ -242,6 +245,18 @@ class HarborTask(BaseModel):
 
     verifier_timeout_sec: float = Field(default=600, gt=0)
     """Seconds tests/test.sh may run."""
+
+    resources: SandboxResources = SandboxResources()
+    """The agent image's requested CPU count and memory."""
+
+    verifier_resources: SandboxResources = SandboxResources()
+    """A separate verifier can request its own allocation."""
+
+    agent_allow_internet: bool = False
+    """Whether the task explicitly permits the operator to put the agent online."""
+
+    verifier_network_declared: bool = False
+    """Whether a network setting was supplied instead of using Harbor's implicit default."""
 
     verifier_network: NetworkMode = 'public'
     """Network tests/test.sh may use."""
@@ -403,6 +418,7 @@ class HarborTask(BaseModel):
                 raise ValueError(
                     '[verifier].environment_mode=shared conflicts with [verifier.environment]'
                 )
+            resources = config.environment.resources()
             task = cls(
                 name=path.name,
                 path=path,
@@ -412,8 +428,17 @@ class HarborTask(BaseModel):
                 workdir=config.environment.workdir,
                 agent_timeout_sec=config.agent.timeout_sec,
                 verifier_timeout_sec=config.verifier.timeout_sec,
-                verifier_network=config.verifier_network,
-                verifier_environment_mode=config.verifier.environment_mode,
+                resources=resources,
+                verifier_resources=verifier.resources(resources) if verifier else resources,
+                agent_allow_internet=(
+                    config.environment.allow_internet is True
+                    and config.environment.network == 'public'
+                    and config.agent.network_mode in (None, 'public')
+                ),
+                verifier_network_declared=config.verifier_network is not None,
+                verifier_network=config.verifier_network or 'public',
+                verifier_environment_mode=config.verifier.environment_mode
+                or ('separate' if verifier is not None else None),
                 verifier_docker_image=verifier.docker_image if verifier else None,
                 verifier_workdir=verifier.workdir if verifier else None,
                 verifier_env=config.verifier.env,

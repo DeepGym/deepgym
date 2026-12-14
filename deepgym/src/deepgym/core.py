@@ -157,8 +157,12 @@ class DeepGym:
             return self._run_local(env, model_output)
         return self._run_in(self.open_sandbox(env), env, model_output)
 
-    def open_sandbox(self, env: Environment) -> Sandbox:
+    def open_sandbox(self, env: Environment, *, internet: bool = False) -> Sandbox:
         """Start a fresh sandbox for *env* on this client's provider or Daytona.
+
+        Args:
+            env: The environment whose image or snapshot to boot.
+            internet: Give a Harbor phase public internet on E2B or Modal.
 
         Raises:
             SandboxError: In local mode, which has none, or if the sandbox can't be started.
@@ -168,6 +172,10 @@ class DeepGym:
                 f'{type(env).__name__} needs a sandbox and local mode has none: '
                 "use DeepGym(mode='docker'), 'apple', 'modal', 'e2b' or 'daytona'."
             )
+        if internet:
+            if self._provider is None:
+                raise IncompatibleTaskError('Public internet needs E2B or Modal')
+            return open_sandbox(self._provider, env.image, internet=True)
         if self._provider:
             return open_sandbox(self._provider, env.image)
         return DaytonaSandbox(self._daytona, env)

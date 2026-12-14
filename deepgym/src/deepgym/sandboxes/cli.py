@@ -40,6 +40,22 @@ _BUILD_TIMEOUT_S = 1800
 _NAME_PREFIX = 'deepgym-'
 
 
+def context_digest(context: Path) -> str:
+    """Hash build inputs including paths, permissions, file contents and link targets."""
+    digest = hashlib.sha256()
+    for path in sorted(context.rglob('*')):
+        mode = path.lstat().st_mode
+        if path.is_symlink():
+            data = os.readlink(path).encode()
+        elif path.is_file():
+            data = path.read_bytes()
+        else:
+            data = b''
+        digest.update(f'{path.relative_to(context).as_posix()}\0{mode:o}\0{len(data)}\0'.encode())
+        digest.update(data)
+    return digest.hexdigest()
+
+
 class RunningSandbox(BaseModel):
     """A live DeepGym container as its CLI lists it."""
 
@@ -89,20 +105,7 @@ class CliContainer:
         Raises:
             SandboxError: If the build fails or times out.
         """
-        digest = hashlib.sha256()
-        for path in sorted(context.rglob('*')):
-            mode = path.lstat().st_mode
-            if path.is_symlink():
-                data = os.readlink(path).encode()
-            elif path.is_file():
-                data = path.read_bytes()
-            else:
-                data = b''
-            digest.update(
-                f'{path.relative_to(context).as_posix()}\0{mode:o}\0{len(data)}\0'.encode()
-            )
-            digest.update(data)
-        tag = f'{_NAME_PREFIX}build:{digest.hexdigest()[:16]}'
+        tag = f'{_NAME_PREFIX}build:{context_digest(context)[:16]}'
         if cls._cli('image', 'inspect', tag, timeout=30).returncode == 0:
             return tag
         try:

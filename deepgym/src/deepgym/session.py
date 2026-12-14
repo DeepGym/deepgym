@@ -520,6 +520,11 @@ def _artifact_command(operation: str, artifacts: _ArtifactPaths) -> str:
     return _standalone('harbor/artifacts.py', operation, json.dumps(artifacts))
 
 
+def _take_over(quoted: str) -> str:
+    """Give the grader ownership of a verified work directory without following links."""
+    return f'chown -hR 0:0 {quoted} && chmod -R a-st {quoted}'
+
+
 class SandboxBackend:
     """Run actions in a throwaway sandbox from any provider (see :mod:`deepgym.sandboxes`).
 
@@ -553,9 +558,11 @@ class SandboxBackend:
         desktop: DaytonaDesktop | E2BDesktop | None = None,
         allow_tmp: bool = False,
         own_workdir: bool = True,
+        isolate_processes: bool = False,
         reserved: Sequence[str] = (),
     ) -> None:
         self._sandbox = sandbox
+        self.from_snapshot = False
         self._reserved = reserved
         self._desktop = desktop
         self.sandbox_id = sandbox.id
@@ -574,7 +581,8 @@ class SandboxBackend:
                     f'{_HARDEN_DIR}\n'
                     'harden /opt 755\n'
                     f'useradd --system --create-home --home-dir {_AGENT_HOME} '
-                    f'--shell /usr/sbin/nologin {_AGENT_USER}\n'
+                    # Git uses the Unix full name when the image sets no commit identity.
+                    f'--comment {_AGENT_USER} --shell /usr/sbin/nologin {_AGENT_USER}\n'
                     f'chmod 755 {_AGENT_HOME}\n'
                     f'{_ADD_USER} {_VERIFIER_USER}\n'
                     f'harden {_STAGING_DIR} 700\n'
@@ -631,15 +639,7 @@ class SandboxBackend:
             # Root and verifiers run what TRUSTED_PATH finds, so only root may change any of
             # it. Checked once the agent owns its work directory, which no folder on it may
             # lead into; anything but a clean pass refuses the sandbox.
-            sealed = sandbox.exec(
-                trusted(
-                    f'{self.python} -I -c {shlex.quote(_SEALED_PATH_CHECK)} '
-                    f'{shlex.join(TRUSTED_PATH.split(":"))}'
-                ),
-                timeout=60,
-            )
-            if sealed.exit_code != 0 or sealed.output.strip() != sealed_path.SEALED:
-                raise SandboxError(f'Refusing the sandbox: {sealed.output}')
+            self._check_path()
             self._as_agent = _drop_to(setpriv, agent_uid, agent_gid)
             self._agent_drop = self._as_agent
             self._agent_namespace = ''
@@ -667,7 +667,7 @@ class SandboxBackend:
             self._image = _image_env(sandbox)
             self._clear = dict.fromkeys(self._image, '')
             self._offline = ''
-            if not sandbox.network_blocked:
+            if isolate_processes or not sandbox.network_blocked:
                 self._make_offline_namespace()
                 self._offline = f'{shlex.quote(nsenter)} --net={_NETNS} -- '
             locale = {name: self._image[name] for name in _AGENT_KEEP if self._image.get(name)}
@@ -687,6 +687,17 @@ class SandboxBackend:
     def workdir(self) -> str:
         """The work directory, as it really is in the sandbox (links resolved)."""
         return self._workdir
+
+    def _check_path(self) -> None:
+        sealed = self._sandbox.exec(
+            trusted(
+                f'{self.python} -I -c {shlex.quote(_SEALED_PATH_CHECK)} '
+                f'{shlex.join(TRUSTED_PATH.split(":"))}'
+            ),
+            timeout=60,
+        )
+        if sealed.exit_code != 0 or sealed.output.strip() != sealed_path.SEALED:
+            raise SandboxError(f'Refusing the sandbox: {sealed.output}')
 
     def _make_agent_namespace(self) -> None:
         directory = f'{_STAGING_DIR}/agent-processes'
@@ -781,14 +792,17 @@ class SandboxBackend:
                 f'(unshare, nsenter, mount): {made.output}'
             )
 
-    def exec(self, command: str, timeout: int, env: dict[str, str] | None = None) -> ExecResult:
-        """Run *command* with bash in the work directory, as the session user, offline.
+    def exec(
+        self, command: str, timeout: int, env: dict[str, str] | None = None, *, offline: bool = True
+    ) -> ExecResult:
+        """Run *command* as the session user. Only an opted-in Harbor solve goes online.
 
         Raises:
             TimeoutError: If the command exceeds *timeout* seconds.
         """
+        prefix = self._offline if offline else ''
         return self._sandbox.exec(
-            f'{self._offline}{self._as_agent_in_workdir} bash -c {shlex.quote(command)}',
+            f'{prefix}{self._as_agent_in_workdir} bash -c {shlex.quote(command)}',
             cwd=self._workdir,
             env={**self._clear, **self._agent_env, **(env or {})},
             timeout=timeout,
@@ -855,15 +869,15 @@ class SandboxBackend:
         return execute_cli(self, request, on_event)
 
     def exec_trusted(self, command: str, timeout: float) -> ExecResult:
-        """Run a harness *command* as root with an empty environment and only trusted folders
-        on PATH (see :func:`trusted`), in the work directory.
+        """Run a harness *command* from / with an empty environment and trusted PATH.
+
+        Harness commands use absolute paths. Teardown and the pre-snapshot check
+        must still start if the agent removed or replaced its working directory.
 
         Raises:
             TimeoutError: If the command exceeds *timeout* seconds.
         """
-        return self._sandbox.exec(
-            trusted(command), cwd=self._workdir, env=self._clear, timeout=timeout
-        )
+        return self._sandbox.exec(trusted(command), cwd='/', env=self._clear, timeout=timeout)
 
     def archive_workdir(
         self, *, artifacts: _ArtifactPaths | None = None, diagnostics: list[str] | None = None
@@ -965,7 +979,7 @@ class SandboxBackend:
             f'rm -rf {quoted} && mkdir -p {quoted} && chown {_AGENT_USER}: {quoted}',
             (archive, staged),
             f'{self._as_agent} {unpack} < {staged} && '
-            f'chown -hR 0:0 {quoted} && chmod -R a-st {quoted}; '
+            f'{_take_over(quoted)}; '
             f'status=$?; rm -f {staged}; exit $status',
             self._workdir,
         )
@@ -981,8 +995,12 @@ class SandboxBackend:
         if setup.exit_code:
             raise GraderSetupError(f'Failed to prepare {target}: {setup.output}')
         self._sandbox.upload(*upload)
+        self._finish_restore(extract, target)
+
+    def _finish_restore(self, command: str, target: str) -> None:
+        """Apply the submission, distinguishing bad files from missing grader tools."""
         try:
-            result = self.exec_trusted(extract, _TRANSFER_TIMEOUT_S)
+            result = self.exec_trusted(command, _TRANSFER_TIMEOUT_S)
         except (TimeoutError, SandboxDiedError) as exc:
             raise ActionError(f'Failed to restore {target}: {exc}') from exc
         if result.exit_code:

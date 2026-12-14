@@ -3,7 +3,7 @@
 ``open_sandbox('docker', image)`` starts a fresh sandbox by provider name, from the
 environment's image or the provider's default. Daytona is opened by
 :class:`~deepgym.core.DeepGym` itself because it needs a client and the environment's
-snapshot. ``build_image`` builds a Dockerfile for the container CLIs (apple, docker).
+snapshot. ``build_image`` builds a Dockerfile for Apple, Docker or E2B.
 Provider SDKs are optional extras, imported only when that provider is used.
 """
 
@@ -19,6 +19,7 @@ from deepgym.sandboxes.protocol import (
     ExecResult,
     Sandbox,
     SandboxImage,
+    SandboxResources,
     SandboxTimeoutError,
 )
 
@@ -68,7 +69,12 @@ def sandbox_class(provider: Provider) -> type[Sandbox]:
 
 
 def open_sandbox(
-    provider: Provider, image: str | None = None, egress: Sequence[str] = ()
+    provider: Provider,
+    image: str | None = None,
+    egress: Sequence[str] = (),
+    *,
+    internet: bool = False,
+    resources: SandboxResources = SandboxResources(),
 ) -> Sandbox:
     """Start a fresh sandbox from *provider*.
 
@@ -79,27 +85,41 @@ def open_sandbox(
             CLI agent calls its model provider. Modal and E2B allow these and block
             everything else. The container CLIs take no allowlist: Apple containers always
             have a network and Docker containers never do.
+        internet: Request public internet for a Harbor phase on E2B or Modal.
+        resources: Minimum allocation for Modal. E2B sizes its template at build time.
 
     Raises:
         SandboxError: If the sandbox can't be started.
     """
+    if internet and (egress or provider not in ('modal', 'e2b')):
+        raise IncompatibleTaskError('Public internet needs E2B or Modal without an allowlist')
+    if provider == 'modal' and resources != SandboxResources():
+        return sandbox_class(provider)(image, egress, internet=internet, resources=resources)
+    if internet:
+        return sandbox_class(provider)(image, internet=True)
     if egress and provider in ('modal', 'e2b'):
         return sandbox_class(provider)(image, egress)
     return sandbox_class(provider)(image)
 
 
-def build_image(backend: str, context: Path) -> str:
+def build_image(
+    backend: str, context: Path, *, resources: SandboxResources = SandboxResources()
+) -> str:
     """Build the Dockerfile in *context* for *backend*; return the image to boot.
 
     Args:
         backend: A client's backend (``DeepGym.backend``): a provider, 'daytona' or 'local'.
         context: The build context, holding the Dockerfile.
+        resources: CPU and memory for E2B template builds.
 
     Raises:
-        IncompatibleTaskError: If *backend* boots registry images only (everything but apple
-            and docker).
+        IncompatibleTaskError: If *backend* cannot build Dockerfiles.
         SandboxError: If the build fails.
     """
+    if backend == 'e2b':
+        from deepgym.sandboxes.e2b.images import build_context
+
+        return build_context(context, resources)
     if backend not in ('apple', 'docker'):
         raise IncompatibleTaskError(
             f'{backend} sandboxes boot registry images only; give the task a prebuilt image'

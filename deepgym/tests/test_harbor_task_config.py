@@ -122,3 +122,20 @@ def test_fingerprint_fails_if_declared_verifier_build_input_disappears(tmp_path:
     dockerfile.unlink()
     with pytest.raises(ValueError, match='verifier tests/Dockerfile is unavailable'):
         environment_sha256(env)
+
+
+@pytest.mark.parametrize(
+    ('memory', 'mb'), [('2G', 2048), ('1.5g', 1536), ('512M', 512), ('1024K', 1), ('1025K', 2)]
+)
+def test_legacy_memory_and_fractional_cores(tmp_path: Path, memory: str, mb: int) -> None:
+    config = f'[environment]\ncpus=1.5\nmemory="{memory}"'
+    task = HarborTask.from_dir(task_folder(tmp_path, config))
+    assert task.resources.cpus == 2 and task.resources.memory_mb == mb
+    assert task.verifier_resources == task.resources
+    assert HarborTask.model_validate_json(task.model_dump_json()) == task
+
+
+@pytest.mark.parametrize('config', ['cpus=0', 'memory_mb=-1', 'memory="2G"\nmemory_mb=512'])
+def test_refuse_invalid_resource_requests(tmp_path: Path, config: str) -> None:
+    with pytest.raises(ValueError, match='Invalid Harbor task'):
+        HarborTask.from_dir(task_folder(tmp_path, '[environment]\n' + config))

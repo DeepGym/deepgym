@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import math
 import time
+from contextlib import ExitStack
 from typing import NamedTuple
 
 from deepgym.exceptions import DeepGymError, SandboxExpiredError, TimeoutError
+from deepgym.harbor.snapshot import Snapshot, check_snapshot_workdir
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask
 from deepgym.models import RunResult
 from deepgym.sandboxes import Sandbox
@@ -37,16 +39,29 @@ class AgentRun(NamedTuple):
     artifact_diagnostics: str = ''
     """Messages about declared outputs omitted during collection."""
 
+    network: bool = False
+    """Whether the script ran with public internet access."""
+
+    snapshot: Snapshot | None = None
+    """A temporary E2B snapshot and its stopped session, in place of the archive."""
+
 
 def run_agent(
-    sandbox: Sandbox, task: HarborTask, script: str, *, prepare_solution: bool = False
+    sandbox: Sandbox,
+    task: HarborTask,
+    script: str,
+    *,
+    prepare_solution: bool = False,
+    internet: bool = False,
+    snapshots: ExitStack | None = None,
 ) -> AgentRun | RunResult:
     """Run *script* in the agent workdir, then collect the task's declared outputs.
 
-    The script runs as an unprivileged user with no capabilities and no network
+    The script runs as an unprivileged user with no capabilities and by default no network
     (:class:`~deepgym.session.SandboxBackend`). It owns an ordinary workdir. If the
     task declares artifacts, it can instead work in shared /tmp with normal user rights.
-    Its processes are killed before collection. The default transfer is the whole workdir.
+    Its processes are killed before collection or a snapshot. An archive holds the
+    whole workdir by default.
     A timeout ends the script; grading still runs on what the script produced.
 
     Returns:
@@ -61,6 +76,8 @@ def run_agent(
         task: The task; its workdir, else the image's WORKDIR, is the work directory.
         script: The model's output.
         prepare_solution: Give a recognized reference replay an empty private /solution.
+        internet: Run the script outside the offline namespace for an opted-in task.
+        snapshots: Keep the final filesystem for this run's E2B grader.
 
     Raises:
         DeepGymError: If the task requests an unsafe workdir or a whole-/tmp archive.
@@ -69,7 +86,13 @@ def run_agent(
     opened = time.monotonic()
     has_manifest = task.artifacts is not None
     workdir = task.workdir or _image_workdir(sandbox, task.name, allow_tmp=has_manifest)
-    backend = SandboxBackend(sandbox, workdir, allow_tmp=has_manifest, reserved=HARNESS_PATHS)
+    backend = SandboxBackend(
+        sandbox,
+        workdir,
+        allow_tmp=has_manifest,
+        reserved=HARNESS_PATHS,
+        isolate_processes=snapshots is not None,
+    )
     try:
         if prepare_solution:
             setup = backend.exec_trusted(
@@ -84,21 +107,37 @@ def run_agent(
         acting_s = None
         try:
             try:
-                exit_code = backend.exec(f'bash {_SCRIPT}', timeout).exit_code
+                exit_code = backend.exec(f'bash {_SCRIPT}', timeout, offline=not internet).exit_code
             except TimeoutError:
                 exit_code = None
             acting_s = time.monotonic() - started
             diagnostics: list[str] = []
-            workspace = backend.archive_workdir(artifacts=artifacts, diagnostics=diagnostics)
+            if snapshots is None:
+                workspace = backend.archive_workdir(artifacts=artifacts, diagnostics=diagnostics)
+            else:
+                backend.stop_agent()
+                check_snapshot_workdir(backend)
+                workspace = b''
         except SandboxExpiredError as exc:
             acting_s = time.monotonic() - started if acting_s is None else acting_s
             exhausted = ran_out_the_clock(exc, acting_s, time.monotonic() - opened)
-            return failure_result(exc, sandbox.id, exhausted=exhausted)
+            result = failure_result(exc, sandbox.id, exhausted=exhausted)
         except Exception as exc:
             # The script has started: only a failure that is ours for certain has no verdict.
-            return failure_result(exc, sandbox.id)
-        return AgentRun(
-            workspace, backend.workdir, exit_code is None, exit_code, '\n'.join(diagnostics)
+            result = failure_result(exc, sandbox.id)
+        else:
+            snapshot = Snapshot.capture(backend, snapshots) if snapshots is not None else None
+            return AgentRun(
+                workspace,
+                backend.workdir,
+                exit_code is None,
+                exit_code,
+                '\n'.join(diagnostics),
+                internet,
+                snapshot,
+            )
+        return result.model_copy(
+            update={'metrics': {**(result.metrics or {}), 'agent_network': internet}}
         )
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the run.

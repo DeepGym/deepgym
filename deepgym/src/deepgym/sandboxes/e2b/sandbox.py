@@ -1,6 +1,7 @@
 """E2B (extra ``e2b``): Firecracker microVMs on E2B's cloud, created with
 ``allow_internet_access=False`` so E2B itself stops all egress, or with an allowlist of the
-hosts a CLI agent's model provider is reached at. Needs E2B_API_KEY.
+hosts a CLI agent's model provider is reached at. Harbor can request public internet for
+a single phase. Needs E2B_API_KEY.
 
 The default template's user is ``user``; every call here passes ``user='root'``.
 """
@@ -11,7 +12,8 @@ import logging
 import re
 import shlex
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from uuid import uuid4
 
 from e2b import (
@@ -26,6 +28,7 @@ from e2b import Sandbox as E2BClient
 
 from deepgym.exceptions import SandboxError
 from deepgym.sandboxes.protocol import (
+    E2B_SNAPSHOT_MODE,
     TIMEOUT_EXIT_CODES,
     TRUSTED_PATH,
     ExecResult,
@@ -69,7 +72,7 @@ _SEAL_TIMEOUT_S = 600
 
 
 class E2BSandbox:
-    """A running E2B sandbox with no network, or one that reaches only its *egress* hosts.
+    """A running E2B sandbox, offline by default.
 
     E2B keeps it for ``lifetime_s`` seconds: LIFETIME_S, or the longest the account's plan
     allows where that is less.
@@ -77,7 +80,9 @@ class E2BSandbox:
 
     network_blocked = True
 
-    def __init__(self, template: str | None = None, egress: Sequence[str] = ()) -> None:
+    def __init__(
+        self, template: str | None = None, egress: Sequence[str] = (), *, internet: bool = False
+    ) -> None:
         """Create the sandbox, asking once more for the plan's own lifetime if E2B refuses
         LIFETIME_S because of the plan.
 
@@ -86,9 +91,11 @@ class E2BSandbox:
             egress: Hostnames E2B lets the sandbox reach, matched by the TLS server name on
                 port 443 or the Host header on port 80. E2B then also allows all traffic to
                 its default DNS server, 8.8.8.8; everything else stays blocked. Empty
-                blocks all egress.
+                blocks all egress by default.
+            internet: Give a Harbor phase public internet.
         """
         self._template = template
+        self.network_blocked = not (internet or egress)
         try:
             self._create(LIFETIME_S, egress)
         except SandboxException as exc:
@@ -103,8 +110,6 @@ class E2BSandbox:
                 LIFETIME_S // 3600,
             )
             self._create(hours * 3600, egress)
-        # With egress the sandbox is online, so sessions isolate untrusted code themselves.
-        self.network_blocked = not egress
         self.id = self._sandbox.sandbox_id
         try:
             sealed = self.exec(_SEAL_ROOT_PATH, timeout=_SEAL_TIMEOUT_S)
@@ -123,7 +128,7 @@ class E2BSandbox:
             metadata={'deepgym_sandbox': uuid4().hex},
             timeout=lifetime_s,
             # False denies all egress, which an allowlist states itself.
-            allow_internet_access=None if egress else False,
+            allow_internet_access=None if egress else not self.network_blocked,
             network={'allow_out': list(egress), 'deny_out': [ALL_TRAFFIC]} if egress else None,
         )
 
@@ -201,6 +206,27 @@ class E2BSandbox:
     def _stopped(self, exc: SandboxNotRunningException) -> SandboxError:
         """Return what E2B reporting the sandbox stopped (*exc*) means."""
         return stopped_error(f'E2B sandbox {self.id} stopped running: {exc}', self._expires_at)
+
+    @contextmanager
+    def snapshot(self) -> Iterator[str]:
+        """Keep the stopped agent's state only until its fresh grader finishes."""
+        name = f'deepgym-{uuid4().hex}'
+        saved = self._sandbox.create_snapshot(name=name, mode=E2B_SNAPSHOT_MODE)
+        try:
+            yield saved.snapshot_id
+        finally:
+            # Retry a transient failure once. Preserve the grade or original exception.
+            for attempt in (1, 2):
+                try:
+                    E2BClient.delete_snapshot(saved.snapshot_id)
+                    break
+                except Exception:
+                    logger.warning(
+                        'Failed to delete E2B snapshot %s (%s), attempt %d',
+                        saved.snapshot_id,
+                        name,
+                        attempt,
+                    )
 
     def delete(self) -> bool:
         """Kill the sandbox; errors are logged. Return False if E2B reported a failure.

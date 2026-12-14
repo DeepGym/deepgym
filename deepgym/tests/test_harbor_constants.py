@@ -75,7 +75,10 @@ def test_constant_answers_use_fresh_submissions(
             archive = pack_files({'app/answer.json': (cwd / 'answer.json').read_bytes()})
             return AgentRun(archive, '/app', False, code)
 
-    def grade(box, actual_task, archive, workdir):
+    def grade(
+        box: object, actual_task: HarborTask, archive: bytes, workdir: str, *, snapshot: None
+    ) -> ExecutionResult:
+        assert snapshot is None
         assert actual_task.name == task.name and workdir == '/app'
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             raw = tar.extractfile('app/answer.json').read()

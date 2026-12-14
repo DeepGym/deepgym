@@ -603,8 +603,18 @@ class Action(BaseModel):
         return self
 
 
+class HarborConditions(BaseModel):
+    """How the agent ran and which VM state the grader received."""
+
+    model_config = ConfigDict(frozen=True)
+    agent_network: bool
+    snapshot_mode: Literal['full'] | None = None
+
+
 class Trajectory(HiddenKept):
     """Record of a complete multi-turn episode."""
+
+    harbor: HarborConditions | None = None
 
     steps: list[tuple[Observation, Action]] = Field(default_factory=list)
     """Sequence of (observation, action) pairs."""

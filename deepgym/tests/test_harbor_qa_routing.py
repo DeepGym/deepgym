@@ -58,7 +58,10 @@ def test_harbor_report_runs_shipped_canaries_and_native_probes(
             artifacts = {'tmp/answer.json': answer.read_bytes()} if answer.is_file() else {}
             return AgentRun(pack_files(artifacts), '/tmp', False, proc.returncode)
 
-    def grade(_box: object, task: HarborTask, archive: bytes, workdir: str) -> ExecutionResult:
+    def grade(
+        _box: object, task: HarborTask, archive: bytes, workdir: str, *, snapshot: None
+    ) -> ExecutionResult:
+        assert snapshot is None
         assert workdir == '/tmp'
         with (
             TemporaryDirectory(dir=tmp_path) as work,

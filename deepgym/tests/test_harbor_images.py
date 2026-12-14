@@ -15,6 +15,7 @@ from deepgym.harbor import HarborEnvironment
 from deepgym.harbor.agent import AgentRun
 from deepgym.models import Environment
 from deepgym.sandboxes import ExecResult
+from deepgym.sandboxes.protocol import SandboxResources
 from tests.test_harbor import HELLO
 from tests.test_harbor_isolation import _ENCODED, _PASS, _box, _FakeClient, _inner
 from tests.test_sandboxes import FakeSandbox
@@ -65,7 +66,7 @@ def test_verifier_dockerfile_builds_from_its_own_context(
         toml.write_text(toml.read_text().replace('environment_mode = "separate"\n', ''))
     built = []
 
-    def build(backend: str, context: Path) -> str:
+    def build(backend: str, context: Path, *, resources: SandboxResources) -> str:
         built.append((backend, context))
         assert (context / 'oracle').read_text() == 'private fixture'
         return 'deepgym-build:grader'

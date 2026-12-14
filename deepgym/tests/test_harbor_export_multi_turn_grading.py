@@ -42,7 +42,8 @@ def test_exported_multi_turn_task_is_graded_in_its_own_image(
     the agent's /app."""
     folder = export_environment(_fix_runs(tmp_path), tmp_path)
     monkeypatch.setattr(
-        'deepgym.harbor.environment.build_image', lambda provider, context: context.name
+        'deepgym.harbor.environment.build_image',
+        lambda provider, context, *, resources: context.name,
     )
     client = _FakeClient()
 

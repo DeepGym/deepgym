@@ -19,12 +19,16 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
-from typing import NamedTuple, Protocol
+from dataclasses import dataclass
+from typing import Literal, NamedTuple, Protocol
 
 from deepgym.exceptions import SandboxDiedError, SandboxError, SandboxExpiredError, TimeoutError
 
 TRUSTED_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 """Root-owned system folders only; no agent work directory may hold or sit in them."""
+
+E2B_SNAPSHOT_MODE: Literal['full'] = 'full'
+"""Resume memory and disk together so VM services survive the transfer."""
 
 TIMEOUT_EXIT_CODES = frozenset({124, 137})
 """Exit codes of coreutils ``timeout``: 124 after SIGTERM, 137 after the follow-up SIGKILL."""
@@ -35,6 +39,17 @@ class ExecResult(NamedTuple):
 
     exit_code: int
     output: str
+
+
+@dataclass(frozen=True)
+class SandboxResources:
+    """CPU count and memory in MiB a task requests, or the provider default for either."""
+
+    cpus: int | None = None
+    memory_mb: int | None = None
+
+    def __str__(self) -> str:
+        return f'{self.cpus or "default"} vCPU, {self.memory_mb or "default"} MiB'
 
 
 class SandboxImage(NamedTuple):

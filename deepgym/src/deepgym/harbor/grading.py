@@ -1,10 +1,9 @@
-"""Grade an agent's work directory in a fresh sandbox the agent never touched.
+"""Grade a Harbor submission in a fresh sandbox.
 
-The agent hands over the declared artifacts, or its work directory for a legacy task.
-The grader boots a fresh sandbox, stages the task's tests alongside any baked verifier
-files, empties /logs/verifier, runs tests/test.sh as root (Harbor's
-default verifier user), then reads the reward with a separate command. Nothing the agent
-wrote can be in /tests or /logs/verifier, and none of its processes is alive.
+An archive carries the declared artifacts or a legacy work directory. An E2B
+snapshot carries memory and disk, so services outside the stopped agent tree
+can still be running. The grader stages the original tests, clears /logs/verifier,
+runs tests/test.sh as root and reads the reward with a separate command.
 
 The harness's own commands here run with an empty environment and only root-owned
 folders on PATH. tests/test.sh gets an allowlisted environment, built once before the
@@ -26,15 +25,20 @@ from __future__ import annotations
 
 import math
 import shlex
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from deepgym.exceptions import (
     ActionError,
     SandboxDiedError,
     SandboxError,
+    SandboxExpiredError,
     TimeoutError,
     VerifierError,
+    is_infrastructure_failure,
 )
 from deepgym.harbor.reward_file import read_reward_command, reward_result
+from deepgym.harbor.snapshot import TESTS_DIR, Snapshot, reset, take_over
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask, pack_files
 from deepgym.models import VerifierResult
 from deepgym.sandbox import (
@@ -46,7 +50,6 @@ from deepgym.sandbox import (
 from deepgym.sandboxes import ExecResult, Sandbox
 from deepgym.session import SandboxBackend, resolve_outside
 
-TESTS_DIR = '/tests'
 REWARD_DIR = '/logs/verifier'
 _TESTS_ARCHIVE = f'{STAGING_DIR}/tests.tgz'
 # Image variables tests/test.sh may see, read before the restore with shell builtins.
@@ -61,6 +64,21 @@ _START_PROBE = f'{TESTS_DIR}/.test.sh-start-check.XXXXXX'
 _START_TIMEOUT = 60
 
 
+@contextmanager
+def _setup_write(backend: SandboxBackend) -> Iterator[None]:
+    """Only a snapshot grader writes to the disk the agent could have filled."""
+    try:
+        yield
+    except Exception as exc:
+        if (
+            not backend.from_snapshot
+            or isinstance(exc, SandboxExpiredError)
+            or is_infrastructure_failure(exc)
+        ):
+            raise
+        raise ActionError(f'Failed to prepare the snapshot grader: {exc}') from exc
+
+
 def _check_tests_start(
     sandbox: Sandbox,
     backend: SandboxBackend,
@@ -69,32 +87,32 @@ def _check_tests_start(
     *,
     offline: bool,
 ) -> None:
-    """Check that tests/test.sh can start on the clean grader, before any of the agent's
-    files are there, by letting Linux read its "#!" line: a file holding just that line
-    runs from where test.sh will be (a noexec mount counts too) as test.sh will run: as
-    root, with *env*, the very variables it gets, in the offline network namespace if
-    *offline*, with stdin empty. An empty script exits 0 under every real interpreter; an
-    odd one that fails on it errs to no verdict, never to a 0, and QA's reference run
-    flags it. Bash runs a file without "#!" itself, so nothing runs then. Nothing the
-    agent wrote can change the answer, so if it can start here, a later failure to start
-    is the agent's doing, the agent's 0 by its exit code.
+    """Run just the interpreter line with the verifier's environment and network.
+
+    An archive grader checks before restoring the submission. A snapshot grader
+    already has the agent's filesystem, so a failure to write the probe can be
+    the agent's doing. An interpreter that cannot start still invalidates the task.
+    Bash handles a script without a "#!" itself and needs no probe.
 
     Raises:
         VerifierError: If it can't start, or never ends (env with no program to run runs
             the file itself, over and over): the task is broken.
+        ActionError: If the submission prevented writing the probe on a snapshot.
     """
     first_line = task.tests['test.sh'].split(b'\n', 1)[0]
     if not first_line.startswith(b'#!'):
         return
-    sandbox.upload(first_line + b'\n', _FIRST_LINE)
-    # A new file mktemp makes, so the probe never replaces a task's file or follows a link.
-    made = backend.exec_trusted(
-        f'mkdir -p {TESTS_DIR} && probe=$(mktemp {_START_PROBE}) && cat {_FIRST_LINE} > "$probe"'
-        f' && rm -f {_FIRST_LINE} && chmod +x "$probe" && echo "$probe"',
-        timeout=60,
-    )
-    if made.exit_code:  # tests/test.sh never runs, and the grader goes with the grade
-        raise SandboxError(f'Could not write the start check: {made.output}')
+    with _setup_write(backend):
+        sandbox.upload(first_line + b'\n', _FIRST_LINE)
+        # A new file mktemp makes, so the probe never replaces a task's file or follows a link.
+        made = backend.exec_trusted(
+            f'mkdir -p {TESTS_DIR} && probe=$(mktemp {_START_PROBE})'
+            f' && cat {_FIRST_LINE} > "$probe"'
+            f' && rm -f {_FIRST_LINE} && chmod +x "$probe" && echo "$probe"',
+            timeout=60,
+        )
+        if made.exit_code:  # tests/test.sh never runs, and the grader goes with the grade
+            raise SandboxError(f'Could not write the start check: {made.output}')
     probe = shlex.quote(made.output.strip())
     try:
         check = backend.exec_root(f'{probe} < /dev/null', _START_TIMEOUT, offline=offline, env=env)
@@ -110,13 +128,21 @@ def _check_tests_start(
         raise VerifierError(f'{TESTS_DIR}/test.sh can not start: {why}')
 
 
-def grade(sandbox: Sandbox, task: HarborTask, workspace: bytes, workdir: str) -> ExecutionResult:
-    """Grade *workspace*, an archive of the agent's *workdir*, with *task*'s tests.
+def grade(
+    sandbox: Sandbox,
+    task: HarborTask,
+    workspace: bytes,
+    workdir: str,
+    *,
+    snapshot: Snapshot | None = None,
+) -> ExecutionResult:
+    """Run *task*'s tests against the submitted archive or restored filesystem.
 
     Args:
         sandbox: A fresh verifier sandbox, deleted after grading.
         task: The task whose tests/test.sh grades.
-        workspace: The agent's archived artifacts or whole work directory.
+        workspace: The archive to restore, empty for a snapshot.
+        snapshot: The stopped session and its full VM snapshot, when applicable.
         workdir: The agent's resolved working directory, used to locate its outputs.
 
     Returns:
@@ -128,37 +154,46 @@ def grade(sandbox: Sandbox, task: HarborTask, workspace: bytes, workdir: str) ->
         SandboxError: If setting up the sandbox fails.
         VerifierError: If tests/test.sh can't start on the clean grader: the task is broken.
     """
-    artifacts = task.resolved_artifacts(workdir)
-    backend = SandboxBackend(
-        sandbox,
-        task.verifier_workdir or workdir,
-        allow_tmp=task.artifacts is not None,
-        own_workdir=artifacts is None,
-        reserved=HARNESS_PATHS,
-    )
+    try:
+        artifacts = task.resolved_artifacts(workdir)
+        if snapshot:
+            backend = snapshot.grader(sandbox)
+    except BaseException:
+        sandbox.delete()
+        raise
+    if not snapshot:
+        backend = SandboxBackend(
+            sandbox,
+            task.verifier_workdir or workdir,
+            allow_tmp=task.artifacts is not None,
+            own_workdir=artifacts is None,
+            reserved=HARNESS_PATHS,
+        )
     try:
         image_env = sandbox.exec(_IMAGE_ENV, timeout=30)
         if image_env.exit_code:
             raise SandboxError(f'Could not read the grader environment: {image_env.output}')
         image = dict(zip(_PASSED_ON, image_env.output.split('\0'), strict=False))
         dedicated = bool(task.verifier_docker_image or task.verifier_dockerfile)
+        if snapshot:
+            with _setup_write(backend):
+                reset(backend, image)
         if dedicated:
             # Only the verifier image is present while we overlay its private tests.
             _stage_tests(sandbox, backend, task, preserve_baked=True)
-        # Built once, on the clean grader: the start check and tests/test.sh get the same.
+        # The start check and tests/test.sh use the same environment.
         env = _test_env(backend, task, image, workdir, *(source for source, _ in artifacts or ()))
         offline = task.verifier_network == 'no-network'
         _check_tests_start(sandbox, backend, task, env, offline=offline)
-        try:
+        if snapshot:
+            take_over(backend)
+        else:
             backend.restore_workdir(workspace, artifacts=artifacts, artifact_workdir=workdir)
-        except ActionError as exc:
-            # Extraction ran and rejected the submitted files.
-            return _judged_zero(
-                f'Could not restore the submission: {exc}', 'policy_sandbox_failure'
-            )
         if not dedicated:
             _stage_tests(sandbox, backend, task, preserve_baked=False)
         return _run_tests(backend, task, env, offline=offline)
+    except ActionError as exc:
+        return _judged_zero(str(exc), 'policy_sandbox_failure')
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the grade.
 
@@ -168,8 +203,8 @@ def _run_tests(
 ) -> ExecutionResult:
     """Run tests/test.sh on the restored submission, offline if *offline*, and read its reward.
 
-    Before it starts, a failure is ours, with no verdict: the reward folder is emptied, so
-    only what test.sh writes counts. Once it has started on the submission, whose code it
+    Empty the reward folder so only what test.sh writes counts. A snapshot can
+    already have a full disk. Once the test starts on the submission, whose code it
     may run as root, what stops it or its reward is the agent's 0: a timeout, a sandbox
     that died, an exit but 0, 1 and 2 (a test.sh that can no longer start included, see
     :func:`_check_tests_start`), or a reward that is missing, can't be read or isn't a
@@ -178,9 +213,10 @@ def _run_tests(
     Raises:
         SandboxError: If the reward folder can't be emptied, or the provider fails.
     """
-    cleared = backend.exec_trusted(f'rm -rf {REWARD_DIR} && mkdir -p {REWARD_DIR}', timeout=60)
-    if cleared.exit_code != 0:
-        raise SandboxError(f'Could not empty {REWARD_DIR}: {cleared.output}')
+    with _setup_write(backend):
+        cleared = backend.exec_trusted(f'rm -rf {REWARD_DIR} && mkdir -p {REWARD_DIR}', timeout=60)
+        if cleared.exit_code != 0:
+            raise SandboxError(f'Could not empty {REWARD_DIR}: {cleared.output}')
     timeout = math.ceil(task.verifier_timeout_sec)
     try:
         tests = backend.exec_root(f'{TESTS_DIR}/test.sh', timeout, offline=offline, env=env)
@@ -231,16 +267,18 @@ def _no_reward(details: str, tests: ExecResult) -> ExecutionResult:
 def _stage_tests(
     sandbox: Sandbox, backend: SandboxBackend, task: HarborTask, *, preserve_baked: bool
 ) -> None:
-    sandbox.upload(pack_files(task.tests), _TESTS_ARCHIVE)
-    clean = f'test ! -L {TESTS_DIR}' if preserve_baked else f'rm -rf {TESTS_DIR}'
-    staged = backend.exec_trusted(
-        f'{clean} && mkdir -p {TESTS_DIR} && '
-        f'tar -xzf {_TESTS_ARCHIVE} -C {TESTS_DIR} && rm -f {_TESTS_ARCHIVE} && '
-        f'chmod +x {TESTS_DIR}/test.sh',
-        timeout=120,
-    )
-    if staged.exit_code != 0:
-        raise SandboxError(f'Failed to stage the tests: {staged.output}')
+    archive = pack_files(task.tests)
+    with _setup_write(backend):
+        sandbox.upload(archive, _TESTS_ARCHIVE)
+        clean = f'test ! -L {TESTS_DIR}' if preserve_baked else f'rm -rf {TESTS_DIR}'
+        staged = backend.exec_trusted(
+            f'{clean} && mkdir -p {TESTS_DIR} && '
+            f'tar -xzf {_TESTS_ARCHIVE} -C {TESTS_DIR} && rm -f {_TESTS_ARCHIVE} && '
+            f'chmod +x {TESTS_DIR}/test.sh',
+            timeout=120,
+        )
+        if staged.exit_code != 0:
+            raise SandboxError(f'Failed to stage the tests: {staged.output}')
 
 
 def _test_env(

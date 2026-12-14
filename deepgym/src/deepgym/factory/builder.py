@@ -26,7 +26,15 @@ from deepgym.factory.builder_git import git_prompt, source_history
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_process import run_cli
 from deepgym.factory.builder_reads import unreadable_paths
-from deepgym.factory.builder_sandbox import AgentName, check_agent, check_source, sandbox_args
+from deepgym.factory.builder_sandbox import (
+    CURL,
+    AgentName,
+    check_agent,
+    check_source,
+    claude_command_notes,
+    sandbox_args,
+    source_origin,
+)
 from deepgym.factory.builder_session import Session
 from deepgym.qa import QAReport, format_table, write_report
 from deepgym.registry import load_environment_dir
@@ -192,10 +200,13 @@ def build(
                 + git_prompt(history, remote)
             )
             if remote:
+                origin = source_origin(source)
                 prompt += (
-                    ' To copy from the source host, use git clone -- URL or '
-                    'curl -fsSL --proto =http,https -- URL.'
+                    f' You can reach only {origin}/: to copy from it, use git clone -- URL '
+                    f'or {CURL} -- URL with a URL that starts there.'
                 )
+            if agent == 'claude':
+                prompt += claude_command_notes(remote)
             unreadable = unreadable_paths(workspace, home, source, history, binary, child_env)
             argv = [
                 str(Path(binary).absolute()),

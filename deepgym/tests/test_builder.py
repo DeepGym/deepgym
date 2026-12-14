@@ -359,7 +359,7 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
     # The agent clones the remote itself, so it may cd into that clone to run git there.
     assert 'Bash(cd *)' in rules and f'Bash({git_prefix(None)} rev-parse *)' in rules
     assert 'Bash(git clone -- https://GitHub.com/*)' in rules
-    assert 'Bash(curl -fsSL --proto =http,https -- https://GitHub.com/*)' in rules
+    assert 'Bash(curl -fsSL --proto -all,http,https -- https://GitHub.com/*)' in rules
     assert 'WebFetch(domain:github.com)' in rules
     assert not {'Bash(git clone *)', 'Bash(curl *)'} & set(rules)
     assert settings['sandbox']['network']['allowedDomains'] == ['github.com']

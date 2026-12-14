@@ -105,6 +105,8 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
     assert len(git) == 4 and 'Bash(cd *)' not in rules  # log, show, ls-tree and rev-parse.
     assert [rule for rule in rules if rule not in git] == [
         'Edit(./**)',
+        'Bash(deepgym --help)',
+        'Bash(deepgym qa --help)',
         'Bash(deepgym new *)',
         'Bash(deepgym qa envs/* --mode docker)',
         'Bash(deepgym qa envs/* --mode docker --mutants)',

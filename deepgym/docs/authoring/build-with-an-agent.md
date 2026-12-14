@@ -246,8 +246,8 @@ credential it can pass.
   without asking, and refuse to write anywhere else. A local source with `?`, `\(` or `\)`
   in its path, or with a folder or file name in its path that ends in whitespace, a dot or
   U+FEFF, is refused before the build starts: move or rename it first.
-  The builder allows scaffolding and QA commands, and Git log, show, ls-tree and
-  rev-parse. Claude Code keeps the
+  The builder allows scaffolding and QA commands, `deepgym --help` and
+  `deepgym qa --help`, and Git log, show, ls-tree and rev-parse. Claude Code keeps the
   provider key for its own requests and removes it from its shell, hook and MCP
   processes. Its commands get the builder's other variables except `CLAUDE_CONFIG_DIR`,
   `GIT_CONFIG_GLOBAL`, your custom headers and `GOOGLE_APPLICATION_CREDENTIALS`, and
@@ -275,7 +275,7 @@ credential it can pass.
   objects. Git diff is not allowed, because comparing a working tree runs a
   repository's filter drivers, and `--output` is denied, because it writes files.
   For an HTTP(S) source Claude may also run
-  `curl -fsSL --proto =http,https -- URL` and WebFetch on the source host.
+  `curl -fsSL --proto -all,http,https -- URL` and WebFetch on the source host.
 - **Codex** builds only with `--headless`. Its terminal UI always loads your own
   Codex config, command rules and MCP servers, and no option leaves them out. Each
   one opened the sandbox when we tried it: a command your rules allow ran with no

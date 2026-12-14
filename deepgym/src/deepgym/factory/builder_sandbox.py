@@ -17,8 +17,14 @@ from urllib.parse import urlsplit
 
 from deepgym.cli_codex_login import toml_value
 from deepgym.factory.builder_git import DENIED, ENV, IDENTITY, allowed_git
+from deepgym.factory.builder_source import AgentRefusedError
+from deepgym.factory.builder_source import check_source as check_source
 
 AgentName = Literal['claude', 'codex']
+# The fetch the builder names and allows: http and https only. Claude Code refuses a word that
+# starts with =, as in --proto =http,https, as zsh equals expansion in any shell (seen with
+# Claude Code 2.1.346).
+CURL = 'curl -fsSL --proto -all,http,https'
 _CODEX_PROFILE = 'deepgym_build'
 # Codex reads a permission entry as a glob when it has one of * ? [ ] in it, and in a glob
 # { } and a backslash are special too (Codex 0.177.1).
@@ -53,35 +59,6 @@ _CODEX_NEEDS_HEADLESS = (
 # [, ] or * match itself, and a backslash is written as four, as the rule's text turns two into
 # one first. No form matched a ? alone.
 _PATTERN = re.compile(r'([\[\]*])')
-_UNNAMED_SOURCE = (
-    'Claude Code cannot author a gym from a local source with ? in its path. Its permission '
-    'rules read ? as any character, so no rule lets its file tools read that source alone '
-    '(seen with Claude Code 2.1.346). Move or rename the source so that its path has no ?, '
-    'then build again.'
-)
-_SPACE_ENDED_SOURCE = (
-    'Claude Code cannot author a gym from a local source with a name in its path that ends in '
-    'whitespace or in U+FEFF, a character that does not show. Its file tools ask before they '
-    'read such a path or read the path without that ending instead, and a permission rule for '
-    'it lets them read that other path (seen with Claude Code 2.1.346). Move or rename the '
-    'source so that no name in its path ends in whitespace or U+FEFF, then build again.'
-)
-_DOT_ENDED_SOURCE = (
-    'Claude Code cannot author a gym from a local source with a name in its path that ends in '
-    'a dot. Its file tools ask before each read of such a path, even with a permission rule '
-    'that allows it (seen with Claude Code 2.1.346). Move or rename the source so that no name '
-    'in its path ends in a dot, then build again.'
-)
-_ESCAPED_PAREN_SOURCE = (
-    'Claude Code cannot author a gym from a local source with \\( or \\) in its path. The '
-    'permission rule for such a path does not let its file tools read the source, so they ask '
-    'before each read (seen with Claude Code 2.1.346). Move or rename the source so that its '
-    'path has no \\( or \\), then build again.'
-)
-
-
-class AgentRefusedError(ValueError):
-    """The builder cannot keep this CLI, or this build mode of it, inside its sandbox."""
 
 
 def check_agent(agent: str, headless: bool) -> None:
@@ -96,27 +73,6 @@ def check_agent(agent: str, headless: bool) -> None:
         raise AgentRefusedError(f'Unknown agent {agent!r}. Use --agent claude or --agent codex.')
     if agent == 'codex' and not headless:
         raise AgentRefusedError(_CODEX_NEEDS_HEADLESS)
-
-
-def check_source(agent: str, source: str) -> None:
-    """Refuse a Claude Code build from a local source that no Read rule lets it read alone.
-
-    Raises:
-        AgentRefusedError: With the reason.
-    """
-    if agent != 'claude' or urlsplit(source).scheme in {'http', 'https'}:
-        return
-    if '?' in source:
-        raise AgentRefusedError(_UNNAMED_SOURCE)
-    if '\\(' in source or '\\)' in source:
-        raise AgentRefusedError(_ESCAPED_PAREN_SOURCE)
-    parts = Path(source).parts
-    # Claude Code trims a name as JavaScript does, and U+FEFF is the one character that trim
-    # removes and str.isspace() does not count.
-    if any(part[-1:].isspace() or part.endswith('\ufeff') for part in parts):
-        raise AgentRefusedError(_SPACE_ENDED_SOURCE)
-    if any(part.endswith('.') for part in parts):
-        raise AgentRefusedError(_DOT_ENDED_SOURCE)
 
 
 def sandbox_args(
@@ -139,6 +95,27 @@ def sandbox_args(
     if agent == 'codex':
         return _codex_args(host, home, unreadable)
     return _claude_args(source, host, mode, history, headless, home, unreadable)
+
+
+def source_origin(source: str) -> str:
+    """The origin of an HTTP(S) *source*: the scheme in lowercase, and the host and port as
+    written there. Claude Code's rules match that text, case and all."""
+    url = urlsplit(source)
+    return f'{url.scheme}://{url.netloc}'
+
+
+def claude_command_notes(remote: bool) -> str:
+    """What the launch prompt tells Claude Code no rule allows, and for an HTTP(S) source how
+    to save a download. The rules match a command's text, so a quoted URL or a curl option of
+    the agent's own needs an approval, which a headless build refuses (seen with Claude Code
+    2.1.346)."""
+    notes = (
+        ' No rule lets a command run mkdir, rm, mv or cp: make and change files with the file '
+        'tools, and keep them in the workspace, not in $TMPDIR.'
+    )
+    if remote:
+        notes += ' Write a URL unquoted, and save a download in the workspace with > FILE.'
+    return notes
 
 
 def _codex_args(host: str | None, home: Path, unreadable: Sequence[Path]) -> list[str]:
@@ -222,12 +199,11 @@ def _source_rules(source: str, host: str | None) -> list[str]:
         # Two leading slashes mark an absolute path in a rule.
         path = _PATTERN.sub(r'\\\1', source.replace('\\', '\\' * 4))
         return [f'Read(/{path}/**)' if Path(source).is_dir() else f'Read(/{path})']
-    url = urlsplit(source)
     # Options end at `--`, so no --upload-pack, -c, --config or --output can follow.
-    origin = f'{url.scheme}://{url.netloc}'
+    origin = source_origin(source)
     return [
         f'Bash(git clone -- {origin}/*)',
-        f'Bash(curl -fsSL --proto =http,https -- {origin}/*)',
+        f'Bash({CURL} -- {origin}/*)',
         f'WebFetch(domain:{host})',
     ]
 
@@ -246,6 +222,10 @@ def _claude_args(
         # authoring_env's scrub variable makes Claude Code ignore --permission-mode, so a
         # rule is what lets the file tools edit the workspace with nobody there to ask.
         'Edit(./**)',
+        # No rule for mkdir, rm, mv or cp: Claude Code lets them write outside the workspace,
+        # in its own temp folder (seen with Claude Code 2.1.346).
+        'Bash(deepgym --help)',
+        'Bash(deepgym qa --help)',
         'Bash(deepgym new *)',
         f'Bash(deepgym qa envs/* --mode {mode})',
         f'Bash(deepgym qa envs/* --mode {mode} --mutants)',

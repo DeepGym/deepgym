@@ -1,0 +1,131 @@
+"""The commands a build tells its agent to run are ones the agent can run, and no more."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from deepgym.factory.builder import build
+from deepgym.factory.builder_git import git_prefix
+from deepgym.factory.builder_sandbox import CURL, AgentName, sandbox_args
+
+pytestmark = pytest.mark.usefixtures('bare_host')
+
+_ORIGIN = 'https://raw.githubusercontent.com'
+_PATH = '/un33k/python-slugify/v8.0.4/slugify/slugify.py'
+
+
+def _launch(
+    agent: AgentName, source: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, headless: bool
+) -> list[str]:
+    """Build from *source* with a stand-in *agent* CLI, and return the arguments it got."""
+    fake = tmp_path / 'bin' / agent
+    fake.parent.mkdir()
+    fake.write_text(
+        f'#!{sys.executable}\nimport json, sys\nfrom pathlib import Path\n'
+        "Path('argv.json').write_text(json.dumps(sys.argv[1:]))\nsys.exit(17)\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv('PATH', os.pathsep.join([str(fake.parent), os.environ['PATH']]))
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'not-a-real-key')
+    monkeypatch.setenv('OPENAI_API_KEY', 'not-a-real-key')
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
+    workspace = tmp_path / 'output'
+    with pytest.raises(ValueError, match='exited with code 17'):
+        build(source, agent, workspace, headless=headless, mode='docker')
+    return json.loads((workspace / 'argv.json').read_text())
+
+
+@pytest.mark.parametrize('origin', [_ORIGIN, 'https://GitHub.com:8443'])
+def test_the_fetch_the_prompt_names_is_one_claude_code_allows(
+    origin: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, builds_dir: Path
+) -> None:
+    """Claude Code refuses a command with a word starting with = (zsh equals expansion), and
+    its rules match the origin as written, port and case included."""
+    argv = _launch('claude', origin + _PATH, tmp_path, monkeypatch, headless=True)
+    rules = json.loads(argv[argv.index('--settings') + 1])['permissions']['allow']
+    named = re.search(r'or (curl .+?) -- URL', argv[-1])
+    assert named and f'Bash({named[1]} -- {origin}/*)' in rules
+    assert not [word for word in named[1].split() if word.startswith('=')]
+    # Told only "the source host", the agent tried to clone github.com four times.
+    assert f'You can reach only {origin}/:' in argv[-1]
+    assert f'Bash(git clone -- {origin}/*)' in rules
+
+
+_NOTE = (
+    ' No rule lets a command run mkdir, rm, mv or cp: make and change files with the file tools,'
+    ' and keep them in the workspace, not in $TMPDIR.'
+)
+_DOWNLOAD = ' Write a URL unquoted, and save a download in the workspace with > FILE.'
+_COPY = (
+    f' You can reach only {_ORIGIN}/: to copy from it, use git clone -- URL or {CURL} -- URL'
+    ' with a URL that starts there.'
+)
+
+
+@pytest.mark.parametrize(
+    ('agent', 'remote', 'headless', 'ending'),
+    [
+        ('claude', True, True, _COPY + _NOTE + _DOWNLOAD),
+        ('claude', True, False, _COPY + _NOTE + _DOWNLOAD),
+        ('claude', False, True, _NOTE),
+        ('codex', True, True, _COPY),  # Its sandbox lets its commands write in the workspace.
+    ],
+)
+def test_a_claude_build_is_told_what_no_rule_allows(
+    agent: AgentName,
+    remote: bool,
+    headless: bool,
+    ending: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    builds_dir: Path,
+) -> None:
+    """A real headless build had 8 of its 17 Bash commands refused before they ran: mkdir,
+    $TMPDIR, an ls outside the workspace, and curl with a quoted URL or its own -o. A Codex
+    build is told the same origin and fetch, and gets no note."""
+    local = tmp_path / 'source.py'
+    local.write_text('VALUE = 1\n')
+    source = _ORIGIN + _PATH if remote else str(local)
+    prompt = _launch(agent, source, tmp_path, monkeypatch, headless)[-1]
+    assert prompt.endswith(ending)
+    assert ('No rule lets' in prompt) == (agent == 'claude')
+
+
+@pytest.mark.skipif(shutil.which('curl') is None, reason='needs curl')
+def test_the_fetch_tries_http_and_refuses_every_other_protocol(tmp_path: Path) -> None:
+    (tmp_path / 'local.txt').write_text('a file the source host never served')
+
+    def fetch(url: str) -> subprocess.CompletedProcess[str]:
+        command = [*CURL.split(), '--noproxy', '*', '--', url]
+        return subprocess.run(command, capture_output=True, text=True, check=False)
+
+    for url in ((tmp_path / 'local.txt').as_uri(), 'ftp://127.0.0.1:9/', 'dict://127.0.0.1:9/'):
+        refused = fetch(url)
+        assert (refused.returncode, refused.stdout) == (1, '') and 'disabled' in refused.stderr
+    for url in ('http://127.0.0.1:9/', 'https://127.0.0.1:9/'):
+        assert 'disabled' not in fetch(url).stderr  # Nothing listens there.
+
+
+def test_a_build_from_a_web_source_gets_these_rules_and_no_more(tmp_path: Path) -> None:
+    claude = sandbox_args('claude', _ORIGIN + _PATH, 'docker', None, True, tmp_path / 'home', ())
+    rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
+    git = [rule for rule in rules if rule.startswith(f'Bash({git_prefix(None)} ')]
+    assert len(git) == 4  # log, show, ls-tree and rev-parse, in the agent's own clone.
+    assert [rule for rule in rules if rule not in git] == [
+        'Edit(./**)',
+        'Bash(deepgym --help)',
+        'Bash(deepgym qa --help)',
+        'Bash(deepgym new *)',
+        'Bash(deepgym qa envs/* --mode docker)',
+        'Bash(deepgym qa envs/* --mode docker --mutants)',
+        'Bash(cd *)',
+        f'Bash(git clone -- {_ORIGIN}/*)',
+        f'Bash({CURL} -- {_ORIGIN}/*)',
+        'WebFetch(domain:raw.githubusercontent.com)',
+    ]

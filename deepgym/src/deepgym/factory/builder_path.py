@@ -24,21 +24,25 @@ def search_path(folder: Path, binary: str) -> str:
     Python would start that Python outside the environment.
     """
     folder.mkdir(mode=0o700, exist_ok=True)
+    for name, program in programs(binary).items():
+        path = folder / name
+        path.write_text(f'#!/bin/sh\nexec {shlex.quote(program)} "$@"\n', encoding='utf-8')
+        path.chmod(0o700)
+    return os.pathsep.join([str(folder), *SYSTEM])
+
+
+def programs(binary: str) -> dict[str, str]:
+    """The programs :func:`search_path`'s launchers start, by name, where each is found."""
     deepgym = Path(sysconfig.get_path('scripts'), 'deepgym')
-    programs = {
+    found = {
         'deepgym': str(deepgym) if deepgym.is_file() else shutil.which('deepgym'),
         'python': sys.executable,
         'python3': sys.executable,
         'git': shutil.which('git'),
     }
     if launcher := _env_program(Path(binary).resolve()):
-        programs[launcher] = shutil.which(launcher)
-    for name, program in programs.items():
-        if program:
-            path = folder / name
-            path.write_text(f'#!/bin/sh\nexec {shlex.quote(program)} "$@"\n', encoding='utf-8')
-            path.chmod(0o700)
-    return os.pathsep.join([str(folder), *SYSTEM])
+        found[launcher] = shutil.which(launcher)
+    return {name: program for name, program in found.items() if program}
 
 
 def _env_program(cli: Path) -> str | None:

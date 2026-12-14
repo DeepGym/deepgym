@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.factory.builder_reads import unreadable_paths
 from deepgym.factory.builder_sandbox import sandbox_args
 from tests import test_builder
+from tests.test_builder_reads import _REMOTE, _denied
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -25,15 +27,17 @@ _REGEX = {'**': '.*', '*': '[^/]*', '?': '[^/]'}
 
 def _options(home: Path, tmp_path: Path) -> list[str]:
     """Each value a headless Codex build with *home* passes after -c."""
-    args = sandbox_args('codex', str(tmp_path / 'source'), 'docker', None, headless=True, home=home)
+    source = str(tmp_path / 'source')
+    workspace = tmp_path / 'ws'
+    workspace.mkdir(exist_ok=True)
+    unreadable = unreadable_paths(workspace, home, source, None, sys.executable, {})
+    args = sandbox_args('codex', source, 'docker', None, True, home, unreadable)
     return [value for flag, value in pairwise(args) if flag == '-c']
 
 
-def _denied(home: Path, tmp_path: Path) -> list[str]:
+def _entries(home: Path, tmp_path: Path) -> set[str]:
     """The entries the profile of a build with *home* denies."""
-    (value,) = [v for v in _options(home, tmp_path) if '.filesystem=' in v]
-    entries = tomllib.loads(value)['permissions']['deepgym_build']['filesystem']
-    return [entry for entry, access in entries.items() if access == 'deny']
+    return {str(path) for path in _denied('codex', _options(home, tmp_path))}
 
 
 def _covers(entry: str, path: Path) -> bool:
@@ -49,7 +53,7 @@ def _covers(entry: str, path: Path) -> bool:
     return re.fullmatch(regex + re.escape(entry[end:]), str(path)) is not None
 
 
-def _nothing_misread(denied: list[str]) -> bool:
+def _nothing_misread(denied: set[str]) -> bool:
     """_covers has neither `{a,b}` nor backslash escapes, which Codex's glob has: in a glob,
     no brace or backslash may stay outside a class."""
     outside = (re.sub(r'\[[^\]]*\]', '', entry) for entry in denied if _GLOB.search(entry))
@@ -62,7 +66,9 @@ def test_codex_commands_cannot_read_the_copy_of_another_build_that_runs(
     builds = tmp_path / 'builds'
     monkeypatch.setenv('DEEPGYM_BUILDS_DIR', str(builds))
     # One of the two fixes checked with the real `codex sandbox` 0.177.1.
-    assert f'{builds}/*/home/auth.json' in _denied(builds / ('0' * 32) / 'home', tmp_path)
+    assert f'{builds.resolve()}/*/home/auth.json' in _entries(
+        builds / ('0' * 32) / 'home', tmp_path
+    )
 
 
 @pytest.mark.parametrize(
@@ -86,7 +92,7 @@ def test_every_copy_stays_denied_when_the_builds_folder_name_has_a_glob_characte
     alone: the copy in a *decoy* folder, which the name read as a pattern matches, stays out."""
     builds = tmp_path / name
     monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'host-codex'))
-    denied = _denied(builds / ('b' * 32) / 'home', tmp_path)
+    denied = _entries(builds / ('b' * 32) / 'home', tmp_path)
     for copy in (builds / ('b' * 32) / 'home/auth.json', builds / ('a' * 32) / 'home/auth.json'):
         assert any(_covers(entry, copy) for entry in denied), copy
     other = tmp_path / decoy / ('a' * 32) / 'home/auth.json'
@@ -102,7 +108,7 @@ def test_the_host_login_stays_denied_when_its_codex_home_name_has_a_glob_charact
     host's login. Codex keeps its sessions a folder down, which a glob ending in /* leaves out."""
     host = tmp_path / name
     monkeypatch.setenv('CODEX_HOME', str(host))
-    denied = _denied(tmp_path / 'builds' / ('b' * 32) / 'home', tmp_path)
+    denied = _entries(tmp_path / 'builds' / ('b' * 32) / 'home', tmp_path)
     for login in (host / 'auth.json', host / 'sessions' / 'rollout.jsonl'):
         assert any(_covers(entry, login) for entry in denied), login
 
@@ -116,8 +122,40 @@ def test_a_codex_home_that_codex_reads_as_a_path_is_one_entry(
     to each file under the home before every command."""
     host = tmp_path / name
     monkeypatch.setenv('CODEX_HOME', str(host))
-    denied = _denied(tmp_path / 'builds' / ('b' * 32) / 'home', tmp_path)
+    denied = _entries(tmp_path / 'builds' / ('b' * 32) / 'home', tmp_path)
     assert [entry for entry in denied if entry.startswith(str(host))] == [str(host)]
+
+
+def test_a_codex_home_with_a_glob_character_is_denied_with_all_below_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The entries themselves: in a glob only /** names every depth below a folder."""
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex[1]'))
+    escaped = f'{tmp_path.resolve()}/codex[[]1[]]'
+    denied = _entries(tmp_path / 'builds' / ('b' * 32) / 'home', tmp_path)
+    assert {escaped, f'{escaped}/**'} <= denied
+
+
+@pytest.mark.parametrize('name', ['home', 'home{x}', 'home\\x'])
+def test_no_plain_folder_gets_a_globstar(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex 0.177.1 reads only `*`, `?`, `[` and `]` as glob characters: it denies a path
+    without them, also a folder that exists such as ~/.codex, with all below it. On Linux it
+    expands the deny globs before every command and stops past 8192 matches of them all
+    together, so no such path gets /**, also under a home folder named `home{x}`."""
+    host = tmp_path / name
+    for folder in ('.codex', '.claude', '.ssh', 'projects/ws', 'projects/big'):
+        (host / folder).mkdir(parents=True)
+    monkeypatch.setenv('HOME', str(host))
+    home = host / '.deepgym' / 'builds' / ('b' * 32) / 'home'
+    unreadable = unreadable_paths(host / 'projects/ws', home, _REMOTE, None, sys.executable, {})
+
+    args = sandbox_args('codex', _REMOTE, 'docker', None, True, home, unreadable)
+    denied = _denied('codex', args)
+
+    assert {(host / '.codex').resolve(), (host / 'projects/big').resolve()} <= denied
+    assert not [path for path in denied if path.name == '**']
 
 
 def test_every_codex_config_option_is_toml_for_a_path_outside_the_basic_plane(

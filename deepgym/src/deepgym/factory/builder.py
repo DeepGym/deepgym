@@ -25,6 +25,7 @@ from deepgym.factory.builder_gate import deliver, gate_build
 from deepgym.factory.builder_git import git_prompt, source_history
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_process import run_cli
+from deepgym.factory.builder_reads import unreadable_paths
 from deepgym.factory.builder_sandbox import AgentName, check_agent, check_source, sandbox_args
 from deepgym.factory.builder_session import Session
 from deepgym.qa import QAReport, format_table, write_report
@@ -195,9 +196,10 @@ def build(
                     ' To copy from the source host, use git clone -- URL or '
                     'curl -fsSL --proto =http,https -- URL.'
                 )
+            unreadable = unreadable_paths(workspace, home, source, history, binary, child_env)
             argv = [
                 str(Path(binary).absolute()),
-                *sandbox_args(agent, source, mode, history, headless, home),
+                *sandbox_args(agent, source, mode, history, headless, home, unreadable),
             ]
             if agent == 'claude':
                 argv.extend(['--effort', 'max'])

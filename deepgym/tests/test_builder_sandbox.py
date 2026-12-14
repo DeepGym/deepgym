@@ -28,30 +28,26 @@ def test_claude_code_may_read_a_local_source_and_nothing_else_outside(tmp_path: 
     record.write_text('{}\n')
     home = tmp_path / 'home'
     for source, rule in ((tmp_path, f'Read(/{tmp_path}/**)'), (record, f'Read(/{record})')):
-        claude = sandbox_args('claude', str(source), 'docker', None, headless=True, home=home)
+        claude = sandbox_args('claude', str(source), 'docker', None, True, home, unreadable=())
         rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
         # One rule names the source, and it lets the file tools read it. Nothing writes it.
         assert [r for r in rules if not r.startswith(('Bash(deepgym ', 'Edit(./'))] == [rule]
 
 
-@pytest.mark.parametrize('named', [True, False], ids=['CODEX_HOME', '~/.codex'])
-def test_codex_commands_cannot_read_a_codex_login(
-    named: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Neither the login copy in the CLI's home, nor that of another build, nor the host
-    Codex's own home (checked with the real `codex sandbox`). The CLI reads its login itself,
-    outside the sandbox."""
+def test_codex_commands_cannot_read_an_unreadable_path(tmp_path: Path) -> None:
+    """Checked with the real `codex sandbox`: no command reads a denied file, a file in a
+    denied folder, or the login copy of any build in its builds folder. The CLI reads its login
+    itself, outside the sandbox."""
     from deepgym.factory.builder_sandbox import sandbox_args
 
-    host = tmp_path / ('codex-home' if named else '.codex')
-    if named:
-        monkeypatch.setenv('CODEX_HOME', str(host))
     home = tmp_path / 'builds' / ('0' * 32) / 'home'
+    unreadable = (tmp_path / '.ssh', home / 'auth.json')
+    unreadable[0].mkdir()  # A folder that exists is one entry too.
 
-    args = sandbox_args('codex', str(tmp_path / 'source'), 'docker', None, headless=True, home=home)
+    args = sandbox_args('codex', str(tmp_path / 'source'), 'docker', None, True, home, unreadable)
 
-    others = home.parent.parent / '*' / 'home' / 'auth.json'
-    denied = f'"{home}/auth.json" = "deny", "{others}" = "deny", "{host}" = "deny"'
+    others = home.parent.parent.resolve() / '*' / 'home' / 'auth.json'
+    denied = ', '.join(f'"{path}" = "deny"' for path in (others, *unreadable))
     assert f'permissions.deepgym_build.filesystem={{":slash_tmp" = "read", {denied}}}' in args
     # With a ChatGPT login, Codex's apps would add an MCP server the profile does not cover.
     assert ('-c', 'features.apps=false') in pairwise(args)
@@ -81,11 +77,16 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
         names = set(json.loads((workspace / 'env.json').read_text()))
         assert names & (keys | backends) == {'ANTHROPIC_API_KEY'}
         assert 'DEEPGYM_BUILD_CHANNEL' in names  # QA runs in the builder, outside the sandbox.
-        recorded[headless] = [arg.replace(copy, 'COPY') for arg in argv]
+        # A build's own id is in the path of its login copy, which no command may read.
+        recorded[headless] = [
+            re.sub('[0-9a-f]{32}', 'ID', arg.replace(copy, 'COPY')) for arg in argv
+        ]
     sandbox = recorded[False]
     # Headless adds only the event printing; every other argument is the same.
     assert recorded[True] == ['--print', '--verbose', '--output-format', 'stream-json', *sandbox]
     settings = json.loads(sandbox[sandbox.index('--settings') + 1])
+    # Which paths no command reads: test_builder_reads.py.
+    assert list(settings['sandbox'].pop('filesystem')) == ['denyRead']
     assert settings['sandbox'] == {
         'enabled': True,
         'failIfUnavailable': True,

@@ -353,7 +353,7 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
         assert _source(url) == url
     source = _source('https://GitHub.com/DeepGym/deepgym/commit/3a5f086e')
     home = Path('/builds/0/home')
-    claude = sandbox_args('claude', source, 'docker', None, headless=True, home=home)
+    claude = sandbox_args('claude', source, 'docker', None, True, home, unreadable=())
     settings = json.loads(claude[claude.index('--settings') + 1])
     rules = settings['permissions']['allow']
     # The agent clones the remote itself, so it may cd into that clone to run git there.
@@ -373,7 +373,7 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
     ]
     for rule in rules:  # No allowed rule may itself contain text a deny rule names.
         assert not any(denied in rule for denied in DENIED)
-    codex = sandbox_args('codex', source, 'docker', None, headless=True, home=home)
+    codex = sandbox_args('codex', source, 'docker', None, True, home, unreadable=())
     network = 'permissions.deepgym_build.network={enabled = true, mode = "full", '
     assert f'{network}allow_local_binding = false, domains = {{"github.com" = "allow"}}}}' in codex
     filesystem = 'permissions.deepgym_build.filesystem={":slash_tmp" = "read", '

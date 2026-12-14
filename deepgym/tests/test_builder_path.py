@@ -1,6 +1,7 @@
 """A build agent's PATH: launchers for what a build runs, in the build's folder, then the system."""
 
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -9,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.factory.builder_path import SYSTEM, search_path
+from deepgym.factory.builder_reads import unreadable_paths
 
 
 def _program(folder: Path, name: str, text: str = '') -> Path:
@@ -82,3 +84,23 @@ def test_deepgym_comes_from_the_path_when_this_python_has_none(
     search_path(folder, sys.executable)
 
     assert _run(folder / 'deepgym', '--version') == 'deepgym --version\n'
+
+
+def test_a_program_that_is_not_found_gets_no_launcher_and_no_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No git on the host's PATH: the build gets no git launcher, and the paths its commands
+    may not read are found without one."""
+    which = shutil.which
+    monkeypatch.setattr(shutil, 'which', lambda name: None if name == 'git' else which(name))
+    monkeypatch.setenv('HOME', str(tmp_path))
+    folder = tmp_path / 'bin'
+    workspace = tmp_path / 'projects' / 'ws'
+    workspace.mkdir(parents=True)
+
+    search_path(folder, sys.executable)
+    unreadable_paths(
+        workspace, tmp_path / 'b/home', 'https://example.com/s.py', None, sys.executable, {}
+    )
+
+    assert 'git' not in {launcher.name for launcher in folder.iterdir()}

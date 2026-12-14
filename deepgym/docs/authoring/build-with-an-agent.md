@@ -101,9 +101,88 @@ The builder starts a CLI only in a sandbox the agent cannot widen: writes stay i
 workspace, its shell reaches the source host at most, and the commands it runs never get
 the provider key in their environment. The CLI starts in the new workspace. DeepGym passes
 ordinary runtime settings and the credential your own CLI calls its model with (see
-[Agent home](#agent-home)). Apart from a Codex build, whose commands cannot read its login
-copy or your own Codex home, neither sandbox limits what a command can read, so run in an
-account whose readable files the agent may inspect.
+[Agent home](#agent-home)). The agent's commands cannot read the logins and keys listed in
+[What commands can read](#what-commands-can-read) or the files beside the workspace, but they
+can read the rest of what your user can, so run in an account whose other readable files the
+agent may inspect.
+
+#### What commands can read
+
+On macOS, in both CLIs, the commands the agent runs, and every process they start, cannot
+read these paths, whether or not they exist when the build starts:
+
+- These logins and keys in your home folder: `.ssh`, `.aws`, `.config/gcloud`, `.config/gh`,
+  `.gnupg`, `.netrc`, `.git-credentials`, `.docker`, `.kube`, `.npmrc`, `.pypirc`,
+  `Library/Keychains`, `.claude`, `.claude.json`, `.codex`, `.azure`,
+  `.terraform.d/credentials.tfrc.json`, `.vault-token`, `.cargo/credentials.toml`,
+  `.cargo/credentials`, `.m2/settings.xml`, `.gradle/gradle.properties`, `.config/rclone`,
+  `.config/git/credentials`, `.zsh_history`, `.zsh_sessions`, `.bash_history`, `.gemini`,
+  `.local/share/opencode`, `.modal.toml`, `.cache/huggingface/token`, `.huggingface`,
+  `.config/github-copilot`, `.pgpass`, `.boto` and `.s3cfg`.
+- Your Codex home when `CODEX_HOME` names another folder, and the login copy in the home
+  of every build in the builds folder this build uses: its own, that of any other, also
+  one that starts later.
+- The other entries of each folder from the workspace's up to your home folder, as they
+  were when the build started: a `.env` beside the workspace, or another project in the
+  folder above it. The folders themselves stay readable, since Git checks each folder on
+  its way to the workspace and a denied one stops it. What the build runs on stays readable
+  when it is there: the build's own folder, the Python that runs DeepGym and its
+  environment, the folder that holds the `deepgym` package, the folder of each program on
+  the agent's `PATH` and of the CLI, the certificate files a Claude Code build passes, the
+  history copy and a local source. An entry that holds one of them stays readable whole,
+  with all in it: for a workspace in `~/projects`, a `.env` beside a source file
+  `~/projects/lib/main.py`, or one in a DeepGym checkout `~/projects/deepgym` whose `.venv`
+  runs the build. A link there is left alone.
+
+On Linux both sandboxes hide only paths that exist when each command starts. A login, a
+build's copy or a neighbor that appears while a command runs is readable to that command and
+to processes it started.
+
+Everything else your user can read stays readable to those commands: other logins and keys,
+such as `~/.databrickscfg` or `~/.oci`, the other files in your home folder, such as your
+shell startup files, the rest of the folders of other builds, and anything outside your home
+folder. A workspace in your home folder itself, or outside it, has no neighbors denied. Codex
+denies these paths in its permission profile, and Claude Code with
+`sandbox.filesystem.denyRead` (seen with Codex 0.177.1 and Claude Code 2.1.346 on macOS).
+Claude Code reads `[`, `]`, `*` and `?` in these paths as a pattern, so its commands also
+cannot read a look-alike path that the pattern matches: with a builds folder under a folder
+named `b[1]`, the same paths under `b1`.
+
+Not covered:
+
+- `--unsafe-local-qa` runs the agent-written verifier and multi-turn actions as your user,
+  outside any sandbox, so they can read whatever your user can.
+- In a terminal build, Claude Code's file tools, which are outside its shell sandbox, read
+  what you approve, and a command you type after `!` runs outside the sandbox. Headless,
+  the file tools read only the workspace and a local source.
+- A login in a folder the build does not use: the login copy of a build in another builds
+  folder, such as `~/.deepgym/builds` while `DEEPGYM_BUILDS_DIR` names another folder, a
+  Codex home other than `~/.codex` and the folder `CODEX_HOME` names, and a Claude Code
+  config folder other than `~/.claude`.
+- A link in a denied folder that leads outside it: the link is denied, but a command can
+  read its target by the target's own path.
+- A certificate file or a program the build runs that is a link under a folder beside the
+  workspace. Only the link's target stays readable, never the link's own path, so that
+  folder stays denied with every file in it, and a command cannot use the file through the
+  link. Nothing more is read. Point the variable or `PATH` at the real file instead.
+- A Vertex credentials file outside `~/.config/gcloud`: the file
+  `GOOGLE_APPLICATION_CREDENTIALS` names, or one in the folder `CLOUDSDK_CONFIG` names.
+- A certificate file in one of the denied stores, such as `SSL_CERT_FILE=~/.aws/corp-ca.pem`:
+  it stays denied, so the commands of a Claude Code build that use it fail TLS. Keep the
+  certificate files that `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` name outside those stores.
+- A folder on the way to the workspace with very many other entries. The denied paths reach
+  the CLI in one argument, which Linux limits to 128 KiB, about 1,500 paths of 80 to 90
+  characters, and macOS to 1 MiB with the CLI's other arguments and its environment. With
+  more, the build stops before the CLI starts, with `Argument list too long`.
+- On Linux, a name with `[`, `]`, `*` or `?` in your home folder's path, `CODEX_HOME`, the
+  builds folder, a folder above the workspace or a neighbor makes its entry a pattern.
+  Before each command Codex expands every deny pattern of the build, and more than 8192
+  matched paths across all of them, or a folder it cannot read, stops the command. Every
+  command of such a build then fails, so nothing is read. The pattern for the copies of
+  other builds, `<builds>/*/home/auth.json`, is one of them: Codex walks all of the builds
+  folder for it, so one folder there that your user cannot read, as in a builds folder that
+  several users share, makes every Codex command fail. Both come from Codex 0.177.1's
+  source, not from a run on Linux.
 
 #### Agent home
 
@@ -186,9 +265,10 @@ you stop while it deletes it, so the next build deletes it when it starts. It ch
 the copy, its home and its build folder are not links, then deletes the copy without
 following a link there; a copy it cannot delete is logged and stops no build.
 The agent's commands cannot read the copy, that of another build in the same builds
-folder, or your own Codex home (checked with Codex 0.177.1 on macOS). On Linux, a pattern
-such as `<builds>/*/home/auth.json` covers only the files that exist when a command
-starts, so a command still running when another build writes its copy can read that copy.
+folder, or your own Codex home (checked with Codex 0.177.1 on macOS). On Linux both
+sandboxes hide only paths that exist when each command starts. A login, a build's copy or a
+neighbor that appears while a command runs is readable to that command and to processes it
+started.
 The copy has no refresh token. Codex renews the login with
 that token and each one works once, so a build that renewed it would sign your own Codex
 out. The copy works until its access token expires or is revoked. Then run `codex login`,
@@ -201,8 +281,9 @@ credential it can pass.
   your user, project and local settings, so their hooks, permission rules and MCP
   servers do not apply, and neither does a model or login helper set there. Its shell
   sandbox is required, with no unsandboxed fallback. Shell writes are limited to the
-  workspace and Claude's temporary area, and a host other than the source host is
-  refused without asking. The file tools read a local source and edit the workspace
+  workspace and Claude's temporary area, the shell cannot read the paths in
+  [What commands can read](#what-commands-can-read), and a host other than the source
+  host is refused without asking. The file tools read a local source and edit the workspace
   without asking, and refuse to write anywhere else. Claude Code reads `?` in a
   permission rule as any character, so a local source with `?` in its path is refused
   before the build starts: move or rename it first. So is one with a folder or file
@@ -244,13 +325,9 @@ credential it can pass.
   the sandbox. A command you approve there runs with no sandbox too. The headless
   command leaves your config and rules out, and turns off Codex's apps, which with a
   ChatGPT login add an MCP server, `codex_apps`, to the session, and its plugins, which
-  it would list from the account at start. Its commands cannot read the login copy in the
-  CLI's home or in the home of another build in the same builds folder, or your own Codex
-  home (`CODEX_HOME`, else `~/.codex`; checked with Codex 0.177.1 on macOS, see
-  [Agent home](#agent-home) for Linux). A Codex home with `*`, `?`, `[` or `]` in its path
-  is denied as a pattern, which Codex on Linux expands before each command and refuses past
-  8192 files: with a larger such home, every command of the build fails before it reads
-  anything. It uses a permission profile that makes
+  it would list from the account at start. Its commands cannot read the paths in
+  [What commands can read](#what-commands-can-read), the login copy of each build in its
+  builds folder and your own Codex home among them. It uses a permission profile that makes
   the workspace its only writable root; its temporary directory is the workspace's
   `.tmp`. Its shell has no network for a local source. For an HTTP(S) source, Codex's
   network proxy allows only the source host. Of the builder's variables, its shell gets

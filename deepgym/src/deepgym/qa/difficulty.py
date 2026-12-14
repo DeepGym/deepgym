@@ -65,10 +65,11 @@ def difficulty_check(env: Environment, dg: DeepGym, client: ZaiChatClient, sampl
     samples solve in full (outside_band, which needs 11 or more samples to show).
     Partial rewards count as variance: [0.2, 0.8] is neither too hard nor flat.
 
-    The last fenced code block of each completion is the solution; a completion with
-    none is an empty answer, the model's own failure. The probe sets no output limit, so
-    a completion the endpoint still cuts off at its own (finish_reason 'length') is no
-    answer at all, and the check is inconclusive rather than counting it as a failure.
+    The code :func:`~deepgym.integrations.verl.extract_code` picks from each completion is
+    the solution; a completion with no code in it is the model's own failure. The probe
+    sets no output limit, so a completion the endpoint still cuts off at its own
+    (finish_reason 'length') is no answer at all, and the check is inconclusive rather
+    than counting it as a failure.
     The endpoint's failures are not the model's either: a request it rate-limits (429),
     times out or fails (5xx) is retried with backoff, and if it never comes back, or the
     verifier can't judge a sample, the check is inconclusive.
@@ -91,7 +92,7 @@ def difficulty_check(env: Environment, dg: DeepGym, client: ZaiChatClient, sampl
             f'reasons {sorted(set(map(str, partial)))}: cut off, filtered or unknown)'
         )
         return QACheck(name=DIFFICULTY_CHECK, status='inconclusive', details=details)
-    results = dg.run_batch(env, [extract_code(answer.text) for answer in answers]).results
+    results = dg.run_batch(env, [extract_code(answer.text, env) for answer in answers]).results
     if inconsistent := case_score_check(DIFFICULTY_CHECK, results):
         return inconsistent
     if errored := sum(not result.has_verdict for result in results):

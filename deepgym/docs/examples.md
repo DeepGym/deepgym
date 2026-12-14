@@ -42,8 +42,9 @@ trainer = GRPOTrainer(
 trainer.train()
 ```
 
-The reward function runs the last fenced code block of each completion, plain text or
-conversation, and returns `None` for a completion whose sandbox or verifier failed. TRL
+The reward function runs the [code picked from each
+completion](training/reward-contract.md#which-code-runs), plain text or conversation, and
+returns `None` for a completion whose sandbox or verifier failed. TRL
 1.6+ leaves a completion out of the group's baseline when every reward function returned
 `None` for it. More in [TRL][trl].
 

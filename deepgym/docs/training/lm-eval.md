@@ -26,7 +26,9 @@ results = lm_eval.simple_evaluate(
   environment's prompt.
 - lm-eval has no registry for Python tasks, so pass the task objects; `lm_eval --tasks`
   can't name them.
-- The last fenced code block of the generation runs, or all of it if there is none.
+- The last fenced code block of the generation that defines every function the verifier
+  calls runs, else the last that defines one of them, else the last fenced code block, or
+  all of it if there is none ([which code runs](reward-contract.md#which-code-runs)).
 - Generation runs to the model's maximum output, which you pass as `max_gen_toks`: lm-eval
   needs a number, its backends would otherwise cut every answer at 256, and only you know
   your model's real maximum, so there is no default. lm-eval gives the scorer only the

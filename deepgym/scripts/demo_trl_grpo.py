@@ -95,26 +95,8 @@ def deepgym_reward_fn(completions, **kwargs):
         else:
             texts.append(str(c))
 
-    # DeepGym verifier expects a complete Python file. The model may produce
-    # code blocks or just raw code. Extract code if wrapped in markdown fences.
-    cleaned = []
-    for t in texts:
-        code = _extract_code(t)
-        cleaned.append(code)
-
-    return raw_reward_fn(completions=cleaned)
-
-
-def _extract_code(text):
-    """Extract Python code from text, handling markdown code fences."""
-    import re
-    # Try to find ```python ... ``` blocks
-    pattern = r'```(?:python)?\s*\n(.*?)```'
-    matches = re.findall(pattern, text, re.DOTALL)
-    if matches:
-        return matches[-1].strip()
-    # If no fences, return as-is (assume raw code)
-    return text.strip()
+    # The reward function picks the code to grade from each text (fenced or raw).
+    return raw_reward_fn(completions=texts)
 
 
 print(f'  Environment task: {env.task[:80]}...')

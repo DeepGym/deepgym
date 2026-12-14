@@ -31,7 +31,7 @@ from deepgym.models import Environment
 from deepgym.sandbox import error_result
 from deepgym.screen import ScreenAttempt, Task, observed_models
 from deepgym.traces import AgentMeta, Trace, write_trace
-from deepgym.traces.completion import grade_and_trace
+from deepgym.traces.completion import grade_and_trace, single_turn_prompt
 
 if TYPE_CHECKING:
     from anthropic import Anthropic
@@ -151,17 +151,20 @@ def make_runner(
                 meta = meta.model_copy(update={'sampling': sampling})
             if isinstance(env, Environment):
                 provenance = dg.provenance(env, meta)
+                prompt = single_turn_prompt(env)
                 answer = (
-                    anthropic_reply(model, env.task, effort=level, max_tokens=tokens)
+                    anthropic_reply(model, prompt, effort=level, max_tokens=tokens)
                     if provider == 'anthropic'
-                    else openai_reply(model, env.task, effort=effort)
+                    else openai_reply(model, prompt, effort=effort)
                 )
                 if effort.selected:
                     meta = meta.model_copy(
                         update={'sampling': {**meta.sampling, 'effort': effort.selected}}
                     )
                     provenance = provenance.model_copy(update={'agent': meta})
-                trace, grade = grade_and_trace(dg, env, provenance, answer, provider, prices)
+                trace, grade = grade_and_trace(
+                    dg, env, provenance, answer, provider, prices, prompt=prompt
+                )
                 served = observed_models(agent_kind, response=answer.response)
                 reason, trace_id = answer.termination, trace.trace_id
             else:

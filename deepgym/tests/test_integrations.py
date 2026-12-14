@@ -248,9 +248,9 @@ class TestVerlIntegration:
         )
         assert score['score'] >= 0.5
 
-    def test_extract_code_takes_last_block_or_whole_text(self) -> None:
-        assert extract_code('a\n```python\nx = 1\n```\nb\n```\ny = 2\n```') == 'y = 2\n'
-        assert extract_code('def f(): pass') == 'def f(): pass'
+    def test_extract_code_takes_last_block_or_whole_text(self, env: Environment) -> None:
+        assert extract_code('a\n```python\nx = 1\n```\nb\n```\ny = 2\n```', env) == 'y = 2\n'
+        assert extract_code('def f(): pass', env) == 'def f(): pass'
 
     @pytest.mark.parametrize(
         'tokens',
@@ -264,10 +264,12 @@ class TestVerlIntegration:
             '<｜end▁of▁sentence｜>',
         ],
     )
-    def test_extract_code_drops_trailing_special_tokens(self, tokens: str) -> None:
+    def test_extract_code_drops_trailing_special_tokens(
+        self, tokens: str, env: Environment
+    ) -> None:
         """Decoding with skip_special_tokens=False leaves EOS tokens after unfenced code."""
-        assert extract_code(f'{GOOD_SOLUTION}{tokens}\n') == GOOD_SOLUTION
-        assert extract_code(f'```python\n{GOOD_SOLUTION}```\n{tokens}') == GOOD_SOLUTION
+        assert extract_code(f'{GOOD_SOLUTION}{tokens}\n', env) == GOOD_SOLUTION
+        assert extract_code(f'```python\n{GOOD_SOLUTION}```\n{tokens}', env) == GOOD_SOLUTION
 
     def test_unfenced_code_before_an_eos_token_scores_in_every_adapter(
         self, env: Environment, local_dg: DeepGym
@@ -1034,7 +1036,7 @@ class TestOpenRLHFIntegration:
             await slow
 
         assert fast.json()['rewards'] == [1.0]
-        assert dg.finished == [extract_code(FENCED), 'slow']
+        assert dg.finished == [extract_code(FENCED, env), 'slow']
 
     async def test_a_request_holds_no_worker_thread_while_it_is_graded(self) -> None:
         """Requests are graded together even with one worker thread, so none waits for one.
@@ -1146,9 +1148,9 @@ class TestUntrustedInputSize:
         assert responses == [None, 'answer']
         assert elapsed < 0.5
 
-    def test_one_megabyte_of_trailing_tokens_extracts_fast(self) -> None:
+    def test_one_megabyte_of_trailing_tokens_extracts_fast(self, env: Environment) -> None:
         start = time.perf_counter()
-        code = extract_code('x = 1\n' + '<|im_end|> ' * 100_000)
+        code = extract_code('x = 1\n' + '<|im_end|> ' * 100_000, env)
         elapsed = time.perf_counter() - start
 
         assert code == 'x = 1\n'

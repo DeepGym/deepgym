@@ -22,6 +22,7 @@ from deepgym.models import Action, MultiTurnEnvironment, Observation
 from deepgym.registry import load_environment
 from deepgym.session import Session
 from deepgym.traces import AgentMeta, Usage, load_trace, traces_dir
+from deepgym.traces.completion import single_turn_prompt
 from tests.console_client import make_client
 from tests.console_jobs_support import serve_env, start_job, wait_job
 from tests.http_app import App, app_env
@@ -233,9 +234,11 @@ class TestSingleTurn:
         assert trace.provenance.agent == AgentMeta(name='anthropic-completion', model='claude-test')
         assert trace.provenance.env.name == 'python_sorting'
         (step,) = trace.steps
-        task = load_environment('python_sorting').task
+        prompt = single_turn_prompt(load_environment('python_sorting'))
         assert [m.role for m in step.messages] == ['user', 'assistant']
-        assert step.messages[0].content == task
+        # The trace keeps the prompt the model was sent: the task, then which block is graded.
+        assert step.messages[0].content == prompt
+        assert sent[0]['body']['messages'] == [{'role': 'user', 'content': prompt}]
         assert json.loads(step.messages[1].content)['content'][0]['text'] == reply
         assert step.action.content == SORTING and step.applied
         assert trace.has_verdict and trace.result.passed

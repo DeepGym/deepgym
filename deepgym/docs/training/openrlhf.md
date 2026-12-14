@@ -21,9 +21,9 @@ app.include_router(create_openrlhf_router(env, dg, infra_failure_score='nan'))
 
 The router serves `POST /reward/score`. It accepts the payload OpenRLHF's agent client
 sends (`query`, `prompts`, `labels`; `outputs` also works), strips each prompt from its
-query and runs the response's last fenced code block. A query that doesn't contain its
-prompt is never scored as text. Requests are capped at 2,000,000 characters per text,
-1,024 samples and 64,000,000 characters in all (422 above).
+query and runs the [code picked from the response](reward-contract.md#which-code-runs).
+A query that doesn't contain its prompt is never scored as text. Requests are capped at
+2,000,000 characters per text, 1,024 samples and 64,000,000 characters in all (422 above).
 
 ## How requests are graded
 

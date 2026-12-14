@@ -1,4 +1,7 @@
-"""Grade and trace a single model reply through the normal DeepGym runner."""
+"""Grade and trace a single model reply through the normal DeepGym runner.
+
+The reply answers :func:`single_turn_prompt`, the prompt the single-turn harness sends.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +10,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
+from deepgym.adversarial import loaded_names, public_names
 from deepgym.agents.base import TokenPrices
 from deepgym.agents.completion import Reply, unanswered_result
 from deepgym.agents.providers import response_usage, stream_cut
@@ -20,6 +24,29 @@ if TYPE_CHECKING:
     from deepgym.core import DeepGym
 
 logger = logging.getLogger(__name__)
+
+
+def single_turn_prompt(env: Environment) -> str:
+    """Return what the single-turn harness asks: *env*'s task, then which code is graded.
+
+    The added sentence states the rule :func:`~deepgym.integrations.verl.extract_code`
+    applies, naming the functions and classes *env*'s verifier calls on the solution, less
+    any that start with ``_`` (:func:`~deepgym.adversarial.public_names`).
+    """
+    names = [f'`{name}`' for name in public_names(loaded_names(env))]
+    if len(names) > 1:
+        defining = (
+            f' that defines {" and ".join(names)}, else its last that defines one of them, '
+            'else its last fenced code block'
+        )
+    elif names:
+        defining = f' that defines {names[0]}, or its last fenced code block if none does'
+    else:
+        defining = ''
+    return (
+        f'{env.task.rstrip()}\n\nYour reply is graded on its last fenced code block{defining}, '
+        'or all of it if it has no fenced code block.'
+    )
 
 
 def _grade_reply(dg: DeepGym, env: Environment, answer: Reply, solution: str) -> RunResult:
@@ -44,6 +71,8 @@ def grade_and_trace(
     answer: Reply,
     provider: Literal['anthropic', 'openai'],
     prices: TokenPrices | None = None,
+    *,
+    prompt: str | None = None,
 ) -> tuple[Trace, RunResult]:
     """Grade one single-turn reply and return the trace of the attempt, with its grade.
 
@@ -59,20 +88,21 @@ def grade_and_trace(
         answer: The model's reply.
         provider: The provider whose usage format the reply's response has.
         prices: The model's rates, which give the step the cost of its usage.
+        prompt: The exact request when the caller adds instructions to the task.
 
     Returns:
         The trace, redacted as a trace file is (see :func:`redact_trace`), and its
         ``result``, the grade, whole.
     """
     graded = answer.termination == 'completed'
-    solution = extract_code(answer.text) if graded else ''
+    solution = extract_code(answer.text, env) if graded else ''
     began = datetime.now(timezone.utc)
     grade = _grade_reply(dg, env, answer, solution)
     usage = response_usage(answer.response, provider)
     steps = ()
     if answer.response:
         messages = (
-            TraceMessage(role='user', content=env.task),
+            TraceMessage(role='user', content=env.task if prompt is None else prompt),
             TraceMessage(role='assistant', content=json_text(answer.response)),
         )
         step = TraceStep(

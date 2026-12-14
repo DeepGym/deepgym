@@ -23,8 +23,8 @@ the tasks are passed to ``simple_evaluate`` as objects; ``lm_eval --tasks`` can'
 Task interface:
     - Each DeepGym environment becomes one lm-eval task named ``deepgym_{name}``, whose
       one document is the environment's ``task`` string, given to the model as the prompt.
-    - The last fenced code block of the generation (or all of it) is run by the
-      environment's verifier, as in the TRL and verl adapters.
+    - The code :func:`~deepgym.integrations.verl.extract_code` picks from the generation is
+      run by the environment's verifier, as in the TRL and verl adapters.
     - Generation runs to the model's own maximum output, which the caller passes as
       ``max_gen_toks`` (lm-eval needs a number, and its backends would default to 256).
       lm-eval hands ``process_results`` the text alone, so a generation that reached it
@@ -91,7 +91,7 @@ def make_lm_eval_task(
 
     def process_results(doc: dict, results: list[str]) -> dict[str, float]:
         """Run the generation's code through the verifier; NaN score and pass if no verdict."""
-        result = _dg.run_batch(env, [extract_code(results[0])], max_parallel=1).results[0]
+        result = _dg.run_batch(env, [extract_code(results[0], env)], max_parallel=1).results[0]
         if not result.has_verdict:
             logger.warning('%s got no verdict (%s): %s', name, result.error_type, result.output)
             return {'deepgym_score': math.nan, 'deepgym_pass': math.nan, 'deepgym_verdict': 0.0}

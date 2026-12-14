@@ -4,8 +4,9 @@ This page covers GRPO training with Axolotl on DeepGym environments, from Python
 a generated config with no code, plus the process reward model config.
 
 Axolotl trains GRPO with TRL, so `make_axolotl_reward_fn(env)` is the
-[TRL reward function](trl.md): it runs the last fenced code block of each completion,
-plain or conversational, returns `None` for a completion that got no verdict, and logs a
+[TRL reward function](trl.md): it runs the
+[code picked from each completion](reward-contract.md#which-code-runs), plain or
+conversational, returns `None` for a completion that got no verdict, and logs a
 warning when more than 5 completions in a block of 100 get `None`.
 
 ## A config with no code

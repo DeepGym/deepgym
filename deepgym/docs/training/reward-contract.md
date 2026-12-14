@@ -1,8 +1,8 @@
 # The reward contract
 
-This page covers how DeepGym decides whether a run was judged, what each trainer
-integration does with a run that wasn't, and how the totals DeepGym reports stay
-conservative.
+This page covers how DeepGym decides whether a run was judged, which code from an answer
+runs, what each trainer integration does with a run that wasn't judged, and how the
+totals DeepGym reports stay conservative.
 
 ## Verdicts
 
@@ -134,6 +134,57 @@ does not opt in to a key the model can read, a request that changed after its ch
 sandbox with no namespace for the agent (one whose provider blocks the network itself, as
 Docker does).
 
+## Which code runs
+
+The verl, TRL, Axolotl, DAPO, OpenRLHF and lm-eval integrations, `RewardFunction`, the
+single-turn harness and the QA difficulty probe run the same code from an answer
+(`deepgym.integrations.verl.extract_code`):
+
+1. The last fenced code block that defines every name the verifier calls on the solution,
+   else the last that defines one of them, so a full `encode` and `decode` followed by a
+   block that redefines `decode` alone runs the full one. A block defines a name with a
+   top-level `def`, `async def` or `class` of that name, or a top-level assignment to it
+   (plain, annotated, or the name in a tuple target), so `longest_common_subsequence = _lcs`
+   counts and an import does not. A block that the grader's Python rejects, for its syntax,
+   a null byte or a lone surrogate, counts only its `def`, `async def` and `class` lines at
+   column 0 whose next line that is not blank is indented. Every supported Python rejects a
+   null byte or a lone surrogate before it parses anything, so those blocks are read the same
+   way everywhere. A block that only a newer Python parses (a 3.12 f-string, or 3.14's
+   `except A, B:`) is read the same way on an older grader only for names defined by such a
+   line outside a string. A name defined any other way, such as by an alias
+   (`solve = _solve`) or by a one-line `def` with no indented line after it, counts only on a
+   Python that parses the block, and a `def` line inside a string counts only on one that
+   does not. Input deep enough to exhaust one Python's parser defines nothing there. Tests or
+   examples written after the answer are not what runs.
+2. Otherwise the last fenced code block. This is the rule for a verifier that calls
+   nothing on the solution, such as one that runs a script or applies a patch.
+3. With no fenced code block, the whole answer.
+
+A verifier calls a name when it loads the solution with `load_solution(solution_path)`
+([Running the solution](../authoring/verifiers.md#running-the-solution)) and reads the
+name as `sol.name`, or with `getattr(sol, 'name')` or `hasattr(sol, 'name')`, where the
+name can also be a module-level string constant such as the scaffold's `ENTRY`. A read made
+another way is not seen: a name held in a constant inside a function, a loader imported or
+assigned under another name, `sol: T = load_solution(...)` or
+`with load_solution(...) as sol`. Names that start with `_` don't count, as the prompt
+leaves them out too. A verifier whose reads are all unseen, or that does not parse as
+Python, gets rule 2.
+
+A `MixedEnvironment` has no verifier of its own: the TRL reward functions and
+`RewardFunction` route each completion to its child environment first (by `env_name` or
+another routing column, see [Mixed benchmarks](trl.md#mixed-benchmarks)) and apply the
+rule with that child's verifier.
+
+End-of-turn tokens a decoder leaves at the end (`<|im_end|>`, `</s>`) are dropped first,
+and an answer with a single fenced code block runs that block, whatever it holds.
+
+`deepgym screen` and DeepGym jobs add the rule to the task in the prompt they send, and
+the trace records the prompt as sent. The prompt names every name the verifier reads on
+the solution except names that start with `_`, so keep anti-cheat names out of those
+reads: `hasattr(sol, 'EXPECTED_ANSWERS')` puts `EXPECTED_ANSWERS` in the prompt.
+`deepgym.traces.completion.single_turn_prompt(env)` returns it for your own prompts;
+`verl_rows`, the lm-eval task and the QA difficulty probe send the task alone.
+
 ## What each trainer receives
 
 | Integration | A run without a verdict |
@@ -201,9 +252,9 @@ with the judged pass rate and score beside the headline ones.
 
 ## Your own training loop
 
-`RewardFunction` applies the same rules for any framework: it runs the last fenced code
-block of each completion (text or a conversation) and returns `None` where there was no
-verdict.
+`RewardFunction` applies the same rules for any framework: it runs the code
+[picked from each completion](#which-code-runs) (text or a conversation) and returns
+`None` where there was no verdict.
 
 ```python
 from deepgym import RewardFunction

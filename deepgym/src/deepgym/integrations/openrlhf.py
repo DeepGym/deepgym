@@ -19,8 +19,8 @@ Usage (custom app)::
     # Train with: --remote_rm_url http://localhost:8000/reward/score \
     #   --algo.dynamic_filtering_enable
 
-The last fenced code block of each response (or all of it, if none) is what runs,
-as in the verl and TRL adapters.
+The code :func:`~deepgym.integrations.verl.extract_code` picks from each response is what
+runs, as in the verl and TRL adapters.
 
 OpenRLHF trains on the ``rewards`` the response carries and can't skip a sample. A
 failed request doesn't help either: OpenRLHF retries it, then the rollout has no reward
@@ -283,7 +283,7 @@ def create_openrlhf_router(
         """Score a batch of model responses and return a reward for every one."""
         deadline = time.monotonic() + _REQUEST_BUDGET_S
         responses = request.responses
-        codes = {i: extract_code(r) for i, r in enumerate(responses) if r is not None}
+        codes = {i: extract_code(r, env) for i, r in enumerate(responses) if r is not None}
         runs = {i: slots.submit(_grade, dg, env, code, deadline) for i, code in codes.items()}
         outcomes = await _settle(runs, deadline)
         # A provider or network failure is graded once more, in the same slots and time.

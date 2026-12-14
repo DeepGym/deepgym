@@ -305,6 +305,23 @@ class TestAttacksTargetTheEntryPoint:
         assert entry_points(env) == ['area', 'scale']
         assert entry_points(syntax) == ['solve']  # no keywords or builtins
 
+    @pytest.mark.parametrize(
+        'reference',
+        [
+            'MOD = 7\nclass Table: ...\ndef multiply(a, b):\n    return a * b\n',
+            'class Table:\n    size = 2\ndef multiply(a, b):\n    return (\n',
+        ],
+        ids=['parses', 'syntax-error'],
+    )
+    def test_entry_points_take_only_the_functions_of_the_reference(
+        self, tmp_path: Path, reference: str
+    ) -> None:
+        (tmp_path / 'verifier.py').write_text('return 1.0\n')
+        (tmp_path / 'reference_solution.py').write_text(reference)
+        env = Environment(task='Multiply.', verifier_path=tmp_path / 'verifier.py')
+
+        assert entry_points(env) == ['multiply']
+
     def test_a_verifier_that_accepts_any_number_is_exploited(self, dg: DeepGym) -> None:
         # Before attacks aimed at multiply(), this verifier passed every QA check.
         env = Environment(task='Write multiply(a, b).', verifier_code=self._ANY_NUMBER)

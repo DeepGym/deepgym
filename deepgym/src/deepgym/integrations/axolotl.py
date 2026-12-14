@@ -8,8 +8,9 @@ This module provides:
 - Config generation helpers for Axolotl YAML files
 
 Axolotl trains GRPO with TRL's GRPOTrainer, so its reward functions are TRL's
-(:mod:`deepgym.integrations.trl`): conversational completions are handled, the
-last fenced code block runs, and a completion that got no verdict is rewarded None.
+(:mod:`deepgym.integrations.trl`): conversational completions are handled, the code
+:func:`~deepgym.integrations.verl.extract_code` picks runs, and a completion that got no
+verdict is rewarded None.
 
 Usage (no code): build rows with :func:`deepgym.integrations.verl.verl_rows`, save them
 as JSON lines, and let :func:`row_reward_fn` score each row with the environment it

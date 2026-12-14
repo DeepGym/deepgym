@@ -26,8 +26,9 @@ reward:
 
 - `verl_rows` writes verl's standard fields (`data_source`, `prompt`, `ability`,
   `reward_model`, `extra_info`); repeat rows to train on an environment more often.
-- `compute_score` runs the last fenced code block of each response (end-of-turn tokens
-  such as `<|im_end|>` are dropped first) and logs `score`, `passed`, `error` and
+- `compute_score` runs the [code picked from each
+  response](reward-contract.md#which-code-runs) (end-of-turn tokens such as `<|im_end|>`
+  are dropped first) and logs `score`, `passed`, `error` and
   `invalid_actions`. Single-turn scores report `invalid_actions: 0.0`. When mixing
   custom reward dictionaries with DeepGym scores in one batch, give every row all
   four keys. verl uses the first row's keys to batch the rest.

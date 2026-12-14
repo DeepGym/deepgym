@@ -5,8 +5,9 @@ Reward functions receive keyword arguments and return one reward per completion.
 
 Completions arrive as plain strings (standard datasets) or as lists of messages
 (conversational datasets, with tool results and several assistant turns when the
-model calls tools). Either way the last assistant turn is the answer, and its last
-fenced code block (or all of it, if none) is what runs, as in the verl adapter.
+model calls tools). Either way the last assistant turn is the answer, and the code
+:func:`~deepgym.integrations.verl.extract_code` picks from it is what runs, as in the verl
+adapter.
 
 A completion that got no verdict (the sandbox or verifier failed) is rewarded None
 instead of 0.0. TRL 1.6+ leaves a completion that every reward function scored None
@@ -89,7 +90,7 @@ def make_trl_reward_fn(
             return []
         batch = _dg.run_batch(
             env,
-            solutions(completions),
+            solutions(completions, env, **kwargs),
             max_parallel=min(len(completions), max_parallel),
             **kwargs,
         )

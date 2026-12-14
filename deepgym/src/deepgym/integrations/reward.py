@@ -8,8 +8,8 @@ DeepGym handles execution, verification, and scoring.
 
 The reward functions here and in the TRL, Axolotl and DAPO adapters share two rules:
 
-- What runs is the last fenced code block of the completion's last assistant turn, or
-  all of it if there is none (:func:`solutions`).
+- What runs is the code :func:`~deepgym.integrations.verl.extract_code` picks from the
+  completion's last assistant turn (:func:`solutions`).
 - A completion that got no verdict (the sandbox or verifier failed, see
   ``RunResult.has_verdict``) is rewarded None, not 0.0. Leave it out of the loss and out
   of its group's baseline; TRL 1.6+ does both when every reward function returns None
@@ -24,6 +24,7 @@ import threading
 from collections.abc import Mapping, Sequence
 
 from deepgym.async_core import AsyncDeepGym
+from deepgym.benchmark_envs import route_batch
 from deepgym.core import DeepGym
 from deepgym.integrations.verl import extract_code
 from deepgym.models import BatchResult, Environment, RunResult
@@ -125,9 +126,19 @@ def _answer_text(completion: Completion) -> str:
     return ''.join(part['text'] for part in content or () if part.get('type') == 'text')
 
 
-def solutions(completions: Sequence[Completion]) -> list[str]:
-    """Return the code to run for each completion."""
-    return [extract_code(_answer_text(completion)) for completion in completions]
+def solutions(
+    completions: Sequence[Completion], env: Environment, /, **kwargs: object
+) -> list[str]:
+    """Return the code to run for each completion, graded with *env*.
+
+    For a MixedEnvironment, that is with the child environment each completion's share of
+    *kwargs*, the batch's run kwargs, routes it to (:func:`~deepgym.benchmark_envs.route_batch`).
+    """
+    children = route_batch(env, len(completions), kwargs)
+    return [
+        extract_code(_answer_text(completion), child)
+        for completion, child in zip(completions, children, strict=True)
+    ]
 
 
 def reward(result: RunResult, component: str | None = None) -> float | None:
@@ -182,7 +193,7 @@ class RewardFunction:
         """Score with full details (reward_components, metrics, has_verdict, etc.)."""
         batch = self._dg.run_batch(
             self._env,
-            solutions(outputs),
+            solutions(outputs, self._env, **kwargs),
             max_parallel=self._max_parallel,
             **kwargs,
         )
@@ -242,7 +253,7 @@ class AsyncRewardFunction:
     async def call_with_details(self, outputs: Sequence[Completion]) -> BatchResult:
         """Score with full details (reward_components, metrics, has_verdict, etc.)."""
         batch = await self._dg.run_batch(
-            self._env, solutions(outputs), max_parallel=self._max_parallel
+            self._env, solutions(outputs, self._env), max_parallel=self._max_parallel
         )
         self._masked.record_batch(batch, outputs)
         return batch

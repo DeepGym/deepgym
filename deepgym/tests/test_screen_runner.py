@@ -20,6 +20,7 @@ from deepgym.agents.providers import OpenAIMaximum
 from deepgym.exceptions import SandboxError
 from deepgym.models import MultiTurnEnvironment, Observation
 from deepgym.traces import Trace, Usage, load_trace
+from deepgym.traces.completion import single_turn_prompt
 from tests.agents.test_cli import RecordingSession
 from tests.sdk_stubs import anthropic_sse, install, openai_sse
 
@@ -62,6 +63,8 @@ def test_completed_and_cut_off_completions_have_distinct_traced_verdicts(
     assert (
         json.loads(trace.steps[0].messages[1].content)['output'][0]['content'][0]['text'] == answer
     )
+    assert sent[0]['body']['input'] == single_turn_prompt(env)
+    assert trace.steps[0].messages[0].content == single_turn_prompt(env)
     assert sent[0]['body']['reasoning'] == {'effort': 'ultra'}
     assert 'max_output_tokens' not in sent[0]['body']
     assert all(v is None for v in sent[0]['timeout'].values())
@@ -141,7 +144,7 @@ def test_attempts_that_start_together_look_the_model_up_once(
 ) -> None:
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
     env = load_environment('coin_change')
-    install(monkeypatch, 'anthropic', 200, anthropic_sse(env.reference_solution))
+    sent = install(monkeypatch, 'anthropic', 200, anthropic_sse(env.reference_solution))
     together = threading.Barrier(4)
     lookups: list[str] = []
 
@@ -161,6 +164,8 @@ def test_attempts_that_start_together_look_the_model_up_once(
 
     assert [attempt.score for attempt in attempts] == [1, 1, 1, 1]
     assert lookups == ['test']
+    asked = [{'role': 'user', 'content': single_turn_prompt(env)}]
+    assert [request['body']['messages'] for request in sent] == [asked] * 4
 
 
 @pytest.mark.parametrize('stop', ['max_tokens', 'model_context_window_exceeded'])

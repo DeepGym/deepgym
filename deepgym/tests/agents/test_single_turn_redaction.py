@@ -2,19 +2,17 @@
 run is, the schema's own aside, so a found value never changes a field or the grade."""
 
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from deepgym import DeepGym, Environment
 from deepgym.agents.base import TerminationReason
-from deepgym.agents.completion import Reply
 from deepgym.models import RunResult
 from deepgym.redaction import MARK
-from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, Trace, load_trace, write_trace
-from deepgym.traces.completion import grade_and_trace
+from deepgym.traces import Trace, load_trace, write_trace
 from tests.agents.test_trace_redaction import KEY, REDACTED, SAID
+from tests.single_turn_support import single_turn
 
 
 class _Grader:
@@ -43,19 +41,7 @@ def _single_turn(
     """Grade and trace one reply, write the trace to *path*, and return it, as written, with
     its grade."""
     env = Environment(task='Answer', verifier_code='return 1.0\n')
-    response = {
-        'content': [{'type': 'text', 'text': text}],
-        'usage': {'input_tokens': 10, 'output_tokens': 5},
-    }
-    reply = Reply(response=response, text=text, stop_reason='end_turn', termination=termination)
-    provenance = Provenance(
-        env=EnvFingerprint.of(env),
-        agent=AgentMeta(name='anthropic-completion', model='m'),
-        provider='local',
-        deepgym_version='test',
-        started_at=datetime.now(timezone.utc),
-    )
-    trace, grade = grade_and_trace(grader, env, provenance, reply, 'anthropic')
+    trace, grade = single_turn(grader, env, text, termination)
     write_trace(trace, path)
     assert load_trace(path) == trace  # the trace in hand is the one written, redacted
     return trace, grade

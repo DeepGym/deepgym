@@ -1842,12 +1842,12 @@ class MixedEnvironment(Environment):
         **kwargs: Any,
     ) -> list[ResolvedRun]:
         per_item_kwargs = _split_batch_kwargs(len(outputs), kwargs)
-        resolved: list[ResolvedRun] = []
-        for index, output in enumerate(outputs):
-            routed_env = self._route_env(per_item_kwargs[index])
-            child_requests = build_run_requests(routed_env, [output], per_item_kwargs[index])
-            resolved.extend(child_requests)
-        return resolved
+        children = route_batch(self, len(outputs), kwargs)
+        return [
+            request
+            for child, output, item_kwargs in zip(children, outputs, per_item_kwargs, strict=True)
+            for request in build_run_requests(child, [output], item_kwargs)
+        ]
 
 
 def route_single_run(env: Environment, kwargs: dict[str, Any]) -> Environment:
@@ -1858,3 +1858,12 @@ def route_single_run(env: Environment, kwargs: dict[str, Any]) -> Environment:
     themselves.
     """
     return env._route_env(kwargs) if isinstance(env, MixedEnvironment) else env
+
+
+def route_batch(env: Environment, size: int, kwargs: dict[str, Any]) -> list[Environment]:
+    """Return the environment that should score each of *size* outputs, as
+    :func:`route_single_run` does for one, given its share of *kwargs* (a list value holds
+    one item per output)."""
+    if not isinstance(env, MixedEnvironment):
+        return [env] * size
+    return [env._route_env(item_kwargs) for item_kwargs in _split_batch_kwargs(size, kwargs)]

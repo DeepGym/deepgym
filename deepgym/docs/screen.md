@@ -62,6 +62,13 @@ The command checks the fit of every selected task and harness before sampling.
 | Session with a desktop | `openai-computer` or `anthropic-computer` |
 | CLI-enabled session | `codex` or `claude-code` |
 
+A single-answer harness sends the task and one sentence on which fenced code block is
+graded ([Which code runs](training/reward-contract.md#which-code-runs)). Screen and job
+scores from DeepGym 0.8.6 and earlier and from later versions are not strictly comparable:
+the single-turn prompt now ends with the grading rule, and a reply with more than one
+fenced code block can be graded on another block. A task row keeps the same
+`environment_sha256` across the change.
+
 Specify the sandbox with `--mode` or `--provider`. Local model-generated code
 requires `--allow-local-exec`. CLI agents require a configured sandbox and one
 credential choice. `--allow-model-credentials` puts the provider key in the

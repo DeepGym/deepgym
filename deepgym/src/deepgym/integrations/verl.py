@@ -36,6 +36,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
+from deepgym.adversarial import defined_names, loaded_names, public_names
 from deepgym.core import DeepGym
 from deepgym.exceptions import NoVerdictError
 from deepgym.models import Environment, RunResult
@@ -65,15 +66,30 @@ def _drop_trailing_special_tokens(response: str) -> str:
     return response if cut is None else response[:cut]
 
 
-def extract_code(response: str) -> str:
-    """Return the last fenced code block in *response*, or the whole response if none.
+def extract_code(response: str, env: Environment) -> str:
+    """Return the code in *response* to grade for *env*.
 
-    Special tokens at the end (e.g. ``<|im_end|>``, ``</s>``), which decoding with
-    ``skip_special_tokens=False`` leaves, are dropped first.
+    That is the last fenced code block that defines every name *env*'s verifier calls on
+    the solution (:func:`~deepgym.adversarial.loaded_names`, less names that start with
+    ``_``, which the prompt leaves out too), else the last that defines one of them
+    (:func:`~deepgym.adversarial.defined_names`), so tests written after the answer are
+    not what runs. With neither, or a verifier file that can't be read (grading then has
+    no verdict), it is the last fenced code block, and with no fenced code block the whole
+    response. Special tokens at the end (e.g. ``<|im_end|>``, ``</s>``), which decoding
+    with ``skip_special_tokens=False`` leaves, are dropped first.
     """
     response = _drop_trailing_special_tokens(response)
     blocks = _FENCED_BLOCK.findall(response)
-    return blocks[-1] if blocks else response
+    if len(blocks) < 2:  # nothing to choose between: the verifier is not read
+        return blocks[-1] if blocks else response
+    try:
+        called = set(public_names(loaded_names(env)))
+    except (OSError, UnicodeDecodeError):  # a setup failure: the run gets no verdict
+        return blocks[-1]
+    defined = [called.intersection(defined_names(block)) for block in blocks]
+    every = [block for block, names in zip(blocks, defined, strict=True) if names == called]
+    some = [block for block, names in zip(blocks, defined, strict=True) if names]
+    return (every or some or blocks)[-1]
 
 
 @functools.cache
@@ -108,7 +124,7 @@ _NO_VERDICT_ADVICE = (
 
 def _score_one(dg: DeepGym, env: Environment, response: str) -> RunResult:
     # run_batch turns verifier and sandbox errors into a result without a verdict.
-    return dg.run_batch(env, [extract_code(response)], max_parallel=1).results[0]
+    return dg.run_batch(env, [extract_code(response, env)], max_parallel=1).results[0]
 
 
 def reward_metrics(
@@ -146,8 +162,8 @@ def compute_score(
     """Score one verl response with the DeepGym environment its dataset row names.
 
     The environment is ``extra_info['environment']`` (with optional
-    ``extra_info['variant']``), else *data_source*. The last fenced code block
-    in the response is what gets run. Extra keyword arguments verl passes (e.g.
+    ``extra_info['variant']``), else *data_source*. The code :func:`extract_code`
+    picks from the response is what gets run. Extra keyword arguments verl passes (e.g.
     ``reward_router_address``) are ignored.
 
     Args:
@@ -226,7 +242,7 @@ def make_verl_compute_score(
         extra_info: Any = None,
         **kwargs: Any,
     ) -> dict[str, float]:
-        """Score the last fenced code block of *solution_str* (or all of it)."""
+        """Score the code :func:`extract_code` picks from *solution_str*."""
         return _reward(_score_one(_dg, env, solution_str))
 
     return compute_score
@@ -249,7 +265,7 @@ def make_verl_reward_fn(
         Callable taking a data batch dict and returning one score per output, or None
         for an output that got no verdict (its sandbox or verifier failed): leave that
         sample out of the loss and of its group's statistics. Like
-        :func:`compute_score`, it runs each response's last fenced code block. The share
+        :func:`compute_score`, it runs the code :func:`extract_code` picks. The share
         without a verdict is watched (:class:`~deepgym.integrations.reward.MaskedRate`).
     """
     # Imported here: deepgym.integrations.reward imports this module.
@@ -273,7 +289,7 @@ def make_verl_reward_fn(
             return []
         if isinstance(outputs[0], list):
             raise ValueError('Token ID inputs not yet supported. Pass decoded strings.')
-        solutions = [extract_code(output) for output in outputs]
+        solutions = [extract_code(output, env) for output in outputs]
         batch = _dg.run_batch(env, solutions, max_parallel=min(len(outputs), 32))
         masked.record_batch(batch, outputs)
         return [r.score if r.has_verdict else None for r in batch.results]

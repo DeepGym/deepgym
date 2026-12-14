@@ -23,7 +23,7 @@ from deepgym.core import DeepGym
 from deepgym.exceptions import error_type_for
 from deepgym.models import Environment, MultiTurnEnvironment, RunResult
 from deepgym.traces import AgentMeta, Trace, TracedSession, write_trace
-from deepgym.traces.completion import grade_and_trace
+from deepgym.traces.completion import grade_and_trace, single_turn_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -151,9 +151,11 @@ class JobRunner:
         reply priced with the job's prices when it has them. The reply's error is kept as
         the trace holds it, redacted with the reply and its grade."""
         provenance = dg.provenance(env, agent, variant=0)
-        answer = reply(spec, env.task)
-        provider = AGENTS[spec.agent].provider
-        trace, grade = grade_and_trace(dg, env, provenance, answer, provider, spec.prices)
+        prompt = single_turn_prompt(env)
+        answer = reply(spec, prompt)
+        trace, grade = grade_and_trace(
+            dg, env, provenance, answer, AGENTS[spec.agent].provider, spec.prices, prompt=prompt
+        )
         write_trace(trace)
         self._jobs.attach_trace(key, trace.trace_id)
         self._record_totals(key, trace)

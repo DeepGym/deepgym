@@ -24,6 +24,7 @@ from deepgym.models import CaseResult, Environment, RunResult
 from deepgym.redaction import MARK
 from deepgym.registry import load_environment
 from deepgym.traces import load_trace, traces_dir
+from deepgym.traces.completion import single_turn_prompt
 from tests.agents.test_cli_found_when_hidden import GITHUB
 from tests.agents.test_trace_redaction import KEY
 from tests.console_client import make_client
@@ -131,12 +132,12 @@ def test_a_failed_run_logs_its_error_as_stored(
 def replies(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stand-ins for the model and the grader: two_sum's request raises, coin_change's
     provider refuses the key, and python_sorting's reply is graded with every secret."""
-    task = {name: load_environment(name).task for name in ('two_sum', 'coin_change')}
+    sent = {name: single_turn_prompt(load_environment(name)) for name in ('two_sum', 'coin_change')}
 
     def reply(spec: JobCreate, prompt: str) -> Reply:
-        if prompt == task['two_sum']:
+        if prompt == sent['two_sum']:
             raise RuntimeError(RAISED)
-        if prompt == task['coin_change']:
+        if prompt == sent['coin_change']:
             error = f'Anthropic AuthenticationError 401: invalid x-api-key {KEY}'
             return Reply(response={}, text='', stop_reason=None, termination='provider_error',
                          error=error)  # fmt: skip

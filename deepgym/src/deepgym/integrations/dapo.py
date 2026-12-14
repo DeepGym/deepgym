@@ -5,9 +5,10 @@ API. DeepGym keeps the integration thin: expose reward callbacks and helper
 config/module generators that fit naturally into an external DAPO training run.
 
 The callbacks take completions plus per-sample metadata, as TRL's do, and are TRL's
-(:mod:`deepgym.integrations.trl`): the last fenced code block of each completion runs,
-and a completion that got no verdict (a sandbox or verifier failure) is rewarded None
-rather than 0.0, so your loop can leave it out of the loss and of its group's statistics.
+(:mod:`deepgym.integrations.trl`): the code :func:`~deepgym.integrations.verl.extract_code`
+picks from each completion runs, and a completion that got no verdict (a sandbox or
+verifier failure) is rewarded None rather than 0.0, so your loop can leave it out of the
+loss and of its group's statistics.
 """
 
 from __future__ import annotations

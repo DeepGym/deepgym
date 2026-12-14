@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import functools
 import hashlib
 import json
 import keyword
@@ -23,7 +24,7 @@ import logging
 import os
 import re
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from pydantic import BaseModel, Field
@@ -198,13 +199,18 @@ def entry_points(env: Environment) -> list[str]:
     module load_solution returns (``sol.name(...)``, ``getattr(sol, NAME)``), then names
     the task shows as code (`` `name(` `` or ``def name(``). Empty for a script task.
     """
-    names = [*_top_level_functions(env.reference_solution or ''), *_loaded_names(env)]
+    names = [*defined_names(env.reference_solution or '', functions_only=True), *loaded_names(env)]
     # A task also shows syntax (`if(x)`) and builtins (`sorted()`): never entry points.
     names += [
         name
         for name in re.findall(r'(?:`|\bdef\s+)([A-Za-z_]\w*)\s*\(', env.task)
         if not hasattr(builtins, name)
     ]
+    return public_names(names)
+
+
+def public_names(names: Iterable[str]) -> list[str]:
+    """Return *names* once each, in order, without keywords and names that start with ``_``."""
     return list(
         dict.fromkeys(
             name
@@ -214,30 +220,90 @@ def entry_points(env: Environment) -> list[str]:
     )
 
 
+# What ast.parse raises on text that is not Python, Python 3.10 to 3.14: bad syntax, a null
+# byte (3.10) or a lone surrogate (ValueError), nesting too deep to parse (MemoryError) or
+# to turn into a tree (RecursionError).
+_NOT_PYTHON = (SyntaxError, ValueError, MemoryError, RecursionError)
+# A definition with a body at column 0: `def NAME(`, `def NAME[` (a type parameter list),
+# `async def` or `class NAME`, then an indented line after any blank ones. The `\b` ends a
+# class name where its word ends, so a long name is not retried at every shorter length.
+_DEFINITION_LINE = re.compile(
+    r'^(?:(?:async[ \t]+)?def[ \t]+(\w+)[ \t]*[(\[]|class[ \t]+(\w+)\b).*\n(?:[ \t]*\n)*[ \t]+\S',
+    re.MULTILINE,
+)
+
+
 def _parse(source: str) -> ast.Module | None:
     """Parse *source*, a module or a verifier body (top-level ``return``); None if neither."""
     for text in (source, 'def _body():\n' + textwrap.indent(source, '    ')):
         try:
             return ast.parse(text)
-        except SyntaxError:
+        except _NOT_PYTHON:
             continue
     return None
 
 
-def _top_level_functions(source: str) -> list[str]:
-    """Names of the top-level functions in *source*, if it parses as Python."""
+def defined_names(source: str, *, functions_only: bool = False) -> list[str]:
+    """Return the names *source* defines at its top level, in order.
+
+    A ``def``, ``async def`` or ``class`` statement defines its name, and so does an
+    assignment with a value to a name, plain or annotated, or to the names in a tuple. An
+    import does not. With *functions_only*, only ``def`` and ``async def`` count. Source
+    that this Python rejects (a syntax error, a null byte, a lone surrogate) counts only its
+    ``def``, ``async def`` and ``class`` lines at column 0 whose next line that is not blank
+    is indented; source nested too deep to parse defines nothing.
+    """
     try:
         body = ast.parse(source).body
-    except SyntaxError:
+    except (SyntaxError, ValueError):
+        # Every Python rejects a null byte or a lone surrogate before parsing, so such a block
+        # comes here on all of them. A block that only a newer Python parses (a 3.12 f-string,
+        # 3.14's `except A, B:`) comes here only on an older one. These lines read the same
+        # on every Python, so a name they define outside a string counts on both; an alias,
+        # or a one-line `def` with no indented line after it, counts only where the block
+        # parses, and a `def` line in a string only where it does not.
+        return [
+            function or cls
+            for function, cls in _DEFINITION_LINE.findall(source)
+            if function or not functions_only
+        ]
+    except (MemoryError, RecursionError):
         return []
-    return [node.name for node in body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
+    names: list[str] = []
+    for node in body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            names.append(node.name)
+        elif functions_only:
+            continue
+        elif isinstance(node, ast.ClassDef):
+            names.append(node.name)
+        elif isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names += [
+                name.id
+                for target in targets
+                for name in ast.walk(target)
+                if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
+            ]
+    return names
 
 
-def _loaded_names(env: Environment) -> list[str]:
-    """Attributes the verifier reaches on the solution module from load_solution()."""
-    tree = _parse(env.verifier_source)
+def loaded_names(env: Environment) -> list[str]:
+    """Return the attributes *env*'s verifier reaches on the module load_solution() returns."""
+    return list(_loaded_in(env.verifier_source))
+
+
+# Well above the number of distinct verifiers one process grades.
+_VERIFIERS_KEPT = 1024
+
+
+# One parse per verifier, not per answer; an eviction only re-parses and changes no result.
+@functools.lru_cache(maxsize=_VERIFIERS_KEPT)
+def _loaded_in(verifier_source: str) -> tuple[str, ...]:
+    """The attributes *verifier_source* reaches on the module load_solution() returns."""
+    tree = _parse(verifier_source)
     if tree is None:
-        return []
+        return ()
 
     def is_load(node: ast.AST) -> bool:
         func = node.func if isinstance(node, ast.Call) else None
@@ -276,7 +342,7 @@ def _loaded_names(env: Environment) -> list[str]:
                 names.append(name.value)
             elif isinstance(name, ast.Name) and name.id in constants:
                 names.append(constants[name.id])
-    return names
+    return tuple(names)
 
 
 def new_files_diff(files: dict[str, str]) -> str:

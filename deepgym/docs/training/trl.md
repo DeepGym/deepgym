@@ -24,7 +24,9 @@ trainer = GRPOTrainer(
 trainer.train()
 ```
 
-- It runs the last fenced code block of each completion, or all of it if there is none.
+- It runs the last fenced code block of each completion that defines every function the
+  verifier calls, else the last that defines one of them, else the last fenced code block,
+  or all of it if there is none ([which code runs](reward-contract.md#which-code-runs)).
   Completions can be plain text or conversations (lists of message dicts, including
   tool-calling turns); for a conversation, the last assistant turn is the answer.
 - A completion whose sandbox or verifier failed gets `None`, not 0.0. When every reward
@@ -64,9 +66,9 @@ reward_fn = make_dapo_reward_fn(env)
 scores = reward_fn(completions=['def solve(x): return x'])
 ```
 
-The last fenced code block runs, and a completion that got no verdict scores `None`, so
-leave it out of the loss and of its group's statistics. For verl-based DAPO recipes, see
-[verl](verl.md#dapo).
+The [same code](reward-contract.md#which-code-runs) runs, and a completion that got no
+verdict scores `None`, so leave it out of the loss and of its group's statistics. For
+verl-based DAPO recipes, see [verl](verl.md#dapo).
 
 ## Mixed benchmarks
 

@@ -142,3 +142,15 @@ def test_a_wrong_answer_scores_zero_with_a_verdict(
     assert metrics['deepgym_score,none'] == 0.0
     assert metrics['deepgym_pass,none'] == 0.0
     assert metrics['deepgym_verdict,none'] == 1.0
+
+
+def test_tests_after_the_answer_are_not_what_runs(
+    lm_eval: ModuleType, env: Environment, local_dg: DeepGym
+) -> None:
+    """The solution, then a block of asserts that call it: the solution is graded."""
+    reply = f"```python\n{GOOD_SOLUTION}```\n```python\nassert reverse_string('ab') == 'ba'\n```"
+    results, _ = _evaluate(
+        lm_eval, reply, make_lm_eval_task(env, 'reverse_string', local_dg, max_gen_toks=8192)
+    )
+
+    assert results['deepgym_reverse_string']['deepgym_score,none'] == 1.0

@@ -1,6 +1,6 @@
 """Ask a model for one reply to a prompt: a single-turn environment's answer.
 
-The task is the only user message. The reply streams at the model's maximum output, at
+The prompt is the only user message. The reply streams at the model's maximum output, at
 the harnesses' default effort, with no time limit, and is kept whole as the provider
 sent it (what arrived of it, marked ``status: incomplete``, if it never completed),
 with why it stopped. Only a reply that ended on its own (``completed``) is a whole

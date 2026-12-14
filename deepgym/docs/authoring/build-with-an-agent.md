@@ -122,9 +122,13 @@ read these paths:
 - Your Codex home when `CODEX_HOME` names another folder, and the login copy in the home
   of every build in the builds folder this build uses: its own, that of any other, also
   one that starts later.
-- The other files and folders in each folder between your home folder and the workspace,
-  apart from the ones that hold what the build runs on, such as the source and the checkout
-  that runs DeepGym.
+- The other files and folders in your home folder and in each folder between it and the
+  workspace, apart from the ones that hold what the build runs on: the workspace, the
+  source, the checkout and Python that run DeepGym, the agent's CLI, the programs the
+  build's launchers start (`deepgym`, Python, `git`, and `node` for Codex's npm launcher),
+  and the certificate files of a Claude Code build. A link among them is denied where it
+  leads, unless that is part of what the build runs on, or lies outside your home folder
+  and belongs to another user, such as `/tmp` or `/etc`.
 
 Codex denies these paths in its permission profile, and Claude Code with
 `sandbox.filesystem.denyRead` (seen with Codex 0.177.1 and Claude Code 2.1.346 on macOS).
@@ -137,17 +141,24 @@ Other failures, and what to do:
   folders the bullet above denies does not work in its commands: point `SSL_CERT_FILE` or
   `NODE_EXTRA_CA_CERTS` at the real file, or put the real program's folder on `PATH` ahead
   of the link's folder.
-- A build that stops with `Argument list too long` before its agent starts has a folder
-  between your home folder and the workspace with very many files and folders in it: move
-  some of them out, or move the workspace.
+- A build that stops with `Argument list too long` before its agent starts, or a Codex
+  build on macOS that stops with `profile compilation failed` or with `data object length
+  ... exceeds maximum (65535)`, has too many files and folders to deny. Those in your home
+  folder count wherever the workspace is, and so do those in each folder between your home
+  folder and the workspace. Codex on macOS takes about 1,300 in all, fewer with long names.
+  Move some of the files and folders in your home folder into a folder of their own, or
+  put the workspace (`--out`) in a folder with fewer entries.
 - On Linux, every command of a Codex build can fail when your home folder, the Codex home,
-  or a folder in a folder between your home folder and the workspace has `[`, `]`, `*` or
-  `?` in its path, or when the builds folder holds a folder your user cannot read: rename
-  the folder or fix its permissions.
+  or a folder in your home folder or in a folder between it and the workspace has `[`, `]`,
+  `*` or `?` in its path, or when the builds folder holds a folder your user cannot read:
+  rename the folder or fix its permissions.
 
 Not covered:
 
-- Other files your user can read stay readable to a build's commands.
+- Other files your user can read stay readable to a build's commands, as does all of a
+  folder in your home folder that holds what the build runs on, such as the one with your
+  builds or the one that holds the DeepGym checkout, your Python or the agent's CLI: keep
+  keys out of those folders.
 - On Linux the isolation is weaker, so build a source you don't trust on a machine or
   account that holds no keys.
 - With `--unsafe-local-qa`, the agent's verifiers and actions run as you.

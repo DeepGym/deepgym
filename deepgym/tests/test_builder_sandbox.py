@@ -61,6 +61,9 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
 
     _install('claude', source, 'crash', tmp_path, monkeypatch)
     subprocess.run(['git', 'init', '--quiet', str(source)], check=True)  # A history to copy.
+    # Each build lists the entries of the home folder: keep the other build's workspace out.
+    (tmp_path / 'home').mkdir()
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
     keys = {'ANTHROPIC_API_KEY', 'CODEX_API_KEY', 'OPENAI_API_KEY'}
     backends = {'E2B_API_KEY', 'DAYTONA_API_KEY'}
     for name in keys | backends:

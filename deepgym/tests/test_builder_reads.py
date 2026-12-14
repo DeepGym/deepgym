@@ -1,4 +1,4 @@
-"""Keep a build agent's commands off the host's logins and keys and the workspace's neighbors.
+"""Keep a build agent's commands off the host's logins and keys, home folder and neighbors.
 
 On macOS with a fake home and no model, the real `codex sandbox` 0.177.1 refused `cat` on each
 denied path and on files in a denied folder, and still ran deepgym new, Python and git in the
@@ -87,25 +87,26 @@ def _unreadable(workspace: Path, tmp_path: Path) -> tuple[Path, ...]:
 
 
 @pytest.mark.parametrize('agent', ['claude', 'codex'])
-def test_a_build_denies_its_commands_the_host_logins_keys_and_neighbors(
+def test_a_build_denies_its_commands_the_host_logins_keys_home_and_neighbors(
     agent: str, tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch, builds_dir: Path
 ) -> None:
-    """The host's home is tmp_path. Nothing listed exists there: each is denied anyway, as a
-    login written once the CLI runs, such as a Codex build's own copy, must be."""
+    """Each listed login is denied though none exists yet, as one the CLI writes must be."""
     from deepgym.factory.builder import build
 
     _install(agent, source, 'crash', tmp_path, monkeypatch)
-    workspace = tmp_path / 'projects' / 'ws'
-    workspace.parent.mkdir()
-    (workspace.parent / '.env').write_text('TOKEN=not-a-real-token\n')
+    host = (tmp_path / 'home').resolve()  # Without the fake CLI, whose folder stays readable.
+    monkeypatch.setenv('HOME', str(host))
+    workspace = host / 'projects' / 'ws'
+    workspace.parent.mkdir(parents=True)
+    for name in ('projects/.env', '.env', 'notes.txt'):
+        (host / name).write_text('TOKEN=not-a-real-token\n')
 
     with pytest.raises(ValueError, match='exited with code 17'):
         build(str(source), agent, workspace, headless=True, mode='docker')
 
     (record,) = load_builds(builds_dir)
-    host = tmp_path.resolve()
     logins = {builds_dir.resolve() / name / 'home' / 'auth.json' for name in (record.id, '*')}
-    expected = {host / name for name in _SECRETS} | logins
+    expected = {host / name for name in (*_SECRETS, '.env', 'notes.txt')} | logins
     argv = json.loads((workspace / 'argv.json').read_text())
     assert _denied(agent, argv) == expected | {host / 'projects' / '.env'}
 
@@ -141,7 +142,7 @@ def test_claude_code_denies_each_path_as_it_is_written(name: str, tmp_path: Path
     assert settings['sandbox']['filesystem']['denyRead'] == expected
 
 
-def test_neighbors_are_denied_in_each_folder_up_to_the_home_folder(tmp_path: Path) -> None:
+def test_neighbors_are_denied_in_each_folder_up_to_and_in_the_home_folder(tmp_path: Path) -> None:
     """The folders themselves stay readable: git checks each folder on its way to the
     workspace, and a denied one stops it (Codex 0.177.1, macOS)."""
     projects = tmp_path / 'projects'
@@ -154,9 +155,9 @@ def test_neighbors_are_denied_in_each_folder_up_to_the_home_folder(tmp_path: Pat
 
     unreadable = _unreadable(workspace, tmp_path)
 
-    assert {path.resolve() for path in neighbors} <= set(unreadable)
-    for path in (workspace, workspace.parent, projects, tmp_path, tmp_path / 'diary.txt'):
-        assert path.resolve() not in unreadable  # The chain itself, the home and its files.
+    assert {path.resolve() for path in [*neighbors, tmp_path / 'diary.txt']} <= set(unreadable)
+    for path in (workspace, workspace.parent, projects, tmp_path):
+        assert path.resolve() not in unreadable  # The chain itself and the home folder.
     assert all(path.is_relative_to(tmp_path.resolve()) for path in unreadable)
 
 
@@ -173,6 +174,7 @@ def test_each_path_is_named_once_and_where_a_link_leads(tmp_path: Path) -> None:
 
     assert len(set(unreadable)) == len(unreadable)
     assert {(tmp_path / '.config/gh').resolve(), (tmp_path / 'vault').resolve()} <= set(unreadable)
+    assert tmp_path.resolve() / '.ssh' not in unreadable  # Named where the link leads.
 
 
 def test_a_workspace_outside_the_home_folder_has_no_neighbors_denied(
@@ -194,7 +196,7 @@ def test_what_the_build_runs_on_stays_readable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each thing a build needs is its own neighbor of the workspace, beside one that is not.
-    A link is left alone: denied, it would deny where it leads."""
+    A link is denied where it leads, so a link to one of them stays readable."""
     projects = tmp_path / 'projects'
     needed = {
         name: projects / name

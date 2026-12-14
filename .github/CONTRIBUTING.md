@@ -82,7 +82,9 @@ version is already on PyPI, `CHANGELOG.md` has no section for it, or a fragment 
    ```
 
 4. Run `pytest` and `ruff`.
-5. Open a PR that says what changed and how you tested it.
+5. Open a PR that says what changed and how you tested it. Its title becomes the commit on
+   `main`, with no description, so write it as `type(scope): what changed` in plain words,
+   short enough that it fits in 60 characters with the ` (#N)` added at merge.
 
 Before we can merge your first PR, you'll need to sign our
 [Contributor Assignment Agreement](CLA.md). A bot comments on your PR with a link.

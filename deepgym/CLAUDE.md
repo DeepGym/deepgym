@@ -218,6 +218,10 @@ def run(self, env: Environment, model_output: str) -> RunResult:
 ### Git
 
 - Conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`.
+- A PR is squash-merged as its title alone, with no body: `type(scope): what changed (#N)`,
+  60 characters or fewer, in plain words that say what changed for users.
+- Keep titles, PR text and changelog entries to the point: what changed, not how it was
+  found. Security specifics stay out of them.
 - One logical change per commit.
 - Branch naming: `feat/xxx`, `fix/xxx`, `refactor/xxx`.
 - Never commit commented-out code — delete it.

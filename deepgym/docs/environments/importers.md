@@ -227,8 +227,7 @@ a full VM snapshot, including memory and disk. This includes an explicit empty
 artifact list. DeepGym stops the agent's process tree and checks its working
 directory first. The fresh grader resumes the snapshot with its own network policy.
 Services and processes detached from the agent's tree can keep running into grading,
-as in Harbor. Use strict mode (PR #179) for training on public tasks.
-The result reports `metrics['snapshot_mode'] = 'full'`.
+as in Harbor. The result reports `metrics['snapshot_mode'] = 'full'`.
 
 DeepGym checks the system PATH and work directory again, clears the test and reward
 directories, and stages the original tests. As with an archive, the grader takes

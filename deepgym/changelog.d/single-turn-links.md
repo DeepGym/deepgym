@@ -1,4 +1,0 @@
-### Fixed
-
-- A single-turn gym whose `task.md`, `verifier.py`, `metadata.json`, `test_patch.diff` or reference answer is a link to a file outside its folder no longer loads, with the message a multi-turn gym already gave for such a link (`task.md links outside <gym>; copy the file in`). The file it led to was read as the gym's own: as its prompt, verifier, settings, test patch or reference answer, and so into `deepgym harbor export`. A link to a file inside the gym still works. A computer-use gym's `_checks.py`, which is read from the folder that holds the gym and put in front of its verifier, is refused the same way when it links outside that folder, and a Harbor task's file linked outside its folder now gets the same message.
-- A Harbor task whose `instruction.md` is a link loop stopped the load with a `RuntimeError` on Python 3.10 to 3.12. The task is now reported invalid.

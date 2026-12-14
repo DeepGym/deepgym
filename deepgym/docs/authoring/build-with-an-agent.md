@@ -101,7 +101,7 @@ The builder starts a CLI only in a sandbox the agent cannot widen: writes stay i
 workspace, its shell reaches the source host at most, and the commands it runs never get
 the provider key in their environment. The CLI starts in the new workspace. DeepGym passes
 ordinary runtime settings and the credential your own CLI calls its model with (see
-[Agent home](#agent-home)). The agent's commands cannot read the logins and keys listed in
+[Agent home](#agent-home)). The agent's commands cannot read the paths listed in
 [What commands can read](#what-commands-can-read), but they can read the rest of what your
 user can, so run in an account whose other readable files the agent may inspect.
 

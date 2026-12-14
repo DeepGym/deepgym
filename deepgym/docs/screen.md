@@ -61,6 +61,7 @@ The command checks the fit of every selected task and harness before sampling.
 | Session with API tools | `openai-tool` or `anthropic-tool` |
 | Session with a desktop | `openai-computer` or `anthropic-computer` |
 | CLI-enabled session | `codex` or `claude-code` |
+| Imported Harbor task as a live session, on E2B with `--host-relay` | `codex` or `claude-code` |
 
 A single-answer harness sends the task and one sentence on which fenced code block is
 graded ([Which code runs](training/reward-contract.md#which-code-runs)). Screen and job

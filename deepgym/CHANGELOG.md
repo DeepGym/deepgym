@@ -2,6 +2,46 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.8 (2026-12-14)
+
+**Security.** From 0.7.0 through 0.8.7, the commands a build's agent ran could read the files and folders in your home folder, such as `~/.env`, `~/Desktop` or another project. 0.8.7 denied common login and key folders there on macOS, such as `~/.ssh` and `~/.aws`, but not the other files and folders directly in it.
+
+On macOS, 0.8.8 denies those too, apart from the ones that hold what the build runs on, such as the folder with your builds or the one that holds the DeepGym checkout, your Python or the agent's CLI: keep keys out of those folders. A build that stops with `Argument list too long`, or a Codex build that stops with `profile compilation failed` or with `data object length ... exceeds maximum (65535)`, has too many files and folders to deny: move some of the files and folders in your home folder into a folder of their own, or put the workspace (`--out`) in a folder with fewer entries. [What commands can read](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/build-with-an-agent.md#what-commands-can-read) lists what is covered. On Linux the isolation is weaker; build a source you don't trust on a machine or account that holds no keys.
+
+If you ran a build before 0.8.8 on a source you did not fully trust, replace the keys kept in files in your home folder.
+
+**Upgrading from 0.8.7.** 0.8.8 still writes trace schema 1.7, with no new `error_type`. A Harbor trace's provenance can now hold the agent's account, network and process context (`harbor`). The trace file of a Harbor CLI session that a time limit cut short also records them in a `harbor` event, which 0.8.7 refuses to load: read those traces with 0.8.8. Beyond that:
+
+- Follow the advice under Security if you ran a build before 0.8.8 on a source you did not fully trust, or if a build now stops with too many files and folders to deny.
+- If every command of a Codex build now fails on Linux, rename the folder in your home folder that has `[`, `]`, `*` or `?` in its name.
+- Check where you run `dg.run(harbor_task, script)` on E2B or Modal (see Changed). Its Bash now runs as the task's `[agent].user`, else the image's `USER`, else root, and online unless the task sets `allow_internet = false` or a restricted `network_mode`. `DEEPGYM_HARBOR_AGENT_INTERNET` is no longer read. To train on public tasks, use `DeepGym(mode='e2b', strict=True)`, or set `DEEPGYM_HARBOR_STRICT=1` where DeepGym runs, such as for `deepgym screen` or the DeepGym UI: the agent then runs as the unprivileged `dgagent`, offline, and its processes stop before grading. DeepGym refuses strict mode on Modal, and Harbor CLI sessions on any provider but E2B.
+- Watch your masked rate: a raw E2B `TimeoutException` now has no verdict, where 0.8.7 scored it 0.
+- Expect the host relay to answer HTTP 403, in an offline session, Harbor or not, to a request with a remote URL field or a provider tool it does not support, such as MCP, web fetch, a hosted shell or a code interpreter, and the session to end with no verdict if its CLI stops on that.
+- Expect a dataset that 0.8.8 builds to have a different manifest hash from the one 0.8.7 gave the same traces: an entry without Harbor conditions no longer has an empty `harbor` field. A dataset 0.8.7 built still verifies, unless an entry holds the Harbor conditions of a run graded from a full E2B snapshot: build that one again from its traces. 0.8.8 reads no Harbor conditions from a trace 0.8.7 wrote.
+
+### Added
+
+- Imported Harbor tasks on E2B now accept a CLI agent in `DeepGym.run_episode`, console jobs and `deepgym screen`. Harbor CLI jobs in the console and screen require the host relay.
+
+### Changed
+
+- In 0.8.7 the host relay did not check offline requests. All offline relay sessions, including non-Harbor sessions, now receive HTTP 403 for remote URL fields and unsupported provider tools, including MCP, web fetch, hosted shells and code interpreters. Web search requires the environment's opt-in. The relay skips model-written tool arguments and parameter schemas. If the CLI stops on this refusal, the session ends with no verdict.
+- **Before upgrading from 0.8.7**, check where you run `dg.run(harbor_task, script)`. On E2B and Modal, Bash used to run as the unprivileged `dgagent`, offline unless the task set `[environment].allow_internet = true` and the host set `DEEPGYM_HARBOR_AGENT_INTERNET=1`. The new default uses `[agent].user`, then the image's `USER`, then root. It follows the task's internet policy and no longer reads `DEEPGYM_HARBOR_AGENT_INTERNET`, so the agent is online unless the task sets `allow_internet = false` or a restricted `network_mode`. It uses the VM process context. An online agent can fetch public solutions. A root agent can change programs the grader runs.
+- For training, use [E2B strict mode](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/sessions.md#strict-mode) to restore the old account and offline network. Modal requires a prebuilt registry image and has no offline, unprivileged Bash mode. Its shared work-directory transfer can score a correct answer 0 if the tests depend on other files or services.
+- On E2B, processes the agent starts in the default mode can now keep running while a task with no declared output paths is graded, as in Harbor. 0.8.7 stopped them first. Strict mode still stops them, so use it for training on public tasks.
+- A raw E2B `TimeoutException` now counts as a transport failure with no verdict. In 0.8.7 it scored zero. Watch your masked rate after upgrading. A confirmed stopped sandbox after an action still scores zero.
+- Harbor failure metrics include `failure_phase` for the operation that failed and `failure_kind` for the underlying exception or provider HTTP status.
+- Docs: `docs/authoring/verifier-isolation.md` explains how the judge and the solution are kept apart, with a diagram of the boundary, what each backend (sandbox user, macOS `sandbox-exec`, Linux `bwrap`) guarantees, the reward hacks it blocks, and how `case_timeout` and partial credit score. Linked from the README and from the verifier guide.
+
+### Fixed
+
+- On macOS, a build's commands can no longer read the other files and folders in your home folder, such as `~/.env`, `~/Desktop` or another project. A link there, or in a folder between your home folder and the workspace, is denied where it leads, unless that lies outside your home folder and belongs to another user, such as `/tmp` or `/etc`. The files and folders that hold what the build runs on stay readable whole, such as the folders of the source and of the checkout and Python that run DeepGym: keep keys out of them. If you ran a build on a source you did not fully trust, replace the keys kept in files in your home folder. A build that stops with `Argument list too long`, or a Codex build on macOS that stops with `profile compilation failed` or with `data object length ... exceeds maximum (65535)`, has too many files and folders to deny: those in your home folder count wherever the workspace is, as do those in each folder between your home folder and the workspace. Move some of the files and folders in your home folder into a folder of their own, or put the workspace (`--out`) in a folder with fewer entries. [What commands can read](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/build-with-an-agent.md#what-commands-can-read) lists what is covered.
+- A Claude Code build from an HTTP(S) source can fetch it with `curl -fsSL --proto -all,http,https -- URL`, the form the builder now names and allows. Claude Code refused the old `--proto =http,https` form.
+- A Claude Code build may run `deepgym --help` and `deepgym qa --help` without asking.
+- The build prompt names the source's scheme in lowercase, and its host and port as written, as the only address the agent can reach.
+- The build prompt tells Claude Code that no rule lets a command run mkdir, rm, mv or cp, to make and change files with the file tools and keep them in the workspace, and, for an HTTP(S) source, to write a URL unquoted and save a download with `> FILE`.
+- A Claude Code build from a file on `raw.githubusercontent.com` may read `github.com` pages with WebFetch, such as the repository's issues, pull requests and commits, to find the request a gym is built from and its fix. Its shell still reaches only the source host. The build prompt names those pages for a source in a GitHub repository.
+
 ## 0.8.7 (2026-12-14)
 
 **Security.** Before 0.8.7, `deepgym build` gave its agent more of your machine than it needed:

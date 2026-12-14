@@ -44,3 +44,11 @@ jobs:
         run: |
           pip install --pre --upgrade daytona modal e2b anthropic openai lm_eval
           DEEPGYM_REQUIRE_SDKS=1 pytest -q tests/test_sdk_surface.py
+
+      # e2b-desktop caps e2b below its next major, so upgrading both in one command would never
+      # try that major: the step above tries it alone, this one the newest e2b-desktop.
+      - name: Past our pins, the desktop SDK
+        continue-on-error: true
+        run: |
+          pip install --pre --upgrade e2b-desktop
+          DEEPGYM_REQUIRE_SDKS=1 pytest -q tests/test_sdk_surface.py

@@ -148,6 +148,9 @@ def check_provider(provider: Provider) -> None:
     try:
         __import__(f'deepgym.sandboxes.{provider}')
     except ImportError as exc:
+        desktops = (
+            ", or pip install 'deepgym[e2b-desktop]' for desktops" if provider == 'e2b' else ''
+        )
         raise DeepGymError(
-            f"mode='{provider}' needs its SDK: pip install 'deepgym[{provider}]'"
+            f"mode='{provider}' needs its SDK: pip install 'deepgym[{provider}]'{desktops}"
         ) from exc

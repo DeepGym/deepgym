@@ -6,6 +6,7 @@ import pytest
 
 from deepgym import Action, ComputerUseEnvironment
 from tests.test_sandboxes import _LOCKDOWN_OK, _STARTED_OK, _daytona_client
+from tests.windows_stand_in import recorder
 
 MOUSE, KEYBOARD = ('click', 'move', 'drag', 'scroll'), ('type', 'hotkey')
 
@@ -28,20 +29,19 @@ def test_each_computer_use_call_gets_the_step_deadline(
     monkeypatch: pytest.MonkeyPatch, action: Action, call: str
 ) -> None:
     dg, client = _daytona_client(monkeypatch, _LOCKDOWN_OK, _STARTED_OK)
-    calls: list[tuple[str, object]] = []
-
-    def recorder(name: str) -> object:
-        return lambda *args, request_timeout, **kwargs: calls.append((name, request_timeout))
+    events: list[tuple] = []
+    timeouts: dict[str, float | None] = {}
+    record = recorder(events, timeouts)
 
     with dg.session(ComputerUseEnvironment(task='t', timeout_per_step=7)) as session:
         session.start()
         computer = client.boxes[0].computer_use
-        computer.mouse = SimpleNamespace(**{name: recorder(name) for name in MOUSE})
-        computer.keyboard = SimpleNamespace(**{name: recorder(name) for name in KEYBOARD})
+        computer.mouse = SimpleNamespace(**{name: record(name) for name in MOUSE})
+        computer.keyboard = SimpleNamespace(**{name: record(name) for name in KEYBOARD})
         session.step(action, timeout=2.5)  # the caller's deadline, when it is the shorter
+        first = timeouts.get(call)
         session.step(action)  # else the step timeout
 
-    (first_call, first), (second_call, second) = calls
     typing = len(action.content) * 0.013 if call == 'type' else 0  # only text gets more
-    assert first_call == second_call == call
-    assert 0 < first <= 2.5 and second == 7 + typing
+    assert [event[0] for event in events] == [call, call]
+    assert 0 < first <= 2.5 and timeouts[call] == 7 + typing

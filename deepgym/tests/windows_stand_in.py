@@ -22,6 +22,22 @@ VERIFY = 'DEEPGYM_DEADLINE=$(( $(date +%s)'
 Answer = tuple[int, str]
 
 
+def recorder(
+    events: list[tuple], timeouts: dict[str, float | None]
+) -> Callable[[str], Callable[..., None]]:
+    """Make stand-in computer-use calls: the call named *name* puts its name and arguments in
+    *events*, in order, and its last ``request_timeout`` in *timeouts*."""
+
+    def record(name: str) -> Callable[..., None]:
+        def call(*args: object, request_timeout: float | None = None, **options: object) -> None:
+            events.append((name, *args, *options.values()))
+            timeouts[name] = request_timeout
+
+        return call
+
+    return record
+
+
 class WindowsBox:
     """One Windows sandbox: its files, the scripts it ran and its desktop's input."""
 
@@ -45,7 +61,7 @@ class WindowsBox:
             upload_file=lambda data, path: self.files.__setitem__(path, data),
             download_file_stream=self._download,
         )
-        record = self._record
+        record = recorder(self.events, self.timeouts)
         self.computer_use = types.SimpleNamespace(
             start=record('start'),
             mouse=types.SimpleNamespace(
@@ -64,13 +80,6 @@ class WindowsBox:
     def scripts(self) -> list[str]:
         """The PowerShell scripts it ran as SYSTEM, in order."""
         return [event[1] for event in self.events if event[0] == 'exec']
-
-    def _record(self, name: str) -> Callable[..., None]:
-        def call(*args: object, request_timeout: float | None = None, **options: object) -> None:
-            self.events.append((name, *args, *options.values()))
-            self.timeouts[name] = request_timeout
-
-        return call
 
     def refresh_data(self) -> None:
         pass

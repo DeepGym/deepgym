@@ -146,7 +146,10 @@ def test_text_is_one_argument_and_unknown_keys_or_null_bytes_are_rejected(
 
 def _screen(png: bytes) -> tuple[str, str]:
     """The answer to a screenshot: *png*, base64-encoded."""
-    return 'scrot --pointer', base64.b64encode(png).decode()
+    return _CAPTURE[0], base64.b64encode(png).decode()
+
+
+_CUT_CAPTURE = _screen(b'\x89PNG\r\n\x1a\ncut short')  # scrot exits 0 with the PNG cut short
 
 
 @pytest.mark.parametrize(
@@ -155,8 +158,8 @@ def _screen(png: bytes) -> tuple[str, str]:
         [],
         [_LOCK],
         [_LOCK, _START],
-        [_LOCK, _START, ('scrot --pointer', 'invalid!')],
-        [_LOCK, _START, _screen(b'\x89PNG\r\n\x1a\ncut short')],
+        [_LOCK, _START, (_CAPTURE[0], 'invalid!')],
+        [_LOCK, _START, _CUT_CAPTURE],
         [_LOCK, _START, _screen(b'GIF89a' + b'IEND\xaeB`\x82')],
     ],
     ids=['lockdown', 'startup', 'empty_screen', 'bad_screen', 'truncated_png', 'not_png'],
@@ -168,7 +171,14 @@ def test_failed_start_deletes_the_sandbox(desktop: Desktop, answers: list[tuple[
         session.start()
     assert fake.deleted
     assert any('setsid Xvfb' in c for c in fake.commands) == (_LOCK in answers)
-    assert any('scrot --pointer' in c for c in fake.commands) == (_START in answers)
+    assert any(_CAPTURE[0] in c for c in fake.commands) == (_START in answers)
+
+
+def test_the_screenshot_is_the_png_without_a_line_end_after_it(desktop: Desktop) -> None:
+    dg, fake, _ = desktop
+    fake.answers.extend([_LOCK, _START, (_CAPTURE[0], _PNG + '\n')])
+    with dg.session(ComputerUseEnvironment(task='t')) as session:
+        assert session.start().screenshot == _PNG
 
 
 def test_start_gets_the_setup_timeout_and_actions_the_step_timeout(desktop: Desktop) -> None:
@@ -205,14 +215,61 @@ def test_a_missing_desktop_sdk_is_named_and_creates_no_sandbox(
     assert not created and not fake.commands
 
 
+@pytest.mark.parametrize(
+    ('provider', 'install'),
+    [
+        ('e2b', "pip install 'deepgym[e2b]', or pip install 'deepgym[e2b-desktop]' for desktops"),
+        ('modal', "pip install 'deepgym[modal]'"),
+    ],
+)
+def test_a_missing_sdk_names_the_extras_to_install(
+    monkeypatch: pytest.MonkeyPatch, provider: str, install: str
+) -> None:
+    """DeepGym checks the SDK as it starts, so the E2B hint names the desktop extra too."""
+    # The check imports the provider's package: drop it, and make its SDK fail to import.
+    package = f'deepgym.sandboxes.{provider}'
+    for name in [name for name in sys.modules if name.startswith(package)]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, provider, None)
+    with pytest.raises(DeepGymError) as raised:
+        DeepGym(mode=provider)
+    assert str(raised.value) == f"mode='{provider}' needs its SDK: {install}"
+
+
+def _optional_dependencies() -> dict[str, list[str]]:
+    pyproject = Path(__file__).resolve().parents[1] / 'pyproject.toml'
+    return tomllib.loads(pyproject.read_text('utf-8'))['project']['optional-dependencies']
+
+
 def test_only_the_desktop_extra_installs_the_desktop_sdk() -> None:
     """Code sandboxes install without the desktop SDK and the pillow, requests and urllib3 it
     brings; the extra the missing-SDK message names installs both SDKs."""
-    pyproject = Path(__file__).resolve().parents[1] / 'pyproject.toml'
-    groups = tomllib.loads(pyproject.read_text('utf-8'))['project']['optional-dependencies']
+    groups = _optional_dependencies()
     extras = {name: {re.split('[<>=;]', s)[0] for s in specs} for name, specs in groups.items()}
-    assert 'e2b-desktop' not in extras['e2b']
-    assert {'e2b', 'e2b-desktop'} <= extras['e2b-desktop'] & extras['all']
+    assert extras['e2b'] == {'e2b'} and extras['e2b-desktop'] == {'e2b', 'e2b-desktop'}
+    # [e2b-desktop] keeps [e2b]'s own e2b pin (e2b-desktop alone accepts e2b 2.44).
+    assert set(groups['e2b']) <= set(groups['e2b-desktop']) <= set(groups['all'])
+
+
+def test_the_nightly_job_tries_each_sdk_we_cap_past_its_cap() -> None:
+    """A new major of an SDK that [all] caps (daytona 1, e2b-desktop 3) gets a run before users
+    meet it: the newest-dependencies workflow upgrades each one past its cap, then runs the SDK
+    surface tests on what it installed. e2b-desktop caps e2b below its next major, so e2b gets a
+    command of its own, or that major goes untried, and each command a step of its own, since a
+    step stops at its first failing command."""
+    workflow = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'deepgym-deps.yml'
+    steps = re.split(r'^\s*- ', workflow.read_text('utf-8'), flags=re.M)
+    # Each upgrade command line in a step (a comment is not one), and the line after it.
+    commands = [re.findall(r'^ *pip install --pre --upgrade (.+)\n?(.*)', s, re.M) for s in steps]
+    upgraded = [set(names.split()) for found in commands for names, _ in found]
+    versions = [spec.split(';')[0] for spec in _optional_dependencies()['all']]
+    capped = {re.split('[<>=]', version)[0] for version in versions if '<' in version}
+    assert 'e2b-desktop' in capped and capped <= set().union(*upgraded)
+    assert any('e2b' in names for names in upgraded)
+    assert not any({'e2b', 'e2b-desktop'} <= names for names in upgraded)
+    assert all(len(found) <= 1 for found in commands)
+    surface = 'DEEPGYM_REQUIRE_SDKS=1 pytest -q tests/test_sdk_surface.py'
+    assert all(then.strip() == surface for found in commands for _, then in found)
 
 
 def test_boot_seals_programs_linked_from_the_desktop_path(

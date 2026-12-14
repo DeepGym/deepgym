@@ -5,7 +5,6 @@ and once its first action is sent, its judged 0 named ``desktop_action_failure``
 ``deepgym screen`` counts as unknown, not as a miss. A screenshot that exits 0 but prints no
 whole PNG counts the same."""
 
-import base64
 import sys
 
 import pytest
@@ -16,16 +15,16 @@ from deepgym.exceptions import SandboxError
 from deepgym.sandbox import error_result
 from deepgym.sandboxes.protocol import ExecResult
 from deepgym.screen_attempt import ScreenAttempt
-from tests.test_e2b_desktop import _CAPTURE, _LOCK, _PNG, _START, Desktop, desktop  # noqa: F401
+from tests.test_e2b_desktop import _CAPTURE, _CUT_CAPTURE, _LOCK, _PNG, _START, Desktop, desktop  # noqa: F401
 from tests.test_sandboxes import FakeSandbox
 
-SCREEN = 'scrot --pointer'
+SCREEN = _CAPTURE[0]
 FAILURES = ['exit', 'timeout']
 # What a failed display command prints: an exit 1, or a screenshot's exit 0 with a capture cut
 # short or a line scrot wrote to stderr after it, as E2B returns stdout and then stderr.
 ANSWERS = {
     'exit': ExecResult(1, "Can't open display: :0"),
-    'truncated_png': ExecResult(0, base64.b64encode(b'\x89PNG\r\n\x1a\ncut short').decode()),
+    'truncated_png': ExecResult(0, _CUT_CAPTURE[1]),
     'stderr_after_png': ExecResult(0, f'{_PNG}\nscrot: a warning'),
 }
 SCREEN_FAILURES = [*FAILURES, 'truncated_png', 'stderr_after_png']

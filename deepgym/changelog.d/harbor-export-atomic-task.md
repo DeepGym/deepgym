@@ -1,0 +1,3 @@
+### Fixed
+
+- `deepgym harbor export` now writes each task inside a hidden folder next to it and moves it into place in one step. An export stopped part way used to leave a half-written task folder, which `harbor lint` rejects and the next export refused to replace. A killed export can still leave the hidden folder behind; `deepgym harbor import`, `deepgym screen` and the console's task set import skip hidden folders. Two exports of one task into one folder at once used to write into the same folder; the second to finish now gets the usual "already exists" error, as an export onto a broken link does.

@@ -66,11 +66,20 @@ def dataset_root(source: str | Path) -> Path:
 def task_dirs(root: Path) -> list[Path]:
     """Return the task folders (each holds a task.toml) under *root*, sorted by path.
 
+    Hidden folders below *root* are skipped: ``.git``, and the folder a stopped
+    ``deepgym harbor export`` leaves its half-written task in.
+
     Raises:
         DeepGymError: If two task folders share a name, which is what tasks go by.
     """
     tomls = root.rglob('task.toml')
-    dirs = sorted({toml.parent for toml in tomls if '.git' not in toml.relative_to(root).parts})
+    dirs = sorted(
+        {
+            toml.parent
+            for toml in tomls
+            if not any(part.startswith('.') for part in toml.relative_to(root).parts)
+        }
+    )
     clashes = [name for name, count in Counter(d.name for d in dirs).items() if count > 1]
     if clashes:
         raise DeepGymError(f'Task folders in {root} share names: {sorted(clashes)}')

@@ -68,14 +68,18 @@ def _python_env(
 
 
 def _folder_tasks(root: Path) -> Iterator[Path]:
-    """Stop at each task root: files inside a task can themselves be example tasks."""
+    """Stop at each task root: files inside a task can themselves be example tasks.
+
+    Hidden folders are skipped: ``.git``, and the folder a stopped
+    ``deepgym harbor export`` leaves its half-written task in.
+    """
     for here, children, files in os.walk(root, onerror=_raise_walk_error):
         folder = Path(here)
         if {'task.md', 'task.toml', 'verifier.py'}.intersection(files):
             yield folder
             children.clear()
             continue
-        children[:] = sorted(child for child in children if child != '.git')
+        children[:] = sorted(child for child in children if not child.startswith('.'))
         # Registered datasets may contain symlinks to individual task directories.
         for child in children:
             link = folder / child

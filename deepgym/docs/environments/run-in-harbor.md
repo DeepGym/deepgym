@@ -29,6 +29,9 @@ The output folder holds one task folder per gym and a `manifest.json` that lists
 A gym that can't be exported is named on stderr with the reason (`Not exported: NAME:
 ...`), the others are still written, and the command exits 1. Exporting into the same
 folder again adds to the manifest; a task folder that exists already is never replaced.
+A killed export can leave a hidden `.deepgym-export-...` folder in the output folder, with
+the task it was writing. Neither Harbor nor DeepGym lists it as a task, and it is safe to
+delete when no export into the folder is running.
 
 `manifest.json` has one entry per task:
 

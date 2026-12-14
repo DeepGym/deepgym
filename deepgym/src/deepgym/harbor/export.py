@@ -19,6 +19,7 @@ This module is the entry and the single-turn task. The multi-turn task's files a
 from __future__ import annotations
 
 import shlex
+import tempfile
 from pathlib import Path, PurePosixPath
 
 from deepgym.exceptions import DeepGymError
@@ -80,8 +81,9 @@ def export_environment(env: Environment | MultiTurnEnvironment, out_dir: Path) -
 
     Raises:
         DeepGymError: If *env* is unnamed, benchmark-backed, snapshot-backed or a Harbor
-            task already, if the folder exists, or if its reference solution contains the
-            heredoc marker. For a multi-turn *env*, also if it has no final verifier, needs
+            task already, if anything has the folder's name (even a broken link, or another
+            export's folder that gets there first), or if its reference solution contains
+            the heredoc marker. For a multi-turn *env*, also if it has no final verifier, needs
             what a Harbor task can't carry (a desktop, API tools, a root service started at
             boot, a step verifier, volumes, a verifier that reads the agent's home or its
             final reply), has a starting file outside the work directory, or a reference
@@ -98,20 +100,42 @@ def export_environment(env: Environment | MultiTurnEnvironment, out_dir: Path) -
             'dependencies'
         )
     task_dir = out_dir / env.name
-    if task_dir.exists():
-        raise DeepGymError(f'{task_dir} already exists; remove it to export again')
+    _refuse_existing(task_dir)
     if isinstance(env, MultiTurnEnvironment):
         files = multi_turn_files(env)
     else:
         files = _single_turn_files(env)
-    for rel, content in files.items():
-        path = task_dir / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if isinstance(content, bytes):
-            path.write_bytes(content)
-        else:
-            path.write_text(content, encoding='utf-8')
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Written inside a hidden folder, then moved into place in one step, so an export
+    # stopped part way leaves no half-written task for Harbor to run or a rerun to refuse.
+    # The task folder is made inside it, not as it: a temporary folder is owner-only. The
+    # hidden folder's name is not the task's, so a task name as long as a file name exports.
+    with tempfile.TemporaryDirectory(prefix='.deepgym-export-', dir=out_dir) as staging:
+        built = Path(staging) / env.name
+        for rel, content in files.items():
+            path = built / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(content, bytes):
+                path.write_bytes(content)
+            else:
+                path.write_text(content, encoding='utf-8')
+        try:
+            built.rename(task_dir)
+        except OSError:
+            _refuse_existing(task_dir)  # another export, or someone else, got there first
+            raise
     return task_dir
+
+
+def _refuse_existing(task_dir: Path) -> None:
+    """Refuse to export over whatever is at *task_dir*: a folder, a file or a link, even a
+    broken one.
+
+    Raises:
+        DeepGymError: If anything is there.
+    """
+    if task_dir.is_symlink() or task_dir.exists():
+        raise DeepGymError(f'{task_dir} already exists; remove it to export again')
 
 
 def _single_turn_files(env: Environment) -> dict[str, str]:

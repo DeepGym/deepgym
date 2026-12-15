@@ -15,8 +15,8 @@ else 0.0.
   An invalid first action ends a training episode with 0, while validation recovers.
 - Not shown: a run in verl itself, on a GPU or on a sandbox provider. The settings follow
   verl 0.9.1's options but were not measured, so nothing here shows that they fit in
-  memory, how long a step takes, or that training raises the pass rate. Whether E2B's
-  default template has sudo (see below) was not checked either.
+  memory, how long a step takes, or that training raises the pass rate. E2B's default
+  template has sudo: a live run on E2B on 2026-12-15 found it (see below).
 
 ## Files
 
@@ -78,7 +78,9 @@ and is kept out of training.
   own output hit the bound. It misses an episode that ended because a tool's output would
   have reached the bound, since that output is left out and the response stays shorter.
 - Tool output is kept up to 65,536 characters. verl's default keeps 256.
-- Before the hidden tests run, every process the model left in its sandbox is killed, and
-  a disk the model filled scores 0. An episode whose sandbox or verifier failed for
-  reasons outside the model's control gets no verdict and stays out of training. See
-  [verl training](../../docs/training/verl.md).
+- On E2B (measured 2026-12-15), the model's commands may run at most 512 processes and
+  threads at once; other providers differ (see the changelog). Before the hidden tests
+  run, every process the model left in its sandbox is killed and what it left in shared
+  memory is removed, and a disk the model filled scores 0. An episode whose
+  sandbox or verifier failed for reasons outside the model's control gets no verdict and
+  stays out of training. See [verl training](../../docs/training/verl.md).

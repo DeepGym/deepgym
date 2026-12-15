@@ -1,0 +1,164 @@
+"""A sandbox the agent left with no room: a full disk or no free inodes, found where the
+verifier would start. Once the agent acted that is its judged 0, not a run with no verdict."""
+
+from __future__ import annotations
+
+import errno
+import os
+import re
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+from deepgym import _room, solution_runtime
+from deepgym.exceptions import VerifierError
+from deepgym.models import Action, Environment, RunResult
+from deepgym.sandboxes import ExecResult
+from deepgym.session import SandboxBackend, Session, _standalone
+from deepgym.session_env import as_session_env
+from tests.test_sandboxes import _USERS, FakeSandbox
+
+BASH = Action(action_type='bash', content='touch a')
+FULL = '/tmp: 0 bytes and 0 inodes free'
+
+
+class _ProviderError(Exception):
+    """The provider's own 5xx, as its file API answers a write to a full disk."""
+
+    status_code = 500
+
+
+class _Box(FakeSandbox):
+    """A stand-in sandbox whose root measures *room* left (see deepgym._room), or fails to
+    if *room* is an error. Its verifier prints *verdict* and the wrapper's marker if given,
+    else nothing: it never ran. Its uploads to the verifier's folder fail with *upload*."""
+
+    def __init__(
+        self, room: str | Exception | ExecResult, upload: Exception | None = None, verdict: str = ''
+    ) -> None:
+        super().__init__(True, [_USERS])
+        self._room, self._upload, self._verdict = room, upload, verdict
+        self.room_checks = 0
+
+    def exec(self, command: str, **kwargs: object) -> ExecResult:
+        if 'def short_of_room' in command:
+            self.room_checks += 1
+            if isinstance(self._room, Exception):
+                raise self._room
+            return self._room if isinstance(self._room, ExecResult) else ExecResult(0, self._room)
+        marker = re.search(r'deepgym-stderr-\w+', command)
+        if marker and self._verdict:
+            return ExecResult(0, f'{self._verdict}\n\n{marker[0]} ')
+        return super().exec(command, **kwargs)
+
+    def upload(self, content: bytes, path: str) -> None:
+        if self._upload and path.startswith('/opt/deepgym-verifier'):
+            raise self._upload
+        super().upload(content, path)
+
+
+def _graded(box: FakeSandbox, actions: list[Action]) -> RunResult:
+    env = as_session_env(Environment(task='t', verifier_code='return True\n'))
+    with Session(env, SandboxBackend(box)) as session:
+        session.start()
+        for action in actions:
+            session.step(action)
+        return session.score()
+
+
+@pytest.mark.parametrize('upload', [None, _ProviderError('envd: 500')], ids=['start', 'upload'])
+def test_a_verifier_that_cant_start_on_a_full_disk_is_the_agents_0(upload: Exception) -> None:
+    # The stand-in's verifier prints nothing, not even the wrapper's marker: it never ran.
+    result = _graded(_Box(FULL, upload), [BASH])
+
+    assert (result.has_verdict, result.error_type) == (True, 'policy_sandbox_failure')
+    assert result.score == 0.0 and FULL in result.output
+
+
+@pytest.mark.parametrize('upload', [None, _ProviderError('envd: 500')], ids=['start', 'upload'])
+def test_before_any_action_it_has_no_verdict(upload: Exception) -> None:
+    with pytest.raises(VerifierError, match=FULL):
+        _graded(_Box(FULL, upload), [])
+
+
+def test_a_verifier_that_cant_start_with_room_left_is_ours() -> None:
+    with pytest.raises(VerifierError):  # its output isn't a verdict: no verdict, as before
+        _graded(_Box(''), [BASH])
+
+
+def test_a_provider_fault_with_room_left_is_still_ours() -> None:
+    result = _graded(_Box('', _ProviderError('envd: 500')), [BASH])
+
+    assert (result.has_verdict, result.error_type) == (False, 'sandbox_error')
+
+
+@pytest.mark.parametrize(
+    'room',
+    [ExecResult(1, 'Traceback: ' + FULL), ConnectionError('sandbox unreachable')],
+    ids=['check-failed', 'check-unreachable'],
+)
+def test_a_room_check_that_fails_says_nothing(room: ExecResult | Exception) -> None:
+    result = _graded(_Box(room, _ProviderError('envd: 500')), [BASH])
+
+    assert (result.has_verdict, result.error_type) == (False, 'sandbox_error')
+
+
+def test_a_verifier_that_ran_keeps_its_verdict_on_a_full_disk() -> None:
+    box = _Box(FULL, verdict='{"score": 1.0, "passed": true}')
+
+    result = _graded(box, [BASH])
+
+    assert (result.has_verdict, result.score, box.room_checks) == (True, 1.0, 0)
+
+
+def _disk(bfree: int, ffree: int, files: int = 1000) -> SimpleNamespace:
+    """A statvfs answer: nothing is free to users but root's reserve (bavail 0)."""
+    return SimpleNamespace(f_bfree=bfree, f_bavail=0, f_frsize=4096, f_ffree=ffree, f_files=files)
+
+
+@pytest.mark.parametrize(
+    ('disk', 'short'),
+    [
+        (_disk(bfree=10, ffree=500), True),  # 40 KB left
+        (_disk(bfree=10_000, ffree=5), True),  # no inodes
+        (_disk(bfree=10_000, ffree=0, files=0), False),  # a file system with no inode count
+        (_disk(bfree=10_000, ffree=500), False),  # root's reserve is room for root
+    ],
+)
+def test_root_room_is_measured_as_root(
+    monkeypatch: pytest.MonkeyPatch, disk: SimpleNamespace, short: bool
+) -> None:
+    monkeypatch.setattr(_room, 'os', SimpleNamespace(statvfs=lambda folder: disk))
+
+    found = _room.short_of_room('/tmp', 16 << 20, 256)
+
+    assert (found is not None) is short
+
+
+def test_the_check_runs_standalone(tmp_path: os.PathLike) -> None:
+    def check(*floors: int) -> str:
+        command = _standalone('_room.py', *map(str, floors), str(tmp_path))
+        return subprocess.run(['sh', '-c', command], capture_output=True, text=True).stdout
+
+    assert check(0, 0) == ''
+    assert check(1 << 62, 0).startswith(f'{tmp_path}: ')
+
+
+@pytest.mark.parametrize(('floor', 'raised'), [(1 << 62, 'SandboxFullError'), (0, 'LaunchError')])
+def test_a_runtime_with_no_usable_temp_folder(
+    monkeypatch: pytest.MonkeyPatch, floor: int, raised: str
+) -> None:
+    """On a full disk tempfile gives up with ENOENT, not ENOSPC: the room left decides."""
+
+    def full(prefix: str = '') -> str:
+        raise FileNotFoundError(errno.ENOENT, 'No usable temporary directory found')
+
+    monkeypatch.setattr(solution_runtime.tempfile, 'mkdtemp', full)
+    monkeypatch.setattr(solution_runtime, 'MIN_FREE_BYTES', floor)
+    monkeypatch.setattr(solution_runtime, '_preflight_passed', False)
+
+    with pytest.raises(BaseException) as caught:  # LaunchError isn't an Exception
+        with solution_runtime._launching():
+            solution_runtime._preflight()
+    assert type(caught.value).__name__ == raised

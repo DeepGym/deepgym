@@ -872,15 +872,22 @@ def test_contained_agent_commands_enter_the_work_directory_as_the_agent() -> Non
         assert command.index('--mount=/opt/deepgym-staging/agent-processes/mnt') < drop < enter
 
 
+def _verifier_run(box: FakeSandbox) -> str:
+    """The last command *box* ran that runs a verifier (it has the stderr wrapper's marker);
+    the stand-in prints nothing for it, so a check of the room left may follow."""
+    return next(command for command in reversed(box.commands) if 'deepgym-stderr-' in command)
+
+
 def test_session_verifier_runs_as_its_own_user_from_a_private_file() -> None:
     box = FakeSandbox(network_blocked=True, answers=[_USERS])
     SandboxBackend(box).verify('print(1)', timeout=5)
     script = box.uploads[-1]
     assert script.startswith('/opt/deepgym-verifier/') and script.endswith('.py')
-    assert box.commands[-1].startswith('/usr/bin/env -i ')
-    assert '/usr/bin/setpriv --reuid=996 --regid=996' in box.commands[-1]
-    assert f'python3 -I {script} 2>"$err"' in box.commands[-1]
-    assert 'print(1)' not in box.commands[-1]
+    command = _verifier_run(box)
+    assert command.startswith('/usr/bin/env -i ')
+    assert '/usr/bin/setpriv --reuid=996 --regid=996' in command
+    assert f'python3 -I {script} 2>"$err"' in command
+    assert 'print(1)' not in command
 
 
 def test_session_verifier_keeps_stderr_apart_from_stdout() -> None:
@@ -902,7 +909,7 @@ def test_session_verifier_has_its_own_home_and_the_agents_by_name() -> None:
     box = FakeSandbox(network_blocked=True, answers=[_USERS])
     SandboxBackend(box).verify('print(1)', timeout=5)
 
-    variables = shlex.split(box.commands[-1])[2:]
+    variables = shlex.split(_verifier_run(box))[2:]
     assert 'HOME=/opt/deepgym-verifier' in variables
     assert 'HOME=/home/dgagent' not in variables
     assert 'DEEPGYM_AGENT_HOME=/home/dgagent' in variables
@@ -923,7 +930,7 @@ def test_the_final_reply_reaches_the_verifiers_folder_before_the_verifier_runs()
     (reply, text), (script, _) = uploads[-2:]
     assert (reply, text) == ('/opt/deepgym-verifier/final_reply.txt', b'Schmidt')
     assert script.startswith('/opt/deepgym-verifier/') and script.endswith('.py')
-    assert f'DEEPGYM_FINAL_REPLY={reply}' in shlex.split(box.commands[-1])
+    assert f'DEEPGYM_FINAL_REPLY={reply}' in shlex.split(_verifier_run(box))
 
 
 def test_session_write_file_is_staged_then_written_as_agent() -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import os
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -86,9 +87,33 @@ def test_a_leftover_hog_is_killed_before_the_verifier(monkeypatch: pytest.Monkey
     assert (result.has_verdict, result.passed) == (True, True)
     stop, graded = log
     assert graded == 'verify'
-    # As the agent's user (997 in _USERS), then the check for survivors of that uid.
+    # As the agent's user (997 in _USERS), then the check for survivors of that uid, given
+    # time to go, then the release of what it left in shared memory.
     assert '--reuid=997' in stop.split("sh -c 'kill -9 -1'")[0]
-    assert stop.endswith('verify_empty 997 5')
+    release = session_module._standalone('_shared_memory.py', '997')
+    assert stop.endswith(f'verify_empty 997 5 && {release}')
+
+
+@pytest.mark.parametrize('stopped', [True, False], ids=['stopped', 'may-grade-a-service'])
+def test_the_agents_tasks_are_capped_where_it_is_stopped(stopped: bool) -> None:
+    box = FakeSandbox(True, [_USERS])
+    service = MultiTurnEnvironment(task='t', final_verifier_code='print(1)')
+    with Session(_function_env() if stopped else service, SandboxBackend(box)) as session:
+        session.start()
+        session.step(Action(action_type='bash', content='ulimit -Hu'))
+
+    words = shlex.split(next(command for command in box.commands if 'ulimit -Hu' in command))
+    script = words[words.index('bash') + 2]  # bash -c SCRIPT
+    if not stopped:
+        assert script == 'ulimit -Hu'
+        return
+    # Run here: the agent's own shell lowers the limit, so nothing it starts can raise it.
+    limit = subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=True)
+    assert limit.stdout.strip() == str(session_module.AGENT_TASKS)
+    # A limit it can't set (it can't raise one already lower) runs nothing.
+    lower = f'ulimit -Su 100; ulimit -Hu 100; {script}'
+    refused = subprocess.run(['bash', '-c', lower], capture_output=True, text=True)
+    assert (refused.returncode, refused.stdout) == (125, '')
 
 
 def test_an_env_that_may_grade_a_service_keeps_it(monkeypatch: pytest.MonkeyPatch) -> None:

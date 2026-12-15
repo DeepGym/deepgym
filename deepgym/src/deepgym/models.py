@@ -799,15 +799,21 @@ class MultiTurnEnvironment(BaseModel):
     @model_validator(mode='after')
     def check_windows(self) -> MultiTurnEnvironment:
         """Refuse on Windows what needs the Linux sandbox: Python in it (setup code, step
-        verifiers), root apart from the agent (root_service_start), volumes at POSIX paths,
-        and every action but a GUI one."""
+        verifiers), root apart from the agent (root_service_start, stopping the agent's
+        processes before grading), volumes at POSIX paths, and every action but a GUI one."""
         if self.os == 'linux':
             return self
         if not self.desktop or not self.snapshot or self.image:
             raise ValueError(
                 "os='windows' needs desktop=True and a Daytona Windows snapshot, not an image"
             )
-        fields = ('setup_code', 'step_verifier_code', 'root_service_start', 'volumes')
+        fields = (
+            'setup_code',
+            'step_verifier_code',
+            'root_service_start',
+            'stop_agent_before_grading',
+            'volumes',
+        )
         if refused := [name for name in fields if getattr(self, name)]:
             raise ValueError(f"os='windows' can't run {', '.join(refused)}")
         if others := self.allowed_actions - {*GUI_ACTIONS, 'done'}:

@@ -111,6 +111,7 @@ def test_the_verdict_is_the_grader_verifiers(monkeypatch: pytest.MonkeyPatch) ->
         {'setup_code': 'print(1)'},
         {'step_verifier_code': 'print(1)'},
         {'root_service_start': 'true'},
+        {'stop_agent_before_grading': True},
         {'volumes': (VolumeMount(volume_id='v', mount_path='/data'),)},
         *({'allowed_actions': frozenset({'click', other, 'done'})} for other in (
             'bash', 'write_file', 'code')),

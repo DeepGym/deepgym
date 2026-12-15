@@ -535,8 +535,8 @@ _consulted = False
 _source_read = False
 _preflight_passed = False
 # The preflight's floor: less free space than this before the solution runs is the sandbox's.
-_MIN_FREE_BYTES = 16 << 20
-_MIN_FREE_INODES = 256
+MIN_FREE_BYTES = 16 << 20
+MIN_FREE_INODES = 256
 
 
 _announced = False
@@ -604,12 +604,14 @@ def _preflight() -> None:
     global _preflight_passed
     if _preflight_passed:
         return
-    workdir = _scratch_dir()
-    disk = os.statvfs(workdir)
-    free_bytes = disk.f_bavail * disk.f_frsize
-    # A file system that reports no inode counts at all (f_files 0) has no inode limit.
-    if free_bytes < _MIN_FREE_BYTES or (disk.f_files and disk.f_favail < _MIN_FREE_INODES):
-        raise SandboxFullError(f'only {free_bytes} bytes and {disk.f_favail} inodes free')
+    try:
+        workdir = _scratch_dir()
+    except OSError:
+        # On a full disk tempfile reports no usable directory (ENOENT), dropping the ENOSPC
+        # each candidate gave; its first candidate is TMPDIR, or /tmp.
+        _check_room(os.environ.get('TMPDIR') or '/tmp')
+        raise
+    _check_room(workdir)
     probe = subprocess.run(
         _launch_argv([_python(), '-I', '-S', '-c', 'pass'], workdir),
         cwd=workdir,
@@ -621,6 +623,16 @@ def _preflight() -> None:
         error = probe.stderr.decode('utf-8', 'replace')
         raise OSError(f'the isolation launcher exited {probe.returncode}: {error}')
     _preflight_passed = True
+
+
+def _check_room(path: str) -> None:
+    """Raise :class:`SandboxFullError` if *path*'s file system has less free space or
+    inodes than the preflight's floor. One that reports no inode counts at all (f_files 0)
+    has no inode limit."""
+    disk = os.statvfs(path)
+    free_bytes = disk.f_bavail * disk.f_frsize
+    if free_bytes < MIN_FREE_BYTES or (disk.f_files and disk.f_favail < MIN_FREE_INODES):
+        raise SandboxFullError(f'only {free_bytes} bytes and {disk.f_favail} inodes free')
 
 
 def _kill_group(group: int) -> None:

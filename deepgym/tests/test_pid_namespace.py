@@ -221,6 +221,18 @@ def test_the_wait_lets_a_killed_process_go(
     assert kernel.events.count('enumerate') == 2
 
 
+def test_the_command_line_passes_the_wait_on(
+    kernel: KernelModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kernel.add(950, 996, contained=False)
+    gone = _Clock(lambda: (kernel.proc / '950' / 'status').unlink(missing_ok=True))
+    monkeypatch.setattr(_pid_namespace, 'time', gone)
+
+    _pid_namespace.main(['verify_empty', '996', '5'])  # as the session's stop runs it
+
+    assert gone.now > 0
+
+
 def test_a_process_that_outlives_the_wait_fails_closed(
     kernel: KernelModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:

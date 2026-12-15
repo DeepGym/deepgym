@@ -100,6 +100,7 @@ from deepgym.sandboxes import (
     sealed_path,
 )
 from deepgym.sandboxes.desktop import DISPLAY
+from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES
 from deepgym.tools import HttpTool, lost_response, redact, run_command
 from deepgym.verifier_template import guard_crashes
 from deepgym.workdir_unpack import LIMIT_EXIT, SETUP_EXIT
@@ -179,12 +180,13 @@ with os.fdopen(fd, 'wb') as out:
 
 class VerifierUploadError(SandboxError):
     """Raise when the provider fails to take a session verifier's code, or its copy of the
-    agent's final reply.
+    agent's final reply, or the sandbox has too little room left to start the verifier.
 
     It goes to the verifier's own folder, but on the disk the agent shares, so once the
     agent has acted it may be why (it filled the disk or its inodes): as for any write
     after an action, that is its judged 0 unless the network or provider failed (see
-    :func:`failure_result`). Before any action, it is ours: no verdict.
+    :func:`failure_result`). A provider error on a disk that root measures as full is no
+    provider failure. Before any action, it is ours: no verdict.
 
     Args:
         message: What failed.
@@ -528,6 +530,19 @@ _STOP_WAIT_S = 5
 processes to be gone: the kernel ends one within milliseconds of the kill, so only a
 stuck process is still there after it."""
 
+AGENT_TASKS = 512
+"""Processes and threads the agent's user may run at once in an environment that stops the
+agent before grading (:attr:`~deepgym.models.MultiTurnEnvironment.stop_agent_before_grading`),
+set on each of its shell commands in a sandbox (``ulimit -u``). E2B's default sandbox
+(2 vCPUs, 473 MiB) allows 3,741 tasks in all (``kernel.threads-max``); a fork bomb there
+was held at 512 with 306 MiB available, so E2B's own agent could still start the stop and
+the verifier. A coding agent's commands run a few dozen.
+
+Measured on E2B only. The local backend sets no limit. A Docker sandbox allows 512
+processes in all (``--pids-limit``), so a fork bomb still takes every task there (the
+episode is still a judged 0). gVisor, which Modal runs, shows no check of this limit when
+a process is created: read in its source, not run."""
+
 
 def _standalone(helper: str, *args: str) -> str:
     """Invoke the library file *helper* (relative to this package; stdlib only) standalone
@@ -591,6 +606,7 @@ class SandboxBackend:
         self.agent_stopped = False
         self.cli_internet = False
         self.cli_web_search = False
+        self.agent_tasks: int | None = None
         self.vm_context = vm_user is not None
         self._reserved = reserved
         self._desktop = desktop
@@ -808,8 +824,9 @@ class SandboxBackend:
         self.agent_stopped = True
 
     def stop_agent_processes(self) -> None:
-        """Kill every process the agent's user runs, then check that none is left
-        (:func:`deepgym._pid_namespace.verify_empty`, for up to :data:`_STOP_WAIT_S`).
+        """Kill every process the agent's user runs, check that none is left
+        (:func:`deepgym._pid_namespace.verify_empty`, for up to :data:`_STOP_WAIT_S`), then
+        remove what it left in shared memory (:func:`deepgym._shared_memory.release`).
 
         One ``kill -9 -1`` as that user reaches all of them at once, so none forks past it
         (as in :meth:`archive_workdir`). Unlike :meth:`stop_agent` it needs no PID namespace,
@@ -819,17 +836,19 @@ class SandboxBackend:
             VerifierError: If the agent runs as root (a Harbor image account): its
                 ``kill -9 -1`` would end every process in the sandbox, so nothing runs and
                 the episode has no verdict (see :func:`failure_result`).
-            SandboxError: If a process of the agent's user still runs after it.
+            SandboxError: If a process of the agent's user still runs after it, or what it
+                left in shared memory can't be removed.
         """
         if self._agent_uid <= 0:
             raise VerifierError('Refusing to stop the agent: it runs as root')
-        verify = _standalone(
-            '_pid_namespace.py', 'verify_empty', str(self._agent_uid), str(_STOP_WAIT_S)
-        )
+        uid = str(self._agent_uid)
+        verify = _standalone('_pid_namespace.py', 'verify_empty', uid, str(_STOP_WAIT_S))
+        release = _standalone('_shared_memory.py', uid)
         _checked(
             'Stopping the agent processes',
             self.exec_trusted(
-                f"{self._agent_drop} sh -c 'kill -9 -1' >/dev/null 2>&1; {verify}", 30
+                f"{self._agent_drop} sh -c 'kill -9 -1' >/dev/null 2>&1; {verify} && {release}",
+                30,
             ),
         )
 
@@ -863,12 +882,17 @@ class SandboxBackend:
     def exec(
         self, command: str, timeout: int, env: dict[str, str] | None = None, *, offline: bool = True
     ) -> ExecResult:
-        """Run *command* as the session user with the selected network.
+        """Run *command* as the session user with the selected network, with at most
+        :attr:`agent_tasks` processes and threads of that user at once, if set (see
+        :data:`AGENT_TASKS`). The agent lowers its own limit, so neither the command nor
+        anything it starts can raise it again.
 
         Raises:
             TimeoutError: If the command exceeds *timeout* seconds.
         """
         prefix = self._offline if offline else ''
+        if self.agent_tasks is not None:  # a cap that can't be set runs nothing
+            command = f'ulimit -u {self.agent_tasks} || exit 125\n{command}'
         return self._sandbox.exec(
             f'{prefix}{self._as_agent_in_workdir} bash -c {shlex.quote(command)}',
             cwd=self._workdir,
@@ -1188,7 +1212,8 @@ class SandboxBackend:
         Raises:
             TimeoutError: If the verifier exceeds *timeout* seconds.
             SandboxError: If the sandbox stopped (see :class:`~deepgym.sandboxes.Sandbox`).
-            VerifierUploadError: If the provider fails to take the verifier's code.
+            VerifierUploadError: If the provider fails to take the verifier's code, or the
+                verifier didn't start with too little room left to (see :mod:`deepgym._room`).
         """
         script = f'{_VERIFIER_DIR}/{uuid4().hex}.py'
         command, marker = wrap_stderr(
@@ -1212,6 +1237,10 @@ class SandboxBackend:
             env=self._clear,
             timeout=timeout + DEADLINE_GRACE_S,
         )
+        # No marker: the wrapper stopped before the verifier ran, as when it can't make its
+        # temporary file (a root mktemp, see wrap_stderr) on a full disk.
+        if marker not in done.output and (short := self._out_of_room()):
+            raise VerifierUploadError(f'Could not start the verifier: {short}: {done.output}')
         return VerifierOutput(done.exit_code, *split_wrapped_output(done.output, marker))
 
     def write_reply(self, content: bytes) -> str:
@@ -1238,7 +1267,22 @@ class SandboxBackend:
         except (SandboxDiedError, SandboxExpiredError):
             raise
         except Exception as exc:
+            if short := self._out_of_room():
+                # Not chained: the provider's error came from the full disk, not its fault.
+                raise VerifierUploadError(f'Could not upload {what}: {short}: {exc}') from None
             raise VerifierUploadError(f'Could not upload {what}: {exc}') from exc
+
+    def _out_of_room(self) -> str:
+        """What the file systems the verifier writes to have left, as root counts it, for
+        each one below the solution runtime's floor (see :mod:`deepgym._room`); empty if
+        all have room, or if the sandbox can't say (the failure in hand then stands)."""
+        floors = (str(MIN_FREE_BYTES), str(MIN_FREE_INODES))
+        check = _standalone('_room.py', *floors, '/tmp', _VERIFIER_DIR)
+        try:
+            measured = self.exec_trusted(check, 30)
+        except Exception:
+            return ''
+        return measured.output.strip() if measured.exit_code == 0 else ''
 
     def start_desktop(self) -> None:
         """Start the desktop with its session and apps running as the agent, offline.
@@ -1426,6 +1470,7 @@ class Session:
         self._backend = backend
         if isinstance(backend, SandboxBackend):
             backend.cli_web_search = env.cli_web_search
+            backend.agent_tasks = AGENT_TASKS if env.stop_agent_before_grading else None
         self._trajectory = Trajectory(step_verified=bool(env.step_verifier_code))
         self._obs: Observation | None = None
         self._step = 0

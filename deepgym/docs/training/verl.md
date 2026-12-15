@@ -165,6 +165,10 @@ is scored:
   `solution_timeout`.
 - A rollout where the model never calls the tool scores 0.
 
+One known case still turns the policy's doing into a missing verdict: a policy that uses
+up the sandbox's memory during a step can make the provider fail, and that episode gets no
+verdict. This was not tried live. Watch the missing-verdict share the loop reports below.
+
 For every block of 100 episodes, the loop reports missing verdicts by initial prompt
 length in tokens. An outage can make a long episode look short if length is measured
 in completed turns. The prompt is available before the outage, although a short

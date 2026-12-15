@@ -161,8 +161,9 @@ def stop(directory: Path) -> None:
     (directory / 'stopped').touch()
 
 
-if __name__ == '__main__':
-    operation, path, *arguments = sys.argv[1:]
+def main(argv: list[str]) -> None:
+    """Run the operation *argv* names, with its arguments, as the command line does."""
+    operation, path, *arguments = argv
     if operation == 'keep':
         keep(Path(path))
     elif operation == 'create':
@@ -173,3 +174,7 @@ if __name__ == '__main__':
         verify_empty(int(path), float(arguments[0]))
     else:
         raise ValueError('Unknown namespace operation')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

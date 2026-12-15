@@ -136,6 +136,11 @@ SCENARIOS = {
     'setup_fails_first': (f'open("/nonexistent/cases.json").read()\n{_CALL}', GOOD, 'no_verdict'),
     'crash_before_the_solution_runs': (_PRINT_THEN_CRASH, GOOD, 'no_verdict'),
 }
+# A session's final verifier runs once the agent has acted, and the agent shares the disk:
+# a full disk is its judged 0 there (see Session.score).
+FINAL_VERIFIER_OUTCOMES = {
+    'disk_full_before_the_solution_runs': 'judged_zero:policy_sandbox_failure',
+}
 # (verifier shape, Environment.verifier_mode): each shape named, and found by auto detection.
 SHAPES = [
     ('script', 'script'),
@@ -411,6 +416,7 @@ def _skip_unless_it_loads_code(session: Session, expected: str) -> None:
 @pytest.mark.parametrize('scenario', sorted(SCENARIOS))
 def test_final_verifiers_attribute_failures_alike(mode: str, scenario: str) -> None:
     statements, agent_code, expected = SCENARIOS[scenario]
+    expected = FINAL_VERIFIER_OUTCOMES.get(scenario, expected)
     env = _session_env(agent_code, final_verifier_code=_session_verifier(statements))
 
     with DeepGym(mode=mode).session(env) as session:

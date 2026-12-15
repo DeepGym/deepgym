@@ -283,6 +283,15 @@ class SessionBackend(Protocol):
         write, and return the file's path."""
         ...
 
+    def stop_agent_processes(self) -> None:
+        """Kill every process the agent left running, before a final verifier that grades
+        only its files (see ``MultiTurnEnvironment.stop_agent_before_grading``).
+
+        Raises:
+            SandboxError: If one may still be running.
+        """
+        ...
+
     def start_desktop(self) -> None:
         """Start the desktop so GUI actions and screenshots work."""
         ...
@@ -455,10 +464,16 @@ class LocalBackend:
         """Return :data:`LOCAL_IMAGE`: there is no image."""
         return LOCAL_IMAGE
 
-    def close(self) -> None:
-        """Kill leftover background processes and delete the temp directory."""
+    def stop_agent_processes(self) -> None:
+        """Kill the process group of every command run here, the agent's background
+        processes with it. One that left its group (setsid) survives: nothing is isolated
+        here."""
         for group in self._groups:
             kill_group(group)
+
+    def close(self) -> None:
+        """Kill leftover background processes and delete the temp directory."""
+        self.stop_agent_processes()
         shutil.rmtree(self._dir, ignore_errors=True)
         shutil.rmtree(self._runtime.parent, ignore_errors=True)
 
@@ -506,6 +521,12 @@ _SEALED_PATH_CHECK = Path(sealed_path.__file__).read_text(encoding='utf-8')
 
 
 _ArtifactPaths = Sequence[tuple[str, Sequence[str]]]
+
+
+_STOP_WAIT_S = 5
+"""Seconds :meth:`SandboxBackend.stop_agent_processes` waits for the agent's killed
+processes to be gone: the kernel ends one within milliseconds of the kill, so only a
+stuck process is still there after it."""
 
 
 def _standalone(helper: str, *args: str) -> str:
@@ -785,6 +806,32 @@ class SandboxBackend:
             self.exec_trusted(f'python3 -I {directory}/control.py stop {directory}', 30),
         )
         self.agent_stopped = True
+
+    def stop_agent_processes(self) -> None:
+        """Kill every process the agent's user runs, then check that none is left
+        (:func:`deepgym._pid_namespace.verify_empty`, for up to :data:`_STOP_WAIT_S`).
+
+        One ``kill -9 -1`` as that user reaches all of them at once, so none forks past it
+        (as in :meth:`archive_workdir`). Unlike :meth:`stop_agent` it needs no PID namespace,
+        so it works where the provider blocks the network itself (E2B).
+
+        Raises:
+            VerifierError: If the agent runs as root (a Harbor image account): its
+                ``kill -9 -1`` would end every process in the sandbox, so nothing runs and
+                the episode has no verdict (see :func:`failure_result`).
+            SandboxError: If a process of the agent's user still runs after it.
+        """
+        if self._agent_uid <= 0:
+            raise VerifierError('Refusing to stop the agent: it runs as root')
+        verify = _standalone(
+            '_pid_namespace.py', 'verify_empty', str(self._agent_uid), str(_STOP_WAIT_S)
+        )
+        _checked(
+            'Stopping the agent processes',
+            self.exec_trusted(
+                f"{self._agent_drop} sh -c 'kill -9 -1' >/dev/null 2>&1; {verify}", 30
+            ),
+        )
 
     def _make_offline_namespace(self) -> None:
         """Make a loopback-only network namespace and bind-mount it at ``_NETNS``.
@@ -1818,6 +1865,15 @@ class Session:
         sandbox that dies and a timeout whose output was lost have no verdict, as before any
         action. A ``done`` action is an action, also when it carries the reply.
 
+        With the environment's ``stop_agent_before_grading``, every process the agent left
+        running is killed before the verifier runs (see
+        :meth:`SessionBackend.stop_agent_processes`). A stop that fails is the agent's judged
+        0 once it has acted, unless the provider or the network failed (see
+        :func:`failure_result`); before, it has no verdict. A verifier that finds the disk
+        full (``sandbox_full``) is the agent's judged 0 the same way: the agent shares that
+        disk and may have filled it. Any other failure to start the agent's code there stays
+        the machine's (``sandbox_error``), with no verdict.
+
         Every tool write sent may still change the app after its response (a queued job, a
         write whose runner was stopped), so the environment's ``root_tool_settle`` settles
         them first. If it can't (none declared, or it fails), the episode gets no verdict
@@ -1856,6 +1912,11 @@ class Session:
             return _unsettled_result(unsettled, self._unsettled, self.sandbox_id)
         start = time.perf_counter()
         acted = self._acted
+        if self._env.stop_agent_before_grading:
+            try:
+                self._backend.stop_agent_processes()
+            except Exception as exc:
+                return self._failure(exc) if acted else error_result(exc, self.sandbox_id)
         mark = uuid4().hex
         try:
             code = self._env.final_verifier_code
@@ -1890,6 +1951,9 @@ class Session:
             if not consulted or _launch_failed(stdout):
                 raise
             result = _failed_after_reading(exc, elapsed_ms, self.sandbox_id, stderr)
+        if acted and result.error_type == 'sandbox_full':
+            # The disk the verifier's runs write to is the agent's too (see SandboxFullError).
+            return self._failure(SandboxError(f'{result.error_type}: {result.output}'))
         if consulted and not result.has_verdict and result.error_type != 'sandbox_error':
             detail = VerifierError(f'{result.error_type}: {result.output}')
             return _failed_after_reading(detail, elapsed_ms, self.sandbox_id, stderr)

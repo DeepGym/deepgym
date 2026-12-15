@@ -72,6 +72,11 @@ NO_VERDICT_REASONS: dict[str, str] = {
         'The sandbox failed (it died, was evicted or could not run the code), so the verifier '
         'could not judge the episode.'
     ),
+    'sandbox_full': (
+        'The sandbox had too little free disk space or inodes left to start the code under '
+        'test before the agent acted (or in a run with no agent), so the verifier could not '
+        'judge the episode.'
+    ),
     'unsettled_write': (
         "The app might still apply changes the agent's tools asked for, and the environment "
         'could not confirm they were done, so the verifier did not run.'

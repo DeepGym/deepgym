@@ -711,6 +711,12 @@ class MultiTurnEnvironment(BaseModel):
     final_verifier_code: str = ''
     """Verifier run at the end to compute final score."""
 
+    stop_agent_before_grading: bool = Field(default=False, strict=True)
+    """Kill every process the agent left running before the final verifier, so none can
+    change what it grades or starve it. For a Linux env graded only on files the agent wrote:
+    :func:`deepgym.session_env.as_session_env` sets it. Leave it off when the verifier grades
+    a service the agent started. See :meth:`deepgym.session.Session.score`."""
+
     max_steps: int | None = Field(default=None, ge=1)
     """Steps after which the episode ends; None (the default) sets no limit, so an agent's
     run is bounded only by what its caller sets (its ``Budget``). An episode that ends at

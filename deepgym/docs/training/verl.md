@@ -97,6 +97,9 @@ tools:
     config: {type: native, environment: signup_form, mode: daytona}
 ```
 
+- Add `reward: passed` to an entry to pay 1.0 only when the final verifier passes and
+  0.0 otherwise, so partial credit, such as a stub that passes some tests, earns nothing.
+  `reward_extra_info.score` keeps the verifier's own score. The default is that score.
 - The loop setting applies to validation too. For the configuration above, set
   `agent_name: deepgym_train` on training rows and `agent_name: deepgym_validation`
   on validation rows. The validation loop lets the model recover and still records
@@ -109,6 +112,15 @@ tools:
   `action_type` on every call.
 - Pick the environment and variant per row with
   `extra_info.tools_kwargs.computer.create_kwargs: {environment: todo_list, variant: 3}`.
+- A function-style coding env, such as an MBPP, EvalPlus or BigCodeBench import, runs as a
+  shell episode: the agent writes `solution.py` in its work directory, and the env's own
+  verifier grades it there (`deepgym.session_env.as_session_env`). The env's time limit
+  bounds each command and the final verifier. Every process the agent left running is
+  killed before that verifier runs, so none can change the answer or starve the verifier,
+  and a disk the agent filled is its 0. The image needs sudo: without it the verifier
+  can't load the answer (`deepgym_solution` is missing in sessions), so every episode
+  gets no verdict and is kept out of training, and the loop warns for every 100 samples
+  in which more than 5% got none.
 - verl cuts tool output to 256 characters by default; raise
   `actor_rollout_ref.rollout.multi_turn.max_tool_response_length` for shell output.
 - `mode: local` runs the model's commands on the training host; use a sandbox mode for

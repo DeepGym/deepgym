@@ -39,8 +39,9 @@ Every outcome of a solution call gets exactly one classification:
   disk or inodes, an isolation launcher that can't start code), or the runtime can't
   launch or hand-shake before then. That raises :class:`LaunchError`, which a verifier
   lets propagate (it isn't an ``Exception``); the crash guard then ends the run with no
-  verdict. Provider and transport failures, and the verifier's own setup failing before
-  it starts the solution, are no verdict outside this file.
+  verdict. A full disk is :class:`SandboxFullError`, which a session charges to an agent
+  that has acted. Provider and transport failures, and the verifier's own setup failing
+  before it starts the solution, are no verdict outside this file.
 * Anything else, once solution code has run (see :func:`consulted`): solution fault.
 
 So a solution can't dodge its score by breaking the verifier. Load test data before
@@ -128,6 +129,16 @@ class LaunchError(BaseException):
     ``Exception``, so a verifier's ``except Exception`` can't turn it into a score. Once
     solution code has run, the same failure is a :class:`SolutionError` (see the module
     docstring).
+    """
+
+
+class SandboxFullError(LaunchError):
+    """Raise when the disk where runs write has too little free space or inodes left, before
+    any solution code has run.
+
+    In a fresh sandbox that is the machine's failure, as any :class:`LaunchError` is. A
+    session's agent shares the disk, so once it has acted it may have filled it: the
+    session then scores it 0 (see ``deepgym.session.Session.score``).
     """
 
 
@@ -566,11 +577,14 @@ def _launching() -> Iterator[None]:
     """Turn the judge's own errors while starting the solution into :func:`_launch_failure`.
 
     That is OS and subprocess errors and RuntimeError (a thread that can't start); no
-    solution code runs inside.
+    solution code runs inside. A write that finds the disk full (ENOSPC, for want of space
+    or inodes) before any solution code has run is :class:`SandboxFullError`.
     """
     try:
         yield
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        if not _consulted and getattr(exc, 'errno', None) == errno.ENOSPC:
+            raise SandboxFullError(str(exc)) from exc
         raise _launch_failure(str(exc)) from exc
 
 
@@ -583,7 +597,8 @@ def _preflight() -> None:
     so a failure is the sandbox's; exhaustion after this is the solution's.
 
     Raises:
-        OSError: If space is short or the launcher can't start code.
+        SandboxFullError: If space or inodes are short.
+        OSError: If the launcher can't start code.
         subprocess.TimeoutExpired: If the launcher doesn't finish in time.
     """
     global _preflight_passed
@@ -594,7 +609,7 @@ def _preflight() -> None:
     free_bytes = disk.f_bavail * disk.f_frsize
     # A file system that reports no inode counts at all (f_files 0) has no inode limit.
     if free_bytes < _MIN_FREE_BYTES or (disk.f_files and disk.f_favail < _MIN_FREE_INODES):
-        raise OSError(f'only {free_bytes} bytes and {disk.f_favail} inodes free')
+        raise SandboxFullError(f'only {free_bytes} bytes and {disk.f_favail} inodes free')
     probe = subprocess.run(
         _launch_argv([_python(), '-I', '-S', '-c', 'pass'], workdir),
         cwd=workdir,

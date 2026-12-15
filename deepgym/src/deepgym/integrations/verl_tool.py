@@ -29,7 +29,9 @@ failed in it), comes back as tool-error text and ends the episode (see
 :meth:`deepgym.session.Session.step`) with a 0, ``error_type`` ``policy_sandbox_failure``,
 as does a sandbox that dies under the final verifier; a verifier that times out after
 reading the policy's output scores 0 with ``solution_timeout``. A rollout where the model
-never called the tool scores 0.0.
+never called the tool scores 0.0. With ``reward: passed`` the reward is 1.0 when the
+final verifier passes and 0.0 otherwise, so partial credit (a stub that passes some
+tests) earns nothing; ``reward_extra_info`` keeps the verifier's own score.
 The share of rollouts kept out is watched (:class:`~deepgym.integrations.reward.MaskedRate`).
 
 Agent loop config (``actor_rollout_ref.rollout.agent.agent_loop_config_path``)::
@@ -66,7 +68,7 @@ import logging
 import threading
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -85,6 +87,7 @@ from deepgym.models import Action, ActionType, MultiTurnEnvironment, Observation
 from deepgym.registry import load_environment
 from deepgym.sandbox import error_result
 from deepgym.session import Session, failure_result
+from deepgym.session_env import as_session_env
 
 logger = logging.getLogger(__name__)
 
@@ -238,7 +241,7 @@ class DeepGymSessionTool(BaseTool):
         try:
             if episode not in self._envs:
                 name, variant = self._specs[episode]
-                self._envs[episode] = load_environment(name, variant=variant)
+                self._envs[episode] = as_session_env(load_environment(name, variant=variant))
             env = self._envs[episode]
         except Exception as exc:
             self._failed[episode] = _no_verdict(exc)
@@ -364,11 +367,20 @@ class DeepGymSessionTool(BaseTool):
 class DeepGymAgentLoop(ToolAgentLoop):
     """ToolAgentLoop where each rollout keeps one DeepGym sandbox and is scored by its verifier."""
 
-    def __init__(self, *args: Any, end_on_invalid_action: bool = False, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        end_on_invalid_action: bool = False,
+        reward: Literal['score', 'passed'] = 'score',
+        **kwargs: Any,
+    ) -> None:
         super().__init__(*args, **kwargs)
         if not isinstance(end_on_invalid_action, bool):
             raise ValueError('end_on_invalid_action must be a boolean')
+        if reward not in ('score', 'passed'):
+            raise ValueError("reward must be 'score' or 'passed'")
         self.end_on_invalid_action = end_on_invalid_action
+        self.reward = reward
 
     async def _call_tool(
         self, tool_call: FunctionCall, tools_kwargs: dict[str, Any], agent_data: AgentData
@@ -432,10 +444,12 @@ class DeepGymAgentLoop(ToolAgentLoop):
         failed = [result for result in results if not result.has_verdict]
         # verl returns the original prompt IDs even if an outage cut the episode short.
         _MASKED.record(masked=bool(failed), length=len(output.prompt_ids))
-        output.reward_score = sum((result.score for result in results), 0.0)
+        score = sum((result.score for result in results), 0.0)
+        passed = bool(results) and all(result.passed for result in results)
+        output.reward_score = float(passed) if self.reward == 'passed' else score
         output.extra_fields['reward_extra_info'] = reward_metrics(
-            output.reward_score,
-            bool(results) and all(result.passed for result in results),
+            score,
+            passed,
             error=bool(failed),
             invalid_actions=rejections.count,
         )

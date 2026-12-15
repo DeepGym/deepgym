@@ -2,6 +2,7 @@
 
 import json
 import signal
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -191,3 +192,49 @@ def test_root_uid_is_rejected_before_any_signal(kernel: KernelModel, operation: 
             _pid_namespace.stop(kernel.directory)
     assert kernel.signals == []
     assert 'open_pidfd' not in kernel.events
+
+
+class _Clock:
+    """Stand-in for the time module: sleeping moves the clock on, then runs *on_sleep*."""
+
+    def __init__(self, on_sleep: Callable[[], object]) -> None:
+        self.now = 0.0
+        self._on_sleep = on_sleep
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self._on_sleep()
+
+
+def test_the_wait_lets_a_killed_process_go(
+    kernel: KernelModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kernel.add(950, 996, contained=False)
+    gone = _Clock(lambda: (kernel.proc / '950' / 'status').unlink(missing_ok=True))
+    monkeypatch.setattr(_pid_namespace, 'time', gone)
+
+    _pid_namespace.verify_empty(996, wait_s=5)
+
+    assert kernel.events.count('enumerate') == 2
+
+
+def test_a_process_that_outlives_the_wait_fails_closed(
+    kernel: KernelModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kernel.add(950, 996, contained=False)
+    clock = _Clock(lambda: None)
+    monkeypatch.setattr(_pid_namespace, 'time', clock)
+
+    with pytest.raises(RuntimeError, match='survived'):
+        _pid_namespace.verify_empty(996, wait_s=5)
+    assert clock.now >= 5
+
+
+def test_a_zombie_is_not_a_survivor(kernel: KernelModel) -> None:
+    (kernel.proc / '950').mkdir()
+    (kernel.proc / '950' / 'status').write_text('Uid:\t996\t996\t996\t996\nState:\tZ (zombie)\n')
+
+    _pid_namespace.verify_empty(996)

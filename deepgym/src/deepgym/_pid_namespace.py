@@ -94,14 +94,30 @@ def create(directory: Path, uid: int) -> None:
         raise
 
 
-def verify_empty(uid: int) -> None:
-    """Refuse live agent survivors after the kernel has destroyed their PID namespace.
+def verify_empty(uid: int, wait_s: float = 0.0) -> None:
+    """Refuse live agent survivors once the agent's processes were killed.
 
-    This scan is a postcondition, never the mechanism used to terminate processes.
-    All unprivileged creation paths must enter the now-dead namespace first.
+    This scan is a postcondition, never the mechanism used to terminate processes. After
+    a PID namespace teardown, all unprivileged creation paths must enter the now-dead
+    namespace first. After a ``kill -9 -1`` run as the agent (a session without a
+    namespace, see ``SandboxBackend.stop_agent_processes``), *wait_s* gives the kernel
+    time to deliver the kills; 0 looks once.
+
+    Raises:
+        ValueError: If *uid* is root's.
+        RuntimeError: If a process of *uid* other than a zombie still runs.
     """
     if uid <= 0:
         raise ValueError('Refusing to inspect root as an agent')
+    deadline = time.monotonic() + wait_s
+    while _runs_as(uid):
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Agent process survived its stop; grading is unsafe')
+        time.sleep(0.1)
+
+
+def _runs_as(uid: int) -> bool:
+    """Whether a process of *uid* other than a zombie still runs."""
     for entry in Path('/proc').iterdir():
         if not entry.name.isdecimal():
             continue
@@ -114,7 +130,8 @@ def verify_empty(uid: int) -> None:
         except (FileNotFoundError, ProcessLookupError):
             continue
         if int(fields['Uid'].split()[0]) == uid and not fields['State'].strip().startswith('Z'):
-            raise RuntimeError('Agent process survived PID namespace teardown; grading is unsafe')
+            return True
+    return False
 
 
 def stop(directory: Path) -> None:
@@ -152,5 +169,7 @@ if __name__ == '__main__':
         create(Path(path), int(arguments[0]))
     elif operation == 'stop':
         stop(Path(path))
+    elif operation == 'verify_empty':
+        verify_empty(int(path), float(arguments[0]))
     else:
         raise ValueError('Unknown namespace operation')

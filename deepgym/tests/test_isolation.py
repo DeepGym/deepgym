@@ -1396,7 +1396,7 @@ def test_a_verifier_formatting_its_own_traceback_is_not_reading_the_policys_outp
 
 @pytest.mark.parametrize('solution_ran', [False, True], ids=['before', 'after_the_solution_ran'])
 def test_a_full_disk_while_preparing_a_run(tmp_path: Path, solution_ran: bool) -> None:
-    """Before any solution code runs, a full disk is the sandbox's (a LaunchError: no
+    """Before any solution code runs, a full disk is the sandbox's (a SandboxFullError: no
     verdict); once the solution has run, it may have filled it: a SolutionError."""
     from deepgym.judge import RUNTIME_SOURCE
 
@@ -1422,7 +1422,7 @@ def test_a_full_disk_while_preparing_a_run(tmp_path: Path, solution_ran: bool) -
         assert run.returncode == 0 and 'solution fault: could not start' in run.stdout
     else:
         assert run.returncode == 2, run.stdout + run.stderr
-        assert json.loads(run.stdout.splitlines()[-1])['error_type'] == 'sandbox_error'
+        assert json.loads(run.stdout.splitlines()[-1])['error_type'] == 'sandbox_full'
 
 
 def test_root_loopback_bootstrap_ignores_modules_planted_in_cwd_or_env(tmp_path) -> None:

@@ -171,7 +171,8 @@ if __name__ == "__main__":
 # from handling it, so it is the policy's failure: a judged 0 (exit 1; error_type
 # solution_timeout when the solution ran out of time, else solution_error), or a solution
 # could dodge its score by breaking the verifier. Before that, it is the verifier's own
-# failure, or the machine's (a LaunchError: sandbox_error): no verdict (exit 2). Either way
+# failure, or the machine's (a LaunchError: sandbox_error, or sandbox_full for a full disk,
+# which a session charges to an agent that has acted): no verdict (exit 2). Either way
 # the hook prints the last protocol line. SystemExit raised from an excepthook still runs
 # atexit handlers; a deliberate sys.exit() never reaches it.
 _CRASH_GUARD = '''\
@@ -290,6 +291,7 @@ def _dg_crashed(kind, value, tb):
     trace = "".join(_dg_traceback.format_exception(kind, value, tb))
     runtime = _dg_sys.modules.get("deepgym_solution")
     launch = runtime is not None and issubclass(kind, runtime.LaunchError)
+    full = launch and issubclass(kind, runtime.SandboxFullError)
     if _dg_consulted() and not launch:
         details = f"The verifier crashed handling the solution: {kind.__name__}: {value}"
         timeout = runtime is not None and isinstance(value, runtime.SolutionTimeoutError)
@@ -299,6 +301,7 @@ def _dg_crashed(kind, value, tb):
         error_type = (
             "import_error" if issubclass(kind, ImportError)
             else "timeout" if issubclass(kind, TimeoutError)
+            else "sandbox_full" if full
             else "sandbox_error" if launch
             else "runtime_error"
         )
@@ -383,14 +386,7 @@ def wrap_verifier(user_code: str) -> str:
         content = open(solution_path).read()
         return 1.0 if "def sort" in content else 0.0
     """
-    future, body = split_future_imports(user_code)
-    return guard_crashes(
-        _BODY_TEMPLATE.format(
-            future=future,
-            body=textwrap.indent(body.rstrip() or 'pass', '    '),
-            report=_REPORT,
-        )
-    )
+    return guard_crashes(render_verifier(user_code, 'body'))
 
 
 def guard_crashes(source: str, prelude: str = '') -> str:
@@ -405,14 +401,26 @@ def guard_crashes(source: str, prelude: str = '') -> str:
     return f'{future}{_CRASH_GUARD}{prelude}{rest}'
 
 
+def render_verifier(source: str, mode: VerifierMode = 'auto') -> str:
+    """Return *source* as a script in the given (or detected) mode, without the crash guard.
+
+    For a caller that installs the guard itself, as a session does for its verifiers. The
+    script reads the answer's path from its first argument.
+    """
+    resolved = detect_verifier_mode(source) if mode == 'auto' else mode
+    if resolved == 'body':
+        future, body = split_future_imports(source)
+        return _BODY_TEMPLATE.format(
+            future=future, body=textwrap.indent(body.rstrip() or 'pass', '    '), report=_REPORT
+        )
+    if resolved == 'verify_function':
+        return _VERIFY_FUNCTION_TEMPLATE.format(source=source.rstrip(), report=_REPORT)
+    return source
+
+
 def prepare_verifier(source: str, mode: VerifierMode = 'auto') -> str:
     """Return a runnable verifier script for *source* in the given (or detected) mode.
 
     Every shape gets :func:`guard_crashes`, so a crash never keeps a printed score.
     """
-    resolved = detect_verifier_mode(source) if mode == 'auto' else mode
-    if resolved == 'body':
-        return wrap_verifier(source)
-    if resolved == 'verify_function':
-        source = _VERIFY_FUNCTION_TEMPLATE.format(source=source.rstrip(), report=_REPORT)
-    return guard_crashes(source)
+    return guard_crashes(render_verifier(source, mode))

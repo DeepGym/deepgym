@@ -1,0 +1,30 @@
+# actor_rollout_ref.rollout.multi_turn.tool_config_path
+# One sandbox per rollout. Each row names its environment in
+# extra_info.tools_kwargs.computer.create_kwargs, so no default environment is set here.
+# The schema offers only the actions a coding episode needs.
+tools:
+  - class_name: deepgym.integrations.verl_tool.DeepGymSessionTool
+    config:
+      type: native
+      mode: e2b
+    tool_schema:
+      type: function
+      function:
+        name: computer
+        description: >-
+          Act in a Linux shell sandbox. Call with action_type "done" when the task is
+          complete.
+        parameters:
+          type: object
+          properties:
+            action_type:
+              type: string
+              enum: [bash, write_file, done]
+              description: What to do.
+            content:
+              type: string
+              description: The shell command for bash, or the file contents for write_file.
+            path:
+              type: string
+              description: Relative path for write_file.
+          required: [action_type]

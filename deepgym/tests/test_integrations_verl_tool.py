@@ -49,15 +49,16 @@ class _ToolResponse:
 
 
 class _Schema:
-    def __init__(self, **kwargs: object) -> None:
+    def __init__(self, **kwargs: Any) -> None:
         self.data = kwargs
+        self.function = types.SimpleNamespace(**kwargs['function'])
 
 
 class _BaseTool:
     def __init__(self, config: dict, tool_schema: _Schema) -> None:
         self.config = config
         self.tool_schema = tool_schema
-        self.name = 'computer'
+        self.name = tool_schema.function.name  # as verl's BaseTool: the schema names the tool
 
 
 class _ToolAgentLoop:
@@ -104,11 +105,11 @@ class _ToolAgentLoop:
         """As verl's _call_tool: a tool exception becomes text for the model."""
         tool, instance_id = self.tools[call.name], None
         try:
-            create_kwargs = tools_kwargs.get('computer', {}).get('create_kwargs', {})
+            create_kwargs = tools_kwargs.get(call.name, {}).get('create_kwargs', {})
             instance_id, _ = await tool.create(create_kwargs=create_kwargs)
             return await tool.execute(instance_id, json.loads(call.arguments), agent_data=data)
         except Exception as exc:
-            return _ToolResponse(text=f"Error executing tool 'computer': {exc}"), 0.0, {}
+            return _ToolResponse(text=f"Error executing tool '{call.name}': {exc}"), 0.0, {}
         finally:
             if instance_id:
                 await tool.release(instance_id)

@@ -1,0 +1,12 @@
+# actor_rollout_ref.rollout.agent.agent_loop_config_path
+# Each row picks its loop by agent_name. Both pay 1.0 only when every hidden test passes.
+# Training ends an episode at its first invalid action with a judged 0; validation lets the
+# model recover and counts the invalid action.
+- name: deepgym_train
+  _target_: deepgym.integrations.verl_tool.DeepGymAgentLoop
+  end_on_invalid_action: true
+  reward: passed
+- name: deepgym_validation
+  _target_: deepgym.integrations.verl_tool.DeepGymAgentLoop
+  end_on_invalid_action: false
+  reward: passed

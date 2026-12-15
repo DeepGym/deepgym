@@ -121,6 +121,8 @@ tools:
   can't load the answer (`deepgym_solution` is missing in sessions), so every episode
   gets no verdict and is kept out of training, and the loop warns for every 100 samples
   in which more than 5% got none.
+  [`examples/verl_grpo`](../../examples/verl_grpo/README.md) sets up GRPO on these envs
+  for one GPU: the rows, both configs and a launch script.
 - verl cuts tool output to 256 characters by default; raise
   `actor_rollout_ref.rollout.multi_turn.max_tool_response_length` for shell output.
 - `mode: local` runs the model's commands on the training host; use a sandbox mode for

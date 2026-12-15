@@ -1,25 +1,31 @@
-"""The host files a build agent's commands may not read: logins, keys, the home folder's entries.
+"""What a build agent's commands may read: the build's own files and the programs it runs.
 
-Neither CLI's sandbox limits reads by itself, so a command could read any file the user can,
-such as a login in ``~/.codex`` or a key in ``~/.ssh``. Both CLIs' sandboxes deny each path
-here. What the build runs on stays readable.
+Each CLI's sandbox denies every read, then allows back only these paths: the workspace, a
+local source and its history copy, the build's launchers, this Python and the ``deepgym``
+package, the programs the launchers start, the certificate files the CLI gets, and the
+system's folders a process needs to start (Codex keeps its own list of those). Codex also
+gets the folder of a virtual environment's Python, and the folder that holds the Python's
+installation when it holds nothing but Python installations, when a link on the way to that
+Python is in them. The home folder, other users' homes, /Volumes, /tmp and the rest of /opt
+stay unreadable.
 """
 
+import json
 import os
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+import unicodedata
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from deepgym.cli_codex_login import codex_home
 from deepgym.factory.builder_credentials import TRUST
 from deepgym.factory.builder_path import programs
+from deepgym.factory.builder_system import selected_tools
+from deepgym.judge import sandbox_python
 
-# Where a home folder keeps logins and keys, denied whether they exist yet or not, also inside
-# an entry of the home folder that stays readable. The home folder itself, and the folders
-# above the workspace, cannot be denied whole: git checks each folder on its way to the
-# workspace, and a Python reached through a link in a denied folder does not start (Codex
-# 0.177.1, macOS).
+# Where a home folder keeps logins and keys. Each stays denied inside a readable path too, as
+# in a source that holds the home folder.
 SECRETS = (
     '.ssh',
     '.aws',
@@ -58,9 +64,15 @@ SECRETS = (
     '.boto',
     '.s3cfg',
 )
+# The most links Linux follows in one path (macOS follows 32): a link loop stops there.
+_MAX_LINKS = 40
+# The folder on macOS that every user may write in.
+_SHARED = Path('/Users/Shared')
+# What uv keeps in its folder of Pythons besides the Pythons (uv 0.11.9).
+_UV_OWN = frozenset({'.cache', '.gitignore', '.lock', '.temp'})
 
 
-def unreadable_paths(
+def readable_paths(
     workspace: Path,
     home: Path,
     source: str,
@@ -68,75 +80,191 @@ def unreadable_paths(
     binary: str,
     env: Mapping[str, str],
 ) -> tuple[Path, ...]:
-    """Return the paths a build's commands may not read, whether they exist yet or not.
+    """Return the paths a build's commands may read, besides the system's folders.
 
-    They are the :data:`SECRETS` in the host's home folder, the host Codex's home, the login
-    file the CLI gets in its *home*, and every other entry of the home folder (unless it is the
-    filesystem root) and of each folder between it and the workspace, as they are now. Those
-    entries keep what the build needs: the build's folder, this Python and its environment, the
-    folder that holds the ``deepgym`` package, the folder of each program the agent's launchers
-    start and of the CLI *binary*, the certificate files the CLI's environment *env* names, the
-    *history* copy and a local *source*. An entry that holds one of them stays readable whole.
-    A link there is denied where it leads, unless that holds or lies in one of them or is the
-    system's (see :func:`_system`). The login file of every other build in the builds folder
-    is a pattern, which each CLI's arguments write in its own way.
+    They are the *workspace*, a local *source* and the *history* copy, the launchers beside
+    the CLI's *home* and the git config in it, the folder that holds the ``deepgym`` package,
+    this Python's environment and the Python it was made from, each whole, and the Python
+    itself and the programs the launchers start as :func:`_installed` finds them, the CLI
+    *binary* or the npm package that holds it, macOS's developer tools when it has them, and
+    the certificate files the CLI's environment *env* names, which its commands get too. No
+    other folder Python imports from is readable, such as one that a .pth file of an editable
+    install or PYTHONPATH adds.
     """
-    host = _real(Path.home())
     local = None if urlsplit(source).scheme in {'http', 'https'} else Path(source)
-    needed = [
+    owned = [
         workspace,
-        home.parent,
+        home.parent / 'bin',
+        # Claude Code drops GIT_CONFIG_GLOBAL from its commands, so their git reads these.
+        home / '.gitconfig',
+        home / '.config' / 'git',
+        Path(__file__).parents[2],
+        *(Path(env[name]) for name in TRUST if env.get(name)),
+        *(path for path in (history, local) if path is not None),
+    ]
+    found = [
         Path(sys.prefix),
         Path(sys.base_prefix),
-        Path(__file__).parents[2],
-        # The folder that holds each program, a bin folder or not, both the one a launcher
-        # names it in and the one it is in once its links are followed.
-        *(
-            folder
-            for program in [*programs(binary).values(), binary]
-            for folder in (Path(program).parent, _real(Path(program)).parent)
-        ),
-        # The certificate files the CLI gets for a private CA, which its commands get too.
-        *(Path(env[name]) for name in TRUST if env.get(name)),
-        history,
-        local,
+        Path(sys.executable),
+        *map(Path, programs(binary).values()),
     ]
-    keep = [_real(path) for path in needed if path is not None]
+    cli = _package(_real(Path(binary)))
+    paths = [*map(_real, owned), *_installed(found), cli, *selected_tools()]
+    return tuple(dict.fromkeys(paths))
+
+
+def python_folders() -> tuple[Path, ...]:
+    """The folders a Codex build's commands read too, so that this Python can start itself
+    again by the name the launchers give it, :func:`~deepgym.judge.sandbox_python`, as
+    subprocess with sys.executable, multiprocessing and DeepGym's verifiers do: Codex follows a
+    link only in a folder they may read, and given the link's own path it allows where the link
+    leads, never the link (0.177.1). Two folders at most, each when a link on the way to that
+    name is in it: the folder of the name, a virtual environment's bin, and the folder that
+    holds the Python's installation, as uv's folder of Pythons, ~/.local/share/uv/python, holds
+    the link of each minor version, when it holds nothing but Python installations
+    (:func:`_pythons_only`). A link anywhere else opens nothing, nor does a folder
+    :func:`_may_open` refuses: there Python cannot start itself again, unless the build reads
+    that folder anyway."""
+    name = Path(sandbox_python())
+    allowed = {name.parent}
+    installations = _real(Path(sys.base_prefix)).parent
+    if _pythons_only(installations):
+        allowed.add(installations)
+    homes = _homes()
+    folders = (link.parent for link in _links(name))
+    return tuple(dict.fromkeys(f for f in folders if f in allowed and _may_open(f, homes)))
+
+
+def _pythons_only(folder: Path) -> bool:
+    """Whether *folder* holds Python installations alone: each of its entries, its links
+    followed, a folder with a bin/python3* in it, or one of the entries uv keeps beside its
+    Pythons and no link, as Codex follows a link in a folder it may read. Any other entry, or
+    a folder that cannot be listed, keeps *folder* closed."""
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return False
+    return all(_uv_own(entry) or _installation(_real(entry)) for entry in entries)
+
+
+def _uv_own(entry: Path) -> bool:
+    return entry.name in _UV_OWN and not entry.is_symlink()
+
+
+def _installation(path: Path) -> bool:
+    """Whether *path* is a Python installation: a folder with a bin/python3* in it."""
+    return any((path / 'bin').glob('python3*'))
+
+
+def _homes() -> set[Path]:
+    """The home folder this process runs with and each user's the system lists, their links
+    followed."""
+    import pwd  # not on Windows
+
+    listed = (Path(user.pw_dir) for user in pwd.getpwall())
+    return {_real(home) for home in (Path.home(), *listed) if home.is_absolute()}
+
+
+def _may_open(folder: Path, homes: Iterable[Path]) -> bool:
+    """Whether a build may read all of *folder*: never one of the *homes*, a folder at the top
+    of one or a folder that holds one, never /Users/Shared, a folder at the top of the file
+    system or the top folder of a disk, such as a disk image's in /Volumes."""
+    own = _fold(folder)
+    return (
+        len(folder.parts) > 2
+        and own != _fold(_SHARED)
+        and not os.path.ismount(folder)
+        and not any(home.is_relative_to(own) or own.parent == home for home in map(_fold, homes))
+    )
+
+
+def _fold(path: Path) -> Path:
+    """*path* as macOS's file system matches a name, whatever its case and Unicode form (a
+    canonical caseless match), so each spelling of a folder there compares as one. Elsewhere
+    *path* itself."""
+    if sys.platform != 'darwin':
+        return path
+    decomposed = unicodedata.normalize('NFD', str(path))
+    return Path(unicodedata.normalize('NFD', decomposed.casefold()))
+
+
+def unreadable_paths(home: Path) -> tuple[Path, ...]:
+    """The paths no command reads even inside a readable one, whether they exist yet or not:
+    the :data:`SECRETS` in the host's home folder, the host Codex's home and the login file the
+    CLI gets in its *home*."""
+    host = _real(Path.home())
     denied = [host / name for name in SECRETS] + [codex_home(os.environ), home / 'auth.json']
-    folders = [folder for folder in _real(workspace).parents if folder.is_relative_to(host)]
-    if not folders and host.is_dir():  # A workspace outside the home folder.
-        folders = [host]
-    for folder in folders:
-        if folder != folder.parent:  # Not the filesystem root, the HOME of some containers.
-            denied += _neighbors(folder, keep, host)
-    # Where a link leads, since a read reaches that path; each once, since Codex refuses a
-    # profile that names a path twice.
     return tuple(dict.fromkeys(map(_real, denied)))
 
 
-def _neighbors(folder: Path, keep: Sequence[Path], host: Path) -> Iterator[Path]:
-    """Each entry of *folder* that holds no *keep* path, and where each link in it leads unless
-    that holds or lies in one, or is the system's (outside the home folder *host*)."""
-    for entry in folder.iterdir():
-        target = _real(entry)
-        if any(path.is_relative_to(target) for path in keep):
-            continue
-        if entry.is_symlink() and (
-            _system(target, host) or any(target.is_relative_to(path) for path in keep)
-        ):
-            continue
-        yield target
+def _installed(paths: Iterable[Path]) -> Iterator[Path]:
+    """Each of *paths*, a program or the folder of one, as what starting it reads: each link on
+    the way to it, then where it is with its links followed, and for a Homebrew keg each keg
+    its receipt says it runs on. A link is its own entry alone, never its folder: Claude Code
+    follows it, and Codex, which follows a link only in a folder it may read, none, so a
+    launcher starts each program's real file. A link at the top, as /tmp is, is the system's."""
+    for path in paths:
+        yield from _links(path)
+        real = _real(path)
+        keg = _keg(real)
+        yield from _kegs(keg) if keg else [real]
 
 
-def _system(path: Path, host: Path) -> bool:
-    """Whether *path* is outside the home folder *host* and another user's, as /tmp and /etc
-    are: commands need them, for Claude Code's temporary files and the certificates."""
-    if not hasattr(os, 'getuid'):  # Windows: no owner to compare, so denied as before.
-        return False
+def _links(path: Path) -> Iterator[Path]:
+    """Each link met on the way to *path*, an absolute path, where it is met: in a folder whose
+    own links are followed. A link at the top, as /tmp is, is the system's and left out."""
+    folder, parts, hops = Path(path.anchor), list(path.parts[1:]), 0
+    while parts and hops < _MAX_LINKS:
+        name = parts.pop(0)
+        entry = folder / name
+        if name == '..':
+            folder = folder.parent
+        elif entry.is_symlink():
+            hops += 1
+            if folder != folder.parent:
+                yield entry
+            target = Path(os.readlink(entry))
+            folder = Path(target.anchor) if target.is_absolute() else folder
+            parts[:0] = target.parts[1:] if target.is_absolute() else target.parts
+        elif name != '.':
+            folder = entry
+
+
+def _keg(path: Path) -> Path | None:
+    """The Homebrew keg, ``<prefix>/Cellar/<name>/<version>``, that holds *path*, if one does."""
+    parts = path.parts
+    if 'Cellar' not in parts[:-2]:
+        return None
+    return Path(*parts[: parts.index('Cellar') + 3])
+
+
+def _kegs(keg: Path) -> Iterator[Path]:
+    """*keg*, then the prefix's ``opt`` folder of links and each keg the receipt names, found
+    by its link there: a receipt can name a version that was upgraded since."""
+    yield keg
     try:
-        return not path.is_relative_to(host) and path.stat().st_uid != os.getuid()
-    except OSError:  # Nothing there yet, or nothing the user may look at: denied.
-        return False
+        receipt = json.loads((keg / 'INSTALL_RECEIPT.json').read_text(encoding='utf-8'))
+        names = [entry['full_name'].rpartition('/')[2] for entry in receipt['runtime_dependencies']]
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return
+    links = keg.parents[2] / 'opt'
+    for name in names:
+        target = _real(links / name)
+        if _keg(target) == target:  # Never a folder above a keg, as a name such as .. reaches.
+            yield links
+            yield target
+
+
+def _package(path: Path) -> Path:
+    """The npm package that holds *path*, a CLI's script, else *path*: Codex puts the rg of
+    its package first on its commands' PATH (0.177.1)."""
+    for folder in path.parents:
+        holder = folder.parent
+        if holder.name == 'node_modules' or (
+            holder.name.startswith('@') and holder.parent.name == 'node_modules'
+        ):
+            return folder
+    return path
 
 
 def _real(path: Path) -> Path:

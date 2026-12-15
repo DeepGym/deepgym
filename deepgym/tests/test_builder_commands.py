@@ -117,7 +117,8 @@ def test_the_fetch_tries_http_and_refuses_every_other_protocol(tmp_path: Path) -
 
 
 def test_a_build_from_a_web_source_gets_these_rules_and_no_more(tmp_path: Path) -> None:
-    claude = sandbox_args('claude', _ORIGIN + _PATH, 'docker', None, True, tmp_path / 'home', ())
+    home = tmp_path / 'home'
+    claude = sandbox_args('claude', _ORIGIN + _PATH, 'docker', None, True, home, (), ())
     rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
     git = [rule for rule in rules if rule.startswith(f'Bash({git_prefix(None)} ')]
     assert len(git) == 4  # log, show, ls-tree and rev-parse, in the agent's own clone.

@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, get_args
@@ -20,6 +21,8 @@ from deepgym.factory.builder_git import DENIED, ENV, IDENTITY, allowed_git
 from deepgym.factory.builder_github import github_repository, pages_only
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_source import check_source as check_source
+from deepgym.factory.builder_system import system_paths
+from deepgym.factory.builder_temp import claude_temp
 
 AgentName = Literal['claude', 'codex']
 # The fetch the builder names and allows: http and https only. Claude Code refuses a word that
@@ -27,15 +30,15 @@ AgentName = Literal['claude', 'codex']
 # Claude Code 2.1.346).
 CURL = 'curl -fsSL --proto -all,http,https'
 _CODEX_PROFILE = 'deepgym_build'
-# Codex reads a permission entry as a glob when it has one of * ? [ ] in it, and in a glob
-# { } and a backslash are special too (Codex 0.177.1).
-_GLOB = re.compile(r'[*?\[\]]')
+# In a Codex glob * ? [ ] { } and a backslash are special (Codex 0.177.1).
 _GLOB_CHARACTER = re.compile(r'([\\\[\]{}*?])')
 # The variables Codex passes its shell commands: authoring_env sets each one.
 _CODEX_SHELL = [
-    *('PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'GIT_CEILING_DIRECTORIES'),
+    *('PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'TMPPREFIX', 'GIT_CEILING_DIRECTORIES'),
     *('DEEPGYM_BUILD_CHANNEL', 'DEEPGYM_QA_DIR', *ENV, *IDENTITY),
 ]
+# A folder Codex lets commands read and write on macOS unless it is denied (Codex 0.177.1).
+_VAR_TMP = '/private/var/tmp'
 # CLIs the builder never starts, each with the reason.
 _REFUSED: Mapping[str, str] = MappingProxyType(
     {
@@ -83,19 +86,21 @@ def sandbox_args(
     history: Path | None,
     headless: bool,
     home: Path,
+    readable: Sequence[Path],
     unreadable: Sequence[Path],
 ) -> list[str]:
     """Allow workspace edits, source inspection and workspace-scoped QA requests.
 
     Claude Code gets the same sandbox in both build modes. Headless, it refuses a command
     these arguments do not allow. In a terminal it asks the person there, and a command they
-    approve still runs in the sandbox. In both CLIs no command reads an *unreadable* path or
-    the login copy of any build in its builds folder. *home* is the CLI's own home.
+    approve still runs in the sandbox. In both CLIs a command reads only the system's folders
+    and the *readable* paths, and in those no *unreadable* path nor the login copy of any build
+    in its builds folder. *home* is the CLI's own home.
     """
     host = urlsplit(source).hostname  # None for a local source.
     if agent == 'codex':
-        return _codex_args(host, home, unreadable)
-    return _claude_args(source, host, mode, history, headless, home, unreadable)
+        return _codex_args(host, home, readable, unreadable)
+    return _claude_args(source, host, mode, history, headless, home, readable, unreadable)
 
 
 def source_origin(source: str) -> str:
@@ -124,21 +129,34 @@ def claude_command_notes(source: str) -> str:
     return notes
 
 
-def _codex_args(host: str | None, home: Path, unreadable: Sequence[Path]) -> list[str]:
+def _codex_args(
+    host: str | None, home: Path, readable: Sequence[Path], unreadable: Sequence[Path]
+) -> list[str]:
     """A permission profile: the workspace is the only writable root, *host* the only peer,
-    and no command reads an *unreadable* path or the login copy of any build in its builds
-    folder."""
+    and a command reads only the system's folders and the *readable* paths, and in those no
+    *unreadable* path nor the login copy of any build in its builds folder."""
     # Codex's own model traffic is not sandboxed; its shell reaches only the source host.
     network: dict[str, object] = (
         {'enabled': True, 'mode': 'full', 'allow_local_binding': False, 'domains': {host: 'allow'}}
         if host
         else {'enabled': False}
     )
-    # The CLI reads its login itself, outside the sandbox. Its commands read no *unreadable*
-    # path, nor the login copy of any build in its builds folder, also one that starts later.
+    # The CLI reads its login itself, outside the sandbox. Its commands read nothing at first,
+    # then Codex's own list of the system's folders and each *readable* path. Codex reads a
+    # link there as where it leads, which can hold more than the link, so it gets none. In a
+    # path's table form, * ? [ ] are themselves, where an entry would read them as a glob. On
+    # macOS Codex also lets commands read and write /tmp and /var/tmp, unless they are denied.
     # authoring_env points TMPDIR into the workspace, which leaves it the only writable root.
     others = f'{_in_glob(home.resolve().parent.parent)}/*/home/auth.json'
-    filesystem = {':slash_tmp': 'read'} | dict.fromkeys([others, *_exact(unreadable)], 'deny')
+    filesystem: dict[str, object] = {
+        ':root': 'deny',
+        ':minimal': 'read',
+        ':slash_tmp': 'deny',
+        **({_VAR_TMP: 'deny'} if sys.platform == 'darwin' else {}),
+        **{str(path): {'.': 'read'} for path in readable if not path.is_symlink()},
+        others: 'deny',
+        **{str(path): {'.': 'deny'} for path in unreadable},
+    }
     return [
         'exec',
         '--json',
@@ -174,28 +192,10 @@ def _codex_args(host: str | None, home: Path, unreadable: Sequence[Path]) -> lis
     ]
 
 
-def _path_or_glob(path: Path) -> str:
-    """*path* as a Codex permission entry, the one place that decides its form. With none of
-    * ? [ ] in it, it stays as it is, and Codex reads it as *path* and, for a folder, everything
-    under it. Else it is a glob that matches *path* alone: see _in_glob."""
-    return _in_glob(path) if _GLOB.search(str(path)) else str(path)
-
-
 def _in_glob(path: Path) -> str:
     """*path* as part of a Codex glob: each character a glob reads in a special way becomes a
     class of that one character."""
     return _GLOB_CHARACTER.sub(r'[\1]', str(path))
-
-
-def _exact(paths: Sequence[Path]) -> Iterator[str]:
-    """Codex entries for *paths* and all below them, each one alone."""
-    for path in paths:
-        entry = _path_or_glob(path)
-        yield entry
-        # A glob, which for a folder matches the folder alone. Only then: on Linux, Codex
-        # expands the deny globs before each command, and stops past 8192 matches of them all.
-        if entry != str(path):
-            yield f'{entry}/**'
 
 
 def _source_rules(source: str, host: str | None) -> list[str]:
@@ -221,6 +221,7 @@ def _claude_args(
     history: Path | None,
     headless: bool,
     home: Path,
+    readable: Sequence[Path],
     unreadable: Sequence[Path],
 ) -> list[str]:
     """The shell sandbox with no unsandboxed fallback, and the tool uses that need no prompt."""
@@ -251,14 +252,24 @@ def _claude_args(
             'allowUnsandboxedCommands': False,
             'autoAllowBashIfSandboxed': False,
             'network': network,
-            # A command a person approves in a terminal runs here too, and reads none of these.
-            # Claude Code reads [ ] * ? in an entry as a pattern, which still denies the path;
-            # escaped, an entry no longer denied it (seen with Claude Code 2.1.346).
+            # A command a person approves in a terminal runs here too. It reads nothing at
+            # first, then the system's folders, the *readable* paths and Claude Code's own
+            # temporary folder, and in those none of the paths denied after /. An allowed
+            # entry wins over a denied folder that holds it, and a denied entry inside an
+            # allowed folder stays denied. Claude Code reads [ ] * ? in an entry as a pattern,
+            # which still denies the path; escaped, an entry no longer denied it (seen with
+            # Claude Code 2.1.346).
             'filesystem': {
                 'denyRead': [
+                    '/',
                     f'{home.resolve().parent.parent}/*/home/auth.json',
                     *(str(path) for path in unreadable),
-                ]
+                ],
+                'allowRead': [
+                    *system_paths(),
+                    *(str(path) for path in readable),
+                    str(claude_temp(home)),
+                ],
             },
         },
         'permissions': {

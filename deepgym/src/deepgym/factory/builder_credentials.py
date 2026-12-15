@@ -16,6 +16,7 @@ from deepgym.factory.builder_git import ENV as GIT_ENV
 from deepgym.factory.builder_git import IDENTITY as GIT_IDENTITY
 from deepgym.factory.builder_git import write_config
 from deepgym.factory.builder_path import search_path
+from deepgym.factory.builder_temp import temp_env
 from deepgym.qa.report import QA_DIR_ENV
 from deepgym.redaction import MIN_STREAM, Scrub, redactor
 
@@ -102,8 +103,6 @@ _RENEW = (
     'renew. If that login was refused, it is expired or revoked: run `codex login`, or set '
     'OPENAI_API_KEY for builds.'
 )
-TMP_DIR = '.tmp'
-"""The folder at the top of a Codex build's workspace that holds its temporary files."""
 _LOGIN = 'auth.json'
 """The file in a Codex home that holds its login."""
 
@@ -238,9 +237,9 @@ def authoring_env(
     there. Its ``PATH`` is the launchers in ``bin`` beside *home* (see :func:`search_path`) and
     the system's folders. Its git reads neither the system's config nor the host user's, uses no
     credential helper and commits as the builder. Codex filters its shell environment in its own
-    arguments; its temporary directory is the workspace's ``.tmp``, the only writable root it
-    gets. Neither CLI's git looks above the workspace, so a workspace inside the source's
-    repository never reads that repository's config.
+    arguments. The commands of both CLIs keep their temporary files in the workspace's ``.tmp``
+    (see :func:`temp_env`). Neither CLI's git looks above the workspace, so a workspace inside
+    the source's repository never reads that repository's config.
     """
     child = {name: os.environ[name] for name in _RUNTIME if name in os.environ}
     child['HOME'] = child[_HOMES[agent]] = str(home)
@@ -251,10 +250,7 @@ def authoring_env(
     write_config(home)
     if agent == 'claude':
         child.update(_CLAUDE)
-    else:
-        tmp = workspace / TMP_DIR
-        tmp.mkdir(mode=0o700, exist_ok=True)
-        child.update(dict.fromkeys(('TMPDIR', 'TMP', 'TEMP'), str(tmp)))
+    child.update(temp_env(agent, workspace, home))
     child['GIT_CEILING_DIRECTORIES'] = str(workspace.parent)
     child[QA_DIR_ENV] = str(workspace / 'qa')
     return child

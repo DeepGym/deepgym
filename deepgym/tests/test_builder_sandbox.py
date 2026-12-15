@@ -6,7 +6,6 @@ import re
 import subprocess
 import sys
 import time
-from itertools import pairwise
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -28,29 +27,10 @@ def test_claude_code_may_read_a_local_source_and_nothing_else_outside(tmp_path: 
     record.write_text('{}\n')
     home = tmp_path / 'home'
     for source, rule in ((tmp_path, f'Read(/{tmp_path}/**)'), (record, f'Read(/{record})')):
-        claude = sandbox_args('claude', str(source), 'docker', None, True, home, unreadable=())
+        claude = sandbox_args('claude', str(source), 'docker', None, True, home, (), ())
         rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
         # One rule names the source, and it lets the file tools read it. Nothing writes it.
         assert [r for r in rules if not r.startswith(('Bash(deepgym ', 'Edit(./'))] == [rule]
-
-
-def test_codex_commands_cannot_read_an_unreadable_path(tmp_path: Path) -> None:
-    """Checked with the real `codex sandbox`: no command reads a denied file, a file in a
-    denied folder, or the login copy of any build in its builds folder. The CLI reads its login
-    itself, outside the sandbox."""
-    from deepgym.factory.builder_sandbox import sandbox_args
-
-    home = tmp_path / 'builds' / ('0' * 32) / 'home'
-    unreadable = (tmp_path / '.ssh', home / 'auth.json')
-    unreadable[0].mkdir()  # A folder that exists is one entry too.
-
-    args = sandbox_args('codex', str(tmp_path / 'source'), 'docker', None, True, home, unreadable)
-
-    others = home.parent.parent.resolve() / '*' / 'home' / 'auth.json'
-    denied = ', '.join(f'"{path}" = "deny"' for path in (others, *unreadable))
-    assert f'permissions.deepgym_build.filesystem={{":slash_tmp" = "read", {denied}}}' in args
-    # With a ChatGPT login, Codex's apps would add an MCP server the profile does not cover.
-    assert ('-c', 'features.apps=false') in pairwise(args)
 
 
 def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
@@ -61,9 +41,6 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
 
     _install('claude', source, 'crash', tmp_path, monkeypatch)
     subprocess.run(['git', 'init', '--quiet', str(source)], check=True)  # A history to copy.
-    # Each build lists the entries of the home folder: keep the other build's workspace out.
-    (tmp_path / 'home').mkdir()
-    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
     keys = {'ANTHROPIC_API_KEY', 'CODEX_API_KEY', 'OPENAI_API_KEY'}
     backends = {'E2B_API_KEY', 'DAYTONA_API_KEY'}
     for name in keys | backends:
@@ -80,16 +57,18 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
         names = set(json.loads((workspace / 'env.json').read_text()))
         assert names & (keys | backends) == {'ANTHROPIC_API_KEY'}
         assert 'DEEPGYM_BUILD_CHANNEL' in names  # QA runs in the builder, outside the sandbox.
-        # A build's own id is in the path of its login copy, which no command may read.
-        recorded[headless] = [
-            re.sub('[0-9a-f]{32}', 'ID', arg.replace(copy, 'COPY')) for arg in argv
-        ]
+        # A build's own id is in the path of its login copy, which no command may read, and
+        # its workspace is one of the paths they may.
+        own = {copy: 'COPY', str(workspace.resolve()): 'WORKSPACE'}
+        for found, name in own.items():
+            argv = [arg.replace(found, name) for arg in argv]
+        recorded[headless] = [re.sub('[0-9a-f]{32}', 'ID', arg) for arg in argv]
     sandbox = recorded[False]
     # Headless adds only the event printing; every other argument is the same.
     assert recorded[True] == ['--print', '--verbose', '--output-format', 'stream-json', *sandbox]
     settings = json.loads(sandbox[sandbox.index('--settings') + 1])
-    # Which paths no command reads: test_builder_reads.py.
-    assert list(settings['sandbox'].pop('filesystem')) == ['denyRead']
+    # Which paths commands read: test_builder_reads.py.
+    assert list(settings['sandbox'].pop('filesystem')) == ['denyRead', 'allowRead']
     assert settings['sandbox'] == {
         'enabled': True,
         'failIfUnavailable': True,

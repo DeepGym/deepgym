@@ -167,7 +167,8 @@ def test_cli_git_does_not_find_a_repository_around_the_workspace(tmp_path: Path)
 def test_pinned_settings_cover_a_clone_the_agent_makes(tmp_path: Path) -> None:
     """Defence in depth: the pins alone stop repo config read in place, from inside it."""
     repo = _hostile_repo(tmp_path)
-    (tmp_path / 'home').mkdir()
+    for folder in ('home', 'workspace'):  # The build makes the workspace's temporary folder.
+        (tmp_path / folder).mkdir()
     env = authoring_env('claude', tmp_path / 'workspace', tmp_path / 'home', {}, sys.executable)
     _run_allowed(git_prefix(None), repo, env)
     assert not _ran(tmp_path)

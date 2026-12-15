@@ -101,17 +101,55 @@ The builder starts a CLI only in a sandbox the agent cannot widen: writes stay i
 workspace, its shell reaches the source host at most, and the commands it runs never get
 the provider key in their environment. The CLI starts in the new workspace. DeepGym passes
 ordinary runtime settings and the credential your own CLI calls its model with (see
-[Agent home](#agent-home)). The agent's commands cannot read the paths listed in
-[What commands can read](#what-commands-can-read), but they can read the rest of what your
-user can, so run in an account whose other readable files the agent may inspect.
+[Agent home](#agent-home)). The agent's commands read only the paths listed in
+[What commands can read](#what-commands-can-read).
 
 #### What commands can read
 
-On macOS, in both CLIs, the commands the agent runs, and every process they start, cannot
-read these paths:
+In both CLIs, the commands the agent runs, and every process they start, can read nothing
+at first. The sandbox then allows back only these paths:
 
-- These logins and keys in your home folder, whether or not they exist when the build
-  starts: `.ssh`, `.aws`, `.config/gcloud`, `.config/gh`,
+- The workspace, a local source, and the copy of its Git history that a build reads for a
+  source in a Git repository.
+- The build's own files in its [record](#the-build-record) folder: the launchers in
+  `<id>/bin`, the Git config in `<id>/home` and, for Claude Code, its temporary folder
+  `<id>/tmp`.
+- The programs the build runs, each where its links lead: the agent's CLI, all of its package
+  for a CLI that npm installed, such as Codex with the `rg` it puts on its commands' `PATH`,
+  the Python that runs DeepGym with its virtual environment and the installation it was made
+  from, the folder that holds the DeepGym package, and the programs the launchers start
+  (`git`, and `node` for Codex's npm launcher). For a program that Homebrew installed, that
+  is its keg, the kegs its install receipt names and the prefix's `opt` folder of links, not
+  the rest of the prefix, such as its `bin`, `etc` and `var`. On macOS it is also
+  `/private/var/select`, the folder of links that `/bin/sh` and `/usr/bin/git` follow, and
+  the developer tools folder it names. A link on the way to a program opens only itself,
+  for Claude Code, never the folder that holds it.
+- For Codex, two folders at most, so that the Python that runs DeepGym can start itself
+  again by its own path, each only when a link on the way to that Python is in it: the `bin`
+  of its virtual environment and the folder that holds its installation, such as uv's folder
+  of Pythons, `~/.local/share/uv/python`. That second folder opens only when it holds
+  nothing but Python installations, each a folder with a `bin/python3*` or a link to one,
+  and uv's own `.cache`, `.gitignore`, `.lock` and `.temp`, none of them a link: any other
+  file, folder or link in it keeps it closed. Never a home folder, yours or another user's,
+  a folder at the top of one, hidden or not, such as `~/.local`, a folder that holds one,
+  `/Users/Shared`, a folder at the top of the file system or the top folder of a disk, such
+  as `/Volumes/X`, whatever the case of its name on macOS. Codex cannot open a single link:
+  given a link's path, it allows where the link leads (seen with Codex 0.177.1).
+- The certificate files that `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` name for a Claude
+  Code build.
+- The system's folders a process needs to start. Codex keeps its own list of them. Claude
+  Code gets `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/lib`, `/usr/libexec`,
+  `/usr/share`, `/System`, `/Library/Apple`, `/private/etc` and `/dev` on macOS, with the
+  entries of the links `/etc`, `/tmp` and `/var` but not where they lead, and `/bin`,
+  `/sbin`, `/usr`, `/etc`, `/lib`, `/lib64`, `/nix/store`, `/dev` and `/proc` on Linux.
+
+Everything else stays unreadable, such as the rest of your home folder, other users' homes,
+`/Users/Shared`, `/Volumes`, `/tmp`, `/var/tmp`, the rest of `/opt` and the files of other
+builds, except that on macOS a Codex build's commands can also read the folders Codex's own
+list of the system's folders opens, listed under Not covered. Inside the readable paths
+these stay unreadable too, whether or not they exist when the build starts:
+
+- These logins and keys in your home folder: `.ssh`, `.aws`, `.config/gcloud`, `.config/gh`,
   `.gnupg`, `.netrc`, `.git-credentials`, `.docker`, `.kube`, `.npmrc`, `.pypirc`,
   `Library/Keychains`, `.claude`, `.claude.json`, `.codex`, `.azure`,
   `.terraform.d/credentials.tfrc.json`, `.vault-token`, `.cargo/credentials.toml`,
@@ -119,48 +157,83 @@ read these paths:
   `.config/git/credentials`, `.zsh_history`, `.zsh_sessions`, `.bash_history`, `.gemini`,
   `.local/share/opencode`, `.modal.toml`, `.cache/huggingface/token`, `.huggingface`,
   `.config/github-copilot`, `.pgpass`, `.boto` and `.s3cfg`.
-- Your Codex home when `CODEX_HOME` names another folder, and the login copy in the home
-  of every build in the builds folder this build uses: its own, that of any other, also
-  one that starts later.
-- The other files and folders in your home folder and in each folder between it and the
-  workspace, apart from the ones that hold what the build runs on: the workspace, the
-  source, the checkout and Python that run DeepGym, the agent's CLI, the programs the
-  build's launchers start (`deepgym`, Python, `git`, and `node` for Codex's npm launcher),
-  and the certificate files of a Claude Code build. A link among them is denied where it
-  leads, unless that is part of what the build runs on, or lies outside your home folder
-  and belongs to another user, such as `/tmp` or `/etc`.
+- Your Codex home, also when `CODEX_HOME` names another folder, and the login copy in the
+  home of every build in the builds folder this build uses: its own, that of any other,
+  also one that starts later.
 
-Codex denies these paths in its permission profile, and Claude Code with
-`sandbox.filesystem.denyRead` (seen with Codex 0.177.1 and Claude Code 2.1.346 on macOS).
-Keep the certificate files that `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` name outside
-these stores: the commands of a Claude Code build that use one inside them fail TLS.
+Codex sets these rules in its permission profile, and Claude Code with
+`sandbox.filesystem.denyRead` and `allowRead` (seen with Codex 0.177.1 and Claude Code
+2.1.346 on macOS). Keep the certificate files that `SSL_CERT_FILE` and
+`NODE_EXTRA_CA_CERTS` name outside these stores: the commands of a Claude Code build that
+use one inside them fail TLS.
+
+Each build's commands keep their temporary files in the workspace's `.tmp`: `TMPDIR`,
+`TMP`, `TEMP` and zsh's `TMPPREFIX` point there. Claude Code gives each command a temporary
+folder in `/tmp/claude-<uid>`, which every Claude Code session of your user shares, whatever
+its own variables say. So a Claude Code build sets them in `<id>/claude-env.sh`, a file
+Claude Code loads before each command (`CLAUDE_ENV_FILE`), and keeps Claude Code's own
+temporary files in `<id>/tmp` (`CLAUDE_CODE_TMPDIR`). No command can change that file or
+add one beside it.
 
 Other failures, and what to do:
 
-- A certificate file or a program that a build reaches through a link under one of the
-  folders the bullet above denies does not work in its commands: point `SSL_CERT_FILE` or
-  `NODE_EXTRA_CA_CERTS` at the real file, or put the real program's folder on `PATH` ahead
-  of the link's folder.
-- A build that stops with `Argument list too long` before its agent starts, or a Codex
-  build on macOS that stops with `profile compilation failed` or with `data object length
-  ... exceeds maximum (65535)`, has too many files and folders to deny. Those in your home
-  folder count wherever the workspace is, and so do those in each folder between your home
-  folder and the workspace. Codex on macOS takes about 1,300 in all, fewer with long names.
-  Move some of the files and folders in your home folder into a folder of their own, or
-  put the workspace (`--out`) in a folder with fewer entries.
-- On Linux, every command of a Codex build can fail when your home folder, the Codex home,
-  or a folder in your home folder or in a folder between it and the workspace has `[`, `]`,
-  `*` or `?` in its path, or when the builds folder holds a folder your user cannot read:
-  rename the folder or fix its permissions.
+- A file a build needs outside these paths, such as data in another folder, is unreadable
+  to its commands: put it in the source folder, or build from a folder that holds it.
+- A program that is on your `PATH` only in your home folder itself, such as `~/git` with
+  `~` on `PATH`, stops the build with a message, as a build reads nothing of your home
+  folder itself. Put the program in a folder of its own on `PATH`.
+- A folder that a `.pth` file or `PYTHONPATH` adds to Python's import path stays
+  unreadable unless it is in the virtual environment, the Python installation or the
+  folder with the DeepGym package. A package installed in editable mode from another
+  folder, such as a checkout of a project, does not import in a build's commands: install
+  it into the environment without `-e`.
+- In a Codex build, a command that starts a program through a link fails when the folder
+  that holds the link stays closed to its commands, in your home folder or outside it:
+  Codex follows a link only in a folder its commands may read. The launchers start each
+  program's real file, so `python`, `python3`, `deepgym`, `git` and `node` work, and the
+  Python that runs DeepGym can start itself again by its own path, as `subprocess` with
+  `sys.executable` and `multiprocessing` do (seen with uv 0.11.9, whose `uv sync` links a
+  virtual environment's `python` to uv's link for the minor version, such as
+  `cpython-3.14-macos-aarch64-none`). A virtual environment made with Homebrew's `python3`
+  can too, as it links to Homebrew's `opt` folder, which the build reads anyway (seen with
+  Homebrew's Python 3.15). It cannot when another link is on the way to that Python, or when
+  the folder that holds its installation stays closed: Python still starts, but starting it
+  again fails with `Operation not permitted`, a `multiprocessing` spawn `Pool` can hang
+  instead of failing, and uv's Python 3.12 prints `Could not find platform dependent
+  libraries` each time it starts there. A Claude Code build follows each link's own entry
+  and works. For Codex, make the environment again: with `uv venv`, or with the real
+  Python's path, when you made it with `python3.14 -m venv` and `python3.14` is uv's link in
+  `~/.local/bin`; with `UV_PYTHON_INSTALL_DIR` set to the real folder of uv's Pythons when
+  you moved uv's data folder and left a link at `~/.local/share/uv`; with the full version,
+  such as `uv venv --python 3.14.4`, which links to that release's own folder, when uv's
+  Pythons are in a folder that stays closed: at the top of your home folder, such as
+  `UV_PYTHON_INSTALL_DIR=~/.pythons`, at the top of a disk, such as `/Volumes/X`, or beside
+  other files.
+- On Linux, every command of a Codex build can fail when the builds folder holds a folder
+  your user cannot read: fix its permissions.
 
 Not covered:
 
-- Other files your user can read stay readable to a build's commands, as does all of a
-  folder in your home folder that holds what the build runs on, such as the one with your
-  builds or the one that holds the DeepGym checkout, your Python or the agent's CLI: keep
-  keys out of those folders.
-- On Linux the isolation is weaker, so build a source you don't trust on a machine or
-  account that holds no keys.
+- All of a folder that holds what the build runs on stays readable, such as the
+  installation of the Python that runs DeepGym, its virtual environment, the folder with
+  the DeepGym package, the package of a CLI that npm installed and a Homebrew keg, and for
+  Codex the folder that holds the installation of that Python, such as uv's folder with
+  every Python uv installed: keep keys out of those folders.
+- On macOS, Codex's own list of the system's folders opens these folders whole to the
+  commands of a Codex build (seen with Codex 0.177.1): `/Applications`,
+  `/Library/Preferences`, where the network settings in
+  `SystemConfiguration/preferences.plist` were read, `/private/var/db`, `/opt/homebrew/lib`,
+  which holds the packages npm installed globally, and `/usr/local/lib`. Claude Code opens
+  none of them.
+- On Linux, Claude Code's `allowRead` holds `/proc`. Whether a command can read another
+  process's `/proc/<pid>/environ` there was not checked.
+- The commands of a Claude Code build can still create a file in `/tmp/claude-<uid>`,
+  though not read or list one there: Claude Code records each command's working folder in
+  a file there, and with writes there refused every command fails (seen with Claude Code
+  2.1.346).
+- On Linux these rules were checked with tests of the settings and profile the builder
+  writes, not with the real CLIs, and the isolation is weaker: build a source you don't
+  trust on a machine or account that holds no keys.
 - With `--unsafe-local-qa`, the agent's verifiers and actions run as you.
 
 #### Agent home
@@ -189,12 +262,19 @@ The CLI's `PATH` is `<id>/bin`, then `/usr/bin:/bin:/usr/sbin:/sbin`, and Codex 
 own folders ahead of it for the agent's commands. `<id>/bin` holds
 launchers for the `deepgym` of the Python that runs the build, that Python as `python` and
 `python3`, `git` and, for a CLI that starts through `/usr/bin/env` (Codex's npm launcher),
-the program that line names, such as `node`. Nothing else on your `PATH`, such as
-`~/.local/bin`, is on it; the builder starts the CLI by its full path. Git in a build reads
-neither the system's config nor yours, has no credential helper and commits as `DeepGym
-builder <builder@deepgym.invalid>`. The builder sets that identity and `GIT_CONFIG_NOSYSTEM`
-and `GIT_CONFIG_GLOBAL`, and writes the identity and an empty `credential.helper` to
-`<id>/home/.gitconfig` for Claude Code, which drops `GIT_CONFIG_GLOBAL` from its commands.
+the program that line names, such as `node`. Each launcher is a `/bin/bash` script that
+starts the program's real file, its links followed, so no command passes through a link to
+start it. Python gets its path in its virtual environment as its name, which keeps the
+environment, and also runs that environment's `deepgym` script. A macOS framework build of
+Python, as Homebrew's and python.org's are, finds its environment only by the path it starts
+by, so its launcher starts the environment's `python` by that path, through its links.
+Nothing else on your `PATH`, such as `~/.local/bin`, is on it; the builder starts the CLI by
+its full path. Git
+in a build reads neither the system's config nor yours, has no credential helper and commits
+as `DeepGym builder <builder@deepgym.invalid>`. The builder sets that identity and
+`GIT_CONFIG_NOSYSTEM` and `GIT_CONFIG_GLOBAL`, and writes the identity and an empty
+`credential.helper` to `<id>/home/.gitconfig` for Claude Code, which drops
+`GIT_CONFIG_GLOBAL` from its commands.
 
 Your CLI's credential is never in a file in the workspace. The CLI gets it in its
 environment, or, for a Codex ChatGPT login, as a file in the build's own home without its
@@ -251,7 +331,7 @@ credential it can pass.
   your user, project and local settings, so their hooks, permission rules and MCP
   servers do not apply, and neither does a model or login helper set there. Its shell
   sandbox is required, with no unsandboxed fallback. Shell writes are limited to the
-  workspace and Claude's temporary area, the shell cannot read the paths in
+  workspace and Claude's temporary folders, the shell reads only the paths in
   [What commands can read](#what-commands-can-read), and a host other than the source
   host is refused without asking. The file tools read a local source and edit the workspace
   without asking, and refuse to write anywhere else. A local source with `?`, `\(` or `\)`
@@ -262,8 +342,8 @@ credential it can pass.
   provider key for its own requests and removes it from its shell, hook and MCP
   processes. Its commands get the builder's other variables except `CLAUDE_CONFIG_DIR`,
   `GIT_CONFIG_GLOBAL`, your custom headers and `GOOGLE_APPLICATION_CREDENTIALS`, and
-  Claude Code's own session, sandbox, proxy and Git settings, with its temporary folder as
-  `TMPDIR`. Tested with Claude Code 2.1.346. An older release
+  Claude Code's own session, sandbox, proxy and Git settings, with the workspace's `.tmp`
+  as `TMPDIR`. Tested with Claude Code 2.1.346. An older release
   may ignore the two settings that refuse other hosts and outside edits, and ask you instead.
 - **In a terminal**, Claude Code first asks whether you trust the workspace folder,
   and its default answer is no. Inside a Git repository that question covers the whole
@@ -298,14 +378,13 @@ credential it can pass.
   the sandbox. A command you approve there runs with no sandbox too. The headless
   command leaves your config and rules out, and turns off Codex's apps, which with a
   ChatGPT login add an MCP server, `codex_apps`, to the session, and its plugins, which
-  it would list from the account at start. Its commands cannot read the paths in
-  [What commands can read](#what-commands-can-read), the login copy of each build in its
-  builds folder and your own Codex home among them. It uses a permission profile that makes
+  it would list from the account at start. Its commands read only the paths in
+  [What commands can read](#what-commands-can-read). It uses a permission profile that makes
   the workspace its only writable root; its temporary directory is the workspace's
   `.tmp`. Its shell has no network for a local source. For an HTTP(S) source, Codex's
   network proxy allows only the source host. Of the builder's variables, its shell gets
-  only `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `GIT_CEILING_DIRECTORIES`, the Git
-  settings and identity above, `GIT_NO_LAZY_FETCH`, `DEEPGYM_BUILD_CHANNEL` and
+  only `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `TMPPREFIX`, `GIT_CEILING_DIRECTORIES`,
+  the Git settings and identity above, `GIT_NO_LAZY_FETCH`, `DEEPGYM_BUILD_CHANNEL` and
   `DEEPGYM_QA_DIR`. Codex and its shell add `CODEX_*` variables, pager, color, terminal
   and locale settings, `LOGNAME`, the shell's `PWD`, `SHLVL` and `_`, and on macOS
   `__CF_USER_TEXT_ENCODING`. That shell is not a login shell, so its `PATH` is the CLI's

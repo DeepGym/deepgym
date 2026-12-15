@@ -14,7 +14,7 @@ _FILE = 'https://raw.githubusercontent.com/un33k/python-slugify/v8.0.4/slugify/s
 
 def _claude(source: str, tmp_path: Path) -> tuple[list[str], dict[str, object]]:
     """The allow rules and the shell's network settings of a headless Claude build."""
-    claude = sandbox_args('claude', source, 'docker', None, True, tmp_path / 'home', ())
+    claude = sandbox_args('claude', source, 'docker', None, True, tmp_path / 'home', (), ())
     settings = json.loads(claude[claude.index('--settings') + 1])
     return settings['permissions']['allow'], settings['sandbox']['network']
 
@@ -53,7 +53,7 @@ def test_no_other_source_gets_another_host(source: str, host: str, tmp_path: Pat
 
 
 def test_codex_keeps_its_network_to_the_source_host(tmp_path: Path) -> None:
-    codex = ' '.join(sandbox_args('codex', _FILE, 'docker', None, True, tmp_path / 'home', ()))
+    codex = ' '.join(sandbox_args('codex', _FILE, 'docker', None, True, tmp_path / 'home', (), ()))
     assert 'domains = {"raw.githubusercontent.com" = "allow"}' in codex
     assert 'github.com"' not in codex
 

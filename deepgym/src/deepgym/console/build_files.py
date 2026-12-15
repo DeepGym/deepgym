@@ -17,9 +17,9 @@ from pathlib import PurePosixPath
 
 from deepgym.console.build_schemas import BuildFile, BuildFileContent
 from deepgym.factory.build_record import BuildRecord
-from deepgym.factory.builder_credentials import TMP_DIR
 from deepgym.factory.builder_gate import is_single_regular_file, open_directory, open_regular_file
 from deepgym.factory.builder_preview import PREVIEW_DIR
+from deepgym.factory.builder_temp import TMP_DIR
 
 logger = logging.getLogger(__name__)
 

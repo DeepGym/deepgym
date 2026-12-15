@@ -25,7 +25,7 @@ from deepgym.factory.builder_gate import deliver, gate_build
 from deepgym.factory.builder_git import git_prompt, source_history
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_process import run_cli
-from deepgym.factory.builder_reads import unreadable_paths
+from deepgym.factory.builder_reads import python_folders, readable_paths, unreadable_paths
 from deepgym.factory.builder_sandbox import (
     CURL,
     AgentName,
@@ -207,10 +207,14 @@ def build(
                 )
             if agent == 'claude':
                 prompt += claude_command_notes(source)
-            unreadable = unreadable_paths(workspace, home, source, history, binary, child_env)
+            readable = readable_paths(workspace, home, source, history, binary, child_env)
+            if agent == 'codex':  # Claude Code follows a link's own entry, Codex does not.
+                readable += python_folders()
             argv = [
                 str(Path(binary).absolute()),
-                *sandbox_args(agent, source, mode, history, headless, home, unreadable),
+                *sandbox_args(
+                    agent, source, mode, history, headless, home, readable, unreadable_paths(home)
+                ),
             ]
             if agent == 'claude':
                 argv.extend(['--effort', 'max'])

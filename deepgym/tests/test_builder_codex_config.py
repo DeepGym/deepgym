@@ -12,7 +12,7 @@ import pytest
 from deepgym.factory.builder_reads import unreadable_paths
 from deepgym.factory.builder_sandbox import sandbox_args
 from tests import test_builder
-from tests.test_builder_reads import _REMOTE, _denied
+from tests.test_builder_reads import codex_profile
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -25,19 +25,19 @@ _TOKEN = re.compile(r'\*\*|\*|\?|\[\]?[^\]]*\]')
 _REGEX = {'**': '.*', '*': '[^/]*', '?': '[^/]'}
 
 
-def _options(home: Path, tmp_path: Path) -> list[str]:
+def _options(home: Path, tmp_path: Path, readable: tuple[Path, ...] = ()) -> list[str]:
     """Each value a headless Codex build with *home* passes after -c."""
-    source = str(tmp_path / 'source')
-    workspace = tmp_path / 'ws'
-    workspace.mkdir(exist_ok=True)
-    unreadable = unreadable_paths(workspace, home, source, None, sys.executable, {})
-    args = sandbox_args('codex', source, 'docker', None, True, home, unreadable)
+    source, unreadable = str(tmp_path / 'source'), unreadable_paths(home)
+    args = sandbox_args('codex', source, 'docker', None, True, home, readable, unreadable)
     return [value for flag, value in pairwise(args) if flag == '-c']
 
 
-def _entries(home: Path, tmp_path: Path) -> set[str]:
-    """The entries the profile of a build with *home* denies."""
-    return {str(path) for path in _denied('codex', _options(home, tmp_path))}
+def _denies(home: Path, tmp_path: Path) -> tuple[set[str], set[str]]:
+    """The globs the profile of a build with *home* denies, and the paths it denies, each in
+    its table form with all below it."""
+    table = codex_profile(_options(home, tmp_path))
+    globs = {entry for entry, rule in table.items() if rule == 'deny' and entry[0] != ':'}
+    return globs, {entry for entry, rule in table.items() if rule == {'.': 'deny'}}
 
 
 def _covers(entry: str, path: Path) -> bool:
@@ -53,11 +53,41 @@ def _covers(entry: str, path: Path) -> bool:
     return re.fullmatch(regex + re.escape(entry[end:]), str(path)) is not None
 
 
-def _nothing_misread(denied: set[str]) -> bool:
+def _nothing_misread(globs: set[str]) -> bool:
     """_covers has neither `{a,b}` nor backslash escapes, which Codex's glob has: in a glob,
     no brace or backslash may stay outside a class."""
-    outside = (re.sub(r'\[[^\]]*\]', '', entry) for entry in denied if _GLOB.search(entry))
+    outside = (re.sub(r'\[[^\]]*\]', '', entry) for entry in globs)
     return not any(re.search(r'[{}\\]', text) for text in outside)
+
+
+@pytest.mark.parametrize('platform', ['darwin', 'linux'])
+def test_codex_commands_read_only_the_system_and_the_readable_paths(
+    platform: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Checked with the real `codex sandbox` (test_builder_reads_cli.py): a command reads
+    nothing at first, then Codex's own list of the system's folders and each readable path
+    but a link, and in those no denied path nor the login copy of any build in its builds
+    folder. On macOS Codex lets commands read and write /tmp and /var/tmp unless denied. The
+    CLI reads its login itself, outside the sandbox."""
+    monkeypatch.setattr('sys.platform', platform)
+    home = tmp_path / 'builds' / ('0' * 32) / 'home'
+    readable = (tmp_path / 'ws', tmp_path / 'link')
+    readable[0].mkdir()
+    readable[1].symlink_to(readable[0])  # Codex would read it as where it leads.
+    unreadable = (tmp_path / '.ssh', home / 'auth.json')
+
+    args = sandbox_args('codex', str(tmp_path), 'docker', None, True, home, readable, unreadable)
+
+    others = home.parent.parent.resolve() / '*' / 'home' / 'auth.json'
+    tmp = '"/private/var/tmp" = "deny", ' if platform == 'darwin' else ''
+    denied = ', '.join(f'"{path}" = {{"." = "deny"}}' for path in unreadable)
+    expected = (
+        f'{{":root" = "deny", ":minimal" = "read", ":slash_tmp" = "deny", {tmp}'
+        f'"{readable[0]}" = {{"." = "read"}}, "{others}" = "deny", {denied}}}'
+    )
+    assert f'permissions.deepgym_build.filesystem={expected}' in args
+    # With a ChatGPT login, Codex's apps would add an MCP server the profile does not cover.
+    assert ('-c', 'features.apps=false') in pairwise(args)
 
 
 def test_codex_commands_cannot_read_the_copy_of_another_build_that_runs(
@@ -66,9 +96,8 @@ def test_codex_commands_cannot_read_the_copy_of_another_build_that_runs(
     builds = tmp_path / 'builds'
     monkeypatch.setenv('DEEPGYM_BUILDS_DIR', str(builds))
     # One of the two fixes checked with the real `codex sandbox` 0.177.1.
-    assert f'{builds.resolve()}/*/home/auth.json' in _entries(
-        builds / ('0' * 32) / 'home', tmp_path
-    )
+    globs, _ = _denies(builds / ('0' * 32) / 'home', tmp_path)
+    assert globs == {f'{builds.resolve()}/*/home/auth.json'}
 
 
 @pytest.mark.parametrize(
@@ -92,70 +121,37 @@ def test_every_copy_stays_denied_when_the_builds_folder_name_has_a_glob_characte
     alone: the copy in a *decoy* folder, which the name read as a pattern matches, stays out."""
     builds = tmp_path / name
     monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'host-codex'))
-    denied = _entries(builds / ('b' * 32) / 'home', tmp_path)
+    globs, _ = _denies(builds / ('b' * 32) / 'home', tmp_path)
     for copy in (builds / ('b' * 32) / 'home/auth.json', builds / ('a' * 32) / 'home/auth.json'):
-        assert any(_covers(entry, copy) for entry in denied), copy
+        assert any(_covers(entry, copy) for entry in globs), copy
     other = tmp_path / decoy / ('a' * 32) / 'home/auth.json'
-    assert not any(_covers(entry, other) for entry in denied), other
-    assert _nothing_misread(denied)
+    assert not any(_covers(entry, other) for entry in globs), other
+    assert _nothing_misread(globs)
 
 
-@pytest.mark.parametrize('name', ['codex[1]', 'codex[1', 'codex]1', 'codex*x', 'codex?x'])
-def test_the_host_login_stays_denied_when_its_codex_home_name_has_a_glob_character(
+@pytest.mark.parametrize(
+    'name', ['codex[1]', 'codex[1', 'codex]1', 'codex*x', 'codex?x', 'codex{a,b}', 'codex\\x']
+)
+def test_a_host_codex_home_is_one_entry_whatever_its_name(
     name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A host Codex home named `codex[1]`, written as a path, let a build's commands read the
-    host's login. Codex keeps its sessions a folder down, which a glob ending in /* leaves out."""
+    """In its table form an entry names its path, with * ? [ ] { } and backslashes as they
+    are, and denies all below it: the real `codex sandbox` 0.177.1 refused a login in a Codex
+    home named `codex[1]` inside a readable folder (test_builder_reads_cli.py). A glob would
+    need /** too, which Codex on Linux expands to each file under the home before every
+    command, and it stops past 8192 matches."""
     host = tmp_path / name
     monkeypatch.setenv('CODEX_HOME', str(host))
-    denied = _entries(tmp_path / 'builds' / ('b' * 32) / 'home', tmp_path)
-    for login in (host / 'auth.json', host / 'sessions' / 'rollout.jsonl'):
-        assert any(_covers(entry, login) for entry in denied), login
+    globs, paths = _denies(tmp_path / 'builds' / ('b' * 32) / 'home', tmp_path)
+    assert str(host.resolve()) in paths
+    assert not [entry for entry in globs if entry.startswith(str(tmp_path.resolve() / 'codex'))]
 
 
-@pytest.mark.parametrize('name', ['codex{a,b}', 'codex\\x'])
-def test_a_codex_home_that_codex_reads_as_a_path_is_one_entry(
-    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Braces and a backslash make no glob: the real `codex sandbox` 0.177.1 denies all below
-    such a home from this one entry. A glob would need /** as well, which Codex on Linux expands
-    to each file under the home before every command."""
-    host = tmp_path / name
-    monkeypatch.setenv('CODEX_HOME', str(host))
-    denied = _entries(tmp_path / 'builds' / ('b' * 32) / 'home', tmp_path)
-    assert [entry for entry in denied if entry.startswith(str(host))] == [str(host)]
-
-
-def test_a_codex_home_with_a_glob_character_is_denied_with_all_below_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The entries themselves: in a glob only /** names every depth below a folder."""
-    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex[1]'))
-    escaped = f'{tmp_path.resolve()}/codex[[]1[]]'
-    denied = _entries(tmp_path / 'builds' / ('b' * 32) / 'home', tmp_path)
-    assert {escaped, f'{escaped}/**'} <= denied
-
-
-@pytest.mark.parametrize('name', ['home', 'home{x}', 'home\\x'])
-def test_no_plain_folder_gets_a_globstar(
-    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Codex 0.177.1 reads only `*`, `?`, `[` and `]` as glob characters: it denies a path
-    without them, also a folder that exists such as ~/.codex, with all below it. On Linux it
-    expands the deny globs before every command and stops past 8192 matches of them all
-    together, so no such path gets /**, also under a home folder named `home{x}`."""
-    host = tmp_path / name
-    for folder in ('.codex', '.claude', '.ssh', 'projects/ws', 'projects/big'):
-        (host / folder).mkdir(parents=True)
-    monkeypatch.setenv('HOME', str(host))
-    home = host / '.deepgym' / 'builds' / ('b' * 32) / 'home'
-    unreadable = unreadable_paths(host / 'projects/ws', home, _REMOTE, None, sys.executable, {})
-
-    args = sandbox_args('codex', _REMOTE, 'docker', None, True, home, unreadable)
-    denied = _denied('codex', args)
-
-    assert {(host / '.codex').resolve(), (host / 'projects/big').resolve()} <= denied
-    assert not [path for path in denied if path.name == '**']
+def test_a_path_with_del_in_its_name_keeps_the_profile_valid(tmp_path: Path) -> None:
+    """TOML refuses DEL (U+007F) as it is in a string, and Codex then refuses its config."""
+    source = tmp_path / 'notes\x7f'
+    profile = codex_profile(_options(tmp_path / 'b' / 'home', tmp_path, (source,)))
+    assert profile[str(source)] == {'.': 'read'}
 
 
 def test_every_codex_config_option_is_toml_for_a_path_outside_the_basic_plane(
@@ -163,7 +159,7 @@ def test_every_codex_config_option_is_toml_for_a_path_outside_the_basic_plane(
 ) -> None:
     builds = tmp_path / 'builds-\N{GRINNING FACE}'
     monkeypatch.setenv('DEEPGYM_BUILDS_DIR', str(builds))
-    for value in _options(builds / ('0' * 32) / 'home', tmp_path):
+    for value in _options(builds / ('0' * 32) / 'home', tmp_path, (builds / 'ws',)):
         tomllib.loads(value)  # Codex reads each -c value as TOML and exits 1 on an error.
 
 

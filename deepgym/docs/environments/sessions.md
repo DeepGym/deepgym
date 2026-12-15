@@ -168,7 +168,11 @@ Verifiers print protocol JSON, as single-turn ones do (see
 cleanly (0, or 1 for a failed run), and a score printed before a crash is never kept. A
 verifier that crashes before it opens a file in the agent's work directory or starts the
 agent's code has no verdict; after that the crash came from handling the agent's work, so
-it scores 0 (`solution_error`). One killed by a signal has no verdict. Only stdout counts,
+it scores 0 (`solution_error`). One killed by a signal has no verdict. A final verifier
+that can't be put in place or started, or can't start the agent's code, because the disk
+is full (too little space or inodes) is the agent's judged 0 (`policy_sandbox_failure`)
+once the agent has acted, since the agent shares that disk; before, it has no verdict.
+Only stdout counts,
 so a JSON line on stderr can't replace the verdict; stderr is kept in `RunResult.stderr`.
 
 Session verifiers that grade the agent's code load it with `load_solution` too, so it runs

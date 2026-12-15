@@ -35,17 +35,16 @@ provider, change `mode` in `tools.yaml`. The sandbox image needs sudo: the hidde
 run the model's code as a separate user, and without sudo every episode gets no verdict
 and is kept out of training.
 
-1. Install verl 0.9.1 from its lockfile, then deepgym in the same environment. The example
-   needs `deepgym.session_env`, which deepgym 0.8.9 on PyPI doesn't have, so until the next
-   release install deepgym from a checkout of this repository (`/path/to/deepgym` below is
-   its `deepgym` folder):
+1. Install verl 0.9.1 from its lockfile, then deepgym 0.8.10 or later from PyPI in the same
+   environment. The next steps run files from a checkout of this repository
+   (`/path/to/deepgym` below is its `deepgym` folder):
 
    ```bash
    git clone --branch v0.9.1 https://github.com/verl-project/verl
    cd verl
    uv sync --frozen --all-packages --extra vllm --extra fsdp
    source .venv/bin/activate
-   uv pip install '/path/to/deepgym[e2b]'
+   uv pip install 'deepgym[e2b]>=0.8.10'
    ```
 
 2. Import the MBPP environments, then write the rows from the verl checkout:

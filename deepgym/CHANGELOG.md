@@ -2,6 +2,32 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.10 (2026-12-15)
+
+**Upgrading from 0.8.9.** 0.8.10 still writes trace schema 1.7, with one new `error_type`, `sandbox_full`. Beyond that:
+
+- A disk with too little free space or inodes to start the code under test, found before any of that code runs, now has no verdict as `sandbox_full` in a single-turn run or before a session's agent acts. 0.8.9 reported it as `sandbox_error`. Code or dashboards that count results without a verdict by `error_type` need the new name.
+- In a session, a final verifier that finds the disk full, or can't be put in place or started on it, once the agent has acted is now the agent's judged 0 (`policy_sandbox_failure`), where 0.8.9 gave no verdict. Expect a lower masked rate and more zero rewards from those episodes, and keep watching the missing-verdict share the verl agent loop reports ([Multi-turn agents](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/training/verl.md#multi-turn-agents)).
+- In an environment that stops the agent before grading, such as a function env run as a session, each agent shell command in a sandbox now runs with at most 512 processes and threads of the agent's user at once: past that, starting another one fails. A command whose limit can't be set does not run. The limit was measured on E2B only (see Changed).
+- In a verl shell episode, the first tool call now runs its action. A prompt that tells the model to send its first action again once the session opens, as the verl guide advised, now makes it run twice: drop that line.
+
+### Added
+
+- A function-style coding env, such as an MBPP, EvalPlus or BigCodeBench import, can run as a shell session with `deepgym.session_env.as_session_env`: the agent writes `solution.py`, and the env's own verifier grades it. Every process the agent left running is killed before that verifier runs (`MultiTurnEnvironment.stop_agent_before_grading`), so none can change what it grades or starve it; a stop that fails once the agent acted is its 0, unless the provider or the network failed. The verl agent loop runs these envs by name. The image needs sudo: without it, sessions have no `deepgym_solution`, so every episode gets no verdict and the verl loop warns about the share kept out of training.
+- `examples/verl_grpo` sets up GRPO in verl on DeepGym coding environments run as shell episodes, for one GPU: it writes the rows, sets the agent loops and the session tool, and starts training. A test runs its rows and configs through the agent loop against a stand-in for verl; it has not been run in verl itself or on a GPU.
+- The verl agent loop takes `reward: passed`: an episode earns 1.0 only when the final verifier passes, so partial credit earns nothing. `reward_extra_info.score` keeps the verifier's own score.
+
+### Changed
+
+- In an environment that stops the agent before grading (`stop_agent_before_grading`, which `as_session_env` sets), each agent shell command in a sandbox runs with at most `deepgym.session.AGENT_TASKS` (512) processes and threads of the agent's user at once. On E2B's default sandbox a fork bomb was held there, short of every task the sandbox allows. That was measured on E2B only: the local backend sets no limit, a Docker sandbox's own limit of 512 processes in all still lets a fork bomb take every task (the episode is still a judged 0, read in the code, not run), and gVisor, which Modal runs, shows no check of this limit in its source (not run). The stop also removes what the agent left in shared memory: its files in `/dev/shm` and its System V shared memory, message queues and semaphores.
+- A Windows environment now refuses `stop_agent_before_grading` when it is built, not when the episode is graded.
+
+### Fixed
+
+- In a session, a final verifier that finds the disk full (too little space or inodes) once the agent has acted is now the agent's judged 0 (`policy_sandbox_failure`), not a missing verdict: the agent shares that disk. Before the agent acts, and in a single-turn run, it has no verdict, now as `sandbox_full`. Any other failure to start the code under test still has no verdict.
+- In a session, once the agent has acted, a final verifier that can't be put in place or started because the agent left the sandbox with no free space or inodes is now the agent's judged 0 (`policy_sandbox_failure`), not a missing verdict. So is a final verifier whose run of the agent's code can't make its temporary folder on a full disk. That run used to report `sandbox_error` (no usable temporary folder) and now reports `sandbox_full`, which has no verdict before the agent acts and in a single-turn run.
+- In a shell episode, the verl tool now applies the model's first action. It used to open the sandbox and drop that action, so the model had to send it again. On a desktop, the first call still returns the starting screen without acting.
+
 ## 0.8.9 (2026-12-15)
 
 **Security.** From 0.7.0 through 0.8.8, the commands a build's agent ran could read files outside the build's own folders, apart from the paths those versions denied by name. On macOS, 0.8.7 denied common login and key folders, and 0.8.8 the rest of your home folder apart from the folders that hold what the build runs on, such as the one that holds the DeepGym checkout. Everything else your user can read stayed readable, such as files in `/Volumes`, `/Users/Shared`, `/tmp` and `/opt`.

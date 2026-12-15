@@ -67,9 +67,11 @@ the solution's 0, as above.
 
 When the machine can't start the solution before any solution code has run (out of
 processes, say), these raise `LaunchError`. It isn't an `Exception`, so `except Exception`
-doesn't catch it. Let it propagate: the run ends with `sandbox_error` and no verdict. Once
-solution code has run, the same failure is the solution's (it may have used up the disk
-or processes) and reaches the verifier as a `SolutionError`.
+doesn't catch it. Let it propagate: the run ends with `sandbox_error` and no verdict, or
+with `sandbox_full` when the disk has too little free space or inodes left (under a
+session's final verifier, once the agent has acted, that is the agent's judged 0 instead).
+Once solution code has run, the same failure is the solution's (it may have used up the
+disk or processes) and reaches the verifier as a `SolutionError`.
 
 Each call is bounded by `case_timeout` (default 10 s) and by the run's `timeout` (default
 30 s); loading the solution has its own 30 s limit. A slow case raises a `SolutionError`

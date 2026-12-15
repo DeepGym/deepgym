@@ -103,7 +103,10 @@ provider retiring the sandbox at the end of its lifetime (`SandboxExpiredError`)
 agent's own actions took at least half the session's time (then it is the agent's 0, marked
 `truncated`: its run was cut short). Anything else, a
 `SandboxDiedError` or a failed write included, is the agent's 0, and so is a failure the
-rule can't read. On a [desktop](../environments/computer-use.md#desktop-failures), once
+rule can't read. So is a final verifier that can't be put in place or started, or can't
+start the agent's code, because the agent left the disk with too little free space or
+inodes, a provider 5xx while its code or the agent's reply is uploaded to such a disk
+included. On a [desktop](../environments/computer-use.md#desktop-failures), once
 the agent's first action is sent (any action but `wait`, `screenshot` or `done`), a failure
 under a desktop action or a screenshot that something in the sandbox could cause is the
 agent's 0 too (`desktop_action_failure`): on E2B a display command that fails or doesn't

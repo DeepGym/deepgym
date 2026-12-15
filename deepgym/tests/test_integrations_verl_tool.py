@@ -187,15 +187,6 @@ def test_state_carries_across_calls_and_reward_is_set(verl: types.ModuleType) ->
     assert not tool._sessions
 
 
-def test_first_call_starts_episode_without_applying_action(verl: types.ModuleType) -> None:
-    _, output, responses = _rollout(
-        verl, [{'action_type': 'bash', 'content': 'echo hello > out.txt'}, {'action_type': 'done'}]
-    )
-    assert responses[0].startswith('Episode started')
-    assert output.reward_score == 0.0
-    assert output.extra_fields['reward_extra_info']['error'] == 0.0
-
-
 def test_lenient_bootstrap_and_default_code_action(
     verl: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:

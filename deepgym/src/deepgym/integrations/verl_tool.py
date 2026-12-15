@@ -5,8 +5,9 @@ so a tool alone can't keep one sandbox for a whole rollout. DeepGymAgentLoop
 fixes that: it gives each rollout an episode key, DeepGymSessionTool keeps one
 session per episode across calls, and when the rollout ends the loop runs the
 final verifier, sets ``reward_score``, and deletes the sandbox. The first tool
-call starts the episode and returns the starting screen (the model can't see it
-before then), so prompts should tell the model to begin with a screenshot.
+call starts the episode. In a shell environment it then applies its action. On a
+desktop it returns the starting screen instead (the model can't see it before
+then), so prompts should tell the model to begin with a screenshot.
 
 verl turns a tool's exception into tool-error text and the rollout goes on
 (``ToolAgentLoop._call_tool``), so a sandbox that fails to start, or a provider that
@@ -202,6 +203,10 @@ class DeepGymSessionTool(BaseTool):
     ) -> tuple[ToolResponse, float, dict]:
         """Apply one action. Bad calls come back as text so the model can correct itself.
 
+        The first call opens the episode's sandbox. On a desktop it returns the starting
+        screen without acting; elsewhere it acts, and the response starts with whatever
+        the session's setup printed.
+
         Raises:
             Exception: Whatever starting the sandbox, or applying a valid action, raised.
                 verl shows it to the model as tool-error text. A failed start, or a failure
@@ -261,14 +266,17 @@ class DeepGymSessionTool(BaseTool):
                 return ToolResponse(text=_FAILED_NOTE), 0.0, {}
             if session and session.done:
                 return ToolResponse(text=_OVER_NOTE), 0.0, {}
+            setup_output = ''
             if session is None:
                 try:
                     obs = await self._open(episode, env)
                 except Exception as exc:
                     self._failed[episode] = _no_verdict(exc)
                     raise
-                note = '' if first == 'screenshot' else _STARTED_NOTE
-                return _to_response(obs, note), 0.0, {}
+                if action is None or first == 'screenshot' or env.desktop:
+                    note = '' if first == 'screenshot' else _STARTED_NOTE
+                    return _to_response(obs, note), 0.0, {}
+                session, setup_output = self._sessions[episode], obs.content
             if action is None:
                 return rejected
             try:
@@ -281,7 +289,7 @@ class DeepGymSessionTool(BaseTool):
                 if fixed is not None and not fixed.has_verdict:
                     self._failed[episode] = _no_verdict(exc)
                 raise
-            return _to_response(obs), reward, {'done': done}
+            return _to_response(obs, setup_output), reward, {'done': done}
 
     async def release(self, instance_id: str, **kwargs: Any) -> None:
         """Unbind the tool call; the episode's session lives on until finish()."""

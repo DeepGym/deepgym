@@ -101,11 +101,12 @@ tools:
   `agent_name: deepgym_train` on training rows and `agent_name: deepgym_validation`
   on validation rows. The validation loop lets the model recover and still records
   invalid actions. The built-in `deepgym_agent` entry is lenient by default.
-- The first call opens the session and returns its initial observation. For a desktop
-  environment, prompt the model to begin with a screenshot. For a shell environment,
-  use an allowed shell action and repeat it after the session opens. A lenient loop
-  can open the session even when the first action is invalid and counts it in
-  `invalid_actions`. Strict mode requires an explicit `action_type` on every call.
+- The first call opens the session. In a shell environment it then applies the call's
+  action and returns its output, after anything the session's setup printed. On a
+  desktop it returns the first screen without acting, so prompt the model to begin
+  with a screenshot. A lenient loop can open the session even when the first action is
+  invalid and counts it in `invalid_actions`. Strict mode requires an explicit
+  `action_type` on every call.
 - Pick the environment and variant per row with
   `extra_info.tools_kwargs.computer.create_kwargs: {environment: todo_list, variant: 3}`.
 - verl cuts tool output to 256 characters by default; raise

@@ -253,8 +253,7 @@ your Git settings.
 Claude Code in a build keeps no auto memory, puts no branch, status, commits or Git user of a
 repository around the workspace into its prompt, has no `/login` or `/logout`, which could
 sign out the login the build shares with your own Claude Code, and does not clone its plugin
-marketplace from GitHub. It still leaves its temporary folder for the workspace, in
-`/tmp/claude-<uid>/`, after the build. In a Git repository around the workspace it still
+marketplace from GitHub. In a Git repository around the workspace it still
 creates `.claude/` and `.claude/.cc-writes/` at the top, and five empty folders in `.git`:
 `branches`, `glab-cli`, `objects/info/commit-graphs`, `remotes` and `worktrees`.
 

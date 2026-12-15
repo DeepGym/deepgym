@@ -2,6 +2,34 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.9 (2026-12-15)
+
+**Security.** From 0.7.0 through 0.8.8, the commands a build's agent ran could read files outside the build's own folders, apart from the paths those versions denied by name. On macOS, 0.8.7 denied common login and key folders, and 0.8.8 the rest of your home folder apart from the folders that hold what the build runs on, such as the one that holds the DeepGym checkout. Everything else your user can read stayed readable, such as files in `/Volumes`, `/Users/Shared`, `/tmp` and `/opt`.
+
+0.8.9 turns the rules around: a build's commands read nothing at first, then only the build's own folders, such as the workspace and a local source, the programs it runs and the system folders a process needs to start. [What commands can read](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/build-with-an-agent.md#what-commands-can-read) lists them. Some folders stay readable whole, such as the installation of the Python that runs DeepGym, its virtual environment, the folder with the DeepGym package and a Homebrew keg, and for a Codex build also the folder that holds that Python's installation when it holds nothing but Pythons (for uv, its folder of Pythons) and, on macOS, `/Applications`, `/Library/Preferences`, `/private/var/db`, `/opt/homebrew/lib` and `/usr/local/lib`, which Codex's own list of system folders opens: keep keys out of those folders. A Claude Code build's commands can still create a file in `/tmp/claude-<uid>`, though not read one there. The real CLIs were run on macOS only: on Linux these rules were checked with unit tests of the settings and profile the builder writes, nothing was run on E2B or Daytona, and the isolation is weaker, so build a source you don't trust on a machine or account that holds no keys.
+
+If you ran a build before 0.8.9 on a source you did not fully trust, replace the keys kept in files outside your home folder that your user can read, such as on a mounted volume, in `/Users/Shared` or in `/tmp`, and those kept in the folders of your home folder that hold what the build runs on, or anywhere in your home folder if the build ran on Linux or with 0.8.7 or earlier.
+
+**Upgrading from 0.8.8.** Programs that read your traces need no upgrade: 0.8.9 still writes trace schema 1.7, with no new `error_type`. Beyond that:
+
+- Follow the advice under Security if you ran a build before 0.8.9 on a source you did not fully trust.
+- Check builds that read files outside the build's own folders, such as data in another folder, on a mounted volume or in `/tmp`: their commands can no longer read them. Put such files in the source folder, or build from a folder that holds them.
+- A package installed in editable mode from a folder outside the virtual environment and the Python installation, such as a checkout of another project, does not import in a build's commands: install it into the environment without `-e`.
+- If a program the build runs is on your `PATH` only in your home folder itself, such as `~/git` with `~` on `PATH`, the build now stops and says so: put the program in a folder of its own on `PATH`.
+- In a Codex build, a command that starts a program through a link fails when the folder that holds the link is closed to its commands: start the program by its real path. The build's own `python`, `python3`, `deepgym`, `git` and `node` start their real files and work.
+- If a Codex build's commands start DeepGym's Python again, as `subprocess` with `sys.executable` or `multiprocessing` do, check how its virtual environment was made (see Changed).
+
+### Changed
+
+- Under Codex, the Python that runs DeepGym cannot start itself again in a build's commands when it reaches its installation through a link outside its virtual environment and the folder of its installation, such as a virtual environment made from uv's link in `~/.local/bin`, or uv's data folder moved behind a link, or when the folder that holds its installation stays closed, such as uv's Pythons at the top of your home folder, at the top of a disk or beside other files. Python still starts, but starting it again fails, and a `multiprocessing` pool can hang instead. [What commands can read](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/build-with-an-agent.md#what-commands-can-read) gives the fix for each: make the environment again with `uv venv` or from the real Python's path, with `UV_PYTHON_INSTALL_DIR` set to the real folder of uv's Pythons, or with the full version, such as `uv venv --python 3.14.4`.
+
+### Fixed
+
+- A build's commands now read nothing at first, then only what the build needs: the workspace, a local source, the build's own files and temporary folders, the programs it runs and the system's folders a process needs to start. A program that Homebrew installed opens only its own kegs and the folder of links to them, not the rest of the Homebrew prefix. Through 0.8.8, they could read every other file your user can read outside the folders those versions denied, such as files in `/Volumes`, `/Users/Shared`, `/tmp` and `/opt`. If you ran a build before 0.8.9 on a source you did not fully trust, replace the keys kept in files outside your home folder that your user can read, such as on a mounted volume, in `/Users/Shared` or in `/tmp`, and those kept in the folders of your home folder that hold what the build runs on, or anywhere in your home folder if the build ran on Linux or with 0.8.7 or earlier. A build no longer stops with `Argument list too long`, or for Codex with `profile compilation failed` or `data object length ... exceeds maximum (65535)`, when your home folder holds many files and folders. [What commands can read](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/build-with-an-agent.md#what-commands-can-read) lists what is covered.
+- The commands of a Claude Code build keep their temporary files in the workspace's `.tmp`, as those of a Codex build do, and Claude Code keeps its own in the build's folder. Before, they went to `/tmp/claude-<uid>`, which every Claude Code session of your user shares.
+- When your Claude Code settings set an `apiKeyHelper`, the error now names a fix that works: set `ANTHROPIC_API_KEY`. It also named `CLAUDE_CODE_OAUTH_TOKEN`, which did not help while the helper is set.
+- The error for a local source with a name in its path that ends in whitespace or U+FEFF is shorter: it says what to do.
+
 ## 0.8.8 (2026-12-14)
 
 **Security.** From 0.7.0 through 0.8.7, the commands a build's agent ran could read the files and folders in your home folder, such as `~/.env`, `~/Desktop` or another project. 0.8.7 denied common login and key folders there on macOS, such as `~/.ssh` and `~/.aws`, but not the other files and folders directly in it.

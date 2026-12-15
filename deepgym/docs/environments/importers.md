@@ -175,11 +175,12 @@ from deepgym import DeepGym, load_environment
 
 dg = DeepGym(mode='daytona')
 env = load_environment('terminal_bench_2')
+task_id = env.list_task_ids()[0]  # pick any id the dataset lists
 
 result = dg.run(
     env,
     model_output='python solve.py --input data.txt > output.txt',
-    task_id='log-summary-date-ranges',
+    task_id=task_id,
 )
 print(result.score)
 ```

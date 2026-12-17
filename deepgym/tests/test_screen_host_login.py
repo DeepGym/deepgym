@@ -11,11 +11,11 @@ import pytest
 from deepgym import DeepGym, cli_runtime, screen_runner
 from deepgym.cli_codex_login import codex_login
 from deepgym.cli_host_login import DUMMY, claude_login
-from deepgym.cli_screen import _cost_lines
 from deepgym.exceptions import SandboxError
 from deepgym.models import MultiTurnEnvironment
 from deepgym.screen import ScreenAttempt
 from deepgym.screen_batch import Spend
+from deepgym.screen_table import cost_lines
 from deepgym.session import LOCAL_IMAGE
 from deepgym.traces import load_trace
 from tests.agents.test_cli_relay_agent import (
@@ -129,7 +129,7 @@ def test_a_screen_on_the_host_login_says_why_its_cost_is_unknown(priced) -> None
         spend.run(lambda *args: login.model_copy(update={'cost_usd': 0.5}), None, 'm', 2)
     summary = spend.summary()  # the screen's summary row
     assert (summary['cost_usd'], summary['unknown_cost_reasons']) == (None, [why])
-    (total,) = _cost_lines(summary, priced=priced, max_spend=None)
+    (total,) = cost_lines(summary, priced=priced, max_spend=None)
     assert total.endswith(f'; attempts with no per-token price: {why})')  # not "no --prices file"
     assert ('the others: $0.5' in total) is priced
 

@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from functools import partial
+from typing import TYPE_CHECKING
 
 from deepgym.screen import (
     ScreenAttempt,
@@ -18,9 +19,13 @@ from deepgym.screen import (
     validate_screen_config,
 )
 
+if TYPE_CHECKING:
+    from deepgym.screen_start import StartState
+
 logger = logging.getLogger(__name__)
 
 RunAttempt = Callable[[Task, str, int], ScreenAttempt]
+GradeStart = Callable[[Task], 'StartState']
 
 
 class Spend:
@@ -146,14 +151,16 @@ def screen_batch(
     min_valid: int,
     gate: bool,
     second_model: str | None,
+    grade_start: GradeStart | None,
 ) -> None:
     """Screen every task, with at most *concurrency* attempts running at once.
 
-    Attempts start in task order. A task that is not gated starts all its attempts as
-    workers come free. A gated task runs one attempt at a time, since each verdict decides
-    whether it has another, so gated tasks run side by side. A failure or an interrupt
-    stops the screen: once it is seen no further attempt starts, and the ones running are
-    left to finish.
+    First each task's untouched start state is graded, up to *concurrency* at once, and a
+    task it stops is recorded with no attempt. Attempts start in task order. A task that is
+    not gated starts all its attempts as workers come free. A gated task runs one attempt
+    at a time, since each verdict decides whether it has another, so gated tasks run side
+    by side. A failure or an interrupt stops the screen: once it is seen no further start
+    state is graded and no further attempt starts, and the ones running are left to finish.
 
     Args:
         tasks: The tasks by name.
@@ -167,6 +174,7 @@ def screen_batch(
         min_valid: Verdicts a task needs for a band.
         gate: Whether the tasks are gated.
         second_model: A gated screen's second model, if it has one.
+        grade_start: Grades a task's untouched start state; None screens without it.
 
     Raises:
         ValueError: If the plan is one `validate_screen_config` refuses, or a task changed
@@ -181,9 +189,24 @@ def screen_batch(
     }
     validate_screen_config(**plan)
     start = partial(spend.run, run_attempt)
+    states: dict[str, StartState | None] = dict.fromkeys(tasks)
 
     def screen(name: str, attempt: Callable[[Task, str, int], ScreenAttempt | None]) -> dict:
-        return screen_task(name, tasks[name], attempt, expected_sha256=manifest[name], **plan)
+        return screen_task(
+            name,
+            tasks[name],
+            attempt,
+            expected_sha256=manifest[name],
+            start_state=states[name],
+            **plan,
+        )
+
+    def graded_start(grade: GradeStart, name: str) -> StartState:
+        """Grade a task's start state, checking the task is as planned before and after."""
+        check_unchanged(name, tasks[name], manifest[name])
+        graded = grade(tasks[name])
+        check_unchanged(name, tasks[name], manifest[name])
+        return graded
 
     def start_unchanged(name: str, number: int) -> ScreenAttempt | None:
         """Start one attempt of a task that is not gated, checking the task is as planned
@@ -193,16 +216,24 @@ def screen_batch(
         check_unchanged(name, tasks[name], manifest[name])
         return attempt
 
+    gradings: dict[str, Future[StartState]] = {}
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         try:
+            if grade_start is not None:
+                gradings = {name: pool.submit(graded_start, grade_start, name) for name in tasks}
+            for name, grading in gradings.items():
+                states[name] = state = grading.result()
+                if state.stopped:
+                    record(screen(name, start))  # with no attempt: none is started
+            going = [name for name, graded in states.items() if not (graded and graded.stopped)]
             if gate:
-                for row in as_completed([pool.submit(screen, name, start) for name in tasks]):
+                for row in as_completed([pool.submit(screen, name, start) for name in going]):
                     record(row.result())
             else:
                 numbers = range(1, attempts + 1)
                 started = {
                     name: [pool.submit(start_unchanged, name, number) for number in numbers]
-                    for name in tasks
+                    for name in going
                 }
                 for name in _as_tasks_finish(started):
                     outcomes = started[name]  # read in attempt order to make the record
@@ -211,4 +242,6 @@ def screen_batch(
             logger.warning('Screen stopped early: attempts still running will finish first.')
             raise
         finally:
+            for grading in gradings.values():
+                grading.cancel()  # a start state not yet being graded never is
             spend.close()

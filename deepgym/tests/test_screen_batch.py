@@ -10,7 +10,7 @@ import pytest
 
 from deepgym.models import Environment
 from deepgym.screen import ScreenAttempt
-from deepgym.screen_batch import Spend, screen_batch
+from deepgym.screen_batch import GradeStart, Spend, screen_batch
 from deepgym.traces.schema import environment_sha256
 
 WAIT = 30  # seconds before a test gives up on attempts that should be running together
@@ -32,6 +32,7 @@ def screen(
     spend: Spend | None = None,
     record: Callable[[dict], None] | None = None,
     gate: bool = False,
+    grade_start: GradeStart | None = None,
 ) -> list[dict]:
     """Screen *tasks* (each a task of that name) and return their records as handed over."""
     envs = {name: Environment(task=name, verifier_code='return 1.0') for name in tasks}
@@ -48,6 +49,7 @@ def screen(
         min_valid=1,
         gate=gate,
         second_model=None,
+        grade_start=grade_start,
     )
     return rows
 

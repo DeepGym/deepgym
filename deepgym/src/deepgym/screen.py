@@ -6,7 +6,7 @@ import math
 import statistics
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Literal, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from deepgym.agents.providers import SNAPSHOT_DATE
 from deepgym.json_reading import read_json
@@ -14,6 +14,9 @@ from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.passk import task_difficulty
 from deepgym.screen_attempt import ScreenAttempt
 from deepgym.traces.schema import Trace, TraceMessage, environment_sha256
+
+if TYPE_CHECKING:
+    from deepgym.screen_start import StartState
 
 Task = Environment | MultiTurnEnvironment
 Band = Literal['learnable', 'solved', 'out_of_reach', 'flat_partial', 'unmeasured']
@@ -175,6 +178,7 @@ def screen_task(
     gate: bool = False,
     second_model: str | None = None,
     expected_sha256: str | None = None,
+    start_state: StartState | None = None,
 ) -> dict:
     """Run each round in dispatch order and return a JSON-serializable per-task record.
 
@@ -183,6 +187,9 @@ def screen_task(
 
     When *run_attempt* returns None the attempt did not start. The record lists it under
     ``not_run`` and counts it nowhere else; a gated task stops there, unresolved.
+
+    The record keeps *start_state*, the grade of the task's untouched start state. When it
+    stops the task, no attempt runs, and a gated task is unresolved.
     """
     if attempts is None:
         attempts = 3 if gate else 8
@@ -197,8 +204,9 @@ def screen_task(
     not_run = []
     trace_ids: set[str] = set()
     pinned: dict[str, str] = {}
-    decision = 'below_threshold'
-    for number in range(1, attempts + 1):
+    rounds = () if start_state and start_state.stopped else range(1, attempts + 1)
+    decision = 'below_threshold' if rounds else 'unresolved'
+    for number in rounds:
         for name, observations in samples.items():
             check_unchanged(task_id, env, fingerprint)
             attempt = run_attempt(env, name, number)
@@ -253,6 +261,7 @@ def screen_task(
     return {
         'task_id': task_id,
         'environment_sha256': fingerprint,
+        'start_state': start_state.model_dump() if start_state else None,
         **_stats(model, samples[model], min_valid),
         'min_valid': min_valid,
         'attempts': records,

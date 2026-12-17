@@ -105,6 +105,51 @@ used for screening, including its session step setting. It is checked before eac
 attempt starts and after it ends, and the screen stops when a task changed since it
 was planned, such as a verifier file edited on disk.
 
+## Grade the start state first
+
+Before the first model attempt, the screen grades each task's untouched start state
+once, with the same verifier on the same backend. A single-answer task is graded on an
+empty answer (a Harbor task on an empty script, then its `tests/test.sh`), and a
+session is graded as soon as it starts, with no step on its record, whatever actions the
+task allows. No model is called.
+It costs one graded run per task on the screen's backend, up to `--concurrency` at once,
+and the task fingerprint is checked before and after it as for an attempt.
+
+| Start state | What the screen does |
+|---|---|
+| The verifier errors, or its output does not parse | Stops the task: `the verifier failed on the untouched start state: <reason>` |
+| The verifier does not finish in its time | Stops the task: `the verifier did not finish on the untouched start state: <reason>` |
+| The sandbox fails | Stops the task: `the sandbox failed on the untouched start state: <reason>` |
+| It passes | Stops the task: `the task is solved before the agent acts` |
+| It fails, earns partial credit, or rejects the untouched work (`solution_error`, `invalid_patch`) | Runs the attempts |
+
+A stopped task gets no attempt. Its line reads `stopped:` and the message, its record
+has no attempts, and a gated task is `unresolved`. The other tasks go on.
+
+Attempts cannot show a broken grader. Once an attempt's output is in play, a verifier
+that errors, hangs or prints a verdict that does not parse gives it a judged 0, so an
+agent that breaks its verifier never avoids its 0
+([reward contract](training/reward-contract.md)). A grader that cannot run at all, such
+as a `tests/test.sh` that downloads its tools in a sandbox with no network, would score
+every attempt 0, and the task would read as hard.
+
+`--skip-start-state` starts the attempts without the check. That saves one grading per
+task, but a broken verifier then costs every attempt on the task, each scored as the
+agent's 0, and a task solved before the agent acts reads as solved by the model.
+
+A session's start state has no agent output for its verifier to read, so a verdict that
+does not parse there, such as `details` printed as an object, always stops the task,
+whatever the verifier read of the work directory. Otherwise the check cannot always
+tell a broken verifier from one that rejects the untouched work. A verifier that crashes
+after it reads the work (the answer, or a session's work directory) gives the start
+state a judged 0 `solution_error`, as a verifier that rightly fails on missing work
+does. So does a single-answer verifier whose verdict does not parse once it has read the
+answer, since the empty answer is output it read. A task graded on a patch has its empty
+answer rejected (`invalid_patch`) before its tests run. Such a task goes on, and its
+line shows the start state's score and `error_type`, such as
+`start_state=0.0 (solution_error)`: read its `start_state` details before you trust the
+task's band.
+
 ## Run attempts at once and see what they cost
 
 `--concurrency N` sets how many attempts run at once. The default is 10, and the
@@ -112,7 +157,8 @@ number you give is used as it is. Attempts start in task order. A gated task run
 attempt at a time, because each verdict decides whether it gets another, so a gated
 screen runs up to N tasks side by side. Every running attempt holds a sandbox and
 an open model request: a high number can meet the provider's rate limit or your
-sandbox quota. Ctrl-C starts no further attempt and waits for the running ones.
+sandbox quota. Ctrl-C grades no further start state, starts no further attempt and
+waits for the running ones.
 
 To see costs, list the prices of each model you screen in a JSON file and pass it
 with `--prices`. The numbers below are examples, not any model's prices:
@@ -158,12 +204,17 @@ the flag there is no limit.
 The first JSONL record names the protocol, model IDs and harnesses, backend,
 attempt count, minimum valid count, library revision when available, and task
 fingerprints. It also holds `concurrency`, plus `max_spend_usd` and the `prices`
-used, each null when not given. Its `schema_version` is 2: version 1 reports have
-no costs, no `not_run` and no summary record.
+used, each null when not given. Its `schema_version` is 3: version 2 reports have no
+`start_state`, and version 1 reports also have no costs, no `not_run` and no summary
+record.
 
 Each completed task adds a record with its attempts in order,
 trace IDs, scores and verdicts. Records are written as tasks finish, which is the
-order you gave only with `--concurrency 1`. The requested model is recorded separately from
+order you gave only with `--concurrency 1`. The record's `start_state` holds the grade
+of the untouched start state: `score` and `passed` (null without a verdict),
+`error_type`, `details` (redacted as a trace's error is) and `stopped`, the message when
+it stopped the task. It is null with `--skip-start-state`. The task's line shows it as
+`start_state=0.0`, with the `error_type` after it when there is one. The requested model is recorded separately from
 the model IDs returned by the provider in `served_models`. A harness that supplies
 no ID, such as a Codex CLI stream without model metadata, leaves that evidence
 empty. `model_identity` distinguishes a match, an unverified alias, missing
@@ -247,7 +298,7 @@ default, including the first. `--attempts` sets the target per model.
 | Gate decision | When the screen stops for this task |
 |---|---|
 | `retired` | Either model earns at least 0.90 on any attempt. |
-| `unresolved` | An attempt has no verdict, or the spend limit kept the next one from starting. |
+| `unresolved` | The start state stopped the task, an attempt has no verdict, or the spend limit kept the next one from starting. |
 | `below_threshold` | Every planned attempt has a verdict below 0.90. |
 
 The task row lists attempts in dispatch order. Its top-level statistics describe

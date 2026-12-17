@@ -145,7 +145,7 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
         'policy_failures',
         'truncated',
     }
-    assert header['schema_version'] == 2 and header['type'] == 'header'
+    assert header['schema_version'] == 3 and header['type'] == 'header'
     assert header['sampling'] == {'effort': 'maximum', 'output': 'provider maximum'}
     assert header['models'] == {'first': 'openai-completion', 'second': 'anthropic-completion'}
     assert header['tasks'] == {'coin_change': row['environment_sha256']}
@@ -169,6 +169,7 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
         'type',
         'task_id',
         'environment_sha256',
+        'start_state',
         'min_valid',
         'attempts',
         'not_run',

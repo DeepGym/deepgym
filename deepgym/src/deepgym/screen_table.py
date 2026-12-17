@@ -1,0 +1,72 @@
+"""The lines ``deepgym screen`` prints: one per finished task, then what the screen cost."""
+
+from __future__ import annotations
+
+
+def _usd(cost: float | None) -> str:
+    """Write a cost to the millionth of a dollar; an unknown cost never reads as 0."""
+    if cost is None:
+        return 'unknown'
+    dollars, fraction = f'{cost:.6f}'.split('.')
+    return f'${dollars}.{fraction.rstrip("0").ljust(2, "0")}'
+
+
+def task_line(row: dict, *, priced: bool) -> str:
+    """Sum up a finished task: its band, counts, start state, policy stops, costs and attempts
+    not run, or why its start state stopped it."""
+    if (start := row['start_state']) and start['stopped']:
+        return f'{row["task_id"]}\tstopped: {start["stopped"]}'
+    fields = [
+        row['task_id'],
+        row['band'],
+        f'{row["valid"]} valid',
+        f'{row["no_verdict"]} without verdict',
+        f'pass_rate={row["pass_rate"]}',
+        f'reward_variance={row["reward_variance"]}',
+    ]
+    if start:
+        fault = f' ({start["error_type"]})' if start['error_type'] else ''
+        fields.append(f'start_state={start["score"]}{fault}')
+    if failures := row['policy_failures']:
+        stops = ','.join(f'{reason}:{count}' for reason, count in sorted(failures.items()))
+        fields.append(f'policy_failures={stops}')
+    if row['truncated']:
+        fields.append(f'truncated={row["truncated"]}')
+    costs = [attempt['cost_usd'] for attempt in row['attempts']]
+    if costs and (priced or any(cost is not None for cost in costs)):
+        fields.append('costs=' + ','.join(_usd(cost) for cost in costs))
+    if row['not_run']:
+        fields.append(f'{len(row["not_run"])} {row["not_run"][0]["reason"]}')
+    return '\t'.join(fields)
+
+
+def cost_lines(summary: dict, *, priced: bool, max_spend: float | None) -> list[str]:
+    """Say what the screen cost and, when its spend limit kept attempts from starting, why."""
+    ran, unknown = summary['attempts'], summary['unknown_cost_attempts']
+    known = _usd(summary['known_cost_usd'])
+    why = '; '.join(summary['unknown_cost_reasons'])  # a host login's reason, say
+    unpriced = f'; attempts with no per-token price: {why}' if why else ''
+    if not unknown:
+        total = f'{known} (attempts: {ran})'
+    elif unknown < ran:
+        others = f'without a known cost: {unknown}, the others: {known}'
+        total = f'unknown (attempts: {ran}, {others}{unpriced})'
+    elif why:
+        total = f'unknown (attempts: {ran}{unpriced})'
+    elif priced:
+        total = f'unknown (attempts: {ran}, without a known cost: {unknown})'
+    else:
+        total = f'unknown (attempts: {ran}, no --prices file)'
+    lines = [f'Total cost: {total}']
+    if summary['not_run']:
+        limit = f'the limit of {_usd(max_spend)}'
+        reached = _usd(summary['limit_reached_at_usd'])
+        if unknown:
+            why = f'an attempt has no known cost, so {limit} could not be checked'
+        elif reached == known:
+            why = f'{limit} was reached at {known}'
+        else:
+            running = f'with the attempts that were running, the total is {known}'
+            why = f'{limit} was reached at {reached}; {running}'
+        lines.append(f'Not run (spend limit): {summary["not_run"]} ({why})')
+    return lines

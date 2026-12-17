@@ -12,10 +12,10 @@ import pytest
 
 from deepgym import load_environment
 from deepgym.cli import main
-from deepgym.cli_screen import _cost_lines, _task_line
 from deepgym.models import Environment
 from deepgym.screen import ScreenAttempt
 from deepgym.screen_batch import Spend
+from deepgym.screen_table import cost_lines, task_line
 from tests.agents.test_api import _install
 from tests.sdk_stubs import install, openai_sse
 
@@ -78,7 +78,7 @@ def test_screen_shows_what_each_attempt_cost_and_the_total(
         monkeypatch, 'coin_change', '--attempts', '2', '--prices', 'prices.json'
     )
 
-    assert header['schema_version'] == 2
+    assert header['schema_version'] == 3
     assert header['prices'] == {'fake-model': RATES}  # the rates the costs below come from
     assert [attempt['cost_usd'] for attempt in row['attempts']] == [pytest.approx(REPLY_COST)] * 2
     assert summary == {
@@ -276,7 +276,7 @@ def test_the_spend_limit_line_says_where_the_limit_was_reached_and_the_total() -
     running.join(WAIT)
     assert spend.run(costs(0.1), env, 'm', 4) is None
 
-    assert _cost_lines(spend.summary(), priced=True, max_spend=0.25) == [
+    assert cost_lines(spend.summary(), priced=True, max_spend=0.25) == [
         'Total cost: $0.50 (attempts: 2)',
         'Not run (spend limit): 2 (the limit of $0.25 was reached at $0.30; with the attempts '
         'that were running, the total is $0.50)',
@@ -288,12 +288,12 @@ def test_a_cost_the_harness_reported_shows_without_list_prices() -> None:
     attempt = {'cost_usd': 0.4}
     row = {'task_id': 't', 'band': 'solved', 'valid': 1, 'no_verdict': 0, 'pass_rate': 1.0}
     row |= {'reward_variance': 0.0, 'attempts': [attempt], 'not_run': []}
-    row |= {'policy_failures': {}, 'truncated': 0}
+    row |= {'policy_failures': {}, 'truncated': 0, 'start_state': None}
     summary = Spend().summary() | {'attempts': 1, 'cost_usd': 0.4, 'known_cost_usd': 0.4}
 
-    assert _task_line(row, priced=False).endswith('\tcosts=$0.40')
-    assert _cost_lines(summary, priced=False, max_spend=None) == ['Total cost: $0.40 (attempts: 1)']
+    assert task_line(row, priced=False).endswith('\tcosts=$0.40')
+    assert cost_lines(summary, priced=False, max_spend=None) == ['Total cost: $0.40 (attempts: 1)']
     summary |= {'attempts': 2, 'cost_usd': None, 'unknown_cost_attempts': 1}
-    assert _cost_lines(summary, priced=False, max_spend=None) == [
+    assert cost_lines(summary, priced=False, max_spend=None) == [
         'Total cost: unknown (attempts: 2, without a known cost: 1, the others: $0.40)'
     ]

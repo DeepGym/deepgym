@@ -158,6 +158,10 @@ Verifiers print JSON to stdout:
   a float, an `error_type` of `invalid_score`, or a last JSON line Python can't read (nested
   too deep, say) follows the same rule: no verdict before the solution's output is in
   play, a judged 0 (`solution_error`) after.
+- `details` is a string or null. Any other value, such as an object, makes the verdict
+  unreadable and follows the same rule. Put structured data in `metrics`, or write it into
+  `details` with `json.dumps`. `deepgym screen` grades each task's untouched start state
+  first and stops a task whose verifier fails there ([Screen tasks](../screen.md#grade-the-start-state-first)).
 - Only stdout counts, so a JSON line on stderr can't replace the verdict; stderr is kept
   in `RunResult.stderr`.
 

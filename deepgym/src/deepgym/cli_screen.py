@@ -6,10 +6,12 @@ import argparse
 import json
 from collections.abc import Collection
 from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from deepgym.sandboxes import PROVIDERS
+from deepgym.screen_table import cost_lines, task_line
 
 if TYPE_CHECKING:
     from deepgym.agents import TokenPrices
@@ -81,6 +83,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         metavar='USD',
         help='Start no further attempt once the attempts have cost this much (default: no limit)',
     )
+    parser.add_argument(
+        '--skip-start-state',
+        action='store_true',
+        help="Start the attempts without first grading each task's untouched start state",
+    )
 
 
 def _list_prices(path: Path, models: Collection[str]) -> dict[str, TokenPrices]:
@@ -95,69 +102,6 @@ def _list_prices(path: Path, models: Collection[str]) -> dict[str, TokenPrices]:
     return {model: listed[model] for model in models}
 
 
-def _usd(cost: float | None) -> str:
-    """Write a cost to the millionth of a dollar; an unknown cost never reads as 0."""
-    if cost is None:
-        return 'unknown'
-    dollars, fraction = f'{cost:.6f}'.split('.')
-    return f'${dollars}.{fraction.rstrip("0").ljust(2, "0")}'
-
-
-def _task_line(row: dict, *, priced: bool) -> str:
-    """Sum up a finished task: its band, counts and policy stops, costs and attempts not run."""
-    fields = [
-        row['task_id'],
-        row['band'],
-        f'{row["valid"]} valid',
-        f'{row["no_verdict"]} without verdict',
-        f'pass_rate={row["pass_rate"]}',
-        f'reward_variance={row["reward_variance"]}',
-    ]
-    if failures := row['policy_failures']:
-        stops = ','.join(f'{reason}:{count}' for reason, count in sorted(failures.items()))
-        fields.append(f'policy_failures={stops}')
-    if row['truncated']:
-        fields.append(f'truncated={row["truncated"]}')
-    costs = [attempt['cost_usd'] for attempt in row['attempts']]
-    if costs and (priced or any(cost is not None for cost in costs)):
-        fields.append('costs=' + ','.join(_usd(cost) for cost in costs))
-    if row['not_run']:
-        fields.append(f'{len(row["not_run"])} {row["not_run"][0]["reason"]}')
-    return '\t'.join(fields)
-
-
-def _cost_lines(summary: dict, *, priced: bool, max_spend: float | None) -> list[str]:
-    """Say what the screen cost and, when its spend limit kept attempts from starting, why."""
-    ran, unknown = summary['attempts'], summary['unknown_cost_attempts']
-    known = _usd(summary['known_cost_usd'])
-    why = '; '.join(summary['unknown_cost_reasons'])  # a host login's reason, say
-    unpriced = f'; attempts with no per-token price: {why}' if why else ''
-    if not unknown:
-        total = f'{known} (attempts: {ran})'
-    elif unknown < ran:
-        others = f'without a known cost: {unknown}, the others: {known}'
-        total = f'unknown (attempts: {ran}, {others}{unpriced})'
-    elif why:
-        total = f'unknown (attempts: {ran}{unpriced})'
-    elif priced:
-        total = f'unknown (attempts: {ran}, without a known cost: {unknown})'
-    else:
-        total = f'unknown (attempts: {ran}, no --prices file)'
-    lines = [f'Total cost: {total}']
-    if summary['not_run']:
-        limit = f'the limit of {_usd(max_spend)}'
-        reached = _usd(summary['limit_reached_at_usd'])
-        if unknown:
-            why = f'an attempt has no known cost, so {limit} could not be checked'
-        elif reached == known:
-            why = f'{limit} was reached at {known}'
-        else:
-            running = f'with the attempts that were running, the total is {known}'
-            why = f'{limit} was reached at {reached}; {running}'
-        lines.append(f'Not run (spend limit): {summary["not_run"]} ({why})')
-    return lines
-
-
 def run(args: argparse.Namespace) -> None:
     from deepgym import DeepGym, __version__
     from deepgym.cli import _guard_local_model_code
@@ -170,6 +114,7 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.screen import policy_outcomes, validate_screen_config
     from deepgym.screen_batch import Spend, screen_batch
     from deepgym.screen_runner import make_runner
+    from deepgym.screen_start import grade_start_state
     from deepgym.screen_tasks import resolve_screen_tasks
     from deepgym.traces.checkout import deepgym_checkout
     from deepgym.traces.schema import environment_sha256
@@ -250,7 +195,7 @@ def run(args: argparse.Namespace) -> None:
     manifest = {name: environment_sha256(env) for name, env in tasks.items()}
     header = {
         'type': 'header',
-        'schema_version': 2,
+        'schema_version': 3,
         'protocol': 'rule17-screen' if args.gate else 'reward-spread',
         'models': models,
         'primary_model': args.model,
@@ -280,7 +225,7 @@ def run(args: argparse.Namespace) -> None:
             rows.append(row)
             if keep is not None and row['band'] == 'learnable':
                 print(row['task_id'], file=keep, flush=True)
-            print(_task_line(row, priced=priced))
+            print(task_line(row, priced=priced))
 
         print(json.dumps(header, allow_nan=False), file=report, flush=True)
         try:
@@ -291,9 +236,10 @@ def run(args: argparse.Namespace) -> None:
                 spend=spend,
                 concurrency=args.concurrency,
                 manifest=manifest,
+                grade_start=None if args.skip_start_state else partial(grade_start_state, dg),
                 **config,
             )
             summary = {'type': 'summary', **spend.summary(), **policy_outcomes(rows)}
             print(json.dumps(summary, allow_nan=False), file=report, flush=True)
         finally:  # a screen that stopped early has spent money too
-            print(*_cost_lines(spend.summary(), priced=priced, max_spend=args.max_spend), sep='\n')
+            print(*cost_lines(spend.summary(), priced=priced, max_spend=args.max_spend), sep='\n')

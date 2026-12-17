@@ -16,6 +16,9 @@ import json
 import re
 from pathlib import Path
 
+# The dataset's revision on HuggingFace, so every import writes the same environments.
+MBPP_REVISION = '4bb6404fdc6cacfda99d4ac4205087b89d32030c'
+
 
 def extract_entry_point(code: str) -> str:
     """Extract the first function name from the reference code."""
@@ -170,7 +173,9 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     print('Loading MBPP dataset from HuggingFace...')
-    ds = load_dataset('google-research-datasets/mbpp', 'full', split='test')
+    ds = load_dataset(
+        'google-research-datasets/mbpp', 'full', split='test', revision=MBPP_REVISION
+    )
     print(f'Loaded {len(ds)} problems.')
 
     registry = []

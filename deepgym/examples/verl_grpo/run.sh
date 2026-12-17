@@ -6,8 +6,14 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 # Without the key every episode gets no verdict, so the run would train on nothing.
-grep -q '^ *mode: e2b$' "$HERE/tools.yaml" && : "${E2B_API_KEY:?is not set, and tools.yaml runs every episode on E2B}"
-MODEL_PATH=${MODEL_PATH:-Qwen/Qwen3.5-0.8B}
+grep -Eq "^[[:space:]]*mode:[[:space:]]*[\"']?e2b[\"']?[[:space:]]*(#.*)?\$" "$HERE/tools.yaml" &&
+    : "${E2B_API_KEY:?is not set, and tools.yaml runs every episode on E2B}"
+# verl takes no model revision, so the run downloads the model at a fixed one and trains
+# from that folder. Set MODEL_PATH to train another model.
+MODEL_REVISION=2fc06364715b967f1860aea9cf38778875588b17
+MODEL_PATH=${MODEL_PATH:-$(python3 -c 'import sys
+from huggingface_hub import snapshot_download
+print(snapshot_download(sys.argv[1], revision=sys.argv[2]))' Qwen/Qwen3.5-0.8B "$MODEL_REVISION")}
 TRAIN_FILE=${TRAIN_FILE:-$PWD/train.parquet}
 VAL_FILE=${VAL_FILE:-$PWD/val.parquet}
 CHECKPOINTS=${CHECKPOINTS:-$PWD/checkpoints}
@@ -82,7 +88,7 @@ ROLLOUT=(
 TRAINER=(
     trainer.n_gpus_per_node=1
     trainer.nnodes=1
-    trainer.logger=[console]
+    'trainer.logger=[console]'
     trainer.project_name=deepgym_verl_grpo
     trainer.experiment_name=qwen3.5-0.8b
     trainer.default_local_dir="$CHECKPOINTS"

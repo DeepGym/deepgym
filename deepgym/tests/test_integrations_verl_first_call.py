@@ -69,15 +69,28 @@ def test_a_shell_first_call_applies_its_action(
     assert output.extra_fields['reward_extra_info']['invalid_actions'] == 0.0
 
 
-def test_parallel_first_calls_all_apply(
+def test_parallel_first_calls_apply_in_order(
     verl: types.ModuleType,  # noqa: F811 - the fixture imported above
 ) -> None:
-    _, output, responses = _rollout(
-        verl, [[WRITE, {'action_type': 'bash', 'content': 'echo second'}], DONE]
-    )
+    read = {'action_type': 'bash', 'content': 'cat out.txt'}
 
-    assert sorted(response.strip() for response in responses[:2]) == ['second', 'wrote']
+    _, output, responses = _rollout(verl, [[WRITE, read], DONE])
+
+    # The second call reads what the first wrote: they ran in the order the model sent them.
+    assert [response.strip() for response in responses[:2]] == ['wrote', 'hello']
     assert output.reward_score == 1.0
+
+
+@pytest.mark.parametrize('strict', [False, True])
+def test_a_shell_episode_that_starts_with_done_ends_there(
+    verl: types.ModuleType,  # noqa: F811 - the fixture imported above
+    strict: bool,
+) -> None:
+    _, output, responses = _rollout(verl, [DONE, WRITE], end_on_invalid_action=strict)
+
+    assert responses[1] == verl._OVER_NOTE  # nothing after done is applied
+    assert output.reward_score == 0.0
+    assert output.extra_fields['reward_extra_info']['error'] == 0.0
 
 
 def test_setup_output_comes_before_the_first_actions_output(

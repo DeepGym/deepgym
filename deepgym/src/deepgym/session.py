@@ -536,12 +536,35 @@ agent before grading (:attr:`~deepgym.models.MultiTurnEnvironment.stop_agent_bef
 set on each of its shell commands in a sandbox (``ulimit -u``). E2B's default sandbox
 (2 vCPUs, 473 MiB) allows 3,741 tasks in all (``kernel.threads-max``); a fork bomb there
 was held at 512 with 306 MiB available, so E2B's own agent could still start the stop and
-the verifier. A coding agent's commands run a few dozen.
+the verifier. A coding agent's commands run a few dozen. A sandbox whose own hard limit is
+lower is refused when the session starts (see :meth:`SandboxBackend.check_task_limit`).
 
 Measured on E2B only. The local backend sets no limit. A Docker sandbox allows 512
 processes in all (``--pids-limit``), so a fork bomb still takes every task there (the
 episode is still a judged 0). gVisor, which Modal runs, shows no check of this limit when
 a process is created: read in its source, not run."""
+
+# Print the hard limit on processes that the sandbox's commands start with, and so the
+# agent's (setpriv keeps it): ``task-limit N``, ``unlimited`` or ``-`` where it can't be read.
+_READ_TASK_LIMIT = (
+    'tasks=-\n'
+    'if [ -r /proc/self/limits ]; then\n'
+    '  while read -r name kind soft hard rest; do\n'
+    '    case "$name $kind" in "Max processes") tasks=$hard;; esac\n'
+    '  done < /proc/self/limits\n'
+    'fi\n'
+    'echo "task-limit $tasks"'
+)
+
+
+def _task_limit(lines: Sequence[str]) -> int | None:
+    """The hard limit on processes that setup's ``task-limit`` line in *lines* reports;
+    None for no limit, or none reported."""
+    for line in reversed(lines):
+        if line.startswith('task-limit '):
+            value = line.removeprefix('task-limit ').strip()
+            return int(value) if value.isdecimal() else None
+    return None
 
 
 def _standalone(helper: str, *args: str) -> str:
@@ -587,6 +610,8 @@ class SandboxBackend:
 
     python = 'python3'
     desktop_deadlines = True
+    # The hard limit on processes that setup read (see _READ_TASK_LIMIT); None for none.
+    _task_limit: int | None = None
 
     def __init__(
         self,
@@ -649,6 +674,7 @@ class SandboxBackend:
                     'fi\n'
                     f'mkdir -p {quoted}\n'
                     f'{_IDS_ARE_EXCLUSIVE}\n'
+                    f'{_READ_TASK_LIMIT}\n'
                     f'echo "$(id -u {_AGENT_USER}) $(id -g {_AGENT_USER}) '
                     f'$(id -u {_VERIFIER_USER}) $(id -g {_VERIFIER_USER}) '
                     '$solver $solver_uid $solver_gid '
@@ -660,7 +686,8 @@ class SandboxBackend:
             )
             if users.exit_code != 0:
                 raise SandboxError(f'Could not create the session users: {users.output}')
-            *_, ids, real = users.output.strip().splitlines()
+            *before, ids, real = users.output.strip().splitlines()
+            self._task_limit = _task_limit(before)
             (agent_uid, agent_gid, verifier_uid, verifier_gid, solver, solver_uid, solver_gid,
              setpriv, nsenter, sudo) = ids.split()[-10:]  # fmt: skip
             # Setup proved them exclusive; this guards the parse before they reach setpriv.
@@ -822,6 +849,21 @@ class SandboxBackend:
             self.exec_trusted(f'python3 -I {directory}/control.py stop {directory}', 30),
         )
         self.agent_stopped = True
+
+    def check_task_limit(self) -> None:
+        """Refuse a sandbox whose own hard limit on processes, which the agent's commands
+        start with, is under :attr:`agent_tasks`: the agent can't set its limit there, so
+        none of its commands would run (see :meth:`exec`).
+
+        Raises:
+            SandboxError: If so.
+        """
+        limit, wanted = self._task_limit, self.agent_tasks
+        if limit is not None and wanted is not None and limit < wanted:
+            raise SandboxError(
+                f'This sandbox lets the agent run at most {limit} processes, under the {wanted} '
+                'its commands are limited to (deepgym.session.AGENT_TASKS), so none would run'
+            )
 
     def stop_agent_processes(self) -> None:
         """Kill every process the agent's user runs, check that none is left
@@ -1576,13 +1618,16 @@ class Session:
         Raises:
             DeepGymError: If the session was already started or is closed.
             IncompatibleTaskError: If the environment needs a desktop and the backend has none.
-            SandboxError: If setup exits non-zero.
+            SandboxError: If setup exits non-zero, or the sandbox's own process limit is under
+                the agent's (see :meth:`SandboxBackend.check_task_limit`).
             TimeoutError: If setup exceeds ``setup_timeout``.
         """
         with self._lock:
             self._check_open()
             if self._obs is not None:
                 raise DeepGymError('Session already started; open a new session per episode')
+            if isinstance(self._backend, SandboxBackend):
+                self._backend.check_task_limit()
             env = self._env
             if env.root_service_start:
                 if not isinstance(self._backend, SandboxBackend):

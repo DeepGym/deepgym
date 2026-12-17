@@ -45,11 +45,11 @@ They are listed in `deepgym.models.MODEL_FAULT_ERRORS`:
 | `desktop_action_failure` | A click, key, type or screenshot failed on a desktop once the agent's first action was sent (any action but `wait`, `screenshot` or `done`, which send nothing), in a way something in the sandbox could cause: on E2B the display command behind it failed or didn't finish in time or, for a screenshot, printed no whole PNG; on Daytona or Windows the computer-use call failed or didn't finish in time. What the agent types or starts can hang or break the desktop (an administrator on Windows can break Daytona's toolbox, and on E2B the agent's own user runs the display), so it is scored. The difficulty gate of `deepgym screen` counts it as unknown, not as a miss. |
 | `capture_provider_failure` | On a Windows desktop, the provider failed once the agent had acted, while its work directory was captured, which the administrator agent can break, or while the grader took or unpacked the archive of it, which is the agent's. The difficulty gate counts it as unknown too. |
 
-Everything else that carries an `error_type`, such as `sandbox_error`, `runtime_error`,
-`verifier_error`, `incompatible_task`, `timeout` or `invalid_score`, has no verdict. A
-NaN, infinite or out-of-range score, or a whole number too large for a float, is never
-reward. Printed or returned before the verifier read the solution, it is `invalid_score`,
-with no verdict.
+Everything else that carries an `error_type`, such as `sandbox_error`, `sandbox_full`,
+`runtime_error`, `verifier_error`, `incompatible_task`, `timeout` or `invalid_score`, has
+no verdict. A NaN, infinite or out-of-range score, or a whole number too large for a float,
+is never reward. Printed or returned before the verifier read the solution, it is
+`invalid_score`, with no verdict.
 After, it came from the solution's output, so it is the solution's judged 0
 (`solution_error`), in every verifier shape. A verifier that reports `invalid_score` itself
 counts the same way. A Harbor task's own `tests/test.sh` always runs on the agent's
@@ -79,7 +79,9 @@ agent's work directory.
   printed before crashing is never kept.
 - A provider or network failure has no verdict at any point, except some on a desktop
   once the agent's first action is sent and under a Windows capture once it has acted
-  (see below), and two in a CLI run, which are scored
+  (see below), one while a session's final verifier or the agent's reply is uploaded to a
+  disk the agent left with too little free space or inodes (see below), and two in a CLI
+  run, which are scored
   (see [agent harnesses](../agent-harnesses.md)): one that holds up the polls of a run with
   no deadline for two minutes while the host is awake, and a poll the sandbox provider
   garbled once the CLI started or after an earlier step. In a single run, so does a

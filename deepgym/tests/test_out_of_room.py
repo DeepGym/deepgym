@@ -137,12 +137,21 @@ def test_root_room_is_measured_as_root(
 
 
 def test_the_check_runs_standalone(tmp_path: os.PathLike) -> None:
-    def check(*floors: int) -> str:
-        command = _standalone('_room.py', *map(str, floors), str(tmp_path))
-        return subprocess.run(['sh', '-c', command], capture_output=True, text=True).stdout
+    missing = os.path.join(tmp_path, 'missing')
 
-    assert check(0, 0) == ''
-    assert check(1 << 62, 0).startswith(f'{tmp_path}: ')
+    def check(*floors: int) -> subprocess.CompletedProcess[str]:
+        command = _standalone('_room.py', *map(str, floors), missing, str(tmp_path))
+        return subprocess.run(['sh', '-c', command], capture_output=True, text=True)
+
+    assert (check(0, 0).returncode, check(0, 0).stdout) == (0, '')
+    # A folder it can't measure is skipped; the others still count.
+    short = check(1 << 62, 0)
+    assert short.returncode == 0 and short.stdout.splitlines()[0].startswith(f'{tmp_path}: ')
+
+
+def _no_usable_temp_folder(prefix: str = '') -> str:
+    """tempfile.mkdtemp on a full disk."""
+    raise FileNotFoundError(errno.ENOENT, 'No usable temporary directory found')
 
 
 @pytest.mark.parametrize(('floor', 'raised'), [(1 << 62, 'SandboxFullError'), (0, 'LaunchError')])
@@ -150,11 +159,7 @@ def test_a_runtime_with_no_usable_temp_folder(
     monkeypatch: pytest.MonkeyPatch, floor: int, raised: str
 ) -> None:
     """On a full disk tempfile gives up with ENOENT, not ENOSPC: the room left decides."""
-
-    def full(prefix: str = '') -> str:
-        raise FileNotFoundError(errno.ENOENT, 'No usable temporary directory found')
-
-    monkeypatch.setattr(solution_runtime.tempfile, 'mkdtemp', full)
+    monkeypatch.setattr(solution_runtime.tempfile, 'mkdtemp', _no_usable_temp_folder)
     monkeypatch.setattr(solution_runtime, 'MIN_FREE_BYTES', floor)
     monkeypatch.setattr(solution_runtime, '_preflight_passed', False)
 
@@ -162,3 +167,26 @@ def test_a_runtime_with_no_usable_temp_folder(
         with solution_runtime._launching():
             solution_runtime._preflight()
     assert type(caught.value).__name__ == raised
+
+
+@pytest.mark.parametrize('tmpdir', ['/var/scratch', None], ids=['TMPDIR', 'default'])
+def test_no_usable_temp_folder_measures_the_one_tempfile_tried_first(
+    monkeypatch: pytest.MonkeyPatch, tmpdir: str | None
+) -> None:
+    measured: list[str] = []
+
+    def short(path: str) -> None:
+        measured.append(path)
+        raise solution_runtime.SandboxFullError('full')
+
+    monkeypatch.setattr(solution_runtime.tempfile, 'mkdtemp', _no_usable_temp_folder)
+    monkeypatch.setattr(solution_runtime, '_check_room', short)
+    monkeypatch.setattr(solution_runtime, '_preflight_passed', False)
+    if tmpdir is None:
+        monkeypatch.delenv('TMPDIR', raising=False)
+    else:
+        monkeypatch.setenv('TMPDIR', tmpdir)
+
+    with pytest.raises(BaseException, match='full'):
+        solution_runtime._preflight()
+    assert measured == [tmpdir or '/tmp']

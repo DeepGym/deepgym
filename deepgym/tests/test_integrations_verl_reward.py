@@ -43,6 +43,27 @@ def test_reward_is_the_score_or_the_pass(
     assert (info['score'], info['passed']) == (score, float(passed))
 
 
+@pytest.mark.parametrize('reward', ['score', 'passed'])
+def test_a_rollout_without_a_verdict_is_masked_whatever_its_score(
+    verl: types.ModuleType,  # noqa: F811 - the fixture imported above
+    monkeypatch: pytest.MonkeyPatch,
+    reward: str,
+) -> None:
+    # The verifier reports its own failure, with a score of 0.5 beside it: no verdict.
+    failed = json.dumps({'score': 0.5, 'passed': True, 'error_type': 'verifier_error'})
+    env = MultiTurnEnvironment(
+        task='t', final_verifier_code=f'print({failed!r})\nraise SystemExit(2)\n'
+    )
+    monkeypatch.setattr(verl, 'load_environment', lambda name, variant=0: env)
+    loop = verl.DeepGymAgentLoop([_tool(verl)], CALLS, False, reward=reward)
+
+    output = asyncio.run(loop.run({}, tools_kwargs={}))
+    assert output.response_mask == [0, 0, 0]
+    assert output.reward_score == 0.0
+    info = output.extra_fields['reward_extra_info']
+    assert (info['score'], info['passed'], info['error']) == (0.0, 0.0, 1.0)
+
+
 def test_a_rollout_without_a_tool_call_is_not_a_pass(
     verl: types.ModuleType,  # noqa: F811 - the fixture imported above
 ) -> None:

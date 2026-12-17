@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import types
+from pathlib import Path
 
 import pytest
 
 from deepgym import DeepGym
 from deepgym.benchmark_envs import RepoPatchEnvironment
-from deepgym.models import Action, Environment, MultiTurnEnvironment
+from deepgym.harbor import HarborEnvironment
+from deepgym.models import Action, Environment, MultiTurnEnvironment, RunResult
 from deepgym.qa.checks import episode
 from deepgym.session_env import SOLUTION_FILE, as_session_env
+from tests.test_harbor_task_config import task_folder
 from tests.test_integrations_verl_tool import _rollout, verl  # noqa: F401 - the stand-in verl
 
 ANSWER = 'def answer():\n    return 42\n'
@@ -109,9 +112,55 @@ def test_run_settings_carry_over(sorting_env: Environment) -> None:
     assert (env.difficulty, env.domain, env.tags) == ('easy', 'coding', ['sorting'])
 
 
-def test_session_envs_pass_through() -> None:
-    env = MultiTurnEnvironment(task='t')
-    assert as_session_env(env) is env
+def test_session_and_harbor_envs_pass_through(tmp_path: Path) -> None:
+    harbor = HarborEnvironment.from_dir(task_folder(tmp_path, '[environment]\nworkdir="/app"\n'))
+    for env in (MultiTurnEnvironment(task='t'), harbor):
+        assert as_session_env(env) is env
+
+
+# Answers the sorting env grades differently: right, wrong, a built-in sort (penalized), a
+# crash on every case, no sort_list at all, and code that doesn't compile.
+ANSWERS = [
+    None,
+    'def sort_list(lst):\n    return lst\n',
+    'def sort_list(lst):\n    return sorted(lst)\n',
+    'def sort_list(lst):\n    raise ValueError(lst)\n',
+    'def other(lst):\n    return lst\n',
+    'def sort_list(lst:\n',
+]
+# Scored by the share of cases right, so a partial answer earns a score between 0 and 1.
+SHARE_VERIFIER = """\
+from deepgym_solution import load_solution
+
+
+def verify(solution_path, test_cases_path=None):
+    double = load_solution(solution_path).double
+    right = [double(n) == 2 * n for n in range(4)]
+    return {"score": sum(right) / 4, "passed": all(right)}
+"""
+HALF = 'def double(n):\n    return 2 * n if n < 2 else n\n'
+
+
+def _graded(result: RunResult) -> tuple:
+    """What a grade says, without the run's own details (time, sandbox, output text)."""
+    cases = [(case.passed, case.score) for case in result.cases or []]
+    fields = (result.score, result.passed, result.error_type, result.reward_components)
+    return (*fields, result.metrics, cases, result.has_verdict)
+
+
+@pytest.mark.parametrize('answer', [*ANSWERS, HALF], ids=range(len(ANSWERS) + 1))
+def test_a_session_grades_as_a_single_run_does(
+    local_dg: DeepGym, sorting_env: Environment, answer: str | None
+) -> None:
+    partial = answer == HALF
+    env = Environment(task='Double n.', verifier_code=SHARE_VERIFIER) if partial else sorting_env
+    answer = answer or sorting_env.reference_solution
+
+    single = local_dg.run(env, answer)
+    session = episode(as_session_env(env), _write(answer), local_dg)
+
+    assert _graded(session) == _graded(single)
+    assert single.has_verdict and (single.score == 0.5 or not partial)
 
 
 @pytest.mark.parametrize(

@@ -54,15 +54,19 @@ and is kept out of training.
    python /path/to/deepgym/examples/verl_grpo/make_data.py
    ```
 
-   The importer takes MBPP's test split, task ids 11 to 510. `make_data.py` trains on 11
-   to 490 and validates on 491 to 510. For your own split, pass `--train` and `--val`
-   names: at least 8 training names (one batch), and none in both, which it refuses.
+   The importer takes MBPP's test split, task ids 11 to 510, at a fixed revision of the
+   dataset. `make_data.py` trains on 11 to 490 and validates on 491 to 510. For your own
+   split, pass `--train` and `--val` names: at least 8 training names (one batch), and
+   none in both, which it refuses.
 
 3. Train:
 
    ```bash
    bash /path/to/deepgym/examples/verl_grpo/run.sh trainer.total_training_steps=100
    ```
+
+   `run.sh` downloads Qwen3.5-0.8B at a fixed revision first. To train another model, set
+   `MODEL_PATH` to its Hugging Face name or a local folder.
 
 ## What the settings do
 

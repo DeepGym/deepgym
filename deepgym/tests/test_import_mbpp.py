@@ -1,6 +1,7 @@
 """MBPP importer: tests take only the names they call from the solution, never a builtin."""
 
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ scripts_dir = Path(__file__).resolve().parent.parent / 'scripts'
 if str(scripts_dir) not in sys.path:
     sys.path.insert(0, str(scripts_dir))
 
-from import_mbpp import generate_verifier, task_prompt  # noqa: E402
+from import_mbpp import MBPP_REVISION, generate_verifier, main, task_prompt  # noqa: E402
 
 # MBPP task 2 (google-research-datasets/mbpp).
 _SIMILAR_TESTS = [
@@ -101,3 +102,23 @@ def test_prompt_names_the_functions_the_tests_call() -> None:
     assert '`def remove_dirty_chars(string, second_string)`' in prompt
     assert 'str_to_list' not in prompt  # a reference helper the tests never call
     assert 'bacuve' not in prompt  # and no expected output
+
+
+def test_the_import_reads_one_fixed_revision(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    asked: list[tuple[tuple, dict]] = []
+
+    def load_dataset(*args: object, **kwargs: object) -> list:
+        asked.append((args, kwargs))
+        return []
+
+    monkeypatch.setitem(sys.modules, 'datasets', types.SimpleNamespace(load_dataset=load_dataset))
+    monkeypatch.setenv('HOME', str(tmp_path))
+
+    main()
+
+    assert asked == [
+        (('google-research-datasets/mbpp', 'full'), {'split': 'test', 'revision': MBPP_REVISION})
+    ]
+    assert len(MBPP_REVISION) == 40 and int(MBPP_REVISION, 16) >= 0  # a commit, not a branch

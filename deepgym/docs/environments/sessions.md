@@ -159,6 +159,7 @@ for agents you trust.
 | `setup_script`, `setup_code` | Bash, then Python, run after the files are written; the setup output is the first observation. A setup step that exits non-zero raises `SandboxError`. |
 | `step_verifier_code` | Optional; runs after every step and returns its reward. |
 | `final_verifier_code` | Scores the final state. |
+| `stop_agent_before_grading` | Kills every process the agent left running before the final verifier, so none can change what it grades or starve it. For a Linux env graded only on files the agent wrote: `deepgym.session_env.as_session_env` sets it. Leave it off when the verifier grades a service the agent started. In a sandbox it also limits the agent's commands to 512 processes and threads at once (measured on E2B only; see `deepgym.session.AGENT_TASKS`), and a sandbox whose own limit is lower is refused when the session starts. Windows envs can't set it. |
 | `max_steps`, `timeout_per_step`, `setup_timeout` | Limits. |
 | `allowed_actions` | The action types the agent may use; anything else raises `ActionError`. |
 | `image` | The image the sandbox boots from. |
@@ -265,6 +266,9 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
 - `run_episode` returns the result a failed step fixed instead of raising.
 - A sandbox that dies under the final verifier scores 0 (`policy_sandbox_failure`) once the
   agent has acted.
+- With `stop_agent_before_grading`, a stop that fails (a process of the agent's is still
+  running after it) is the agent's judged 0 once it has acted, unless the provider or the
+  network failed; before, it has no verdict.
 - An environment with no `final_verifier_code` has no verdict: `score()` returns
   `error_type='no_verifier'`, so trainers mask the episode.
 

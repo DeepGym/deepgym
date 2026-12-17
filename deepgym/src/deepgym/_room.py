@@ -8,6 +8,7 @@ verifier could not be put in place or started::
 Root may use the blocks a file system keeps for it, so they count as free here. The floors
 are the solution runtime's (``deepgym.solution_runtime.MIN_FREE_BYTES`` and
 ``MIN_FREE_INODES``). A file system that reports no inode counts at all has no inode limit.
+A folder that can't be measured (it is missing, say) is skipped, so the others still count.
 """
 
 from __future__ import annotations
@@ -28,5 +29,9 @@ def short_of_room(folder: str, min_bytes: int, min_inodes: int) -> str | None:
 if __name__ == '__main__':
     floor_bytes, floor_inodes, *folders = sys.argv[1:]
     for folder in folders:
-        if short := short_of_room(folder, int(floor_bytes), int(floor_inodes)):
+        try:
+            short = short_of_room(folder, int(floor_bytes), int(floor_inodes))
+        except OSError:
+            continue
+        if short:
             print(short)

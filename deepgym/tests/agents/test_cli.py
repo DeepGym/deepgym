@@ -570,8 +570,9 @@ def test_the_model_has_answered_before_the_cli_runs_its_command(
 class RecordingSession:
     """Model the supervised Session boundary, not Daytona or a provider SDK."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, output: str = '') -> None:
         self.name = name
+        self.output = output  # the CLI's text outside its events, such as its log
         self.done = False
         self.trajectory = Trajectory()
         self.requests: list[CliRequest] = []
@@ -614,7 +615,7 @@ class RecordingSession:
         )
         return CliExecution(
             events=tuple(events),
-            output='',
+            output=self.output,
             exit_code=0,
             stop_reason=reason,
             cli_version=request.supported_version,

@@ -226,8 +226,15 @@ can be lower than `max`. So it is chosen only for a model that lists no `max`. A
 Codex still has its agent tools, and is told to use them only where the task, an
 `AGENTS.md` or a skill asks for agents. A model the catalog does not list ends as
 `setup_error` on the agent's first action, and is graded 0 once the agent has acted, as a
-[version error](#cli-isolation-and-its-exposure) is.
-`maximum_effort=False` leaves either CLI its own default effort.
+[version error](#cli-isolation-and-its-exposure) is. A level the catalog calls `persistent`
+ranks last: it is a mode, not a depth, which Codex sends to the API as the effort
+`disabled`, and in which the catalog gives the model a 24 hour time budget.
+The supervisor also asks Codex for the largest context window the catalog lists for the
+model (`max_context_window`): 872,000 tokens for `gpt-6.3-astra` in Codex 0.177.4, which
+uses 272,000 unless told. A model whose entry lists none gets the window in
+`deepgym._cli_worker.CONTEXT_WINDOWS` (1,000,000 for `gpt-6.3-astra`), or keeps the CLI's.
+Codex compacts the conversation before it fills that window.
+`maximum_effort=False` leaves either CLI its own default effort, and Codex its own window.
 
 The OpenAI computer and API tool agents ask for no summary of the model's reasoning unless
 `reasoning_summary=True`. Switched on, they send `reasoning.summary` `auto`, and each
@@ -456,10 +463,12 @@ reads the model's name from the CLI's own output and checks it.
 - **Claude Code** names the model on every assistant message. Messages the CLI writes
   itself (an API error, say) and the replies of subagents it starts are not counted; they
   stay in the step's events.
-- **Codex** names no model in its output. It compares the model the provider served
-  with the one requested itself, and prints a `model rerouted` notice when they differ.
-  That notice is the only name a Codex run records, so an empty list there means the CLI
-  saw no reroute.
+- **Codex** names no model in its events. It reads the model the provider says answered
+  each call (the `openai-model` response header) and compares it with the one requested
+  itself. When they match it writes a line to its log, which the session turns on with
+  `RUST_LOG` (the model's commands don't get that setting), and the run records that name
+  for each call. When they differ it prints a `model rerouted` notice, which the run
+  records too. An empty list means the provider named no model and the CLI saw no reroute.
 - **What counts as the same model.** The requested id, in any case, or a dated snapshot
   of it: `claude-x-20260101` or `gpt-x-2026-01-01` for `claude-x` or `gpt-x`. A `[1m]`
   at the end of the requested id is ignored. Anything else is another model. That
@@ -636,7 +645,7 @@ for Codex the platform binary its npm launcher would hand over to, started direc
 the variables the launcher sets and its other program copied beside it. Before any of the
 CLI runs, its supervisor copies them into a new folder under `/opt` that only root can
 write, which is removed after the run: the sandbox needs that much free disk while it runs,
-417 MB for Claude Code 2.1.334 and 365 MB for Codex 0.173.0's two programs.
+320 MB for Claude Code 2.1.352 and 360 MB for Codex 0.177.4's two programs.
 `/usr/bin/env`, which enters the work folder between the drop to `dgagent` and the CLI, is
 copied and run the same way. The kernel keeps a process started from a program its user
 can't read away from that user's other processes, so no process of the CLI's start is one
@@ -927,7 +936,8 @@ then rebuild sandbox images using `cli_install_command()`. The compatibility tes
 checks the installed CLI's version and every flag supplied by the adapter against
 its help; it skips a CLI absent locally and never invokes a model. The stream
 fixtures of the two pinned releases are sanitized recordings of one completed run
-each, with a provenance note beside them; the other samples are schema-derived, as
+each, made with a stand-in for the provider and no model, with a provenance note beside
+them; the other samples are schema-derived, as
 their README says. Recording model runs requires separate authorization. Versioned
 parser fixtures catch missing upgrade coverage, and a recording is evidence for the
 one release and the one kind of run it was made from.

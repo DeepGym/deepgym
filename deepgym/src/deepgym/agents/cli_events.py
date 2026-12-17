@@ -38,7 +38,7 @@ from deepgym.redaction import MARK
 
 # What Claude Code names as the model of a message it wrote itself, such as an API error.
 _SYNTHETIC_MODEL = '<synthetic>'
-# Codex names a model only here: the provider served another than the one requested.
+# Codex's events name a model only here: the provider served another than the one requested.
 _CODEX_REROUTE = re.compile(
     r'model rerouted: (?P<requested>\S+) -> (?P<served>\S+) \((?P<why>.+)\)'
 )
@@ -109,7 +109,8 @@ class CliEvents:
 
     The model each reply names goes to the tracker's ``served_models``. Claude Code names
     one on every assistant message; those of the subagents it starts are not counted.
-    Codex names one only when the provider served another than the one requested. A reply
+    Codex's events name one only when the provider served another than the one requested;
+    its log names the requested one (see :mod:`deepgym.cli_codex_log`). A reply
     from another model stops the run as ``model_mismatch`` (see :func:`same_model`), unless
     a stop was already requested, and keeps that no verdict only before the policy's first
     action (see :meth:`finish`). A reroute the provider's safety system made after the first

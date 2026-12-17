@@ -260,11 +260,8 @@ class HarborTask(BaseModel):
     agent_allow_internet: bool = True
     """Harbor defaults to public internet unless the task restricts it."""
 
-    verifier_network_declared: bool = False
-    """Whether a network setting was supplied instead of using Harbor's implicit default."""
-
     verifier_network: NetworkMode = 'public'
-    """Network tests/test.sh may use."""
+    """Network tests/test.sh may use. Harbor's default, public, when the task sets none."""
 
     verifier_environment_mode: VerifierMode | None = None
     """An explicit shared mode uses a fresh sandbox with the agent's image."""
@@ -446,7 +443,6 @@ class HarborTask(BaseModel):
                     and config.environment.network in (None, 'public')
                     and config.agent.network_mode in (None, 'public')
                 ),
-                verifier_network_declared=config.verifier_network is not None,
                 verifier_network=config.verifier_network or 'public',
                 verifier_environment_mode=config.verifier.environment_mode
                 or ('separate' if verifier is not None else None),

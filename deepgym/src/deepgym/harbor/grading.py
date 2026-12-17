@@ -151,7 +151,7 @@ def grade(
             task.verifier_workdir or workdir,
             allow_tmp=task.artifacts is not None,
             own_workdir=artifacts is None,
-            public_network=task.verifier_network_declared and task.verifier_network == 'public',
+            public_network=task.verifier_network == 'public',
             reserved=HARNESS_PATHS,
         )
     try:

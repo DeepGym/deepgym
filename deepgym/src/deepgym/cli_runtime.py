@@ -27,6 +27,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from deepgym._cli_worker import PROVIDER_HOSTS, REASONING_EFFORTS, UNPOLLED_S
+from deepgym.cli_codex_log import CODEX_LOG
 from deepgym.cli_host_login import HostRelay
 from deepgym.cli_relay import Forwarder, check_relayed, read_answer
 from deepgym.exceptions import (
@@ -333,6 +334,8 @@ def execute_cli(
         config['env']['CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK'] = '1'
         if request.anthropic_output_tokens is not None:
             config['env']['CLAUDE_CODE_MAX_OUTPUT_TOKENS'] = str(request.anthropic_output_tokens)
+    else:  # Codex logs which model answered (deepgym.cli_codex_log); CodexAgent's argv
+        config['env']['RUST_LOG'] = CODEX_LOG  # keeps it from the model's commands
     events: list[dict[str, JsonValue]] = []
     observed: list[dict[str, JsonValue]] = []  # every event the observer gets, kept or not
     observed_raw: list[JsonValue] = []

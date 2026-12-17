@@ -20,6 +20,7 @@ from deepgym.agents.base import AgentResult, Budget, BudgetTracker, Cost, TokenP
 from deepgym.agents.cli_events import CliEvents
 from deepgym.agents.providers import ANTHROPIC_HOST, AnthropicEffort
 from deepgym.agents.versions import SUPPORTED_CLIS
+from deepgym.cli_codex_log import served_by_codex
 from deepgym.cli_codex_login import codex_login
 from deepgym.cli_host_login import HostRelay, claude_login
 from deepgym.cli_runtime import CliExecutionError, CliRequest, workspace_env
@@ -36,7 +37,8 @@ class _CliAgent(BaseModel):
     allow_model_credentials: bool = False
     prices: TokenPrices | None = None
     maximum_effort: bool = True
-    """Start the CLI at its top reasoning effort; False leaves the CLI its own default."""
+    """Start the CLI at its top reasoning effort, and Codex at its largest context window;
+    False leaves the CLI its own defaults."""
     anthropic_effort: AnthropicEffort = 'max'
     anthropic_output_tokens: int | None = Field(default=None, gt=0)
     host_relay: bool = False
@@ -161,6 +163,8 @@ class _CliAgent(BaseModel):
             )
             result = tracker.result(session, reason, error=execution.version_error)
         else:
+            if self.provider == 'openai':  # its own log names the model of each call
+                tracker.served_models[:0] = served_by_codex(execution.output, self.model)
             reason = events.finish(
                 execution.exit_code, execution.stop_reason, first_action=execution.first_action
             )
@@ -235,6 +239,9 @@ class _CliAgent(BaseModel):
             '--dangerously-bypass-approvals-and-sandbox',
             '--model',
             self.model,
+            # The session sets RUST_LOG for the CLI's own log; the model's commands don't get it.
+            '--config',
+            'shell_environment_policy.exclude=["RUST_LOG"]',
             *relayed,
             '--',
             task,
@@ -279,10 +286,15 @@ class CodexAgent(_CliAgent):
     the host and calls the model provider the host's Codex config names.
 
     The CLI runs at the top reasoning level its own bundled catalog lists for the model,
-    which the supervisor reads in the sandbox; the step's metadata records the level as
+    and with the largest context window it lists (``max_context_window``), which the
+    supervisor reads in the sandbox; the step's metadata records the level as
     ``reasoning_effort``. A model the catalog does not list cannot start that way
     (``setup_error`` on the agent's first action, a judged 0 once it has acted): pass
-    ``maximum_effort=False`` to run it at the CLI's own default.
+    ``maximum_effort=False`` to run it at the CLI's own defaults.
+
+    Codex logs the model the provider says answered each call (its ``openai-model``
+    header) when that is the model requested, and the agent records it in
+    ``served_models``. Another model answering stops the run as a reroute.
     """
 
     provider: ClassVar[Literal['openai']] = 'openai'

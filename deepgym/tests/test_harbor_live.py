@@ -57,6 +57,9 @@ if [ "$(cat probe.uid)" != 0 ] && [ "$(cat probe.net)" = offline ] \\
   && [ "$(cat probe.root)" = no ]; then echo 1; else echo 0; fi > /logs/verifier/reward.txt
 """
 
+# A task whose tests need no network, the only kind a Docker grader can run.
+_WORKDIR_TASK = '[environment]\nworkdir = "/app"\n[verifier]\nnetwork_mode = "no-network"\n'
+
 
 @pytest.fixture(scope='module', params=_PROVIDERS)
 def dg(request: pytest.FixtureRequest) -> DeepGym:
@@ -234,7 +237,7 @@ def test_image_startup_variable_does_not_run_agent_code_as_root(
         pytest.skip('only the container CLIs build Dockerfiles')
     task = tmp_path / 'bash-env'
     shutil.copytree(HELLO, task)
-    (task / 'task.toml').write_text('[environment]\nworkdir = "/app"\n', encoding='utf-8')
+    (task / 'task.toml').write_text(_WORKDIR_TASK, encoding='utf-8')
     (task / 'environment').mkdir()
     # The image points root's bash at a startup file the agent will own once /app is theirs.
     (task / 'environment' / 'Dockerfile').write_text(
@@ -260,7 +263,7 @@ def test_harness_ignores_programs_on_an_image_path_in_the_work_directory(
         pytest.skip('only the container CLIs build Dockerfiles')
     task = tmp_path / 'path-in-workdir'
     shutil.copytree(HELLO, task)
-    (task / 'task.toml').write_text('[environment]\nworkdir = "/app"\n', encoding='utf-8')
+    (task / 'task.toml').write_text(_WORKDIR_TASK, encoding='utf-8')
     (task / 'environment').mkdir()
     (task / 'environment' / 'Dockerfile').write_text(
         'FROM python:3.12-slim\nENV PATH=/app/bin:$PATH\nWORKDIR /app\n', encoding='utf-8'

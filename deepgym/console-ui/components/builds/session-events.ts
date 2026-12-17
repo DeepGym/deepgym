@@ -13,11 +13,12 @@ import type { RawEvent } from './types';
  *
  * The stream's own bookkeeping is not read into them; the session trace keeps every event whole.
  * That is: session, message and call ids, the tokens of each message, Claude Code's running
- * estimate of the tokens spent thinking (`thinking_tokens` events), the parent id on a
- * subagent's events, the copy of a tool's answer that Claude Code sends as fields beside its text
- * (`tool_use_result`), and what a Claude Code result says besides how it ended, its words, its
- * turns, its time, its cost and its token counts (what its usage holds besides counts, the cost
- * per model, the permissions it was denied).
+ * estimate of the tokens spent thinking (`thinking_tokens` events), its notices that it redraws
+ * its own screen (`ui_invalidate` events), the parent id on a subagent's events, the copy of a
+ * tool's answer that Claude Code sends as fields beside its text (`tool_use_result`), and what a
+ * Claude Code result says besides how it ended, its words, its turns, its time, its cost and its
+ * token counts (what its usage holds besides counts, the cost per model, the permissions it was
+ * denied).
  */
 export function sessionEvents(events: RawEvent[]): SessionEvent[] {
   const session: Session = { rows: [], open: new Map() };

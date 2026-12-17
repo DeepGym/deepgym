@@ -290,31 +290,51 @@ def test_the_key_enters_the_sandbox_in_one_staged_file_and_no_other_host_key_doe
     assert not [value for value in others.values() for text in everything if value in text]
 
 
+_CODEX = {'provider': 'openai', 'argv': ('codex',), 'env': {'CODEX_API_KEY': 'test-key'}}
+
+
+def _staged_env(monkeypatch: pytest.MonkeyPatch, made: CliRequest) -> dict[str, str]:
+    """The environment the supervisor is given for *made*, as staged in request.json."""
+    box = FakeSandbox(False, [_USERS])
+    uploads: dict[str, bytes] = {}
+    monkeypatch.setattr(box, 'upload', lambda content, path: uploads.update({path: content}))
+    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}, 'started': True}
+    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
+    SandboxBackend(box).run_cli(made, lambda event: None)
+    (staged,) = [content for path, content in uploads.items() if path.endswith('request.json')]
+    return json.loads(staged)['env']
+
+
 @pytest.mark.parametrize(
     'changes,switch',
-    [
-        pytest.param({}, '1', id='claude'),
-        pytest.param(
-            {'provider': 'openai', 'argv': ('codex',), 'env': {'CODEX_API_KEY': 'test-key'}},
-            None,
-            id='codex',
-        ),
-    ],
+    [pytest.param({}, '1', id='claude'), pytest.param(_CODEX, None, id='codex')],
 )
 def test_claude_code_is_told_to_ask_no_other_model_after_a_refusal(
     monkeypatch, changes: dict[str, object], switch: str | None
 ) -> None:
     # For some refusals Claude Code asks another model and goes on: a run of one model
     # must end there. tests/agents/test_cli_refusal.py replays what the CLI prints.
-    box = FakeSandbox(False, [_USERS])
-    uploads: dict[str, bytes] = {}
-    monkeypatch.setattr(box, 'upload', lambda content, path: uploads.update({path: content}))
-    packet = {'data': '', 'status': {'exit_code': 0, 'stop_reason': None}, 'started': True}
-    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
-    SandboxBackend(box).run_cli(request(**changes), lambda event: None)
+    env = _staged_env(monkeypatch, request(**changes))
+    assert env.get('CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK') == switch
 
-    (staged,) = [content for path, content in uploads.items() if path.endswith('request.json')]
-    assert json.loads(staged)['env'].get('CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK') == switch
+
+@pytest.mark.parametrize(
+    'changes,log',
+    [
+        pytest.param({}, None, id='claude'),
+        pytest.param(
+            _CODEX,
+            'error,codex_mcp_startup=warn,opentelemetry_sdk=off,opentelemetry_otlp=off,'
+            'codex_core::session=info',
+            id='codex',
+        ),
+    ],
+)
+def test_codex_logs_the_model_that_answered(
+    monkeypatch: pytest.MonkeyPatch, changes: dict[str, object], log: str | None
+) -> None:
+    # Codex's own default filter first, which RUST_LOG replaces (see deepgym.cli_codex_log).
+    assert _staged_env(monkeypatch, request(**changes)).get('RUST_LOG') == log
 
 
 def test_a_request_changed_after_its_checks_is_refused_before_staging() -> None:

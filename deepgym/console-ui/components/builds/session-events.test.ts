@@ -12,9 +12,13 @@ import type { RawEvent } from './types';
 
 const SAMPLES = join(import.meta.dir, '../../../tests/agents/fixtures');
 
-/** The repo's sample session at `pattern`; its folder is named after a CLI version, which changes. */
+/**
+ * The repo's sample session at `pattern`. Its folder is named after a CLI version, which changes,
+ * and an older version's folder can stay beside the pinned one's: the newest is taken.
+ */
 function sample(pattern: string): RawEvent[] {
-  const [path] = [...new Glob(pattern).scanSync(SAMPLES)];
+  const paths = [...new Glob(pattern).scanSync(SAMPLES)];
+  const path = paths.toSorted((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1) ?? '';
   return readFileSync(join(SAMPLES, path), 'utf8')
     .trim()
     .split('\n')

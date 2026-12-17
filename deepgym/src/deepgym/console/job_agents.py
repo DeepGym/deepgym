@@ -121,14 +121,18 @@ def check_harbor_job(
     strict: bool,
     allow_model_credentials: bool,
 ) -> None:
-    """Validate a console job or screen before submitting any attempts."""
-    if any(isinstance(env, HarborEnvironment) for env in envs):
+    """Validate a console job or screen before submitting any attempts, so no model is
+    asked for an attempt that can't be graded."""
+    harbor = [env for env in envs if isinstance(env, HarborEnvironment)]
+    if harbor:
         if kind in CLI_AGENTS and allow_model_credentials:
             raise IncompatibleTaskError(
                 'Harbor CLI jobs require host_relay=true (--host-relay). '
                 'Remove allow_model_credentials.'
             )
         HarborEnvironment.check_backend(provider, strict=strict, cli=kind in CLI_AGENTS)
+    for env in harbor:
+        env.check_grader_network(provider)
 
 
 def _harbor_cli(env: Environment | MultiTurnEnvironment, kind: AgentKind) -> bool:

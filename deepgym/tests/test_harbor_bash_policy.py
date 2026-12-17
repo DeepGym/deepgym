@@ -49,7 +49,10 @@ def test_invalid_strict_setting_fails_closed(monkeypatch: pytest.MonkeyPatch) ->
 def test_script_records_the_process_context_it_used(
     tmp_path: Path, provider: str, blocked: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = '[environment]\nallow_internet=true\ndocker_image="fixture"\nworkdir="/app"'
+    config = (
+        '[environment]\nallow_internet=true\ndocker_image="fixture"\nworkdir="/app"\n'
+        '[verifier]\nnetwork_mode="no-network"'  # a Docker grader has no network
+    )
     env = HarborEnvironment.from_dir(task_folder(tmp_path, config))
     boxes = _FakeClient()
     boxes.backend = provider

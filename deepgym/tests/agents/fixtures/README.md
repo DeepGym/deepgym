@@ -1,9 +1,10 @@
 Version compatibility streams live at `<command>/<version>/stream.jsonl`. Tests
 resolve the command and version through `deepgym.agents.SUPPORTED_CLIS`; a version
 bump fails until its fixture exists. The streams of the two pinned releases,
-`claude/2.1.334/stream.jsonl` and `codex/0.173.0/stream.jsonl`, are sanitized
-recordings of one completed run each, made on 2026-12-03. The `PROVENANCE.md` beside
-each gives the command, the capture date and what was sanitized. The separate
+`claude/2.1.352/stream.jsonl` and `codex/0.177.4/stream.jsonl`, are sanitized
+recordings of one completed run each, made on 2026-12-17 against a stand-in for the
+provider, with no model. The `PROVENANCE.md` beside each gives the command, the capture
+date and what was sanitized. The separate
 `claude.jsonl` and `codex.jsonl` schema samples remain fixed inputs for detailed
 accounting and malformed-event unit tests, so new recordings need not reproduce
 their particular token counts, identifiers, or text.
@@ -92,6 +93,29 @@ included: a model the provider does not know has no words of the CLI's own to re
 such a run is still scored.
 
 `codex/0.173.0/server-error.jsonl` is the 500 after one tool call.
+
+## Claude Code 2.1.352 and Codex 0.177.4 (2026-12-18)
+
+The pins moved from Claude Code 2.1.334 and Codex 0.173.0. This was checked without a
+model call:
+
+- `claude --help` of 2.1.352 and `codex exec --help` of 0.177.4, both installed from npm,
+  list every flag the adapters pass (`test_installed_cli_supports_adapter_flags` passes for
+  both).
+- `codex debug models --bundled` on 0.177.4 gives `gpt-6.3-astra` a level `persistent`,
+  which the effort resolver now ranks last, and 0.173.0's catalog has no `gpt-6.3-astra`.
+  `codex/0.177.4/catalog.json` keeps the keys of that entry the supervisor reads.
+- `codex-rs/exec/src/exec_events.rs` at `rust-v0.177.4` adds an optional `phase` to an
+  agent message and names a web search item's id `call_id`. No sample here has either.
+
+Each pinned release has new recordings, made against a stand-in for the provider with no
+model: a completed run (`stream.jsonl`) and failed ones, `rejected-key.jsonl`,
+`out-of-quota.jsonl` and `server-error.jsonl` for Codex, `rejected-request.jsonl` and
+`out-of-credit.jsonl` for Claude Code. `codex/0.177.4/served-model.log` holds the lines of
+its own log in which Codex names the model that answered. The `PROVENANCE.md` beside them
+says how each was made. The two Codex error scenarios moved over unchanged, still
+schema-derived. The subagent and refusal recordings stay in `claude/2.1.334/`, where their
+tests read them: they were not made again with 2.1.352.
 
 ## Claude Code 2.1.334 and Codex 0.173.0 (2026-12-03)
 

@@ -38,7 +38,7 @@ class HarborEnvironment(Environment):
 
     Example:
         >>> env = HarborEnvironment.from_dir(Path('tasks/hello-world'))
-        >>> DeepGym(mode='docker').run(env, 'echo hello > /app/hello.txt').score
+        >>> DeepGym(mode='e2b').run(env, 'echo hello > /app/hello.txt').score
         1.0
     """
 
@@ -133,6 +133,24 @@ class HarborEnvironment(Environment):
                 f'Harbor CLI sessions require E2B. The {provider} provider cannot run them.'
             )
 
+    def check_grader_network(self, provider: str) -> None:
+        """Refuse a task whose tests would run offline though they ask for a network.
+
+        Harbor's providers enforce a task's network or reject it. A Docker grader here has
+        no network, and DeepGym can't hold an E2B or Modal grader to an allowlist, so it
+        gives one none. Graded offline, a correct answer could score 0 when the tests
+        download what they need.
+        """
+        network = self.harbor_task.verifier_network
+        cloud_offline = provider in ('e2b', 'modal') and network == 'allowlist'
+        if network != 'no-network' and (provider == 'docker' or cloud_offline):
+            raise IncompatibleTaskError(
+                f'The task\'s tests ask for network_mode "{network}" (public when the task '
+                f'sets none), and a {provider} grader here would run them with no network. '
+                'Use a provider that gives them one, or set [verifier] network_mode = '
+                '"no-network" if they need none.'
+            )
+
     def _open(self, dg: DeepGym, online: bool, resources: SandboxResources) -> Sandbox:
         """Request the phase minimums on Modal and check E2B's template allocation."""
         if dg.backend == 'modal' and resources != SandboxResources():
@@ -176,7 +194,7 @@ class HarborEnvironment(Environment):
         """Grade the collected artifacts or resume the full VM in a fresh sandbox."""
         task = self._transfer_task(dg)
         cloud = dg.backend in ('e2b', 'modal')
-        online = cloud and task.verifier_network_declared and task.verifier_network == 'public'
+        online = cloud and task.verifier_network == 'public'
         verifier_env = self
         if agent.snapshot:
             verifier_env = self.model_copy(update={'image': agent.snapshot.template})
@@ -227,4 +245,5 @@ class HarborEnvironment(Environment):
     def _agent_environment(self, dg: DeepGym) -> HarborEnvironment:
         """Resolve the agent's prebuilt image or build its environment/ context."""
         self.check_backend(dg.backend, strict=dg.strict)
+        self.check_grader_network(dg.backend)
         return agent_image(self, dg)

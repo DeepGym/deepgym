@@ -28,8 +28,25 @@ OUTPUT_LIMIT_BYTES = 256 * 1024 * 1024
 PROVIDER_HOSTS = {'anthropic': 'api.anthropic.com', 'openai': 'api.openai.com'}
 # Codex's reasoning levels, highest first. `ultra` is proactive delegation: Codex may start
 # agents of its own unasked, and its requests ask for the model's multi-agent level, which
-# can be under `max`.
-REASONING_EFFORTS = ('max', 'ultra', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none')
+# can be under `max`. `persistent` is a mode, not a depth: Codex sends it to the API as
+# the effort "disabled" (codex-rs/protocol/src/openai_models/reasoning_effort.rs at
+# rust-v0.177.4), and its catalog gives the model a 24 hour time budget.
+REASONING_EFFORTS = (
+    'max',
+    'ultra',
+    'xhigh',
+    'high',
+    'medium',
+    'low',
+    'minimal',
+    'none',
+    'persistent',
+)
+# Context windows in tokens, for a model whose catalog entry lists no max_context_window.
+# GPT-6.3 Astra's is 1,000,000 (owner, 2026-12-18); OpenAI's model page
+# (developers.openai.com/api/docs/models/gpt-6.3-astra) lists 1,050,000, at most 922,000
+# of it input. Codex 0.177.4's catalog lists 872,000 for it, the most that CLI allows.
+CONTEXT_WINDOWS = {'gpt-6.3-astra': 1_000_000}
 # With no wall deadline, the supervisor loses the credential-bearing CLI, as provider_error, when
 # its host goes this many seconds without a poll. Four 30s transport windows leave room for a
 # slow poll without limiting a live episode.
@@ -369,7 +386,14 @@ def cli_version_supported(version: str | None, tested: str) -> bool:
 
 
 def _codex_maximum(config: dict) -> str:
-    """Read the sandbox CLI's bundled catalogue before any access to provider credentials."""
+    """Start Codex at the top reasoning level and the largest context window its bundled
+    catalogue lists for the model, read before any access to provider credentials, and
+    return the level.
+
+    Unless told, Codex uses a smaller window (272,000 of 872,000 for gpt-6.3-astra in
+    0.177.4). A model whose entry lists none gets one from CONTEXT_WINDOWS, or keeps the
+    CLI's own.
+    """
     args = config['argv']
     model = args[args.index('--model') + 1]
     # Both the version check and this local metadata query have a 10s setup deadline.
@@ -386,8 +410,11 @@ def _codex_maximum(config: dict) -> str:
                 raise ValueError(f'unknown reasoning levels for {model}: {supported!r}')
             for level in REASONING_EFFORTS:
                 if level in supported:
+                    settings = ['--config', f'model_reasoning_effort="{level}"']
+                    if window := row.get('max_context_window') or CONTEXT_WINDOWS.get(model):
+                        settings += ['--config', f'model_context_window={window}']
                     index = args.index('--')
-                    args[index:index] = ['--config', f'model_reasoning_effort="{level}"']
+                    args[index:index] = settings
                     return level
     raise ValueError(f'no supported effort declared for {model}')
 

@@ -21,9 +21,9 @@ class CliVersion(BaseModel):
 SUPPORTED_CLIS: Mapping[Literal['anthropic', 'openai'], CliVersion] = MappingProxyType(
     {
         'anthropic': CliVersion(
-            command='claude', package='@anthropic-ai/claude-code', version='2.1.334'
+            command='claude', package='@anthropic-ai/claude-code', version='2.1.352'
         ),
-        'openai': CliVersion(command='codex', package='@openai/codex', version='0.173.0'),
+        'openai': CliVersion(command='codex', package='@openai/codex', version='0.177.4'),
     }
 )
 

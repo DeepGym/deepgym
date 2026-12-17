@@ -31,13 +31,12 @@ from tests.test_sandboxes import FakeSandbox, provider_box
 @pytest.mark.parametrize(
     ('config', 'strict', 'agent', 'grader'),
     [
-        ('', False, True, False),
+        ('', False, True, True),
         ('allow_internet=true', True, False, True),
         ('allow_internet=true', False, True, True),
         ('allow_internet=false', False, False, False),
         ('allow_internet=false\nnetwork_mode="public"', False, False, True),
         ('network_mode="public"', False, True, True),
-        ('network_mode="allowlist"', False, False, False),
         ('allow_internet=true\nnetwork_mode="no-network"', False, False, False),
         ('allow_internet=true\n[agent]\nnetwork_mode="no-network"', False, False, True),
         ('allow_internet=true\n[verifier]\nnetwork_mode="no-network"', False, True, False),

@@ -1,0 +1,3 @@
+2026-12-17T22:17:58.642455Z  INFO codex_core::session: server reported model gpt-6.3-astra (matches requested model)
+2026-12-17T22:17:58.726570Z  INFO codex_core::session: server reported model gpt-6.3-astra (matches requested model)
+2026-12-17T22:17:58.731219Z  INFO session_loop{thread_id=00000000-0000-4000-8000-000000000001}:submission_dispatch{otel.name="op.dispatch.shutdown" submission.id="00000000-0000-4000-8000-000000000002" codex.op="shutdown"}: codex_core::session::handlers: Shutting down Codex instance

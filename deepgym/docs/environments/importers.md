@@ -198,7 +198,7 @@ loadable by name:
 ```bash
 deepgym harbor import harborframework/terminal-bench-2.0 --limit 5   # list and validate
 deepgym harbor import ./my-tasks --register mine
-deepgym qa mine/hello-world --mode docker   # reference solve.sh passes, no-op fails
+deepgym qa mine/hello-world --mode e2b   # reference solve.sh passes, no-op fails
 ```
 
 Remote datasets are shallow-cloned once into `~/.deepgym/benchmarks/harbor/`, one folder
@@ -358,10 +358,12 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   A Dockerfile build includes the context's paths, permissions, contents and link
   targets in the cache key. Even on a cache hit the agent and the grader get two
   different, freshly created sandboxes.
-- On E2B and Modal, the grader gets internet only for an explicit public setting.
+- On E2B and Modal, the grader gets internet when the tests ask for public network,
+  Harbor's default when the task sets none, and runs offline for `no-network`.
   `[verifier].network_mode` takes precedence over `[verifier.environment]` and
   then `[environment]`. In the environment tables, `network_mode` takes precedence
-  over `allow_internet`. Missing settings, `no-network` and `allowlist` stay offline.
+  over `allow_internet`. DeepGym can't hold a grader to an `allowlist` there, so it
+  refuses such a task before anything runs.
   Only use trusted graders. Their tests may run submitted code as root with internet.
 - On E2B and Modal, agents follow the task by default. `[environment].allow_internet = true`
   enables public access and `false` blocks it. Public is the default if omitted.
@@ -373,8 +375,9 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   `DeepGym(mode="e2b", strict=True)`. See [Harbor sessions](sessions.md#harbor-sessions)
   for the trust assumptions and the recorded settings.
 - Docker and Apple container can also build Dockerfiles. Modal and Daytona need a
-  prebuilt image. Docker stays offline. Apple container and Daytona run the tests
-  online unless the verifier requests `no-network`.
+  prebuilt image. Docker stays offline, so it runs only tasks whose tests set
+  `no-network` and refuses the rest before anything runs. Apple container and
+  Daytona run the tests online unless the verifier requests `no-network`.
 - On Apple container and Daytona the image needs python3 and util-linux to cut the agent
   off the network.
 - The agent owns its work directory (`[environment].workdir`, else the image's WORKDIR).

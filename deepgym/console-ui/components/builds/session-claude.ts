@@ -145,8 +145,9 @@ export function readClaudeEvent(event: Fields, session: Session): boolean {
   const blocks = list(fields(event.message)?.content) ?? [];
   switch (event.type) {
     case 'system':
-      // A running estimate of the tokens spent thinking is bookkeeping, sent many times a turn.
-      if (event.subtype === 'thinking_tokens') return true;
+      // A running estimate of the tokens spent thinking is bookkeeping, sent many times a turn,
+      // and so is a notice that Claude Code redraws its own screen.
+      if (event.subtype === 'thinking_tokens' || event.subtype === 'ui_invalidate') return true;
       if (event.subtype !== 'init') return false;
       session.rows.push({ kind: 'start', model: text(event.model) });
       return true;

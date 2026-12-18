@@ -1,6 +1,7 @@
 'use client';
 
 import type { TraceDetail } from '@/lib/types';
+import { fullMarks } from '@/lib/verdict';
 import { CheckRows } from './check-grid';
 import { RewardInset } from './reward-inset';
 import { NOTE, SECTION, SECTION_TITLE } from './styles';
@@ -23,7 +24,7 @@ export function ScoredState({ detail }: { detail: TraceDetail }) {
       ) : !detail.has_verdict ? (
         <p className={NOTE}>Nothing was graded: no verifier judged the end state.</p>
       ) : cases.length > 0 ? (
-        <CheckRows cases={cases} />
+        <CheckRows cases={cases} unscored={fullMarks(detail)} />
       ) : Object.keys(components).length > 0 ? (
         <RewardInset components={components} />
       ) : (

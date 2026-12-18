@@ -1,0 +1,3 @@
+### Fixed
+
+- A run that passed at 1.00 no longer lists a failed check on its Grade tab or under its saved state. A check that did not pass in such a run counted for nothing, so it reads "not scored", and the checks title says so, such as "Checks: 16 passed, 1 not scored". A run its verifier failed keeps its failed checks, whatever its score. A Grade tab whose checks were read from what the verifier printed now says its result has a score but no list of checks, where before it said the verifier reported no checks under the checks it listed. The verifier's stderr is titled "Verifier log" and says the verdict and score come from its result, so a setup line at its top no longer reads as the grade.

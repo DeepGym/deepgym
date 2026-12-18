@@ -1,7 +1,7 @@
 /** Pure helpers behind the verdict views: statuses, colour bands and headlines. */
 
 import { formatCount, plural } from './format';
-import type { AttemptRow, CaseResult, EpisodeStatus, RunStatus, RunSummary } from './types';
+import type { AttemptRow, CaseResult, EpisodeStatus, Grade, RunStatus, RunSummary } from './types';
 
 export type Tone = 'good' | 'warn' | 'bad';
 
@@ -107,3 +107,11 @@ export function caseReason(item: CaseResult): string {
   if (item.passed || !item.expected_summary) return item.actual_summary;
   return `expected ${item.expected_summary}, got ${item.actual_summary || 'nothing'}`;
 }
+
+/**
+ * Whether a run passed with full marks; only a run with a verdict has a score. Then no check that
+ * did not pass lowered its score or failed the run, so the pages call such a check not scored,
+ * never failed. A run its verifier failed keeps its failed checks, whatever its score.
+ */
+export const fullMarks = (grade: Pick<Grade, 'score' | 'passed'>): boolean =>
+  grade.passed === true && grade.score === 1;

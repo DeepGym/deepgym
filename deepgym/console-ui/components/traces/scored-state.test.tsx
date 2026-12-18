@@ -59,6 +59,25 @@ test('under the screen is what the verifier checked: the state the app saved, fa
   expect(scored()?.textContent).not.toMatch(/screen/i);
 });
 
+test('in a run that passed at full marks a check that did not pass reads not scored; failed at 1.00, it fails', async () => {
+  const cases = [
+    check('title_set', true),
+    check('row_added', false, { expected_summary: '12 rows', actual_summary: '11 rows' }),
+  ];
+  const rows = () => [...(scored()?.querySelectorAll('li') ?? [])].map((row) => row.textContent);
+  const trace = cua();
+  trace.trace.result = result({ cases });
+  await open(trace);
+  expect(rows()).toEqual(['not scoredrow_addedexpected 12 rowsactual 11 rows', 'passtitle_set']);
+  cleanup();
+
+  const failed = cua({ score: 1, passed: false });
+  failed.trace.result = result({ score: 1, passed: false, cases });
+  await open(failed);
+  expect(rows()).toEqual(['failrow_addedexpected 12 rowsactual 11 rows', 'passtitle_set']);
+  expect(pageText()).not.toContain('not scored');
+});
+
 test('with no checks it shows the reward components, and with neither it says so', async () => {
   const trace = cua();
   trace.trace.result = result({ reward_components: { saved: 1, formatted: 0.5 } });

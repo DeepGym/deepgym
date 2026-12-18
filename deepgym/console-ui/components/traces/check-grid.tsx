@@ -1,6 +1,7 @@
 'use client';
 
 import { type ReactNode, useId, useState } from 'react';
+import { Badge } from '@/components/affect/badge-clean';
 import { PassBadge } from '@/components/ui/status-badge';
 import { formatDuration, formatScore } from '@/lib/format';
 import { reportedMs } from '@/lib/timing';
@@ -23,6 +24,11 @@ const checksOf = (cases: CaseResult[]): Check[] =>
     .map((item, place) => ({ item, place, name: item.id || `check ${place + 1}` }))
     .toSorted((a, b) => Number(a.item.passed) - Number(b.item.passed));
 
+/** A check's verdict: pass or fail, or not scored when it did not pass in a run at full marks. */
+function CheckBadge({ passed, unscored }: { passed: boolean; unscored: boolean }) {
+  return unscored && !passed ? <Badge>not scored</Badge> : <PassBadge passed={passed} />;
+}
+
 /** One labelled value of the open check. */
 function CheckFact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -34,6 +40,7 @@ function CheckFact({ label, children }: { label: string; children: ReactNode }) 
 }
 
 const NOT_REPORTED = <span className="text-body-2-regular text-text-tertiary">not reported</span>;
+const NOT_SCORED = <span className="text-body-2-regular text-text-tertiary">not scored</span>;
 /** A number among a check's summaries, in their weight. */
 const PLAIN_NUMBER = 'text-body-2-regular text-text-primary tabular-nums';
 
@@ -42,13 +49,23 @@ function Summary({ text }: { text: string }) {
   return text ? <ExpandableText text={text} mono /> : NOT_REPORTED;
 }
 
+/** The checks of a grade, as the grid and the rows list them. */
+interface CheckGridProps {
+  cases: CaseResult[];
+  /**
+   * Whether a check that did not pass reads "not scored" instead of "fail": the run scored full
+   * marks, so none of them counted against its score.
+   */
+  unscored?: boolean;
+}
+
 /**
  * The final verifier's checks as cells that wrap, each a pass or fail chip with the check's id.
  * A cell is as wide as its id, so an id is broken only when it is longer than the whole row.
  * A cell opens that check under the grid: its input, what was expected, what came back, its
  * error and its time. One check is open at a time.
  */
-export function CheckGrid({ cases }: { cases: CaseResult[] }) {
+export function CheckGrid({ cases, unscored = false }: CheckGridProps) {
   const [open, setOpen] = useState<number | null>(null);
   const id = useId();
   const checks = checksOf(cases);
@@ -70,7 +87,7 @@ export function CheckGrid({ cases }: { cases: CaseResult[] }) {
                 open === place ? 'bg-background-tertiary-default' : 'hover:bg-background-secondary-hover',
               )}
             >
-              <PassBadge passed={item.passed} />
+              <CheckBadge passed={item.passed} unscored={unscored} />
               <span className="min-w-0 font-mono text-body-2-regular break-all text-text-primary">
                 {name}
               </span>
@@ -98,7 +115,11 @@ export function CheckGrid({ cases }: { cases: CaseResult[] }) {
               </CheckFact>
             )}
             <CheckFact label="Score">
-              <span className={PLAIN_NUMBER}>{formatScore(shown.item.score)}</span>
+              {unscored && !shown.item.passed ? (
+                NOT_SCORED
+              ) : (
+                <span className={PLAIN_NUMBER}>{formatScore(shown.item.score)}</span>
+              )}
             </CheckFact>
             <CheckFact label="Time">
               {time === null ? NOT_REPORTED : <span className={PLAIN_NUMBER}>{formatDuration(time)}</span>}
@@ -135,12 +156,12 @@ export function FailedChecks({ cases }: { cases: CaseResult[] }) {
 const SUMMARY = 'min-w-0 text-body-2-regular break-words text-text-secondary';
 
 /** The same checks as dense rows, for reading what was graded at a glance: verdict, id, expected and actual. */
-export function CheckRows({ cases }: { cases: CaseResult[] }) {
+export function CheckRows({ cases, unscored = false }: CheckGridProps) {
   return (
     <ul aria-label="Checks of the saved state" className="divide-y divide-separator-border">
       {checksOf(cases).map(({ item, place, name }) => (
         <li key={place} className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-          <PassBadge passed={item.passed} />
+          <CheckBadge passed={item.passed} unscored={unscored} />
           <span className="font-mono text-body-2-medium break-all text-text-primary">{name}</span>
           {item.expected_summary && (
             <span className={SUMMARY}>

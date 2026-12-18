@@ -5,6 +5,7 @@ import { JudgedScore, VerdictBadge } from '@/components/ui/status-badge';
 import { formatCount, plural } from '@/lib/format';
 import { gradeChecks } from '@/lib/grade-checks';
 import type { TraceDetail } from '@/lib/types';
+import { fullMarks } from '@/lib/verdict';
 import { CheckGrid, FailedChecks } from './check-grid';
 import { ExpandableText } from './expandable-text';
 import { QAPanel } from './qa-panel';
@@ -38,9 +39,14 @@ function PriorGrades({ detail }: { detail: TraceDetail }) {
   );
 }
 
-/** The title of the checks: why the run failed when it did and checks failed, else how they went. */
-function checksTitle(failed: number, total: number, why: boolean): string {
+/**
+ * The title of the checks: why the run failed when it did and checks failed, else how they went.
+ * `notScored` counts the checks that did not pass in a run that still scored full marks.
+ */
+function checksTitle(failed: number, notScored: number, total: number, why: boolean): string {
   if (why) return `Why it failed: ${formatCount(failed)} of ${plural(total, 'check')} failed`;
+  if (notScored > 0)
+    return `Checks: ${formatCount(total - notScored)} passed, ${formatCount(notScored)} not scored`;
   if (failed === 0) return `Checks: all ${formatCount(total)} passed`;
   return `Checks: ${formatCount(failed)} of ${formatCount(total)} failed`;
 }
@@ -53,10 +59,11 @@ interface GradeTabProps {
 
 /**
  * How the episode was graded: the verdict, each check the final verifier made (open one for what
- * it expected and what it got), the reward components, the verifier's output, every earlier
- * grade of the same final state, then the trace audit (`QAPanel`). A run that failed says why
- * first: each failed check in plain words. A verifier that reported no checks but printed a
- * list of them is read for it (`gradeChecks`), and the tab says so. The verdict and
+ * it expected and what it got), the reward components, the verifier's output and log, every
+ * earlier grade of the same final state, then the trace audit (`QAPanel`). A run that failed says
+ * why first: each failed check in plain words. A run that scored full marks shows a check that did
+ * not pass as not scored, since none of them lowered its score. A verifier that reported no checks
+ * but printed a list of them is read for it (`gradeChecks`), and the tab says so. The verdict and
  * score come from the trace's own grade; the raw result of an unjudged trace holds a placeholder
  * 0 and is never read as a score here. Why a trace has no verdict is said once, in the page header.
  */
@@ -65,7 +72,10 @@ export function GradeTab({ detail, onSelect }: GradeTabProps) {
   const { result } = trace;
   const { checks: cases, printed } = result ? gradeChecks(result) : { checks: [], printed: false };
   const components = result?.reward_components ?? {};
-  const failed = cases.filter((item) => !item.passed).length;
+  const full = fullMarks(detail);
+  const missed = cases.filter((item) => !item.passed).length;
+  const failed = full ? 0 : missed;
+  const notScored = full ? missed : 0;
   const why = detail.passed === false && failed > 0;
   const bare =
     detail.has_verdict && !result?.output && cases.length === 0 && Object.keys(components).length === 0;
@@ -86,11 +96,18 @@ export function GradeTab({ detail, onSelect }: GradeTabProps) {
       </div>
       {detail.has_verdict && cases.length > 0 && (
         <section className={SECTION}>
-          <h2 className={SECTION_TITLE}>{checksTitle(failed, cases.length, why)}</h2>
+          <h2 className={SECTION_TITLE}>{checksTitle(failed, notScored, cases.length, why)}</h2>
           {failed > 0 && <FailedChecks cases={cases} />}
-          <CheckGrid cases={cases} />
+          <CheckGrid cases={cases} unscored={full} />
+          {notScored > 0 && (
+            <p className={NOTE}>
+              The run scored 1.00, so a check that did not pass did not count toward its score.
+            </p>
+          )}
           {printed && (
-            <p className={NOTE}>Read from what the verifier printed: it reported no checks of its own.</p>
+            <p className={NOTE}>
+              Read from what the verifier printed: its result has a score but no list of checks.
+            </p>
           )}
         </section>
       )}
@@ -109,7 +126,11 @@ export function GradeTab({ detail, onSelect }: GradeTabProps) {
       )}
       {result?.stderr && (
         <section className={SECTION}>
-          <h2 className={SECTION_TITLE}>Verifier stderr</h2>
+          <h2 className={SECTION_TITLE}>Verifier log</h2>
+          {/* Setup lines and test counts land here too, so it never reads as the verdict. */}
+          <p className={NOTE}>
+            What the verifier printed as it ran. The verdict and score come from its result.
+          </p>
           <ExpandableText text={result.stderr} mono className={INSET} />
         </section>
       )}

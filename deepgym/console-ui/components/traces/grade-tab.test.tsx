@@ -81,7 +81,10 @@ test('a judged trace shows its verdict and score, then every check, the componen
   ]);
   expect(document.querySelectorAll('ul[aria-label="Reward components"] li')).toHaveLength(2);
   expect(pageText()).toContain('Verifier output1 of 3 checks failed');
-  expect(pageText()).toContain('Verifier stderrwarning: slow display');
+  // What it printed as it ran is its log, apart from the verdict.
+  expect(pageText()).toContain(
+    'Verifier logWhat the verifier printed as it ran. The verdict and score come from its result.warning: slow display',
+  );
 
   // A check opens in place, under the grid.
   await click(checkCells()[0]);
@@ -110,16 +113,79 @@ test('a failed run whose verifier only printed its checks says why from them, an
     'Total (r5): expected 12.50, got nothing',
   ]);
   expect(checkCells()).toHaveLength(3);
-  expect(pageText()).toContain('Read from what the verifier printed: it reported no checks of its own.');
+  expect(pageText()).toContain(
+    'Read from what the verifier printed: its result has a score but no list of checks.',
+  );
 
   // A run that passed lists its checks under their usual title, and none it printed is called its own.
-  const passed = detail('passed');
-  passed.trace.result = result({ cases: [check('title_set', true), check('row_added', false)] });
+  // Just under full marks, a check that did not pass lowered its score: it failed.
+  const passed = detail('passed', { score: 0.996 });
+  passed.trace.result = result({
+    score: 0.996,
+    cases: [check('title_set', true), check('row_added', false)],
+  });
   cleanup();
   await render(<GradeTab detail={passed} onSelect={() => {}} />);
   expect(pageText()).toContain('Checks: 1 of 2 failed');
+  expect(says('fail')).toBe(true);
   expect(pageText()).not.toContain('Why it failed');
   expect(pageText()).not.toContain('Read from what the verifier printed');
+});
+
+test('a run its verifier failed at 1.00 keeps its failed check: it never reads not scored', async () => {
+  const trace = detail('failed-full', { score: 1, passed: false });
+  trace.trace.result = result({
+    score: 1,
+    passed: false,
+    cases: [
+      check('title_set', true),
+      check('row_added', false, { expected_summary: '12 rows', actual_summary: '11 rows' }),
+    ],
+  });
+  await render(<GradeTab detail={trace} onSelect={() => {}} />);
+
+  expect(pageText()).toContain('Why it failed: 1 of 2 checks failed');
+  expect(failedLines()).toEqual(['row_added: expected 12 rows, got 11 rows']);
+  expect(says('fail')).toBe(true);
+  expect(pageText()).not.toContain('not scored');
+  expect(pageText()).not.toContain('did not count toward its score');
+});
+
+test('a run that scored full marks shows a check that did not pass as not scored, never as failed', async () => {
+  const trace = detail('full');
+  const details = [
+    { id: 'r1', label: 'Total', expected: '12.50', given: '12.50', correct: true },
+    { id: 'r2', label: 'Note', expected: 'Paid in full', given: 'paid', correct: false },
+  ];
+  // The verifier scores the total alone; it prints the note's check too.
+  trace.trace.result = result({ stderr: JSON.stringify({ reward: 1, details }) });
+  await render(<GradeTab detail={trace} onSelect={() => {}} />);
+
+  expect(pageText()).toContain('Checks: 1 passed, 1 not scored');
+  expect(pageText()).toContain(
+    'The run scored 1.00, so a check that did not pass did not count toward its score.',
+  );
+  expect(failedLines()).toEqual([]);
+  expect(says('fail')).toBe(false);
+  expect(checkCells().map((item) => item.textContent)).toEqual(['not scoredNote (r2)', 'passTotal (r1)']);
+  // Open, it says so where a score of 0 stood.
+  await click(checkCells()[0]);
+  const open = document.querySelector('ul[aria-label="Checks"]')?.nextElementSibling?.textContent;
+  expect(open).toContain('Scorenot scored');
+  expect(open).not.toContain('0.00');
+  // A check that passed shows its score.
+  await click(checkCells()[1]);
+  const passing = document.querySelector('ul[aria-label="Checks"]')?.nextElementSibling?.textContent;
+  expect(passing).toContain('Score1.00');
+  expect(passing).not.toContain('not scored');
+
+  // With every check passed, none went unscored: no note.
+  cleanup();
+  const all = detail('all-passed');
+  all.trace.result = result({ cases: [check('title_set', true), check('row_added', true)] });
+  await render(<GradeTab detail={all} onSelect={() => {}} />);
+  expect(pageText()).toContain('Checks: all 2 passed');
+  expect(pageText()).not.toContain('did not count toward its score');
 });
 
 test('a long failed check shows whole, wrapped, and a very long one folds: no line is cut or left to hover', async () => {

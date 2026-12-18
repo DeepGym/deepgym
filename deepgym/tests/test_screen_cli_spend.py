@@ -78,7 +78,7 @@ def test_screen_shows_what_each_attempt_cost_and_the_total(
         monkeypatch, 'coin_change', '--attempts', '2', '--prices', 'prices.json'
     )
 
-    assert header['schema_version'] == 3
+    assert header['schema_version'] == 4
     assert header['prices'] == {'fake-model': RATES}  # the rates the costs below come from
     assert [attempt['cost_usd'] for attempt in row['attempts']] == [pytest.approx(REPLY_COST)] * 2
     assert summary == {

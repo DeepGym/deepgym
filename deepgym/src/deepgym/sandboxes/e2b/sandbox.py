@@ -22,6 +22,7 @@ from e2b import Sandbox as E2BClient
 from deepgym.exceptions import SandboxError
 from deepgym.sandboxes.e2b.exec_output import new_record, wrapped
 from deepgym.sandboxes.e2b.exec_record import run
+from deepgym.sandboxes.protocol import E2B_LIFETIME_S as LIFETIME_S
 from deepgym.sandboxes.protocol import (
     E2B_SNAPSHOT_MODE,
     TRUSTED_PATH,
@@ -32,10 +33,6 @@ from deepgym.sandboxes.protocol import (
 
 logger = logging.getLogger(__name__)
 
-# The lifetime asked for: E2B deletes a sandbox this long after creation even if delete()
-# never runs. 24 hours is the longest E2B keeps one running on a Pro plan (its Sandbox.create
-# docs), so a long run is not cut short by a limit of ours.
-LIFETIME_S = 24 * 3600
 # E2B refuses a lifetime the account's plan does not allow, and its message names the plan's
 # own limit in whole hours (one on a Hobby plan).
 _PLAN_LIMIT = re.compile(r'Timeout cannot be greater than (\d+) hours')

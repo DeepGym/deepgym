@@ -204,7 +204,16 @@ the flag there is no limit.
 The first JSONL record names the protocol, model IDs and harnesses, backend,
 attempt count, minimum valid count, library revision when available, and task
 fingerprints. It also holds `concurrency`, plus `max_spend_usd` and the `prices`
-used, each null when not given. Its `schema_version` is 3: version 2 reports have no
+used, each null when not given. `sandbox_lifetime_s` is the lifetime in seconds DeepGym
+asks the provider to give each sandbox, which Harbor tasks' timeouts were checked against,
+null for a provider that sets none (see
+[Harbor task settings](environments/importers.md#harbor-task-settings)).
+`harbor_settings` holds each Harbor task's settings by task ID: `agent_network`,
+`verifier_network`, `agent_timeout_sec` (null when the task sets none) and
+`verifier_timeout_sec`, the `agent_network_set`, `verifier_network_set` and
+`verifier_timeout_set` flags (false where Harbor's default applies), and `unknown_keys`,
+each ignored key with the closest known key or null. Its `schema_version` is 4: version 3
+reports have no `sandbox_lifetime_s` or `harbor_settings`, version 2 reports also have no
 `start_state`, and version 1 reports also have no costs, no `not_run` and no summary
 record.
 

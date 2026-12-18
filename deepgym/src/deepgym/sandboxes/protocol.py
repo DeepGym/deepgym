@@ -30,6 +30,20 @@ TRUSTED_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 E2B_SNAPSHOT_MODE: Literal['full'] = 'full'
 """Resume memory and disk together so VM services survive the transfer."""
 
+E2B_LIFETIME_S = 24 * 3600
+"""The lifetime asked for: E2B deletes a sandbox this long after creation even if delete()
+never runs. 24 hours is the longest E2B keeps one running on a Pro plan (its Sandbox.create
+docs), so a long run is not cut short by a limit of ours."""
+
+MODAL_LIFETIME_S = 24 * 3600
+"""Modal deletes a sandbox this long after creation even if delete() never runs. 24 hours is
+the longest lifetime Modal accepts (https://modal.com/docs/guide/sandboxes), so a long run
+is not cut short by a limit of ours."""
+
+LIFETIMES_S: Mapping[str, int] = {'e2b': E2B_LIFETIME_S, 'modal': MODAL_LIFETIME_S}
+"""The lifetime each provider that sets one asks for, readable without the provider's SDK.
+Apple container, Docker and Daytona set none."""
+
 TIMEOUT_EXIT_CODES = frozenset({124, 137})
 """Exit codes of coreutils ``timeout``: 124 after SIGTERM, 137 after the follow-up SIGKILL."""
 

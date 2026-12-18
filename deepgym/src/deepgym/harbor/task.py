@@ -21,7 +21,7 @@ import sys
 import tarfile
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -416,7 +416,7 @@ class HarborTask(BaseModel):
                 is invalid, a file links outside the folder, or the task is multi-step.
         """
         try:
-            config = _TaskToml.model_validate(tomllib.loads(_read(path, 'task.toml').decode()))
+            config = _TaskToml.model_validate(read_config(path))
             instruction = _read(path, 'instruction.md').decode()
             if config.steps or (path / 'steps').is_dir():
                 raise ValueError('multi-step tasks are not supported')
@@ -518,6 +518,16 @@ def _file_sha256(path: Path) -> str:
         while chunk := file.read(1 << 20):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def read_config(task_dir: Path) -> dict[str, Any]:
+    """The task.toml in *task_dir*, parsed as written: every key, the ones DeepGym ignores too.
+
+    Raises:
+        OSError: If it can't be read.
+        ValueError: If it links outside the folder or isn't TOML.
+    """
+    return tomllib.loads(_read(task_dir, 'task.toml').decode())
 
 
 def _read(task_dir: Path, rel: str) -> bytes:

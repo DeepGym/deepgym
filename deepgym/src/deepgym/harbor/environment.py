@@ -19,7 +19,7 @@ from deepgym.harbor.task import HarborTask, pack_files
 from deepgym.models import Environment, HarborConditions, RunResult
 from deepgym.sandbox import build_run_result
 from deepgym.sandboxes import Sandbox, open_sandbox
-from deepgym.sandboxes.protocol import E2B_SNAPSHOT_MODE, SandboxResources
+from deepgym.sandboxes.protocol import E2B_SNAPSHOT_MODE, LIFETIMES_S, SandboxResources
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -151,6 +151,28 @@ class HarborEnvironment(Environment):
                 '"no-network" if they need none.'
             )
 
+    def check_lifetime(self, provider: str) -> None:
+        """Refuse a task whose agent may run until its sandbox is gone.
+
+        A provider retires a sandbox at the end of its lifetime, which starts at creation,
+        before setup. An agent given that long, with the verifier's timeout on top for the
+        setup and collection around it, could lose its work before grading. The check reads
+        the task's own timeouts, whatever deadline the run sets, and only when the task sets
+        ``[agent] timeout_sec``: without it a script gets 1800 s and a CLI session no limit
+        but its run's own.
+        """
+        lifetime = LIFETIMES_S.get(provider)
+        agent, verifier = self.harbor_task.agent_timeout_sec, self.harbor_task.verifier_timeout_sec
+        if lifetime is None or agent is None or agent + verifier < lifetime:
+            return
+        raise IncompatibleTaskError(
+            f'Task {self.name} gives its agent {agent:g} s and its verifier {verifier:g} s '
+            f'([agent] and [verifier] timeout_sec), {agent + verifier:g} s in all, which '
+            f"reaches {provider}'s sandbox lifetime of {lifetime} s: the sandbox could be gone "
+            'before grading. Lower [agent] timeout_sec so the two add up to less than '
+            f'{lifetime} s.'
+        )
+
     def _open(self, dg: DeepGym, online: bool, resources: SandboxResources) -> Sandbox:
         """Request the phase minimums on Modal and check E2B's template allocation."""
         if dg.backend == 'modal' and resources != SandboxResources():
@@ -246,4 +268,5 @@ class HarborEnvironment(Environment):
         """Resolve the agent's prebuilt image or build its environment/ context."""
         self.check_backend(dg.backend, strict=dg.strict)
         self.check_grader_network(dg.backend)
+        self.check_lifetime(dg.backend)
         return agent_image(self, dg)

@@ -17,6 +17,7 @@ from uuid import uuid4
 import modal
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
+from deepgym.sandboxes.protocol import MODAL_LIFETIME_S as LIFETIME_S
 from deepgym.sandboxes.protocol import (
     TRUSTED_PATH,
     ExecResult,
@@ -29,10 +30,6 @@ from deepgym.sandboxes.protocol import (
 logger = logging.getLogger(__name__)
 
 APP_NAME = 'deepgym'
-# Modal deletes a sandbox this long after creation even if delete() never runs. 24 hours is
-# the longest lifetime Modal accepts (https://modal.com/docs/guide/sandboxes), so a long run
-# is not cut short by a limit of ours.
-LIFETIME_S = 24 * 3600
 
 
 def _network(egress: Sequence[str]) -> dict[str, object]:

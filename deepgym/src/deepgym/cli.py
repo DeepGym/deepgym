@@ -515,6 +515,8 @@ def _env_target(name: str) -> str | Path:
 
 def _cmd_run(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
+    from deepgym.harbor import HarborEnvironment
+    from deepgym.harbor.settings import TaskSettings
     from deepgym.models import Environment
     from deepgym.registry import load_environment, load_environment_dir
     from deepgym.sandbox import error_result
@@ -534,6 +536,8 @@ def _cmd_run(args: argparse.Namespace) -> None:
                 env = load_environment_dir(target)
             else:
                 env = load_environment(target)
+            if isinstance(env, HarborEnvironment):
+                print(*TaskSettings.from_task(env.harbor_task).lines(), sep='\n')
         else:
             env = Environment(
                 task=_read_file_or_string(args.task),
@@ -875,8 +879,10 @@ def _cmd_harbor(args: argparse.Namespace) -> None:
 
 
 def _harbor_import(args: argparse.Namespace) -> None:
-    """Print one line per task folder; register the valid ones if asked; exit 1 if any fail."""
+    """Print one line per task folder, then a valid task's settings and warnings; register
+    the valid ones if asked; exit 1 if any fail."""
     from deepgym.harbor import check_tasks, dataset_root, register_tasks, task_dirs
+    from deepgym.harbor.settings import TaskSettings
 
     if args.limit is not None and args.limit < 1:
         print('Error: --limit must be >= 1', file=sys.stderr)
@@ -896,6 +902,8 @@ def _harbor_import(args: argparse.Namespace) -> None:
         image = task.docker_image or ('environment/Dockerfile' if task.dockerfile else 'none')
         solution = 'yes' if task.solution else 'no'
         print(f'  ok    {task.name:{width}}  image={image}  solution={solution}')
+        for line in TaskSettings.from_task(task).lines():
+            print(f'        {line}')
     print(f'\n{len(valid)} of {len(dirs)} tasks valid')
     if args.register and valid:
         registry = register_tasks(args.register, valid)

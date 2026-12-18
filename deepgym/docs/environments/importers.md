@@ -282,6 +282,11 @@ limit, the submission receives zero with `error_type='solution_timeout'`. When t
 finish, `metrics['tests_exit_code']` records their exit status. A failure to prepare a clean
 archive grader has no verdict.
 
+`reward.txt` holds one number, the score. `reward.json` holds one object of labels and
+numbers: its `reward` is the score when it has one, otherwise the mean of all its numbers,
+and every label, `reward` too, becomes an entry of the result's `reward_components`. When
+the tests write both files, `reward.json` counts.
+
 For an E2B snapshot, DeepGym checks the interpreter on the clean image before
 the Bash script or CLI starts. A broken interpreter there gives no verdict.
 DeepGym repeats the check on the restored disk. A nonzero exit or a stopped VM
@@ -296,6 +301,49 @@ If the solve script exits nonzero, the tests still grade its workspace. The resu
 preserves that reward, records the solve status in `metrics['agent_exit_code']`
 and sets `error_type` to `solution_error`. Such a run cannot establish clean
 zero-reward shortcut coverage.
+
+### Harbor task settings
+
+`deepgym harbor import` prints, under each valid task, the network and the timeout its
+agent and its verifier get, each marked `set` when task.toml sets it and `default` when
+Harbor's default applies. Warnings follow, one for each key DeepGym ignores and one when
+the agent's network is Harbor's default:
+
+```text
+  ok    hello  image=python:3.12-slim  solution=yes
+        agent: network=public (default), timeout=none (default)
+        verifier: network=no-network (set), timeout=600 s (default)
+        warning: ignored unknown key agent.timout_sec: did you mean timeout_sec?
+        warning: the task sets no agent network, so on E2B and Modal outside strict mode the agent gets public internet, Harbor's default
+```
+
+`deepgym run` prints the same lines before it runs a Harbor task. `deepgym screen` prints
+them for each Harbor task before the first attempt and keeps them in the report's header
+(see [Read the report](../screen.md#read-the-report)).
+
+- Harbor loads a task.toml without the keys it doesn't know, and its linter reports
+  each one. DeepGym loads it the same way and names each such key in the top level,
+  `[environment]`, `[agent]`, `[verifier]`, `[verifier.environment]` and the artifact
+  tables, with the closest key Harbor knows when one is close. A misspelled key changes
+  nothing: `timout_sec` leaves the agent's timeout unset.
+- The agent's network is public unless `[agent].network_mode`, or `network_mode` or
+  `allow_internet` in `[environment]`, restricts it. That is Harbor's default, and DeepGym
+  follows it on E2B and Modal outside strict mode; elsewhere the agent runs offline. The
+  verifier's network follows the [rules below](#harbor-images-and-network) and is public
+  when the task sets none.
+- An agent timeout of `none` means the task sets no `[agent].timeout_sec`: a Bash script
+  then gets 1800 seconds, and a CLI session only its run's own limit. The verifier's
+  default is 600 seconds.
+- E2B and Modal retire a sandbox 24 hours after it is created, before setup starts (see
+  [agent harnesses](../agent-harnesses.md)). Before it creates any sandbox, DeepGym adds
+  the task's `[agent].timeout_sec` and `[verifier].timeout_sec` and refuses the task when
+  the sum reaches that lifetime, naming both numbers and the fix: lower
+  `[agent].timeout_sec`. The agent never acts: a run raises `IncompatibleTaskError` and
+  has no verdict, a screen does not start and a console job is not queued. A task with no
+  `[agent].timeout_sec` is not checked, and Apple container, Docker and Daytona, which set
+  no lifetime, skip the check. An E2B plan that allows less than 24 hours (a Hobby plan
+  allows one) names its limit only when the sandbox is created, so the check uses the 24
+  hours.
 
 ### Harbor CLI sessions
 

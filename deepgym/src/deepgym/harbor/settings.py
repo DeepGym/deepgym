@@ -1,0 +1,91 @@
+"""A Harbor task's networks and timeouts as DeepGym runs it, and where each comes from."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from deepgym.harbor.task import HarborTask, NetworkMode, _TaskToml, read_config
+from deepgym.harbor.task_keys import unknown_keys
+
+_AGENT_ONLINE_BY_DEFAULT = (
+    'warning: the task sets no agent network, so on E2B and Modal outside strict mode the '
+    "agent gets public internet, Harbor's default"
+)
+
+
+class TaskSettings(BaseModel):
+    """What a task gives its agent and its verifier, each marked set when its task.toml says
+    so and default when Harbor's default applies, and the keys of it DeepGym ignores."""
+
+    model_config = ConfigDict(frozen=True)
+
+    agent_network: Literal['public', 'no-network']
+    """The agent's network where it follows the task, on E2B and Modal outside strict mode.
+    Elsewhere the agent is offline."""
+    agent_network_set: bool
+    """Whether ``[agent]`` or ``[environment]`` sets it; Harbor's default is public."""
+    verifier_network: NetworkMode
+    verifier_network_set: bool
+    """Whether ``[verifier]``, ``[verifier.environment]`` or ``[environment]`` sets it;
+    Harbor's default is public."""
+    agent_timeout_sec: float | None
+    """None when the task sets none: a script then gets 1800 s, and a CLI session no limit
+    but its run's own."""
+    verifier_timeout_sec: float
+    verifier_timeout_set: bool
+    """Whether ``[verifier]`` sets it; Harbor's default is 600 s."""
+    unknown_keys: dict[str, str | None]
+    """The keys Harbor doesn't know, each with the closest known key (see
+    :func:`~deepgym.harbor.task_keys.unknown_keys`). DeepGym ignores them, as Harbor does."""
+
+    @classmethod
+    def from_task(cls, task: HarborTask) -> TaskSettings:
+        """Read the settings of *task*, and its task.toml again for the keys it sets.
+
+        Raises:
+            OSError: If task.toml can no longer be read.
+            ValueError: If it no longer parses.
+        """
+        written = read_config(task.path)
+        config = _TaskToml.model_validate(written)
+        return cls(
+            agent_network='public' if task.agent_allow_internet else 'no-network',
+            agent_network_set=(
+                config.agent.network_mode is not None or config.environment.network is not None
+            ),
+            verifier_network=task.verifier_network,
+            verifier_network_set=config.verifier_network is not None,
+            agent_timeout_sec=task.agent_timeout_sec,
+            verifier_timeout_sec=task.verifier_timeout_sec,
+            verifier_timeout_set='timeout_sec' in config.verifier.model_fields_set,
+            unknown_keys=unknown_keys(written),
+        )
+
+    def lines(self) -> list[str]:
+        """One line per phase, then a warning for each unknown key and one for an agent
+        network the task leaves to Harbor's default."""
+        agent_timeout = self.agent_timeout_sec
+        return [
+            f'agent: network={self.agent_network} ({_source(self.agent_network_set)}), '
+            f'timeout={_seconds(agent_timeout)} ({_source(agent_timeout is not None)})',
+            f'verifier: network={self.verifier_network} ({_source(self.verifier_network_set)}), '
+            f'timeout={_seconds(self.verifier_timeout_sec)} '
+            f'({_source(self.verifier_timeout_set)})',
+            *(_ignored(key, close) for key, close in self.unknown_keys.items()),
+            *([] if self.agent_network_set else [_AGENT_ONLINE_BY_DEFAULT]),
+        ]
+
+
+def _ignored(key: str, close: str | None) -> str:
+    hint = f': did you mean {close}?' if close else ''
+    return f'warning: ignored unknown key {key}{hint}'
+
+
+def _source(set_by_task: bool) -> str:
+    return 'set' if set_by_task else 'default'
+
+
+def _seconds(value: float | None) -> str:
+    return 'none' if value is None else f'{value:g} s'

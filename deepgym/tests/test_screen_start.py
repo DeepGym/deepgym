@@ -145,7 +145,7 @@ def _screen_cli(
     monkeypatch.setattr(sys, 'argv', command)
     main()
     header, *rows, summary = map(json.loads, Path('screen.jsonl').read_text().splitlines())
-    assert (header['schema_version'], summary['attempts']) == (3, len(calls))
+    assert (header['schema_version'], summary['attempts']) == (4, len(calls))
     return rows, calls
 
 

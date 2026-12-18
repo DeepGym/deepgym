@@ -131,6 +131,8 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
         'deepgym_version',
         'deepgym_commit',
         'dirty_checkout',
+        'sandbox_lifetime_s',
+        'harbor_settings',
         'tasks',
     }
     assert set(summary) == {
@@ -145,7 +147,8 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
         'policy_failures',
         'truncated',
     }
-    assert header['schema_version'] == 3 and header['type'] == 'header'
+    assert header['schema_version'] == 4 and header['type'] == 'header'
+    assert header['sandbox_lifetime_s'] is None and header['harbor_settings'] == {}
     assert header['sampling'] == {'effort': 'maximum', 'output': 'provider maximum'}
     assert header['models'] == {'first': 'openai-completion', 'second': 'anthropic-completion'}
     assert header['tasks'] == {'coin_change': row['environment_sha256']}

@@ -110,7 +110,9 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.console.schemas import CLI_AGENTS
     from deepgym.core import harbor_strict
     from deepgym.harbor import HarborEnvironment
+    from deepgym.harbor.settings import TaskSettings
     from deepgym.models import MultiTurnEnvironment
+    from deepgym.sandboxes.protocol import LIFETIMES_S
     from deepgym.screen import policy_outcomes, validate_screen_config
     from deepgym.screen_batch import Spend, screen_batch
     from deepgym.screen_runner import make_runner
@@ -193,9 +195,14 @@ def run(args: argparse.Namespace) -> None:
     }
     revision, dirty = deepgym_checkout()
     manifest = {name: environment_sha256(env) for name, env in tasks.items()}
+    harbor = {
+        name: TaskSettings.from_task(env.harbor_task)
+        for name, env in tasks.items()
+        if isinstance(env, HarborEnvironment)
+    }
     header = {
         'type': 'header',
-        'schema_version': 3,
+        'schema_version': 4,
         'protocol': 'rule17-screen' if args.gate else 'reward-spread',
         'models': models,
         'primary_model': args.model,
@@ -211,6 +218,8 @@ def run(args: argparse.Namespace) -> None:
         'deepgym_version': __version__,
         'deepgym_commit': revision,
         'dirty_checkout': dirty,
+        'sandbox_lifetime_s': LIFETIMES_S.get(dg.backend),
+        'harbor_settings': {name: settings.model_dump() for name, settings in harbor.items()},
         'tasks': manifest,
     }
     with ExitStack() as stack:
@@ -228,6 +237,8 @@ def run(args: argparse.Namespace) -> None:
             print(task_line(row, priced=priced))
 
         print(json.dumps(header, allow_nan=False), file=report, flush=True)
+        for name, settings in harbor.items():
+            print(name, *(f'  {line}' for line in settings.lines()), sep='\n')
         try:
             screen_batch(
                 tasks,

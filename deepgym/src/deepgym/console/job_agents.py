@@ -133,6 +133,7 @@ def check_harbor_job(
         HarborEnvironment.check_backend(provider, strict=strict, cli=kind in CLI_AGENTS)
     for env in harbor:
         env.check_grader_network(provider)
+        env.check_lifetime(provider)
 
 
 def _harbor_cli(env: Environment | MultiTurnEnvironment, kind: AgentKind) -> bool:

@@ -1,11 +1,20 @@
-"""Resolve a public Linux image and its execution defaults from a single manifest."""
+"""Resolve a public Linux image and its execution defaults from a single manifest.
 
-import hashlib
+Each image reference is resolved once per process, so every attempt of a screen uses the
+same digest. A tag's digest comes from a HEAD request, which Docker Hub doesn't count as a
+pull, and the manifests and config it leads to are read from :mod:`.manifest_cache` when
+an earlier process kept them.
+"""
+
+import json
 import re
+import threading
+from typing import Literal
 
 import httpx
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
+from deepgym.sandboxes import manifest_cache
 
 # Only contact known public registries from the host. A task can give E2B a digest
 # from another registry without sending the host to a task-controlled URL.
@@ -26,48 +35,128 @@ _ACCEPT = ', '.join(
 )
 _SHA256 = re.compile('sha256:[a-f0-9]{64}')
 
-
-def _manifest(client: httpx.Client, reference: str) -> tuple[str, dict]:
-    """Fetch a manifest or index, checking every digest the registry supplies."""
-    response = client.get(f'manifests/{reference}', headers={'Accept': _ACCEPT})
-    response.raise_for_status()
-    digest = 'sha256:' + hashlib.sha256(response.content).hexdigest()
-    if reference.startswith('sha256:') and digest != reference:
-        raise SandboxError('Registry manifest did not match the requested digest')
-    if response.headers.get('Docker-Content-Digest', digest) != digest:
-        raise SandboxError('Registry manifest did not match its digest header')
-    return digest, response.json()
+_resolved: dict[str, tuple[str, str | None, str | None]] = {}
+_locks: dict[str, threading.Lock] = {}
 
 
-def _platform_manifest(client: httpx.Client, reference: str) -> tuple[str, dict]:
+class _Repository:
+    """One repository's manifests and blobs: by digest from :mod:`.manifest_cache` where it
+    keeps them, otherwise from the registry, which gets an anonymous token only then."""
+
+    def __init__(self, client: httpx.Client, token_url: str, params: dict[str, str]) -> None:
+        self._client, self._token_url, self._params = client, token_url, params
+
+    def _request(
+        self, method: str, path: str, headers: dict[str, str], follow_redirects: bool = False
+    ) -> httpx.Response:
+        if 'Authorization' not in self._client.headers:
+            token = self._client.get(self._token_url, params=self._params)
+            token.raise_for_status()
+            self._client.headers['Authorization'] = 'Bearer ' + token.json()['token']
+        response = self._client.request(
+            method, path, headers=headers, follow_redirects=follow_redirects
+        )
+        response.raise_for_status()
+        return response
+
+    def tagged(self, tag: str) -> tuple[str, bytes]:
+        """The digest *tag* names, and its manifest. A HEAD request, which Docker Hub
+        doesn't count as a pull, names the digest; from a registry that leaves it out, the
+        tag's manifest itself is fetched."""
+        head = self._request('HEAD', f'manifests/{tag}', {'Accept': _ACCEPT})
+        named = head.headers.get('Docker-Content-Digest', '')
+        if _SHA256.fullmatch(named):
+            return named, self.content('manifests', named)
+        response = self._request('GET', f'manifests/{tag}', {'Accept': _ACCEPT})
+        digest = manifest_cache.digest(response.content)
+        if response.headers.get('Docker-Content-Digest', digest) != digest:
+            raise SandboxError('Registry manifest did not match its digest header')
+        return digest, response.content
+
+    def content(self, kind: Literal['manifests', 'blobs'], digest: str) -> bytes:
+        """The manifest or blob *digest* names, which the caller has checked is ``sha256:``
+        and 64 hex digits: the copy kept on disk, or else the registry's, checked against
+        *digest* and kept."""
+        kept = manifest_cache.read(digest)
+        if kept is not None:
+            return kept
+        manifest = kind == 'manifests'
+        headers = {'Accept': _ACCEPT} if manifest else {}
+        response = self._request('GET', f'{kind}/{digest}', headers, follow_redirects=not manifest)
+        if manifest_cache.digest(response.content) != digest:
+            raise SandboxError(f'The registry sent content that does not match {digest}')
+        manifest_cache.write(response.content)
+        return response.content
+
+
+def _manifest(source: _Repository, reference: str) -> tuple[str, dict]:
+    """Read a manifest or index by its digest, or by the digest its tag names."""
+    if reference.startswith('sha256:'):
+        content = source.content('manifests', reference)
+    else:
+        reference, content = source.tagged(reference)
+    return reference, json.loads(content)
+
+
+def _platform_manifest(source: _Repository, reference: str) -> tuple[str, dict]:
     """Select the linux/amd64 entry when the reference names an image index."""
-    digest, manifest = _manifest(client, reference)
+    digest, manifest = _manifest(source, reference)
     if 'manifests' not in manifest:
         return digest, manifest
     for entry in manifest['manifests']:
         platform = entry.get('platform', {})
         if platform.get('os') == 'linux' and platform.get('architecture') == 'amd64':
             if _SHA256.fullmatch(entry['digest']):
-                return _manifest(client, entry['digest'])
+                return _manifest(source, entry['digest'])
     raise IncompatibleTaskError('E2B needs a linux/amd64 image')
 
 
-def _defaults(client: httpx.Client, config: str) -> tuple[str, str]:
+def _defaults(source: _Repository, config: str) -> tuple[str, str]:
     """Read the working directory and user from the verified image configuration."""
     if not _SHA256.fullmatch(config):
         raise SandboxError('Invalid image configuration digest')
-    blob = client.get(f'blobs/{config}', follow_redirects=True)
-    blob.raise_for_status()
-    if 'sha256:' + hashlib.sha256(blob.content).hexdigest() != config:
-        raise SandboxError('Registry image configuration did not match its digest')
-    settings = blob.json()
+    settings = json.loads(source.content('blobs', config))
     if (settings['os'], settings['architecture']) != ('linux', 'amd64'):
         raise IncompatibleTaskError('E2B needs a linux/amd64 image')
     return settings['config'].get('WorkingDir') or '/', settings['config'].get('User') or 'root'
 
 
+def _unresolved(image: str, exc: Exception, mirror: str | None, pinned: bool) -> str:
+    """Why *image* could not be resolved and, for a registry's rate limit (429, as Docker
+    Hub answers past its anonymous pull limit), what to do: use *mirror* where there is
+    one, or pin the image, which needs no registry once its files are kept."""
+    message = f'Could not resolve public image {image} for E2B'
+    limited = isinstance(exc, httpx.HTTPStatusError) and (
+        exc.response.status_code == httpx.codes.TOO_MANY_REQUESTS
+    )
+    if not limited:
+        return message
+    if mirror:
+        advice = f'Use a mirror such as {mirror}{"" if pinned else ", or pin the image by digest"}.'
+    else:
+        advice = 'Try again once the limit resets.' if pinned else 'Pin the image by digest.'
+    return (
+        f'{message}: {exc.request.url.host} answered 429 Too Many Requests, a registry rate'
+        f' limit. {advice}'
+    )
+
+
 def resolve_image(image: str) -> tuple[str, str | None, str | None]:
-    """Pin the image and read its WORKDIR and USER, if the registry is supported."""
+    """Pin the image and read its WORKDIR and USER, if the registry is supported.
+
+    Each reference is resolved once per process: later calls, such as the other attempts
+    of a screen, get the same digest without asking the registry again. A failure is not
+    kept, so the next call tries again.
+    """
+    # dict.setdefault is atomic, so every caller for one image gets the same lock.
+    with _locks.setdefault(image, threading.Lock()):
+        if image not in _resolved:
+            _resolved[image] = _resolve(image)
+        return _resolved[image]
+
+
+def _resolve(image: str) -> tuple[str, str | None, str | None]:
+    """Resolve *image* from its registry, or the copies kept on disk (see :func:`resolve_image`)."""
     name, separator, digest = image.partition('@')
     if separator and not _SHA256.fullmatch(digest):
         raise IncompatibleTaskError('An image digest must use sha256')
@@ -88,18 +177,19 @@ def resolve_image(image: str) -> tuple[str, str | None, str | None]:
     if host == 'docker.io' and '/' not in repo:
         repo = 'library/' + repo
     registry, token_url, service = _REGISTRIES[host]
+    # Public ECR mirrors Docker Hub's official images, and this module reads it.
+    mirror = None
+    if host == 'docker.io' and repo.startswith('library/'):
+        mirror = f'public.ecr.aws/docker/{repo}' + (f':{tag}' if tag else '')
+    params = {'service': service, 'scope': f'repository:{repo}:pull'}
     try:
         with httpx.Client(base_url=f'https://{registry}/v2/{repo}/') as client:
-            token = client.get(
-                token_url, params={'service': service, 'scope': f'repository:{repo}:pull'}
-            )
-            token.raise_for_status()
-            client.headers['Authorization'] = 'Bearer ' + token.json()['token']
-            digest, manifest = _platform_manifest(client, digest or tag or 'latest')
-            directory, user = _defaults(client, manifest['config']['digest'])
-            return f'{host}/{repo}@{digest}', directory, user
+            source = _Repository(client, token_url, params)
+            pinned, manifest = _platform_manifest(source, digest or tag or 'latest')
+            directory, user = _defaults(source, manifest['config']['digest'])
+            return f'{host}/{repo}@{pinned}', directory, user
     except (httpx.HTTPError, KeyError, ValueError) as exc:
-        raise SandboxError(f'Could not resolve public image {image} for E2B') from exc
+        raise SandboxError(_unresolved(image, exc, mirror, bool(digest))) from exc
 
 
 def dockerfile_instructions(source: str) -> str:

@@ -77,6 +77,17 @@ def builds_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return directory
 
 
+@pytest.fixture(autouse=True)
+def manifest_cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Start each test as a new process that has resolved no image, keeping the image
+    manifests it fetches in the test's own folder, never in the developer's
+    ``~/.deepgym/image-manifests``, and return that folder."""
+    directory = tmp_path / 'image-manifests'
+    monkeypatch.setattr('deepgym.sandboxes.manifest_cache.folder', lambda: directory)
+    monkeypatch.setattr('deepgym.sandboxes.registry._resolved', {})
+    return directory
+
+
 @pytest.fixture
 def serve() -> Iterator[Callable[..., object]]:
     """Start stand-in model APIs (:class:`tests.cli_relay_stand_ins.Upstream`) for a test, and

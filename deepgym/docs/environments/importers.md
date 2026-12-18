@@ -341,6 +341,18 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   working directory and user. For other public registries, supply an image pinned with
   `@sha256` and set `workdir`. A bare name without a slash or colon still selects an
   E2B template.
+- DeepGym resolves each image once per process, so all attempts of a screen use the same
+  digest. A tag that moves later is seen by the next process. A tag's digest comes from a
+  HEAD request, which Docker Hub doesn't count as a pull. The manifests and image config
+  it leads to are kept by digest in `~/.deepgym/image-manifests`, and every read checks
+  the file's sha256 and fetches a file that doesn't match again. A later process then asks
+  the registry only for a tag's digest, and an image pinned by digest whose files are
+  kept needs no registry at all.
+- A registry that answers 429 Too Many Requests, as Docker Hub does past its anonymous
+  pull limit, ends the attempt with no verdict and a message that says so. For a Docker
+  Hub official image it names the public ECR mirror, such as
+  `public.ecr.aws/docker/library/debian:bookworm`, and for a tag it suggests pinning the
+  image by digest.
 - E2B adds what sessions run as root to each task image that lacks it: bash, python3,
   util-linux, useradd, nologin and GNU coreutils, with apt-get, apk, dnf or yum. Where
   nologin is not at `/usr/sbin/nologin`, as on Alpine, it links it there. It also makes

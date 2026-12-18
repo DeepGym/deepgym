@@ -12,7 +12,7 @@ from deepgym import DeepGym
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.harbor import HarborEnvironment
 from deepgym.sandboxes import build_image
-from tests.e2b_image_support import Registry, Template, stub_registry  # noqa: F401
+from tests.e2b_image_support import Registry, Template, new_process, stub_registry  # noqa: F401
 from tests.test_harbor_isolation import _FakeClient
 from tests.test_harbor_task_config import task_folder
 from tests.test_sandboxes import FakeSandbox
@@ -36,6 +36,7 @@ def test_prebuilt_image_pins_digest_and_preserves_workdir(
     assert client.run(env, 'true').passed
     assert boxes.images == [name] * 4 and len(Template.builds) == 1
     registry.workdir = '/other'
+    new_process()  # a process keeps the digest it resolved; the next one sees the new image
     assert client.run(env, 'true').passed
     assert len(Template.builds) == 2 and boxes.images[-1] != name
     assert all(box.deleted for box in boxes.boxes)
@@ -66,6 +67,7 @@ def test_build_uses_its_context_and_pins_the_base_image(
     changed = build_image('e2b', context)
     assert changed != agent
     registry.workdir = '/another'
+    new_process()
     assert build_image('e2b', context) not in (changed, agent)
 
 
@@ -206,6 +208,7 @@ def test_cli_build_extends_the_pinned_image_without_changing_it(registry: Regist
     assert user == 'root' and cli_install_command() in command
     assert image_template('python:stable')[0] == base
     registry.workdir = '/changed'
+    new_process()
     assert cli_template(image_template('python:stable')[0]) != cli
 
 

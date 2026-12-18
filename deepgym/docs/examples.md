@@ -1,13 +1,21 @@
 # Examples
 
 This page has worked examples for scoring batches, each trainer integration, sessions,
-agents, traces, authoring and benchmark imports. Some continue the
-[quickstart](../README.md#quickstart) and reuse its `dg`, `env` and `shortcut`.
+agents, traces, authoring and benchmark imports. Some continue this setup, which loads a
+built-in environment, its reference solution and a shortcut answer that returns -1:
+
+```python
+from deepgym import DeepGym, load_environment
+
+dg = DeepGym(mode='local')
+env = load_environment('coin_change')
+shortcut = 'def coin_change(coins, amount):\n    return -1\n'
+```
 
 ## Score a batch for GRPO
 
 Score a group of completions in parallel and keep runs without a verdict out of the group
-statistics (continues the quickstart):
+statistics (continues the setup):
 
 ```python
 completions = [env.reference_solution, shortcut]

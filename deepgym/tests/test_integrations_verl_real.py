@@ -78,7 +78,7 @@ def _sample(response: str) -> DataProto:
 async def test_verls_reward_manager_gets_no_reward_for_a_run_without_a_verdict(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """verl loads compute_score from the package, as the README's config says, and calls it.
+    """verl loads compute_score from the package, as the verl guide's config says, and calls it.
 
     Nothing in run_single catches the raise, so under verl's v1 trainer it fails the
     sample's agent-loop session, which drops the sample.

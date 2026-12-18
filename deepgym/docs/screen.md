@@ -10,9 +10,11 @@ deepgym screen coin_change two_sum --model "$OPENAI_MODEL" \
   --out screen.jsonl --keep keep.txt
 ```
 
-Set the model provider's API key and install the corresponding DeepGym extra.
-Use a pinned model revision when the provider offers one. Real screens call the
-model and start the selected sandbox. Supply new output paths for each screen.
+Set the model provider's API key and install the corresponding DeepGym extra:
+`deepgym[openai]` for the `openai-*` harnesses, and `deepgym[anthropic]` for the
+`anthropic-*` harnesses and `claude-code`. Use a pinned model revision when the provider
+offers one. Real screens call the model and start the selected sandbox. Supply new output
+paths for each screen.
 
 ## Select tasks and a harness
 

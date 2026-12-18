@@ -4,7 +4,8 @@ A solution comes from a policy you don't trust, so the verifier (the judge) neve
 in its own process: it reaches the solution only through the `deepgym_solution` helpers, and
 everything below holds for a verifier that uses them. Tasks that run the answer next to
 their tests (SWE-bench Pro, image-based repo tasks, Harbor, BigCodeBench) are isolated by
-their sandbox instead; see [the README](../../README.md#why-the-rewards-hold-up). This page
+their sandbox instead; see
+[importers](../environments/importers.md#repo-terminal-and-cybergym-tasks-need-a-sandbox). This page
 shows the boundary: what crosses it, what each backend does to hold it, which reward hacks
 it blocks, and how a slow or broken solution is scored. For the helpers themselves see
 [write a verifier](verifiers.md); for provider setup see [sandboxes](../sandboxes.md).

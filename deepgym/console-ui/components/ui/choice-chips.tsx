@@ -35,7 +35,7 @@ export function ChoiceChips({ label, options, value, onChange }: ChoiceChipsProp
           >
             {option.label}
             {option.count !== undefined && (
-              <span className="ms-1 tabular-nums text-text-tertiary">{option.count}</span>
+              <span className="ms-1 tabular-nums text-text-secondary">{option.count}</span>
             )}
           </Button>
         );

@@ -6,8 +6,16 @@ import { SegmentedControl } from '@/components/affect/segmented-control-clean';
 import { Tooltip } from '@/components/affect/tooltip-clean';
 import { ACTION_KINDS, actionKind } from '@/components/replay/describe-action';
 import { PlayControls } from '@/components/replay/play-controls';
+import { ChoiceChips } from '@/components/ui/choice-chips';
 import { EmptyState } from '@/components/ui/empty-state';
-import { finalAnswer, listedFailures, nextFailedStep, stepReplies, stepShots } from '@/lib/trace';
+import {
+  finalAnswer,
+  listedExits,
+  listedFailures,
+  nextFailedStep,
+  stepReplies,
+  stepShots,
+} from '@/lib/trace';
 import { TURN_KINDS, turnKind, turnTitles } from '@/lib/turns';
 import type { TraceDetail } from '@/lib/types';
 import { useHotkey } from '@/lib/use-hotkey';
@@ -140,13 +148,13 @@ export function StepList({
   const turns = detail.cli_turns;
   const count = turns ? turns.length : steps.length;
   const failedAt = listedFailures(detail);
-  const failed = new Set(failedAt);
+  const ended = { failed: new Set(failedAt), exit: new Set(listedExits(detail)) };
   const { choices, picked, dimmed, positionsOf } = turns
-    ? kindFilter(turns.map(turnKind), TURN_KINDS, failed, kind)
+    ? kindFilter(turns.map(turnKind), TURN_KINDS, ended, kind)
     : kindFilter(
         steps.map((step) => actionKind(step.action)),
         ACTION_KINDS,
-        failed,
+        ended,
         kind,
       );
   const pickKind = (value: string) => {
@@ -193,11 +201,10 @@ export function StepList({
             <NextFailedButton failed={failedAt} stepper={stepper} />
             {(choices.length > 1 || hasShots) && (
               <span className="ms-auto flex min-w-0 flex-wrap items-center gap-2">
+                {/* Up to eight kinds with their counts: they wrap, so none is out of sight at any width. */}
                 {choices.length > 1 && (
-                  <SegmentedControl
-                    aria-label="Kind of step to pick out"
-                    variant="buttons"
-                    size="sm"
+                  <ChoiceChips
+                    label="Kind of step to pick out"
                     options={[{ value: ALL_KINDS, label: 'All' }, ...choices]}
                     value={picked}
                     onChange={pickKind}

@@ -100,6 +100,17 @@ export function tally<K extends string>(keys: K[], words: Record<K, string>): st
     .join(', ');
 }
 
+/** The first line of a text that says something. */
+export function firstLine(text: string): string {
+  return text.trim().split('\n')[0].trim();
+}
+
+/** A snake_case name in words, in sentence case: "gate_passed" reads "Gate passed". */
+export function sentenceWords(name: string): string {
+  const words = name.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** Case-insensitive match of `query` against any of `fields`. */
 export function matches(query: string, ...fields: (string | undefined)[]): boolean {
   const needle = query.trim().toLowerCase();

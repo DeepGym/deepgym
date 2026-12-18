@@ -171,6 +171,7 @@ test('each section copies its whole field, however long, and the raw JSON is the
     ],
     observation: { content: output, step: 1, done: false, screenshot: null, metadata: { exit_code: 3 } },
     exit_code: 3,
+    error: 'Timed out after 30s',
   });
   await render(<StepTab detail={detail('t', {}, [failed])} selected={0} />);
   const copy = async (label: string) => {
@@ -183,7 +184,7 @@ test('each section copies its whole field, however long, and the raw JSON is the
   // Folded on screen to its first lines, copied whole.
   expect(section('Observation')?.textContent).toContain('Show all 40 lines');
   expect(await copy('Copy observation')).toBe(output);
-  expect(await copy('Copy error')).toBe('Exited with code 3');
+  expect(await copy('Copy error')).toBe('Timed out after 30s');
   // Folded behind its summary until asked for.
   expect(document.querySelector('details')?.hasAttribute('open')).toBe(false);
   expect(document.querySelector('summary')?.textContent).toMatch(/^Raw JSON, \d+ lines$/);

@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
 import { cleanup, click, press } from '@/test/dom';
-import { row, selectedStep } from '@/test/step-list';
+import { kindChip, row, selectedStep } from '@/test/step-list';
 import { open, openTab, panel, replaced, tab } from '@/test/trace-inspector';
 import { detail } from '@/test/traces';
 
@@ -35,22 +35,18 @@ test('the open tab is part of the URL: ?tab= opens it, and picking a tab or the 
 
 test('the picked kind of step is part of the URL: ?kind= picks it, and picking another replaces it', async () => {
   await open(detail('graded'), '&kind=file');
-  const chip = (name: string) =>
-    [...document.querySelectorAll('section[aria-label="Steps"] [role="radio"]')].find((item) =>
-      item.textContent?.startsWith(name),
-    );
-  expect(chip('File')?.getAttribute('aria-checked')).toBe('true');
+  expect(kindChip('File')?.getAttribute('aria-pressed')).toBe('true');
 
-  await click(chip('Command'));
+  await click(kindChip('Command'));
   expect(replaced()).toBe('id=graded&kind=command');
   // All of them is the page as it opens: no kind in the URL.
-  await click(chip('All'));
+  await click(kindChip('All'));
   expect(replaced()).toBe('id=graded');
 
   // A kind is one part of the address: picking one keeps the open tab and the step, and a tab keeps the kind.
   cleanup();
   await open(detail('graded'), '&tab=info&step=3&kind=file');
-  await click(chip('Command'));
+  await click(kindChip('Command'));
   expect(replaced()).toBe('id=graded&tab=info&step=3&kind=command');
   await click(tab('Logs'));
   expect(replaced()).toBe('id=graded&tab=logs&step=3&kind=file');

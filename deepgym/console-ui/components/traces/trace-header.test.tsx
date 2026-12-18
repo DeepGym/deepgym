@@ -48,7 +48,8 @@ test('the line says how many steps failed, and nothing of failures when none did
       step(3, { error: 'sandbox died', observation: null }),
     ]),
   );
-  expect(bar()).toContain('·3 steps, 2 failed·');
+  // A command that exited non-zero ran: it is no failed step.
+  expect(bar()).toContain('·3 steps, 1 failed·');
 
   cleanup();
   await show(detail('clean', { steps: 1 }, [step(1)]));

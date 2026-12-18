@@ -75,8 +75,19 @@ test('the episode is drawn on one time axis: a bar to scale for each action, on 
     [share(8000, 9000), `calc(100% - ${share(8000, 9000)} + 3.5rem)`],
   ]);
 
+  // A command that exited non-zero ran: no step failed, so nothing is in the fail color.
+  await rerender(
+    <Timing
+      trace={detail('timed', { finished_at: at(9) }, TIMED.with(1, { ...TIMED[1], exit_code: 1 })).trace}
+      selected={0}
+      onSelect={() => {}}
+    />,
+  );
+  expect(axis()?.textContent).toBe('measurednot measured02s4s6s8s9.0s');
+  expect(bars().some((bar) => bar.className.includes('bg-verdict-fail-solid'))).toBe(false);
+
   // A step that failed is as solid as any measured time, in the fail color, and the key says so.
-  const failing = TIMED.with(1, { ...TIMED[1], exit_code: 1 });
+  const failing = TIMED.with(1, { ...TIMED[1], error: 'sandbox died' });
   await rerender(
     <Timing
       trace={detail('timed', { finished_at: at(9) }, failing).trace}

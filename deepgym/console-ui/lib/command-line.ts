@@ -10,6 +10,12 @@ const WRAPPER = /^(?:\S*\/)?(?:ba|da|z)?sh\s+-l?c\s+(?=\S)/;
 const PIECE = /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])|((?:[^\s'"\\;&|<>()$]|\$(?!['"]))+)/gy;
 /** The escapes double quotes undo: \\, \", \$, \` and an escaped line end, which joins two lines. */
 const IN_DOUBLE = /\\([\\"$`\n])/g;
+/**
+ * An option that gives a program its code as the next word, when that word opens a quote: `-c "`
+ * (`python3 -c`, `sh -c`, `psql -c`), `-e '` (`node -e`, `perl -e`, `mysql -e`), or a cluster that
+ * ends in one (`-lc`, `-Ic`, `-ne`).
+ */
+const CODE_OPTION = /(?:^|\s)-[A-Za-z]*[ce]\s+(?=['"])/g;
 /** A heredoc a line opens, and the word that closes it: `<<'PY'`, `<<EOF`, `<<-"END"`. */
 const HEREDOC = /<<-?\s*(['"]?)([A-Za-z_]\w*)\1/;
 /** Programs that run the heredoc they read as code, so a line of it is a line that ran. */
@@ -42,20 +48,32 @@ function runsHeredoc(line: string, at: number): boolean {
   return RUNS_CODE.test(program) && !given.slice(0, stdin === -1 ? undefined : stdin).some(givesCode);
 }
 
+/** A piece of a shell word (`PIECE`) as it reads, its quotes and escapes undone. */
+const unquoted = ([, single, double, escaped, bare]: RegExpMatchArray): string =>
+  single ?? double?.replace(IN_DOUBLE, (_, char: string) => (char === '\n' ? '' : char)) ?? escaped ?? bare;
+
 /** The shell word `text` is, its quotes undone; '' when it is more than one word or holds more shell. */
 function onlyWord(text: string): string {
   const pieces = [...text.matchAll(PIECE)];
   const last = pieces.at(-1);
   if (text.slice(last ? last.index + last[0].length : 0).trim() !== '') return '';
-  return pieces
-    .map(
-      ([, single, double, escaped, bare]) =>
-        single ??
-        double?.replace(IN_DOUBLE, (_, char: string) => (char === '\n' ? '' : char)) ??
-        escaped ??
-        bare,
-    )
-    .join('');
+  return pieces.map(unquoted).join('');
+}
+
+/**
+ * The lines of the code a program was given in quotes after `-c` or `-e` (`CODE_OPTION`), when the
+ * first line of `script` (`first`) opens that quote and the code runs past it: `python3 -c "` and
+ * the script on the lines under it, up to its closing quote. Null when the first line opens none.
+ * Such a quote holds code, whatever the program, so no program is checked, unlike a heredoc's.
+ */
+function quotedCode(script: string, first: string): string[] | null {
+  for (const option of first.matchAll(CODE_OPTION)) {
+    const piece = new RegExp(PIECE.source, 'y');
+    piece.lastIndex = option.index + option[0].length;
+    const code = piece.exec(script);
+    if (code && piece.lastIndex > first.length) return unquoted(code).split('\n');
+  }
+  return null;
 }
 
 /** The script a command runs: the one word after a shell wrapper when it ends the command, else the command. */
@@ -65,35 +83,40 @@ function script(command: string): string {
 }
 
 /**
- * A command's script as its first line and, when that line opens a heredoc that ran as code
- * (`runsHeredoc`), the heredoc's lines, trimmed. A heredoc of data, such as a file `cat` writes or
- * the input of a script, is not what ran, so it leaves the first line to name the command.
+ * A command's script as its first line and, when that line starts code that runs past it, the
+ * code's lines, trimmed: the code in quotes after `-c` or `-e` (`quotedCode`), or a heredoc that ran
+ * as code (`runsHeredoc`). A heredoc of data, such as a file `cat` writes or the input of a script,
+ * is not what ran, so it leaves the first line to name the command.
  */
-function scriptParts(command: string): { first: string; heredoc: string[] | null } {
-  const [first, ...rest] = script(command).trim().split('\n');
+function scriptParts(command: string): { first: string; code: string[] | null } {
+  const whole = script(command).trim();
+  const [first, ...rest] = whole.split('\n');
+  const quoted = quotedCode(whole, first);
+  if (quoted) return { first: first.trim(), code: quoted.map((line) => line.trim()) };
   const opener = HEREDOC.exec(first);
-  if (!opener || !runsHeredoc(first, opener.index)) return { first: first.trim(), heredoc: null };
+  if (!opener || !runsHeredoc(first, opener.index)) return { first: first.trim(), code: null };
   const lines = rest.map((line) => line.trim());
   const end = lines.indexOf(opener[2]);
-  return { first: first.trim(), heredoc: end === -1 ? lines : lines.slice(0, end) };
+  return { first: first.trim(), code: end === -1 ? lines : lines.slice(0, end) };
 }
 
 const doesSomething = (line: string): boolean => !SETUP.test(line);
 
 /**
  * A command in one line: the first line of the script it runs, inside any shell wrapper. A first
- * line that feeds a heredoc to a program that runs it, such as `python3 - <<'PY'`, reads the same
- * step after step, so the heredoc's first line that does something is named instead: not blank, a
- * comment or an import, and past the lines the heredoc of the command before (`previous`) also
- * started with, as when a model pastes the same helpers into every script.
+ * line that starts code running past it, such as `python3 - <<'PY'` or `python3 -c "`, reads the
+ * same step after step, and the second ends inside its quote, so the code's first line that does
+ * something is named instead (`scriptParts`): not blank, a comment or an import, and past the lines
+ * the code of the command before (`previous`) also started with, as when a model pastes the same
+ * helpers into every script.
  */
 export function commandLine(command: string, previous: string | null = null): string {
-  const { first, heredoc } = scriptParts(command);
-  if (heredoc === null) return first;
-  const before = (previous === null ? null : scriptParts(previous).heredoc) ?? [];
+  const { first, code } = scriptParts(command);
+  if (code === null) return first;
+  const before = (previous === null ? null : scriptParts(previous).code) ?? [];
   const shared = Math.max(
-    heredoc.findIndex((line, at) => line !== before[at]),
+    code.findIndex((line, at) => line !== before[at]),
     0,
   );
-  return heredoc.slice(shared).find(doesSomething) ?? heredoc.find(doesSomething) ?? first;
+  return code.slice(shared).find(doesSomething) ?? code.find(doesSomething) ?? code.find(Boolean) ?? first;
 }

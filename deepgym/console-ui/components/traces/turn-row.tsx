@@ -1,21 +1,21 @@
 'use client';
 
 import { useId } from 'react';
-import { TURN_KINDS, turnFailure, turnKind, turnPurpose } from '@/lib/turns';
+import { TURN_KINDS, turnExit, turnFailure, turnKind, turnPurpose } from '@/lib/turns';
 import type { CliTurn } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { ExpandableText } from './expandable-text';
 import { MoreLines } from './more-lines';
 import { SELECTED, StepButton, StepNumber } from './step-button';
-import { ActionWords, FailedMark, ModelLine } from './step-row';
+import { ActionWords, EndingNote, ExitMark, endingWords, FailedMark, ModelLine } from './step-row';
 import { INSET, NOTE } from './styles';
 
 /** What a call that never came back shows in place of its output. */
 export const NO_RESULT = 'No result: the run ended before this call returned.';
 
-/** What a screen reader hears for a turn: its number, what it did, its kind, and whether it failed. */
+/** What a screen reader hears for a turn: its number, what it did, its kind, and how it ended. */
 const turnLabel = (turn: CliTurn, number: number, title: string): string =>
-  [`Step ${number}`, title, TURN_KINDS[turnKind(turn)], turnFailure(turn) && 'failed']
+  [`Step ${number}`, title, TURN_KINDS[turnKind(turn)], endingWords(turnFailure(turn), turnExit(turn))]
     .filter(Boolean)
     .join(', ');
 
@@ -41,6 +41,7 @@ export function TurnRow({ turn, title, number, selected, dimmed, onSelect }: Tur
   const purposeId = useId();
   const purpose = turnPurpose(turn);
   const failure = turnFailure(turn);
+  const exit = turnExit(turn);
   const rest = turn.text.trim().split('\n').slice(1).join('\n').trim();
   const call = turn.kind === 'call';
   const quiet = dimmed ? 'text-text-tertiary' : 'text-text-secondary';
@@ -60,6 +61,7 @@ export function TurnRow({ turn, title, number, selected, dimmed, onSelect }: Tur
             {/* Whole once open: a message's first line is all its title has. */}
             <ActionWords words={title} dimmed={dimmed} className={selected ? 'break-words' : 'truncate'} />
             <FailedMark failure={failure} dimmed={dimmed} />
+            <ExitMark exit={exit} dimmed={dimmed} />
           </span>
           {purpose && <ModelLine id={purposeId} words={purpose} dimmed={dimmed} selected={selected} />}
         </span>
@@ -67,12 +69,14 @@ export function TurnRow({ turn, title, number, selected, dimmed, onSelect }: Tur
       {selected && (rest || call) && (
         // Under the row and in its look, so the open turn reads as one piece, as an open step does.
         <div className={cx(SELECTED, 'flex flex-col gap-1.5 pe-4 pb-2 ps-14')}>
-          {rest && <MoreLines text={rest} className={cx('text-body-2-regular', quiet)} />}
-          {failure && (
-            <p className="break-words font-mono text-body-2-regular whitespace-pre-wrap text-verdict-fail">
-              {failure}
-            </p>
+          {rest && (
+            <MoreLines
+              text={rest}
+              markdown={turn.kind !== 'thought'}
+              className={cx('text-body-2-regular', quiet)}
+            />
           )}
+          <EndingNote failure={failure} exit={exit} />
           {call && turn.returned && (
             <div className={INSET}>
               <ExpandableText text={turn.output ?? ''} mono />

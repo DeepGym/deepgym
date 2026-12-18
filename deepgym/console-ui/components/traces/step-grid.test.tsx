@@ -115,6 +115,14 @@ test('a step that left no screen keeps its cell, which says so: the sheet never 
   expect(pictures()).toEqual([1, 3, 4, 5, 6]);
 });
 
+test('a cell whose command exited with a code other than 0 says the code, quietly: it did not fail', async () => {
+  await open(cua({}, cua().trace.steps.with(2, step(3, { exit_code: 2 }))));
+
+  expect(row(3)?.textContent).toBe('no screenshot3Run lsExit code 2');
+  expect(row(3)?.getAttribute('aria-label')).toBe('Step 3, Run ls, Command, exit code 2');
+  expect(row(3)?.querySelector('svg, .text-verdict-fail')).toBeNull();
+});
+
 test('a picked kind grays the cells of every other kind, screen and words, and they can still be picked', async () => {
   const steps = cua().trace.steps.with(1, step(2, { observation: shot('cua', 2) }));
   await open(cua({}, steps), undefined, 'command');

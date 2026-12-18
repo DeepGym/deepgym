@@ -51,3 +51,9 @@ export const selectedStep = () =>
 export const text = () => document.querySelector(LIST)?.textContent ?? '';
 /** All the list shows of step `index`: its row, and what the row opens to while it is selected. */
 export const item = (index: number) => row(index)?.closest('li')?.textContent ?? '';
+/** The chips that pick out a kind of step, each a button pressed while its kind is picked. */
+export const kindChips = () => [
+  ...document.querySelectorAll<HTMLElement>(`${LIST} fieldset[aria-label="Kind of step to pick out"] button`),
+];
+/** The kind chip whose label (its count follows it) starts with `label`. */
+export const kindChip = (label: string) => kindChips().find((chip) => chip.textContent?.startsWith(label));

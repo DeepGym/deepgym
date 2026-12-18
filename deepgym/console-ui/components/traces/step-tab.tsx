@@ -9,7 +9,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Notice } from '@/components/ui/notice';
 import { plural } from '@/lib/format';
 import { readReply, shownJson } from '@/lib/reply';
-import { stepFailure } from '@/lib/trace';
+import { stepExit, stepFailure } from '@/lib/trace';
 import type { Observation, Trace, TraceDetail, TraceMessage, TraceStep } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { ExpandableText } from './expandable-text';
@@ -62,6 +62,28 @@ export function Section({ title, copy, children }: SectionProps) {
       </header>
       {children}
     </section>
+  );
+}
+
+/**
+ * How a step ended, when not cleanly: why it failed, as an error to copy, or how its command
+ * exited, in the neutral tone, since the command ran. Nothing for a step that went through.
+ */
+export function EndingSection({ failure, exit }: { failure: string | null; exit: string | null }) {
+  if (failure) {
+    return (
+      <Section title="Error" copy={failure}>
+        <Notice tone="error">
+          <span className="font-mono whitespace-pre-wrap">{failure}</span>
+        </Notice>
+      </Section>
+    );
+  }
+  if (!exit) return null;
+  return (
+    <Notice tone="neutral">
+      <span className="font-mono whitespace-pre-wrap">{exit}</span>
+    </Notice>
   );
 }
 
@@ -211,7 +233,6 @@ export function StepTab({ detail, selected }: { detail: TraceDetail; selected: n
   }
   const kind = actionKind(step.action);
   const replyStep = replyStepOf(trace, step);
-  const failure = stepFailure(step);
   const details = step.step_verifier?.details;
   return (
     <div className="flex flex-col gap-4">
@@ -229,13 +250,7 @@ export function StepTab({ detail, selected }: { detail: TraceDetail; selected: n
           {details}
         </p>
       )}
-      {failure && (
-        <Section title="Error" copy={failure}>
-          <Notice tone="error">
-            <span className="font-mono whitespace-pre-wrap">{failure}</span>
-          </Notice>
-        </Section>
-      )}
+      <EndingSection failure={stepFailure(step)} exit={stepExit(step)} />
       <StepMessages step={step} replyStep={replyStep} />
       <StepAction action={step.action} />
       <StepObservation observation={step.observation} />

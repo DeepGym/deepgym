@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { CLAUDE_SCRIPT, CODEX_SCRIPT, call, TURNS } from '@/test/cli-turns';
-import { failedTurns, turnFailure, turnKind, turnPurpose, turnTitles } from './turns';
+import { toolName, turnExit, turnFailure, turnKind, turnPurpose, turnTitles } from './turns';
 import type { CliTurn } from './types';
 
 /** What a turn did, in a line, as the first of its run. */
@@ -60,6 +60,17 @@ test('a command is named next to the one the run ran before it, past what was sa
   ]);
 });
 
+test("a message's title is its first line in plain words, without its Markdown marks", () => {
+  const reply = { ...TURNS[4], text: 'Wrote **3** rows to [answer.json](/app/answer.json).\n\n| a |' };
+  expect(turnTitles([{ ...TURNS[1], text: 'Now `make test`.' }, reply])).toEqual([
+    'Said: Now make test.',
+    'Final reply: Wrote 3 rows to answer.json.',
+  ]);
+  // A thought is a note to itself, kept as written; what a call was given is never Markdown.
+  expect(title({ ...TURNS[0], text: 'Check `x`' })).toBe('Thought: Check `x`');
+  expect(title(call('Grep', { pattern: '**/*.py' }))).toBe('Called Grep: **/*.py');
+});
+
 test("a turn's kind picks it out: messages, thinking, commands, files and other tools", () => {
   expect(TURNS.map(turnKind)).toEqual(['thinking', 'message', 'file', 'command', 'message']);
   expect(turnKind(call('file_change', { changes: [] }))).toBe('file');
@@ -68,11 +79,36 @@ test("a turn's kind picks it out: messages, thinking, commands, files and other 
   expect(turnKind(call('Bash', {}))).toBe('tool');
 });
 
-test('a call fails by what the CLI said: its exit code when it has one', () => {
-  expect(failedTurns(TURNS)).toEqual([3]);
-  expect(turnFailure(TURNS[3])).toBe('The tool reported an error');
-  expect(turnFailure(call('command_execution', { command: 'ls' }, { failed: true, exit_code: 2 }))).toBe(
-    'Exited with code 2',
-  );
+test('a call that failed says why in its own words, and a command that exited non-zero says its code', () => {
+  expect(turnFailure(TURNS[3])).toBe('Error: no such file');
   expect(turnFailure(TURNS[2])).toBeNull();
+  // A fetch the sandbox blocked, a Claude Code tool error without its tags, and a call that said nothing.
+  const blocked = 'Unable to verify if domain example.com is safe to fetch.\nTry another source.';
+  expect(
+    turnFailure(call('WebFetch', { url: 'https://example.com' }, { output: blocked, failed: true })),
+  ).toBe('Unable to verify if domain example.com is safe to fetch.');
+  const unread =
+    '<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>';
+  expect(turnFailure(call('Write', { file_path: 'a.txt' }, { output: unread, failed: true }))).toBe(
+    'File has not been read yet. Read it first before writing to it.',
+  );
+  expect(turnFailure(call('Read', { file_path: 'a.txt' }, { output: ' \n', failed: true }))).toBe(
+    'The tool reported an error',
+  );
+  // A command that exited with a code other than 0 ran: it did not fail.
+  const exited = call(
+    'Bash',
+    { command: 'shopctl sync' },
+    { output: 'Exit code 127\nbash: shopctl: command not found', failed: true, exit_code: 127 },
+  );
+  expect(turnFailure(exited)).toBeNull();
+  expect(turnExit(exited)).toBe('Exit code 127\nbash: shopctl: command not found');
+  expect(turnExit(call('command_execution', { command: 'ls' }, { exit_code: 0 }))).toBeNull();
+  expect(turnExit(TURNS[3])).toBeNull();
+});
+
+test("a call's tool goes by its name, and a Codex item by its type in words", () => {
+  expect(
+    ['Bash', 'WebFetch', 'mcp__shop__list_orders', 'command_execution', 'file_change'].map(toolName),
+  ).toEqual(['Bash', 'WebFetch', 'mcp__shop__list_orders', 'Command execution', 'File change']);
 });

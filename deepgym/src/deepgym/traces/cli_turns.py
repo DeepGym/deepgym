@@ -15,6 +15,7 @@ items. The step keeps every event whole.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from typing import Literal
 
@@ -26,6 +27,8 @@ from deepgym.models import Action
 _SYNTHETIC_MODEL = '<synthetic>'
 # A Codex item's fields that its turn holds apart from its input.
 _CODEX_OWN = frozenset({'id', 'type', 'status', 'aggregated_output', 'exit_code'})
+# The line Claude Code's Bash starts the answer of a command that exited non-zero with.
+_BASH_EXIT = re.compile(r'Exit code (\d+)(?:\n|$)')
 
 
 class CliTurn(BaseModel):
@@ -59,7 +62,8 @@ class CliTurn(BaseModel):
     status (a command's, on a non-zero exit code)."""
 
     exit_code: int | None = None
-    """A Codex command's exit code; None for any other call."""
+    """A command's exit code: a Codex command's, or the one a failed Claude Code Bash call's
+    answer starts with (``Exit code 1``); None for any other call."""
 
 
 def _words(value: JsonValue) -> str | None:
@@ -163,8 +167,14 @@ class _Reader:
             return
         answer = _answer(block.get('content'))
         failed = block.get('is_error') is True
+        exited = _BASH_EXIT.match(answer) if failed and self.turns[at].tool == 'Bash' else None
         self.turns[at] = self.turns[at].model_copy(
-            update={'output': answer, 'returned': True, 'failed': failed}
+            update={
+                'output': answer,
+                'returned': True,
+                'failed': failed,
+                'exit_code': int(exited[1]) if exited else None,
+            }
         )
 
     def _codex_item(self, item: JsonValue, *, completed: bool) -> None:

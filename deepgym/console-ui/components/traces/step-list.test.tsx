@@ -67,13 +67,13 @@ test('the selected step opens: the rest of its message on expand, what came back
   expect(item(1)).toEndWith('notes\nREADME.md');
   // The other rows keep to one line of the message, and show nothing of what came back.
   expect(message(2)?.className).toContain('truncate');
-  expect(item(2)).not.toContain('cat: nope');
-  expect(item(2)).not.toContain('Exited with code');
+  expect(item(2)).toBe('2Run lsExit code 1Reading them.');
 
   // A message of one line has nothing more to open.
   await click(row(2));
   expect(rest()).toBeNull();
-  expect(item(2)).toEndWith('Reading them.Exited with code 1cat: nope: No such file');
+  // A command that exited non-zero says its code and the line that reads as an error, then all that came back.
+  expect(item(2)).toEndWith('Reading them.Exit code 1\ncat: nope: No such filecat: nope: No such file');
   expect(message(1)?.className).toContain('truncate');
   expect(item(1)).not.toContain('README.md');
 
@@ -167,7 +167,7 @@ test('a hundred steps all render, inside the one element that scrolls', async ()
 
 test('a step row holds one icon at most, the mark of a failed step, and the jump to it is words', async () => {
   const steps = Array.from({ length: 100 }, (_, index) =>
-    step(index + 1, index === 41 ? { exit_code: 1 } : {}),
+    step(index + 1, index === 41 ? { error: 'sandbox died' } : index === 60 ? { exit_code: 1 } : {}),
   );
   await render(<Harness trace={detail('long', {}, steps)} />);
 

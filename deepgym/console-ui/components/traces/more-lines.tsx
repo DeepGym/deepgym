@@ -1,3 +1,4 @@
+import { Markdown } from '@/components/ui/markdown';
 import { plural } from '@/lib/format';
 import { cx } from '@/utils/cx';
 
@@ -8,17 +9,20 @@ interface MoreLinesProps {
   summary?: string;
   /** Monospace, for what a program printed. */
   mono?: boolean;
+  /** Markdown, for what a model wrote to be read: shown as prose (`Markdown`). */
+  markdown?: boolean;
   className?: string;
 }
 
 /**
- * Text folded behind a summary, with its line breaks kept. A plain summary keeps the browser's
- * own marker, as the task in the page header does.
+ * Text folded behind a summary, with its line breaks kept, or as prose when it is Markdown. A plain
+ * summary keeps the browser's own marker, as the task in the page header does.
  */
 export function MoreLines({
   text,
   summary = plural(text.split('\n').length, 'more line'),
   mono,
+  markdown,
   className,
 }: MoreLinesProps) {
   return (
@@ -26,7 +30,11 @@ export function MoreLines({
       <summary className="cursor-pointer rounded-md text-caption-1-medium outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring">
         {summary}
       </summary>
-      <p className={cx('mt-1 break-words whitespace-pre-wrap', mono && 'font-mono')}>{text}</p>
+      {markdown ? (
+        <Markdown source={text} className="mt-1" />
+      ) : (
+        <p className={cx('mt-1 break-words whitespace-pre-wrap', mono && 'font-mono')}>{text}</p>
+      )}
     </details>
   );
 }

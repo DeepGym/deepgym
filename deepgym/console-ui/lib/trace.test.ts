@@ -10,16 +10,29 @@ import {
   nextFailedStep,
   screenFrames,
   screenshotPath,
+  stepExit,
   stepFailure,
   stepReplies,
   writeAt,
 } from './trace';
 
-test('a step fails on its error, a rejection or a non-zero exit code', () => {
+test('a step fails on its error or a rejection; a command that exited non-zero ran, so did not fail', () => {
   expect(stepFailure(step(1))).toBeNull();
   expect(stepFailure(step(1, { error: 'SandboxError: gone' }))).toBe('SandboxError: gone');
   expect(stepFailure(step(1, { applied: false }))).toBe('The session rejected this action');
-  expect(stepFailure(step(1, { exit_code: 2 }))).toBe('Exited with code 2');
+  const exited = step(1, { exit_code: 127 });
+  expect(stepFailure(exited)).toBeNull();
+  expect(failedSteps([exited])).toEqual([]);
+  // The exit says its code and the first line of what came back that reads as an error.
+  const content = 'total 0\nbash: shopctl: command not found';
+  const observation = { content, step: 1, done: false, screenshot: null, metadata: null };
+  expect(stepExit(step(1, { exit_code: 127, observation }))).toBe(
+    'Exit code 127\nbash: shopctl: command not found',
+  );
+  // A step that failed is a failure whatever its exit code, and one that exited 0 is neither.
+  expect(stepExit(step(1, { exit_code: 1, error: 'SandboxError: gone' }))).toBeNull();
+  expect(stepExit(step(1, { exit_code: 1, applied: false }))).toBeNull();
+  expect(stepExit(step(1))).toBeNull();
 });
 
 test("every action a reply led to has the model's message, and a step with none recorded has null", () => {
@@ -204,7 +217,7 @@ test('a trace with no end event logs no episode error: the reader only guesses t
 });
 
 test('jumps to the next or previous failed step, wrapping around the ends', () => {
-  const failed = failedSteps([step(1), step(2, { exit_code: 1 }), step(3), step(4, { error: 'boom' })]);
+  const failed = failedSteps([step(1), step(2, { applied: false }), step(3), step(4, { error: 'boom' })]);
   expect(nextFailedStep(failed, 0, 1)).toBe(1);
   expect(nextFailedStep(failed, 1, 1)).toBe(3);
   expect(nextFailedStep(failed, 3, 1)).toBe(1);

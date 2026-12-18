@@ -1,6 +1,9 @@
 /** A CLI run's turns as the trace page lists them: what each did in a line, its kind and how it failed. */
 
 import { commandLine } from './command-line';
+import { exitSummary } from './exit-summary';
+import { firstLine, sentenceWords } from './format';
+import { plainText } from './markdown';
 import type { CliTurn, JsonValue } from './types';
 
 /** The kinds a turn can be picked out by and what each is called, in the order they are offered. */
@@ -15,6 +18,15 @@ type TurnKind = keyof typeof TURN_KINDS;
 
 /** The tools that run a shell command: Claude Code's Bash and Codex's command item. */
 const COMMANDS = new Set(['Bash', 'command_execution']);
+
+/** A Codex item's type, which is how Codex names a call: `command_execution`, `file_change`. */
+const ITEM_TYPE = /^[a-z]+(?:_[a-z]+)+$/;
+
+/**
+ * The name a call's tool goes by on the page: a Claude Code tool's own (Bash, Read), and a Codex
+ * item's type in words ("Command execution", "File change").
+ */
+export const toolName = (tool: string): string => (ITEM_TYPE.test(tool) ? sentenceWords(tool) : tool);
 
 /** How a call to each tool that reads or changes a file starts its line; the files follow. */
 const FILE_VERBS: Partial<Record<string, string>> = {
@@ -44,9 +56,6 @@ export function turnKind(turn: CliTurn): TurnKind {
   return turn.tool !== null && FILE_VERBS[turn.tool] ? 'file' : 'tool';
 }
 
-/** The first line of a text that says something. */
-const firstLine = (text: string): string => text.trim().split('\n')[0].trim();
-
 /** The path a change of a Codex file change names, when it names one. */
 const changedPath = (change: JsonValue): string[] =>
   typeof change === 'object' && change !== null && !Array.isArray(change) && typeof change.path === 'string'
@@ -70,14 +79,14 @@ const firstText = (input: CliTurn['input']): string | null =>
 /**
  * What a turn did, as one line of plain words: "Said: ...", "Thought: ...", "Ran: ls", "Read
  * plan.json", "Called Grep: TODO", and "Final reply: ..." for the last. A line is the first of its
- * text; files are named by their last part. A command is named by what ran, never by what the
+ * text, a message's without its Markdown marks (`plainText`); files are named by their last part. A command is named by what ran, never by what the
  * model said it was for (`turnPurpose`): the line of its script that does something, next to the
  * command the run ran before it (`previous`, see `commandLine`).
  */
 function turnTitle(turn: CliTurn, previous: string | null): string {
-  if (turn.kind === 'said') return `Said: ${firstLine(turn.text)}`;
+  if (turn.kind === 'said') return `Said: ${plainText(firstLine(turn.text))}`;
   if (turn.kind === 'thought') return `Thought: ${firstLine(turn.text)}`;
-  if (turn.kind === 'reply') return `Final reply: ${firstLine(turn.text)}`;
+  if (turn.kind === 'reply') return `Final reply: ${plainText(firstLine(turn.text))}`;
   const tool = turn.tool ?? 'a tool';
   const command = turnCommand(turn);
   if (command !== null) return `Ran: ${commandLine(command, previous)}`;
@@ -108,12 +117,20 @@ export function turnPurpose(turn: CliTurn): string | null {
   return purpose ? firstLine(purpose) : null;
 }
 
-/** Why a turn failed: a call the CLI said failed, by its exit code when it has one; null for any other. */
+/** How Claude Code wraps a tool's error: `<tool_use_error>File does not exist.</tool_use_error>`. */
+const ERROR_TAG = /<\/?tool_use_error>/g;
+
+/**
+ * Why a call failed: it did not run, or it answered with an error and no exit code, such as a
+ * fetch the sandbox blocked. Its own words, the first line of its answer, or "The tool reported an
+ * error" when it answered nothing. Null for any other turn, a command that exited with a code
+ * other than 0 included (`turnExit`).
+ */
 export function turnFailure(turn: CliTurn): string | null {
-  if (!turn.failed) return null;
-  return turn.exit_code ? `Exited with code ${turn.exit_code}` : 'The tool reported an error';
+  if (!turn.failed || turn.exit_code) return null;
+  return firstLine((turn.output ?? '').replace(ERROR_TAG, '')) || 'The tool reported an error';
 }
 
-/** The positions of the turns that failed, in order. */
-export const failedTurns = (turns: CliTurn[]): number[] =>
-  turns.flatMap((turn, position) => (turn.failed ? [position] : []));
+/** A command that exited with a code other than 0, in plain words (`exitSummary`); null for any other turn. */
+export const turnExit = (turn: CliTurn): string | null =>
+  turn.exit_code ? exitSummary(turn.exit_code, turn.output) : null;

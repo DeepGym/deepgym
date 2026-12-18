@@ -59,8 +59,45 @@ test('a heredoc a program runs is named by its first line that does something, n
   expect(commandLine("sqlite3 -readonly shop.db <<'SQL'\nselect 1;\nSQL")).toBe('select 1;');
   expect(commandLine("bash 2>/dev/null <<'SH'\nmake lint\nSH")).toBe('make lint');
   expect(commandLine('python3 - orders.csv "$@" <<\'PY\'\nprint(5)\nPY')).toBe('print(5)');
-  // The heredoc ends at its word; one with nothing in it that does something keeps its opener.
+  // The heredoc ends at its word; one of setup alone is named by its first line, and an empty one
+  // keeps its opener.
+  expect(commandLine("python3 - <<'PY'\nimport sys; print(sys.version)\nPY")).toBe(
+    'import sys; print(sys.version)',
+  );
   expect(commandLine("python3 - <<'EOF'\n\nEOF\nprint(3)")).toBe("python3 - <<'EOF'");
+});
+
+test('code given in quotes after -c or -e that runs past the first line is named as a heredoc is', () => {
+  expect(
+    commandLine('python3 -c "\nimport json\nrows = json.load(open(\'orders.json\'))\nprint(len(rows))\n"'),
+  ).toBe("rows = json.load(open('orders.json'))");
+  // After other commands and options, with more shell after its closing quote.
+  expect(commandLine("cd /tmp/work && python3 -I -W error -c '\nprint(1)\n' 2>&1 | tail -3")).toBe(
+    'print(1)',
+  );
+  // Code that starts on the first line, -e, an option cluster that ends in c, and SQL.
+  expect(commandLine('python3 -c "import sys\nprint(sys.argv)" shop')).toBe('print(sys.argv)');
+  expect(commandLine("node -e '\nconsole.log(process.version)\n'")).toBe('console.log(process.version)');
+  expect(commandLine("sh -ec '\ncd /srv/shop\nmake test\n'")).toBe('cd /srv/shop');
+  expect(commandLine('psql shop -c "\n-- count\nselect count(*) from orders;\n"')).toBe(
+    'select count(*) from orders;',
+  );
+  // Inside the shell Codex runs every command in, its quotes undone.
+  expect(commandLine(`/bin/bash -lc "python3 -c \\"\nprint(2)\n\\""`)).toBe('print(2)');
+  // Code of setup alone is named by its first line, never by the line that ends in its quote.
+  expect(commandLine('python3 -c "\nimport sys; print(sys.version)\n"')).toBe(
+    'import sys; print(sys.version)',
+  );
+  // The same helpers as the command before: named by the first line that differs.
+  const run = (work: string) => `python3 -c "\nimport sqlite3\ncon = sqlite3.connect('shop.db')\n${work}\n"`;
+  expect(commandLine(run('print(2)'), run('print(1)'))).toBe('print(2)');
+  // A message after another option is no code: a commit is named by its command, not its message.
+  expect(commandLine('git commit -m "Fix the invoice totals\n\nThey were off by one."')).toBe(
+    'git commit -m "Fix the invoice totals',
+  );
+  // Code that closes on its first line, and a quote that never closes, leave that line.
+  expect(commandLine('python3 -c "print(1)"\nls')).toBe('python3 -c "print(1)"');
+  expect(commandLine('python3 -c "\nprint(1)')).toBe('python3 -c "');
 });
 
 test('a heredoc of data, written to a file or handed to a tool, did not run: its opener names the command', () => {

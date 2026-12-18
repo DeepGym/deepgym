@@ -3,8 +3,8 @@
 import { RiErrorWarningFill } from '@remixicon/react';
 import { useId } from 'react';
 import { ACTION_KINDS, actionKind, describeAction } from '@/components/replay/describe-action';
-import { formatScore } from '@/lib/format';
-import { stepFailure } from '@/lib/trace';
+import { firstLine, formatScore } from '@/lib/format';
+import { stepExit, stepFailure } from '@/lib/trace';
 import type { TraceStep } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { ExpandableText } from './expandable-text';
@@ -22,6 +22,10 @@ import { INSET, NOTE } from './styles';
  */
 export const DIMMED = 'opacity-60 grayscale';
 
+/** How a step ended, as a screen reader hears it: "failed", "exit code 1", or nothing when it went through. */
+export const endingWords = (failure: string | null, exit: string | null): string | null =>
+  failure ? 'failed' : exit && firstLine(exit).toLowerCase();
+
 /** What a screen reader hears for a step: its number, what it did, its kind, and how it went. */
 export function stepLabel(step: TraceStep): string {
   const kind = actionKind(step.action);
@@ -30,7 +34,7 @@ export function stepLabel(step: TraceStep): string {
     describeAction(step.action),
     // The kind a step is picked out by is not left to how it looks.
     kind && ACTION_KINDS[kind],
-    stepFailure(step) && 'failed',
+    endingWords(stepFailure(step), stepExit(step)),
     step.reward !== null && `step reward ${formatScore(step.reward)}`,
   ]
     .filter(Boolean)
@@ -96,6 +100,41 @@ export function FailedMark({ failure, dimmed }: { failure: string | null; dimmed
   );
 }
 
+/**
+ * The mark of a step whose command exited with a code other than 0: the code in the neutral tone,
+ * since the command ran, and what `exit` says whole on hover; nothing for any other step.
+ */
+export function ExitMark({ exit, dimmed }: { exit: string | null; dimmed: boolean }) {
+  if (!exit) return null;
+  return (
+    <span
+      title={exit}
+      className={cx(
+        'shrink-0 text-caption-1-medium tabular-nums',
+        dimmed ? 'text-text-tertiary' : 'text-text-secondary',
+      )}
+    >
+      {firstLine(exit)}
+    </span>
+  );
+}
+
+/** Under an open step: why it failed, in the fail color, or how its command exited, in the neutral tone. */
+export function EndingNote({ failure, exit }: { failure: string | null; exit: string | null }) {
+  const text = failure ?? exit;
+  if (!text) return null;
+  return (
+    <p
+      className={cx(
+        'break-words font-mono text-body-2-regular whitespace-pre-wrap',
+        failure ? 'text-verdict-fail' : 'text-text-secondary',
+      )}
+    >
+      {text}
+    </p>
+  );
+}
+
 interface StepRowProps {
   step: TraceStep;
   /** What the model wrote in the reply that led to the step (`stepReplies`); null when the trace recorded no reply. */
@@ -123,6 +162,7 @@ export function StepRow({ step, reply, runHasReplies, shot, selected, dimmed, on
   const [said, ...more] = (reply ?? '').split('\n');
   const rest = more.join('\n').trim();
   const failure = stepFailure(step);
+  const exit = stepExit(step);
   const output = step.observation?.content;
   const quiet = dimmed ? 'text-text-tertiary' : 'text-text-secondary';
   return (
@@ -140,6 +180,7 @@ export function StepRow({ step, reply, runHasReplies, shot, selected, dimmed, on
           <span className="flex min-w-0 items-center gap-2">
             <ActionWords words={describeAction(step.action)} dimmed={dimmed} className="truncate" />
             <FailedMark failure={failure} dimmed={dimmed} />
+            <ExitMark exit={exit} dimmed={dimmed} />
             {step.reward !== null && (
               // A number to read, not a verdict, so it takes no verdict color: most steps of a
               // passing episode earn little or nothing.
@@ -155,17 +196,13 @@ export function StepRow({ step, reply, runHasReplies, shot, selected, dimmed, on
           {shot && <StepShot path={shot} className={cx('max-w-md', dimmed && DIMMED)} />}
         </span>
       </StepButton>
-      {selected && (noReply || rest || failure || output) && (
+      {selected && (noReply || rest || failure || exit || output) && (
         // Under the row and in its look, so the open step reads as one piece. Outside its button:
         // the rest of the message and long output fold behind controls of their own.
         <div className={cx(SELECTED, 'flex flex-col gap-1.5 pe-4 pb-2 ps-14')}>
           {noReply && <p className={NOTE}>No model message was recorded for this step.</p>}
           {rest && <MoreLines text={rest} className={cx('text-body-2-regular', quiet)} />}
-          {failure && (
-            <p className="break-words font-mono text-body-2-regular whitespace-pre-wrap text-verdict-fail">
-              {failure}
-            </p>
-          )}
+          <EndingNote failure={failure} exit={exit} />
           {output && (
             <div className={INSET}>
               <ExpandableText text={output} mono />

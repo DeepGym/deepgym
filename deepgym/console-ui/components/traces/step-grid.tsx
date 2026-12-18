@@ -1,10 +1,10 @@
 import type { KeyboardEventHandler } from 'react';
 import { describeAction } from '@/components/replay/describe-action';
-import { stepFailure } from '@/lib/trace';
+import { stepExit, stepFailure } from '@/lib/trace';
 import type { TraceStep } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { StepButton, StepNumber } from './step-button';
-import { ActionWords, DIMMED, FailedMark, stepLabel } from './step-row';
+import { ActionWords, DIMMED, ExitMark, FailedMark, stepLabel } from './step-row';
 import { StepShot } from './step-shot';
 
 interface StepGridProps {
@@ -47,6 +47,7 @@ export function StepGrid({ steps, shots, dimmed, selected, onSelect, onKeyDown }
                 className="line-clamp-2 break-words"
               />
               <FailedMark failure={stepFailure(step)} dimmed={dimmed.has(position)} />
+              <ExitMark exit={stepExit(step)} dimmed={dimmed.has(position)} />
             </span>
           </StepButton>
         </li>

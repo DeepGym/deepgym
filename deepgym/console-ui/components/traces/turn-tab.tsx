@@ -2,12 +2,12 @@
 
 import { Badge } from '@/components/affect/badge-clean';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Notice } from '@/components/ui/notice';
-import { TURN_KINDS, turnCommand, turnFailure, turnKind } from '@/lib/turns';
+import { Markdown } from '@/components/ui/markdown';
+import { TURN_KINDS, toolName, turnCommand, turnExit, turnFailure, turnKind } from '@/lib/turns';
 import type { CliTurn } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { ExpandableText } from './expandable-text';
-import { Section } from './step-tab';
+import { EndingSection, Section } from './step-tab';
 import { INSET, NOTE, SECTION_TITLE } from './styles';
 import { NO_RESULT } from './turn-row';
 
@@ -18,15 +18,25 @@ const WORDS: Record<Exclude<CliTurn['kind'], 'call'>, string> = {
   reply: 'Final reply',
 };
 
-/**
- * What a call was given: a command as it ran, whole, with its other fields (such as the
- * description that titles it) apart as JSON; any other call's fields all as JSON.
- */
-function callInput(turn: CliTurn): { given: string; others: string | null } {
+/** What a call was given, as the Input section shows it. */
+interface CallInput {
+  /** A command as it ran, whole; any other call's fields as JSON. */
+  given: string;
+  /** What the model said a command was for (a Claude Code `Bash` call's `description`), whole. */
+  purpose: string | null;
+  /** A command's fields besides those two, as JSON; null when it has none. */
+  others: string | null;
+}
+
+function callInput(turn: CliTurn): CallInput {
   const command = turnCommand(turn);
-  if (command === null) return { given: JSON.stringify(turn.input, null, 2), others: null };
-  const { command: _command, ...others } = turn.input ?? {};
-  return { given: command, others: Object.keys(others).length > 0 ? JSON.stringify(others, null, 2) : null };
+  if (command === null) return { given: JSON.stringify(turn.input, null, 2), purpose: null, others: null };
+  const { command: _command, description, ...others } = turn.input ?? {};
+  return {
+    given: command,
+    purpose: typeof description === 'string' && description.trim() ? description.trim() : null,
+    others: Object.keys(others).length > 0 ? JSON.stringify(others, null, 2) : null,
+  };
 }
 
 /** A text in the quiet box, whole, folded when long. */
@@ -52,7 +62,6 @@ export function TurnTab({ turns, selected }: { turns: CliTurn[]; selected: numbe
       </EmptyState>
     );
   }
-  const failure = turnFailure(turn);
   const input = turn.kind === 'call' ? callInput(turn) : null;
   return (
     <div className="flex flex-col gap-4">
@@ -62,25 +71,25 @@ export function TurnTab({ turns, selected }: { turns: CliTurn[]; selected: numbe
           Step {selected + 1}
           {turn.tool !== null && (
             <>
-              , <span className="font-mono">{turn.tool}</span>
+              , <span className="font-mono">{toolName(turn.tool)}</span>
             </>
           )}
         </h2>
       </header>
       {turn.kind !== 'call' && (
         <Section title={WORDS[turn.kind]} copy={turn.text}>
-          <Inset text={turn.text} />
+          {/* What the model wrote to be read is Markdown; its thinking is a note to itself. */}
+          {turn.kind === 'thought' ? (
+            <Inset text={turn.text} />
+          ) : (
+            <Markdown source={turn.text} className="text-body-2-regular text-text-primary" />
+          )}
         </Section>
       )}
-      {failure && (
-        <Section title="Error" copy={failure}>
-          <Notice tone="error">
-            <span className="font-mono whitespace-pre-wrap">{failure}</span>
-          </Notice>
-        </Section>
-      )}
+      <EndingSection failure={turnFailure(turn)} exit={turnExit(turn)} />
       {input && (
         <Section title="Input" copy={input.given}>
+          {input.purpose && <p className={cx(NOTE, 'break-words whitespace-pre-wrap')}>{input.purpose}</p>}
           <Inset text={input.given} mono />
         </Section>
       )}

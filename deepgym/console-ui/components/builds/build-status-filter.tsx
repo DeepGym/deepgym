@@ -1,17 +1,11 @@
 'use client';
 
 import { CountFilter } from '@/components/ui/count-filter';
-import { statusLabel } from './build';
+import { sentenceWords } from '@/lib/format';
 import { BUILD_STATUSES } from './types';
 
 /** The option for every build: no status, as the address has it. */
 const ALL = '';
-
-/** A status as the filter names it: its words in sentence case, "Gate passed". */
-function optionLabel(status: string): string {
-  const words = statusLabel(status);
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
 
 interface BuildStatusFilterProps {
   /** Builds per status; undefined until a list has sent them. */
@@ -49,7 +43,7 @@ export function BuildStatusFilter({ counts = {}, picked, onPick }: BuildStatusFi
           { value: ALL, label: 'All', count: total },
           ...statuses.map((status) => ({
             value: status,
-            label: optionLabel(status),
+            label: sentenceWords(status),
             count: counted.get(status),
           })),
         ]}

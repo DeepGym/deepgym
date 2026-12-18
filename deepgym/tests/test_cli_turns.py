@@ -108,6 +108,35 @@ def test_claude_code_turns_in_order_without_its_bookkeeping() -> None:
     assert [turn.failed for turn in turns] == [False, False, False, True, False]
 
 
+def test_a_claude_code_bash_call_that_exited_non_zero_has_its_exit_code() -> None:
+    # Claude Code's Bash starts what a command that exited non-zero answers with that line.
+    calls = [
+        ('Bash', 'Exit code 1', True),
+        (
+            'Bash',
+            [{'type': 'text', 'text': 'Exit code 127\n/bin/bash: shopctl: command not found'}],
+            True,
+        ),
+        # A failed call that names no exit code first: a timeout, a later line, another tool.
+        ('Bash', 'Command timed out after 2m 0.0s', True),
+        ('Bash', 'npm ERR! missing script: build\nExit code 1', True),
+        ('Bash', 'Exit code 2 and more', True),
+        ('WebFetch', 'Exit code 2', True),
+        # An answer that is no error has no exit code, whatever it says.
+        ('Bash', 'Exit code 1\nfrom the log', False),
+    ]
+    events = []
+    for at, (tool, content, error) in enumerate(calls):
+        events += [
+            _call(f'c{at}', tool, {'command': 'make'}),
+            _answer(f'c{at}', content, error=error),
+        ]
+    turns = cli_turns(events)
+    assert [turn.exit_code for turn in turns] == [1, 127, None, None, None, None, None]
+    assert [turn.failed for turn in turns] == [True] * 6 + [False]
+    assert turns[1].output == 'Exit code 127\n/bin/bash: shopctl: command not found'
+
+
 def test_claude_code_reply_of_its_own_when_no_message_said_it() -> None:
     turns = cli_turns([_said('text', 'text', 'Working on it.'), _result('All rows moved.')])
     assert [(turn.kind, turn.text) for turn in turns] == [

@@ -1,27 +1,43 @@
 /** Pure helpers behind the trace page: step outcomes, file history, screens, verdict and logs. */
 
+import { exitSummary } from './exit-summary';
 import { readReply, shownJson } from './reply';
-import { failedTurns } from './turns';
+import { turnExit, turnFailure } from './turns';
 import type { Observation, Trace, TraceDetail, TraceStep } from './types';
 
 /** The start of a trace id: what a trace is called where the whole id would not fit. */
 export const shortId = (id: string) => id.slice(0, 8);
 
-/** Why a step failed: its error, its rejection, or its command's non-zero exit code; null if it didn't. */
+/**
+ * Why a step failed: its error or its rejection; null if it did not. A command that exited with a
+ * code other than 0 ran, so it did not fail (`stepExit`).
+ */
 export function stepFailure(step: TraceStep): string | null {
   if (step.error) return step.error;
   if (!step.applied) return 'The session rejected this action';
-  if (step.exit_code !== null && step.exit_code !== 0) return `Exited with code ${step.exit_code}`;
   return null;
 }
 
+/** A step whose command exited with a code other than 0 and that did not fail, in plain words (`exitSummary`). */
+export function stepExit(step: TraceStep): string | null {
+  if (!step.exit_code || stepFailure(step) !== null) return null;
+  return exitSummary(step.exit_code, step.observation?.content ?? null);
+}
+
+/** The positions of the `items` that `says` has words for, in order. */
+const positionsOf = <T>(items: T[], says: (item: T) => string | null): number[] =>
+  items.flatMap((item, position) => (says(item) === null ? [] : [position]));
+
 /** The positions of the steps that failed, in order. */
-export const failedSteps = (steps: TraceStep[]): number[] =>
-  steps.flatMap((step, position) => (stepFailure(step) === null ? [] : [position]));
+export const failedSteps = (steps: TraceStep[]): number[] => positionsOf(steps, stepFailure);
 
 /** The positions of the steps the page lists that failed: a CLI run's turns (`cli_turns`), else its steps. */
 export const listedFailures = ({ trace, cli_turns }: TraceDetail): number[] =>
-  cli_turns ? failedTurns(cli_turns) : failedSteps(trace.steps);
+  cli_turns ? positionsOf(cli_turns, turnFailure) : failedSteps(trace.steps);
+
+/** The positions of the steps the page lists whose command exited with a code other than 0, likewise. */
+export const listedExits = ({ trace, cli_turns }: TraceDetail): number[] =>
+  cli_turns ? positionsOf(cli_turns, turnExit) : positionsOf(trace.steps, stepExit);
 
 /**
  * Position of the next failed step after the one at `position` (or the previous one before it when

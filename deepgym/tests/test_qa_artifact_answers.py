@@ -6,6 +6,7 @@ import pytest
 
 from deepgym.core import DeepGym
 from deepgym.models import Environment
+from deepgym.qa.artifact_mutants import json_mutants
 from deepgym.qa.gate import reference_mutation_check
 from deepgym.registry import load_environment_dir
 from tests.test_qa_artifact_checks import (
@@ -45,6 +46,9 @@ def verify(solution_path, test_cases_path=None):
 """
 
 
+_SWAP = next(m for m in json_mutants(_TOTALS) or () if m.description == 'swap A and B')
+
+
 def _grades(check: str, score: str = _ALL_OR_NOTHING) -> str:
     """A verifier that passes a report on *check* and pays it *score*."""
     return _VERIFIER.format(check=check, score=score)
@@ -72,7 +76,7 @@ def _answer_gym(gym: Path, answer: str, verifier: str) -> Environment:
         (_grades(_SOUND, _EACH_ACCOUNT), 'pass', 'mutation score 5/5 (100%) of 5 mutants'),
         # And they miss them when the verifier marks half marks as passed.
         (_BARE_SHARE, 'pass', 'mutation score 5/5 (100%) of 5 mutants'),
-        (_grades(_WEAK), 'fail', 'mutation score 4/5 (80%) of 5 mutants; survived: swap A and B'),
+        (_grades(_WEAK), 'fail', f'mutation score 4/5 (80%) of 5 mutants; survived: {_SWAP.label}'),
         # A verifier that raises on a wrong answer has refused it: that is a grade of 0.
         (_grades(_CRASHES), 'pass', 'mutation score 5/5 (100%) of 5 mutants'),
     ],

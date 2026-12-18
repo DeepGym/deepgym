@@ -315,11 +315,35 @@ For single-turn Python answers, `--mutants` edits the reference one small step a
 with the `ast` module (an integer off by one, `<` for `<=`, a computed return replaced by a constant, an if/else
 swapped, a statement dropped) and runs each mutant like a model solution. A mutant
 survives if it passes or scores full marks, and one survivor fails the check: it points at
-behavior the verifier never checks. The report gives the mutation score and every
-survivor by line. Above 100 mutants it runs an evenly spaced sample of them, and the
-score and the survivors are of that sample. A mutant
-that behaves exactly like the reference (a redundant guard dropped, say) can't fail; mark
-its line `# pragma: no mutate`.
+behavior the verifier never checks. The report gives the mutation score and names every
+survivor by its line, what changed and its id, as in `line 6: < -> <= [72ec5f7e6393]`.
+Two edits of one line that read alike are named by the line and column where each first
+differs from the reference, as in `line 4 column 20: off-by-one 1 -> 0`. Above 100
+mutants it runs an evenly spaced sample of them, and the score and the survivors are of
+that sample.
+
+A mutant that behaves exactly like the reference on every input the task allows can't
+fail, however good the verifier. Read its code, and if no such input tells it apart,
+mark it by its id in `equivalent_mutants.json` beside the verifier, with a one-line
+reason:
+
+```json
+{
+  "5357331aa9b3": "range(0, amount + 1) adds a pass at i = 0 that changes nothing: every coin is positive, so c <= 0 is false for each"
+}
+```
+
+The report lists each marked survivor as `equivalent (marked)` with its reason, and it
+counts neither way: the shipped `coin_change` scores `24/24 (100%) of 28 mutants` with
+four of them marked. The id comes from a hash of the reference and the mutant's code, so
+an edit anywhere in the reference gives every mutant a new id, and its marks have to be
+made again. A mark on a mutant the verifier kills, or on no mutant of the run, is listed
+under `stale marks` and fails nothing; delete it. If every mutant that got a verdict
+survived and is marked, nothing tested the verifier, and the check is inconclusive. A file
+that is not a JSON object of one-line reasons fails the check. Marks apply to a
+single-turn answer; the mutants of a repo patch or an episode take none.
+`# pragma: no mutate` at the end of a line still leaves out every edit of that line,
+including those the verifier kills.
 
 For native repo patches, `--mutants` first applies the whole reference diff to
 the pristine files. It mutates the changed Python implementations, including

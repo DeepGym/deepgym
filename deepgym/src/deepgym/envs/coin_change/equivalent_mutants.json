@@ -1,0 +1,6 @@
+{
+  "414f8fdb754a": "dp = [...] * (amount + 2) adds a slot past dp[amount] that nothing reads or writes: coins are positive and amount >= 0, so no index used is above amount",
+  "5357331aa9b3": "range(0, amount + 1) adds a pass at i = 0 that changes nothing: every coin is positive, so c <= 0 is false for each",
+  "72ec5f7e6393": "dp[i - c] + 1 <= dp[i] also fires on a tie, and then sets dp[i] to dp[i - c] + 1, the value it already holds",
+  "3658d02a3a3c": "dp[i - c] + 0 < dp[i] also fires when dp[i] == dp[i - c] + 1, and then sets dp[i] to the value it already holds"
+}

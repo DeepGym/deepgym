@@ -93,7 +93,8 @@ A passing gate means the automated checks passed. A verifier can recognize near-
 mutants by their text and grade them more strictly than other answers. Mutants are a
 finite set. A verifier that checks only a sum, a count, or a key set can still pass
 while accepting the wrong values. The builder never approves a gym. A person must
-read `verifier.py` before running `deepgym qa --approve`.
+read `verifier.py`, and the reasons in any `equivalent_mutants.json`, before running
+`deepgym qa --approve`.
 
 ### Agent sandbox
 

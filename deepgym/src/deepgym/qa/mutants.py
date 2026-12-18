@@ -11,7 +11,8 @@ Each mutant changes one thing in the reference's syntax tree (stdlib ``ast``):
 A mutant survives when the verifier passes it or gives it full marks. Survivors
 point at behavior the verifier never checks; the mutation score is the share of
 judged mutants killed. Some mutants behave exactly like the reference (a redundant
-guard dropped, say); mark such a line ``# pragma: no mutate`` to leave it alone.
+guard dropped, say); mark each such mutant equivalent by its id (see
+:mod:`deepgym.qa.equivalent`), or mark a whole line ``# pragma: no mutate`` to leave it alone.
 
 Nothing here executes a mutant: each runs like a model solution, through
 ``DeepGym.run_batch``. On a local backend every judge run is confined (see
@@ -31,12 +32,15 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from itertools import combinations
+from os.path import commonprefix
 
 from pydantic import BaseModel, ConfigDict
 
@@ -45,6 +49,7 @@ from deepgym.judge import local_isolation_kind
 from deepgym.models import Environment, RunResult
 from deepgym.qa.artifact_edits import Member, applied, trade
 from deepgym.qa.checks import _summary, case_score_check, solved
+from deepgym.qa.equivalent import EQUIVALENT_FILE, equivalent_marks, mark_notes
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
 from deepgym.sandboxes import PROVIDERS, sandbox_class
 from deepgym.verifier_template import is_main_guard
@@ -171,6 +176,14 @@ class _Source:
         return (self.data[:start] + gap + self.data[end:]).decode()
 
 
+def mutant_id(reference: str, source: str) -> str:
+    """A mutant's name in equivalent_mutants.json: 12 hex digits of a SHA-256 over the
+    SHA-256 of *reference* and the mutant's *source*. Any edit of the reference renames
+    every mutant, even one that drops the edited text and so keeps its code."""
+    digest = hashlib.sha256(hashlib.sha256(reference.encode()).digest() + source.encode())
+    return digest.hexdigest()[:12]
+
+
 class Mutant(BaseModel):
     """One mutated copy of the reference."""
 
@@ -178,12 +191,29 @@ class Mutant(BaseModel):
 
     line: int
     description: str
-    """Where and what changed, e.g. 'line 7: off-by-one 1 -> 2'."""
+    """Where and what changed, e.g. 'line 7: off-by-one 1 -> 2'. Two edits of one line that
+    read alike are named by the line and column where each first differs from the
+    reference, e.g. 'line 4 column 20: off-by-one 1 -> 0'."""
     source: str
+    id: str
+    """Its name in equivalent_mutants.json, from :func:`mutant_id`."""
+
+    @property
+    def label(self) -> str:
+        """How a report names it: its description and its id, e.g. 'line 7: off-by-one
+        1 -> 2 [3f9a1c2b7d4e]'."""
+        return f'{self.description} [{self.id}]'
 
 
 def _short(node: ast.AST) -> str:
     return ast.unparse(node)
+
+
+def _position(reference: str, edited: str) -> str:
+    """Where *edited* first differs from *reference*: 'line L column C', counted from 1."""
+    at = len(commonprefix((reference, edited)))
+    breaks = [found.end() for found in re.finditer(r'\r\n?|\n', reference[:at])]
+    return f'line {len(breaks) + 1} column {at - (breaks[-1] if breaks else 0) + 1}'
 
 
 def _kind(node: ast.expr | None) -> str | None:
@@ -406,7 +436,8 @@ def mutants(reference: str, *, changed_from: str | None = None) -> list[Mutant]:
     """Every distinct single-step mutant of *reference*, in source order.
 
     Mutants identical to the reference or to an earlier
-    mutant are dropped, and so are edits on lines marked ``# pragma: no mutate``.
+    mutant are dropped, and so are edits on lines marked ``# pragma: no mutate``. Edits
+    of one line that read alike are named by where each first differs from *reference*.
     A reference that isn't Python, or is JSON data, gives no mutants. Above
     :data:`MAX_MUTANTS`, an evenly spaced sample is returned. When ``changed_from``
     is supplied, enumerate all behavioral edits in changed implementations, including
@@ -453,7 +484,7 @@ def mutants(reference: str, *, changed_from: str | None = None) -> list[Mutant]:
     }
     source = _Source(reference)
     seen = {reference}
-    found: list[Mutant] = []
+    changes: list[tuple[int, str, str]] = []
     for node in nodes:
         if eligible is not None and id(node) not in eligible:
             continue
@@ -476,8 +507,20 @@ def mutants(reference: str, *, changed_from: str | None = None) -> list[Mutant]:
                 continue
             if edited not in seen:
                 seen.add(edited)
-                found.append(Mutant(line=line, description=f'line {line}: {what}', source=edited))
-    found.sort(key=lambda mutant: mutant.line)
+                changes.append((line, what, edited))
+    changes.sort(key=lambda change: change[0])
+    alike = Counter((line, what) for line, what, _ in changes)
+    found = []
+    for line, what, edited in changes:
+        where = _position(reference, edited) if alike[line, what] > 1 else f'line {line}'
+        found.append(
+            Mutant(
+                line=line,
+                description=f'{where}: {what}',
+                source=edited,
+                id=mutant_id(reference, edited),
+            )
+        )
     if implementation:
         return found
     return found[:: max(1, -(-len(found) // MAX_MUTANTS))]
@@ -527,21 +570,28 @@ def mutation_check(
     on full marks alone: a verifier that pays each value may mark a report with one wrong
     value as passed, and has still paid it less than the right one.
     The original reference runs as a control in the same backend as every mutant.
+    A survivor marked equivalent beside the verifier (see :mod:`deepgym.qa.equivalent`)
+    is listed with its reason and counts neither way; a stale mark is listed too.
 
     On a local backend the runs go through a confined judge: the whole run sits in a
     sandbox-exec (macOS) or bwrap (Linux) sandbox. Where neither works, or on a provider
     that leaves the judge online, the check is inconclusive and nothing runs.
 
     Returns:
-        'pass' when every mutant is killed, 'fail' when any survives, 'inconclusive'
-        when some got no verdict (or the control failed, or nothing could run
-        isolated), 'skip' with no mutants.
+        'pass' when every mutant is killed or marked, 'fail' when any other survives or
+        the marks file is broken, 'inconclusive' when some got no verdict (or the control
+        failed, or nothing could run isolated, or each mutant with a verdict survived and
+        is marked), 'skip' with no mutants.
     """
     found = mutants(reference) if data is None else data
     survived = _survived if data is None else solved
     if not found:
         details = 'reference is not Python code or has nothing to mutate'
         return QACheck(name=MUTANTS_CHECK, status='skip', details=details)
+    try:
+        marks = equivalent_marks(env)
+    except (OSError, ValueError) as exc:
+        return QACheck(name=MUTANTS_CHECK, status='fail', details=f'{EQUIVALENT_FILE}: {exc}')
     runner = mutation_runner(dg, MUTANTS_CHECK)
     if isinstance(runner, QACheck):
         return runner
@@ -558,9 +608,11 @@ def mutation_check(
             'judged'
         )
         return QACheck(name=MUTANTS_CHECK, status='inconclusive', details=details)
-    survivors = [m for m, r in zip(found, results) if r.has_verdict and survived(r)]
-    unjudged = [m for m, r in zip(found, results) if not r.has_verdict]
-    judged = len(found) - len(unjudged)
+    verdicts = [(m, survived(r)) for m, r in zip(found, results) if r.has_verdict]
+    survivors = [m for m, lived in verdicts if lived and m.id not in marks]
+    marked = [m for m, lived in verdicts if lived and m.id in marks]
+    unjudged = len(found) - len(verdicts)
+    judged = len(verdicts) - len(marked)
     killed = judged - len(survivors)
     parts = [
         f'mutation score {killed}/{judged}'
@@ -568,8 +620,11 @@ def mutation_check(
         + f' of {len(found)} mutants'
     ]
     if survivors:
-        parts.append('survived: ' + '; '.join(mutant.description for mutant in survivors))
+        parts.append('survived: ' + '; '.join(mutant.label for mutant in survivors))
+    stale = [m for m, lived in verdicts if not lived and m.id in marks]
+    parts += mark_notes(marks, found, marked, stale)
     if unjudged:
-        parts.append(f'{len(unjudged)} got no verdict (verifier error)')
-    status = 'fail' if survivors else 'inconclusive' if unjudged else 'pass'
+        parts.append(f'{unjudged} got no verdict (verifier error)')
+    # Marks can excuse every mutant with a verdict; then none of them tested the verifier.
+    status = 'fail' if survivors else 'inconclusive' if unjudged or not judged else 'pass'
     return QACheck(name=MUTANTS_CHECK, status=status, details='; '.join(parts))

@@ -45,7 +45,7 @@ from deepgym.qa.artifact_edits import (
     trades,
 )
 from deepgym.qa.artifact_tables import DELIMITERS, table_changes
-from deepgym.qa.mutants import Mutant
+from deepgym.qa.mutants import Mutant, mutant_id
 
 # Any other file may be a program, and a wrong version of a program is no wrong answer.
 _TEXT_SUFFIXES = {'.json', '.jsonl', '.md', '.txt', *DELIMITERS}
@@ -161,7 +161,9 @@ def _mutants(text: str, changes: Iterable[Change]) -> Iterator[Mutant]:
         if hash(source) not in seen:
             seen.add(hash(source))
             line = text.count('\n', 0, change.edits[0].start) + 1
-            yield Mutant(line=line, description=change.what, source=source)
+            yield Mutant(
+                line=line, description=change.what, source=source, id=mutant_id(text, source)
+            )
 
 
 def json_mutants(text: str) -> Iterator[Mutant] | None:

@@ -157,7 +157,7 @@ def test_every_surviving_mutant_is_named(local_dg: DeepGym) -> None:
     assert (check.status, check.details) == (
         'fail',
         f'mutation score 0/{count} (0%) of {count} mutants; survived: '
-        + '; '.join(mutant.description for mutant in found),
+        + '; '.join(mutant.label for mutant in found),
     )
 
 

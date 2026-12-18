@@ -8,7 +8,7 @@ from deepgym.core import DeepGym
 from deepgym.models import Environment, RunResult
 from deepgym.qa.baselines import graded_difference
 from deepgym.qa.checks import case_score_check, solved
-from deepgym.qa.mutants import MUTATION_WORKERS, Mutant, mutants, mutation_runner
+from deepgym.qa.mutants import MUTATION_WORKERS, Mutant, mutant_id, mutants, mutation_runner
 from deepgym.qa.patch_format import edit_patch, patch_sections
 from deepgym.qa.patch_reference import patch_execution_problem, patch_targets
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
@@ -65,7 +65,11 @@ def patch_mutants(reference: str, files: dict[str, str]) -> PatchMutations:
                 raise ValueError('native diff does not reproduce the intended mutated files')
             changes.append(
                 PatchMutant(
-                    path=name, line=m.line, description=f'{name}, {m.description}', source=answer
+                    path=name,
+                    line=m.line,
+                    description=f'{name}, {m.description}',
+                    source=answer,
+                    id=mutant_id(reference, answer),
                 )
             )
     return PatchMutations(controls, tuple(changes), tuple(unsupported))

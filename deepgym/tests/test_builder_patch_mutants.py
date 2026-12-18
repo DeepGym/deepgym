@@ -1,5 +1,6 @@
 """Native repo-patch mutants exercise the fixed implementation through the real grader."""
 
+import json
 from difflib import unified_diff
 from pathlib import Path
 from uuid import uuid4
@@ -136,6 +137,21 @@ def test_patch_mutation_check_exercises_the_real_stock_verifier(
         assert 'verifier too weak' in check.details and 'min(len(values), 1)' in check.details
     else:
         assert check.passed, check.details
+
+
+def test_patch_mutants_take_no_equivalent_marks(
+    tmp_path: Path, confined_patch_grading: DeepGym
+) -> None:
+    if local_isolation_kind() == 'none':
+        pytest.skip('requires a working sandbox for the fixture')
+    folder = scaffold('repo', 'repo-patch', tmp_path)
+    (folder / 'variants.py').write_text('def generate(seed, count):\n    return [[], [1, 1]]\n')
+    env = load_environment_dir(folder)
+    batch = patch_mutants(env.reference_solution or '', env.patch_files)
+    marks = {mutant.id: 'marked' for mutant in batch.mutants}
+    (folder / 'equivalent_mutants.json').write_text(json.dumps(marks))
+    check = patch_mutation_check(load_environment_dir(folder), confined_patch_grading)
+    assert check.status == 'fail' and 'verifier too weak' in check.details, check.details
 
 
 @pytest.mark.parametrize(

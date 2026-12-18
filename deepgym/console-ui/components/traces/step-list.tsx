@@ -4,11 +4,13 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/affect/button-clean';
 import { SegmentedControl } from '@/components/affect/segmented-control-clean';
 import { Tooltip } from '@/components/affect/tooltip-clean';
+import { ACTION_KINDS, actionKind } from '@/components/replay/describe-action';
 import { PlayControls } from '@/components/replay/play-controls';
 import { EmptyState } from '@/components/ui/empty-state';
 import { JudgedScore, VerdictBadge } from '@/components/ui/status-badge';
-import { failedSteps, finalAnswer, nextFailedStep, stepReplies, stepShots } from '@/lib/trace';
-import type { TraceDetail, TraceStep } from '@/lib/types';
+import { finalAnswer, listedFailures, nextFailedStep, stepReplies, stepShots } from '@/lib/trace';
+import { TURN_KINDS, turnKind } from '@/lib/turns';
+import type { TraceDetail } from '@/lib/types';
 import { useHotkey } from '@/lib/use-hotkey';
 import type { Stepper } from '@/lib/use-stepper';
 import { cx } from '@/utils/cx';
@@ -19,6 +21,7 @@ import { StepGrid } from './step-grid';
 import { ALL_KINDS, kindFilter } from './step-kinds';
 import { StepRow } from './step-row';
 import { NOTE, SECTION, SECTION_TITLE } from './styles';
+import { TurnRow } from './turn-row';
 import { useStepScroll } from './use-step-scroll';
 
 /** How the steps are laid out: one under another with their words, or all at once as their screens. */
@@ -26,16 +29,16 @@ export const STEPS_VIEWS = ['list', 'grid'] as const;
 export type StepsView = (typeof STEPS_VIEWS)[number];
 
 interface NextFailedButtonProps {
-  steps: TraceStep[];
-  /** How many of them failed. */
-  count: number;
+  /** The positions of the steps that failed, in order. */
+  failed: number[];
   stepper: Stepper;
 }
 
 /** A button that jumps to the next failed step; e and shift+e jump forward and back. */
-function NextFailedButton({ steps, count, stepper }: NextFailedButtonProps) {
+function NextFailedButton({ failed, stepper }: NextFailedButtonProps) {
+  const count = failed.length;
   const jump = (direction: 1 | -1) => {
-    const next = nextFailedStep(steps, stepper.index, direction);
+    const next = nextFailedStep(failed, stepper.index, direction);
     if (next !== null) stepper.select(next);
   };
   useHotkey('e', () => jump(1), count > 0);
@@ -116,12 +119,13 @@ interface StepListProps {
 /**
  * The episode a step at a time, in the order the agent acted. As a list, each step is a row: what
  * it did in plain words, the model's message that led to it, and the screen it left; the selected
- * step is open (`StepRow`). As a grid, a trace with screenshots is a sheet of every screen
- * (`StepGrid`). Picking a kind dims the steps of every other kind and selects the first step of
- * the kind, unless the selected step is of it already. Only the steps scroll: the controls above
- * them and the verdict under them stay put. The steps are one tab stop: the up and down arrows,
- * Home and End move along them. It draws no surface of its own: the page puts it in a pane or a
- * card.
+ * step is open (`StepRow`). A CLI run's steps are its turns (`cli_turns`): each message, thought
+ * and tool call, and the final reply last (`TurnRow`). As a grid, a trace with screenshots is a
+ * sheet of every screen (`StepGrid`). Picking a kind dims the steps of every other kind and
+ * selects the first step of the kind, unless the selected step is of it already. Only the steps
+ * scroll: the controls above them and the verdict under them stay put. The steps are one tab stop:
+ * the up and down arrows, Home and End move along them. It draws no surface of its own: the page
+ * puts it in a pane or a card.
  */
 export function StepList({
   detail,
@@ -134,8 +138,18 @@ export function StepList({
   className,
 }: StepListProps) {
   const { steps } = detail.trace;
-  const failed = new Set(failedSteps(steps));
-  const { choices, picked, dimmed, positionsOf } = kindFilter(steps, failed, kind);
+  const turns = detail.cli_turns;
+  const count = turns ? turns.length : steps.length;
+  const failedAt = listedFailures(detail);
+  const failed = new Set(failedAt);
+  const { choices, picked, dimmed, positionsOf } = turns
+    ? kindFilter(turns.map(turnKind), TURN_KINDS, failed, kind)
+    : kindFilter(
+        steps.map((step) => actionKind(step.action)),
+        ACTION_KINDS,
+        failed,
+        kind,
+      );
   const pickKind = (value: string) => {
     onKindChange(value === ALL_KINDS ? null : value);
     if (value === ALL_KINDS) return;
@@ -149,14 +163,16 @@ export function StepList({
   const hasShots = shots.some(Boolean);
   const grid = hasShots && view === 'grid';
   const replies = stepReplies(detail.trace);
-  const answer = finalAnswer(detail.trace);
+  // A CLI run's final reply is its last turn.
+  const answer = turns ? null : finalAnswer(detail.trace);
   // A run that recorded no model message says so once, above its steps, and not on each of them.
-  const hasReplies = replies.some((reply) => reply !== null);
-  const keys = rowKeys(steps.length, stepper.index, stepper.select);
+  // A CLI run's messages are turns of their own.
+  const hasReplies = Boolean(turns) || replies.some((reply) => reply !== null);
+  const keys = rowKeys(count, stepper.index, stepper.select);
 
   return (
     <section aria-label="Steps" className={cx('flex min-h-0 min-w-0 flex-col', className)}>
-      {steps.length === 0 ? (
+      {count === 0 ? (
         <div className="px-4">
           {detail.finished_at === null ? (
             <EmptyState title="No steps recorded yet">They appear here as the episode acts.</EmptyState>
@@ -172,10 +188,10 @@ export function StepList({
             <span className="flex items-center gap-2">
               <PlayControls stepper={stepper} />
               <span className="text-caption-1-medium text-text-secondary tabular-nums">
-                Step {stepper.index + 1} of {steps.length}
+                Step {stepper.index + 1} of {count}
               </span>
             </span>
-            <NextFailedButton steps={steps} count={failed.size} stepper={stepper} />
+            <NextFailedButton failed={failedAt} stepper={stepper} />
             {(choices.length > 1 || hasShots) && (
               <span className="ms-auto flex min-w-0 flex-wrap items-center gap-2">
                 {choices.length > 1 && (
@@ -210,8 +226,25 @@ export function StepList({
             </p>
           )}
           {/* A box of its own for each layout: the selected step is brought into view where that layout has it. */}
-          <Scroller key={grid ? 'grid' : 'list'} stepIndex={steps[stepper.index]?.index}>
-            {grid ? (
+          <Scroller
+            key={grid ? 'grid' : 'list'}
+            stepIndex={turns ? stepper.index + 1 : steps[stepper.index]?.index}
+          >
+            {turns ? (
+              <ol className="py-1" onKeyDown={keys}>
+                {turns.map((turn, position) => (
+                  <TurnRow
+                    // A turn has no id: its place in the run is what it is.
+                    key={position}
+                    turn={turn}
+                    number={position + 1}
+                    selected={position === stepper.index}
+                    dimmed={dimmed.has(position)}
+                    onSelect={() => stepper.select(position)}
+                  />
+                ))}
+              </ol>
+            ) : grid ? (
               <StepGrid
                 steps={steps}
                 shots={shots}

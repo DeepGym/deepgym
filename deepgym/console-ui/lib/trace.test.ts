@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import type { JsonValue } from '@/lib/types';
 import { action, detail, reply, STEPS, step, UNJUDGED } from '@/test/traces';
 import {
+  failedSteps,
   fileHistory,
   fileTree,
   folderIds,
@@ -248,11 +249,11 @@ test('a trace with no end event logs no episode error: the reader only guesses t
 });
 
 test('jumps to the next or previous failed step, wrapping around the ends', () => {
-  const steps = [step(1), step(2, { exit_code: 1 }), step(3), step(4, { error: 'boom' })];
-  expect(nextFailedStep(steps, 0, 1)).toBe(1);
-  expect(nextFailedStep(steps, 1, 1)).toBe(3);
-  expect(nextFailedStep(steps, 3, 1)).toBe(1);
-  expect(nextFailedStep(steps, 3, -1)).toBe(1);
-  expect(nextFailedStep(steps, 0, -1)).toBe(3);
-  expect(nextFailedStep([step(1)], 0, 1)).toBeNull();
+  const failed = failedSteps([step(1), step(2, { exit_code: 1 }), step(3), step(4, { error: 'boom' })]);
+  expect(nextFailedStep(failed, 0, 1)).toBe(1);
+  expect(nextFailedStep(failed, 1, 1)).toBe(3);
+  expect(nextFailedStep(failed, 3, 1)).toBe(1);
+  expect(nextFailedStep(failed, 3, -1)).toBe(1);
+  expect(nextFailedStep(failed, 0, -1)).toBe(3);
+  expect(nextFailedStep(failedSteps([step(1)]), 0, 1)).toBeNull();
 });

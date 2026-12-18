@@ -10,7 +10,7 @@ import { TextLink } from '@/components/ui/text-link';
 import { hiddenOnPage } from '@/lib/account';
 import { useApi } from '@/lib/api';
 import { formatCost, formatCount, formatDuration, plural } from '@/lib/format';
-import { failedSteps, noVerdictReason } from '@/lib/trace';
+import { listedFailures, noVerdictReason } from '@/lib/trace';
 import type { QAReport, Trace, TraceDetail } from '@/lib/types';
 import { ProvenancePopover } from './provenance-popover';
 import { traceTitle } from './trace-name';
@@ -54,7 +54,7 @@ interface HeadlineProps {
  */
 function Headline({ detail, name }: HeadlineProps) {
   const { trace, environment } = detail;
-  const failed = failedSteps(trace.steps).length;
+  const failed = listedFailures(detail).length;
   const bill = cost(trace);
   const facts: ReactNode[] = [
     environment ? (

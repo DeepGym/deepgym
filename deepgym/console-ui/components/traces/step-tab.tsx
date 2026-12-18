@@ -49,7 +49,8 @@ interface SectionProps {
   children: ReactNode;
 }
 
-function Section({ title, copy, children }: SectionProps) {
+/** A titled field of the Step tab, with a button that copies it whole. */
+export function Section({ title, copy, children }: SectionProps) {
   return (
     <section aria-label={title} className={SECTION}>
       <header className="flex min-h-6 items-center justify-between gap-2">

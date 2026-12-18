@@ -699,6 +699,30 @@ def test_a_trace_file_that_does_not_read_in_full_never_fails_the_list(
     assert client.get('/api/traces/only').status_code == 422
 
 
+@pytest.mark.parametrize(
+    'record',
+    [
+        '{"event":"step","step":{"index":1,"action":{"action_type":"cli","events":[}}}\n',
+        '{"event":"step","step":{"index":1,"action":{"action_type":"cli","content":7}}}\n',
+        '{"event": "step", "step": {"index": 1, "action": {"action_type": "cli", "content": 7}}}\n',
+    ],
+    ids=['corrupt', 'not_an_action', 'not_an_action_written_another_way'],
+)
+def test_a_cli_step_that_does_not_read_still_lists_its_trace_as_one_step(
+    client: TestClient, tmp_path: Path, record: str
+) -> None:
+    trace = _trace('cli').model_copy(update={'steps': ()})
+    path = write_trace(trace, tmp_path / 'traces' / 'cli.jsonl')
+    with path.open('a', encoding='utf-8') as file:
+        file.write(record)  # the list's summary reads a CLI run's step for its turns
+
+    listed = client.get('/api/traces').json()
+
+    # Counted as any step is, with no turns, and the file is not counted as unreadable.
+    assert [(row['trace_id'], row['steps']) for row in listed['traces']] == [('cli', 1)]
+    assert listed['unreadable_files'] == 0
+
+
 def test_trace_qa_runs_on_a_console_trace(client: TestClient, db: Path) -> None:
     _record(db, _trace('t1'))
 

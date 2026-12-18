@@ -1,0 +1,3 @@
+### Changed
+
+- The DeepGym UI shows a CLI agent run (Claude Code, Codex) turn by turn. Its trace page lists each message and thinking block the model wrote, each tool call with what it was given and what came back, and the final reply last, as numbered steps with the kind filter, "Next failed" and step detail of any other run. Trace cards and the trace table count those turns. The command line and its exit code are in the Info tab. Before, the run showed as one step holding the command line. `TraceSummary.cli_turns` holds the count, and `deepgym.traces.cli_turns` reads the turns from the run's recorded events.

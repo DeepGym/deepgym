@@ -225,6 +225,7 @@ export function detail(id: string, fields: Partial<TraceRow> = {}, steps = STEPS
     ...listed,
     prior_grades: [],
     unreadable: [],
+    cli_turns: null,
     trace: {
       schema_version: '1.1',
       trace_id: id,

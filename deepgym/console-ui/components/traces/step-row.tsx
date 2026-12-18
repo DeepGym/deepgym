@@ -38,32 +38,31 @@ export function stepLabel(step: TraceStep): string {
 }
 
 interface ActionWordsProps {
-  step: TraceStep;
+  /** What the step did, in plain words (`describeAction`, or a CLI run's `turnTitle`). */
+  words: string;
   dimmed: boolean;
   /** How the words keep to their room: one line, or the two a grid cell has. */
   className: string;
 }
 
 /** What a step did, in plain words, with the whole of it on hover. */
-export function ActionWords({ step, dimmed, className }: ActionWordsProps) {
-  const action = describeAction(step.action);
+export function ActionWords({ words, dimmed, className }: ActionWordsProps) {
   return (
     <span
-      title={action}
+      title={words}
       className={cx(
         'min-w-0',
         dimmed ? 'text-body-2-regular text-text-secondary' : 'text-body-2-medium text-text-primary',
         className,
       )}
     >
-      {action}
+      {words}
     </span>
   );
 }
 
-/** The mark of a step that failed, with why on hover; nothing for a step that did not. */
-export function FailedMark({ step, dimmed }: { step: TraceStep; dimmed: boolean }) {
-  const failure = stepFailure(step);
+/** The mark of a step that failed, with why (`failure`) on hover; nothing for a step that did not. */
+export function FailedMark({ failure, dimmed }: { failure: string | null; dimmed: boolean }) {
   if (!failure) return null;
   return (
     <span title={failure} className={cx('flex shrink-0', dimmed && DIMMED)}>
@@ -115,8 +114,8 @@ export function StepRow({ step, reply, runHasReplies, shot, selected, dimmed, on
         <StepNumber index={step.index} selected={selected} />
         <span className="flex min-w-0 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-2">
-            <ActionWords step={step} dimmed={dimmed} className="truncate" />
-            <FailedMark step={step} dimmed={dimmed} />
+            <ActionWords words={describeAction(step.action)} dimmed={dimmed} className="truncate" />
+            <FailedMark failure={failure} dimmed={dimmed} />
             {step.reward !== null && (
               // A number to read, not a verdict, so it takes no verdict color: most steps of a
               // passing episode earn little or nothing.

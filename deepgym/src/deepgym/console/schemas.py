@@ -28,6 +28,7 @@ from deepgym.review_queues import ReviewLabel
 from deepgym.sandboxes.cli import RunningSandbox
 from deepgym.scanners import RuleScanner, ScanReport
 from deepgym.traces import Trace, Usage
+from deepgym.traces.cli_turns import CliTurn, trace_turns
 from deepgym.traces.export import ExportFormat
 from deepgym.traces.schema import Usd
 
@@ -985,6 +986,8 @@ class TraceRow(Grade):
     """What ended the episode early, if anything did."""
 
     steps: int
+    """Every action taken, rejected ones included, or for a CLI run its turns
+    (``TraceSummary.cli_turns``)."""
     duration_ms: float | None = None
     """From the start of the episode to its end; None until it ends."""
 
@@ -1338,6 +1341,14 @@ class TraceDetail(TraceListRow):
     """Why the agent stopped, as on the job episode written to this trace
     (``JobEpisode.termination``); None for a trace no job episode was written to, while
     that episode runs, and when it failed."""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def cli_turns(self) -> list[CliTurn] | None:
+        """The turns of a trace whose every step is a CLI run, in order, the steps the
+        console lists for it (``trace_turns`` in :mod:`deepgym.traces.cli_turns`); None for
+        any other trace."""
+        return trace_turns([step.action for step in self.trace.steps])
 
 
 class ScanCreate(BaseModel):

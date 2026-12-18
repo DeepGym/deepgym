@@ -1,6 +1,3 @@
-import { ACTION_KINDS, actionKind } from '@/components/replay/describe-action';
-import type { TraceStep } from '@/lib/types';
-
 /** The choice that picks no kind out. */
 export const ALL_KINDS = 'all';
 /** The choice that picks out every step that failed, whatever it did. */
@@ -8,12 +5,17 @@ const FAILED = 'failed';
 const NO_STEPS: ReadonlySet<number> = new Set();
 
 /**
- * What the kind picker of a step list offers, and what a picked kind does to the list. `failed`
- * holds the positions of the steps that failed. `kind` is the kind the page keeps: null, or a
- * kind this episode lacks, picks none out.
+ * What the kind picker of a step list offers, and what a picked kind does to the list. `kinds` is
+ * each step's kind (null for a step no kind picks out), `labels` what each kind is called in the
+ * order they are offered, and `failed` holds the positions of the steps that failed. `kind` is the
+ * kind the page keeps: null, or a kind this episode lacks, picks none out.
  */
-export function kindFilter(steps: TraceStep[], failed: ReadonlySet<number>, kind: string | null) {
-  const kinds = steps.map((step) => actionKind(step.action));
+export function kindFilter(
+  kinds: (string | null)[],
+  labels: Record<string, string>,
+  failed: ReadonlySet<number>,
+  kind: string | null,
+) {
   /** The positions of the steps of a kind. */
   const positionsOf = (value: string): number[] =>
     kinds.flatMap((own, position) =>
@@ -21,7 +23,7 @@ export function kindFilter(steps: TraceStep[], failed: ReadonlySet<number>, kind
     );
   // Only the kinds this episode has, each with how many steps are of it.
   const choices = [
-    ...Object.entries(ACTION_KINDS).map(([value, label]) => ({
+    ...Object.entries(labels).map(([value, label]) => ({
       value,
       label,
       count: kinds.filter((own) => own === value).length,

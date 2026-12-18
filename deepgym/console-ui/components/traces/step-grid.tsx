@@ -1,4 +1,6 @@
 import type { KeyboardEventHandler } from 'react';
+import { describeAction } from '@/components/replay/describe-action';
+import { stepFailure } from '@/lib/trace';
 import type { TraceStep } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { StepButton, StepNumber } from './step-button';
@@ -39,8 +41,12 @@ export function StepGrid({ steps, shots, dimmed, selected, onSelect, onKeyDown }
             <StepShot path={shots[position]} className={cx(dimmed.has(position) && DIMMED)} />
             <span className="flex min-w-0 items-baseline gap-1.5">
               <StepNumber index={step.index} selected={position === selected} />
-              <ActionWords step={step} dimmed={dimmed.has(position)} className="line-clamp-2 break-words" />
-              <FailedMark step={step} dimmed={dimmed.has(position)} />
+              <ActionWords
+                words={describeAction(step.action)}
+                dimmed={dimmed.has(position)}
+                className="line-clamp-2 break-words"
+              />
+              <FailedMark failure={stepFailure(step)} dimmed={dimmed.has(position)} />
             </span>
           </StepButton>
         </li>

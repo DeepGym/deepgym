@@ -2,7 +2,8 @@
 
 import { plural } from './format';
 import { readReply, shownJson } from './reply';
-import type { Observation, Trace, TraceRow, TraceStep } from './types';
+import { failedTurns } from './turns';
+import type { Observation, Trace, TraceDetail, TraceRow, TraceStep } from './types';
 
 /** The start of a trace id: what a trace is called where the whole id would not fit. */
 export const shortId = (id: string) => id.slice(0, 8);
@@ -19,12 +20,16 @@ export function stepFailure(step: TraceStep): string | null {
 export const failedSteps = (steps: TraceStep[]): number[] =>
   steps.flatMap((step, position) => (stepFailure(step) === null ? [] : [position]));
 
+/** The positions of the steps the page lists that failed: a CLI run's turns (`cli_turns`), else its steps. */
+export const listedFailures = ({ trace, cli_turns }: TraceDetail): number[] =>
+  cli_turns ? failedTurns(cli_turns) : failedSteps(trace.steps);
+
 /**
  * Position of the next failed step after the one at `position` (or the previous one before it when
- * `direction` is -1), wrapping around the ends; null when no step failed.
+ * `direction` is -1), wrapping around the ends; null when no step failed. `failed` holds the
+ * positions of the steps that failed, in order.
  */
-export function nextFailedStep(steps: TraceStep[], position: number, direction: 1 | -1): number | null {
-  const failed = failedSteps(steps);
+export function nextFailedStep(failed: number[], position: number, direction: 1 | -1): number | null {
   const next =
     direction === 1 ? failed.find((other) => other > position) : failed.findLast((other) => other < position);
   return next ?? (direction === 1 ? failed[0] : failed.at(-1)) ?? null;

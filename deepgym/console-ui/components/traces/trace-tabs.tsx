@@ -11,6 +11,7 @@ import { InfoTab } from './info-tab';
 import { LogsTab } from './logs-tab';
 import { ScreenTab } from './screen-tab';
 import { StepTab } from './step-tab';
+import { TurnTab } from './turn-tab';
 
 const TABS = [
   { value: 'screen', label: 'Screen' },
@@ -97,7 +98,12 @@ export function TraceTabPanel({ detail, stepper, tabs, tab, id, className }: Tra
       className={cx('scrollbar-thin overflow-y-auto p-4', className)}
     >
       {tab === 'screen' && <ScreenTab detail={detail} stepper={stepper} />}
-      {tab === 'step' && <StepTab detail={detail} selected={stepper.index} />}
+      {tab === 'step' &&
+        (detail.cli_turns ? (
+          <TurnTab turns={detail.cli_turns} selected={stepper.index} />
+        ) : (
+          <StepTab detail={detail} selected={stepper.index} />
+        ))}
       {tab === 'files' && <FilesTab trace={trace} selected={stepper.index} onSelect={stepper.select} />}
       {tab === 'grade' && <GradeTab detail={detail} onSelect={stepper.select} />}
       {tab === 'logs' && <LogsTab trace={trace} />}

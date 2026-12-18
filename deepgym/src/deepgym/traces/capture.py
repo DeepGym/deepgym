@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shlex
 import threading
 import time
@@ -24,7 +25,7 @@ from pathlib import Path
 from typing import Literal, TextIO, TypeVar
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from deepgym.cli_runtime import CliExecution, CliExecutionError, CliRequest, EventObserver
 from deepgym.exceptions import DeepGymError, SandboxError, SessionClosedError
@@ -41,6 +42,7 @@ from deepgym.models import (
 from deepgym.redaction import redactor
 from deepgym.session import Session, StepResult
 from deepgym.tools import HttpTool
+from deepgym.traces.cli_turns import trace_turns
 from deepgym.traces.redacted import redact_error, redact_trajectory, redacted_event
 from deepgym.traces.schema import (
     TRACE_SCHEMA_VERSION,
@@ -68,6 +70,10 @@ missing or mistyped fields they read themselves)."""
 # How TracedSession begins step and reset records: json_text keeps the event key first.
 _STEP_RECORD = b'{"event":"step"'
 _RESET_RECORD = b'{"event":"reset"'
+# A step record of a CLI run, as TracedSession writes one: its events are read for its turns.
+_CLI_STEP_RECORD = re.compile(
+    rb'\{"event":"step","step":\{"index":\d+,"action":\{"action_type":"cli"'
+)
 
 
 class _UsageEvent(BaseModel):
@@ -711,7 +717,10 @@ def read_summary(path: Path) -> TraceSummary:
 
     Step and reset records hold the screenshots, token ids and logprobs, so they are
     told apart by their first bytes (as :class:`TracedSession` writes them) and only
-    counted; every other record is read as :func:`load_trace` reads it.
+    counted; every other record is read as :func:`load_trace` reads it. A CLI run's step
+    holds no screenshot: it is read for the turns its events hold
+    (:attr:`TraceSummary.cli_turns`). One whose record does not parse or validate is
+    counted as any step is, and the trace then has no turns.
 
     Args:
         path: A file written by :class:`TracedSession`.
@@ -726,12 +735,14 @@ def read_summary(path: Path) -> TraceSummary:
     head, records = _read_records(path)
     provenance = head['provenance']
     steps = grades = 0
+    actions: list[Action] | None = []  # every step's, while each is a CLI run
     started = False
     result = None
     end = {'error': UNFINISHED, 'finished_at': None}
     for line in records:
         if line.startswith(_STEP_RECORD):
             steps += 1
+            actions = _with_cli_record(actions, line)
             continue
         if line.startswith(_RESET_RECORD):
             started = True
@@ -740,6 +751,7 @@ def read_summary(path: Path) -> TraceSummary:
         match event.get('event') if isinstance(event, dict) else None:
             case 'step':
                 steps += 1
+                actions = _with_cli_action(actions, event['step'])
             case 'reset':
                 started = True
             case (
@@ -764,16 +776,42 @@ def read_summary(path: Path) -> TraceSummary:
                 end = event
             case other:
                 raise DeepGymError(f'{path}: unknown trace event {other!r}')
+    turns = None if actions is None else trace_turns(actions)
     return TraceSummary.model_validate({
         'trace_id': head['trace_id'],
         'provenance': provenance,
         'steps': steps,
+        'cli_turns': None if turns is None else len(turns),
         'result': result,
         'regrades': max(grades - 1, 0),
         'started': started,
         'error': end['error'],
         'finished_at': end['finished_at'],
     })  # fmt: skip
+
+
+def _with_cli_record(actions: list[Action] | None, line: bytes) -> list[Action] | None:
+    """*actions* and the action of the step record *line*, which is parsed only while every
+    step is a CLI run (:data:`_CLI_STEP_RECORD`); None once one is not or does not parse."""
+    if actions is None or not _CLI_STEP_RECORD.match(line):
+        return None
+    try:
+        record = read_json(line)
+    except ValueError:  # corrupt: counted with no turns, as an unparsed step record is
+        return None
+    return _with_cli_action(actions, record.get('step') if isinstance(record, dict) else None)
+
+
+def _with_cli_action(actions: list[Action] | None, step: object) -> list[Action] | None:
+    """*actions* and the action of *step*, a step record's, while every step is a CLI run;
+    None once one is not, or its action does not validate."""
+    action = step.get('action') if isinstance(step, dict) else None
+    if actions is None or not isinstance(action, dict) or action.get('action_type') != 'cli':
+        return None
+    try:
+        return [*actions, Action.model_validate(action)]
+    except ValidationError:  # counted with no turns, as an unparsed step record is
+        return None
 
 
 def _read_records(path: Path) -> tuple[dict, list[bytes]]:

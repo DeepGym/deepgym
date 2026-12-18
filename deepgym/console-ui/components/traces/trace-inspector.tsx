@@ -35,7 +35,8 @@ function TraceView({ detail, refreshError }: { detail: TraceDetail; refreshError
   // first. A history write that lands before the answer makes the router drop the change, and
   // the click with it, so the step waits its turn while the router is navigating.
   const [navigating, navigate] = useTransition();
-  const stepper = useStepInUrl(trace.steps.length, navigating);
+  // A CLI run's steps are its turns.
+  const stepper = useStepInUrl(detail.cli_turns?.length ?? trace.steps.length, navigating);
   const tabs = traceTabs(trace);
   const [{ value: tab }, writeTab] = useUrlTab('tab', tabs);
   const setTab = (value: string) => navigate(() => writeTab(value));

@@ -73,7 +73,7 @@ def trace_row(summary: TraceSummary) -> TraceRow:
         status='incomplete' if summary.result is None else 'complete',
         verdict=verdict_of(graded),
         error=summary.error,
-        steps=summary.steps,
+        steps=summary.steps if summary.cli_turns is None else summary.cli_turns,
         duration_ms=None
         if finished is None
         else (finished - provenance.started_at).total_seconds() * 1000,

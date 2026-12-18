@@ -52,6 +52,8 @@ export function InfoTab({ detail, selected, onSelect, withLogs }: InfoTabProps) 
   const { result, usage } = trace;
   const sampling = Object.entries(agent.sampling).map(([key, value]) => `${key}=${value}`);
   const verifierMs = result ? reportedMs(result.execution_time_ms) : null;
+  // A CLI run's command line, flags and task included, and how it exited: its steps list its turns.
+  const cli = detail.cli_turns ? trace.steps : [];
   return (
     <div className="flex flex-col gap-4">
       <Facts
@@ -85,6 +87,15 @@ export function InfoTab({ detail, selected, onSelect, withLogs }: InfoTabProps) 
           { label: 'Version', value: agent.version },
           { label: 'Model', value: agent.model, copy: true },
           { label: 'Sampling', value: sampling.join(', ') },
+          ...(cli.length
+            ? [
+                { label: 'Command', value: cli.map((step) => step.action.content).join('\n'), copy: true },
+                {
+                  label: 'Command exit code',
+                  value: cli.map((step) => step.exit_code ?? 'not recorded').join(', '),
+                },
+              ]
+            : []),
         ]}
       />
       <Facts

@@ -895,9 +895,31 @@ export interface AttemptPage extends Pick<TracePage, 'conflicts' | 'unreadable' 
   counts: Record<Solver['kind'], number>;
 }
 
+/** One turn of a CLI run, read from its step's events (src/deepgym/traces/cli_turns.py CliTurn). */
+export interface CliTurn {
+  /** said: a message the model wrote; thought: its thinking; call: a tool call; reply: the final reply, last. */
+  kind: 'said' | 'thought' | 'call' | 'reply';
+  /** What the model said or thought; '' for a call. */
+  text: string;
+  /** The tool a call called, as the CLI names it (Bash, Read, command_execution); null for any other turn. */
+  tool: string | null;
+  /** What a call was given, as recorded; null for any other turn. */
+  input: Record<string, JsonValue> | null;
+  /** What came back from a call, whole; null when nothing did. */
+  output: string | null;
+  /** Whether a call came back: false when the run ended first. */
+  returned: boolean;
+  /** Whether the CLI said the call failed: a tool error, a failed status or a non-zero exit code. */
+  failed: boolean;
+  /** A Codex command's exit code; null for any other call. */
+  exit_code: number | null;
+}
+
 export interface TraceDetail extends TraceRow {
   /** The whole trace, screenshots replaced by their URLs. */
   trace: Trace;
+  /** The steps the page lists for a trace whose every step is a CLI run: its turns, in order; null for any other trace. */
+  cli_turns: CliTurn[] | null;
   /** The trace's prior_results as graded, oldest first. */
   prior_grades: Grade[];
   /** Console episodes holding a copy of it that could not be read; the copies that read are merged without them. */

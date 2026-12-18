@@ -53,6 +53,7 @@ from deepgym.models import (
     Trajectory,
 )
 from deepgym.sandboxes import SandboxImage
+from deepgym.traces.cli_turns import trace_turns
 
 TRACE_SCHEMA_VERSION = '1.7'
 
@@ -613,6 +614,11 @@ class TraceSummary(BaseModel):
     steps: int = Field(ge=0)
     """Every action taken, rejected ones included (``len(Trace.steps)``)."""
 
+    cli_turns: int | None = Field(default=None, ge=0)
+    """How many turns the steps hold when each is a CLI run (``trace_turns`` in
+    :mod:`deepgym.traces.cli_turns`): the steps the console lists for it. None when a step
+    is not a CLI run, or there is none."""
+
     result: RunResult | None = None
     """The verdict, the final verifier's last result; None if the episode was never scored."""
 
@@ -637,10 +643,12 @@ class TraceSummary(BaseModel):
     @classmethod
     def of(cls, trace: Trace) -> TraceSummary:
         """Return what :func:`deepgym.traces.read_summary` reads of *trace*'s file."""
+        turns = trace_turns([step.action for step in trace.steps])
         return cls(
             trace_id=trace.trace_id,
             provenance=trace.provenance,
             steps=len(trace.steps),
+            cli_turns=None if turns is None else len(turns),
             result=trace.result,
             regrades=len(trace.prior_results),
             started=trace.initial_observation is not None,

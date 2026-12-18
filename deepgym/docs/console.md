@@ -284,7 +284,11 @@ Routes:
   the environment name given to the last console episode recorded from the trace
   (`record_episode(environment=...)`), else `environment`; and `job`, the `id` and `name`
   of the job whose episode was written to it (null when no job's was; the name is empty
-  for a job given none). A trace that one file alone
+  for a job given none). For the trace of a CLI agent's run (Claude Code, Codex), which
+  records the whole session as one step, `steps` counts the run's turns (`cli_turns` on
+  the detail), 0 when the run recorded no events. When a CLI step's record doesn't parse
+  or validate, the trace is listed with its recorded steps instead (1 for one run) and no
+  turns. A trace that one file alone
   holds has `usage`, `cost_usd` and `usage_complete` null in the list, since the list never
   parses its steps; its detail has them. A trace with more than one copy, in both places
   or in several files, is read from its files in full, so its row is its detail's, usage
@@ -309,7 +313,14 @@ Routes:
   returns them; the current labels on the episodes recorded from it, in `seq` order; the
   episodes holding a copy that doesn't parse, which is merged without them; and why the
   agent stopped, for the trace of a job episode (the episode's `termination`; null for any
-  other trace, while that episode runs, and when it failed). Screenshots are inline base64;
+  other trace, while that episode runs, and when it failed). The detail of a CLI agent's
+  trace also has `cli_turns`: the run's turns in order, as the page lists them, each with
+  its `kind` (`said`, `thought`, `call`, or `reply` for the final reply, which comes last)
+  and the `text` the model wrote; a call has its `tool`, its `input` as recorded, its
+  whole `output` (null when nothing came back), whether it `returned`, whether the CLI
+  said it `failed`, and a Codex command's `exit_code`. The CLI's own events (session
+  start, hooks, retries, rate limits) are not turns. `cli_turns` is null for any other
+  trace. Screenshots are inline base64;
   `?screenshots=url` puts in their place the URL of
   `GET /api/traces/{trace_id}/steps/{n}/screenshot`, which serves the PNG (0 the initial
   observation, n what step n produced). An episode numbers its replay frames, not the

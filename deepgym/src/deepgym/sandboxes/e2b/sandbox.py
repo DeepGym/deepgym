@@ -16,24 +16,17 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from uuid import uuid4
 
-from e2b import (
-    ALL_TRAFFIC,
-    CommandExitException,
-    SandboxException,
-    SandboxNotRunningException,
-    SandboxUnreachableException,
-    TimeoutException,
-)
+from e2b import ALL_TRAFFIC, SandboxException, SandboxNotRunningException
 from e2b import Sandbox as E2BClient
 
 from deepgym.exceptions import SandboxError
+from deepgym.sandboxes.e2b.exec_output import new_record, wrapped
+from deepgym.sandboxes.e2b.exec_record import run
 from deepgym.sandboxes.protocol import (
     E2B_SNAPSHOT_MODE,
-    TIMEOUT_EXIT_CODES,
     TRUSTED_PATH,
     ExecResult,
     SandboxImage,
-    SandboxTimeoutError,
     stopped_error,
 )
 
@@ -96,6 +89,8 @@ class E2BSandbox:
         """
         self._template = template
         self.network_blocked = not (internet or egress)
+        # The records of earlier commands, for the next command to delete.
+        self._spent: list[str] = []
         try:
             self._create(LIFETIME_S, egress)
         except SandboxException as exc:
@@ -145,51 +140,55 @@ class E2BSandbox:
         env: Mapping[str, str] | None = None,
         timeout: float | None = None,
     ) -> ExecResult:
-        """Run *command* as root; output is stdout followed by stderr.
+        """Run *command* with ``/bin/sh -c`` as root; output is stdout followed by stderr.
 
-        E2B's own timeout only stops waiting and leaves the command running, so the
-        deadline is enforced in the sandbox by coreutils ``timeout``, which kills the
-        command's process group before this returns.
+        E2B's own timeout kills only the command's shell and leaves what it started running,
+        so the deadline is enforced in the sandbox by coreutils ``timeout``, which kills the
+        command's process group before this returns. If E2B loses the command's stream (a
+        proxy or load balancer ends it, E2B's front end answers 502, or E2B gives up
+        early), E2B is asked about the command's process until it ends, and what it printed
+        is read from the copies it keeps in the sandbox (see
+        :mod:`~deepgym.sandboxes.e2b.exec_record` and
+        :mod:`~deepgym.sandboxes.e2b.exec_output`).
 
         Raises:
             SandboxTimeoutError: If the command outruns *timeout* seconds.
             SandboxDiedError: If the sandbox stopped running during the command.
             SandboxExpiredError: If E2B retired it at the end of its lifetime (see
                 :func:`~deepgym.sandboxes.protocol.stopped_error`).
-            SandboxError: If E2B can't reach the sandbox.
+            SandboxError: If E2B lost the command and can't say how it ended, gave no news
+                of it for :data:`~deepgym.sandboxes.e2b.exec_record.UNREACHABLE_S` seconds,
+                or its copies are incomplete; chained to E2B's error, so no verdict.
         """
-        if timeout:
-            command = f'/usr/bin/timeout --kill-after=2 {timeout} /bin/sh -c {shlex.quote(command)}'
+        quoted = shlex.quote(command)
+        program = (
+            f'/usr/bin/timeout --kill-after=2 {timeout} /bin/sh -c {quoted}'
+            if timeout
+            else f'/bin/sh -c {quoted}'
+        )
         envs = dict(env) if env else None
         if envs and envs.get('PATH') == '':
             # E2B starts each command from a login shell, whose /etc/profile runs id(1).
             # With the empty PATH a session passes to clear the image's, that fails and
             # its errors join the command's output. Root's profile sets this PATH anyway.
             envs['PATH'] = TRUSTED_PATH
-        start = time.monotonic()
+        record = new_record()
+        spent, self._spent = self._spent, [record]
         try:
-            result = self._sandbox.commands.run(
-                command,
-                user='root',
+            return run(
+                self._sandbox,
+                wrapped(program, record, spent),
+                record,
+                sandbox=self.id,
                 cwd=cwd,
                 envs=envs,
-                timeout=timeout + _WAIT_GRACE_S if timeout else self.lifetime_s,
+                timeout=timeout or None,
+                wait_s=timeout + _WAIT_GRACE_S if timeout else self.lifetime_s,
+                last=self._expires_at,
             )
-        except CommandExitException as exc:
-            # E2B raises on any non-zero exit; that's an ordinary result here.
-            result = exc
-        # Both subclass TimeoutException, but mean the sandbox stopped or can't be reached.
+        # It subclasses TimeoutException, but means the sandbox stopped.
         except SandboxNotRunningException as exc:
             raise self._stopped(exc) from exc
-        except SandboxUnreachableException as exc:
-            raise SandboxError(f'E2B sandbox {self.id} is not reachable: {exc}') from exc
-        except TimeoutException as exc:
-            raise SandboxTimeoutError(f'command exceeded {timeout}s') from exc
-        if timeout and result.exit_code in TIMEOUT_EXIT_CODES:
-            if time.monotonic() - start >= timeout:
-                printed = result.stdout + result.stderr
-                raise SandboxTimeoutError(f'command exceeded {timeout}s', printed)
-        return ExecResult(result.exit_code, result.stdout + result.stderr)
 
     def upload(self, content: bytes, path: str) -> None:
         """Write *content* to *path* as root (E2B creates parent directories).

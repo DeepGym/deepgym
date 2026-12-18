@@ -13,7 +13,7 @@ from deepgym import Action, ComputerUseEnvironment
 from deepgym.agents.base import provider_failed
 from deepgym.exceptions import SandboxError
 from deepgym.sandbox import error_result
-from deepgym.sandboxes.protocol import ExecResult
+from deepgym.sandboxes.protocol import ExecResult, SandboxTimeoutError
 from deepgym.screen_attempt import ScreenAttempt
 from tests.test_e2b_desktop import _CAPTURE, _CUT_CAPTURE, _LOCK, _PNG, _START, Desktop, desktop  # noqa: F401
 from tests.test_sandboxes import FakeSandbox
@@ -45,7 +45,7 @@ def _fail(monkeypatch: pytest.MonkeyPatch, fake: FakeSandbox, needle: str, failu
         if needle not in command:
             return answer(command, **kwargs)
         if failure == 'timeout':
-            raise sys.modules['e2b'].TimeoutException('the command outran its deadline')
+            raise SandboxTimeoutError('the command outran its deadline')
         return ANSWERS[failure]
 
     monkeypatch.setattr(fake, 'exec', exec_)
@@ -77,20 +77,22 @@ def test_a_display_command_that_fails_once_an_action_is_sent_is_its_judged_0(
     assert (attempt.score, attempt.reason) == (None, 'desktop_action_failure')
 
 
-@pytest.mark.parametrize('failure', ['unreachable', 'sdk_502'])
+@pytest.mark.parametrize('failure', ['unreachable', 'sdk_502', 'early_timeout'])
 def test_e2b_failing_under_the_first_click_has_no_verdict(
     desktop: Desktop,  # noqa: F811 - the fixture imported above
     monkeypatch: pytest.MonkeyPatch,
     failure: str,
 ) -> None:
     """E2B's own failures stay the provider's, once an action is sent too: the sandbox it
-    can't reach, or a 502 its SDK has no class for, raised as it is."""
+    can't reach, a 502 its SDK has no class for, raised as it is, or its SDK giving up on the
+    command before the deadline, when E2B can't say how the command ended."""
     dg, fake, _ = desktop
     fake.answers.extend([_LOCK, _START, _CAPTURE])
     e2b = sys.modules['e2b']
-    monkeypatch.setitem(sys.modules, 'e2b.exceptions', e2b)  # where the failure rules look
     if failure == 'unreachable':
         error = e2b.SandboxUnreachableException('envd port not open')
+    elif failure == 'early_timeout':
+        error = e2b.TimeoutException('context deadline exceeded')
     else:
         error = type('SandboxException', (Exception,), {'__module__': 'e2b.exceptions'})(
             '502: Bad Gateway'

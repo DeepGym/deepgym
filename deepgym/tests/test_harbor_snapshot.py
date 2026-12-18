@@ -13,7 +13,7 @@ from deepgym.harbor import HarborEnvironment
 from deepgym.sandboxes import TRUSTED_PATH, ExecResult
 from tests.test_harbor_isolation import _PASS, _RUN_TESTS, _box, _inner
 from tests.test_harbor_task_config import task_folder
-from tests.test_sandboxes import provider_box
+from tests.test_sandboxes import e2b_commands, e2b_program, provider_box
 
 
 class Service:
@@ -51,7 +51,7 @@ class Service:
         def run(command: str, **options: object) -> SimpleNamespace:
             if 'control.py stop' in command or 'realpath -- /tmp/work' in command:
                 self.teardown_dirs.append(options.get('cwd'))
-            result = fake.exec(command)
+            result = fake.exec(e2b_program(command))
             if self.failure == 'ownership' and 'chown -hR 0:0 /app' in command:
                 result = ExecResult(1, 'could not take ownership')
             if self.failure == 'stop' and 'control.py stop' in command:
@@ -63,7 +63,7 @@ class Service:
         return SimpleNamespace(
             sandbox_id=template,
             create_snapshot=self.snapshot,
-            commands=SimpleNamespace(run=run),
+            commands=e2b_commands(run),
             files=SimpleNamespace(write=lambda path, content, user: fake.upload(content, path)),
             kill=lambda: self.events.append(f'kill {template}'),
         )

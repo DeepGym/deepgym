@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 import types
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
 
 import httpx
@@ -364,6 +364,58 @@ def _install(monkeypatch: pytest.MonkeyPatch, name: str, attrs: dict) -> None:
     monkeypatch.setitem(sys.modules, name, module)
 
 
+def e2b_sandbox_module(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
+    """Import the E2B sandbox module afresh, on the stand-in SDK installed as ``e2b``, which
+    answers at once: E2B gives no news of a command whose stream it lost, with no wait. Its
+    errors are E2B's own where DeepGym's failure rules look for them, in ``e2b.exceptions``."""
+    monkeypatch.setitem(sys.modules, 'e2b.exceptions', sys.modules['e2b'])
+    for name in ('sandbox', 'exec_record', 'exec_output'):
+        monkeypatch.delitem(sys.modules, f'deepgym.sandboxes.e2b.{name}', raising=False)
+    module = importlib.import_module('deepgym.sandboxes.e2b.sandbox')
+    for name in ('UNREACHABLE_S', '_POLL_S', '_BACKOFF_S'):
+        monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b.exec_record'], name, 0)
+    return module
+
+
+def e2b_missing() -> dict[str, type[Exception]]:
+    """The stand-in SDK's errors for what E2B does not have, a process, a file or a sandbox,
+    named as the SDK names them."""
+    missing = type('NotFoundError', (Exception,), {})
+    return {
+        'NotFoundException': missing,
+        'FileNotFoundException': type('MissingError', (missing,), {}),
+        'SandboxNotFoundException': type('GoneError', (missing,), {}),
+    }
+
+
+def e2b_commands(run: Callable[..., object]) -> types.SimpleNamespace:
+    """E2B's commands, for a stand-in whose *run* answers each command as it ends: exec
+    starts it in the background, *run* answers once exec waits for its end, and E2B holds
+    no exit code for exec to ask for after a stream it lost."""
+
+    def start(script: str, **options: object) -> types.SimpleNamespace:
+        options.pop('background', None)
+        return types.SimpleNamespace(pid=1, wait=lambda: run(script, **options))
+
+    def forgotten(pid: int, **options: object) -> object:
+        raise sys.modules['e2b'].NotFoundException(f'process with pid {pid} not found')
+
+    return types.SimpleNamespace(run=start, list=lambda: [], connect=forgotten)
+
+
+# How an E2B exec script pipes its program's stdout into the copy it keeps.
+_E2B_COPY = re.escape(
+    """ | /bin/sh -c 'exec 2>/dev/null; /usr/bin/tee -- "$0"; echo $? >"$0.done"' """
+)
+
+
+def e2b_program(script: str) -> str:
+    """Return the program call an E2B exec *script* runs, as E2BSandbox.exec built it."""
+    found = re.search(rf'\nexec 3>&1\n\{{ (.*){_E2B_COPY}\S+\.out; exit ', script, re.S)
+    assert found, script
+    return found[1]
+
+
 def test_modal_blocks_network_and_maps_results(monkeypatch: pytest.MonkeyPatch) -> None:
     created: dict = {}
 
@@ -439,6 +491,7 @@ def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatc
 
     class Commands:
         def run(self, cmd: str, **kwargs: object) -> object:
+            cmd = e2b_program(cmd)
             seen.update(kwargs, cmd=cmd)
             if cmd.endswith('fail'):
                 raise ExitError()
@@ -452,7 +505,7 @@ def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatc
 
     class Client:
         sandbox_id = 'e2b-1'
-        commands = Commands()
+        commands = e2b_commands(Commands().run)
         default_template = 'base'
 
         @staticmethod
@@ -473,9 +526,9 @@ def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatc
         'TimeoutException': SlowError,
         'SandboxNotRunningException': GoneError,
         'SandboxUnreachableException': UnreachableError,
+        **e2b_missing(),
     })  # fmt: skip
-    monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.e2b.sandbox', raising=False)
-    module = importlib.import_module('deepgym.sandboxes.e2b.sandbox')
+    module = e2b_sandbox_module(monkeypatch)
 
     box = module.E2BSandbox()
     assert seen['create']['allow_internet_access'] is False
@@ -486,14 +539,16 @@ def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatc
     box.exec('ok', env={'PATH': '/opt/bin'})
     assert seen['envs'] == {'PATH': '/opt/bin'}
     assert box.exec('fail') == ExecResult(2, 'oe')
-    with pytest.raises(SandboxTimeoutError):
+    # E2B giving up before the deadline is its own failure, not the command outrunning it.
+    with pytest.raises(SandboxError, match="before the command's 1s deadline") as early:
         box.exec('slow', timeout=1)
+    assert isinstance(early.value.__cause__, SlowError)  # E2B's error: no verdict
     # The sandbox kills the command at its deadline; the SDK only waits a little longer.
     assert seen['cmd'] == '/usr/bin/timeout --kill-after=2 1 /bin/sh -c slow'
     assert seen['timeout'] > 1
     with pytest.raises(SandboxDiedError, match='stopped running'):
         box.exec('gone', timeout=1)
-    with pytest.raises(SandboxError, match='not reachable') as unreachable:
+    with pytest.raises(SandboxError, match='stopped answering') as unreachable:
         box.exec('unreachable', timeout=1)
     assert not isinstance(unreachable.value, SandboxDiedError)
     named = module.E2BSandbox('my-template')
@@ -519,14 +574,14 @@ def test_e2b_takes_write_access_off_roots_path_as_it_boots(
 
     class Commands:
         def run(self, cmd: str, **kwargs: object) -> object:
-            ran.append((kwargs['user'], cmd))
+            ran.append((kwargs['user'], e2b_program(cmd)))
             if state['seal_fails']:
                 raise ExitError()
             return types.SimpleNamespace(exit_code=0, stdout='', stderr='')
 
     class Client:
         sandbox_id = 'e2b-1'
-        commands = Commands()
+        commands = e2b_commands(Commands().run)
 
         @staticmethod
         def create(**kwargs: object) -> 'Client':
@@ -544,16 +599,16 @@ def test_e2b_takes_write_access_off_roots_path_as_it_boots(
         'TimeoutException': type('SlowError', (Exception,), {}),
         'SandboxNotRunningException': type('NotRunningError', (Exception,), {}),
         'SandboxUnreachableException': type('UnreachableError', (Exception,), {}),
+        **e2b_missing(),
     })  # fmt: skip
-    monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.e2b.sandbox', raising=False)
-    module = importlib.import_module('deepgym.sandboxes.e2b.sandbox')
+    module = e2b_sandbox_module(monkeypatch)
 
     module.E2BSandbox().exec('ls')
 
     (user, seal), (_, first_command) = ran
     assert user == 'root' and 'chmod -R go-w "$folder" || exit 1' in seal
     assert f'for folder in /usr/local {" ".join(TRUSTED_PATH.split(":"))};' in seal
-    assert first_command == 'ls' and state['killed'] == 0
+    assert first_command == '/bin/sh -c ls' and state['killed'] == 0
 
     # A sandbox that can't be sealed is deleted, never handed out.
     state['seal_fails'] = True
@@ -566,7 +621,7 @@ def test_e2b_takes_write_access_off_roots_path_as_it_boots(
 def test_e2b_timeout_kills_the_command_and_its_children(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """E2B's timeout only stops waiting for a command, so exec has to kill what it started."""
+    """E2B's timeout kills only a command's shell, so exec has to kill what it started."""
 
     class SlowError(Exception):
         pass
@@ -577,7 +632,8 @@ def test_e2b_timeout_kills_the_command_and_its_children(
             self.stdout, self.stderr, self.exit_code = stdout, stderr, exit_code
 
     class Commands:
-        """Run commands the way E2B does: bash -c, and a timeout that leaves them running."""
+        """Run commands with bash -c, and a timeout that, as E2B's does, leaves what they
+        started running."""
 
         def run(self, cmd: str, *, timeout: float, **kwargs: object) -> object:
             proc = subprocess.Popen(
@@ -593,7 +649,7 @@ def test_e2b_timeout_kills_the_command_and_its_children(
 
     class Client:
         sandbox_id = 'e2b-local'
-        commands = Commands()
+        commands = e2b_commands(Commands().run)
 
         @staticmethod
         def create(**kwargs: object) -> 'Client':
@@ -607,11 +663,14 @@ def test_e2b_timeout_kills_the_command_and_its_children(
         'TimeoutException': SlowError,
         'SandboxNotRunningException': type('NotRunningError', (SlowError,), {}),
         'SandboxUnreachableException': type('UnreachableError', (SlowError,), {}),
+        **e2b_missing(),
     })  # fmt: skip
-    monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.e2b.sandbox', raising=False)
-    module = importlib.import_module('deepgym.sandboxes.e2b.sandbox')
-    # These commands run on this machine: the boot command must not change its folders.
+    module = e2b_sandbox_module(monkeypatch)
+    # These commands run on this machine: the boot command must not change its folders, and
+    # their records go in a folder of the test's.
     monkeypatch.setattr(module, '_SEAL_ROOT_PATH', 'true')
+    records = str(tmp_path / 'records')
+    monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b.exec_output'], 'RECORDS', records)
     marker = shlex.quote(str(tmp_path / 'still-running'))
 
     with pytest.raises(SandboxTimeoutError):
@@ -681,7 +740,7 @@ def provider_box(
         client = types.SimpleNamespace(
             sandbox_id='e2b-1',
             kill=lambda: True,
-            commands=types.SimpleNamespace(run=lambda cmd, **kwargs: ran(cmd)),
+            commands=e2b_commands(lambda script, **kwargs: ran(e2b_program(script))),
             files=types.SimpleNamespace(
                 write=lambda path, content, user: fake.upload(content, path)
             ),
@@ -697,6 +756,7 @@ def provider_box(
             'ALL_TRAFFIC': '0.0.0.0/0',
             'Sandbox': types.SimpleNamespace(create=lambda **kw: created.update(kw) or client),
             **{name: type(name, (Exception,), {}) for name in errors},
+            **e2b_missing(),
         })  # fmt: skip
     else:
         client = types.SimpleNamespace(
@@ -717,10 +777,11 @@ def provider_box(
             ),
             'OutboundPolicy': lambda routes: routes,
         })  # fmt: skip
-    monkeypatch.delitem(sys.modules, f'deepgym.sandboxes.{provider}.sandbox', raising=False)
-    module = importlib.import_module(f'deepgym.sandboxes.{provider}.sandbox')
-    cls = module.E2BSandbox if provider == 'e2b' else module.ModalSandbox
-    return cls(egress=egress), fake, created
+    if provider == 'e2b':
+        return e2b_sandbox_module(monkeypatch).E2BSandbox(egress=egress), fake, created
+    monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.modal.sandbox', raising=False)
+    module = importlib.import_module('deepgym.sandboxes.modal.sandbox')
+    return module.ModalSandbox(egress=egress), fake, created
 
 
 _NETWORK_OPTIONS = {'allow_internet_access', 'network', 'block_network', 'outbound_policy'}
@@ -1547,7 +1608,7 @@ def test_e2b_sandbox_that_dies(monkeypatch: pytest.MonkeyPatch, phase: str) -> N
 
     class Client:
         sandbox_id = 'e2b-dies'
-        commands = Commands()
+        commands = e2b_commands(Commands().run)
         files = types.SimpleNamespace(write=lambda path, content, user: None)
 
         @staticmethod
@@ -1562,9 +1623,9 @@ def test_e2b_sandbox_that_dies(monkeypatch: pytest.MonkeyPatch, phase: str) -> N
         'TimeoutException': SlowError,
         'SandboxNotRunningException': NotRunningError,
         'SandboxUnreachableException': type('UnreachableError', (SlowError,), {}),
+        **e2b_missing(),
     })  # fmt: skip
-    monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.e2b.sandbox', raising=False)
-    box = importlib.import_module('deepgym.sandboxes.e2b.sandbox').E2BSandbox()
+    box = e2b_sandbox_module(monkeypatch).E2BSandbox()
 
     assert _judged(lambda: run_judge_in_sandbox(box, _JOB)) == 'no_verdict'
 
@@ -1626,8 +1687,8 @@ def test_e2b_sandbox_stopped_past_its_lifetime_expired_rather_than_died(
 
     class Client:
         sandbox_id = 'e2b-old'
-        commands = types.SimpleNamespace(
-            run=lambda *args, **kwargs: types.SimpleNamespace(exit_code=0, stdout='', stderr='')
+        commands = e2b_commands(
+            lambda *args, **kwargs: types.SimpleNamespace(exit_code=0, stdout='', stderr='')
         )
         files = types.SimpleNamespace(write=gone)
 
@@ -1643,9 +1704,9 @@ def test_e2b_sandbox_stopped_past_its_lifetime_expired_rather_than_died(
         'TimeoutException': type('SlowError', (Exception,), {}),
         'SandboxNotRunningException': NotRunningError,
         'SandboxUnreachableException': type('UnreachableError', (Exception,), {}),
+        **e2b_missing(),
     })  # fmt: skip
-    monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.e2b.sandbox', raising=False)
-    module = importlib.import_module('deepgym.sandboxes.e2b.sandbox')
+    module = e2b_sandbox_module(monkeypatch)
     box = module.E2BSandbox()
     Client.commands = types.SimpleNamespace(run=gone)  # it booted, then stopped
     calls = (lambda: box.exec('ls', timeout=5), lambda: box.upload(b'x', '/opt/x'))

@@ -132,9 +132,11 @@ def test_the_installed_sdk_takes_the_network_options_deepgym_passes(
 
     def create(*args: object, **options: object) -> SimpleNamespace:
         passed.update(options)
-        # A provider class may run a command as its sandbox boots.
+        # A provider class may run a command as its sandbox boots: E2B's starts in the
+        # background, then is waited for.
         ran = SimpleNamespace(exit_code=0, stdout='', stderr='')
-        commands = SimpleNamespace(run=lambda *_, **__: ran)
+        started = SimpleNamespace(pid=1, wait=lambda: ran)
+        commands = SimpleNamespace(run=lambda *_, **__: started)
         return SimpleNamespace(sandbox_id='id', object_id='id', commands=commands)
 
     monkeypatch.setattr(sdk.Sandbox, 'create', create)

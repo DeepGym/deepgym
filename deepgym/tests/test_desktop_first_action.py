@@ -20,7 +20,7 @@ from deepgym import Action, ComputerUseEnvironment
 from deepgym.agents.base import provider_failed
 from deepgym.exceptions import SandboxError
 from deepgym.sandbox import error_result
-from deepgym.sandboxes.protocol import ExecResult
+from deepgym.sandboxes.protocol import ExecResult, SandboxTimeoutError
 from tests.test_e2b_desktop import _CAPTURE, _LOCK, _START, desktop  # noqa: F401
 from tests.test_exceptions import _caused_by
 from tests.test_sandboxes import _LOCKDOWN_OK, _STARTED_OK, _daytona_client
@@ -113,12 +113,12 @@ def _session(
 def _fail(provider: str, failure: str = 'display') -> Callable[..., object]:
     """A handler whose call fails as each provider's does: a display that fails (an E2B
     command that exits 1, a Daytona call answered with a 502), a connection never made, or a
-    request sent that got no answer in time (``read_timeout``). Daytona's SDK raises its own
-    error from the transport's."""
+    request sent that got no answer in time (``read_timeout``: on E2B, a command that ran
+    past its deadline). Daytona's SDK raises its own error from the transport's."""
     if provider == 'e2b':
         if failure == 'display':
             return lambda command, limit: ExecResult(1, "Can't open display: :0")
-        timeout = sys.modules['e2b'].TimeoutException('no answer in time')
+        timeout = SandboxTimeoutError('no answer in time')
         return _failing(httpx.ConnectError('refused') if failure == 'connect' else timeout)
     errors = {
         'display': BAD_GATEWAY,
@@ -162,8 +162,8 @@ def test_a_long_first_type_gets_the_time_its_text_needs(
 
     def typist(*args: object, request_timeout: float | None = None) -> ExecResult:
         limit = args[-1] if provider == 'e2b' else request_timeout
-        if limit < needs:  # the provider's own timeout: E2B's, or a Daytona request's
-            slow = sys.modules['e2b'].TimeoutException if provider == 'e2b' else TimeoutError
+        if limit < needs:  # past the deadline: an E2B command's, or a Daytona request's
+            slow = SandboxTimeoutError if provider == 'e2b' else TimeoutError
             raise slow(f'typing needs {needs}s, and the call had {limit}s')
         clock[0] += needs
         return ExecResult(0, '')

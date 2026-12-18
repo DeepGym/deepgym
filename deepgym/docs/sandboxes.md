@@ -62,6 +62,42 @@ the VM-based providers (Apple container, E2B, Daytona).
 - Sessions run offline; servers inside the sandbox still work on localhost.
 - Stop Apple's service with `container system stop`.
 
+### E2B
+
+Each run or session gets an E2B sandbox, offline by default, from E2B's default template
+or the template an environment's `image` names (below).
+
+- On E2B's default template a sandbox has 2 vCPUs and 512 MiB of memory. A template keeps
+  the CPUs and memory it was built with, so a task that needs more needs a template built
+  bigger. DeepGym builds one for a Harbor task that declares `cpus` and `memory_mb` (see
+  [Harbor images and network](environments/importers.md#harbor-images-and-network)).
+- E2B streams a command's output over one long request. A proxy or load balancer can end
+  it while the command runs on, E2B's front end can answer a request with a 502, 503 or
+  504 page for a while, and the stream can stay open after the command has ended. While a
+  stream brings nothing, DeepGym asks E2B every 5 seconds whether the command still runs.
+  When the stream is lost, or E2B reports the command ended and its stream still brings
+  nothing 5 seconds later, DeepGym asks E2B about the command's process until it ends and
+  takes its exit code from E2B. What the command printed comes from a copy it keeps in the
+  sandbox, readable only by root.
+- A command is sent again only if E2B never took the connection. If E2B may have started
+  it, DeepGym looks for it among the processes E2B reports running, and if it is not
+  there, the run ends with no verdict.
+- DeepGym keeps trying for up to 10 minutes while E2B gives no news of the command. After
+  that the run ends with no verdict and a "not reachable" error that names the 10
+  minutes. If E2B's API reports the sandbox gone or paused first, the run ends as a
+  sandbox that stopped.
+- E2B keeps the exit code of a process that ended for 30 seconds. If it no longer has it
+  when DeepGym asks, the run ends with no verdict.
+- DeepGym uses the copy whole or not at all. If it could not be written whole, on a full
+  disk say, the run ends with no verdict and an error saying the command's record is
+  incomplete, so a gap in the output never becomes a score.
+- A command still running past its deadline is still a timeout. That includes one whose
+  output a process it started still holds when E2B stops waiting, 15 seconds after the
+  deadline, and stops the command's script. If E2B lost contact with it before then (its
+  stream, or DeepGym's check on it), the run can end with no verdict instead, as the copy
+  is then incomplete. A command still running when the sandbox's lifetime ends gets no
+  verdict.
+
 ## Isolation
 
 Every sandbox mode applies the boundaries below, for single runs and shell sessions. Use

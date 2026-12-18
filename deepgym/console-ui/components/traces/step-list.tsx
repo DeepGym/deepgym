@@ -9,7 +9,7 @@ import { PlayControls } from '@/components/replay/play-controls';
 import { EmptyState } from '@/components/ui/empty-state';
 import { JudgedScore, VerdictBadge } from '@/components/ui/status-badge';
 import { finalAnswer, listedFailures, nextFailedStep, stepReplies, stepShots } from '@/lib/trace';
-import { TURN_KINDS, turnKind } from '@/lib/turns';
+import { TURN_KINDS, turnKind, turnTitles } from '@/lib/turns';
 import type { TraceDetail } from '@/lib/types';
 import { useHotkey } from '@/lib/use-hotkey';
 import type { Stepper } from '@/lib/use-stepper';
@@ -232,11 +232,12 @@ export function StepList({
           >
             {turns ? (
               <ol className="py-1" onKeyDown={keys}>
-                {turns.map((turn, position) => (
+                {turnTitles(turns).map((title, position) => (
                   <TurnRow
                     // A turn has no id: its place in the run is what it is.
                     key={position}
-                    turn={turn}
+                    turn={turns[position]}
+                    title={title}
                     number={position + 1}
                     selected={position === stepper.index}
                     dimmed={dimmed.has(position)}

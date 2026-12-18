@@ -176,6 +176,41 @@ def test_codex_turns_in_order_without_its_notices() -> None:
     assert [turn.failed for turn in turns] == [False, True, False, False]
 
 
+# A command each CLI ran, as it printed it; console-ui/test/cli-turns.ts titles the same input.
+CLAUDE_SCRIPT = {
+    'command': (
+        "cd /app; python3 -I - <<'EOF'\n"
+        'import sqlite3\n'
+        "con = sqlite3.connect('shop.db')\n"
+        'for (name,) in con.execute("select name from sqlite_master where type = \'table\'"):\n'
+        "    print(name, con.execute(f'select count(*) from {name}').fetchone()[0])\n"
+        'EOF'
+    ),
+    'description': 'List the tables with their row counts',
+}
+CODEX_SCRIPT = (
+    "/bin/bash -lc \"python3 - <<'PY'\n"
+    'import json\n'
+    'from pathlib import Path\n'
+    '\n'
+    "orders = json.loads(Path('orders.json').read_text())\n"
+    'print(f\\"{len(orders)} orders\\")\n'
+    'PY"'
+)
+
+
+def test_a_command_call_keeps_what_the_cli_printed() -> None:
+    """The page titles a command from what its call was given, so a turn keeps Claude Code's
+    description and Codex's shell wrapper, quotes and all, as each CLI printed them."""
+    claude = cli_turns([_call('call-1', 'Bash', CLAUDE_SCRIPT), _answer('call-1', 'orders 3')])
+    done = {'aggregated_output': '3 orders\n', 'exit_code': 0, 'status': 'completed'}
+    codex = cli_turns(
+        [_item('item.completed', 'i1', 'command_execution', command=CODEX_SCRIPT, **done)]
+    )
+
+    assert [turn.input for turn in (*claude, *codex)] == [CLAUDE_SCRIPT, {'command': CODEX_SCRIPT}]
+
+
 def test_an_empty_run_has_no_turns() -> None:
     assert cli_turns([]) == []
     assert cli_turns(CLAUDE_NOISE) == []

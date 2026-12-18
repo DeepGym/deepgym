@@ -1,25 +1,28 @@
 'use client';
 
-import { TURN_KINDS, turnFailure, turnKind, turnTitle } from '@/lib/turns';
+import { useId } from 'react';
+import { TURN_KINDS, turnFailure, turnKind, turnPurpose } from '@/lib/turns';
 import type { CliTurn } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { ExpandableText } from './expandable-text';
 import { MoreLines } from './more-lines';
 import { SELECTED, StepButton, StepNumber } from './step-button';
-import { ActionWords, FailedMark } from './step-row';
+import { ActionWords, FailedMark, ModelLine } from './step-row';
 import { INSET, NOTE } from './styles';
 
 /** What a call that never came back shows in place of its output. */
 export const NO_RESULT = 'No result: the run ended before this call returned.';
 
 /** What a screen reader hears for a turn: its number, what it did, its kind, and whether it failed. */
-const turnLabel = (turn: CliTurn, number: number): string =>
-  [`Step ${number}`, turnTitle(turn), TURN_KINDS[turnKind(turn)], turnFailure(turn) && 'failed']
+const turnLabel = (turn: CliTurn, number: number, title: string): string =>
+  [`Step ${number}`, title, TURN_KINDS[turnKind(turn)], turnFailure(turn) && 'failed']
     .filter(Boolean)
     .join(', ');
 
 interface TurnRowProps {
   turn: CliTurn;
+  /** What it did, in a line (`turnTitles`). */
+  title: string;
   /** Its 1-based number in the run. */
   number: number;
   selected: boolean;
@@ -30,10 +33,13 @@ interface TurnRowProps {
 
 /**
  * One turn of a CLI run as a step of the list, in the look of a step an agent took (`StepRow`): its
- * number and what it did in a line (`turnTitle`). Selecting it opens it: the rest of what the model
- * wrote, or why the call failed and what came back from it.
+ * number, what it did in a line (`title`) and, under it, what the model said a command was for
+ * (`turnPurpose`), in its own words. Selecting it opens it: the rest of what the model wrote, or
+ * why the call failed and what came back from it.
  */
-export function TurnRow({ turn, number, selected, dimmed, onSelect }: TurnRowProps) {
+export function TurnRow({ turn, title, number, selected, dimmed, onSelect }: TurnRowProps) {
+  const purposeId = useId();
+  const purpose = turnPurpose(turn);
   const failure = turnFailure(turn);
   const rest = turn.text.trim().split('\n').slice(1).join('\n').trim();
   const call = turn.kind === 'call';
@@ -42,20 +48,20 @@ export function TurnRow({ turn, number, selected, dimmed, onSelect }: TurnRowPro
     <li>
       <StepButton
         index={number}
-        label={turnLabel(turn, number)}
+        label={turnLabel(turn, number, title)}
+        describedBy={purpose ? purposeId : undefined}
         selected={selected}
         onSelect={onSelect}
         className="grid min-h-8 grid-cols-[2rem_minmax(0,1fr)] items-baseline gap-x-2 px-4 py-1.5"
       >
         <StepNumber index={number} selected={selected} />
-        <span className="flex min-w-0 items-center gap-2">
-          {/* Whole once open: a message's first line is all its title has. */}
-          <ActionWords
-            words={turnTitle(turn)}
-            dimmed={dimmed}
-            className={selected ? 'break-words' : 'truncate'}
-          />
-          <FailedMark failure={failure} dimmed={dimmed} />
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="flex min-w-0 items-center gap-2">
+            {/* Whole once open: a message's first line is all its title has. */}
+            <ActionWords words={title} dimmed={dimmed} className={selected ? 'break-words' : 'truncate'} />
+            <FailedMark failure={failure} dimmed={dimmed} />
+          </span>
+          {purpose && <ModelLine id={purposeId} words={purpose} dimmed={dimmed} selected={selected} />}
         </span>
       </StepButton>
       {selected && (rest || call) && (

@@ -18,11 +18,15 @@ const WORDS: Record<Exclude<CliTurn['kind'], 'call'>, string> = {
   reply: 'Final reply',
 };
 
-/** What a call was given: its command alone when that is all, else every field as JSON. */
-function inputText(turn: CliTurn): string {
+/**
+ * What a call was given: a command as it ran, whole, with its other fields (such as the
+ * description that titles it) apart as JSON; any other call's fields all as JSON.
+ */
+function callInput(turn: CliTurn): { given: string; others: string | null } {
   const command = turnCommand(turn);
-  const fields = Object.keys(turn.input ?? {});
-  return command !== null && fields.length === 1 ? command : JSON.stringify(turn.input, null, 2);
+  if (command === null) return { given: JSON.stringify(turn.input, null, 2), others: null };
+  const { command: _command, ...others } = turn.input ?? {};
+  return { given: command, others: Object.keys(others).length > 0 ? JSON.stringify(others, null, 2) : null };
 }
 
 /** A text in the quiet box, whole, folded when long. */
@@ -49,7 +53,7 @@ export function TurnTab({ turns, selected }: { turns: CliTurn[]; selected: numbe
     );
   }
   const failure = turnFailure(turn);
-  const given = turn.kind === 'call' ? inputText(turn) : null;
+  const input = turn.kind === 'call' ? callInput(turn) : null;
   return (
     <div className="flex flex-col gap-4">
       <header className="flex min-w-0 items-center gap-2">
@@ -75,9 +79,14 @@ export function TurnTab({ turns, selected }: { turns: CliTurn[]; selected: numbe
           </Notice>
         </Section>
       )}
-      {given !== null && (
-        <Section title="Input" copy={given}>
-          <Inset text={given} mono />
+      {input && (
+        <Section title="Input" copy={input.given}>
+          <Inset text={input.given} mono />
+        </Section>
+      )}
+      {input?.others && (
+        <Section title="Other fields" copy={input.others}>
+          <Inset text={input.others} mono />
         </Section>
       )}
       {turn.kind === 'call' && (

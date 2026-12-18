@@ -1,5 +1,6 @@
 /** A CLI run's turns as the trace page lists them: what each did in a line, its kind and how it failed. */
 
+import { commandLine } from './command-line';
 import type { CliTurn, JsonValue } from './types';
 
 /** The kinds a turn can be picked out by and what each is called, in the order they are offered. */
@@ -69,20 +70,42 @@ const firstText = (input: CliTurn['input']): string | null =>
 /**
  * What a turn did, as one line of plain words: "Said: ...", "Thought: ...", "Ran: ls", "Read
  * plan.json", "Called Grep: TODO", and "Final reply: ..." for the last. A line is the first of its
- * text; files are named by their last part.
+ * text; files are named by their last part. A command is named by what ran, never by what the
+ * model said it was for (`turnPurpose`): the line of its script that does something, next to the
+ * command the run ran before it (`previous`, see `commandLine`).
  */
-export function turnTitle(turn: CliTurn): string {
+function turnTitle(turn: CliTurn, previous: string | null): string {
   if (turn.kind === 'said') return `Said: ${firstLine(turn.text)}`;
   if (turn.kind === 'thought') return `Thought: ${firstLine(turn.text)}`;
   if (turn.kind === 'reply') return `Final reply: ${firstLine(turn.text)}`;
   const tool = turn.tool ?? 'a tool';
   const command = turnCommand(turn);
-  if (command !== null) return `Ran: ${firstLine(command)}`;
+  if (command !== null) return `Ran: ${commandLine(command, previous)}`;
   const files = callFiles(turn);
   const verb = FILE_VERBS[tool];
   if (verb && files.length > 0) return `${verb} ${files.join(', ')}`;
   const detail = firstText(turn.input);
   return detail === null ? `Called ${tool}` : `Called ${tool}: ${firstLine(detail)}`;
+}
+
+/** What each turn of a run did, in a line (`turnTitle`), each command named next to the one before it. */
+export function turnTitles(turns: CliTurn[]): string[] {
+  let previous: string | null = null;
+  return turns.map((turn) => {
+    const title = turnTitle(turn, previous);
+    previous = turnCommand(turn) ?? previous;
+    return title;
+  });
+}
+
+/**
+ * What the model said a command was for, in a line: a Claude Code `Bash` call's `description`.
+ * Its own words, which need not match what ran, so the list shows them under the command's title
+ * and never as it. Null for any other turn, or a call that gave none.
+ */
+export function turnPurpose(turn: CliTurn): string | null {
+  const purpose = turnCommand(turn) === null ? null : textAt(turn.input, 'description')?.trim();
+  return purpose ? firstLine(purpose) : null;
 }
 
 /** Why a turn failed: a call the CLI said failed, by its exit code when it has one; null for any other. */

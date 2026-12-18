@@ -38,7 +38,7 @@ export function stepLabel(step: TraceStep): string {
 }
 
 interface ActionWordsProps {
-  /** What the step did, in plain words (`describeAction`, or a CLI run's `turnTitle`). */
+  /** What the step did, in plain words (`describeAction`, or a CLI run's `turnTitles`). */
   words: string;
   dimmed: boolean;
   /** How the words keep to their room: one line, or the two a grid cell has. */
@@ -54,6 +54,30 @@ export function ActionWords({ words, dimmed, className }: ActionWordsProps) {
         'min-w-0',
         dimmed ? 'text-body-2-regular text-text-secondary' : 'text-body-2-medium text-text-primary',
         className,
+      )}
+    >
+      {words}
+    </span>
+  );
+}
+
+interface ModelLineProps {
+  /** For the row's button to be described by. */
+  id: string;
+  words: string;
+  dimmed: boolean;
+  selected: boolean;
+}
+
+/** A line the model wrote about a step, quiet under what the step did: cut to the row, whole once open. */
+export function ModelLine({ id, words, dimmed, selected }: ModelLineProps) {
+  return (
+    <span
+      id={id}
+      className={cx(
+        'text-body-2-regular',
+        dimmed ? 'text-text-tertiary' : 'text-text-secondary',
+        selected ? 'break-words' : 'truncate',
       )}
     >
       {words}
@@ -127,14 +151,7 @@ export function StepRow({ step, reply, runHasReplies, shot, selected, dimmed, on
               </span>
             )}
           </span>
-          {said && (
-            <span
-              id={replyId}
-              className={cx('text-body-2-regular', quiet, selected ? 'break-words' : 'truncate')}
-            >
-              {said}
-            </span>
-          )}
+          {said && <ModelLine id={replyId} words={said} dimmed={dimmed} selected={selected} />}
           {shot && <StepShot path={shot} className={cx('max-w-md', dimmed && DIMMED)} />}
         </span>
       </StepButton>

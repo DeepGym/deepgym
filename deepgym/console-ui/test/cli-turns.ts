@@ -36,6 +36,29 @@ export const TURNS: CliTurn[] = [
   said('reply', 'Backup taken, plan applied.'),
 ];
 
+/**
+ * A Claude Code Bash call's input as its stream-json `tool_use` block gives it, and so the turn
+ * (tests/test_cli_turns.py reads the same events): a heredoc script, and what it is for.
+ */
+export const CLAUDE_SCRIPT = {
+  command: `cd /app; python3 -I - <<'EOF'
+import sqlite3
+con = sqlite3.connect('shop.db')
+for (name,) in con.execute("select name from sqlite_master where type = 'table'"):
+    print(name, con.execute(f'select count(*) from {name}').fetchone()[0])
+EOF`,
+  description: 'List the tables with their row counts',
+};
+
+/** A Codex command as its `command_execution` item gives it: the script inside `/bin/bash -lc "..."`. */
+export const CODEX_SCRIPT = String.raw`/bin/bash -lc "python3 - <<'PY'
+import json
+from pathlib import Path
+
+orders = json.loads(Path('orders.json').read_text())
+print(f\"{len(orders)} orders\")
+PY"`;
+
 /** The trace of a Claude Code run with `turns` (TURNS unless given), listed as that many steps. */
 export const cliDetail = (turns: CliTurn[] = TURNS): TraceDetail => ({
   ...detail('cli', { agent: 'claude-code', model: 'claude-x', steps: turns.length }, [

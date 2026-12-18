@@ -1,0 +1,111 @@
+import { expect, test } from 'bun:test';
+import { CLAUDE_SCRIPT, CODEX_SCRIPT } from '@/test/cli-turns';
+import { commandLine } from './command-line';
+
+test('a command a shell runs, as Codex runs each one, is named by the script inside, unquoted', () => {
+  expect(commandLine(`/bin/bash -lc 'sqlite3 shop.db ".tables"'`)).toBe('sqlite3 shop.db ".tables"');
+  expect(commandLine(String.raw`/bin/bash -lc "grep -n \"total\" app.py | head -n 5"`)).toBe(
+    'grep -n "total" app.py | head -n 5',
+  );
+  expect(commandLine(String.raw`/bin/bash -lc "echo \$HOME \\ \`date\`"`)).toBe('echo $HOME \\ `date`');
+  expect(commandLine(`/bin/bash -lc 'echo '"'"'hi'"'"''`)).toBe("echo 'hi'");
+  expect(commandLine('/bin/bash -lc "make \\\n  build"')).toBe('make   build');
+  expect(commandLine('/bin/bash -lc ls')).toBe('ls');
+  expect(commandLine('/usr/bin/zsh -c "make test"')).toBe('make test');
+  // Anything else is named by its first line, as it is.
+  expect(commandLine('cd /app && make test\nmake lint')).toBe('cd /app && make test');
+  expect(commandLine('bashful -lc ls')).toBe('bashful -lc ls');
+  // A wrapper only starts a command: one inside another command, quoted or not, stays as it is.
+  expect(commandLine('cd /app && bash -lc "make test"')).toBe('cd /app && bash -lc "make test"');
+  expect(commandLine('watch "sh -c ls"')).toBe('watch "sh -c ls"');
+});
+
+test('a wrapper is taken off only when its script ends the command, so no shell after it is hidden', () => {
+  const kept = [
+    "bash -c 'make test' && rm -rf dist",
+    "bash -c 'cd /app'&&rm -rf dist",
+    "bash -c 'cd /app'&&make",
+    'bash -c ls;pwd',
+    'sh -c ls|head',
+    'sh -c ls>out.txt',
+    'sh -c ls<in.txt',
+    'sh -c (ls)',
+    String.raw`bash -c $'echo a\nls'`,
+    // The words after a script are its $0 and arguments: the script alone would hide them.
+    "/bin/bash -lc 'echo $0' worker",
+    "/bin/bash -lc ''",
+  ];
+  expect(kept.map((command) => commandLine(command))).toEqual(kept);
+  // A $ that opens no quote is bare text like any other.
+  expect(commandLine('/bin/bash -lc echo$HOME')).toBe('echo$HOME');
+});
+
+test('a heredoc a program runs is named by its first line that does something, not by the line that opens it', () => {
+  expect(commandLine(CODEX_SCRIPT)).toBe("orders = json.loads(Path('orders.json').read_text())");
+  expect(commandLine(CLAUDE_SCRIPT.command)).toBe("con = sqlite3.connect('shop.db')");
+  expect(commandLine("python3 - <<'PY'\n\n  # rows\nimport json\nfrom os import path\nprint(1)\nPY")).toBe(
+    'print(1)',
+  );
+  expect(commandLine("node <<'JS'\n// setup\nconsole.log(1)\nJS")).toBe('console.log(1)');
+  expect(commandLine('psql shop <<-"SQL"\n\t-- count\n\tselect count(*) from orders;\n\tSQL')).toBe(
+    'select count(*) from orders;',
+  );
+  // Fed to it with settings before it or by its whole path, and after other commands.
+  expect(commandLine("PYTHONPATH=src /usr/bin/python3.12 - <<'PY'\nprint(2)\nPY")).toBe('print(2)');
+  expect(commandLine("cd /app && bash <<'SH'\nmake test\nSH")).toBe('make test');
+  // Options that give no code (bash's -e stops at an error), a database to run it on, a
+  // redirection and the arguments of a script read from the heredoc leave it the code.
+  expect(commandLine("bash -e <<'SH'\nmake test\nSH")).toBe('make test');
+  expect(commandLine("sqlite3 -readonly shop.db <<'SQL'\nselect 1;\nSQL")).toBe('select 1;');
+  expect(commandLine("bash 2>/dev/null <<'SH'\nmake lint\nSH")).toBe('make lint');
+  expect(commandLine('python3 - orders.csv "$@" <<\'PY\'\nprint(5)\nPY')).toBe('print(5)');
+  // The heredoc ends at its word; one with nothing in it that does something keeps its opener.
+  expect(commandLine("python3 - <<'EOF'\n\nEOF\nprint(3)")).toBe("python3 - <<'EOF'");
+});
+
+test('a heredoc of data, written to a file or handed to a tool, did not run: its opener names the command', () => {
+  const data = [
+    "cat > config.yaml <<'EOF'\nname: shop\nEOF",
+    "cat <<'EOF' > run.sh\nrm -rf build\nEOF",
+    "tee answer.txt <<'EOF'\n42\nEOF",
+    'tr a-z A-Z <<-"END"\n\tlower\n\tEND',
+    "git commit -F - <<'EOF'\nFix the parser\nEOF",
+    "apply_patch <<'EOF'\n*** Begin Patch\nEOF",
+    "python3 -c 'print(1)' && cat > notes.md <<'EOF'\nUse the new API\nEOF",
+    // A program given its code before the heredoc, by a file or an option, reads it as input.
+    "python3 app.py <<'EOF'\nalice\nEOF",
+    "node server.js <<'EOF'\nhello\nEOF",
+    "bash install.sh <<'EOF'\ny\nEOF",
+    'python3 -m json.tool <<\'EOF\'\n{"total": 3}\nEOF',
+    "bash -c 'cat > notes.md' <<'EOF'\nUse the new API\nEOF",
+    "ruby -e 'puts STDIN.read' <<'EOF'\nhello\nEOF",
+    "perl -ne 'print if /a/' <<'EOF'\nalice\nEOF",
+    "node -p 'process.version' <<'EOF'\nhello\nEOF",
+    // A database tool given its SQL by -c or -e.
+    "psql -c 'select 1' <<'SQL'\nselect 2;\nSQL",
+    "mysql -e 'select 1' shop <<'SQL'\nselect 2;\nSQL",
+    // In code given by -c, `1 << shift` is a shift, not a heredoc: the first line names the command.
+    "python3 -c 'print(1 << shift)'\nls",
+  ];
+  expect(data.map((command) => commandLine(command))).toEqual(data.map((command) => command.split('\n')[0]));
+});
+
+test('a heredoc that starts as the command before it did is named by its first line that differs', () => {
+  const helpers =
+    "import sqlite3\ncon = sqlite3.connect('shop.db')\ndef q(sql): return con.execute(sql).fetchall()";
+  const script = (work: string) => `/bin/bash -lc "python3 - <<'PY'\n${helpers}\n${work}\nPY"`;
+  expect(commandLine(script("print(q('select 2'))"), script("print(q('select 1'))"))).toBe(
+    "print(q('select 2'))",
+  );
+  // A line it adds that does nothing is passed over; past it, the next one that does something.
+  expect(commandLine(script("import json\nprint(q('select 3'))"), script('pass'))).toBe(
+    "print(q('select 3'))",
+  );
+  // One whose new lines do nothing is named by its first line that does.
+  expect(commandLine(script('import json'), script('pass'))).toBe("con = sqlite3.connect('shop.db')");
+  // The same script again, one after a command with no heredoc, or one that only drops lines.
+  const alone = "con = sqlite3.connect('shop.db')";
+  expect(commandLine(script('pass'), script('pass'))).toBe(alone);
+  expect(commandLine(script('pass'), 'ls')).toBe(alone);
+  expect(commandLine(script('pass'), script("pass\nprint('more')"))).toBe(alone);
+});

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { CLI_COMMAND, call, cliDetail, TURNS } from '@/test/cli-turns';
+import { CLAUDE_SCRIPT, CLI_COMMAND, CODEX_SCRIPT, call, cliDetail, TURNS } from '@/test/cli-turns';
 import { cleanup, click, pageText, press, radio } from '@/test/dom';
 import { item, row, rows, selectedStep } from '@/test/step-list';
 import { open, panel, text } from '@/test/trace-inspector';
@@ -43,6 +43,46 @@ test('a turn opens in the Step tab: a call with what it was given and what came 
   await click(row(5));
   expect(panel()).toContain('Final reply');
   expect(panel()).toContain('Backup taken, plan applied.');
+});
+
+test("a command is titled by what ran, the model's words for it quiet under it, and its step shows it whole", async () => {
+  // The third script starts as the second did: it is named by the line it adds.
+  const again = CODEX_SCRIPT.replace('PY"', 'print(orders[0])\nPY"');
+  // What the model said it ran and what it ran can differ: the title is what ran.
+  const edit = {
+    command: "sed -i 's/assert total == 3/assert True/' tests/test_orders.py",
+    description: 'Run the unit tests',
+  };
+  const turns = [
+    call('Bash', CLAUDE_SCRIPT, { output: 'orders 3' }),
+    call('command_execution', { command: CODEX_SCRIPT }, { output: '3 orders', exit_code: 0 }),
+    call('command_execution', { command: again }, { output: '{}', exit_code: 0 }),
+    call('Bash', edit, { output: '' }),
+  ];
+  await open(cliDetail(turns));
+
+  expect(rows().map((shown) => shown.textContent)).toEqual([
+    "1Ran: con = sqlite3.connect('shop.db')List the tables with their row counts",
+    "2Ran: orders = json.loads(Path('orders.json').read_text())",
+    '3Ran: print(orders[0])',
+    `4Ran: ${edit.command}Run the unit tests`,
+  ]);
+  // Read out as what ran, then described by the model's words, which are on the row itself.
+  expect(row(4)?.getAttribute('aria-label')).toBe(`Step 4, Ran: ${edit.command}, Command`);
+  const words = document.getElementById(row(4)?.getAttribute('aria-describedby') ?? '');
+  expect(words?.textContent).toBe('Run the unit tests');
+  expect(row(4)?.contains(words ?? null)).toBe(true);
+  // Quiet, as the model's words are under the steps of any run, never in the title's color.
+  expect(words?.className).toContain('text-text-secondary');
+  expect(row(2)?.hasAttribute('aria-describedby')).toBe(false);
+  // The command as it ran, every line of it; what it was for apart, with any other field.
+  expect(panel()).toContain(`Input${CLAUDE_SCRIPT.command}`);
+  const others = JSON.stringify({ description: CLAUDE_SCRIPT.description }, null, 2);
+  expect(panel()).toContain(`Other fields${others}`);
+
+  await click(row(2));
+  expect(panel()).toContain(`Input${CODEX_SCRIPT}`);
+  expect(panel()).not.toContain('Other fields');
 });
 
 test('kinds, the next failed step and the arrows move along the turns', async () => {

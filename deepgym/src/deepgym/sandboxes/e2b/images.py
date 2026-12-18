@@ -12,14 +12,18 @@ from typing import TYPE_CHECKING
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.cli import context_digest
+from deepgym.sandboxes.image_steps import NODE, SEAL, SESSION_TOOLS, refusal
 from deepgym.sandboxes.protocol import Sandbox, SandboxResources
 from deepgym.sandboxes.registry import dockerfile_instructions, dockerfile_user, resolve_image
 
 if TYPE_CHECKING:
     from e2b import TemplateClass
 
-# Change when the steps applied to the same image or build context change.
+# Change when the steps applied to the same image or build context change. The steps
+# _ready_build adds are part of the key on their own.
 _RECIPE_VERSION = 1
+# What every task image gets last, in order, so sessions can start on it.
+_SESSION_STEPS = (SESSION_TOOLS, SEAL)
 _RESOURCE_LIMIT = re.compile(
     r"(?:CPU count|Memory) (?:can't be higher than|must be at most) \d+|plan limit is \d+ vCPU",
     re.I,
@@ -52,14 +56,31 @@ def _build(
         if hasattr(Template, 'get_info') and Template.exists(name):
             if Template.get_info(name).default_build is not None:
                 return name
+        logs: list[str] = []
         try:
-            Template.build(template, name, cpu_count=cpus, memory_mb=memory)
+            Template.build(
+                template,
+                name,
+                cpu_count=cpus,
+                memory_mb=memory,
+                on_build_logs=lambda entry: logs.append(entry.message),
+            )
         except (BuildException, SandboxException) as exc:
+            if reason := refusal(logs):
+                raise IncompatibleTaskError(reason) from exc
             message = f'E2B build requested {resources}: {exc}'
             if _RESOURCE_LIMIT.search(str(exc)):
                 raise IncompatibleTaskError(message) from exc
             raise SandboxError(message) from exc
     return name
+
+
+def _ready_build(template: TemplateClass, digest: str, resources: SandboxResources) -> str:
+    """Build a task image with the steps sessions need added last, as root (see
+    :mod:`~deepgym.sandboxes.image_steps`); an image they refuse is never allocated."""
+    for step in _SESSION_STEPS:
+        template = template.run_cmd(step, user='root')
+    return _build(template, '\0'.join((digest, *_SESSION_STEPS)), resources)
 
 
 def image_template(
@@ -72,7 +93,7 @@ def image_template(
     template = Template().from_image(pinned)
     if workdir:
         template.set_workdir(workdir)
-    return _build(template, pinned.split('@')[1], resources), user
+    return _ready_build(template, pinned.split('@')[1], resources), user
 
 
 def build_context(
@@ -91,7 +112,7 @@ def build_context(
     user = dockerfile_user(headers, user)
     definition = source[: stage.start(1)] + pinned + source[stage.end(1) :]
     template = Template(file_context_path=context).from_dockerfile(definition)
-    return _build(template, f'{pinned}\0{context_digest(context)}', resources), user
+    return _ready_build(template, f'{pinned}\0{context_digest(context)}', resources), user
 
 
 def check_allocation(box: Sandbox, requested: SandboxResources) -> None:
@@ -118,16 +139,7 @@ def cli_template(base: str, resources: SandboxResources = SandboxResources()) ->
 
     from deepgym.agents.versions import cli_install_command
 
-    setup = (
-        'set -eu\n'
-        'if ! command -v npm >/dev/null; then\n'
-        '  apt-get update\n'
-        '  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends '
-        'nodejs npm git ca-certificates\n'
-        'fi\n'
-        f'{cli_install_command()}\n'
-        'claude --version && codex --version'
-    )
+    setup = f'{NODE}\n{cli_install_command()}\nclaude --version && codex --version'
     build = base  # Older SDKs always rebuild in _build.
     if hasattr(Template, 'get_info'):
         ready = Template.get_info(base).default_build

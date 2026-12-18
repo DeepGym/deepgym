@@ -9,9 +9,12 @@ from deepgym.exceptions import IncompatibleTaskError, SandboxError
 
 # Only contact known public registries from the host. A task can give E2B a digest
 # from another registry without sending the host to a task-controlled URL.
+# Each is (API host, anonymous token URL, token service).
 _REGISTRIES = {
-    'docker.io': ('registry-1.docker.io', 'auth.docker.io', 'registry.docker.io'),
-    'ghcr.io': ('ghcr.io', 'ghcr.io', 'ghcr.io'),
+    'docker.io': ('registry-1.docker.io', 'https://auth.docker.io/token', 'registry.docker.io'),
+    'ghcr.io': ('ghcr.io', 'https://ghcr.io/token', 'ghcr.io'),
+    # Its /token answers with a redirect to /token/.
+    'public.ecr.aws': ('public.ecr.aws', 'https://public.ecr.aws/token/', 'public.ecr.aws'),
 }
 _ACCEPT = ', '.join(
     (
@@ -74,7 +77,9 @@ def resolve_image(image: str) -> tuple[str, str | None, str | None]:
     if host not in _REGISTRIES:
         if digest:
             return image, None, None
-        raise IncompatibleTaskError('Pin images outside Docker Hub and GHCR with @sha256')
+        raise IncompatibleTaskError(
+            'Pin images outside Docker Hub, GHCR and public ECR with @sha256'
+        )
     repo, _, tag = repo.partition(':')
     if not re.fullmatch(r'[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*', repo) or (
         tag and not re.fullmatch(r'[\w][\w.-]*', tag, re.ASCII)
@@ -82,12 +87,11 @@ def resolve_image(image: str) -> tuple[str, str | None, str | None]:
         raise IncompatibleTaskError('Invalid registry image name or tag')
     if host == 'docker.io' and '/' not in repo:
         repo = 'library/' + repo
-    registry, auth, service = _REGISTRIES[host]
+    registry, token_url, service = _REGISTRIES[host]
     try:
         with httpx.Client(base_url=f'https://{registry}/v2/{repo}/') as client:
             token = client.get(
-                f'https://{auth}/token',
-                params={'service': service, 'scope': f'repository:{repo}:pull'},
+                token_url, params={'service': service, 'scope': f'repository:{repo}:pull'}
             )
             token.raise_for_status()
             client.headers['Authorization'] = 'Bearer ' + token.json()['token']

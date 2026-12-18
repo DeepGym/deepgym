@@ -316,9 +316,9 @@ print(result.termination_reason, grade.has_verdict, grade.score)
 ```
 
 E2B builds a separate template from the task image with the supported CLIs. It
-uses npm and installs it with apt when missing. The template cache includes the
-base build and the installation command. Harbor CLI sessions require E2B,
-Python 3.10 or newer and the process isolation described in
+uses npm and, when the image has none, installs Node with apt-get, apk, dnf or yum.
+The template cache includes the base build and the installation command. Harbor CLI
+sessions require E2B, Python 3.10 or newer and the process isolation described in
 [agent harnesses](../agent-harnesses.md#cli-isolation-and-its-exposure).
 
 The CLI uses the [task account and network](#harbor-images-and-network).
@@ -336,10 +336,21 @@ To submit one Bash script directly, keep using `dg.run(task, script)`.
 With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` or
 `--mode e2b`. DeepGym builds templates in E2B's cloud without a local Docker daemon.
 
-- Use a tagged public Docker Hub or GHCR image in `docker_image`. DeepGym resolves the
-  Linux amd64 manifest and preserves the image's working directory. For other public
-  registries, supply an image pinned with `@sha256` and set `workdir`. A bare name
-  without a slash or colon still selects an E2B template.
+- Use a tagged public Docker Hub, GHCR or public ECR (`public.ecr.aws`) image in
+  `docker_image`. DeepGym resolves the Linux amd64 manifest and preserves the image's
+  working directory and user. For other public registries, supply an image pinned with
+  `@sha256` and set `workdir`. A bare name without a slash or colon still selects an
+  E2B template.
+- E2B adds what sessions run as root to each task image that lacks it: bash, python3,
+  util-linux, useradd, nologin and GNU coreutils, with apt-get, apk, dnf or yum. Where
+  nologin is not at `/usr/sbin/nologin`, as on Alpine, it links it there. It also makes
+  the programs root runs from the system `PATH`, and the folders on the way to them,
+  root's alone: anything root doesn't own is given to root without setuid or setgid,
+  and group and other write access is removed. That includes a program in another
+  account's home when root owns the home folder and only root can write to it. It never
+  changes a shared folder such as `/tmp`, anything other than a file or folder, or the
+  home folder of an account other than root. An image it can't prepare this way is
+  refused with the reason before any sandbox starts.
 - Without an image, E2B builds a single-stage Dockerfile from the phase's own context.
   The base image follows the same registry rules. Only use instructions supported by
   [E2B's Dockerfile parser](https://docs.e2b.dev/template/base-image).

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,8 +19,14 @@ def _digest(data: bytes) -> str:
     return 'sha256:' + hashlib.sha256(data).hexdigest()
 
 
+ECR_IMAGE = 'public.ecr.aws/team/tasks:task-1'
+"""A tagged image on public ECR, which :class:`Registry` serves as public ECR does."""
+
+
 class Registry:
-    """Serve an index, its platform manifest and the referenced image config."""
+    """Serve an index, its platform manifest and the referenced image config for Docker
+    Hub's python image, and the manifest and config of :data:`ECR_IMAGE` as public ECR
+    does: its token at /token/, the manifest itself for a tag, the config from a CDN."""
 
     workdir = '/app'
     platform = 'amd64'
@@ -27,10 +34,11 @@ class Registry:
     corrupt = ''
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        if request.url.host == 'auth.docker.io':
+        host, path = request.url.host, request.url.path
+        if host == 'auth.docker.io' or (host, path) == ('public.ecr.aws', '/token/'):
             return httpx.Response(200, json={'token': 'anonymous'})
-        assert request.url.host == 'registry-1.docker.io'
-        assert request.url.path.startswith('/v2/library/python/')
+        if (host, path) == ('public.ecr.aws', '/token'):
+            return httpx.Response(301, headers={'Location': '/token/'})
         config = json.dumps(
             {
                 'os': 'linux',
@@ -40,15 +48,26 @@ class Registry:
         ).encode()
         manifest = json.dumps({'config': {'digest': _digest(config)}}).encode()
         self.digest = _digest(manifest)
-        if request.url.path.endswith('/manifests/stable'):
+        if host == 'cdn.example':
+            assert path == '/' + _digest(config)
+            return httpx.Response(200, content=config)
+        repository = {
+            'registry-1.docker.io': '/v2/library/python/',
+            'public.ecr.aws': '/v2/team/tasks/',
+        }
+        assert path.startswith(repository[host])
+        if path.endswith('/manifests/stable'):
             entry = {
                 'platform': {'os': 'linux', 'architecture': self.platform},
                 'digest': self.digest,
             }
             return httpx.Response(200, json={'manifests': [entry]})
-        if request.url.path.endswith('/manifests/' + self.digest):
+        if path.endswith(('/manifests/' + self.digest, '/manifests/task-1')):
             return httpx.Response(200, content=b'{}' if self.corrupt == 'manifest' else manifest)
-        assert request.url.path.endswith('/blobs/' + _digest(config))
+        assert path.endswith('/blobs/' + _digest(config))
+        if host == 'public.ecr.aws':
+            cdn = 'https://cdn.example/' + _digest(config)
+            return httpx.Response(307, headers={'Location': cdn})
         return httpx.Response(200, content=b'{}' if self.corrupt == 'config' else config)
 
 
@@ -59,6 +78,7 @@ class Template:
     def __init__(self, file_context_path: Path | None = None) -> None:
         self.context = file_context_path
         self.workdir = ''
+        self.steps: list[tuple[str, str]] = []
 
     def from_image(self, image: str) -> Template:
         self.image = image
@@ -69,6 +89,7 @@ class Template:
         return self
 
     def run_cmd(self, command: str, user: str) -> Template:
+        self.steps.append((command, user))
         self.setup = (command, user)
         return self
 
@@ -101,6 +122,7 @@ class Template:
         *,
         cpu_count: int | None = None,
         memory_mb: int | None = None,
+        on_build_logs: Callable[[SimpleNamespace], None] | None = None,
     ) -> None:
         template.size = (cpu_count, memory_mb)
         assert name not in cls.builds

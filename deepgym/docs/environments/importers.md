@@ -197,8 +197,8 @@ loadable by name:
 
 ```bash
 deepgym harbor import harborframework/terminal-bench-2.0 --limit 5   # list and validate
-deepgym harbor import ./my-tasks --register mine
-deepgym qa mine/hello-world --mode e2b   # reference solve.sh passes, no-op fails
+deepgym harbor import ./harbor-tasks --register mine   # a folder of Harbor tasks
+deepgym qa mine/split_after --mode e2b   # reference solve.sh passes, no-op fails
 ```
 
 Remote datasets are shallow-cloned once into `~/.deepgym/benchmarks/harbor/`, one folder
@@ -357,7 +357,7 @@ from deepgym import DeepGym
 from deepgym.agents import CodexAgent
 from deepgym.harbor import HarborEnvironment
 
-task = HarborEnvironment.from_dir(Path("my-tasks/hello-world"))
+task = HarborEnvironment.from_dir(Path("harbor-tasks/split_after"))
 agent = CodexAgent(model="gpt-6-luna", host_relay=True)
 result, grade = DeepGym(mode="e2b").run_episode(task, agent)
 print(result.termination_reason, grade.has_verdict, grade.score)
@@ -469,7 +469,7 @@ the reference answer is a diff or a jq filter) and a separate offline verifier r
 DeepGym verifier on it:
 
 ```bash
-deepgym harbor export coin_change two_sum --out ./harbor-tasks
+deepgym harbor export oss_python_fixes/split_after ./my_gym --out ./harbor-tasks
 ```
 
 A registered set such as `oss_python_fixes` exports every environment in it, and
@@ -689,7 +689,7 @@ from deepgym import MixedEnvironment, load_environment
 mixed = MixedEnvironment(environments=[
     (load_environment('swebench_pro'), 0.6),
     (load_environment('terminal_bench_2'), 0.2),
-    (load_environment('coin_change'), 0.2),
+    (load_environment('local/my_gym'), 0.2),
 ])
 ```
 
@@ -704,11 +704,9 @@ Push an environment to a Hub dataset and load it back:
 from deepgym import load_environment
 from deepgym.integrations.hf import load_environment_from_hub, push_environment_to_hub
 
-env = load_environment('coin_change')
-revision = push_environment_to_hub(
-    env, repo_id='your-org/deepgym-coin-change', env_name='coin_change'
-)
-env = load_environment_from_hub('your-org/deepgym-coin-change', revision=revision)
+env = load_environment('local/my_gym')
+revision = push_environment_to_hub(env, repo_id='your-org/my-gym', env_name='my_gym')
+env = load_environment_from_hub('your-org/my-gym', revision=revision)
 ```
 
 A round trip gives back the environment that was pushed: verifier source, support files,

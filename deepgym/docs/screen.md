@@ -5,7 +5,8 @@ on the selected backend, and records the observed spread of rewards per task.
 To screen two registered tasks using an OpenAI completion on a Docker sandbox, run:
 
 ```bash
-deepgym screen coin_change two_sum --model "$OPENAI_MODEL" \
+deepgym screen oss_python_fixes/split_after oss_python_fixes/zip_broadcast \
+  --model "$OPENAI_MODEL" \
   --agent openai-completion --mode docker --attempts 8 --min-valid 6 \
   --out screen.jsonl --keep keep.txt
 ```
@@ -294,7 +295,7 @@ and has no summary record.
 ## Stage a difficulty gate
 
 ```bash
-deepgym screen --suite dynamic-programming --mode docker --gate \
+deepgym screen --suite oss_python_fixes --mode docker --gate \
   --agent openai-completion --model "$OPENAI_MODEL" \
   --second-agent anthropic-completion --second-model "$ANTHROPIC_MODEL" \
   --out gated-screen.jsonl

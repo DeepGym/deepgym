@@ -26,9 +26,9 @@ reward function hands to your trainer.
 from deepgym import DeepGym, load_environment
 
 dg = DeepGym(mode='local')
-env = load_environment('coin_change')
+env = load_environment('oss_python_fixes/split_after')
 
-result = dg.run(env, model_output='def coin_change(coins, amount): ...')
+result = dg.run(env, model_output=env.reference_solution)   # the upstream fix, a diff
 print(result.score, result.passed, result.has_verdict, result.cases)
 ```
 
@@ -56,9 +56,9 @@ Load environments by name:
 ```python
 from deepgym import list_environments, load_environment, load_suite
 
-env = load_environment('coin_change')
+env = load_environment('oss_python_fixes/split_after')
 desktop = load_environment('todo_list', variant=3)   # computer-use tasks have 8 variants
-coding = load_suite('coding')   # also easy, medium, tool-use, all, or a family
+fixes = load_suite('oss_python_fixes')   # or easy, medium, coding, tool-use, all
 print(len(list_environments()))
 ```
 
@@ -170,7 +170,7 @@ documents. See [traces](traces.md).
 ```python
 from deepgym import DeepGymEnv, load_environment
 
-env = DeepGymEnv(load_environment('coin_change'))
+env = DeepGymEnv(load_environment('oss_python_fixes/split_after'))
 obs = env.reset()
 obs, reward, done, info = env.step(model_output)   # info.has_verdict, info.cases
 results = env.step_batch(outputs)   # one (obs, reward, done, info) per output

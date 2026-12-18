@@ -149,7 +149,7 @@ single-turn harness and the QA difficulty probe run the same code from an answer
    else the last that defines one of them, so a full `encode` and `decode` followed by a
    block that redefines `decode` alone runs the full one. A block defines a name with a
    top-level `def`, `async def` or `class` of that name, or a top-level assignment to it
-   (plain, annotated, or the name in a tuple target), so `longest_common_subsequence = _lcs`
+   (plain, annotated, or the name in a tuple target), so `parse_amount = _parse_amount`
    counts and an import does not. A block that the grader's Python rejects, for its syntax,
    a null byte or a lone surrogate, counts only its `def`, `async def` and `class` lines at
    column 0 whose next line that is not blank is indented. Every supported Python rejects a

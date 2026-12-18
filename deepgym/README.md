@@ -52,7 +52,8 @@ pip install deepgym
 Python 3.10 or later. On Linux, local runs need `bubblewrap`. Extras add the DeepGym UI and
 API server (`deepgym[server]`), Parquet export (`deepgym[traces]`), and the SDKs for each
 cloud sandbox and for the model APIs DeepGym calls: [sandboxes][sandboxes] and
-[harnesses][harnesses] name them.
+[harnesses][harnesses] name them. `deepgym[all]` installs all of these except the model API
+SDKs, plus the dataset libraries and the test tools.
 
 The docs in this repository describe the `main` branch. `pip install deepgym` installs the
 latest release, and the files in [`changelog.d/`][changelog-fragments] say what that
@@ -60,11 +61,14 @@ release does not have yet.
 
 ## Quickstart
 
-Point DeepGym at a gym folder of your own, or make one first with `deepgym new` or
-`deepgym build` ([build a gym](#build-a-gym)).
+Start from a gym folder of your own, or from the template below. `deepgym build` writes a
+gym from real history ([build a gym](#build-a-gym)).
 
 ```bash
 pip install "deepgym[server]"   # plus the extras for your sandbox and model API
+
+# Make a gym folder from a template that passes every check, then rewrite it for your task
+deepgym new my_gym --kind function
 
 # Check the folder: it loads, the reference passes, an empty answer fails
 deepgym check ./my_gym

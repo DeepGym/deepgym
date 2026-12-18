@@ -13,7 +13,8 @@ environment, so one run can mix environments:
 import pandas as pd
 from deepgym.integrations.verl import verl_rows
 
-pd.DataFrame(verl_rows(['coin_change', 'two_sum']) * 64).to_parquet('train.parquet')
+names = ['local/my_gym', 'local/my_other_gym']   # registered with deepgym register
+pd.DataFrame(verl_rows(names) * 64).to_parquet('train.parquet')
 ```
 
 ```yaml
@@ -112,7 +113,7 @@ tools:
   `action_type` on every call.
 - Pick the environment and variant per row with
   `extra_info.tools_kwargs.computer.create_kwargs: {environment: todo_list, variant: 3}`.
-- A function-style coding env, such as an MBPP, EvalPlus or BigCodeBench import, runs as a
+- A function-style Python env with no support files, test case file or env vars runs as a
   shell episode: the agent writes `solution.py` in its work directory, and the env's own
   verifier grades it there (`deepgym.session_env.as_session_env`). The env's time limit
   bounds each command and the final verifier. Every process the agent left running is
@@ -185,7 +186,7 @@ from deepgym.integrations.dapo import (
     generate_dapo_verl_config,
 )
 
-reward_module = generate_dapo_reward_module('coin_change')
+reward_module = generate_dapo_reward_module('local/my_gym')
 config_yaml = generate_dapo_verl_config(
     train_files='data/train.parquet',
     reward_module_path='reward_module.py',
@@ -207,7 +208,7 @@ verl loads DeepGym's reward function with one config line (see
 |---|---|---|
 | What it is | RL training framework | RL environments and verifiable rewards |
 | Does the training | Yes: rollouts on vLLM/SGLang, updates on FSDP/Megatron, PPO, GRPO, DAPO and more | No, it plugs into verl, TRL, OpenRLHF or your own loop |
-| Tasks | You bring the dataset and write the reward function | 38 built-in environments and importers for HumanEval, MBPP, EvalPlus, BigCodeBench, SWE-bench Pro, MiMo, CyberGym and Harbor datasets such as Terminal-Bench 2.0 |
+| Tasks | You bring the dataset and write the reward function | Gyms you make with `deepgym new` or `deepgym build`, built-in gyms, and importers for SWE-bench Pro, CyberGym and Harbor datasets such as Terminal-Bench 2.0 |
 | Running model code | Your reward function, or a remote code sandbox service | Daytona, Modal, E2B, Docker, Apple container, or locally under sandbox-exec/bwrap (without them, local runs refuse unless `DEEPGYM_ALLOW_UNSANDBOXED=1`) |
 | Reward hacking | Up to your reward function | The solution runs apart from the verifier with no network, so it can't read the expected answers or print a fake score; `deepgym qa` checks that empty and stub solutions and reward-hack ones earn nothing before you train |
 | Multi-turn agents | Agent loop and tool interface | One live sandbox per episode (shell or desktop), with a verl agent loop and session tool |

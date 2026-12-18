@@ -6,22 +6,18 @@ them, run them as suites, and read their source.
 ```python
 from deepgym import list_environments, load_environment
 
-env = load_environment('coin_change')
+env = load_environment('oss_python_fixes/split_after')
 for entry in list_environments():
-    print(entry['path'], entry.get('type', 'coding'), entry['difficulty'])
+    print(entry['path'], entry.get('type', 'coding'), entry.get('difficulty'))
 ```
 
 ## Coding
 
 | Family | Environments |
 |---|---|
-| Array and string | `reverse_string`, `palindrome_check`, `anagram_check`, `max_subarray`, `rotate_array`, `remove_duplicates`, `valid_parentheses` |
-| Hash map | `group_anagrams`, `longest_consecutive`, `top_k_frequent` |
-| Dynamic programming | `climbing_stairs`, `coin_change`, `longest_common_subsequence`, `house_robber` |
-| Graph and tree | `binary_search`, `merge_intervals`, `level_order_traversal` |
-| Practical | `fizzbuzz`, `roman_to_integer`, `matrix_spiral` |
-| Filesystem and CLI scripting | `file_organizer`, `cli_task` |
 | Python bug fixes | 6 historical issues from more-itertools. See [Python bug fixes](oss-python-fixes.md). |
+| Filesystem and CLI scripting | `file_organizer`, `cli_task` |
+| Function tasks | 20 short starter examples; `deepgym list` names them. |
 
 ## jq command repair
 
@@ -49,50 +45,40 @@ synthetic targets only and run in any mode, `local` included; see
 
 The jq tasks award the fraction of held-out cases passed.
 Python bug fixes earn the fraction of hidden fail-to-pass cases passed, and 0 if a required case fails.
-The other built-ins score 1.0 when every case passes and 0.0 otherwise. The
+The other built-ins score 1.0 when every case passes and 0.0 otherwise, so an answer that
+is right on a few cases by chance, such as a constant, earns nothing. The
 share of cases passed is in `metrics['pass_fraction']` and each case is in `cases`, for
 trainers that shape rewards. The cyber tasks also keep their weighted rubric in
 `reward_components`.
 
-`coin_change` shows why. It has 25 cases, and an answer that always returns -1 passes 3 of
-them, so partial credit would pay it 0.12. After `pip install deepgym`, this runs locally
-with no account or API key (Linux needs `bubblewrap` installed):
+After `pip install deepgym`, this runs locally with no account or API key (Linux needs
+`bubblewrap` installed):
 
 ```python
 from deepgym import DeepGym, load_environment
 
 dg = DeepGym(mode='local')
-env = load_environment('coin_change')
+env = load_environment('oss_python_fixes/split_after')
 
-solution = '''
-def coin_change(coins, amount):
-    dp = [float('inf')] * (amount + 1)
-    dp[0] = 0
-    for coin in coins:
-        for x in range(coin, amount + 1):
-            dp[x] = min(dp[x], dp[x - coin] + 1)
-    return dp[amount] if dp[amount] != float('inf') else -1
-'''
-wrong = 'def coin_change(coins, amount):\n    return -1\n'
-
-batch = dg.run_batch(env, [solution, wrong])
+answers = [env.reference_solution, '']   # the upstream fix and an empty answer
+batch = dg.run_batch(env, answers)
 for r in batch.results:
     print(r.score, r.passed, r.has_verdict, r.metrics)
-# 1.0 True True {'pass_fraction': 1.0}
-# 0.0 False True {'pass_fraction': 0.12}
+# 1.0 True True {'pass_fraction': 1.0, 'fail_to_pass': 1.0, 'required_failed': 0}
+# 0.0 False True None
 ```
 
 ## Suites
 
 `load_suite(name)` and `deepgym eval --suite NAME` take a difficulty (`easy`, `medium`,
 `hard`), a type (`coding`, `computer-use`, `tool-use`), `all`, or a family name such as
-`dynamic-programming` or `oss_python_fixes`. The `coding` suite also holds the jq and
+`oss_python_fixes` or `jq-repair`. The `coding` suite also holds the jq and
 cyber tasks. Computer-use environments need an agent, so they only appear in
 the `computer-use` suite, which `deepgym eval` can't run.
 
 ```bash
-# one solution file per environment, named after it: solutions/coin_change.py, ...
-deepgym eval --suite dynamic-programming --solutions-dir solutions/
+# one answer file per environment, named after it: solutions/split_after.py holds its diff
+deepgym eval --suite oss_python_fixes --solutions-dir solutions/
 ```
 
 ## Where they live

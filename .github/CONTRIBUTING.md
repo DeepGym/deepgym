@@ -40,7 +40,7 @@ The fastest way to contribute. Each built-in environment is a folder in
 - `task.md`: the prompt the model sees.
 - `verifier.py`: scores a solution. Use `load_solution` / `run_solution` from
   `deepgym_solution` so the solution runs isolated from the judge; never import
-  or exec it yourself. See `src/deepgym/envs/coin_change/verifier.py`.
+  or exec it yourself. `deepgym new NAME --kind function` writes a working one.
 - `reference_solution.py`: a correct solution. It must score 1.0.
 - `metadata.json`: id, name, difficulty, domain, tags.
 

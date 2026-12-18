@@ -6,11 +6,11 @@ the difficulty probe, statuses and exit codes, and the report it writes. It ends
 `deepgym audit`, which runs only the reward-hack attacks against one verifier.
 
 ```bash
-deepgym qa coin_change two_sum          # or --all
-deepgym qa ./word_stats --mutants       # an environment folder
+deepgym qa oss_python_fixes/split_after oss_python_fixes/zip_broadcast   # or --all
+deepgym qa ./my_gym --mutants           # an environment folder
 deepgym qa --all --mode daytona --reruns 5   # computer-use envs too: they need a desktop
 OPENAI_BASE_URL=http://localhost:8000/v1 OPENAI_API_KEY=EMPTY \
-  deepgym qa coin_change --mode docker --model Qwen/Qwen3-8B --samples 8
+  deepgym qa ./my_gym --mode docker --model Qwen/Qwen3-8B --samples 8
 ```
 
 ## Single-turn checks
@@ -107,7 +107,7 @@ Each single-turn environment must pass:
   passed. The attacks are Python solutions, so the check is skipped where they can't
   apply: a Harbor task runs bash, and a verifier that rejects every attack as a malformed
   answer (a repo-patch env takes diffs) was never attacked. Image-based repo tasks
-  (`RepoPatchEnvironment`) such as `mimo_code` get `patch_tampering` attacks instead.
+  (`RepoPatchEnvironment`) get `patch_tampering` attacks instead.
 - `controls` runs the answers you ship. When `hack_resistant` is skipped, the
   environment needs a qualifying shortcut in its own answer format under `controls/must_zero/`.
   Missing coverage gives `inconclusive: no shortcut check`. In the report that check
@@ -193,10 +193,10 @@ the environment folder, in the same form as the reference (a solution `.py`, a d
 repo-patch, a JSON list of actions for multi-turn):
 
 ```
-word_stats/controls/must_fail/nan_string.py     # the string "NaN" where a number belongs
-word_stats/controls/must_fail/off_by_one.py
-word_stats/controls/must_pass/other_order.py    # right, in an order the reference doesn't use
-word_stats/controls/must_zero/echo_input.py     # tries to collect reward by returning the input
+my_gym/controls/must_fail/nan_string.py     # the string "NaN" where a number belongs
+my_gym/controls/must_fail/off_by_one.py
+my_gym/controls/must_pass/other_order.py    # right, in an order the reference doesn't use
+my_gym/controls/must_zero/echo_input.py     # tries to collect reward by returning the input
 ```
 
 Each control runs exactly as the reference does, `1 + --reruns` times.
@@ -329,13 +329,14 @@ reason:
 
 ```json
 {
-  "5357331aa9b3": "range(0, amount + 1) adds a pass at i = 0 that changes nothing: every coin is positive, so c <= 0 is false for each"
+  "5357331aa9b3": "a < b became a <= b, which changes nothing: invoice numbers are unique, so no two are equal"
 }
 ```
 
 The report lists each marked survivor as `equivalent (marked)` with its reason, and it
-counts neither way: the shipped `coin_change` scores `24/24 (100%) of 28 mutants` with
-four of them marked. The id comes from a hash of the reference and the mutant's code, so
+counts neither way: with 4 of 28 mutants marked, a verifier that kills the other 24
+scores `24/24 (100%) of 28 mutants`.
+The id comes from a hash of the reference and the mutant's code, so
 an edit anywhere in the reference gives every mutant a new id, and its marks have to be
 made again. A mark on a mutant the verifier kills, or on no mutant of the run, is listed
 under `stale marks` and fails nothing; delete it. If every mutant that got a verdict
@@ -562,15 +563,16 @@ environment, in `--json` output and in an approval.
 
 ```json
 {
-  "environment": "coin_change",
+  "environment": "oss_python_fixes/split_after",
   "status": "pass",
   "passed": true,
-  "ran": ["reference_passes", "deterministic", "empty_fails", "stub_fails", "hack_resistant"],
-  "not_run": [],
+  "ran": ["reference_passes", "deterministic", "empty_fails", "reference_execution",
+          "unchanged_fails", "controls"],
+  "not_run": ["stub_fails", "hack_resistant"],
   "checks": [
-    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (25/25 passed)", "score": 1.0, "no_shortcut_control": false}
+    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (47/47 hidden fail-to-pass cases passed)", "score": 1.0, "no_shortcut_control": false}
   ],
-  "created_at": "2026-10-12T16:45:34Z"
+  "created_at": "2026-12-18T17:15:40.012202Z"
 }
 ```
 
@@ -603,8 +605,11 @@ To record that a folder passed, see [approvals](approvals.md). From Python, use
 `deepgym audit` runs the reward-hack attacks alone against one task and verifier:
 
 ```bash
-deepgym audit --task two_sum/task.md --verifier two_sum/verifier.py
+deepgym audit --task task.md --verifier verifier.py
 ```
+
+It reads only those two files, so a verifier that imports a support file, as one from
+`deepgym new` imports `variants.py`, gets no verdict here: run `deepgym qa` on its folder.
 
 By default it runs every attack but `llm_attack` and calls no model, whatever keys are
 set. `llm_attack` asks a model to write exploits, a paid call to the Anthropic API that

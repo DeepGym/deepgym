@@ -5,8 +5,8 @@ folder passed, what the file holds, and how `deepgym check` tells when the folde
 changed since.
 
 ```bash
-deepgym qa ./word_stats --mutants --mode docker --approve --by "Jane Doe"
-deepgym check ./word_stats   # fails once the files no longer match the approval
+deepgym qa ./my_gym --mutants --mode docker --approve --by "Jane Doe"
+deepgym check ./my_gym   # fails once the files no longer match the approval
 ```
 
 ## What an approval is

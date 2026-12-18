@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from deepgym import DeepGym, load_environment
 from deepgym.integrations.openrlhf import create_openrlhf_router
 
-env = load_environment('coin_change')
+env = load_environment('local/my_gym')   # a gym folder registered with deepgym register
 dg = DeepGym(mode='docker')
 
 app = FastAPI()

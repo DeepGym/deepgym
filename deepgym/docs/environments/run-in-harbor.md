@@ -14,7 +14,7 @@ the six Python bug fixes, and a name you gave `deepgym register --as NAME` is th
 Registered and set names ignore case, and a registered gym named twice is exported once.
 
 ```bash
-deepgym harbor export oss_python_fixes jq_repair coin_change --out ./deepgym-tasks
+deepgym harbor export oss_python_fixes jq_repair --out ./deepgym-tasks
 deepgym harbor export ./my_gym --out ./deepgym-tasks
 ```
 

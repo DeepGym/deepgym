@@ -28,7 +28,7 @@ as an unknown id does. A trace is listed once it is graded. Nothing is deleted:
   `deepgym register FOLDER` has registered it, as `local/<folder name>`. The starter
   examples the library ships (the coding puzzles and small demos its registry marks
   `"example": true`) are not listed here, in a count or in any picker; they stay in the
-  library for tests, docs and the quickstart, and a link to one still opens it. A record
+  library for its tests, and a link to one still opens it. A record
   is an example's when its name loads the example's folder under the library's `envs/`
   (its id, its folder name or its path there) or, for the QA report of a folder
   (`deepgym qa FOLDER`), when that folder is the example's own. So a gym of your own in a
@@ -60,8 +60,8 @@ as an unknown id does. A trace is listed once it is graded. Nothing is deleted:
   provider that has a matching run, by name, each row what `?provider=NAME` gives as
   `current`. `providers` is null without the option. The route answers 422 for a query
   parameter it does not know or one given twice, so a mistyped option is never ignored.
-  `POST /api/runs` with `{"environments": ["coin_change"], "mode": "local"}` queues one run
-  per environment and answers 202 with the runs, which share a `group_id`. Give
+  `POST /api/runs` with `{"environments": ["oss_python_fixes/split_after"], "mode": "local"}`
+  queues one run per environment and answers 202 with the runs, which share a `group_id`. Give
   `"solution"` to score that source in place of each reference, and read a run with
   `GET /api/runs/{id}`. A run's result and error are stored redacted, as a trace's result
   and error are (see [Credentials in traces](traces.md#credentials-in-traces)): a value
@@ -197,7 +197,7 @@ as an unknown id does. A trace is listed once it is graded. Nothing is deleted:
   row of either says when its solver's latest attempt started, as `last_attempt_at`. The
   environment route answers for every name `GET /api/environments/{name}` loads, for the
   environment that route answers with, and with that route's 404 for any other: a name the
-  loader takes for a registered environment (its id in any case, such as `COIN_CHANGE`,
+  loader takes for a registered environment (its id in any case, such as `SIGNUP_FORM`,
   its folder, or the path of its folder, such as `computer_use/signup_form`) is that
   environment. Any other name is a gym outside the registry, with the attempts that name
   it. A trace or a run that names its environment by a

@@ -15,7 +15,7 @@ from deepgym.integrations.lm_eval import make_lm_eval_task
 # max_gen_toks: the model's maximum output (Qwen2.5 generates up to 8K tokens).
 tasks = [
     make_lm_eval_task(load_environment(n), n, max_gen_toks=8192)
-    for n in ['coin_change', 'two_sum']
+    for n in ['local/my_gym', 'local/my_other_gym']   # registered with deepgym register
 ]
 results = lm_eval.simple_evaluate(
     model='hf', model_args='pretrained=Qwen/Qwen2.5-0.5B-Instruct', tasks=tasks

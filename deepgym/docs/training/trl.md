@@ -12,13 +12,13 @@ from trl import GRPOConfig, GRPOTrainer
 from deepgym import DeepGym, load_environment
 from deepgym.integrations.trl import make_trl_reward_fn
 
-env = load_environment('coin_change')
+env = load_environment('local/my_gym')   # a gym folder registered with deepgym register
 reward_fn = make_trl_reward_fn(env, DeepGym(mode='docker'))   # or daytona, modal, e2b
 
 trainer = GRPOTrainer(
     model='Qwen/Qwen2.5-0.5B-Instruct',
     reward_funcs=[reward_fn],
-    args=GRPOConfig(output_dir='grpo-coin-change'),
+    args=GRPOConfig(output_dir='grpo-my-gym'),
     train_dataset=Dataset.from_list([{'prompt': env.task}] * 64),
 )
 trainer.train()
@@ -81,7 +81,7 @@ from deepgym.integrations.trl import make_trl_reward_fn
 mixed = MixedEnvironment(environments=[
     (load_environment('swebench_pro'), 0.6),
     (load_environment('terminal_bench_2'), 0.2),
-    (load_environment('coin_change'), 0.2),
+    (load_environment('local/my_gym'), 0.2),
 ])
 tasks = mixed.sample_batch(64)   # environments drawn by weight, for building a dataset
 

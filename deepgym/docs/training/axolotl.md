@@ -23,7 +23,8 @@ from deepgym.integrations.axolotl import generate_axolotl_config
 from deepgym.integrations.verl import verl_rows
 
 Path('data').mkdir(exist_ok=True)
-rows = pd.DataFrame(verl_rows(['coin_change', 'two_sum']) * 64)
+names = ['local/my_gym', 'local/my_other_gym']   # registered with deepgym register
+rows = pd.DataFrame(verl_rows(names) * 64)
 rows.to_json('data/train.jsonl', orient='records', lines=True)
 config = generate_axolotl_config(base_model='Qwen/Qwen2.5-Coder-7B-Instruct')
 # write config to axolotl.yaml, then: axolotl train axolotl.yaml

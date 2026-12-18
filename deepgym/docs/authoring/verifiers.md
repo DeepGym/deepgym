@@ -9,15 +9,17 @@ from deepgym import DeepGym, Environment
 
 dg = DeepGym(mode='local')
 env = Environment(
-    task='Write a function `add(a, b)` that returns the sum of two numbers.',
+    task='Write `parse_amount(text)`, which returns the number in an amount like "1,234.50 USD".',
     verifier_code=(
         'from deepgym_solution import load_solution\n'
         'sol = load_solution(solution_path)\n'
-        'return 1.0 if hasattr(sol, "add") and sol.add(2, 3) == 5 else 0.0\n'
+        'ok = hasattr(sol, "parse_amount") and sol.parse_amount("1,234.50 USD") == 1234.5\n'
+        'return 1.0 if ok else 0.0\n'
     ),
 )
 
-result = dg.run(env, model_output='def add(a, b):\n    return a + b\n')
+answer = 'def parse_amount(text):\n    return float(text.split()[0].replace(",", ""))\n'
+result = dg.run(env, model_output=answer)
 print(result.score)   # 1.0
 ```
 
@@ -29,7 +31,7 @@ For a full environment folder with seeded cases and a reference, start from
 Never import or run the solution yourself. Use the helpers in `deepgym_solution`:
 
 - `load_solution(path)` starts it in a separate, isolated process and returns a proxy:
-  `sol.add(2, 3)` runs there and returns plain data.
+  `sol.parse_amount("1,234.50 USD")` runs there and returns plain data.
 - `run_solution(path, cwd=..., env=...)` runs it as a script and returns a
   `subprocess.CompletedProcess`; check its `returncode`. Locally it can write only inside
   `cwd`; in a sandbox it runs as the solver user, which can still write world-writable
@@ -137,8 +139,8 @@ Verifiers print JSON to stdout:
   "passed": true,
   "details": "12/14 tests passed",
   "cases": [
-    {"id": "test_0", "passed": true, "score": 1.0, "input_summary": "coins=[1,2,5] amount=11"},
-    {"id": "test_1", "passed": false, "score": 0.0, "error": "expected 3, got -1"}
+    {"id": "test_0", "passed": true, "score": 1.0, "input_summary": "text='1,234.50 USD'"},
+    {"id": "test_1", "passed": false, "score": 0.0, "error": "expected 98.6, got 98.0"}
   ],
   "seed": 42
 }

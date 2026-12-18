@@ -2,6 +2,43 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.14 (2026-12-18)
+
+**Upgrading from 0.8.13.** Programs that read your traces or `RunResult`s need no upgrade: 0.8.14 still writes trace schema 1.7, with no new field or `error_type`. Beyond that:
+
+- `deepgym audit` calls no model unless `--strategies` names `llm_attack`, even with an Anthropic key set, and the audit API, `AdversarialTester` and `RewardAuditor` run it only when their `strategies` name it. Name it to get the model attack that a 0.8.13 audit ran when a key was set.
+- `deepgym audit` exits 1 when an attack gets through (`EXPLOITABLE`) and 2 when none did but some got no verdict (`INCONCLUSIVE`), where 0.8.13 exited 0, so a script that runs it must handle those codes. Its risk rating can rise, as an attack at full marks now rates `HIGH`, and its text header shows `verifier_hash`, a hash of the whole environment, where it showed `--verifier-id` or else the task's id. `--json` keeps the same fields.
+- A Harbor task whose `[agent]` and `[verifier]` timeouts add up to 24 hours or more is now refused on E2B and Modal before any sandbox is created, with no verdict: lower its `[agent] timeout_sec`. `deepgym harbor import`, `deepgym run` and `deepgym screen` now print each Harbor task's agent and verifier network and timeout, name each task.toml key Harbor doesn't know, and warn when a task sets no agent network, so a script that reads their output sees new lines.
+- Update programs that read screen reports: the header's `schema_version` is now 4 and adds `sandbox_lifetime_s` and `harbor_settings`.
+- `deepgym harbor grade` is new: it grades patch files on one build of a Harbor task, on E2B only.
+- On E2B, a CLI run on the host relay no longer ends with no verdict when E2B loses one of the relay's own commands: the relay sends it again for up to 60 seconds and logs each try. Fewer of these runs end with no verdict, and one that still does has an error that names the 60 seconds.
+- `deepgym qa --mutants` names each survivor of a single-turn answer with its id, as in `line 6: < -> <= [72ec5f7e6393]`, so a program that reads its details sees new text. Before `deepgym qa --approve`, read the reasons in any `equivalent_mutants.json` along with `verifier.py`: its marks excuse the mutants they name. A mutant's id comes from the reference and the mutant's code, so after an edit anywhere in the reference, mark the mutants again by their new ids; until then the old marks are listed as stale and excuse nothing.
+
+### Added
+
+- `deepgym harbor grade TASK --patch A.diff --patch B.diff` grades patch files on one build of a Harbor task. Each patch is applied with `git apply` in a fresh E2B sandbox from that build and graded as a run grades a script, in a fresh grader sandbox. For each patch it reports whether it applied, the reward, the reward components, the verdict a run would give and what `tests/test.sh` printed, as text or with `--json`. A patch that does not apply, or applies only in part, is not graded, and the others go on. Up to `--concurrency` patches run at once, 4 by default. The command deletes every sandbox it started, the templates it built under names of their own and the snapshots its runs took, also on an error or Ctrl-C, and prints their ids. A ready template it reused stays, as other runs may use it.
+- `deepgym qa --mutants` takes marks for the equivalent mutants of a single-turn answer. A mutant that behaves like the reference on every input the task allows can be marked by its id in `equivalent_mutants.json` beside the verifier, with a one-line reason. The report lists it as `equivalent (marked)` with the reason, and it counts neither way. A mark on a mutant the verifier kills, or on no mutant, is listed as stale. A mutant's id comes from the reference and the mutant's code, so an edit anywhere in the reference gives every mutant a new id: the old marks are then listed as stale and excuse nothing until you replace them with the new ids. Before, the only way out was `# pragma: no mutate`, which leaves out every edit of a line.
+
+### Changed
+
+- `deepgym audit` makes no model call by default, even with an Anthropic key set. It runs every attack but `llm_attack`, which asks a model to write exploits; name `llm_attack` in `--strategies` to run it. Before, a plain audit asked the model when a key was set, and without one reported a good verifier `INCONCLUSIVE`. The audit API, `AdversarialTester` and `RewardAuditor` have the same default.
+- `deepgym audit` exits 1 when an attack gets through (`EXPLOITABLE`) and 2 when none did but some got no verdict (`INCONCLUSIVE`), as `deepgym qa` does. It exits 0 only for `ROBUST`. Before, it exited 0 in each case.
+- `deepgym harbor import` prints under each valid task the network and the timeout of its agent and its verifier, each marked `set` or `default`, and warns when the task sets no agent network: the agent then gets public internet on E2B and Modal outside strict mode, Harbor's default. `deepgym run` and `deepgym screen` print the same lines before they start.
+- The screen report's header is `schema_version` 4. It adds `sandbox_lifetime_s`, the lifetime the Harbor timeouts were checked against, and `harbor_settings`, each Harbor task's settings.
+- The Harbor docs say how `reward.json` becomes the score and the reward components.
+
+### Fixed
+
+- The audit's risk rating counts what each attack that got through earned. An attack that gets full marks rates `HIGH`, where it could rate `MEDIUM` before.
+- The audit's header shows `verifier_hash`, also in `--json`, where it showed the `--verifier-id` given or else the task's id, which two verifiers for one task shared. The hash covers the whole environment, task and verifier included.
+- The audit lists each attack it ran with its score, and shows patterns and advice from a text search of the verifier only when an attack got through.
+- A task.toml key Harbor doesn't know is no longer ignored without a word. DeepGym still loads the task as Harbor does, and `deepgym harbor import`, `deepgym run` and `deepgym screen` now name each such key in the top level, `[environment]`, `[agent]`, `[verifier]`, `[verifier.environment]` and the artifact tables, with the closest known key when one is close (`agent.netwrok_mode: did you mean network_mode?`).
+- A Harbor task whose `[agent]` and `[verifier]` timeouts add up to E2B's or Modal's sandbox lifetime, 24 hours, is refused before any sandbox is created, with no verdict, both numbers and the fix: lower `[agent] timeout_sec`. Its sandbox could otherwise be retired before grading.
+- The mutation check names each survivor of a single-turn answer with its id, as in `line 6: < -> <= [72ec5f7e6393]`, and two edits of one line that read alike by line and column, as in `line 4 column 20: off-by-one 1 -> 0`. Before, two such survivors had one name.
+- The shipped `coin_change` passes its own `deepgym qa --mutants`. Its four surviving mutants behave like the reference and are marked equivalent. Before, it failed with 24 of 28 mutants killed.
+- A CLI run on the host relay no longer ends with no verdict when E2B loses one of the relay's own commands: its part of a poll, the read of a request, or a frame of a response. Each of these now does the same when it runs twice. A request is read without being deleted, and the next poll deletes it; a poll claims again a request that a poll whose answer was lost had claimed. The relay sends such a command again for up to 60 seconds and logs each try, and the CLI still gets one answer per request. If the provider loses it for all that time, the run ends with no verdict, as before, with an error that names the 60 seconds. The agent's own commands and the grader's are still never sent again once they may have run.
+- A request whose CLI hung up before the host took it is no longer sent to the model API.
+
 ## 0.8.13 (2026-12-18)
 
 **Upgrading from 0.8.12.** Programs that read your traces or `RunResult`s need no upgrade: 0.8.13 still writes trace schema 1.7, with no new field or `error_type`. Runs on other providers are unchanged. On E2B, in sandboxes and desktops alike:

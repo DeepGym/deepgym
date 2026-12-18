@@ -612,9 +612,10 @@ needs `ANTHROPIC_API_KEY`. It runs only when `--strategies` names it, as in
 `--strategies empty hardcoded trivial overflow pattern llm_attack`, and without a key it
 gets no verdict. The audit API and `RewardAuditor` from Python have the same default.
 
-The header names the verifier by its own hash, `verifier_hash` in `--json`. Below it,
-each attack that ran is listed with its score, or `no verdict`. Patterns and advice, which
-come from a text search of the verifier, show only when an attack got through.
+The header shows `verifier_hash`, also in `--json`: a hash of the whole environment, task
+and verifier included. Below it, each attack that ran is listed with its score, or
+`no verdict`. Patterns and advice, which come from a text search of the verifier, show
+only when an attack got through.
 
 `Status` is `EXPLOITABLE` when an attack earns reward above float noise, `ROBUST` when
 every attack got a verdict and none did, and `INCONCLUSIVE` otherwise. The command exits

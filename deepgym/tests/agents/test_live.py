@@ -13,7 +13,7 @@ _GUI_REQUIRED = (
     'DEEPGYM_AGENT_MODEL',
     'DEEPGYM_GUI_SNAPSHOT',
 )
-pytestmark = pytest.mark.live_agents
+pytestmark = [pytest.mark.live_agents, pytest.mark.developer_home]
 
 
 @pytest.mark.skipif(

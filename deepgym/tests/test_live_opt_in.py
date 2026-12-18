@@ -105,6 +105,23 @@ def test_a_run_starts_live_tests_on_the_providers_it_names_and_on_no_other(
     }
 
 
+def test_every_live_test_runs_in_the_developers_home() -> None:
+    """A live test runs where its provider's CLI is logged in and its imported tasks are: each one
+    is marked developer_home, so none is left once those are deselected."""
+    command = [sys.executable, '-m', 'pytest', '--collect-only', '-q', '-p', 'no:cacheprovider']
+    tests = [*_LIVE_TESTS, str(_TESTS / 'agents' / 'test_live.py')]
+    env = {name: value for name, value in os.environ.items() if name != 'PYTEST_ADDOPTS'}
+    run = subprocess.run(
+        [*command, '-m', 'not developer_home', *tests],
+        cwd=_TESTS.parent,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert re.search(r'^no tests collected \([1-9]\d* deselected\)', run.stdout, re.M), run.stdout
+
+
 @pytest.fixture(scope='module', params=['', 'daytona'])
 def named(request: pytest.FixtureRequest) -> Iterator[str]:
     """The providers named by a shell that also exports a Daytona key.

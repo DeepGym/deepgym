@@ -13,7 +13,7 @@ import time
 from deepgym import Action, ComputerUseEnvironment, DeepGym
 from tests.live_providers import needs_live
 
-pytestmark = [needs_live('daytona'), needs_live('windows')]
+pytestmark = [*needs_live('daytona'), *needs_live('windows')]
 
 NOTE = 'hello from deepgym'
 VERIFIER = f"""import json, pathlib

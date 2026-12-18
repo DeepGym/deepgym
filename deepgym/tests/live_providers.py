@@ -15,7 +15,8 @@ def live(provider: str) -> bool:
     return provider in {name.strip() for name in named}
 
 
-def needs_live(provider: str) -> pytest.MarkDecorator:
-    """The mark that skips a test unless this run names *provider*."""
+def needs_live(provider: str) -> list[pytest.MarkDecorator]:
+    """The marks of a test on *provider*: it skips unless this run names the provider, and it runs
+    in the developer's HOME, where the provider's CLI is logged in (``developer_home``)."""
     reason = f'{provider} live tests run when DEEPGYM_LIVE_PROVIDERS names {provider}'
-    return pytest.mark.skipif(not live(provider), reason=reason)
+    return [pytest.mark.skipif(not live(provider), reason=reason), pytest.mark.developer_home]

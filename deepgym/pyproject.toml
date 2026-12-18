@@ -94,4 +94,7 @@ inline-quotes = "single"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["src"]
-markers = ["live_agents: explicitly opted-in provider and sandbox integration test"]
+markers = [
+    "live_agents: explicitly opted-in provider and sandbox integration test",
+    "developer_home: a live test that runs in the developer's HOME, where its logins and tasks are",
+]

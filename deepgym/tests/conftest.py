@@ -1,5 +1,6 @@
 """Shared fixtures for the DeepGym test suite."""
 
+import tests.home_guard  # noqa: F401  # isort: skip  # first: DeepGym comes in with the run's HOME
 import shlex
 import shutil
 import subprocess
@@ -20,7 +21,7 @@ from tests.http_app import App
 from tests.live_providers import live
 from tests.sdk_stubs import FAKE_KEY
 
-pytest_plugins = ['tests.host_fixtures']  # bare_host
+pytest_plugins = ['tests.host_fixtures', 'tests.home_guard']  # bare_host; the run's HOME
 
 # ---------------------------------------------------------------------------
 # Paths

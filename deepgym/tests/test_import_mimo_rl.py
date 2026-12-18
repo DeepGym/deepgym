@@ -16,6 +16,7 @@ from deepgym.exceptions import SandboxError
 from deepgym.models import Environment
 from deepgym.registry import _load_env_from_dir
 from deepgym.sandboxes.docker import DockerContainer
+from tests.home_guard import developer_home
 from tests.live_providers import live
 
 scripts_dir = Path(__file__).resolve().parent.parent / 'scripts'
@@ -66,7 +67,7 @@ def _live_ready() -> bool:
     """The run names Docker, it is up, the task is imported, and its image is already pulled."""
     if not live('docker'):
         return False
-    if not (Path.home() / '.deepgym/environments/mimo_code' / _LIVE_ID).is_dir():
+    if not (developer_home / '.deepgym/environments/mimo_code' / _LIVE_ID).is_dir():
         return False
     if not DockerContainer.available():
         return False
@@ -274,8 +275,10 @@ def test_local_mode_refuses(tmp_path: Path) -> None:
     assert (tmp_path / 'testbed' / 'calc.py').read_text().endswith('a - b\n')
 
 
-# Shares the live-container worker so the leak check in test_sandboxes_live stays exact.
+# Shares the live-container worker so the leak check in test_sandboxes_live stays exact. The task
+# was imported into the developer's ~/.deepgym.
 @pytest.mark.xdist_group('live-containers')
+@pytest.mark.developer_home
 @pytest.mark.skipif(
     not _live_ready(),
     reason='needs DEEPGYM_LIVE_PROVIDERS=docker, scripts/import_mimo_rl.py run, '

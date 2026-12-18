@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from deepgym.console import record_episode
 from deepgym.console.security import TOKEN_HEADER
 from tests.console_client import make_client
-from tests.test_console_attempts import COIN, _rows
+from tests.test_console_attempts import _rows
+from tests.test_console_tasksets import LOG
 from tests.test_console_traces import _corrupt
 from tests.test_dataset import _trace
 
@@ -62,8 +63,8 @@ def test_counts_are_per_kind_whatever_kind_is_asked(
 def test_filters_keep_the_rows_with_any_of_their_values(
     client: TestClient, rows: dict[str, str]
 ) -> None:
-    assert _listed(client, rows, environment=COIN) == ['queued', 'pasted', 'reference']
-    assert _listed(client, rows, environment=['other', COIN], verdict='pass') == [
+    assert _listed(client, rows, environment=LOG) == ['queued', 'pasted', 'reference']
+    assert _listed(client, rows, environment=['other', LOG], verdict='pass') == [
         'reference',
         't2',
     ]
@@ -102,7 +103,7 @@ def test_facets_cover_every_attempt_whatever_the_filters(
 
     assert body['total'] == 0
     assert body['facets'] == {
-        'environments': [COIN, 'other', 'write_notes'],
+        'environments': [LOG, 'other', 'write_notes'],
         'agents': ['coder', 'react-shell'],
         'models': ['m1', 'm2'],
         'verdicts': {'pass': 3, 'fail': 0, 'no_verdict': 3},

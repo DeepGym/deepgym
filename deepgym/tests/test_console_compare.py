@@ -22,6 +22,8 @@ from deepgym.traces.schema import environment_sha256
 from tests.console_client import make_client
 
 HARBOR_HELLO = Path(__file__).resolve().parent / 'fixtures' / 'harbor' / 'tasks' / 'hello'
+# The API leaves out the runs of the starter examples (fizzbuzz itself), so the groups it reads
+# are of gyms of your own, such as mine/fizzbuzz.
 
 
 def _result(score: float, **fields: object) -> RunResult:
@@ -92,10 +94,10 @@ def test_only_a_completed_run_has_a_verdict() -> None:
 
 def test_compare_round_trip(tmp_path: Path) -> None:
     store = RunStore(tmp_path / 'console.db')
-    a = _group(store, [('fizzbuzz', 0.0), ('fizzbuzz', 0.0), ('two_sum', 1.0),
-                       ('coin_change', 1.0), ('reverse_string', 1.0)])  # fmt: skip
-    b = _group(store, [('fizzbuzz', 1.0), ('fizzbuzz', 1.0), ('two_sum', 0.0),
-                       ('coin_change', 'queued'), ('word_count', 1.0)])  # fmt: skip
+    a = _group(store, [('mine/fizzbuzz', 0.0), ('mine/fizzbuzz', 0.0), ('two_sum', 1.0),
+                       ('mine/coin_change', 1.0), ('mine/reverse_string', 1.0)])  # fmt: skip
+    b = _group(store, [('mine/fizzbuzz', 1.0), ('mine/fizzbuzz', 1.0), ('two_sum', 0.0),
+                       ('mine/coin_change', 'queued'), ('word_count', 1.0)])  # fmt: skip
     client = make_client(tmp_path)  # fails the queued run as interrupted
 
     response = client.get(f'/api/runs/compare?a={a}&b={b}')
@@ -103,10 +105,11 @@ def test_compare_round_trip(tmp_path: Path) -> None:
     assert response.status_code == 200
     report = response.json()
     rows = {row['key']: row for row in report['tasks']}
-    assert (rows['fizzbuzz']['flip'], rows['fizzbuzz']['b']['attempts']) == ('improved', 2)
+    fizzbuzz = rows['mine/fizzbuzz']
+    assert (fizzbuzz['flip'], fizzbuzz['b']['attempts']) == ('improved', 2)
     assert rows['two_sum']['flip'] == 'regressed'
-    assert report['uncomparable'] == ['coin_change']
-    assert (report['only_a'], report['only_b']) == (['reverse_string'], ['word_count'])
+    assert report['uncomparable'] == ['mine/coin_change']
+    assert (report['only_a'], report['only_b']) == (['mine/reverse_string'], ['word_count'])
     assert report['b']['no_verdict'] == {'interrupted': 1}
     assert report['significance']['test'] == 'exact_stratified_permutation'
     assert (report['k_limit'], report['k_limit_tasks']) == (1, ['two_sum'])
@@ -115,17 +118,18 @@ def test_compare_round_trip(tmp_path: Path) -> None:
 
 def test_compare_flags_a_changed_environment(tmp_path: Path) -> None:
     store = RunStore(tmp_path / 'console.db')
-    a = _group(store, [('fizzbuzz', 1.0)], sha='v1')
-    b = _group(store, [('fizzbuzz', 1.0)], sha='v2')
+    a = _group(store, [('mine/fizzbuzz', 1.0)], sha='v1')
+    b = _group(store, [('mine/fizzbuzz', 1.0)], sha='v2')
 
     report = make_client(tmp_path).get(f'/api/runs/compare?a={a}&b={b}').json()
 
-    assert (report['changed'], report['compared'], report['significance']) == (['fizzbuzz'], 0,
-                                                                              None)  # fmt: skip
+    assert (report['changed'], report['compared'], report['significance']) == (
+        ['mine/fizzbuzz'], 0, None,
+    )  # fmt: skip
 
 
 def test_compare_needs_two_known_groups(tmp_path: Path) -> None:
-    group = _group(RunStore(tmp_path / 'console.db'), [('fizzbuzz', 1.0)])
+    group = _group(RunStore(tmp_path / 'console.db'), [('mine/fizzbuzz', 1.0)])
     client = make_client(tmp_path)
 
     unknown = client.get(f'/api/runs/compare?a={group}&b=nope')
@@ -151,8 +155,8 @@ def test_compare_refuses_a_bad_query_with_422(tmp_path: Path, query: str) -> Non
 def test_compare_waits_for_unfinished_groups(tmp_path: Path) -> None:
     client = make_client(tmp_path)  # started first, so it leaves these runs queued
     store = RunStore(tmp_path / 'console.db')
-    done = _group(store, [('fizzbuzz', 1.0)])
-    busy = _group(store, [('fizzbuzz', 1.0), ('two_sum', 'queued')])
+    done = _group(store, [('mine/fizzbuzz', 1.0)])
+    busy = _group(store, [('mine/fizzbuzz', 1.0), ('two_sum', 'queued')])
 
     response = client.get(f'/api/runs/compare?a={done}&b={busy}')
 
@@ -169,7 +173,7 @@ def test_compare_needs_the_launch_token(tmp_path: Path) -> None:
 
 def test_groups_lists_every_run_group_newest_first(tmp_path: Path) -> None:
     store = RunStore(tmp_path / 'console.db')
-    older = _group(store, [('two_sum', 1.0), ('fizzbuzz', 0.0), ('fizzbuzz', 'queued')])
+    older = _group(store, [('two_sum', 1.0), ('mine/fizzbuzz', 0.0), ('mine/fizzbuzz', 'queued')])
     newer = _group(store, [('acme/add, v2', 1.0)])  # a name may hold a comma and a slash
     started = {run.group_id: run.created_at for run in store.page({}, 0, None).runs}
 
@@ -188,7 +192,7 @@ def test_groups_lists_every_run_group_newest_first(tmp_path: Path) -> None:
                 'group_id': older,
                 'created_at': started[older],
                 'run_count': 3,
-                'environments': ['fizzbuzz', 'two_sum'],
+                'environments': ['mine/fizzbuzz', 'two_sum'],
             },
         ],
         'total': 2,
@@ -198,7 +202,7 @@ def test_groups_lists_every_run_group_newest_first(tmp_path: Path) -> None:
 def test_groups_order_by_start_time_then_by_insertion(tmp_path: Path) -> None:
     db = tmp_path / 'console.db'
     store = RunStore(db)
-    stored = [_group(store, [('fizzbuzz', 1.0)]) for _ in range(5)]
+    stored = [_group(store, [('mine/fizzbuzz', 1.0)]) for _ in range(5)]
     # Stored in the order a, b, c, e, d: 'a' started last, then two pairs that started together.
     with sqlite3.connect(db) as conn:
         for name, group_id, day in zip('abced', stored, ('03', '02', '02', '01', '01')):

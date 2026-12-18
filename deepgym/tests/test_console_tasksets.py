@@ -24,7 +24,7 @@ FINAL_VERIFIER = (
     'score = {"pass": 1.0, "half": 0.5}.get(out.read_text().strip() if out.exists() else "", 0.0)\n'
     'print(json.dumps({"score": score, "passed": score == 1.0}))\n'
 )
-COIN = 'coin_change'
+LOG = 'cyber/cve_2021_44228_log_triage'
 HARBOR = Path(__file__).resolve().parent / 'fixtures' / 'harbor'
 WEB = 'cyber/web_path_traversal_toy'
 
@@ -65,30 +65,30 @@ def _result(score: float, passed: bool) -> RunResult:
 @contextmanager
 def _board(root: Path) -> Iterator[tuple[TestClient, str]]:
     """A console with traces by two models, reference and pasted runs, and a task set of
-    coin_change and web_path_traversal_toy; yields the client and the task set id.
+    the log triage and web_path_traversal_toy; yields the client and the task set id.
 
-    model-a: coin_change pass (2 steps), fail, pass; web no verdict.
-    model-b: coin_change half (a 0.5 fail); web pass.
-    Runs on coin_change: a reference that passed, a pasted solution that failed without a
+    model-a: log pass (2 steps), fail, pass; web no verdict.
+    model-b: log half (a 0.5 fail); web pass.
+    Runs on the log triage: a reference that passed, a pasted solution that failed without a
     verdict, and a queued reference run. A model-a trace of another environment.
     """
     traces = root / 'traces'
     dg = DeepGym(mode='local')
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv('DEEPGYM_TRACES_DIR', str(traces))
-        _episode(dg, COIN, 'model-a', 'pass', steps=2)
-        _episode(dg, COIN, 'model-a', 'fail')
-        _episode(dg, COIN, 'model-a', 'pass')
+        _episode(dg, LOG, 'model-a', 'pass', steps=2)
+        _episode(dg, LOG, 'model-a', 'fail')
+        _episode(dg, LOG, 'model-a', 'pass')
         _episode(dg, 'web_path_traversal_toy', 'model-a', 'pass', verdict=False)
-        _episode(dg, COIN, 'model-b', 'half')
+        _episode(dg, LOG, 'model-b', 'half')
         _episode(dg, WEB, 'model-b', 'pass')
         _episode(dg, 'fizzbuzz', 'model-a', 'pass')
     with make_client(root, trace_dir=traces) as client:
         reference, pasted, _queued = RunStore(root / 'console.db').create_group(
             [
-                RunSpec(environment=COIN, solution='ref', reference=True, environment_sha256='h'),
-                RunSpec(environment=COIN, solution='mine', reference=False, environment_sha256='h'),
-                RunSpec(environment=COIN, solution='ref', reference=True, environment_sha256='h'),
+                RunSpec(environment=LOG, solution='ref', reference=True, environment_sha256='h'),
+                RunSpec(environment=LOG, solution='mine', reference=False, environment_sha256='h'),
+                RunSpec(environment=LOG, solution='ref', reference=True, environment_sha256='h'),
             ],
             'local',
             'local',
@@ -97,7 +97,7 @@ def _board(root: Path) -> Iterator[tuple[TestClient, str]]:
         store.complete(reference.id, _result(1.0, True), 5.0)
         store.fail(pasted.id, 'sandbox_error', 'sandbox vanished', 5.0)
         created = client.post(
-            '/api/tasksets', json={'name': 'Mixed', 'environments': [COIN, WEB]}
+            '/api/tasksets', json={'name': 'Mixed', 'environments': [LOG, WEB]}
         ).json()
         yield client, created['id']
 
@@ -156,12 +156,12 @@ class TestLeaderboard:
         assert totals['mean_steps'] == pytest.approx(5 / 4)
         assert [(p['k'], p['value'], p['environments']) for p in totals['pass_at']] == [
             (1, pytest.approx(2 / 3), 1),  # web has no judged attempt
-            (3, 1.0, 1),  # coin: n=3, c=2
+            (3, 1.0, 1),  # log: n=3, c=2
             (5, None, 0),
             (10, None, 0),
         ]
-        coin, web = a['environments']
-        assert (coin['environment'], web['environment']) == (COIN, WEB)
+        log, web = a['environments']
+        assert (log['environment'], web['environment']) == (LOG, WEB)
         assert (web['totals']['attempts'], web['totals']['judged']) == (1, 0)
         assert web['totals']['mean_score'] is None
 
@@ -197,24 +197,24 @@ class TestLeaderboard:
     def test_tasks_total_every_solver(self, board: tuple[TestClient, str]) -> None:
         client, taskset_id = board
 
-        coin, web = client.get(f'/api/tasksets/{taskset_id}/tasks').json()['environments']
+        log, web = client.get(f'/api/tasksets/{taskset_id}/tasks').json()['environments']
 
-        assert coin['environment'] == COIN
-        assert (coin['totals']['attempts'], coin['totals']['judged']) == (6, 5)
-        assert coin['totals']['mean_score'] == pytest.approx((1 + 0 + 1 + 0.5 + 1) / 5)
-        assert coin['pass_rate'] == pytest.approx(3 / 5)
-        assert coin['score_bins'] == [1, 0, 0, 0, 0, 1, 0, 0, 0, 3]
-        assert coin['last_attempt_at'] is not None
+        assert log['environment'] == LOG
+        assert (log['totals']['attempts'], log['totals']['judged']) == (6, 5)
+        assert log['totals']['mean_score'] == pytest.approx((1 + 0 + 1 + 0.5 + 1) / 5)
+        assert log['pass_rate'] == pytest.approx(3 / 5)
+        assert log['score_bins'] == [1, 0, 0, 0, 0, 1, 0, 0, 0, 3]
+        assert log['last_attempt_at'] is not None
         assert (web['totals']['attempts'], web['totals']['judged'], web['pass_rate']) == (2, 1, 1.0)
         assert web['score_bins'] == [0] * 9 + [1]
 
     def test_a_task_counts_its_reference_scores_apart(self, board: tuple[TestClient, str]) -> None:
         client, taskset_id = board
 
-        coin, web = client.get(f'/api/tasksets/{taskset_id}/tasks').json()['environments']
+        log, web = client.get(f'/api/tasksets/{taskset_id}/tasks').json()['environments']
 
         # One reference run finished, with full marks; the queued one is no attempt.
-        assert coin['reference_score_bins'] == [0] * 9 + [1]
+        assert log['reference_score_bins'] == [0] * 9 + [1]
         assert web['reference_score_bins'] == [0] * 10  # its pass is a model's
 
     def test_list_shows_attempts_and_best_model(self, board: tuple[TestClient, str]) -> None:
@@ -274,18 +274,18 @@ class TestStore:
     def test_create_get_update_delete(self, client: TestClient) -> None:
         created = client.post(
             '/api/tasksets',
-            json={'name': '  Coding  ', 'description': 'warm-up', 'environments': [COIN, WEB]},
+            json={'name': '  Coding  ', 'description': 'warm-up', 'environments': [LOG, WEB]},
         )
         assert created.status_code == 201
         taskset = created.json()
-        assert (taskset['name'], taskset['environments']) == ('Coding', [COIN, WEB])
+        assert (taskset['name'], taskset['environments']) == ('Coding', [LOG, WEB])
         assert client.get(f'/api/tasksets/{taskset["id"]}').json() == taskset
 
         updated = client.patch(
-            f'/api/tasksets/{taskset["id"]}', json={'environments': [WEB, COIN], 'name': None}
+            f'/api/tasksets/{taskset["id"]}', json={'environments': [WEB, LOG], 'name': None}
         ).json()
         assert (updated['name'], updated['description']) == ('Coding', 'warm-up')
-        assert updated['environments'] == [WEB, COIN]
+        assert updated['environments'] == [WEB, LOG]
         assert updated['updated_at'] > taskset['updated_at']
         assert updated['created_at'] == taskset['created_at']
 
@@ -295,9 +295,7 @@ class TestStore:
 
     def test_pages_most_recently_updated_first(self, client: TestClient) -> None:
         ids = [
-            client.post('/api/tasksets', json={'name': f's{i}', 'environments': [COIN]}).json()[
-                'id'
-            ]
+            client.post('/api/tasksets', json={'name': f's{i}', 'environments': [LOG]}).json()['id']
             for i in range(3)
         ]
         client.patch(f'/api/tasksets/{ids[0]}', json={'description': 'touched'})
@@ -314,19 +312,19 @@ class TestStore:
     @pytest.mark.parametrize(
         'body',
         [
-            {'name': '', 'environments': [COIN]},
-            {'name': '   ', 'environments': [COIN]},
+            {'name': '', 'environments': [LOG]},
+            {'name': '   ', 'environments': [LOG]},
             {'name': 'x', 'environments': []},
-            {'name': 'x', 'environments': [COIN, COIN]},
+            {'name': 'x', 'environments': [LOG, LOG]},
             {'name': 'x', 'environments': ['not_an_environment']},
-            {'environments': [COIN]},
+            {'environments': [LOG]},
         ],
     )
     def test_rejects_bad_task_sets(self, client: TestClient, body: dict) -> None:
         assert client.post('/api/tasksets', json=body).status_code == 422
 
     def test_rejects_bad_updates_and_paging(self, client: TestClient) -> None:
-        taskset = client.post('/api/tasksets', json={'name': 'x', 'environments': [COIN]}).json()
+        taskset = client.post('/api/tasksets', json={'name': 'x', 'environments': [LOG]}).json()
 
         for body in ({'name': ' '}, {'environments': []}, {'environments': ['nope']}):
             response = client.patch(f'/api/tasksets/{taskset["id"]}', json=body)

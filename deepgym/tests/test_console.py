@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from deepgym import DeepGym, registry
 from deepgym.console.db import connect
+from deepgym.console.environments import summarize
 from deepgym.console.run_store import RunStore
 from deepgym.console.schemas import RunSpec, RunSummary
 from deepgym.harbor import register_tasks
@@ -94,9 +95,16 @@ class TestEnvironments:
         assert {env.name for env in load_suite('unmeasured')} >= names
 
     def test_list_has_every_kind(self, client: TestClient) -> None:
+        entries = registry.list_environments()
+        shipped = {summarize(e, []).kind for e in entries if not registry.is_example(e)}
+        examples = {registry.entry_label(e) for e in entries if registry.is_example(e)}
+
         envs = client.get('/api/environments').json()
-        assert len(envs) >= 31
-        assert {env['kind'] for env in envs} >= {'single-turn', 'computer-use'}
+
+        # Every kind that ships outside the starter examples is listed, and no example is.
+        assert shipped >= {'single-turn', 'computer-use'} and examples
+        assert {env['kind'] for env in envs} >= shipped
+        assert not examples & {env['id'] for env in envs}
 
     @pytest.mark.parametrize(
         ('query', 'field', 'value'),
@@ -255,7 +263,8 @@ class TestRuns:
         assert {case['passed'] for case in run['result']['cases']} == {True, False}
 
     def test_small_eval_shares_a_group(self, client: TestClient) -> None:
-        body = {'environments': ['reverse_string', 'fizzbuzz']}
+        # Gyms that are no starter examples: the API never lists an example's runs.
+        body = {'environments': ['cyber/web_path_traversal_toy', 'cyber/cve_2021_44228_log_triage']}
         queued = client.post('/api/runs', json=body).json()
         assert len({run['group_id'] for run in queued}) == 1
 
@@ -263,7 +272,7 @@ class TestRuns:
             _wait_finished(client, run['id'])
         listed = client.get(f'/api/runs?group_id={queued[0]["group_id"]}').json()['runs']
 
-        assert sorted(run['environment'] for run in listed) == ['fizzbuzz', 'reverse_string']
+        assert sorted(run['environment'] for run in listed) == sorted(body['environments'])
         assert client.get('/api/runs?status=completed').json()['total'] == 2
 
     @pytest.mark.parametrize(
@@ -290,7 +299,7 @@ class TestRuns:
         assert client.get('/api/runs/nope').status_code == 404
 
     def test_every_run_is_reachable_a_page_at_a_time(self, tmp_path: Path) -> None:
-        newest_first = [run.id for run in _queue(tmp_path / 'console.db', 'fizzbuzz', 201)]
+        newest_first = [run.id for run in _queue(tmp_path / 'console.db', 'two_sum', 201)]
         client = make_client(tmp_path)
 
         everything = client.get('/api/runs').json()
@@ -366,14 +375,15 @@ class TestPageBounds:
 
 
 def _seed_runs(db: Path) -> None:
-    """Five finished runs: three in the last day, one the day before, one four days ago."""
+    """Five finished runs: three in the last day, one the day before, one four days ago. The
+    API never lists a starter example's runs: mine/fizzbuzz is a gym of your own."""
     store = RunStore(db)
     # environment, score, error_type, duration_ms, hours ago
     plan = [
-        ('fizzbuzz', 1.0, None, 100.0, 1),
-        ('fizzbuzz', 0.4, None, 300.0, 2),
+        ('mine/fizzbuzz', 1.0, None, 100.0, 1),
+        ('mine/fizzbuzz', 0.4, None, 300.0, 2),
         ('two_sum', None, 'timeout', 50.0, 3),
-        ('fizzbuzz', 1.0, None, 100.0, 30),
+        ('mine/fizzbuzz', 1.0, None, 100.0, 30),
         ('two_sum', 1.0, None, 100.0, 100),
     ]
     specs = [
@@ -427,9 +437,9 @@ class TestRunStats:
         assert stats['score_bins'] == [0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
         assert stats['error_types'] == [{'error_type': 'timeout', 'count': 1}]
         by_env = {env['environment']: env for env in stats['environments']}
-        assert by_env.keys() == {'fizzbuzz', 'two_sum'}
-        assert (by_env['fizzbuzz']['runs'], by_env['fizzbuzz']['passed']) == (2, 1)
-        assert by_env['fizzbuzz']['mean_duration_ms'] == pytest.approx(200.0)
+        assert by_env.keys() == {'mine/fizzbuzz', 'two_sum'}
+        assert (by_env['mine/fizzbuzz']['runs'], by_env['mine/fizzbuzz']['passed']) == (2, 1)
+        assert by_env['mine/fizzbuzz']['mean_duration_ms'] == pytest.approx(200.0)
         assert by_env['two_sum']['errors'] == 1
 
     def test_without_hours_covers_every_run(self, stats_client: TestClient) -> None:
@@ -438,7 +448,7 @@ class TestRunStats:
         assert stats['previous'] is None
 
     def test_filters_apply(self, stats_client: TestClient) -> None:
-        stats = stats_client.get('/api/runs/stats?hours=24&environment=fizzbuzz').json()
+        stats = stats_client.get('/api/runs/stats?hours=24&environment=mine/fizzbuzz').json()
         assert stats['current']['runs'] == 2
         assert stats['error_types'] == []
 
@@ -513,7 +523,7 @@ class TestRunStats:
     def test_group_by_provider_totals_each_provider_in_one_answer(self, tmp_path: Path) -> None:
         store = RunStore(tmp_path / 'console.db')
         spec = RunSpec(
-            environment='fizzbuzz', solution='pass', reference=True, environment_sha256='h'
+            environment='two_sum', solution='pass', reference=True, environment_sha256='h'
         )
         result = RunResult(score=1.0, passed=True, output='', stderr='', exit_code=0,
                            execution_time_ms=1.0, sandbox_id='sb')  # fmt: skip
@@ -558,7 +568,7 @@ class TestRunStats:
 
         ever = stats_client.get('/api/runs/stats?group_by=provider').json()
         day = stats_client.get('/api/runs/stats?group_by=provider&hours=24').json()
-        one = stats_client.get('/api/runs/stats?group_by=provider&environment=fizzbuzz').json()
+        one = stats_client.get('/api/runs/stats?group_by=provider&environment=mine/fizzbuzz').json()
 
         runs = [
             {row['provider']: row['runs'] for row in stats['providers']}
@@ -647,7 +657,7 @@ class TestQA:
         self, client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
-        for env, day, ok in [('fizzbuzz', 1, True), ('two_sum', 3, False), ('cyber/x', 2, True)]:
+        for env, day, ok in [('todo_list', 1, True), ('two_sum', 3, False), ('cyber/x', 2, True)]:
             checks = [
                 QACheck(name='reference_passes', status='pass', details='1.00 x3'),
                 QACheck(name='empty_fails', status='pass' if ok else 'fail', details='0.00'),
@@ -657,9 +667,9 @@ class TestQA:
         (tmp_path / 'qa' / 'broken.json').write_text('{not json')
 
         reports = client.get('/api/qa').json()
-        fizzbuzz = client.get('/api/qa?environment=fizzbuzz').json()
+        todo_list = client.get('/api/qa?environment=todo_list').json()
 
-        assert [r['environment'] for r in reports] == ['two_sum', 'cyber/x', 'fizzbuzz']
+        assert [r['environment'] for r in reports] == ['two_sum', 'cyber/x', 'todo_list']
         assert [(r['status'], r['passed']) for r in reports] == [
             ('fail', False),
             ('pass', True),
@@ -673,7 +683,7 @@ class TestQA:
             'score': None,
             'no_shortcut_control': False,
         }
-        assert [r['environment'] for r in fizzbuzz] == ['fizzbuzz']
+        assert [r['environment'] for r in todo_list] == ['todo_list']
 
     def test_sends_a_check_score_and_none_for_a_report_saved_before_scores(
         self, client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -699,7 +709,7 @@ class TestQA:
         self, client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
-        write_report(QAReport.from_run('fizzbuzz', []))
+        write_report(QAReport.from_run('todo_list', []))
 
         rules = client.get('/api/qa/rules')
         (report,) = client.get('/api/qa').json()

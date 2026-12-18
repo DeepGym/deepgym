@@ -139,7 +139,7 @@ def test_an_attempt_names_the_job_its_trace_names_and_a_solution_run_none(
     _three(db)
     nightly = _job(db, 'nightly', 't1')
     spec = RunSpec(
-        environment='coin_change', solution='print(1)', reference=True, environment_sha256='h'
+        environment='two_sum', solution='print(1)', reference=True, environment_sha256='h'
     )
     (run,) = RunStore(db).create_group([spec], 'local', 'local')
 

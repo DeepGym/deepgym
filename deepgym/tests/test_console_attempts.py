@@ -11,11 +11,9 @@ from deepgym.console.db import connect, iso_utc
 from deepgym.console.run_store import RunStore
 from deepgym.console.schemas import RunSpec
 from tests.console_client import make_client
-from tests.test_console_tasksets import _result
+from tests.test_console_tasksets import LOG, _result
 from tests.test_dataset import _trace, _unjudged
 from tests.trace_samples import STARTED
-
-COIN = 'coin_change'
 
 
 @pytest.fixture()
@@ -29,9 +27,9 @@ def client(tmp_path: Path) -> TestClient:
 
 
 def _spec(*, reference: bool) -> RunSpec:
-    """A coin_change run of its reference solution, or of a pasted one."""
+    """A run of the log triage by its reference solution, or by a pasted one."""
     return RunSpec(
-        environment=COIN, solution='print(1)', reference=reference, environment_sha256='h'
+        environment=LOG, solution='print(1)', reference=reference, environment_sha256='h'
     )
 
 
@@ -41,7 +39,7 @@ def _rows(db: Path) -> dict[str, str]:
     Oldest first: t1 (react-shell on m1, passed), t2 (coder on m2, environment ``other``,
     passed), a reference run that passed, t3 (m1, no verdict), a pasted solution that
     failed without a verdict, a reference run still queued. The runs are one group, of
-    coin_change.
+    the log triage.
     """
     for trace in (
         _trace('t1', 'a', started=1),
@@ -207,8 +205,8 @@ def test_a_solution_run_is_an_attempt_by_the_reference_or_a_pasted_solution(
             'model': None,
             'id': '["reference", null, null]',
         },
-        'environment': COIN,
-        'title': 'Coin Change',  # its registered name
+        'environment': LOG,
+        'title': 'CVE-2021-44228 Log Triage',  # its registered name
         'status': 'completed',
         'provider': 'local',
         'has_verdict': True,
@@ -233,7 +231,7 @@ def test_a_solution_run_is_an_attempt_by_the_reference_or_a_pasted_solution(
 def test_an_attempt_at_a_registered_gym_has_its_name_any_other_its_recorded_one(
     client: TestClient, db: Path
 ) -> None:
-    for trace_id, environment in (('t1', COIN), ('t2', '3c9a1e70-5f1d')):
+    for trace_id, environment in (('t1', LOG), ('t2', '3c9a1e70-5f1d')):
         record_episode(_trace(trace_id, env_name=environment), db_path=db)
     unknown = _spec(reference=False).model_copy(update={'environment': 'not_a_gym'})
     RunStore(db).create_group([_spec(reference=True), unknown], 'local', 'local')
@@ -243,9 +241,9 @@ def test_an_attempt_at_a_registered_gym_has_its_name_any_other_its_recorded_one(
     }
 
     assert titles == {
-        (COIN, 'model'): 'Coin Change',
+        (LOG, 'model'): 'CVE-2021-44228 Log Triage',
         ('3c9a1e70-5f1d', 'model'): '3c9a1e70-5f1d',
-        (COIN, 'reference'): 'Coin Change',
+        (LOG, 'reference'): 'CVE-2021-44228 Log Triage',
         ('not_a_gym', 'pasted'): 'not_a_gym',
     }
 

@@ -6,7 +6,7 @@ import importlib.resources
 import json
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from string import Template
 
@@ -146,6 +146,46 @@ def list_environments() -> list[dict]:
         difficulty, domain, family, tags.
     """
     return _read_registry()
+
+
+def is_example(entry: dict) -> bool:
+    """Whether registry *entry* is a bundled starter example (``"example": true``).
+
+    The examples stay in the library for tests, docs and the quickstart; the UI never lists
+    them.
+    """
+    return entry.get('example') is True
+
+
+def examples_among(targets: Iterable[str]) -> frozenset[str]:
+    """Those of *targets* that are a bundled starter example (:func:`is_example`).
+
+    A target is an environment name, or the absolute path of a folder, as the QA report of a
+    folder records it. Each is matched by its folder under the library's envs/: a name by the
+    folder it loads, as :func:`environment_dir` finds it, so an example's id, its folder name
+    and its path there all match; a folder path by that folder. A gym of your own in a folder
+    named as an example, registered or not, is no example. The registry is read once, for
+    every target.
+    """
+    registry = _readable_registry()
+    folders = {
+        found.resolve()
+        for entry in registry
+        if is_example(entry) and (found := _find_env_dir(entry['path'])) is not None
+    }
+    return frozenset(target for target in set(targets) if _folder_of(target, registry) in folders)
+
+
+def _folder_of(target: str, registry: list[dict]) -> Path | None:
+    """The folder *target* stands for (see :func:`examples_among`), resolved; None for a name
+    that loads no folder: one built in code, or one *registry* does not load."""
+    if Path(target).is_absolute():
+        return Path(target).resolve()
+    try:
+        found = _resolve(target, registry)
+    except ValueError:  # a path, or a name that loads no gym or several
+        return None
+    return None if found is None else found[0].resolve()
 
 
 _NESTED_SUBDIRS = ('computer_use', 'tool_use', 'multi_turn')
@@ -826,9 +866,19 @@ def registered_entry(name: str) -> dict | None:
     return None
 
 
-def _resolve(name: str) -> tuple[Path, dict | None] | None:
+def _readable_registry() -> list[dict]:
+    """The registry entries, or none when a registry file can't be read: a name is then found
+    by its folder alone."""
+    try:
+        return _read_registry()
+    except Exception:
+        return []
+
+
+def _resolve(name: str, registry: list[dict] | None = None) -> tuple[Path, dict | None] | None:
     """Find registered environment *name*: its folder and registry entry, or None for one
-    built in code (``_SPECIAL_ENV_FACTORIES``). Raises as :func:`environment_dir`."""
+    built in code (``_SPECIAL_ENV_FACTORIES``). Raises as :func:`environment_dir`. *registry*
+    is the entries to look in, read here when not given."""
     normalized_name = name.replace('\\', '/')
 
     # Reject paths that escape the registry namespace.
@@ -853,10 +903,8 @@ def _resolve(name: str) -> tuple[Path, dict | None] | None:
         return None
 
     # 1. Check registry.json for a matching path.
-    try:
-        registry = _read_registry()
-    except Exception:
-        registry = []
+    if registry is None:
+        registry = _readable_registry()
 
     benchmark_name = normalized_name.lower()
     known_benchmarks = _BENCHMARK_NAMES | {str(e.get('benchmark', '')).lower() for e in registry}

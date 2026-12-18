@@ -56,6 +56,7 @@ from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_views import TraceFiles
 from deepgym.factory.build_store import builds_dir as default_builds_dir
 from deepgym.qa.report import report_dir
+from deepgym.registry import examples_among
 from deepgym.request_errors import validation_error
 from deepgym.traces import traces_dir
 
@@ -125,7 +126,7 @@ def create_app(
     """
     if static_dir is not None:
         _check_ui_dir(static_dir)
-    run_store = RunStore(db_path)
+    run_store = RunStore(db_path, unlisted=examples_among)
     run_store.fail_unfinished()
     runner = Runner(run_store, allow_local_exec=allow_local_exec)
     job_store = JobStore(db_path)

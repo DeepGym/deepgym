@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
@@ -35,6 +35,9 @@ _SUMMARY_COLUMNS = (
 # Columns page() and stats() may filter on; keys are code-defined, values are bound parameters.
 _FILTER_COLUMNS = frozenset({'status', 'environment', 'provider', 'group_id'})
 _FINISHED = "status IN ('completed', 'failed')"
+# The runs page(), stats() and groups() hold: those of an environment the JSON array bound to
+# its one parameter leaves out.
+_LISTED = 'environment NOT IN (SELECT value FROM json_each(?))'
 # Select list of RunTotals; SUM over no rows is NULL, hence the COALESCEs. A finished run
 # without a score got no verdict: it is left out of the means (AVG skips NULL) and counted
 # in no_verdict_count, never averaged in as a 0.
@@ -55,8 +58,14 @@ _TOTALS = (
 class RunStore:
     """Runs table of the console database."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(
+        self, path: str | Path, unlisted: Callable[[list[str]], Collection[str]] = lambda _: ()
+    ) -> None:
+        """Open the runs table of the database at *path*, created if missing. *unlisted* picks,
+        from the environment names the runs hold, those whose runs page(), stats() and groups()
+        leave out (the starter examples); none by default. get() still reads any run."""
         self._path = path
+        self._unlisted = unlisted
         init_db(path)
 
     def create_group(
@@ -171,7 +180,7 @@ class RunStore:
         Returns:
             The page, with the total count of matching runs.
         """
-        where, params = _where(filters)
+        where, params = self._listed(filters)
         with connect(self._path) as conn:
             total = conn.execute(f'SELECT COUNT(*) FROM runs WHERE {where}', params).fetchone()[0]
             rows = conn.execute(
@@ -197,7 +206,7 @@ class RunStore:
             Totals, score histogram, error types and per-environment totals of the window,
             and its per-provider totals when asked for.
         """
-        where, params = _where(filters)
+        where, params = self._listed(filters)
         previous: tuple[str, list[str]] | None = None
         if hours is not None:
             start = datetime.now(timezone.utc) - timedelta(hours=hours)
@@ -255,16 +264,19 @@ class RunStore:
         Returns:
             The page, with the total count of groups.
         """
+        where, params = self._listed({})
         with connect(self._path) as conn:
-            total = conn.execute('SELECT COUNT(DISTINCT group_id) FROM runs').fetchone()[0]
+            total = conn.execute(
+                f'SELECT COUNT(DISTINCT group_id) FROM runs WHERE {where}', params
+            ).fetchone()[0]
             # The environments come back as a JSON list, never a joined string: a name may
             # hold any separator.
             rows = conn.execute(
                 'SELECT group_id, MIN(created_at) AS created_at, COUNT(*) AS run_count, '
-                'json_group_array(DISTINCT environment) AS environments FROM runs '
+                f'json_group_array(DISTINCT environment) AS environments FROM runs WHERE {where} '
                 'GROUP BY group_id ORDER BY MIN(created_at) DESC, MAX(rowid) DESC '
                 'LIMIT ? OFFSET ?',
-                (-1 if limit is None else limit, offset),  # SQLite: LIMIT -1 is none
+                (*params, -1 if limit is None else limit, offset),  # SQLite: LIMIT -1 is none
             ).fetchall()
         groups = [
             RunGroup.model_validate(
@@ -274,9 +286,17 @@ class RunStore:
         ]
         return RunGroupPage(groups=groups, total=total)
 
+    def _listed(self, filters: dict[str, str | None]) -> tuple[str, list[str]]:
+        """The WHERE clause, and its parameters, of the runs matching *filters* that the lists
+        hold: those of an environment the store's *unlisted* does not pick."""
+        with connect(self._path) as conn:
+            held = [row[0] for row in conn.execute('SELECT DISTINCT environment FROM runs')]
+        return _where(filters, self._unlisted(held))
 
-def _where(filters: dict[str, str | None]) -> tuple[str, list[str]]:
-    """Build a WHERE clause (and its parameters) matching every non-None filter.
+
+def _where(filters: dict[str, str | None], unlisted: Collection[str]) -> tuple[str, list[str]]:
+    """Build a WHERE clause (and its parameters) matching every run that matches every
+    non-None filter, but those of an environment in *unlisted*.
 
     Raises:
         ValueError: If a filter names a column runs can't be filtered by.
@@ -285,7 +305,8 @@ def _where(filters: dict[str, str | None]) -> tuple[str, list[str]]:
     unknown = active.keys() - _FILTER_COLUMNS
     if unknown:
         raise ValueError(f'Cannot filter runs by {sorted(unknown)}')
-    return ' AND '.join(f'{key} = ?' for key in active) or '1', list(active.values())
+    clauses = [_LISTED, *(f'{key} = ?' for key in active)]
+    return ' AND '.join(clauses), [json.dumps(sorted(unlisted)), *active.values()]
 
 
 def _totals(conn: sqlite3.Connection, where: str, params: Sequence[str]) -> RunTotals:

@@ -15,6 +15,7 @@ from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.registry import (
     ENTRY_FIELDS,
     entry_label,
+    is_example,
     list_environments,
     load_environment,
     registered_entry,
@@ -111,10 +112,13 @@ def list_envs(
     difficulty: str | None = None,
     kind: EnvKind | None = None,
 ) -> list[EnvironmentSummary]:
-    """List registry environments matching every given filter."""
+    """List registry environments matching every given filter, the starter examples left out
+    (:func:`~deepgym.registry.is_example`)."""
     entries = list_environments()
     names = recorded_names([entry_label(entry) for entry in entries])
-    rows = [summarize(entry, names[entry_label(entry)]) for entry in entries]
+    rows = [
+        summarize(entry, names[entry_label(entry)]) for entry in entries if not is_example(entry)
+    ]
     return [
         row
         for row in rows

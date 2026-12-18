@@ -70,8 +70,8 @@ def _logged(caplog: pytest.LogCaptureFixture, name: str) -> str:
 
 
 def _grade_or_raise(self: DeepGym, env: Environment, model_output: str) -> RunResult:
-    """Stand-in for ``dg.run``: fizzbuzz is graded with every secret, anything else raises."""
-    if env.name == 'fizzbuzz':
+    """Stand-in for ``dg.run``: two_sum is graded with every secret, anything else raises."""
+    if env.name == 'two_sum':
         return LEAKY
     raise SandboxError(RAISED)
 
@@ -87,7 +87,7 @@ def runs_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tes
 def test_runs_are_stored_and_read_redacted_with_their_solution_whole(
     runs_client: TestClient, tmp_path: Path
 ) -> None:
-    body = {'environments': ['fizzbuzz', 'coin_change'], 'solution': SOLUTION, 'mode': 'local'}
+    body = {'environments': ['two_sum', 'python_sorting'], 'solution': SOLUTION, 'mode': 'local'}
     groups = [runs_client.post('/api/runs', json=body).json() for _ in range(2)]
     runs = [_wait_finished(runs_client, run['id']) for group in groups for run in group]
 

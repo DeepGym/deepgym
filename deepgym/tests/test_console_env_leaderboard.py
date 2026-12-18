@@ -18,7 +18,7 @@ from deepgym.console.leaderboard import (
 from deepgym.console.schemas import Solver
 from deepgym.traces import TraceSummary, read_summary, write_trace
 from tests.console_client import make_client
-from tests.test_console_tasksets import COIN, WEB, _board, _episode
+from tests.test_console_tasksets import LOG, WEB, _board, _episode
 from tests.test_dataset import _trace
 
 
@@ -32,10 +32,10 @@ class TestEnvironmentLeaderboard:
     def test_rows_ranked_with_hand_computed_metrics(self, board: tuple[TestClient, str]) -> None:
         client, _ = board
 
-        data = client.get(f'/api/environments/{COIN}/leaderboard').json()
+        data = client.get(f'/api/environments/{LOG}/leaderboard').json()
 
         rows = {(row['solver']['kind'], row['solver']['model']): row for row in data['rows']}
-        # On coin_change alone model-a's 0.67 beats model-b's 0.5.
+        # On the log triage alone model-a's 0.67 beats model-b's 0.5.
         assert list(rows) == [
             ('reference', None),
             ('model', 'model-a'),
@@ -56,12 +56,12 @@ class TestEnvironmentLeaderboard:
         ]
         assert (a['environments_covered'], a['environments']) == (
             1,
-            [{'environment': COIN, 'totals': totals}],
+            [{'environment': LOG, 'totals': totals}],
         )
         pasted = rows['pasted', None]['totals']
         assert (pasted['attempts'], pasted['no_verdict'], pasted['mean_score']) == (1, 1, None)
 
-    @pytest.mark.parametrize('environment', [COIN, WEB])
+    @pytest.mark.parametrize('environment', [LOG, WEB])
     def test_rows_are_those_of_a_task_set_of_only_it(
         self, board: tuple[TestClient, str], environment: str
     ) -> None:
@@ -93,12 +93,12 @@ class TestEnvironmentLeaderboard:
         self, board: tuple[TestClient, str]
     ) -> None:
         client, _ = board
-        expected = client.get(f'/api/environments/{COIN}/leaderboard').json()
+        expected = client.get(f'/api/environments/{LOG}/leaderboard').json()
 
-        response = client.get(f'/api/environments/{COIN.upper()}/leaderboard')
+        response = client.get(f'/api/environments/{LOG.upper()}/leaderboard')
 
         # The board of the environment the detail route answers with under that name.
-        assert client.get(f'/api/environments/{COIN.upper()}').json()['id'] == COIN
+        assert client.get(f'/api/environments/{LOG.upper()}').json()['id'] == LOG
         assert expected['rows'] and (response.status_code, response.json()) == (200, expected)
 
     @pytest.mark.parametrize('name', ['no_such_env_xyz', '.hidden'])
@@ -116,7 +116,7 @@ class TestEnvironmentLeaderboard:
     def test_refuses_query_parameters(self, board: tuple[TestClient, str]) -> None:
         client, _ = board
 
-        response = client.get(f'/api/environments/{COIN}/leaderboard?variant=1')
+        response = client.get(f'/api/environments/{LOG}/leaderboard?variant=1')
 
         assert response.status_code == 422
         assert 'variant' in response.json()['detail']
@@ -174,7 +174,7 @@ def test_a_gym_outside_the_registry_has_a_leaderboard_of_its_own(
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))
     dg = DeepGym(mode='local')
     _episode(dg, 'word_stats', 'model-a', 'pass')
-    _episode(dg, COIN, 'model-b', 'pass')
+    _episode(dg, LOG, 'model-b', 'pass')
 
     with make_client(tmp_path, trace_dir=tmp_path / 'traces') as client:
         detail = client.get('/api/environments/word_stats')
@@ -194,11 +194,11 @@ def test_an_environment_board_counts_the_trace_files_it_could_not_read(
 ) -> None:
     traces = tmp_path / 'traces'
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(traces))
-    _episode(DeepGym(mode='local'), COIN, 'model-a', 'pass')
+    _episode(DeepGym(mode='local'), LOG, 'model-a', 'pass')
     (traces / 'broken.jsonl').write_text('{"event": "start", "trace_id": "x"}\n', encoding='utf-8')
 
     with make_client(tmp_path, trace_dir=traces) as client:
-        data = client.get(f'/api/environments/{COIN}/leaderboard').json()
+        data = client.get(f'/api/environments/{LOG}/leaderboard').json()
 
     assert [row['solver']['model'] for row in data['rows']] == ['model-a']
     assert data['unreadable_traces'] == 1

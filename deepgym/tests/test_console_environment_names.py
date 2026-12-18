@@ -29,7 +29,7 @@ def test_an_environment_lists_the_names_records_use_for_it(client: TestClient) -
 
     # A run or a job names an environment by its id, a trace by the name it loads with.
     assert listed[nested] == [nested, registry.load_environment(nested).name]
-    assert listed['coin_change'] == ['coin_change']  # its id is its folder
+    assert listed['todo_list'] == ['todo_list']  # its id is its folder
     assert detail['recorded_names'] == listed[nested]
 
 
@@ -90,13 +90,13 @@ def test_a_folder_two_environments_share_names_neither(client: TestClient, tmp_p
 
 
 def test_a_folder_that_is_another_id_names_that_one(client: TestClient, tmp_path: Path) -> None:
-    env_dir = tmp_path / 'other' / 'coin_change'
+    env_dir = tmp_path / 'other' / 'todo_list'
     env_dir.mkdir(parents=True)
     registry.register_benchmark('other', [env_dir], {})
 
     listed = _recorded_names(client)
 
-    # An id always names its own environment, so a record that says coin_change is read
+    # An id always names its own environment, so a record that says todo_list is read
     # as the one with that id.
-    assert listed['coin_change'] == ['coin_change']
-    assert listed['other/coin_change'] == ['other/coin_change']
+    assert listed['todo_list'] == ['todo_list']
+    assert listed['other/todo_list'] == ['other/todo_list']

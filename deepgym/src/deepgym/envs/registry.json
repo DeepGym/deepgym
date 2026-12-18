@@ -8,6 +8,7 @@
             "difficulty": "easy",
             "domain": "coding",
             "family": "array-string",
+            "example": true,
             "tags": ["string", "array", "basics"]
         },
         {
@@ -17,6 +18,7 @@
             "difficulty": "easy",
             "domain": "coding",
             "family": "array-string",
+            "example": true,
             "tags": ["string", "two-pointers", "basics"]
         },
         {
@@ -26,6 +28,7 @@
             "difficulty": "easy",
             "domain": "coding",
             "family": "array-string",
+            "example": true,
             "tags": ["string", "hash-map", "sorting"]
         },
         {
@@ -35,6 +38,7 @@
             "difficulty": "medium",
             "domain": "coding",
             "family": "array-string",
+            "example": true,
             "tags": ["array", "dynamic-programming", "kadane"]
         },
         {
@@ -44,6 +48,7 @@
             "difficulty": "easy",
             "domain": "coding",
             "family": "array-string",
+            "example": true,
             "tags": ["array", "math"]
         },
         {
@@ -53,6 +58,7 @@
             "difficulty": "easy",
             "domain": "coding",
             "family": "array-string",
+            "example": true,
             "tags": ["array", "two-pointers"]
         },
         {
@@ -62,6 +68,7 @@
             "difficulty": "easy",
             "domain": "coding",
             "family": "array-string",
+            "example": true,
             "tags": ["string", "stack"]
         },
         {
@@ -71,6 +78,7 @@
             "difficulty": "medium",
             "domain": "coding",
             "family": "hash-map-search",
+            "example": true,
             "tags": ["hash-map", "string", "sorting"]
         },
         {
@@ -80,6 +88,7 @@
             "difficulty": "medium",
             "domain": "coding",
             "family": "hash-map-search",
+            "example": true,
             "tags": ["hash-map", "union-find", "array"]
         },
         {
@@ -89,6 +98,7 @@
             "difficulty": "medium",
             "domain": "coding",
             "family": "hash-map-search",
+            "example": true,
             "tags": ["hash-map", "heap", "sorting"]
         },
         {
@@ -98,6 +108,7 @@
             "difficulty": "easy",
             "domain": "coding",
             "family": "dynamic-programming",
+            "example": true,
             "tags": ["dynamic-programming", "math", "fibonacci"]
         },
         {
@@ -107,6 +118,7 @@
             "difficulty": "medium",
             "domain": "coding",
             "family": "dynamic-programming",
+            "example": true,
             "tags": ["dynamic-programming", "bfs"]
         },
         {
@@ -116,6 +128,7 @@
             "difficulty": "medium",
             "domain": "coding",
             "family": "dynamic-programming",
+            "example": true,
             "tags": ["dynamic-programming", "string"]
         },
         {
@@ -125,6 +138,7 @@
             "difficulty": "medium",
             "domain": "coding",
             "family": "dynamic-programming",
+            "example": true,
             "tags": ["dynamic-programming", "array"]
         },
         {
@@ -134,6 +148,7 @@
             "difficulty": "easy",
             "domain": "coding",
             "family": "graph-tree",
+            "example": true,
             "tags": ["binary-search", "array"]
         },
         {
@@ -143,6 +158,7 @@
             "difficulty": "medium",
             "domain": "coding",
             "family": "graph-tree",
+            "example": true,
             "tags": ["array", "sorting", "intervals"]
         },
         {
@@ -152,6 +168,7 @@
             "difficulty": "medium",
             "domain": "coding",
             "family": "graph-tree",
+            "example": true,
             "tags": ["tree", "bfs", "binary-tree"]
         },
         {
@@ -161,6 +178,7 @@
             "difficulty": "easy",
             "domain": "coding",
             "family": "practical-applied",
+            "example": true,
             "tags": ["basics", "string", "modular-arithmetic"]
         },
         {
@@ -170,6 +188,7 @@
             "difficulty": "easy",
             "domain": "coding",
             "family": "practical-applied",
+            "example": true,
             "tags": ["string", "math", "hash-map"]
         },
         {
@@ -179,6 +198,7 @@
             "difficulty": "medium",
             "domain": "coding",
             "family": "practical-applied",
+            "example": true,
             "tags": ["matrix", "array", "simulation"]
         },
         {
@@ -189,6 +209,7 @@
             "difficulty": "easy",
             "domain": "filesystem",
             "family": "filesystem-cli",
+            "example": true,
             "tags": ["filesystem", "directories", "organization"]
         },
         {
@@ -199,6 +220,7 @@
             "difficulty": "easy",
             "domain": "cli",
             "family": "filesystem-cli",
+            "example": true,
             "tags": ["git", "cli", "version-control"]
         },
         {
@@ -209,6 +231,7 @@
             "difficulty": "easy",
             "domain": "api",
             "family": "tool-use",
+            "example": true,
             "tags": ["http", "json", "api", "requests"]
         },
         {
@@ -219,6 +242,7 @@
             "difficulty": "easy",
             "domain": "data",
             "family": "tool-use",
+            "example": true,
             "tags": ["csv", "data", "filtering", "pipeline"]
         },
         {

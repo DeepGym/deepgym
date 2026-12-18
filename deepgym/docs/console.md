@@ -18,7 +18,14 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
 
 - **Environments:** search and filter the registry; open one to read its task, verifier,
   reference solution and metadata. A gym folder of your own is listed once
-  `deepgym register FOLDER` has registered it, as `local/<folder name>`.
+  `deepgym register FOLDER` has registered it, as `local/<folder name>`. The starter
+  examples the library ships (the coding puzzles and small demos its registry marks
+  `"example": true`) are not listed here, in a count or in any picker; they stay in the
+  library for tests, docs and the quickstart, and a link to one still opens it. A record
+  is an example's when its name loads the example's folder under the library's `envs/`
+  (its id, its folder name or its path there) or, for the QA report of a folder
+  (`deepgym qa FOLDER`), when that folder is the example's own. So a gym of your own in a
+  folder named as an example is still shown.
   `GET /api/environments/{id}` also returns the hashes of
   its files as they are now: `environment_sha256`, `task_sha256`, `verifier_sha256`,
   `step_verifier_sha256` and `reference_sha256`, the values a trace of that environment
@@ -57,7 +64,9 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   whose metrics nest too deeply to redact is stored without them. The server's log shows a
   failed run's error as it is stored. Runs an older version stored keep what it stored. The
   solution is kept whole, as a trace keeps the code it graded, so the run page's Run again
-  runs the same code.
+  runs the same code. The lists, stats, groups and comparisons leave out the runs of the
+  starter examples, as the environment list leaves the examples out; `GET /api/runs/{id}`
+  still reads one.
   `GET /api/runs/groups` lists the run groups, newest first, so that two can be picked
   to compare: each with its `group_id`, `created_at` (when it was started), `run_count`
   and `environments` (each name once, sorted). It pages as `GET /api/runs` does, with
@@ -215,6 +224,8 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   build. Each report in `GET /api/qa` carries the version it was written under as
   `rules_version`, null if it has none. A report whose version is not the build's was
   written under other rules; see [approvals](authoring/approvals.md) for what that means.
+  `GET /api/qa` leaves out the reports of the starter examples, as the environment list
+  leaves them out.
 
 Pages explain the names records carry with the words of `GET /api/glossary`, which reads
 the library's own constants, so the UI keeps no copy of them:

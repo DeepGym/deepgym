@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from deepgym.console.deps import QADirDep
 from deepgym.console.schemas import QARules
 from deepgym.qa.report import QA_RULES_VERSION, QAReport
+from deepgym.registry import examples_among
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +33,14 @@ def load_reports(qa_dir: Path) -> list[QAReport]:
 
 @router.get('', response_model=list[QAReport])
 def list_reports(qa_dir: QADirDep, environment: str | None = None) -> list[QAReport]:
-    """List QA reports, newest first, optionally for one environment."""
-    return [r for r in load_reports(qa_dir) if environment in (None, r.environment)]
+    """List QA reports, newest first, optionally for one environment. A starter example's are
+    left out, as the environment list leaves the example out."""
+    reports = [r for r in load_reports(qa_dir) if environment in (None, r.environment)]
+    # What each report tested: a folder's report keeps its folder, as `deepgym qa FOLDER` names
+    # it after the folder alone; a registered gym's, its name.
+    tested = [r.folder or r.environment for r in reports]
+    examples = examples_among(tested)
+    return [r for r, target in zip(reports, tested) if target not in examples]
 
 
 @router.get('/rules', response_model=QARules)

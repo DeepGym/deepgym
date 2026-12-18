@@ -360,12 +360,22 @@ def test_cli_failure_preserves_observed_version_in_persisted_trace(tmp_path: Pat
     assert restored.provenance.agent.version == SUPPORTED_CLIS['openai'].version
 
 
-def test_cli_failure_records_the_single_applied_action(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    'failure',
+    [
+        SandboxError('fixture supervision failure'),
+        CliExecutionError('fixture cleanup failed', None),
+    ],
+    ids=['supervision', 'cleanup'],
+)
+def test_cli_failure_records_the_single_applied_action(
+    tmp_path: Path, failure: SandboxError
+) -> None:
     backend = RecordedBackend()
-    backend.failure = SandboxError('fixture supervision failure')
+    backend.failure = failure
     with make_trace(tmp_path / 'failed.jsonl', backend) as traced:
         traced.start()
-        with pytest.raises(SandboxError, match='fixture supervision failure'):
+        with pytest.raises(type(failure), match=str(failure)):
             traced.run_cli(request(), lambda _: None)
         assert traced.done
     restored = load_trace(traced.path)
@@ -373,7 +383,8 @@ def test_cli_failure_records_the_single_applied_action(tmp_path: Path) -> None:
     assert restored.steps[0].applied
     assert restored.steps[0].action.action_type == 'cli'
     assert restored.steps[0].action.events == backend.result.events
-    assert restored.steps[0].error == 'SandboxError: fixture supervision failure'
+    assert restored.steps[0].error == f'{type(failure).__name__}: {failure}'
+    assert restored.error == restored.steps[0].error  # what ended the episode
 
 
 def test_cli_capture_rejects_unstarted_and_scored_sessions(tmp_path: Path) -> None:

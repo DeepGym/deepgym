@@ -458,6 +458,8 @@ class TracedSession:
                         duration_ms=_elapsed_ms(start),
                     )
                 )
+                if self._session.done:  # the failure ended the episode: the trace says so
+                    self._error = _describe(exc)
                 raise
             record['action'] = trajectory.steps[-1][1].model_copy(deep=True)
             if trajectory.harbor != self._provenance.harbor:

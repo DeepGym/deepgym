@@ -912,10 +912,11 @@ class TestCapture:
                 tr.step(Action(action_type='code', content='print(1)'), _reply('print(1)'))
             tr.step(Action(action_type='done'), _reply('done'))
 
-        rejected, done = load_trace(tr.path).steps
+        trace = load_trace(tr.path)
+        rejected, done = trace.steps
         assert rejected.observation is None and rejected.error.startswith('ActionError')
         assert (rejected.index, done.index) == (1, 2)
-        assert done.error is None
+        assert done.error is None and trace.error is None  # the episode went on
 
     def test_failing_step_verifier_is_recorded(self, dg: DeepGym) -> None:
         env = WRITE_ENV.model_copy(update={'step_verifier_code': 'print("not a score")'})
@@ -1184,6 +1185,7 @@ class TestCapture:
         assert step.applied and step.observation is None
         assert (step.reward, step.step_verifier) == (None, None)
         assert step.error == 'SandboxError: screenshot failed'
+        assert trace.error == step.error  # what ended the episode, a bash step
         assert trace.to_trajectory() == trajectory  # replay keeps the action it can't show
 
     def test_an_interrupted_step_stays_in_the_trace(self, tmp_path: Path) -> None:

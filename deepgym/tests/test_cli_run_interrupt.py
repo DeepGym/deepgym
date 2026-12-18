@@ -2,11 +2,12 @@
 
 import asyncio
 import logging
+import shlex
 from typing import Literal
 
 import pytest
 
-from deepgym import cli_runtime, json_redaction
+from deepgym import cli_relay_retry, cli_runtime, json_redaction
 from deepgym.agents.base import Budget, play_episode
 from deepgym.agents.cli import ClaudeCodeAgent
 from deepgym.exceptions import SandboxExpiredError
@@ -118,6 +119,29 @@ def test_an_interrupt_logs_the_cleanup_steps_that_failed(
 
     assert caplog.messages == logged
     assert not session.score().has_verdict
+
+
+def test_an_interrupted_run_sends_its_cleanup_poll_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(cli_relay_retry, 'RETRY_S', 1)  # a poll sent again fails in a second
+    backend = SandboxBackend(FakeSandbox(False, [_USERS]))
+    answered, polls = backend.exec_trusted, []
+
+    def execute(command: str, timeout: int) -> ExecResult:
+        if shlex.quote(cli_runtime._POLL) not in command:
+            return answered(command, timeout)
+        polls.append(command)
+        if len(polls) == 1:
+            raise KeyboardInterrupt
+        raise ConnectionError('network is down')  # only for the polls: the stop request lands
+
+    monkeypatch.setattr(backend, 'exec_trusted', execute)
+    with caplog.at_level(logging.WARNING), pytest.raises(KeyboardInterrupt):
+        _session(backend).run_cli(request(timeout=None), lambda event: None)
+
+    assert caplog.messages == [f'Interrupted CLI run on fake: {TRANSPORT}']
+    assert len(polls) == 2  # the poll the interrupt stopped, then the cleanup's, once
 
 
 @pytest.mark.parametrize(

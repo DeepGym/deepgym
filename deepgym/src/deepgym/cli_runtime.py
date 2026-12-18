@@ -286,7 +286,10 @@ def execute_cli(
             A scored :class:`CliExecutionError` for a status the supervisor never writes, a
             poll the host cannot read or a version error once the policy may be why, and a
             ``provider_error`` stop unless the run has no deadline and the host's own clocks
-            show it was asleep that long, just before (:data:`_WOKE_WITHIN_S`).
+            show it was asleep that long, just before (:data:`_WOKE_WITHIN_S`). Once the run is
+            due to stop, at its deadline or a budget, its supervisor has 20 s to stop the CLI:
+            a scored :class:`SandboxError` if the host's polls show it did not, and no verdict
+            if the sandbox provider lost one of them, which is not sent again then.
         ValueError: If the request changed since it was made and no longer passes
             :meth:`CliRequest.check_credentials`; nothing is staged then.
     """
@@ -385,8 +388,11 @@ def execute_cli(
             if reason is None and time.monotonic() >= deadline:
                 reason = 'time_budget'
                 _request_stop(backend, directory, reason)
+            resend_until = deadline if reason is None else -math.inf  # see Raises
             try:
-                packet = _poll(backend, directory, offset, forwarder.part() if forwarder else '')
+                packet = _poll(
+                    backend, directory, offset, forwarder.part() if forwarder else '', resend_until
+                )
             except ValueError as exc:  # no poll prints that (see _poll)
                 if acted():
                     raise CliExecutionError(_MALFORMED, None) from exc
@@ -492,7 +498,7 @@ def execute_cli(
             try:
                 _request_stop(backend, directory, 'cancelled')
                 for _ in range(100):
-                    packet = _poll(backend, directory, offset)
+                    packet = _poll(backend, directory, offset, '', -math.inf)  # sent once
                     # A supervisor that is gone has nothing left to acknowledge.
                     if packet['status'] is not None or not packet['alive']:
                         break
@@ -521,7 +527,11 @@ def execute_cli(
                 # What ended the run stays the cause: it, not the cleanup, decides the verdict.
                 # A run that ended as it should is decided by the first cleanup that failed,
                 # so a provider outage there has no verdict (see Session.finalize_cli).
-                raise CliExecutionError(summary, (status or {}).get('cli_version')) from (
+                # The ending's own text comes first: a cleanup that failed in the same outage
+                # must not hide it.
+                said = str(ended or '')
+                message = f'{said}\n{summary}' if said else summary
+                raise CliExecutionError(message, (status or {}).get('cli_version')) from (
                     ended or next(iter(failures.values()))
                 )
         finally:
@@ -634,11 +644,20 @@ def _request_stop(backend: SandboxBackend, directory: str, reason: str) -> None:
     _checked(backend, f'python3 -I -c {shlex.quote(script)}')
 
 
-def _poll(backend: SandboxBackend, directory: str, offset: int, relay: str = '') -> dict:
+def _poll(
+    backend: SandboxBackend,
+    directory: str,
+    offset: int,
+    relay: str = '',
+    resend_until: float = math.inf,
+) -> dict:
     """Read the run's state and output from *offset*, and run *relay*, the host relay's part
     of the poll (:meth:`~deepgym.cli_relay.Forwarder.part`): what it prints is ``relay``. A
-    poll with that part, which can run twice, is sent again if the sandbox provider loses it
-    (see :func:`~deepgym.cli_relay_retry.again`).
+    poll, with that part or without, does the same when it runs twice, so one the sandbox
+    provider loses is sent again, though not after *resend_until* (see
+    :func:`~deepgym.cli_relay_retry.again`). A run due to stop sends it once, and so does the
+    cleanup of a run that did not finish, as every other call, so a run stopped with Ctrl-C,
+    say, ends at once.
 
     Raises:
         ValueError: If what came back is not what :data:`_POLL` and *relay* print: a line of
@@ -647,7 +666,7 @@ def _poll(backend: SandboxBackend, directory: str, offset: int, relay: str = '')
     """
     command = f'python3 -I -c {shlex.quote(_POLL + relay)} {shlex.quote(directory)} {offset}'
     poll = functools.partial(_checked, backend, command)
-    state, *part = (again('the poll', poll) if relay else poll()).splitlines()
+    state, *part = again('the poll', poll, until=resend_until).splitlines()
     read = whole_characters(read_json(state), state)  # a status text can hold half a character
     if not (isinstance(read, dict) and read.keys() == _PACKET and isinstance(read['data'], str)):
         raise ValueError('A CLI supervisor poll printed no packet')

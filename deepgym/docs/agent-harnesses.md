@@ -169,6 +169,15 @@ With no budget, these still end or hold a run:
   then removes a sandbox that was left behind.
 - A CLI that prints more than 256 MiB stops as `output_limit` and is graded with
   `truncated` set.
+- The host polls the sandbox for the CLI's output and status 0.1 s after each poll ends, so
+  an hour-long run sends thousands of polls. A poll does the same when it runs twice, so
+  one the sandbox provider lost in transport is sent again, for up to 60 seconds, with one
+  warning in the log; when that runs out, the run has no verdict and its error names the
+  60 seconds. A run due to stop, at its deadline or a budget, sends each poll once: its
+  supervisor then has 20 seconds to stop the CLI, and one that does not is a judged 0. The
+  host cannot tell a lost poll from a supervisor that hangs, so a poll lost then ends the
+  run with no verdict. The cleanup of a run that did not finish (one stopped with Ctrl-C,
+  say) sends each call once.
 - A CLI run with no deadline stops as `provider_error` once the host has not polled the
   sandbox for two minutes. It has no verdict only if the host's own clocks show it slept at
   least 115 s between one poll and the next (a laptop that went to sleep, say), its wall

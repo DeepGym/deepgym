@@ -127,6 +127,11 @@ in the trace depends on the agent:
   only request failed has a null cost in both). And an incomplete CLI run keeps its
   partial CLI cost in `AgentResult.cost`, labelled incomplete, while the trace's cost
   total is null.
+- **What ended the episode early:** `trace.error`, the `end` event's `error`, is the error
+  of a step that failed and so ended the episode (a sandbox the provider lost, say, with
+  the provider's own text), of a `start()`, `finalize_cli()` or `score()` that failed, or
+  of the code in the `with` block that raised. It is null when nothing did; a rejected
+  action does not end the episode.
 - **Every result of `score()`:** the last is the verdict, with `has_verdict`, and earlier
   ones stay in `prior_results`. A trace holds their texts redacted (see
   [Credentials in traces](#credentials-in-traces)); scores are kept as graded.

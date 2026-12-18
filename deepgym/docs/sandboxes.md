@@ -79,9 +79,11 @@ or the template an environment's `image` names (below).
   What the command printed comes from a copy it keeps in the sandbox.
 - A command is sent again only if E2B never took the connection. If E2B may have started
   it, DeepGym looks for it among the processes E2B reports running, and if it is not
-  there, the run ends with no verdict. The one exception is a command of the
-  [host relay](agent-harnesses.md#with-the-host-relay), which does the same when it runs
-  twice: one that E2B lost is sent again for up to 60 seconds.
+  there, the run ends with no verdict. The exceptions are the polls a
+  [CLI agent](agent-harnesses.md)'s host sends while the CLI runs and the commands of the
+  [host relay](agent-harnesses.md#with-the-host-relay), which do the same when they run
+  twice: one that E2B lost is sent again for up to 60 seconds, a poll only until the run
+  is due to stop.
 - DeepGym keeps trying for up to 10 minutes while E2B gives no news of the command. After
   that the run ends with no verdict and a "not reachable" error that names the 10
   minutes. If E2B's API reports the sandbox gone or paused first, the run ends as a

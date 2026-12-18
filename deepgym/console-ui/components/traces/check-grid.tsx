@@ -5,6 +5,7 @@ import { PassBadge } from '@/components/ui/status-badge';
 import { formatDuration, formatScore } from '@/lib/format';
 import { reportedMs } from '@/lib/timing';
 import type { CaseResult } from '@/lib/types';
+import { caseReason } from '@/lib/verdict';
 import { cx } from '@/utils/cx';
 import { ExpandableText } from './expandable-text';
 import { INSET } from './styles';
@@ -106,6 +107,28 @@ export function CheckGrid({ cases }: { cases: CaseResult[] }) {
         </section>
       )}
     </div>
+  );
+}
+
+/**
+ * Each failed check in plain words: its name, then what it expected and what came back, or its
+ * error. A long one wraps, whole, since a phone has no hover to read a cut line by; a very long
+ * one folds with a button that shows all of it.
+ */
+export function FailedChecks({ cases }: { cases: CaseResult[] }) {
+  return (
+    <ul aria-label="Failed checks" className="flex flex-col gap-1">
+      {checksOf(cases)
+        .filter(({ item }) => !item.passed)
+        .map(({ item, place, name }) => {
+          const reason = caseReason(item);
+          return (
+            <li key={place}>
+              <ExpandableText text={reason ? `${name}: ${reason}` : name} />
+            </li>
+          );
+        })}
+    </ul>
   );
 }
 

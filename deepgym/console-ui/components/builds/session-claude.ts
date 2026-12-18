@@ -1,7 +1,7 @@
 /** Claude Code's stream-json events, read into the rows of a session. */
 
+import { count, type Fields, fields, list, text, without } from '@/lib/json-fields';
 import type { JsonValue } from '@/lib/types';
-import { count, type Fields, fields, list, text, without } from './json-fields';
 import type { Replacement, Session, SessionEvent } from './session-types';
 
 /** The tools that edit a file, as `cli_writes` in scanners/writes.py reads them. */

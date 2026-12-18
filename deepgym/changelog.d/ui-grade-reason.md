@@ -1,0 +1,3 @@
+### Changed
+
+- The Grade tab of a failed run says why first: "Why it failed: 2 of 5 checks failed", then each failed check in plain words, such as `Due date (r3): expected 2026-01-15, got 2026-01-05`. A verifier that reports no checks of its own is read for a list of them in a JSON object, when the object is all of its stderr (where a Harbor task's `test.sh` prints) or its details, or a whole line of either. The list is objects that each say whether they passed, by `passed`, `correct`, `ok` or the like, at the object's top or nested in it. A list printed bare, in no object, is not read. The tab says when the checks were read from what the verifier printed. Before, that list showed only as raw verifier output.

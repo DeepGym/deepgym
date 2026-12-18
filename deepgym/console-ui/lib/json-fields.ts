@@ -1,4 +1,4 @@
-/** Reading a JSON event without trusting its shape: each reader gives null for a value of another kind. */
+/** Reading JSON without trusting its shape: each reader gives null for a value of another kind. */
 
 import type { JsonValue } from '@/lib/types';
 

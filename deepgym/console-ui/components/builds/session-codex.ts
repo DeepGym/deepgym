@@ -1,7 +1,7 @@
 /** Codex's exec --json events, read into the rows of a session. */
 
+import { count, type Fields, fields, list, text, without } from '@/lib/json-fields';
 import type { JsonValue } from '@/lib/types';
-import { count, type Fields, fields, list, text, without } from './json-fields';
 import type { CallStatus, FileChange, Session, SessionEvent } from './session-types';
 
 const STATUS = new Map<string, CallStatus>([

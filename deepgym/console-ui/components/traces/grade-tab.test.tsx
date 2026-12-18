@@ -7,6 +7,10 @@ import { GradeTab } from './grade-tab';
 
 afterEach(cleanup);
 
+/** The failed checks the tab says why the run failed with, each in its own item. */
+const failedLines = () =>
+  [...document.querySelectorAll('ul[aria-label="Failed checks"] li')].map((item) => item.textContent);
+
 /** Whether a chip or label on the page reads exactly `word`. */
 const says = (word: string) =>
   [...document.querySelectorAll('span')].some((item) => item.textContent?.trim() === word);
@@ -66,7 +70,9 @@ test('a judged trace shows its verdict and score, then every check, the componen
 
   expect(says('fail')).toBe(true);
   expect(says('0.50')).toBe(true);
-  expect(pageText()).toContain('Checks: 1 of 3 failed');
+  // A run that failed says why first: the checks that failed, each in a line.
+  expect(pageText()).toContain('Why it failed: 1 of 3 checks failed');
+  expect(failedLines()).toEqual(['row_added']);
   expect(checkCells().map((item) => item.textContent)).toEqual([
     'failrow_added',
     'passtitle_set',
@@ -81,6 +87,72 @@ test('a judged trace shows its verdict and score, then every check, the componen
   expect(document.querySelector('ul[aria-label="Checks"]')?.nextElementSibling?.textContent).toContain(
     'Expectednot reported',
   );
+});
+
+test('a failed run whose verifier only printed its checks says why from them, and where they came from', async () => {
+  const trace = detail('printed', { score: 0.33, passed: false });
+  const details = [
+    { id: 'r2', label: 'Due date', expected: '2026-01-02', given: '2026-01-03', correct: false },
+    { id: 'r4', label: 'Customer', expected: 'Acme', given: 'Acme', correct: true },
+    { id: 'r5', label: 'Total', expected: '12.50', given: '', correct: false },
+  ];
+  trace.trace.result = result({
+    score: 0.33,
+    passed: false,
+    stderr: JSON.stringify({ reward: 0.33, details }),
+  });
+  await render(<GradeTab detail={trace} onSelect={() => {}} />);
+
+  expect(pageText()).toContain('Why it failed: 2 of 3 checks failed');
+  expect(failedLines()).toEqual([
+    'Due date (r2): expected 2026-01-02, got 2026-01-03',
+    'Total (r5): expected 12.50, got nothing',
+  ]);
+  expect(checkCells()).toHaveLength(3);
+  expect(pageText()).toContain('Read from what the verifier printed: it reported no checks of its own.');
+
+  // A run that passed lists its checks under their usual title, and none it printed is called its own.
+  const passed = detail('passed');
+  passed.trace.result = result({ cases: [check('title_set', true), check('row_added', false)] });
+  cleanup();
+  await render(<GradeTab detail={passed} onSelect={() => {}} />);
+  expect(pageText()).toContain('Checks: 1 of 2 failed');
+  expect(pageText()).not.toContain('Why it failed');
+  expect(pageText()).not.toContain('Read from what the verifier printed');
+});
+
+test('a long failed check shows whole, wrapped, and a very long one folds: no line is cut or left to hover', async () => {
+  const trace = detail('long', { score: 0, passed: false });
+  const items = (price: string) =>
+    Array.from({ length: 30 }, (_, at) => `item ${at + 1} at ${price}`).join(', ');
+  const details = [
+    { label: 'Total', expected: items('12.50'), given: items('12.05'), correct: false },
+    { label: 'Notes', expected: 'n'.repeat(1600), given: '', correct: false },
+  ];
+  trace.trace.result = result({ score: 0, passed: false, stderr: JSON.stringify({ details }) });
+  await render(<GradeTab detail={trace} onSelect={() => {}} />);
+
+  const list = document.querySelector('ul[aria-label="Failed checks"]');
+  // A phone has no hover, so nothing in a line is cut by its width or kept for a tooltip.
+  expect(list?.querySelectorAll('.truncate, [title]')).toHaveLength(0);
+  // Both values whole, each hundreds of characters long.
+  expect(failedLines()[0]).toBe(`Total: expected ${items('12.50')}, got ${items('12.05')}`);
+  // One longer than the tab shows at once folds, with a button that shows all of it.
+  expect(list?.querySelector('button')?.textContent).toBe('Show all 1,629 characters');
+});
+
+test('a failed check that errored says its error after its name', async () => {
+  const trace = detail('errored', { score: 0, passed: false });
+  trace.trace.result = result({
+    score: 0,
+    passed: false,
+    cases: [
+      check('saved_to_disk', false, { error: 'PermissionError: notes/out.txt', expected_summary: 'a file' }),
+    ],
+  });
+  await render(<GradeTab detail={trace} onSelect={() => {}} />);
+
+  expect(failedLines()).toEqual(['saved_to_disk: PermissionError: notes/out.txt']);
 });
 
 test('a truncated episode names every limit that can have ended it, and a whole one says nothing', async () => {

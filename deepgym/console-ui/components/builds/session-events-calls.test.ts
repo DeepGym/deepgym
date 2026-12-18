@@ -1,8 +1,8 @@
 /** A tool call folded into a row: its answer, its status and every field it was given, in both CLIs. */
 
 import { expect, test } from 'bun:test';
+import type { Fields } from '@/lib/json-fields';
 import type { JsonValue } from '@/lib/types';
-import type { Fields } from './json-fields';
 import { answered, called } from './samples/events';
 import { sessionEvents } from './session-events';
 

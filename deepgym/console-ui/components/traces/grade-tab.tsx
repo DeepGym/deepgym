@@ -2,8 +2,10 @@
 
 import { Notice } from '@/components/ui/notice';
 import { JudgedScore, VerdictBadge } from '@/components/ui/status-badge';
+import { formatCount, plural } from '@/lib/format';
+import { gradeChecks } from '@/lib/grade-checks';
 import type { TraceDetail } from '@/lib/types';
-import { CheckGrid } from './check-grid';
+import { CheckGrid, FailedChecks } from './check-grid';
 import { ExpandableText } from './expandable-text';
 import { QAPanel } from './qa-panel';
 import { RewardInset } from './reward-inset';
@@ -35,6 +37,13 @@ function PriorGrades({ detail }: { detail: TraceDetail }) {
   );
 }
 
+/** The title of the checks: why the run failed when it did and checks failed, else how they went. */
+function checksTitle(failed: number, total: number, why: boolean): string {
+  if (why) return `Why it failed: ${formatCount(failed)} of ${plural(total, 'check')} failed`;
+  if (failed === 0) return `Checks: all ${formatCount(total)} passed`;
+  return `Checks: ${formatCount(failed)} of ${formatCount(total)} failed`;
+}
+
 interface GradeTabProps {
   detail: TraceDetail;
   /** Show a step, by its 0-based position. */
@@ -44,16 +53,19 @@ interface GradeTabProps {
 /**
  * How the episode was graded: the verdict, each check the final verifier made (open one for what
  * it expected and what it got), the reward components, the verifier's output, every earlier
- * grade of the same final state, then the trace audit (`QAPanel`). The verdict and score come from the
- * trace's own grade; the raw result of an unjudged trace holds a placeholder 0 and is never read
- * as a score here. Why a trace has no verdict is said once, in the page header.
+ * grade of the same final state, then the trace audit (`QAPanel`). A run that failed says why
+ * first: each failed check in plain words. A verifier that reported no checks but printed a
+ * list of them is read for it (`gradeChecks`), and the tab says so. The verdict and
+ * score come from the trace's own grade; the raw result of an unjudged trace holds a placeholder
+ * 0 and is never read as a score here. Why a trace has no verdict is said once, in the page header.
  */
 export function GradeTab({ detail, onSelect }: GradeTabProps) {
   const { trace } = detail;
   const { result } = trace;
-  const cases = result?.cases ?? [];
+  const { checks: cases, printed } = result ? gradeChecks(result) : { checks: [], printed: false };
   const components = result?.reward_components ?? {};
   const failed = cases.filter((item) => !item.passed).length;
+  const why = detail.passed === false && failed > 0;
   const bare =
     detail.has_verdict && !result?.output && cases.length === 0 && Object.keys(components).length === 0;
   return (
@@ -74,10 +86,12 @@ export function GradeTab({ detail, onSelect }: GradeTabProps) {
       </div>
       {detail.has_verdict && cases.length > 0 && (
         <section className={SECTION}>
-          <h2 className={SECTION_TITLE}>
-            Checks: {failed === 0 ? `all ${cases.length} passed` : `${failed} of ${cases.length} failed`}
-          </h2>
+          <h2 className={SECTION_TITLE}>{checksTitle(failed, cases.length, why)}</h2>
+          {failed > 0 && <FailedChecks cases={cases} />}
           <CheckGrid cases={cases} />
+          {printed && (
+            <p className={NOTE}>Read from what the verifier printed: it reported no checks of its own.</p>
+          )}
         </section>
       )}
       {/* Like the checks, components are a grade: an unjudged result's are placeholders, never drawn as bars. */}

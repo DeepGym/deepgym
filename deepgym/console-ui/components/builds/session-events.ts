@@ -1,6 +1,6 @@
 /** A recorded agent session as rows, folded from the stdout events of Claude Code or Codex. */
 
-import { text } from './json-fields';
+import { text } from '@/lib/json-fields';
 import { readClaudeEvent } from './session-claude';
 import { readCodexEvent } from './session-codex';
 import type { Session, SessionEvent } from './session-types';

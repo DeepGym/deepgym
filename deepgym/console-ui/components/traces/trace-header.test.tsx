@@ -1,6 +1,4 @@
 import { afterEach, expect, test } from 'bun:test';
-import '@/test/navigation';
-import type { QAReport, TraceDetail } from '@/lib/types';
 import {
   breadcrumb,
   button,
@@ -14,34 +12,11 @@ import {
   settle,
 } from '@/test/dom';
 import { check, report } from '@/test/qa';
+import { bar, gate, show } from '@/test/trace-header';
 import { detail, result, step, UNJUDGED, usage } from '@/test/traces';
 import { TraceHeader } from './trace-header';
 
 afterEach(cleanup);
-
-/** What the server answers the header with; a route left out fails. */
-interface Served {
-  reports?: QAReport[];
-}
-
-/** Render the header of `trace` against a server that answers with `served`. */
-async function show(trace: TraceDetail, { reports }: Served = {}) {
-  fakeFetch((url) => {
-    if (url === `/api/qa?environment=${trace.environment}` && reports) return Response.json(reports);
-    return Response.json({ detail: 'store unreadable' }, { status: 500 });
-  });
-  await render(<TraceHeader detail={trace} tabs={null} />);
-  await settle();
-}
-
-/** The top bar as it reads from its first word to its last: the trail, the headline, then the actions. */
-const bar = () => document.querySelector('header div')?.textContent ?? '';
-
-/**
- * The QA gate link, to the report page of the trace's environment (Next drops the trailing slash of
- * its path outside a build).
- */
-const gate = () => document.querySelector('a[href^="/qa/detail"][href$="?env=write_notes"]')?.textContent;
 
 /** What the headline calls the environment `id`, on its link to the traces of that environment. */
 const environmentLink = (id: string) =>
@@ -57,9 +32,10 @@ test('a graded trace reads as one line: its model, environment, verdict, steps, 
   });
 
   expect(document.querySelector('h1')?.textContent).toBe('Qwen/Qwen3-8B');
-  expect(bar()).toContain('Qwen/Qwen3-8B·write_notes·pass1.00·4 steps·4.0s·$0.01');
+  // The bar's gap sets the name apart from the facts, and a separator each fact from the next.
+  expect(bar()).toContain('Qwen/Qwen3-8Bwrite_notes·pass1.00·4 steps·4.0s·$0.01');
   expect(pageText()).toContain('Write hello to notes/out.txt, then finish.');
-  expect(gate()).toBe('QA gate pass');
+  expect(gate()).toBe('QA passed');
   // Who ran it and what it used in full are a click away, in Provenance and the Info tab.
   expect(pageText()).not.toContain('react-shell');
   expect(pageText()).not.toMatch(/tokens|Tokens/);
@@ -81,14 +57,34 @@ test('the line says how many steps failed, and nothing of failures when none did
   expect(bar()).not.toContain('failed');
 });
 
+test('a separator ends the fact before it, so a line of a wrapped bar never starts with one', async () => {
+  const trace = detail('graded');
+  trace.trace.usage = usage({ input_tokens: 1200, output_tokens: 300 });
+  trace.trace.cost_usd = 0.0123;
+
+  await show(trace);
+
+  // The bar wraps between facts only, and each separator is the last part of the fact before it.
+  const separators = [...document.querySelectorAll('header span[aria-hidden]')].filter(
+    (item) => item.textContent === '·',
+  );
+  expect(separators.map((item) => item.previousSibling?.textContent)).toEqual([
+    'write_notes',
+    'pass1.00',
+    '4 steps',
+    '4.0s',
+  ]);
+  expect(separators.map((item) => item.nextSibling?.textContent ?? null)).toEqual([null, null, null, null]);
+});
+
 test('a trace nothing judged reads "no verdict" with the reason under the task, never a 0 or a fail', async () => {
   await show(detail('crashed', UNJUDGED), { reports: [] });
 
   expect(bar()).toContain('·no verdictprovider_error·4 steps·');
   expect(pageText()).toContain('No verdict provider_error: Not graded: model unreachable');
   expect(pageText()).not.toMatch(/0\.00|\bfail|Failed/);
-  // No QA report for the environment: the gate says so instead of showing a verdict.
-  expect(gate()).toBe('QA gate not run');
+  // No QA report for the environment: the bar says nothing of the gate.
+  expect(bar()).not.toContain('QA');
 });
 
 test('the reason quotes the first line of what the verifier printed and counts the rest: the header never holds the whole output', async () => {
@@ -140,57 +136,6 @@ test('a trace with no end event says it is not ended once, gives no time, and cl
   expect(pageText()).not.toContain('crashed');
 });
 
-test('cost reads "incomplete" when some model call reported no usage, never a sum that passes for the bill', async () => {
-  const trace = detail('partial');
-  trace.trace.usage = usage({ input_tokens: 900, output_tokens: 100 });
-  trace.trace.usage_complete = false;
-  trace.trace.cost_usd = 0.5;
-
-  await show(trace);
-
-  expect(bar()).toContain('·4.0s·cost incomplete');
-  expect(bar()).not.toContain('$');
-  const cost = [...document.querySelectorAll('span')].find((item) => item.textContent === 'cost incomplete');
-  expect(cost?.title).toBe('Some model calls reported no usage, so part of the bill is unknown');
-});
-
-test('a cost that was never recorded is left out or says so, instead of reading 0', async () => {
-  // No usage at all: the trace knows of nothing that was billed.
-  await show(detail('bare'));
-  expect(bar()).toContain('·4.0s');
-  expect(bar()).not.toMatch(/cost|\$/);
-
-  cleanup();
-  const unpriced = detail('unpriced');
-  unpriced.trace.usage = usage({ input_tokens: 10, output_tokens: 5 });
-  await show(unpriced);
-  expect(bar()).toContain('·4.0s·cost not recorded');
-  const cost = [...document.querySelectorAll('span')].find(
-    (item) => item.textContent === 'cost not recorded',
-  );
-  expect(cost?.title).toBe('No token prices were supplied for this run');
-});
-
-test('a stored QA pass that no shortcut check backs reads inconclusive, never pass', async () => {
-  const unprobed = [check('reference_passes', 'pass'), check('stub_fails', 'skip')];
-  // The server stores it as a pass: a skipped check counts only when nothing else ran.
-  await show(detail('graded'), { reports: [report('write_notes', unprobed)] });
-
-  expect(gate()).toBe('QA gate inconclusive');
-});
-
-test('a QA route that fails says the gate is unavailable and leaves the rest of the header', async () => {
-  await show(detail('graded'));
-
-  // Words alone, with the error on hover: a note takes no icon.
-  const note = [...document.querySelectorAll('span')].find(
-    (item) => item.textContent === 'QA gate unavailable',
-  );
-  expect(note?.title).toContain('store unreadable');
-  expect(note?.querySelector('svg')).toBeNull();
-  expect(bar()).toContain('pass1.00');
-});
-
 test('the top bar holds no id: the trace id is on its copy button, and the trail leads back to the list', async () => {
   const writeText = fakeClipboard();
 
@@ -229,7 +174,7 @@ test('the environment goes by the title the server gives the run, and a raw id n
     return Response.json([]);
   });
   await render(<TraceHeader detail={detail('listed', { title: 'Write Notes' })} tabs={null} />);
-  expect(bar()).toContain('Qwen/Qwen3-8B·Write Notes·pass1.00·4 steps·4.0s');
+  expect(bar()).toContain('Qwen/Qwen3-8BWrite Notes·pass1.00·4 steps·4.0s');
   await settle();
   expect(requested).toEqual(['/api/qa?environment=write_notes']);
 });

@@ -1,0 +1,3 @@
+### Fixed
+
+- The top of a run's page in the DeepGym UI no longer reads like a failed check. A Claude Code run on the host's login says "Claude Code plan" where the cost goes, with "Billed to the Claude Code plan, not per token" on hover, since a plan has no per-token price. A run whose trace records neither a cost nor a plan leaves the cost out, and its Info tab says "No cost data". Before, both read "cost not recorded". The QA gate of the run's environment shows there only once it passed or failed, as "QA passed" or "QA failed". A gate not run, one that could not decide and a report that did not load show on the QA page only. On a narrow window the line of facts wraps without starting a line with a "·": each separator stays with the fact before it.

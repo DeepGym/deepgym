@@ -9,36 +9,37 @@ import { JudgedScore, TraceStatusBadge, VerdictBadge } from '@/components/ui/sta
 import { TextLink } from '@/components/ui/text-link';
 import { hiddenOnPage } from '@/lib/account';
 import { useApi } from '@/lib/api';
+import { billedPlan } from '@/lib/billing';
 import { formatCost, formatCount, formatDuration, plural } from '@/lib/format';
 import { listedFailures, noVerdictReason } from '@/lib/trace';
-import type { QAReport, Trace, TraceDetail } from '@/lib/types';
+import type { QAReport, QAStatus, Trace, TraceDetail } from '@/lib/types';
 import { ProvenancePopover } from './provenance-popover';
 import { traceTitle } from './trace-name';
 
 /** The trace list, as the first crumb of every trace page. */
 export const TRACES_CRUMB = { label: 'Traces', href: '/traces/' };
 
-/** A word or two of the headline that reads as it does for a reason, given on hover. */
+/** A word or two of the top bar that reads as it does for a reason, given on hover. */
 interface Said {
   text: string;
   why?: string;
 }
 
 /**
- * The bill, only when all of it is known: a partial sum would read as the whole cost. A trace
- * with no usage knows of nothing that was billed, and says nothing.
+ * What the run cost, only when the trace says it in full: the plan its model calls were billed to,
+ * or the bill. A partial sum would read as the whole cost. A trace that says neither leaves the
+ * cost out, and the Info tab says so.
  */
-function cost({ usage, usage_complete, cost_usd }: Trace): Said | null {
-  if (!usage_complete) {
+function cost(trace: Trace): Said | null {
+  const plan = billedPlan(trace);
+  if (plan) return { text: plan, why: `Billed to the ${plan}, not per token` };
+  if (!trace.usage_complete) {
     return {
       text: 'cost incomplete',
       why: 'Some model calls reported no usage, so part of the bill is unknown',
     };
   }
-  if (cost_usd !== null) return { text: formatCost(cost_usd) };
-  return usage === null
-    ? null
-    : { text: 'cost not recorded', why: 'No token prices were supplied for this run' };
+  return trace.cost_usd === null ? null : { text: formatCost(trace.cost_usd) };
 }
 
 interface HeadlineProps {
@@ -50,7 +51,9 @@ interface HeadlineProps {
 /**
  * The trace in one line, after the name of what ran it: where it ran, the verdict (never a 0 or a
  * fail when nothing judged the run), its steps and how many failed, how long it took and what it
- * cost. A fact the trace does not have is left out, never shown as a zero.
+ * cost. A fact the trace does not have is left out, never shown as a zero. On a narrow bar the
+ * line wraps, and no line starts with a separator: each one stays with the fact before it, and
+ * the first fact follows the name after the bar's gap.
  */
 function Headline({ detail, name }: HeadlineProps) {
   const { trace, environment } = detail;
@@ -78,34 +81,35 @@ function Headline({ detail, name }: HeadlineProps) {
       {facts.map((fact, at) => (
         // The facts keep one order, so a fact's place is its key.
         <span key={at} className="flex min-w-0 items-center gap-x-2">
-          <span aria-hidden>·</span>
           {fact}
+          {at < facts.length - 1 && <span aria-hidden>·</span>}
         </span>
       ))}
     </span>
   );
 }
 
+/** The QA gate verdicts a run's page names: the two that say whether its grade can be trusted. */
+const SETTLED: Partial<Record<QAStatus, Said>> = {
+  pass: { text: 'QA passed', why: 'Its environment passed the QA gate' },
+  fail: { text: 'QA failed', why: "Its environment failed the QA gate, so this grade can't be trusted" },
+};
+
 /**
- * The newest QA gate verdict of the trace's environment, linked to its report: the verdict the gate
- * stands behind (`gateVerdict`), so a stored pass that no shortcut check backs reads inconclusive.
- * In words: the trace's own verdict is the one colored badge of the row.
+ * The newest QA gate verdict of the trace's environment, linked to its report, when it is passed or
+ * failed: the verdict the gate stands behind (`gateVerdict`), so a stored pass that no shortcut
+ * check backs says nothing. A gate not run, one that could not decide and a report that did not load
+ * are the QA page's to show: here they would read as a check skipped or broken. In words: the
+ * trace's own verdict is the one colored badge of the row.
  */
 function QAGate({ environment }: { environment: string }) {
-  const { data, error } = useApi<QAReport[]>(`/qa?environment=${encodeURIComponent(environment)}`);
-  if (!data) {
-    // Words alone, with the error on hover: a note takes no icon.
-    return error ? (
-      <span title={error} className="text-caption-1-medium text-text-tertiary">
-        QA gate unavailable
-      </span>
-    ) : null;
-  }
-  return (
-    <TextLink href={reportHref(environment)} className="text-caption-1-medium">
-      QA gate {data[0] ? gateVerdict(data[0]) : 'not run'}
+  const { data } = useApi<QAReport[]>(`/qa?environment=${encodeURIComponent(environment)}`);
+  const settled = data?.[0] && SETTLED[gateVerdict(data[0])];
+  return settled ? (
+    <TextLink href={reportHref(environment)} title={settled.why} className="text-caption-1-medium">
+      {settled.text}
     </TextLink>
-  );
+  ) : null;
 }
 
 /** The task the agent was given: its first line, opening to the whole prompt. */
@@ -133,8 +137,9 @@ interface TraceHeaderProps {
 
 /**
  * The top of a trace page: the bar that says the run in one line (`Headline`), with the QA gate
- * of its environment, its provenance and its id to copy, then the task it was given and, when
- * nothing judged the run, why. Ids and paths stay off the page: they are copied, or read in Info.
+ * verdict of its environment when it passed or failed, its provenance and its id to copy, then the
+ * task it was given and, when nothing judged the run, why. Ids and paths stay off the page: they
+ * are copied, or read in Info.
  */
 export function TraceHeader({ detail, tabs }: TraceHeaderProps) {
   const { trace, environment } = detail;

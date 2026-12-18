@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, test } from 'bun:test';
+import { CLAUDE_CODE_LOGIN, CODEX_SIGNS_ITS_CALLS, screened } from '@/test/billing';
 import { cleanup, click, pageText, render } from '@/test/dom';
 import { at, detail, TIMED, usage } from '@/test/traces';
 import { InfoTab } from './info-tab';
@@ -26,6 +27,20 @@ test('token counts are exact, their thousands set apart, and a missing one is ne
   // No usage was recorded outside the steps.
   expect(pageText()).toContain('Tokens outside steps-');
 });
+
+test.each([
+  ['Claude Code plan', () => screened('claude-code', { unpriced: CLAUDE_CODE_LOGIN })],
+  ['$2.40', () => screened('codex', { cost_usd: 2.4 })],
+  ['No cost data', () => screened('claude-code')],
+  ['No cost data', () => screened('codex', { unpriced: CODEX_SIGNS_ITS_CALLS })],
+])(
+  'the cost is the plan the run was billed to, its bill, or that the trace has neither: %s',
+  async (said, run) => {
+    await render(<InfoTab detail={run()} selected={0} onSelect={() => {}} withLogs={false} />);
+
+    expect(pageText()).toContain(`Cost${said}`);
+  },
+);
 
 test('where the time went is the end of the tab, and a step picked there is picked on the page', async () => {
   const onSelect = mock();

@@ -20,10 +20,10 @@ interface OverviewStatsProps {
 }
 
 /**
- * The four headline facts, a card each: the QA gate across gyms, then the judged pass rate and
- * mean of the period's runs with the no verdict count next to them. A fact with nothing behind it
- * is left out, so the row never shows zeros; with no fact at all there is no row. A change is
- * shown only against a previous period that had runs.
+ * The three headline facts, a card each: the QA gate across gyms, then the judged pass rate and
+ * mean score of the period's runs. A fact with nothing behind it is left out, so the row never
+ * shows zeros; with no fact at all there is no row. A change is shown only against a previous
+ * period that had runs.
  */
 export function OverviewStats({ stats, reports = [] }: OverviewStatsProps) {
   const current = stats?.current;

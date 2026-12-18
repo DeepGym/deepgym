@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { crashed, zero } from '@/test/trace-list';
-import { row, UNJUDGED } from '@/test/traces';
+import { zero } from '@/test/trace-list';
+import { row } from '@/test/traces';
 import { sections } from './trace-sections';
 
 /** Each section as its heading and the ids under it. */
@@ -9,42 +9,25 @@ const shape = (list: ReturnType<typeof sections>) =>
 
 const low = row('low', { verdict: 'fail', passed: false, score: 0.2 });
 const high = row('high', { score: 0.9 });
-/** Nothing judged it, like `crashed`. */
-const lost = row('lost', UNJUDGED);
-/** As the server lists them: newest first. */
-const traces = [low, crashed, high, lost, zero];
+/** As the server lists them: newest first. The API lists only judged traces. */
+const traces = [low, high, zero];
 
 test("the server's order is kept, and turned around for oldest first", () => {
-  expect(shape(sections(traces, 'newest', 'none'))).toEqual([
-    [undefined, ['low', 'crashed', 'high', 'lost', 'zero']],
-  ]);
-  expect(shape(sections(traces, 'oldest', 'none'))).toEqual([
-    [undefined, ['zero', 'lost', 'high', 'crashed', 'low']],
-  ]);
+  expect(shape(sections(traces, 'newest', 'none'))).toEqual([[undefined, ['low', 'high', 'zero']]]);
+  expect(shape(sections(traces, 'oldest', 'none'))).toEqual([[undefined, ['zero', 'high', 'low']]]);
 });
 
-test('a score order ranks the judged and sets the unjudged apart after them, never as a 0', () => {
-  expect(shape(sections(traces, 'score-high', 'none'))).toEqual([
-    [undefined, ['high', 'low', 'zero']],
-    ['No verdict', ['crashed', 'lost']],
-  ]);
-  // Lowest first still ends with the traces nothing judged: they have no score to be lowest.
-  expect(shape(sections(traces, 'score-low', 'none'))).toEqual([
-    [undefined, ['zero', 'low', 'high']],
-    ['No verdict', ['crashed', 'lost']],
-  ]);
-  // Inside a group too, the unjudged follow the scored under a heading that says so.
+test('a score order ranks every trace by its score, inside a group too, and a verdict group heads each verdict', () => {
+  expect(shape(sections(traces, 'score-high', 'none'))).toEqual([[undefined, ['high', 'low', 'zero']]]);
+  expect(shape(sections(traces, 'score-low', 'none'))).toEqual([[undefined, ['zero', 'low', 'high']]]);
   expect(shape(sections(traces, 'score-high', 'environment'))).toEqual([
-    ['other, no verdict', ['crashed']],
     ['write_notes', ['high', 'low']],
-    ['write_notes, no verdict', ['lost']],
     ['zero_env', ['zero']],
   ]);
-  // Grouped by verdict, the unjudged already stand under their own heading.
-  expect(shape(sections(traces, 'score-high', 'verdict'))).toEqual([
+  // Passed first, then failed, whatever the order inside them.
+  expect(shape(sections(traces, 'score-low', 'verdict'))).toEqual([
     ['Passed', ['high']],
-    ['Failed', ['low', 'zero']],
-    ['No verdict', ['crashed', 'lost']],
+    ['Failed', ['zero', 'low']],
   ]);
 });
 

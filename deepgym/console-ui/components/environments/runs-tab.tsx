@@ -36,7 +36,7 @@ const columns: ColumnDef<BoardRow>[] = [
     header: 'Model',
     enableSorting: false,
     cell: ({ row }) => {
-      const { rank, solver, attempts, no_verdict: noVerdict } = row.original;
+      const { rank, solver, attempts } = row.original;
       return (
         <span className="flex items-start gap-2">
           <span className="w-5 shrink-0 text-caption-1-regular tabular-nums text-text-tertiary">{rank}</span>
@@ -46,13 +46,12 @@ const columns: ColumnDef<BoardRow>[] = [
               text={solverLabel(solver)}
               className={cx('text-body-2-medium text-text-primary', solver.kind === 'model' && 'font-mono')}
             />
-            {/* The no-verdict count rides with the name, so it shows at every width. */}
+            {/* The attempt count rides with the name, so it shows at every width. */}
             <NameLine
               text={[
                 // The agent, unless it already names the row (a trace without a model).
                 solver.kind === 'model' && solver.model ? solver.agent : null,
                 plural(attempts, 'attempt'),
-                noVerdict ? `${formatCount(noVerdict)} no verdict` : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -204,11 +203,10 @@ interface RunsTabProps {
 
 /**
  * Who has attempted this environment, ranked by judged score, then every attempt, newest first,
- * each opening its trace or its run. Attempts without a verdict are counted, never scored.
+ * each opening its trace or its run.
  */
 export function RunsTab({ id, attempts, error, unreadable, stepLimit }: RunsTabProps) {
   const router = useRouter();
-  const judged = attempts?.filter((attempt) => attempt.has_verdict).length ?? 0;
   return (
     <div className="flex flex-col gap-3">
       {unreadable > 0 && (
@@ -219,10 +217,7 @@ export function RunsTab({ id, attempts, error, unreadable, stepLimit }: RunsTabP
       )}
       {attempts && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="text-body-2-regular text-text-secondary">
-            {plural(attempts.length, 'attempt')}, {formatCount(judged)} judged,{' '}
-            {formatCount(attempts.length - judged)} without a verdict.
-          </p>
+          <p className="text-body-2-regular text-text-secondary">{plural(attempts.length, 'attempt')}.</p>
           <span className="ms-auto flex gap-2">
             <Button size="sm" variant="secondary" onClick={() => router.push(`/traces/?${tracesQuery(id)}`)}>
               Traces
@@ -257,9 +252,8 @@ export function RunsTab({ id, attempts, error, unreadable, stepLimit }: RunsTabP
           />
         </Card>
         <p className="text-caption-1-regular text-text-tertiary">
-          Judged score and pass@1 count judged attempts only. An attempt the verifier or sandbox failed to
-          judge is counted as no verdict, never scored. Rows with the same judged score share a rank, and the
-          order among them is not a ranking. Steps are the mean actions per traced attempt.
+          Judged score and pass@1 count judged attempts only. Rows with the same judged score share a rank,
+          and the order among them is not a ranking. Steps are the mean actions per traced attempt.
         </p>
         {attempts && stepLimit !== null && <OverLimitNote attempts={attempts} stepLimit={stepLimit} />}
       </div>

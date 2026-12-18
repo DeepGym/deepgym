@@ -69,8 +69,9 @@ def _board(root: Path) -> Iterator[tuple[TestClient, str]]:
 
     model-a: log pass (2 steps), fail, pass; web no verdict.
     model-b: log half (a 0.5 fail); web pass.
-    Runs on the log triage: a reference that passed, a pasted solution that failed without a
-    verdict, and a queued reference run. A model-a trace of another environment.
+    Runs on the log triage: a reference that passed, a pasted solution that failed and one
+    that failed without a verdict, and a queued reference run. A model-a trace of another
+    environment. The two without a verdict are no attempts.
     """
     traces = root / 'traces'
     dg = DeepGym(mode='local')
@@ -84,18 +85,20 @@ def _board(root: Path) -> Iterator[tuple[TestClient, str]]:
         _episode(dg, WEB, 'model-b', 'pass')
         _episode(dg, 'fizzbuzz', 'model-a', 'pass')
     with make_client(root, trace_dir=traces) as client:
-        reference, pasted, _queued = RunStore(root / 'console.db').create_group(
+        reference, unjudged, _queued, pasted = RunStore(root / 'console.db').create_group(
             [
                 RunSpec(environment=LOG, solution='ref', reference=True, environment_sha256='h'),
                 RunSpec(environment=LOG, solution='mine', reference=False, environment_sha256='h'),
                 RunSpec(environment=LOG, solution='ref', reference=True, environment_sha256='h'),
+                RunSpec(environment=LOG, solution='mine', reference=False, environment_sha256='h'),
             ],
             'local',
             'local',
         )
         store = RunStore(root / 'console.db')
         store.complete(reference.id, _result(1.0, True), 5.0)
-        store.fail(pasted.id, 'sandbox_error', 'sandbox vanished', 5.0)
+        store.fail(unjudged.id, 'sandbox_error', 'sandbox vanished', 5.0)
+        store.complete(pasted.id, _result(0.0, False), 5.0)
         created = client.post(
             '/api/tasksets', json={'name': 'Mixed', 'environments': [LOG, WEB]}
         ).json()
@@ -148,21 +151,21 @@ class TestLeaderboard:
         assert data['unreadable_traces'] == 0
         a = rows['model', 'model-a']
         assert a['solver']['agent'] == 'react'
-        assert a['environments_covered'] == 2
+        assert a['environments_covered'] == 1  # its web trace has no verdict: no attempt
         totals = a['totals']
-        assert (totals['attempts'], totals['judged'], totals['passed']) == (4, 3, 2)
-        assert (totals['no_verdict'], totals['no_verdict_rate']) == (1, 0.25)
-        assert totals['mean_score'] == pytest.approx(2 / 3)  # the no-verdict attempt is out
-        assert totals['mean_steps'] == pytest.approx(5 / 4)
+        assert (totals['attempts'], totals['judged'], totals['passed']) == (3, 3, 2)
+        assert (totals['no_verdict'], totals['no_verdict_rate']) == (0, 0.0)
+        assert totals['mean_score'] == pytest.approx(2 / 3)
+        assert totals['mean_steps'] == pytest.approx(4 / 3)
         assert [(p['k'], p['value'], p['environments']) for p in totals['pass_at']] == [
-            (1, pytest.approx(2 / 3), 1),  # web has no judged attempt
+            (1, pytest.approx(2 / 3), 1),  # web has no attempt
             (3, 1.0, 1),  # log: n=3, c=2
             (5, None, 0),
             (10, None, 0),
         ]
         log, web = a['environments']
         assert (log['environment'], web['environment']) == (LOG, WEB)
-        assert (web['totals']['attempts'], web['totals']['judged']) == (1, 0)
+        assert (web['totals']['attempts'], web['totals']['judged']) == (0, 0)
         assert web['totals']['mean_score'] is None
 
     def test_pass_at_1_averages_environments(self, board: tuple[TestClient, str]) -> None:
@@ -191,8 +194,9 @@ class TestLeaderboard:
         assert (reference['totals']['attempts'], reference['totals']['mean_score']) == (1, 1.0)
         assert reference['totals']['mean_steps'] is None  # the queued run is not an attempt
         assert pasted['solver']['kind'] == 'pasted'
-        assert (pasted['totals']['attempts'], pasted['totals']['no_verdict']) == (1, 1)
-        assert pasted['totals']['mean_score'] is None
+        # The judged run: the one without a verdict is no attempt.
+        assert (pasted['totals']['attempts'], pasted['totals']['no_verdict']) == (1, 0)
+        assert pasted['totals']['mean_score'] == 0.0
 
     def test_tasks_total_every_solver(self, board: tuple[TestClient, str]) -> None:
         client, taskset_id = board
@@ -200,12 +204,12 @@ class TestLeaderboard:
         log, web = client.get(f'/api/tasksets/{taskset_id}/tasks').json()['environments']
 
         assert log['environment'] == LOG
-        assert (log['totals']['attempts'], log['totals']['judged']) == (6, 5)
-        assert log['totals']['mean_score'] == pytest.approx((1 + 0 + 1 + 0.5 + 1) / 5)
-        assert log['pass_rate'] == pytest.approx(3 / 5)
-        assert log['score_bins'] == [1, 0, 0, 0, 0, 1, 0, 0, 0, 3]
+        assert (log['totals']['attempts'], log['totals']['judged']) == (6, 6)
+        assert log['totals']['mean_score'] == pytest.approx((1 + 0 + 1 + 0.5 + 1 + 0) / 6)
+        assert log['pass_rate'] == pytest.approx(3 / 6)
+        assert log['score_bins'] == [2, 0, 0, 0, 0, 1, 0, 0, 0, 3]
         assert log['last_attempt_at'] is not None
-        assert (web['totals']['attempts'], web['totals']['judged'], web['pass_rate']) == (2, 1, 1.0)
+        assert (web['totals']['attempts'], web['totals']['judged'], web['pass_rate']) == (1, 1, 1.0)
         assert web['score_bins'] == [0] * 9 + [1]
 
     def test_a_task_counts_its_reference_scores_apart(self, board: tuple[TestClient, str]) -> None:
@@ -223,7 +227,7 @@ class TestLeaderboard:
         page = client.get('/api/tasksets').json()
 
         summary = next(item for item in page['tasksets'] if item['id'] == taskset_id)
-        assert summary['attempts'] == 8  # the fizzbuzz trace is not in the set
+        assert summary['attempts'] == 7  # not the fizzbuzz trace, nor the two without a verdict
         assert summary['best_model']['model'] == 'model-b'  # the reference is not a model
         assert summary['best_mean_score'] == 0.75
 

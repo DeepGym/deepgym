@@ -274,7 +274,7 @@ test('an environment of a new install opens as its own page', async () => {
   expect(navigation.router.push.mock.calls).toEqual([['/environments/detail/?id=cyber%2Fweb_path']]);
 });
 
-test('the pass rate is of the judged runs, with the no verdict count next to it and never red', async () => {
+test('the pass rate is of the judged runs and never red, and no card counts runs without a verdict', async () => {
   serve({
     ever: stats(null, totals(10, 6, 2)),
     period: stats(168, totals(10, 6, 2), [], totals(8, 6)),
@@ -283,12 +283,11 @@ test('the pass rate is of the judged runs, with the no verdict count next to it 
 
   expect(stat('Pass rate')?.textContent).toContain('75%');
   expect(stat('Pass rate')?.textContent).toContain('6 of 8 judged solution runs');
-  expect(stat('No verdict')?.textContent).toContain('20% of 10 finished solution runs');
-  // Two more runs without a verdict than the week before is a count, not a failure.
-  expect(stat('No verdict')?.textContent).toContain('+2 vs prev 7d');
-  expect(stat('No verdict')?.innerHTML).not.toMatch(RED);
-  // The count carries the hatch that stands for no verdict everywhere else.
-  expect(stat('No verdict')?.innerHTML).toContain('bg-hatch');
+  expect(stat('Pass rate')?.innerHTML).not.toMatch(RED);
+  // The API lists no run without a verdict, so no card counts them, not even at 0.
+  expect(stat('No verdict')).toBeUndefined();
+  expect(document.body.textContent?.toLowerCase()).not.toContain('verdict');
+  expect(document.querySelector('.metric-strip .bg-hatch')).toBeNull();
 });
 
 test('a change is shown only against a previous period that had runs', async () => {
@@ -302,40 +301,28 @@ test('a change is shown only against a previous period that had runs', async () 
   expect(document.body.textContent).not.toContain('vs prev');
 });
 
-test('with every run judged the no verdict card says so and carries no mark', async () => {
-  serve({ ever: stats(null, totals(4, 3)) });
-  await open();
-
-  expect(stat('No verdict')?.textContent).toContain('all 4 finished solution runs were judged');
-  expect(stat('No verdict')?.innerHTML).not.toContain('bg-hatch');
-});
-
-test('a single run is counted in the singular, judged or not', async () => {
+test('a single run is counted in the singular', async () => {
   serve({ ever: stats(null, totals(1, 1)) });
   await open();
   expect(stat('Pass rate')?.textContent).toMatch(/1 of 1 judged solution run$/);
-  expect(stat('No verdict')?.textContent).toContain('the finished solution run was judged');
-
-  cleanup();
-  serve({ ever: stats(null, totals(1, 0, 1)) });
-  await open();
-  expect(stat('No verdict')?.textContent).toMatch(/100% of 1 finished solution run$/);
 });
 
-test('an environment whose runs all have no verdict shows a dash and the count, never 0% and never red', async () => {
+test('an environment with nothing judged yet shows a dash for its rate and mean, never 0% and never red', async () => {
   const environments = [
-    { ...totals(1, 0, 1), environment: 'drill' },
+    // Its one run is still going: listed, and not judged yet.
+    { ...totals(1, 0), finished: 0, judged_count: 0, judged_mean_score: null, environment: 'drill' },
     { ...totals(4, 4), environment: 'reverse_string' },
     { ...totals(3, 1), environment: 'anagram_check' },
   ];
-  serve({ ever: stats(null, totals(8, 5, 1), environments) });
+  serve({ ever: stats(null, totals(8, 5), environments) });
   await open();
 
   // Lowest judged pass rate first; with nothing judged there is no rate or mean, so that row is last.
+  // No column counts runs without a verdict: the API lists none.
   expect(rows('Environment health')).toEqual([
-    ['anagram_check', '3', '33%', '0.33', '0', '200ms', '0'],
-    ['reverse_string', '4', '100%', '1.00', '0', '200ms', '0'],
-    ['drill', '1', '-', '-', '1', '200ms', '1'],
+    ['anagram_check', '3', '33%', '0.33', '200ms', '0'],
+    ['reverse_string', '4', '100%', '1.00', '200ms', '0'],
+    ['drill', '1', '-', '-', '200ms', '0'],
   ]);
   expect(card('Environment health')?.innerHTML).not.toMatch(RED);
 
@@ -483,10 +470,10 @@ test('trace files the server could not read are counted under the recent traces'
   );
 });
 
-test('a phone keeps the name and the verdict of a trace, and the no verdict count of an environment', async () => {
+test('a phone keeps the name and the verdict of a trace, and the name and pass rate of an environment', async () => {
   serve({
-    ever: stats(null, totals(2, 1, 1), [{ environment: 'drill', ...totals(2, 1, 1) }]),
-    traces: traces([trace('first', 'no_verdict')]),
+    ever: stats(null, totals(2, 1), [{ environment: 'drill', ...totals(2, 1) }]),
+    traces: traces([trace('first', 'pass')]),
   });
   await open();
 

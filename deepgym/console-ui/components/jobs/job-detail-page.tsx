@@ -86,6 +86,7 @@ export function JobDetailPage() {
   const {
     data: job,
     error,
+    notFound,
     reload,
   } = useApi<JobDetail>(id ? `/jobs/${encodeURIComponent(id)}` : null, 2000, isWorking);
   const tabs = TABS.filter((item) => item.value !== 'usage' || (job && usageRecorded(job)));
@@ -95,7 +96,17 @@ export function JobDetailPage() {
   const [cancelError, setCancelError] = useState<{ id: string; message: string }>();
   const panelId = useId();
 
-  if (!job) return <NotLoaded title="Job" list={{ label: 'Jobs', href: '/jobs/' }} id={id} error={error} />;
+  if (!job || notFound) {
+    return (
+      <NotLoaded
+        title="Job"
+        list={{ label: 'Jobs', href: '/jobs/' }}
+        id={id}
+        error={error}
+        notFound={notFound}
+      />
+    );
+  }
 
   const cancel = async () => {
     setCancelling(true);

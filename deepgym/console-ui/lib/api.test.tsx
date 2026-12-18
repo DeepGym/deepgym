@@ -66,6 +66,21 @@ test('an error belongs to the path that failed', async () => {
   expect(seen).toMatchObject({ error: undefined, loading: true });
 });
 
+test('only a 404 reads not found, and an answer that loads clears it', async () => {
+  const held = fakeFetch();
+  await render(<Probe path="/runs/a" />);
+  await held[0].reply(Response.json({ detail: 'Run not found' }, { status: 404 }));
+  expect(seen).toMatchObject({ data: undefined, error: 'Run not found', notFound: true });
+
+  await act(async () => void seen.reload());
+  await held[1].reply(Response.json({ detail: 'the database is locked' }, { status: 500 }));
+  expect(seen).toMatchObject({ error: 'the database is locked', notFound: false });
+
+  await act(async () => void seen.reload());
+  await held[2].reply(run('a'));
+  expect(seen).toMatchObject({ data: { id: 'a' }, error: undefined, notFound: false });
+});
+
 test('an older poll answering after a newer one is ignored, then polling stops', async () => {
   jest.useFakeTimers();
   const held = fakeFetch();

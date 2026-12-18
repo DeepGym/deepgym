@@ -22,7 +22,6 @@ test('each environment shows its attempts, and rates and means over the judged o
   expect(columnHeaders()).toEqual([
     'Environment',
     'Model attempts',
-    'No verdict',
     'Mean score',
     'Pass rate',
     'Scores',
@@ -33,22 +32,22 @@ test('each environment shows its attempts, and rates and means over the judged o
   // The pass rate carries its counts, passed of judged, of the models' attempts. The reference's and
   // the pasted solution's runs are in none of them: they have a column of their own. The two cells
   // after it are how long ago the last run was, and the links.
-  expect(rows().map((row) => cells(row).slice(0, 7))).toEqual([
-    ['coin_change', '5', '0', '0.92', '80%4 of 5', '', 'reference 1 of 1 passed'],
-    ['two_sum', '4', '0', '0.88', '75%3 of 4', '', 'reference 1 of 1 passedpasted 0 of 1 passed'],
-    // One of its five attempts got no verdict: the mean and the rate are over the other four.
-    ['merge_intervals', '5', '1', '0.45', '25%1 of 4', '', 'reference 1 of 1 passedpasted 1 no verdict'],
-    ['file_manager', '1', '0', '1.00', '100%1 of 1', '', 'reference 1 of 1 passed'],
+  expect(rows().map((row) => cells(row).slice(0, 6))).toEqual([
+    ['coin_change', '5', '0.92', '80%4 of 5', '', 'reference 1 of 1 passed'],
+    ['two_sum', '4', '0.88', '75%3 of 4', '', 'reference 1 of 1 passedpasted 0 of 1 passed'],
+    // The pasted run nothing judged has no count: the mean and the rate are over the judged four.
+    ['merge_intervals', '5', '0.45', '25%1 of 4', '', 'reference 1 of 1 passedpasted '],
+    ['file_manager', '1', '1.00', '100%1 of 1', '', 'reference 1 of 1 passed'],
     // Attempted twice, never judged: a dash for the mean, the rate and the distribution.
-    ['api_request', '2', '2', '-', '-', '-', '-'],
-    ['valid_parentheses', '0', '0', '-', '-', '-', '-'],
+    ['api_request', '2', '-', '-', '-', '-'],
+    ['valid_parentheses', '0', '-', '-', '-', '-'],
   ]);
 });
 
 /** One environment's row with these counts, for the cases the made-up task set does not hold. */
 const row = (fields: Partial<TaskResults>): TaskResults => ({
   environment: 'echo',
-  totals: { attempts: 0, judged: 0, passed: 0, no_verdict: 0, mean_score: null },
+  totals: { attempts: 0, judged: 0, passed: 0, mean_score: null },
   reference: null,
   pasted: null,
   score_bins: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -66,26 +65,25 @@ test('a passing reference and a wrong pasted answer are no model attempts: no ra
     <TasksTable
       tasks={[
         row({
-          reference: { attempts: 1, judged: 1, passed: 1, no_verdict: 0, mean_score: 1 },
-          pasted: { attempts: 2, judged: 2, passed: 0, no_verdict: 0, mean_score: 0 },
+          reference: { attempts: 1, judged: 1, passed: 1, mean_score: 1 },
+          pasted: { attempts: 2, judged: 2, passed: 0, mean_score: 0 },
         }),
       ]}
     />,
   );
 
   const [echo] = rows();
-  expect(cells(echo).slice(0, 7)).toEqual([
+  expect(cells(echo).slice(0, 6)).toEqual([
     'echo',
-    '0',
     '0',
     '-',
     '-',
     '-',
     'reference 1 of 1 passedpasted 0 of 2 passed',
   ]);
-  expect(cells(echo).slice(1, 6).join(' ')).not.toMatch(ZERO_OR_FAIL);
+  expect(cells(echo).slice(1, 5).join(' ')).not.toMatch(ZERO_OR_FAIL);
   expect(echo.querySelector('[role="img"]')).toBeNull();
-  const [name, , , , , , solutions] = [...echo.querySelectorAll('[role="rowheader"], [role="gridcell"]')];
+  const [name, , , , , solutions] = [...echo.querySelectorAll('[role="rowheader"], [role="gridcell"]')];
   expect(solutionLine(solutions, 'reference')?.className).toContain('text-verdict-pass');
   // A pasted answer may be meant to fail: its line takes no verdict color.
   expect(solutionLine(solutions, 'pasted')?.className).not.toContain('verdict');
@@ -95,35 +93,35 @@ test('a passing reference and a wrong pasted answer are no model attempts: no ra
   expect(narrow?.textContent).toBe('reference 1 of 1 passedpasted 0 of 2 passed');
 });
 
-test('the solutions column counts the runs that got no verdict apart, and says when the bars still hold their runs', async () => {
+test('the solutions column says how the judged runs went, never a no-verdict count, and when the bars still hold their runs', async () => {
   await render(
     <TasksTable
       tasks={[
-        row({ reference: { attempts: 1, judged: 0, passed: 0, no_verdict: 1, mean_score: null } }),
+        row({ reference: { attempts: 1, judged: 0, passed: 0, mean_score: null } }),
         row({
           environment: 'flaky',
-          totals: { attempts: 1, judged: 1, passed: 1, no_verdict: 0, mean_score: 1 },
-          reference: { attempts: 3, judged: 2, passed: 1, no_verdict: 1, mean_score: 0.5 },
+          totals: { attempts: 1, judged: 1, passed: 1, mean_score: 1 },
+          reference: { attempts: 3, judged: 2, passed: 1, mean_score: 0.5 },
           score_bins: [1, 0, 0, 0, 0, 0, 0, 0, 0, 2],
           bins_hold_solutions: true,
         }),
         row({
           environment: 'pasted_only',
-          pasted: { attempts: 1, judged: 0, passed: 0, no_verdict: 1, mean_score: null },
+          pasted: { attempts: 1, judged: 0, passed: 0, mean_score: null },
         }),
       ]}
     />,
   );
 
   const [unjudged, flaky, pastedOnly] = rows();
-  expect(cells(pastedOnly)[6]).toBe('pasted 1 no verdict');
-  expect(cells(unjudged)[6]).toBe('reference 1 no verdict');
-  expect(cells(unjudged)[5]).toBe('-');
-  expect(cells(flaky)[6]).toBe('reference 1 of 2 passed, 1 no verdict');
+  expect(cells(pastedOnly)[5]).toBe('pasted ');
+  expect(cells(unjudged)[5]).toBe('reference ');
+  expect(cells(unjudged)[4]).toBe('-');
+  expect(cells(flaky)[5]).toBe('reference 1 of 2 passed');
   // Not every judged run of the reference passed: no pass color.
   expect(solutionLine(flaky, 'reference')?.className).not.toContain('verdict');
   // Its two judged reference runs cannot be told apart from the attempt in the bars, so the bars say so.
-  expect(cells(flaky)[5]).toBe('with solutions');
+  expect(cells(flaky)[4]).toBe('with solutions');
 });
 
 test('an environment links to its page, its traces and its runs', async () => {
@@ -152,13 +150,13 @@ test('the distribution draws bars only for judged attempts; with none judged the
   expect(cells(unjudged).join(' ')).not.toMatch(ZERO_OR_FAIL);
   expect(untouched.querySelector('[role="img"]')).toBeNull();
   // Never attempted: no last run either.
-  expect(cells(untouched)[7]).toBe('-');
+  expect(cells(untouched)[6]).toBe('-');
 });
 
-test('the bars and the no verdict count take the verdict colors: gray for no verdict, never yellow or red', async () => {
+test('the bars take the verdict colors, never yellow or red', async () => {
   await render(<TasksTable tasks={TASK_ROWS} />);
 
-  const [coin, , merge, , unjudged] = rows();
+  const [coin, , merge] = rows();
   // coin_change: one judged attempt in 0.6 to 0.7 (partial), four in 0.9 to 1.0 (pass); the other tenths are a neutral sliver.
   const bars = [...(coin.querySelector('[role="img"]')?.children ?? [])].map((bar) => bar.className);
   expect(bars[6]).toContain('bg-verdict-partial-solid');
@@ -167,10 +165,6 @@ test('the bars and the no verdict count take the verdict colors: gray for no ver
   // merge_intervals has an attempt at 0.2, a failing score: the only place red shows.
   const failing = merge.querySelector('[role="img"]')?.children[2];
   expect(failing?.className).toContain('bg-verdict-fail-solid');
-  // A count of attempts with no verdict is gray; a zero is quieter still.
-  const noVerdict = (row: Element) => row.querySelectorAll('[role="gridcell"]')[1].querySelector('span');
-  expect(noVerdict(unjudged)?.className).toBe('text-verdict-none');
-  expect(noVerdict(coin)?.className).toBe('text-text-tertiary');
   expect(document.querySelector('tbody')?.innerHTML).not.toMatch(/yellow|amber|status-/);
 });
 

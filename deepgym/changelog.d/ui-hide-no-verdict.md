@@ -1,0 +1,3 @@
+### Changed
+
+- The DeepGym UI and its API show only runs graded on the model's own output. A run, episode, job episode or trace without a verdict, or judged 0 with `policy_sandbox_failure`, `desktop_action_failure` or `capture_provider_failure`, is left out of every list, count, filter and page, and its detail answers 404 and its page reads not found, as an unknown id does. A trace is listed once it is graded; the trace of a job episode that is still running opens from its job. A job's usage and cost count the episodes it shows, so the figures on its page add up; each trace keeps what its episode spent. Nothing is deleted: `deepgym traces scan` and `deepgym traces export` still read every run.

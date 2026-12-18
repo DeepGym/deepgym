@@ -8,7 +8,6 @@ import { Loading } from '@/components/ui/loading';
 import { NameLine } from '@/components/ui/name-column';
 import { TableLoadError } from '@/components/ui/not-loaded';
 import { SCORE_FILL, ScoreBar } from '@/components/ui/score-bar';
-import { NoVerdictCount } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
 import { formatPercent, timeAgo } from '@/lib/format';
 import { scoreTone } from '@/lib/verdict';
@@ -18,8 +17,7 @@ import type { Counts, TaskResults } from './without-solutions';
 
 /**
  * Judged attempts per score tenth as ten small bars, tinted by the score band each covers; a tenth
- * with none is a neutral sliver. Attempts with no verdict have no score, so they are in no bar: the
- * No verdict column counts them. With nothing judged there is no bar at all, only a dash: ten empty
+ * with none is a neutral sliver. With nothing judged there is no bar at all, only a dash: ten empty
  * bars would read as ten zeros.
  */
 function DistributionBar({ bins }: { bins: number[] }) {
@@ -49,11 +47,8 @@ function DistributionBar({ bins }: { bins: number[] }) {
 /** A task with the id the table keys its rows by. */
 type Row = TaskResults & { id: string };
 
-/** Some runs in words: "1 of 2 passed, 1 no verdict". */
-const runsInWords = ({ judged, passed, no_verdict }: Counts): string =>
-  [judged ? `${passed} of ${judged} passed` : '', no_verdict ? `${no_verdict} no verdict` : '']
-    .filter(Boolean)
-    .join(', ');
+/** Some runs in words: "1 of 2 passed". */
+const runsInWords = ({ judged, passed }: Counts): string => (judged ? `${passed} of ${judged} passed` : '');
 
 /**
  * The runs of the solutions run directly on an environment, a line each: no model column counts
@@ -101,13 +96,6 @@ const columns: ColumnDef<Row>[] = [
     accessorFn: (task) => task.totals.attempts,
     header: 'Model attempts',
     meta: { align: 'end', className: 'tabular-nums text-text-secondary', hideBelow: '40rem' },
-  },
-  {
-    id: 'no_verdict',
-    accessorFn: (task) => task.totals.no_verdict,
-    header: 'No verdict',
-    cell: ({ row }) => <NoVerdictCount count={row.original.totals.no_verdict} />,
-    meta: { align: 'end', className: 'tabular-nums' },
   },
   {
     id: 'mean_score',

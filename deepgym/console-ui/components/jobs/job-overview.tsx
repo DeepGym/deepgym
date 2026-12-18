@@ -52,14 +52,14 @@ function CoverageSquares({ job }: { job: JobDetail }) {
 }
 
 /**
- * Task coverage, the score distribution and the environment x repeat grid. The headline numbers sit
- * above the tabs' panel, on the job page itself.
+ * Task coverage, the score distribution and each environment's runs. The headline numbers sit above
+ * the tabs' panel, on the job page itself.
  */
 export function JobOverview({ job }: { job: JobDetail }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
-        <Card title={`Task coverage, ${plural(job.environments.length, 'environment')}`}>
+        <Card title={`Task coverage, ${plural(job.environment_stats.length, 'environment')}`}>
           <CoverageSquares job={job} />
         </Card>
         <ScoreDistribution bins={scoreBins(job.episodes)} empty="No graded runs yet" />

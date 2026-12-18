@@ -131,16 +131,27 @@ function Identifiers({ run }: { run: RunDetail }) {
 export function RunDetailPage() {
   const router = useRouter();
   const [id] = useQueryParam('id');
-  const { data: run, error } = useApi<RunDetail>(
-    id ? `/runs/${encodeURIComponent(id)}` : null,
-    1500,
-    isActive,
-  );
+  const {
+    data: run,
+    error,
+    notFound,
+  } = useApi<RunDetail>(id ? `/runs/${encodeURIComponent(id)}` : null, 1500, isActive);
   const [rerunning, setRerunning] = useState(false);
   // Kept with the run it was for, since the page stays mounted when ?id= changes.
   const [rerunError, setRerunError] = useState<{ id: string; message: string }>();
 
-  if (!run) return <NotLoaded title="Run" list={{ label: 'Runs', href: '/runs/' }} id={id} error={error} />;
+  // A run the API has since left out (it stopped on an error) reads not found, not a stale page.
+  if (!run || notFound) {
+    return (
+      <NotLoaded
+        title="Run"
+        list={{ label: 'Runs', href: '/runs/' }}
+        id={id}
+        error={error}
+        notFound={notFound}
+      />
+    );
+  }
 
   const rerun = async () => {
     setRerunning(true);

@@ -9,6 +9,7 @@ import {
   cleanup,
   click,
   columnHead,
+  columnTip,
   isNameLine,
   render,
   bodyRows as rows,
@@ -73,16 +74,18 @@ test('lists every task, the ones that moved first, with each side and both delta
     '+0.25',
   ]);
   expect(text()).toContain('Select a task to see its checks. 10 of 10 tasks');
+  // Each side's score head says what it averages over, and no more.
+  expect(await columnTip('A score')).toBe('Mean score of the judged attempts.');
 });
 
-test('a table too narrow for the Solved columns says both under the name, no verdict counts included', async () => {
+test('a table too narrow for the Solved columns says both under the name', async () => {
   await show();
 
   // The line shows where the columns are left out: nothing a wide table says is lost in a narrow one.
   expect(narrow('merge_intervals')?.className.split(' ')).toContain('@max-[40rem]:flex');
   expect(narrow('merge_intervals')?.textContent).toBe('A 1 of 1B 0 of 1');
-  expect(narrow('two_sum')?.textContent).toBe('A 1 of 1B 1 of 1, 1 no verdict');
-  expect(narrow('house_robber')?.textContent).toBe('A 1 of 1B 1 no verdict');
+  expect(narrow('two_sum')?.textContent).toBe('A 1 of 1B 1 of 1');
+  expect(narrow('house_robber')?.textContent).toBe('A 1 of 1B -');
   expect(narrow('matrix_spiral')?.textContent).toBe('A 1 of 1B -');
   // The name above that line wraps whole there, as every name in a table does.
   expect(isNameLine('merge_intervals')).toBe(true);
@@ -119,30 +122,20 @@ test('a task that was not compared says why, with a dash for each delta', async 
   ]);
 });
 
-test('attempts with no verdict are counted beside the judged ones, never as a zero or a failure', async () => {
+test('a side with nothing judged shows dashes, never a zero, a failure or a no-verdict count', async () => {
   await show();
 
-  // B's only run of house_robber died in the sandbox: no rate, no score and no delta for it.
+  // B's only run of house_robber is not judged yet: no rate, no score and no delta for it.
   const unjudged = cells(row('house_robber'));
-  expect(unjudged).toEqual([
-    'house_robber',
-    '1 of 1',
-    '1.00',
-    '1 no verdict',
-    '-',
-    'no verdict in B',
-    '-',
-    '-',
-  ]);
+  expect(unjudged).toEqual(['house_robber', '1 of 1', '1.00', '-', '-', 'not judged yet in B', '-', '-']);
   expect(unjudged.join(' ')).not.toMatch(ZERO_OR_FAIL);
-  // The count is drawn in the neutral no-verdict color, never as a warning or a failure.
-  expect(row('house_robber')?.querySelector('.text-verdict-none')?.textContent).toBe('1 no verdict');
-  // One of B's two runs of two_sum has no verdict: the judged one still counts, on its own.
+  expect(row('house_robber')?.querySelector('.text-verdict-none')).toBeNull();
+  // B's judged run of two_sum counts on its own; nothing counts the other apart.
   expect(cells(row('two_sum'))).toEqual([
     'two_sum',
     '1 of 1',
     '1.00',
-    '1 of 1, 1 no verdict',
+    '1 of 1',
     '1.00',
     'both solved',
     'no change',
@@ -153,16 +146,7 @@ test('attempts with no verdict are counted beside the judged ones, never as a ze
   cleanup();
   await show({ tasks: NOTHING_COMPARED.tasks });
   const neither = cells(row('house_robber'));
-  expect(neither).toEqual([
-    'house_robber',
-    '1 no verdict',
-    '-',
-    '1 no verdict',
-    '-',
-    'no verdict in A and B',
-    '-',
-    '-',
-  ]);
+  expect(neither).toEqual(['house_robber', '-', '-', '-', '-', 'not judged yet in A and B', '-', '-']);
   expect(neither.join(' ')).not.toMatch(ZERO_OR_FAIL);
 });
 

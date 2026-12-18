@@ -1,13 +1,5 @@
 import { expect, test } from 'bun:test';
-import {
-  delta,
-  etaNote,
-  judgedPassRate,
-  medianDuration,
-  noVerdictShare,
-  parseRange,
-  worstFirst,
-} from './stats';
+import { delta, etaNote, judgedPassRate, medianDuration, parseRange, worstFirst } from './stats';
 import type { RunSummary, RunTotals } from './types';
 
 const totals = (runs: number, finished: number, passed: number, noVerdict = 0): RunTotals => ({
@@ -27,7 +19,6 @@ test('deltas are coloured by improvement, not by sign', () => {
   expect(delta(0.6, 0.7, 'rate', 'higher')).toEqual({ change: '-10 pts', tone: 'bad' });
   expect(delta(12, 10, 'count', 'lower')).toEqual({ change: '+20%', tone: 'bad' });
   expect(delta(8, 10, 'count', 'lower')).toEqual({ change: '-20%', tone: 'good' });
-  expect(delta(112, 100, 'count', 'neither')).toEqual({ change: '+12%', tone: 'neutral' });
   expect(delta(0.9, 0.85, 'score', 'higher')).toEqual({ change: '+0.05', tone: 'good' });
 });
 
@@ -51,7 +42,6 @@ test('the pass rate is of the judged runs: one without a verdict is left out, ne
   // Two more runs that broke their verifier leave the rate where it was.
   expect(judgedPassRate(totals(8, 8, 6))).toBe(0.75);
   expect(judgedPassRate(totals(10, 10, 6, 2))).toBe(0.75);
-  expect(noVerdictShare(totals(10, 10, 6, 2))).toBe(0.2);
   // Before any run was judged there is no rate.
   expect(judgedPassRate(totals(2, 0, 0))).toBeNull();
   expect(judgedPassRate(totals(2, 2, 0, 2))).toBeNull();

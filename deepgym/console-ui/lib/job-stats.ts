@@ -135,10 +135,13 @@ export function stripLabel(totals: JobTotals): string {
 }
 
 /**
- * The filters of a job's runs: all of them, or one outcome. They are the segments of the verdict
- * strip, so every run is under exactly one.
+ * The filters of a job's runs: all of them, or one outcome. The API lists no finished run without
+ * a verdict, so that outcome has no filter, and every run it lists is under exactly one.
  */
-export const TRACE_FILTERS = ['all', ...OUTCOMES] as const;
+export const TRACE_FILTERS = ['all', 'pass', 'partial', 'fail', 'pending'] as const satisfies readonly (
+  | 'all'
+  | Outcome
+)[];
 export type TraceFilter = (typeof TRACE_FILTERS)[number];
 
 /** Whether a run shows under `filter` and matches the search `query`. */

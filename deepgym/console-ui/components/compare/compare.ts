@@ -76,11 +76,12 @@ export function taskState(task: CompareTask): string {
     case 'ambiguous':
       return 'several environment versions';
     case 'uncomparable': {
-      // The report's list does not say which side nothing judged; the attempts do.
+      // The report's list does not say which side is not judged yet; the attempts do. The API lists
+      // no run that finished without a verdict, so such a side is one still running.
       const noneInA = !task.a?.attempts;
       const noneInB = !task.b?.attempts;
-      if (noneInA && noneInB) return 'no verdict in A and B';
-      return noneInA ? 'no verdict in A' : 'no verdict in B';
+      if (noneInA && noneInB) return 'not judged yet in A and B';
+      return noneInA ? 'not judged yet in A' : 'not judged yet in B';
     }
     default:
       return 'compared';
@@ -141,7 +142,7 @@ export function compareNotes(report: CompareReport): CompareNote[] {
     ),
     ...note(
       'uncomparable',
-      (count, one) => `${count} ${one ? 'has' : 'have'} no verdict on a side, so ${leftOut(one)}`,
+      (count, one) => `${count} ${one ? 'is' : 'are'} not judged yet on a side, so ${leftOut(one)}`,
     ),
     ...note(
       'unverified',
@@ -154,7 +155,7 @@ export function compareNotes(report: CompareReport): CompareNote[] {
 }
 
 /** A case's verdict on one side: absent when that run does not list it. */
-export type CaseVerdict = 'pass' | 'fail' | 'no verdict' | 'absent';
+export type CaseVerdict = 'pass' | 'fail' | 'not judged yet' | 'absent';
 type CaseChange = 'now fails' | 'now passes' | 'only in A' | 'only in B' | 'not judged' | 'same';
 
 export interface CaseDiff {
@@ -189,7 +190,7 @@ function casesByName(run: RunDetail): Map<string, boolean> {
 }
 
 function caseChange(a: CaseVerdict, b: CaseVerdict): CaseChange {
-  if (a === 'no verdict' || b === 'no verdict') return 'not judged';
+  if (a === 'not judged yet' || b === 'not judged yet') return 'not judged';
   if (a === 'absent') return 'only in B';
   if (b === 'absent') return 'only in A';
   if (a === b) return 'same';
@@ -198,14 +199,15 @@ function caseChange(a: CaseVerdict, b: CaseVerdict): CaseChange {
 
 /**
  * The cases of run `a` and run `b` side by side, paired by name, the ones that changed first.
- * A run with no verdict judged none of its cases: whatever placeholder pass or fail the run or
- * its result keeps, each case reads "no verdict" on that side, never fail. The server's
- * `has_verdict` decides: false once a run finished unjudged, null while it is queued or running.
+ * A run not judged yet judged none of its cases: whatever placeholder pass or fail the run or its
+ * result keeps, each case reads "not judged yet" on that side, never fail. The server's
+ * `has_verdict` decides: null while a run is queued or running. The API lists no run that
+ * finished without a verdict.
  */
 export function diffCases(a: RunDetail, b: RunDetail): CaseDiff[] {
   const [casesA, casesB] = [casesByName(a), casesByName(b)];
   const verdict = (run: RunDetail, cases: Map<string, boolean>, id: string): CaseVerdict => {
-    if (!run.has_verdict) return 'no verdict';
+    if (!run.has_verdict) return 'not judged yet';
     const passed = cases.get(id);
     return passed === undefined ? 'absent' : passed ? 'pass' : 'fail';
   };

@@ -1,5 +1,6 @@
 """Trace routes: every trace the console reads, from its database (``record_episode``) and
-from the trace files ``dg.trace`` writes, as one list and one detail per trace id.
+from the trace files ``dg.trace`` writes, as one list and one detail per trace id. Only a
+trace the UI shows is listed or served (:mod:`deepgym.console.shown`).
 
 A trace in both places is one trace: its copies are merged as ``deepgym traces export``
 merges them (the one that got furthest), and copies that disagree answer 409. A stored trace
@@ -37,6 +38,7 @@ from deepgym.console.schemas import (
     TraceStatus,
     TraceVerdict,
 )
+from deepgym.console.shown import ui_shows, ui_shows_result
 from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_source import merge_sources, unreadable_files, whole_traces
 from deepgym.console.trace_views import (
@@ -124,7 +126,8 @@ def list_traces(
 def stored_traces(
     episodes: EpisodeStore, index: TraceIndex, jobs: JobStore
 ) -> tuple[list[TraceListRow], StoredProblems]:
-    """Return a row per stored trace, newest first, and every stored trace left out.
+    """Return a row per stored trace the UI shows, newest first, and every stored trace
+    that never read as one trace or could not be read.
 
     A trace's copies in the database and the traces directory are merged as its detail
     merges them, so its row shows what the detail shows.
@@ -148,7 +151,8 @@ def stored_traces(
         unreadable=list(held.unreadable),
         unreadable_files=unreadable_files(scan, merged, ()),
     )
-    return listed_rows(merged, _titles(episodes, held), jobs.jobs_by_trace()), left_out
+    rows = listed_rows(merged, _titles(episodes, held), jobs.jobs_by_trace())
+    return [row for row in rows if ui_shows(row.has_verdict, row.error_type)], left_out
 
 
 @router.get(
@@ -171,11 +175,13 @@ def get_trace(
     it, as its list row does.
 
     Raises:
-        HTTPException: 404 if no copy of it reads as a trace, 409 if its copies disagree or
-            another trace's id is the same but for case, 422 if its only copy is a trace file
-            that can't be read in full, or that holds another trace by the time it is read.
+        HTTPException: 404 if no copy of it reads as a trace or the UI doesn't show it (one
+            not graded yet opens only while a job episode is written to it), 409 if its copies
+            disagree or another trace's id is the same but for case, 422 if its only copy is a
+            trace file that can't be read in full, or that holds another trace by the time it
+            is read.
     """
-    trace, held, sources = _load(trace_id, episodes, index, files)
+    trace, held, sources = _load(trace_id, episodes, index, files, jobs)
     if screenshots == 'url':
         trace = with_screenshot_urls(
             trace,
@@ -212,10 +218,11 @@ def get_trace_screenshot(
     episodes: EpisodeStoreDep,
     traces: TraceIndexDep,
     files: TraceFilesDep,
+    jobs: JobStoreDep,
 ) -> Response:
     """Return the PNG at *index*: 0 for the initial observation, else what that step produced.
     A browser may keep it (``SCREENSHOT_HEADERS``): a step's screenshot never changes."""
-    trace, _, _ = _load(trace_id, episodes, traces, files)
+    trace, _, _ = _load(trace_id, episodes, traces, files, jobs)
     try:
         png = screenshot(trace, index)
     except binascii.Error as exc:
@@ -230,10 +237,14 @@ def get_trace_screenshot(
 
 @router.post('/{trace_id}/qa', response_model=TraceQA, dependencies=[Depends(strict_query())])
 def run_trace_qa(
-    trace_id: str, episodes: EpisodeStoreDep, traces: TraceIndexDep, files: TraceFilesDep
+    trace_id: str,
+    episodes: EpisodeStoreDep,
+    traces: TraceIndexDep,
+    files: TraceFilesDep,
+    jobs: JobStoreDep,
 ) -> TraceQA:
     """Run every trace check (deepgym.qa.trace_checks) on one trace and return what they found."""
-    trace, _, _ = _load(trace_id, episodes, traces, files)
+    trace, _, _ = _load(trace_id, episodes, traces, files, jobs)
     return TraceQA(trace_id=trace_id, checks=list(TRACE_CHECKS), findings=check_trace(trace))
 
 
@@ -243,7 +254,7 @@ def _titles(episodes: EpisodeStore, held: HeldTraces) -> Titles:
 
 
 def _load(
-    trace_id: str, episodes: EpisodeStore, index: TraceIndex, files: TraceFiles
+    trace_id: str, episodes: EpisodeStore, index: TraceIndex, files: TraceFiles, jobs: JobStore
 ) -> tuple[Trace, HeldTraces, list[TraceSource]]:
     """Read *trace_id* from the console database and the traces directory, merged into one
     as the list merges them (:func:`~deepgym.console.trace_source.merge_sources`).
@@ -270,5 +281,11 @@ def _load(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f'Trace {trace_id} not found{unreadable if held.unreadable else ""}',
+        )
+    result = traces[trace_id].result
+    # Not graded yet, the trace a job episode is written to is watched live from its job.
+    if not ui_shows_result(result) and not (result is None and jobs.writing(trace_id)):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f'Trace {trace_id} not found'
         )
     return traces[trace_id], held, merged.sources[trace_id]

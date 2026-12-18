@@ -22,7 +22,7 @@ const NOTE = 'px-4 pb-2 text-body-2-regular text-text-secondary';
 const VERDICT_TEXT: Record<CaseVerdict, string> = {
   pass: 'text-verdict-pass',
   fail: 'text-verdict-fail',
-  'no verdict': 'text-verdict-none',
+  'not judged yet': 'text-verdict-none',
   absent: 'text-text-tertiary',
 };
 
@@ -101,7 +101,7 @@ export function CaseComparison({ a, b, changed }: CaseComparisonProps) {
     <>
       {sides.map(
         ([side, run]) =>
-          // The same test as the case diff, so every "no verdict" in the table has its reason here.
+          // The same test as the case diff, so every "not judged yet" in the table has its reason here.
           !run.has_verdict && (
             <p key={side} className={NOTE}>
               The run of {side} has no verdict

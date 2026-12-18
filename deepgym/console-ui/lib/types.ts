@@ -280,8 +280,8 @@ export interface EpisodePage {
   environments: string[];
 }
 
-/** Judged a pass or a failure, no verdict (nothing judged it), or recorded without a result. */
-export const EPISODE_VERDICTS = ['passed', 'failed', 'no_verdict', 'unscored'] as const;
+/** The verdicts the episode list filters by: it holds only episodes judged on the model's own output. */
+export const EPISODE_VERDICTS = ['passed', 'failed'] as const;
 
 export interface EpisodeDetail extends EpisodeSummary {
   frames: Frame[];

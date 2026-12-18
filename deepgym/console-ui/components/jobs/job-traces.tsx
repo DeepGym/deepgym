@@ -31,7 +31,6 @@ const FILTER_LABEL: Record<TraceFilter, string> = {
   pass: 'Passed',
   partial: 'Partial',
   fail: 'Failed',
-  'no-verdict': 'No verdict',
   pending: 'Not finished',
 };
 
@@ -132,8 +131,8 @@ function useTraceView() {
 /**
  * Every run of the job, as a grid of cards or as a table: filter by outcome, search, and sort and
  * group the cards from one menu. The table has one way to sort, its headers, from the job's own
- * order. Each run opens its trace. Each outcome is its own filter: a partial run and a run without
- * a verdict are never counted with the failures.
+ * order. Each run opens its trace. Each outcome is its own filter: a partial run is never counted
+ * with the failures.
  */
 export function JobTraces({ job }: { job: JobDetail }) {
   const { list, filter, sort, grouped, query, setList, setFilter, setSort, setGrouped, setQuery } =

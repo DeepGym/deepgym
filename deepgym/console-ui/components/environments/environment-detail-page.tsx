@@ -54,7 +54,11 @@ export function EnvironmentDetailPage() {
   const panelId = useId();
   const { data: envs, error: listError } = useApi<EnvironmentSummary[]>(asked ? '/environments' : null);
   const id = resolveId(asked, envs, listError);
-  const { data: env, error } = useApi<EnvironmentDetail>(id ? `/environments/${envPath(id)}` : null);
+  const {
+    data: env,
+    error,
+    notFound,
+  } = useApi<EnvironmentDetail>(id ? `/environments/${envPath(id)}` : null);
   // Every report: one may name the environment by its folder, which the server's filter would miss.
   const qa = useApi<QAReport[]>(id ? '/qa' : null);
   const attempted = useAttempts(envs, id);
@@ -62,7 +66,9 @@ export function EnvironmentDetailPage() {
   const { attempts, unreadable } = attempted;
   const attemptsError = listError ?? attempted.error;
 
-  if (!env) return <NotLoaded title="Environment" list={LIST} id={asked} error={error} />;
+  if (!env || notFound) {
+    return <NotLoaded title="Environment" list={LIST} id={asked} error={error} notFound={notFound} />;
+  }
 
   const mine = attempts?.get(env.id);
   const ids = envs?.map((item) => item.id) ?? [];

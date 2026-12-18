@@ -116,13 +116,16 @@ function TraceView({ detail, refreshError }: { detail: TraceDetail; refreshError
  */
 export function TraceInspector() {
   const [id] = useQueryParam('id');
-  const { data, error } = useApi<TraceDetail>(
+  const { data, error, notFound } = useApi<TraceDetail>(
     // Screenshots as URLs, fetched a frame at a time, not inline in the answer.
     id ? `/traces/${encodeURIComponent(id)}?screenshots=url` : null,
     POLL_MS,
     (trace) => trace.finished_at === null,
   );
 
-  if (!data) return <NotLoaded title="Trace" list={TRACES_CRUMB} id={id} error={error} />;
+  // A trace the API has since left out (it ended with no verdict) reads not found, not a stale page.
+  if (!data || notFound) {
+    return <NotLoaded title="Trace" list={TRACES_CRUMB} id={id} error={error} notFound={notFound} />;
+  }
   return <TraceView key={id} detail={data} refreshError={error} />;
 }

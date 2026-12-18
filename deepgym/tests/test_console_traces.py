@@ -63,7 +63,8 @@ def _record(db: Path, *traces: Trace) -> None:
 
 
 def _three(db: Path) -> None:
-    """t1 and t2 are judged, t3 isn't; t3 started last and t1 first."""
+    """t1 and t2 are judged, t3 isn't, so the lists leave it out; t3 started last and t1
+    first."""
     _record(
         db,
         _trace('t1', 'a', started=1),
@@ -96,31 +97,30 @@ def test_list_traces_newest_first_with_filters_and_totals(client: TestClient, db
 
     every = client.get('/api/traces').json()
 
-    assert [trace['trace_id'] for trace in every['traces']] == ['t3', 't2', 't1']
-    assert every['total'] == 3
-    first = every['traces'][2]
+    assert [trace['trace_id'] for trace in every['traces']] == ['t2', 't1']
+    assert every['total'] == 2
+    first = every['traces'][1]
     assert (first['env_name'], first['agent'], first['model']) == (
         'write_notes',
         'react-shell',
         'm1',
     )
     assert (first['has_verdict'], first['passed'], first['score']) == (True, True, 1.0)
-    assert (every['traces'][0]['has_verdict'], every['traces'][0]['score']) == (False, None)
     assert _ids(client.get('/api/traces', params={'environment': 'other'})) == ['t2']
-    assert _ids(client.get('/api/traces', params={'agent': 'react-shell'})) == ['t3', 't1']
+    assert _ids(client.get('/api/traces', params={'agent': 'react-shell'})) == ['t1']
     assert _ids(client.get('/api/traces', params={'model': 'm2'})) == ['t2']
-    assert _ids(client.get('/api/traces', params={'has_verdict': 'false'})) == ['t3']
+    assert _ids(client.get('/api/traces', params={'has_verdict': 'false'})) == []
     page = client.get('/api/traces', params={'has_verdict': 'true', 'offset': 1, 'limit': 5})
     assert page.json()['total'] == 2
     assert _ids(page) == ['t1']
     assert client.get('/api/traces', params={'offset': 3}).json() == {
         'traces': [],
-        'total': 3,
+        'total': 2,
         'facets': {
             'environments': ['other', 'write_notes'],
             'agents': ['coder', 'react-shell'],
             'models': ['m1', 'm2'],
-            'verdicts': {'pass': 2, 'fail': 0, 'no_verdict': 1},
+            'verdicts': {'pass': 2, 'fail': 0, 'no_verdict': 0},
         },
         'conflicts': [],
         'unreadable': [],
@@ -133,7 +133,7 @@ def test_list_counts_the_traces_of_each_verdict_whatever_the_filters(
 ) -> None:
     _three(db)
     _record(db, _trace('t4', 'd', passed=False, started=4))
-    counts = {'pass': 2, 'fail': 1, 'no_verdict': 1}
+    counts = {'pass': 2, 'fail': 1, 'no_verdict': 0}
 
     every = client.get('/api/traces').json()
     failed = client.get('/api/traces', params={'verdict': 'fail', 'limit': 1}).json()
@@ -236,7 +236,7 @@ def test_trace_queries_are_strict(client: TestClient, db: Path, path: str, param
 
 def _five(db: Path) -> None:
     """a to e in the order they started: a ran longest, b scored highest in the fewest steps,
-    c was not judged, d is still running, e scored lowest."""
+    c was not judged and d is still running (the lists leave both out), e scored lowest."""
     running = _trace('d', 'd', started=3).model_copy(update={'result': None, 'finished_at': None})
     _record(
         db,
@@ -251,15 +251,13 @@ def _five(db: Path) -> None:
 @pytest.mark.parametrize(
     ('sort', 'order'),
     [
-        ('newest', 'edcba'),
-        ('oldest', 'abcde'),
-        # c and d have no score: after the scored ones, newest first, never ranked as a 0.
-        ('score-high', 'baedc'),
-        ('score-low', 'eabdc'),
-        # Four took 3 steps: a tie keeps newest first.
-        ('steps', 'edcab'),
-        # d is still running, so it has no duration yet.
-        ('longest', 'abced'),
+        ('newest', 'eba'),
+        ('oldest', 'abe'),
+        ('score-high', 'bae'),
+        ('score-low', 'eab'),
+        # a and e took 3 steps: a tie keeps newest first.
+        ('steps', 'eab'),
+        ('longest', 'abe'),
     ],
 )
 def test_list_sorts_the_matching_traces_before_it_pages(
@@ -272,8 +270,8 @@ def test_list_sorts_the_matching_traces_before_it_pages(
     judged = client.get('/api/traces', params={'sort': sort, 'has_verdict': 'true'})
 
     assert _ids(every) == list(order)
-    assert (_ids(page), page.json()['total']) == (list(order[1:3]), 5)
-    assert _ids(judged) == [trace_id for trace_id in order if trace_id in 'abe']
+    assert (_ids(page), page.json()['total']) == (list(order[1:3]), 3)
+    assert _ids(judged) == list(order)
 
 
 @pytest.mark.parametrize('query', ['sort=best', 'sort=', 'sort=oldest&sort=newest'])
@@ -335,7 +333,8 @@ def test_a_stored_trace_that_does_not_parse_is_left_out(client: TestClient, db: 
     missing = client.get('/api/traces/t5')
     scanned = client.post('/api/scans', json={'scanners': [ECHO]}).json()
 
-    assert (listed['total'], listed['unreadable']) == (3, [broken, wrong, nan])
+    # t3 has no verdict: the list leaves it out, a scan reads it.
+    assert (listed['total'], listed['unreadable']) == (2, [broken, wrong, nan])
     assert client.get('/api/traces/t1').status_code == 200
     assert missing.status_code == 404
     assert missing.json()['detail'] == (
@@ -449,35 +448,44 @@ def test_a_browser_keeps_a_screenshot_only_for_the_token_that_fetched_it(
     assert (missing.status_code, 'cache-control' in missing.headers) == (404, False)
 
 
-@pytest.mark.parametrize(
-    ('regrade', 'verdict'),
-    [(_trace('t1').result, 'pass'), (_unjudged('t1').result, 'no_verdict')],
-    ids=['pass', 'no_verdict'],
-)
-def test_a_trace_graded_again_lists_the_grade_its_detail_shows(
-    client: TestClient, db: Path, tmp_path: Path, regrade: RunResult, verdict: str
-) -> None:
+def _graded_again(db: Path, tmp_path: Path, regrade: RunResult) -> Trace:
     """The console holds a snapshot taken after the first grade, a fail, and the trace file
-    logs a later grade too. Both are still open with the same steps, so only the grades
-    say which copy got further."""
+    logs *regrade* too. Both are still open with the same steps, so only the grades say
+    which copy got further. Return the snapshot."""
     first = _trace('t1', passed=False).model_copy(update={'finished_at': None})
     _record(db, first)
     _live_log(
         first.model_copy(update={'prior_results': (first.result,), 'result': regrade}),
         tmp_path / 'traces' / 't1.jsonl',
     )
+    return first
+
+
+def test_a_trace_graded_again_lists_the_grade_its_detail_shows(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    first = _graded_again(db, tmp_path, _trace('t1').result)
 
     (row,) = client.get('/api/traces').json()['traces']
     detail = client.get('/api/traces/t1').json()
 
     assert row == {name: detail[name] for name in row}
-    assert (row['verdict'], row['sources']) == (verdict, ['console', 'file'])
+    assert (row['verdict'], row['sources']) == ('pass', ['console', 'file'])
     assert row['usage'] == first.usage.model_dump()  # type: ignore[union-attr]
     assert len(detail['prior_grades']) == 1
-    assert _ids(client.get('/api/traces', params={'verdict': verdict})) == ['t1']
+    assert _ids(client.get('/api/traces', params={'verdict': 'pass'})) == ['t1']
     assert client.get('/api/traces', params={'verdict': 'fail'}).json()['total'] == 0
-    judged = {'has_verdict': 'true' if verdict == 'pass' else 'false'}
-    assert _ids(client.get('/api/traces', params=judged)) == ['t1']
+    assert _ids(client.get('/api/traces', params={'has_verdict': 'true'})) == ['t1']
+
+
+def test_a_trace_graded_again_with_no_verdict_is_left_out(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    """The later grade decides: a fail graded again with no verdict is no longer shown."""
+    _graded_again(db, tmp_path, _unjudged('t1').result)
+
+    assert client.get('/api/traces').json()['total'] == 0
+    assert client.get('/api/traces/t1').json() == {'detail': 'Trace t1 not found'}
 
 
 def test_copies_that_disagree_across_the_console_and_a_file_answer_409(

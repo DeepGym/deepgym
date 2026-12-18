@@ -26,8 +26,7 @@ const GRADER: Record<EnvironmentDetail['kind'], string> = {
     'When the agent says done or reaches the step limit, the final verifier reads the state the app saved, not screenshots, and returns a score from 0 to 1 and a pass flag.',
 };
 
-const REWARD =
-  'The score is the reward. What the policy causes (a wrong answer, a crash, a hang) scores 0; an infrastructure failure gives no verdict, never 0, and stays out of judged scores.';
+const REWARD = 'The score is the reward. What the policy causes (a wrong answer, a crash, a hang) scores 0.';
 
 /** What the sample trace recorded of the environment: its file hashes, then its image's digest. */
 const HASHES = [...ENV_HASHES, ['image_digest', 'Image digest']] as const;

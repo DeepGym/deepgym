@@ -40,11 +40,8 @@ def _episode() -> dict[str, object]:
         ],
         final_observation=Observation(content=f'Connected with {PASSWORD}.', step=2, done=True),
     )
-    # No verdict, so the list shows its error type.
-    result = _result(
-        score=0.0, passed=False, output=f'used {KEY}', stderr=REVEALED, exit_code=1,
-        error_type=GITHUB,
-    )  # fmt: skip
+    # Judged, so every read shows it: the UI shows no episode without a verdict.
+    result = _result(score=0.0, passed=False, output=f'used {KEY}', stderr=REVEALED, exit_code=1)
     return {
         'environment': 'signup_form',
         'trajectory': trajectory.model_dump(mode='json'),
@@ -68,7 +65,7 @@ def test_a_posted_episode_is_stored_and_read_as_record_episode_stores_it(tmp_pat
     assert {where: [s for s in SECRETS if s in text] for where, text in reads.items()} == {
         where: [] for where in reads
     }
-    assert json.loads(reads['detail'])['result']['error_type'] == MARK
+    assert json.loads(reads['detail'])['result']['output'] == f'used {MARK}'
     assert client.get(f'/api/episodes/{episode}/frames/0/screenshot').content == PNG
     # Every read comes from these rows: the same as record_episode stores from the JSON.
     record_episode(

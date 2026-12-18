@@ -1,5 +1,5 @@
 import { Badge, type BadgeTone } from '@/components/affect/badge-clean';
-import { formatPercent, formatScore } from '@/lib/format';
+import { formatScore } from '@/lib/format';
 import type {
   EnvKind,
   EpisodeStatus,
@@ -8,7 +8,6 @@ import type {
   QAStatus,
   RunStatus,
   RunSummary,
-  TraceStatus,
 } from '@/lib/types';
 import { scoreTone, type Tone } from '@/lib/verdict';
 import { cx } from '@/utils/cx';
@@ -40,13 +39,6 @@ export function StatusBadge({ status }: { status: Status }) {
       {statusLabel(status)}
     </Badge>
   );
-}
-
-const TRACE_STATUS: Record<TraceStatus, BadgeTone> = { complete: 'neutral', incomplete: 'warning' };
-
-/** Badge for whether a trace's episode was scored ("complete") or not yet, or never ("incomplete"). */
-export function TraceStatusBadge({ status }: { status: TraceStatus }) {
-  return <Badge tone={TRACE_STATUS[status]}>{status}</Badge>;
 }
 
 /** Pass/fail badge; a dash while unknown. */
@@ -164,20 +156,6 @@ export function JudgedScore({ run, className }: JudgedScoreProps) {
   return (
     <span className={cx('flex-none text-text-secondary tabular-nums', className)}>
       {formatScore(run.score)}
-    </span>
-  );
-}
-
-/**
- * How many runs nothing judged, as a table's figure: in the neutral tone of no verdict, never a
- * failure's red, and quiet when there is none. `rate` adds the share of the runs they are.
- */
-export function NoVerdictCount({ count, rate }: { count: number; rate?: number | null }) {
-  if (!count) return <span className="text-text-tertiary">0</span>;
-  return (
-    <span className="text-verdict-none">
-      {count}
-      {rate != null && <span className="text-caption-1-medium"> ({formatPercent(rate)})</span>}
     </span>
   );
 }

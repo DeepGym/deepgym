@@ -110,5 +110,6 @@ test('every line of a name on the tab wraps whole in a narrow table, as on a tas
 
   // Who, in the leaderboard and in the list of attempts, and the line of facts under the leader.
   expect(isNameLine('opus')).toBe(true);
-  expect(isNameLine('opus-agent · 2 attempts · 1 no verdict')).toBe(true);
+  // An attempt not judged yet is counted with the rest, never called "no verdict".
+  expect(isNameLine('opus-agent · 2 attempts')).toBe(true);
 });

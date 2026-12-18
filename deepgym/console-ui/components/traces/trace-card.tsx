@@ -1,13 +1,12 @@
 'use client';
 
 import { TraceCard } from '@/components/jobs/trace-card';
-import { JudgedScore, TraceStatusBadge } from '@/components/ui/status-badge';
+import { JudgedScore } from '@/components/ui/status-badge';
 import { useApi } from '@/lib/api';
 import { stepScreenPath } from '@/lib/job-stats';
-import { noVerdictHint } from '@/lib/trace';
 import type { EnvironmentSummary, TraceRow } from '@/lib/types';
 import { traceTitle } from './trace-name';
-import { NoVerdictType, TraceVerdictBadge } from './trace-verdict';
+import { TraceVerdictBadge } from './trace-verdict';
 
 // ponytail: a trace row says nothing of screens, so a trace counts as one of a desktop by its
 // environment's kind, or by the library's computer agents for an environment the server does not
@@ -31,7 +30,7 @@ interface TraceRowCardProps {
 
 /**
  * A listed trace as the card a job's run has: named as its page is (`traceTitle`), with the screen
- * it ended on when it ran on a desktop, its verdict, and why there is none on hover.
+ * it ended on when it ran on a desktop, and its verdict.
  */
 export function TraceRowCard({ trace, environments }: TraceRowCardProps) {
   const { runner, environment } = traceTitle(trace);
@@ -42,7 +41,6 @@ export function TraceRowCard({ trace, environments }: TraceRowCardProps) {
       traceId={trace.id}
       name={runner}
       description={environment}
-      hint={noVerdictHint(trace) ?? undefined}
       screen={desktop ? { path: stepScreenPath(trace.id, trace.steps) } : undefined}
       steps={trace.steps}
       verdict={
@@ -51,9 +49,6 @@ export function TraceRowCard({ trace, environments }: TraceRowCardProps) {
         <>
           <TraceVerdictBadge trace={trace} />
           <JudgedScore run={trace} className="text-body-2-medium" />
-          {trace.status === 'incomplete' && <TraceStatusBadge status={trace.status} />}
-          {/* On one line: a type longer than the card is cut with an ellipsis, never run past its edge. */}
-          {!trace.has_verdict && trace.error_type && <NoVerdictType errorType={trace.error_type} />}
         </>
       }
       durationMs={trace.duration_ms}

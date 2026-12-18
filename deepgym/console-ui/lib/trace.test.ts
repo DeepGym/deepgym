@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { JsonValue } from '@/lib/types';
-import { action, detail, reply, STEPS, step, UNJUDGED } from '@/test/traces';
+import { action, detail, reply, STEPS, step } from '@/test/traces';
 import {
   failedSteps,
   fileHistory,
@@ -8,8 +8,6 @@ import {
   folderIds,
   logSections,
   nextFailedStep,
-  noVerdictHint,
-  noVerdictReason,
   screenFrames,
   screenshotPath,
   stepFailure,
@@ -137,49 +135,6 @@ test('screen frames are the initial observation and each step that has a screens
     '/s/0',
   );
   expect(screenshotPath(shown, 1)).toBeNull();
-});
-
-test('a trace without a verdict says why, never calls it failed, and never claims a crash it cannot see', () => {
-  expect(noVerdictHint(detail('t'))).toBeNull();
-  expect(noVerdictHint(detail('t', { verdict: 'fail', passed: false, score: 0 }))).toBeNull();
-  const unjudged = noVerdictHint(detail('t', UNJUDGED));
-  // The type names what failed; the sentence blames no part the type does not name.
-  expect(unjudged).toBe('No verdict (provider_error): the episode was not judged, so there is no score');
-  const running = detail('t', { ...UNJUDGED, status: 'incomplete', error_type: null, finished_at: null });
-  expect(noVerdictHint(running)).toStartWith('No end event yet: the episode is still running, or');
-  expect(noVerdictHint(running)).not.toContain('crashed');
-  expect(noVerdictHint({ ...running, finished_at: '2026-10-01T12:00:04Z' })).toStartWith('Not scored:');
-});
-
-test('under a "No verdict" label and the error type, the reason is what the result said of it', () => {
-  expect(noVerdictReason(detail('t'), 'all good')).toBeNull();
-  const unjudged = detail('t', UNJUDGED);
-  expect(noVerdictReason(unjudged, 'model unreachable: HTTP 503')).toBe('model unreachable: HTTP 503');
-  // A result that said nothing gets the stock account, and the label is not repeated.
-  expect(noVerdictReason(unjudged, ' ')).toBe('the episode was not judged, so there is no score');
-  // A verifier can print pages: the first line stands for them, and the rest is counted, not dropped.
-  const printed =
-    '\nTraceback (most recent call last):\r\n  File "verifier.py", line 3\n\nValueError: no rows\n';
-  expect(noVerdictReason(unjudged, printed)).toBe(
-    'Traceback (most recent call last): (3 more lines on the Grade tab)',
-  );
-  expect(noVerdictReason(unjudged, 'model unreachable\nHTTP 503')).toEndWith(
-    '(1 more line on the Grade tab)',
-  );
-  // One line can be a page too (a provider's error): its first 100 characters, and the count of the rest.
-  expect(noVerdictReason(unjudged, 'x'.repeat(100))).toBe('x'.repeat(100));
-  expect(noVerdictReason(unjudged, 'x'.repeat(101))).toBe(
-    `${'x'.repeat(100)}... (1 more character on the Grade tab)`,
-  );
-  expect(noVerdictReason(unjudged, `${'x'.repeat(540)}\nmore\nlines`)).toBe(
-    `${'x'.repeat(100)}... (440 more characters and 2 more lines on the Grade tab)`,
-  );
-  // A character of two code units at the cut stays whole.
-  expect(noVerdictReason(unjudged, `${'x'.repeat(99)}😀y`)).toStartWith(
-    `${'x'.repeat(99)}😀... (1 more character`,
-  );
-  const running = { ...unjudged, status: 'incomplete' as const, error_type: null, finished_at: null };
-  expect(noVerdictReason(running, 'ignored')).toBe(noVerdictHint(running));
 });
 
 test('logs hold every error, verifier output, step verifier result, CLI event and extra metadata in full', () => {

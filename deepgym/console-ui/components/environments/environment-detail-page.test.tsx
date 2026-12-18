@@ -33,7 +33,8 @@ test('an environment is its own page: breadcrumb, five tabs and the one main act
   expect(navigation.router.push.mock.calls).toEqual([['/runs/?new=coin_change']]);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(panel()).toContain('Return the fewest coins.');
-  expect(panel()).toContain('an infrastructure failure gives no verdict, never 0');
+  expect(panel()).toContain('What the policy causes (a wrong answer, a crash, a hang) scores 0.');
+  expect(panel()).not.toMatch(/no verdict|left out/); // no word of runs the UI leaves out
   // The facts show once, on the overview: no card repeats them beside the tabs.
   expect(document.querySelector('aside')).toBeNull();
 });
@@ -50,13 +51,15 @@ test('the overview opens the newest judged trace, shows the gate and copies the 
   expect(document.querySelector('[aria-label="Copy verifier hash"]')).not.toBeNull();
 });
 
-test('the runs tab ranks judged scores and counts a run without a verdict, never scoring it', async () => {
+test('the runs tab ranks judged scores and never scores an attempt not judged', async () => {
   navigation.reset('/environments/detail/', 'id=coin_change&tab=runs');
   serve();
   await render(<EnvironmentDetailPage />);
   await settle();
 
-  expect(panel()).toContain('3 attempts, 2 judged, 1 without a verdict.');
+  // The API lists only judged attempts, so the count says nothing of a verdict.
+  expect(panel()).toContain('3 attempts.');
+  expect(panel()).not.toContain('without a verdict');
   const boardRows = [...document.querySelectorAll('[role="tabpanel"] [role="row"]')].slice(1);
   const [reference, model] = boardRows.map((item) => item.textContent ?? '');
   expect(reference).toContain('reference solution');
@@ -65,8 +68,10 @@ test('the runs tab ranks judged scores and counts a run without a verdict, never
   expect(model).toContain('0.50');
   expect(model).not.toContain('0.25');
   expect(model).toContain('0/1');
-  // The no-verdict count rides with the name, so a phone shows it too.
-  expect(model).toContain('2 attempts · 1 no verdict');
+  // The attempt count rides with the name, so a phone shows it too. An attempt the API lists
+  // unjudged is still running: it is counted, never called "no verdict".
+  expect(model).toContain('2 attempts');
+  expect(model).not.toContain('verdict');
   expect(document.querySelector('[role="tabpanel"] [aria-label^="About"]')).toBeNull();
 });
 
@@ -154,14 +159,16 @@ test('a failed check outside the three controls shows as a fourth mark, so the g
   expect(panel()).toContain('shortcut: passedother: failed');
 });
 
-test('an unknown environment says why in an alert, under the breadcrumb back to the list', async () => {
+test('an unknown environment reads not found, with no error, under the breadcrumb back to the list', async () => {
   const reason = "Environment 'nope' not found. Run deepgym list to see the registered names.";
   navigation.reset('/environments/detail/', 'id=nope');
   serve({ '/api/environments/nope': () => Response.json({ detail: reason }, { status: 404 }) });
   await render(<EnvironmentDetailPage />);
   await settle();
 
-  expect(alerts()).toEqual([`Could not load environment nope: ${reason}`]);
+  expect(document.body.textContent).toContain('Environment not foundOpen one from Environments.');
+  expect(alerts()).toEqual([]);
+  expect(document.body.textContent).not.toContain(reason);
   expect(href('Environments')).toBe('/environments');
 });
 
@@ -246,7 +253,8 @@ test('a gym outside the registry finishes loading, with the traces and runs that
   serve(served);
   await render(<EnvironmentDetailPage />);
   await settle();
-  expect(panel()).toContain('2 attempts, 2 judged, 0 without a verdict.');
+  expect(panel()).toContain('2 attempts.');
+  expect(panel()).not.toContain('without a verdict');
 });
 
 test('a link that names an environment by its folder opens it under its full id, with the report of its folder', async () => {

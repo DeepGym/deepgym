@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
 import { GlossaryProvider } from '@/lib/glossary';
 import type { RunDetail } from '@/lib/types';
-import { alert, breadcrumb, button, cleanup, click, fakeFetch, render, settle } from '@/test/dom';
+import { alert, alerts, breadcrumb, button, cleanup, click, fakeFetch, render, settle } from '@/test/dom';
 import { GLOSSARY, glossaryAnswer, tipOnFocus } from '@/test/glossary';
 import { navigation } from '@/test/navigation';
 import { noVerdict, run } from '@/test/runs';
@@ -218,8 +218,10 @@ test("the verdict card's error type says in its tooltip what it means for a run 
 test('a run shows that it is loading, and a refresh that fails keeps it on screen and says why', async () => {
   jest.useFakeTimers();
   let down = false;
+  let gone = false;
   const held = fakeFetch((url) => {
     if (url !== '/api/runs/r1') return undefined;
+    if (gone) return Response.json({ detail: 'Run r1 not found' }, { status: 404 });
     return down ? Response.json({ detail: 'the server is restarting' }, { status: 503 }) : undefined;
   });
   await render(<RunDetailPage />);
@@ -241,9 +243,16 @@ test('a run shows that it is loading, and a refresh that fails keeps it on scree
     'Could not refresh this run, so the page shows what loaded last: the server is restarting',
   );
   expect(document.body.textContent).toContain('Verdictrunning');
+
+  // It stopped on an error, so the API leaves it out: not found, never a stale page or an error.
+  gone = true;
+  await act(async () => jest.advanceTimersByTime(1500));
+  await settle();
+  expect(document.body.textContent).toContain('Run not foundOpen one from Runs.');
+  expect(alerts()).toEqual([]);
 });
 
-test('a run stored without an environment hash says so, and a run that does not load says why', async () => {
+test('a run stored without an environment hash says so, and a run the API does not have reads not found', async () => {
   serve(() => Response.json([]));
   await render(<RunDetailPage />);
   await settle();
@@ -256,8 +265,9 @@ test('a run stored without an environment hash says so, and a run that does not 
   fakeFetch(() => Response.json({ detail: 'Run r1 not found' }, { status: 404 }));
   await render(<RunDetailPage />);
   await settle();
-  expect(alert()?.textContent).toContain('Could not load run r1');
-  expect(alert()?.textContent).toContain('Run r1 not found');
+  // An unknown id and a run the API leaves out read the same: not found, with no error.
+  expect(document.body.textContent).toContain('Run not foundOpen one from Runs.');
+  expect(alerts()).toEqual([]);
   // The way back is the breadcrumb, not a panel with an icon.
   expect(breadcrumb()?.querySelector('a')?.getAttribute('href')).toMatch(/^\/runs\/?$/);
 });

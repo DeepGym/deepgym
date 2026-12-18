@@ -31,9 +31,11 @@ export function BuildDetailPage() {
   const [tab, setTab] = useQueryParam('tab');
   const panelId = useId();
   const path = id ? `/builds/${encodeURIComponent(id)}` : null;
-  const { data: build, error } = useApi<BuildDetail>(path, REFRESH_MS, isBuilding);
+  const { data: build, error, notFound } = useApi<BuildDetail>(path, REFRESH_MS, isBuilding);
 
-  if (!build) return <NotLoaded title="Build" list={BUILDS} id={id} error={error} />;
+  if (!build || notFound) {
+    return <NotLoaded title="Build" list={BUILDS} id={id} error={error} notFound={notFound} />;
+  }
 
   // A build that ran in the builder's own terminal has no session to read, so its files open first.
   const first: View = build.session || build.headless ? 'session' : 'files';

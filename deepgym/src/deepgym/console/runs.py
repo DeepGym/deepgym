@@ -22,6 +22,7 @@ from deepgym.console.schemas import (
     RunStatus,
     RunSummary,
 )
+from deepgym.console.shown import ui_shows
 from deepgym.exceptions import DeepGymError
 from deepgym.labels import SQLITE_MAX_INT
 from deepgym.models import Environment
@@ -208,8 +209,14 @@ def run_attempt(run: RunSummary) -> Attempt:
 
 @router.get('/{run_id}', response_model=RunDetail)
 def get_run(run_id: str, runs: RunStoreDep) -> RunDetail:
-    """Return a run with its solution, error and per-case verifier results."""
+    """Return a run with its solution, error and per-case verifier results.
+
+    Raises:
+        HTTPException: 404 for an unknown run, and for a finished one the UI doesn't show.
+    """
     run = runs.get(run_id)
-    if run is None:
+    if run is None or (
+        run.has_verdict is not None and not ui_shows(run.has_verdict, run.error_type)
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f'Run {run_id} not found')
     return run

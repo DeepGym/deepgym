@@ -24,7 +24,14 @@ from deepgym.traces import Trace, TracedSession, Usage, load_trace, traces_dir
 from deepgym.traces.schema import sum_usage
 from tests.console_jobs_support import serve_env, start_job, wait_job
 from tests.sdk_stubs import anthropic_sse, install
-from tests.test_console_jobs import CLI_JOB, NO_TOTALS, SORTING, _cli_env
+from tests.test_console_jobs import (
+    CLI_JOB,
+    NO_TOTALS,
+    SORTING,
+    STORED_NO_TOTALS,
+    _cli_env,
+    _stored_episodes,
+)
 from tests.trace_samples import crashed_trace, graded_trace
 
 CALL = Usage(input_tokens=900, output_tokens=60, cache_read_tokens=400, reasoning_tokens=20)
@@ -99,9 +106,10 @@ class TestUsage:
         assert done | totals == done
 
     def test_an_episode_whose_sandbox_never_started_leaves_the_job_bill_whole(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """It asked no model anything, so it is not a gap in what the job used."""
+        """It asked no model anything, so it is stored as no gap in what the job used. It has
+        no verdict either, so the UI leaves it out of the job."""
         monkeypatch.setattr(job_runner, 'build_agent', lambda spec: PricedAgent())
         serve_env(monkeypatch, _cli_env())
         open_session, opened = DeepGym.session, itertools.count()
@@ -116,9 +124,11 @@ class TestUsage:
         job = start_job(client, environments=['shell'], **CLI_JOB, repeats=2)
         done = wait_job(client, job['id'])
 
-        (failed,) = (episode for episode in done['episodes'] if episode['status'] == 'failed')
+        assert [episode['status'] for episode in done['episodes']] == ['completed']
+        stored = _stored_episodes(tmp_path, job['id'])
+        (failed,) = (episode for episode in stored if episode['status'] == 'failed')
         assert failed['error'] == 'docker daemon not reachable' and failed['trace_id'] is None
-        assert failed | {**NO_TOTALS, 'steps': 0, 'usage_complete': True} == failed
+        assert failed | STORED_NO_TOTALS | {'steps': 0, 'usage_complete': True} == failed
         bill = {'usage': CALL.model_dump(), 'cost_usd': 0.25, 'usage_complete': True}
         assert done | bill == done
 
@@ -142,6 +152,7 @@ class TestUsage:
         self,
         client: TestClient,
         monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
         agent_error: str | None,
         kept: dict[str, object],
         trace_error: str | None,
@@ -151,11 +162,10 @@ class TestUsage:
         serve_env(monkeypatch, _cli_env())
 
         job = start_job(client, environments=['shell'], **CLI_JOB)
-        done = wait_job(client, job['id'])
+        # As stored: the UI leaves out the one the agent raised in, which has no verdict.
+        (episode,) = _stored_episodes(tmp_path, job['id'])
 
-        (episode,) = done['episodes']
-        assert episode | kept | NO_TOTALS == episode
-        assert done['usage_complete'] is False
+        assert episode | kept | STORED_NO_TOTALS == episode
         assert load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl').error == trace_error
 
     def test_a_totals_write_that_fails_costs_a_graded_reply_only_its_totals(
@@ -235,8 +245,9 @@ class TestUsageStore:
 
 
 def _finished_job(store: JobStore, traces: Sequence[Trace | None]) -> JobDetail:
-    """A job with one failed episode per entry of *traces*: each trace was counted before
-    its episode failed, and None is an episode that failed with nothing counted."""
+    """A job with one graded episode per entry of *traces*, so the UI shows each: each trace
+    was counted before its episode was graded, and None is an episode graded with nothing
+    counted."""
     spec = JobCreate(
         environments=['two_sum'], agent='anthropic-completion', model='m', repeats=len(traces)
     )
@@ -246,7 +257,7 @@ def _finished_job(store: JobStore, traces: Sequence[Trace | None]) -> JobDetail:
         store.claim(key)
         if trace is not None:
             store.record_totals(key, trace)
-        store.fail(key, 'sandbox_error', 'boom', 1.0)
+        store.complete(key, PRICED.result, 'completed', None, 1.0)
     return store.get(job.id)
 
 

@@ -3,18 +3,16 @@
 import type { ReactNode } from 'react';
 import { gateVerdict, reportHref } from '@/components/qa/gate';
 import { CopyButton } from '@/components/ui/copy-button';
-import { ErrorTypeName } from '@/components/ui/explained-name';
 import { PageHeader } from '@/components/ui/page-header';
-import { JudgedScore, TraceStatusBadge, VerdictBadge } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
-import { hiddenOnPage } from '@/lib/account';
 import { useApi } from '@/lib/api';
 import { billedPlan } from '@/lib/billing';
 import { formatCost, formatCount, formatDuration, plural } from '@/lib/format';
-import { listedFailures, noVerdictReason } from '@/lib/trace';
+import { listedFailures } from '@/lib/trace';
 import type { QAReport, QAStatus, Trace, TraceDetail } from '@/lib/types';
 import { ProvenancePopover } from './provenance-popover';
 import { traceTitle } from './trace-name';
+import { TraceOutcome } from './trace-verdict';
 
 /** The trace list, as the first crumb of every trace page. */
 export const TRACES_CRUMB = { label: 'Traces', href: '/traces/' };
@@ -68,11 +66,10 @@ function Headline({ detail, name }: HeadlineProps) {
       name
     ),
     <span key="verdict" className="flex min-w-0 items-center gap-1.5">
-      <VerdictBadge verdict={detail} />
-      <JudgedScore run={detail} className="text-body-2-medium" />
+      <TraceOutcome detail={detail} />
     </span>,
     `${plural(detail.steps, 'step')}${failed > 0 ? `, ${formatCount(failed)} failed` : ''}`,
-    // Without an end event nothing says how long the episode ran; the line under the task says why.
+    // Without an end event nothing says how long the episode ran: it is still running.
     detail.duration_ms !== null && formatDuration(detail.duration_ms),
     bill && <span title={bill.why}>{bill.text}</span>,
   ].filter(Boolean);
@@ -138,16 +135,11 @@ interface TraceHeaderProps {
 /**
  * The top of a trace page: the bar that says the run in one line (`Headline`), with the QA gate
  * verdict of its environment when it passed or failed, its provenance and its id to copy, then the
- * task it was given and, when nothing judged the run, why. Ids and paths stay off the page: they
- * are copied, or read in Info.
+ * task it was given. Ids and paths stay off the page: they are copied, or read in Info.
  */
 export function TraceHeader({ detail, tabs }: TraceHeaderProps) {
   const { trace, environment } = detail;
   const named = traceTitle(detail);
-  // An unjudged result's score and passed are placeholders; only its account of what failed is read.
-  const output = trace.result?.output;
-  // Hidden before the reason is cut, so no half of a home folder or a login name shows.
-  const noVerdict = noVerdictReason(detail, output && hiddenOnPage(output));
   return (
     <>
       <PageHeader
@@ -157,7 +149,6 @@ export function TraceHeader({ detail, tabs }: TraceHeaderProps) {
           // Held to the bar's width on a phone (the window less the panel's padding), so the
           // group wraps onto a second line instead of pushing the page sideways.
           <div className="flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-2">
-            {detail.status === 'incomplete' && <TraceStatusBadge status={detail.status} />}
             {environment && <QAGate environment={environment} />}
             <ProvenancePopover provenance={trace.provenance} />
             <CopyButton text={detail.id} label="Copy trace id" />
@@ -165,21 +156,9 @@ export function TraceHeader({ detail, tabs }: TraceHeaderProps) {
         }
         tabs={tabs}
       />
-      {(trace.task || noVerdict) && (
+      {trace.task && (
         <div className="mb-3 flex flex-col gap-1">
-          {trace.task && <Task task={trace.task} />}
-          {noVerdict && (
-            // What a program printed can hold a path or a hash longer than the page: it breaks inside it.
-            <p className="break-words text-body-2-regular text-text-secondary">
-              <span className="text-section-label text-text-tertiary">No verdict</span>{' '}
-              {detail.status === 'complete' && detail.error_type && (
-                <>
-                  <ErrorTypeName errorType={detail.error_type} hasVerdict={detail.has_verdict} />:{' '}
-                </>
-              )}
-              {noVerdict}
-            </p>
-          )}
+          <Task task={trace.task} />
         </div>
       )}
     </>

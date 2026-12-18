@@ -5,7 +5,6 @@ import { ColumnHead } from '@/components/ui/column-head';
 import { NAME_CELL } from '@/components/ui/data-table';
 import { NameLine } from '@/components/ui/name-column';
 import { ScoreBar } from '@/components/ui/score-bar';
-import { NoVerdictCount } from '@/components/ui/status-badge';
 import { formatCost, formatCount, formatPercent, formatScore, plural } from '@/lib/format';
 import { passAtK } from '@/lib/stats';
 import type { AttemptTotals, Leaderboard, Solver } from '@/lib/types';
@@ -112,12 +111,7 @@ const columns: ColumnDef<BoardRow>[] = [
     id: 'mean_score',
     accessorFn: (row) => row.totals.mean_score ?? undefined,
     sortUndefined: 'last',
-    header: () => (
-      <ColumnHead
-        label="Mean score"
-        tip="Mean verifier score over judged attempts. Attempts without a verdict are left out, never counted as 0."
-      />
-    ),
+    header: () => <ColumnHead label="Mean score" tip="Mean verifier score over judged attempts." />,
     cell: ({ row }) => <ScoreBar score={row.original.totals.mean_score} />,
     meta: { hideBelow: '40rem' },
   },
@@ -153,7 +147,7 @@ const columns: ColumnDef<BoardRow>[] = [
     header: () => (
       <ColumnHead
         label="Attempts"
-        tip="Every attempt: judged ones and those without a verdict. After it, how many of the set's environments it attempted, when not all of them."
+        tip="Every judged attempt. After it, how many of the set's environments it attempted, when not all of them."
       />
     ),
     cell: ({ row }) => {
@@ -167,21 +161,6 @@ const columns: ColumnDef<BoardRow>[] = [
       className: 'tabular-nums whitespace-nowrap text-text-secondary',
       hideBelow: '40rem',
     },
-  },
-  {
-    id: 'no_verdict',
-    accessorFn: (row) => row.totals.no_verdict,
-    header: () => (
-      <ColumnHead
-        label="No verdict"
-        tip="Attempts the verifier or sandbox failed to judge, or that were never scored: the count, then its share of the runs. Kept apart, never averaged into a score."
-      />
-    ),
-    cell: ({ row }) => {
-      const { no_verdict: count, no_verdict_rate: rate } = row.original.totals;
-      return <NoVerdictCount count={count} rate={rate} />;
-    },
-    meta: { align: 'end', className: 'tabular-nums whitespace-nowrap' },
   },
 ];
 

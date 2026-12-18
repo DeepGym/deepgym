@@ -5,7 +5,7 @@ import { cleanup, fakeFetch, render } from '@/test/dom';
 import { fakeInView, realInView } from '@/test/in-view';
 import { fakeObjectUrls, png } from '@/test/screenshots';
 import { card, link } from '@/test/trace-list';
-import { row, UNJUDGED } from '@/test/traces';
+import { row } from '@/test/traces';
 import { TraceRowCard } from './trace-card';
 
 afterEach(() => {
@@ -20,25 +20,11 @@ const list = (cards: ReactNode) => render(<ul>{cards}</ul>);
 const listed = (id: string, name: string, kind: EnvironmentSummary['kind']) =>
   ({ id, name, kind }) as EnvironmentSummary;
 
-test('a trace nothing judged reads no verdict and its error type, with why on hover, never a 0 or a fail', async () => {
+test('a judged 0 is a real score, shown with its verdict in a word and no hover hint', async () => {
   await list(
-    <>
-      <TraceRowCard trace={row('crashed', UNJUDGED)} environments={[]} />
-      <TraceRowCard trace={row('zero', { verdict: 'fail', passed: false, score: 0 })} environments={[]} />
-    </>,
+    <TraceRowCard trace={row('zero', { verdict: 'fail', passed: false, score: 0 })} environments={[]} />,
   );
 
-  expect(card('crashed')).toContain('no verdict');
-  // The badge every page shows a verdict with brings its one hatch: the list draws none of its own.
-  expect(link('crashed')?.closest('li')?.querySelectorAll('.bg-hatch').length).toBe(1);
-  // The type is text on the card, so it reads without a hover; the sentence is the hover's.
-  expect(card('crashed')).toContain('provider_error');
-  expect(card('crashed')).not.toContain('0.00');
-  expect(card('crashed')).not.toContain('fail');
-  expect(link('crashed')?.getAttribute('title')).toBe(
-    'No verdict (provider_error): the episode was not judged, so there is no score',
-  );
-  // A judged 0 is a real score, and shown as one, with its verdict in a word.
   expect(card('zero')).toContain('fail0.00');
   expect(card('zero')).not.toContain('no verdict');
   expect(card('zero')).not.toContain('_error');

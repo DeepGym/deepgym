@@ -6,7 +6,6 @@ import {
   click,
   fakeClipboard,
   fakeFetch,
-  nameAccount,
   pageText,
   render,
   settle,
@@ -77,45 +76,18 @@ test('a separator ends the fact before it, so a line of a wrapped bar never star
   expect(separators.map((item) => item.nextSibling?.textContent ?? null)).toEqual([null, null, null, null]);
 });
 
-test('a trace nothing judged reads "no verdict" with the reason under the task, never a 0 or a fail', async () => {
-  await show(detail('crashed', UNJUDGED), { reports: [] });
+test('a judged trace gives the task alone under the bar: no line says why it has no verdict', async () => {
+  const trace = detail('judged', { verdict: 'fail', passed: false, score: 0, error_type: 'verifier_error' });
+  trace.trace.result = result({ ...trace.trace.result, output: 'ValueError: no rows' });
+  await show(trace, { reports: [] });
 
-  expect(bar()).toContain('·no verdictprovider_error·4 steps·');
-  expect(pageText()).toContain('No verdict provider_error: Not graded: model unreachable');
-  expect(pageText()).not.toMatch(/0\.00|\bfail|Failed/);
+  expect(bar()).toContain('·fail');
+  expect(pageText()).not.toMatch(/no verdict|ValueError/i);
   // No QA report for the environment: the bar says nothing of the gate.
   expect(bar()).not.toContain('QA');
 });
 
-test('the reason quotes the first line of what the verifier printed and counts the rest: the header never holds the whole output', async () => {
-  const trace = detail('crashed', { ...UNJUDGED, error_type: 'verifier_error' });
-  const frames = Array.from({ length: 40 }, (_, at) => `  File "verifier.py", line ${at + 1}, in check`);
-  trace.trace.result = result({
-    ...trace.trace.result,
-    output: ['Traceback (most recent call last):', ...frames, 'ValueError: no rows'].join('\n'),
-  });
-  await show(trace);
-
-  const reason = 'verifier_error: Traceback (most recent call last): (41 more lines on the Grade tab)';
-  // What a program printed can hold a path longer than the page: the line breaks inside it.
-  const line = [...document.querySelectorAll('p')].find((item) => item.textContent?.endsWith(reason));
-  expect(line?.className).toContain('break-words');
-  expect(pageText()).not.toContain('ValueError');
-});
-
-test('the reason is cut after the account is hidden, so no half of a home folder shows', async () => {
-  nameAccount('/Users/ann', 'ann');
-  const trace = detail('crashed', { ...UNJUDGED, error_type: 'verifier_error' });
-  // The home folder runs past the 100th character, where the reason is cut.
-  const output = `${'x'.repeat(90)} /Users/ann/gym/verifier.py: no rows`;
-  trace.trace.result = result({ ...trace.trace.result, output });
-  await show(trace);
-
-  expect(pageText()).toContain(`${'x'.repeat(90)} ~/gym/ver... (17 more characters on the Grade tab)`);
-  expect(pageText()).not.toContain('/Users/an');
-});
-
-test('a trace with no end event says it is not ended once, gives no time, and claims neither running nor a crash', async () => {
+test('a trace with no result yet reads running: no verdict, no time, no "incomplete" and no crash', async () => {
   const live = detail('live', {
     ...UNJUDGED,
     status: 'incomplete',
@@ -127,12 +99,13 @@ test('a trace with no end event says it is not ended once, gives no time, and cl
 
   await show(live);
 
-  expect(pageText()).toContain('No verdict No end event yet: the episode is still running, or');
-  expect(pageText().split('No end event yet').length - 1).toBe(1);
-  // No end, so no length: the line goes from the steps to what is left.
-  expect(bar()).toContain('·no verdict·4 steps');
+  // The API opens a trace with no result only while its job runs it. No end, so no length: the
+  // line goes from the steps to what is left.
+  expect(bar()).toContain('·running·4 steps');
   expect(bar()).not.toMatch(/4 steps·[\d.]+m?s/);
-  expect(bar()).toContain('incomplete');
+  expect(pageText().toLowerCase()).not.toContain('verdict');
+  expect(pageText()).not.toContain('incomplete');
+  expect(pageText()).not.toContain('No end event');
   expect(pageText()).not.toContain('crashed');
 });
 

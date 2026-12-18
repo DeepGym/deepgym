@@ -77,9 +77,9 @@ test('a compared task says how it moved; one left out says why, never a flip', (
     'only in B',
   );
   expect(taskState({ ...task('group_anagrams'), status: 'ambiguous' })).toBe('several environment versions');
-  // Which side nothing judged is named, since the report's own list does not say.
-  expect(taskState(task('house_robber'))).toBe('no verdict in B');
-  expect(taskState(NOTHING_COMPARED.tasks[0])).toBe('no verdict in A and B');
+  // Which side is not judged yet is named, since the report's own list does not say.
+  expect(taskState(task('house_robber'))).toBe('not judged yet in B');
+  expect(taskState(NOTHING_COMPARED.tasks[0])).toBe('not judged yet in A and B');
 });
 
 test('deltas are B minus A, in points for the solve rate and in score for the mean', () => {
@@ -133,7 +133,7 @@ test('a note appears only for what the report left out, the changed environment 
     text: 'The environment changed between A and B for 1 task, which is left out of every rate',
     tasks: ['group_anagrams'],
   });
-  expect(notes[1].text).toBe('1 task has no verdict on a side, so it is left out of every rate');
+  expect(notes[1].text).toBe('1 task is not judged yet on a side, so it is left out of every rate');
   expect(notes[2].text).toBe(
     '1 task is compared without a check of the environment, since a run has no environment hash',
   );
@@ -161,7 +161,7 @@ test('a note appears only for what the report left out, the changed environment 
   expect(many[1].text).toBe(
     '1 task ran on more than one version of the environment inside one eval, so it is left out of every rate',
   );
-  expect(many[2].text).toBe('2 tasks have no verdict on a side, so they are left out of every rate');
+  expect(many[2].text).toBe('2 tasks are not judged yet on a side, so they are left out of every rate');
   expect(many[3].text).toBe(
     '2 tasks are compared without a check of the environment, since a run has no environment hash',
   );

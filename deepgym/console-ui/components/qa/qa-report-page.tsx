@@ -120,13 +120,21 @@ function Report({ report }: { report: QAReport }) {
 /** One environment's QA report (?env=): its gate rows, then every check with what the server sent for it. */
 export function QAReportPage() {
   const [environment] = useQueryParam('env');
-  const { data, error } = useApi<QAReport[]>(
+  const { data, error, notFound } = useApi<QAReport[]>(
     environment ? `/qa?environment=${encodeURIComponent(environment)}` : null,
     15_000,
   );
 
-  if (!environment || !data) {
-    return <NotLoaded title="Report" list={{ label: 'QA', href: '/qa/' }} id={environment} error={error} />;
+  if (!environment || !data || notFound) {
+    return (
+      <NotLoaded
+        title="Report"
+        list={{ label: 'QA', href: '/qa/' }}
+        id={environment}
+        error={error}
+        notFound={notFound}
+      />
+    );
   }
 
   // The server answers a list: the environment's report, or nothing when it was never checked.

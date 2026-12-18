@@ -10,6 +10,7 @@ import { ExpandableText } from './expandable-text';
 import { QAPanel } from './qa-panel';
 import { RewardInset } from './reward-inset';
 import { INSET, NOTE, SECTION, SECTION_TITLE } from './styles';
+import { TraceOutcome } from './trace-verdict';
 
 /** Every earlier grade of the same final state, oldest first, each with its verdict and its output. */
 function PriorGrades({ detail }: { detail: TraceDetail }) {
@@ -72,8 +73,7 @@ export function GradeTab({ detail, onSelect }: GradeTabProps) {
     <div className="flex flex-col gap-4">
       <div className={SECTION}>
         <div className="flex flex-wrap items-center gap-2">
-          <VerdictBadge verdict={detail} />
-          <JudgedScore run={detail} className="text-body-2-medium" />
+          <TraceOutcome detail={detail} />
         </div>
         {/* A line of its own: a second coloured badge beside the verdict would compete with it. */}
         {result?.truncated && (

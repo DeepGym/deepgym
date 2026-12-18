@@ -74,10 +74,16 @@ def _wait_finished(client: TestClient, run_id: str, timeout_s: float = 60) -> di
     raise AssertionError(f'run {run_id} did not finish in {timeout_s}s')
 
 
-def _queue(db: Path, environment: str, count: int) -> list[RunSummary]:
-    """Queue *count* runs of *environment* as one eval; return them newest first."""
+def _judged(db: Path, environment: str, count: int) -> list[RunSummary]:
+    """Store *count* judged runs of *environment* as one eval; return them newest first."""
+    store = RunStore(db)
     spec = RunSpec(environment=environment, solution='pass', reference=True, environment_sha256='h')
-    return RunStore(db).create_group([spec] * count, 'local', 'local')[::-1]
+    runs = store.create_group([spec] * count, 'local', 'local')
+    result = RunResult(score=1.0, passed=True, output='', stderr='', exit_code=0,
+                       execution_time_ms=1.0, sandbox_id='local')  # fmt: skip
+    for run in runs:
+        store.complete(run.id, result, 1.0)
+    return runs[::-1]
 
 
 class TestEnvironments:
@@ -299,7 +305,7 @@ class TestRuns:
         assert client.get('/api/runs/nope').status_code == 404
 
     def test_every_run_is_reachable_a_page_at_a_time(self, tmp_path: Path) -> None:
-        newest_first = [run.id for run in _queue(tmp_path / 'console.db', 'two_sum', 201)]
+        newest_first = [run.id for run in _judged(tmp_path / 'console.db', 'two_sum', 201)]
         client = make_client(tmp_path)
 
         everything = client.get('/api/runs').json()
@@ -313,14 +319,14 @@ class TestRuns:
 
     def test_filters_apply_to_the_page_and_the_total(self, tmp_path: Path) -> None:
         db = tmp_path / 'console.db'
-        _queue(db, 'fizzbuzz', 201)
-        evaluation = _queue(db, 'two_sum', 30)
+        _judged(db, 'fizzbuzz', 201)
+        evaluation = _judged(db, 'two_sum', 30)
         two_sum = [run.id for run in evaluation]
-        client = make_client(tmp_path)  # fails the queued runs, as left by a stopped console
+        client = make_client(tmp_path)
 
-        by_env = client.get('/api/runs?environment=two_sum&status=failed&offset=25').json()
+        by_env = client.get('/api/runs?environment=two_sum&status=completed&offset=25').json()
         by_group = client.get(f'/api/runs?group_id={evaluation[0].group_id}&limit=10').json()
-        none = client.get('/api/runs?environment=two_sum&status=completed&limit=10').json()
+        none = client.get('/api/runs?environment=two_sum&status=queued&limit=10').json()
 
         assert (by_env['total'], [r['id'] for r in by_env['runs']]) == (30, two_sum[25:])
         assert (by_group['total'], [r['id'] for r in by_group['runs']]) == (30, two_sum[:10])
@@ -330,13 +336,18 @@ class TestRuns:
         spec = RunSpec(
             environment='fizzbuzz', solution='pass', reference=False, environment_sha256='h'
         )
-        (run,) = RunStore(tmp_path / 'console.db').create_group([spec], 'local', 'local')
+        store = RunStore(tmp_path / 'console.db')
+        (run,) = store.create_group([spec], 'local', 'local')
 
-        detail = make_client(tmp_path).get(f'/api/runs/{run.id}').json()
+        response = make_client(tmp_path).get(f'/api/runs/{run.id}')
 
-        assert detail['status'] == 'failed'
-        assert detail['error_type'] == 'interrupted'
-        assert detail['error'] == 'The DeepGym UI stopped before this run finished.'
+        # Stored failed, with no verdict, so the UI leaves it out.
+        assert response.status_code == 404
+        assert response.json()['detail'] == f'Run {run.id} not found'
+        stored = store.get(run.id)
+        assert stored.status == 'failed'
+        assert stored.error_type == 'interrupted'
+        assert stored.error == 'The DeepGym UI stopped before this run finished.'
 
 
 class TestPageBounds:
@@ -375,14 +386,19 @@ class TestPageBounds:
 
 
 def _seed_runs(db: Path) -> None:
-    """Five finished runs: three in the last day, one the day before, one four days ago. The
-    API never lists a starter example's runs: mine/fizzbuzz is a gym of your own."""
+    """Six finished runs: four in the last day, one the day before, one four days ago.
+
+    Of the two timeouts in the last day, the solution's is a judged 0; the sandbox's has
+    no verdict, so the stats leave it out. The API never lists a starter example's runs:
+    mine/fizzbuzz is a gym of your own.
+    """
     store = RunStore(db)
     # environment, score, error_type, duration_ms, hours ago
     plan = [
         ('mine/fizzbuzz', 1.0, None, 100.0, 1),
         ('mine/fizzbuzz', 0.4, None, 300.0, 2),
-        ('two_sum', None, 'timeout', 50.0, 3),
+        ('two_sum', 0.0, 'solution_timeout', 50.0, 3),
+        ('two_sum', 0.0, 'timeout', 50.0, 3),
         ('mine/fizzbuzz', 1.0, None, 100.0, 30),
         ('two_sum', 1.0, None, 100.0, 100),
     ]
@@ -393,19 +409,17 @@ def _seed_runs(db: Path) -> None:
     runs = store.create_group(specs, 'local', 'local')
     now = datetime.now(timezone.utc)
     for run, (_, score, error_type, duration_ms, hours_ago) in zip(runs, plan):
-        if error_type:
-            store.fail(run.id, error_type, 'took too long', duration_ms)
-        else:
-            result = RunResult(
-                score=score,
-                passed=score == 1.0,
-                output='',
-                stderr='',
-                exit_code=0,
-                execution_time_ms=duration_ms,
-                sandbox_id='local',
-            )
-            store.complete(run.id, result, duration_ms)
+        result = RunResult(
+            score=score,
+            passed=score == 1.0,
+            output='',
+            stderr='',
+            exit_code=0,
+            execution_time_ms=duration_ms,
+            sandbox_id='local',
+            error_type=error_type,
+        )
+        store.complete(run.id, result, duration_ms)
         with connect(db) as conn:
             created_at = (now - timedelta(hours=hours_ago)).isoformat()
             conn.execute('UPDATE runs SET created_at = ? WHERE id = ?', (created_at, run.id))
@@ -422,11 +436,11 @@ class TestRunStats:
 
         current = stats['current']
         assert [current[key] for key in ('runs', 'finished', 'passed', 'errors')] == [3, 3, 1, 1]
-        # The timeout has no verdict: left out of the mean and the pass rate, counted apart.
-        assert current['mean_score'] == pytest.approx((1.0 + 0.4) / 2)
+        # The solution's timeout is a judged 0; the sandbox's, with no verdict, is left out.
+        assert current['mean_score'] == pytest.approx((1.0 + 0.4 + 0.0) / 3)
         assert current['judged_mean_score'] == current['mean_score']
-        assert current['pass_rate'] == pytest.approx(1 / 2)
-        assert (current['judged_count'], current['no_verdict_count']) == (2, 1)
+        assert current['pass_rate'] == pytest.approx(1 / 3)
+        assert (current['judged_count'], current['no_verdict_count']) == (3, 0)
         assert current['mean_duration_ms'] == pytest.approx(150.0)
         assert (stats['previous']['runs'], stats['previous']['passed']) == (1, 1)
         assert stats['hours'] == 24
@@ -434,8 +448,8 @@ class TestRunStats:
     def test_window_breakdowns(self, stats_client: TestClient) -> None:
         stats = stats_client.get('/api/runs/stats?hours=24').json()
 
-        assert stats['score_bins'] == [0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
-        assert stats['error_types'] == [{'error_type': 'timeout', 'count': 1}]
+        assert stats['score_bins'] == [1, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        assert stats['error_types'] == [{'error_type': 'solution_timeout', 'count': 1}]
         by_env = {env['environment']: env for env in stats['environments']}
         assert by_env.keys() == {'mine/fizzbuzz', 'two_sum'}
         assert (by_env['mine/fizzbuzz']['runs'], by_env['mine/fizzbuzz']['passed']) == (2, 1)
@@ -460,9 +474,7 @@ class TestRunStats:
                                     'judged_mean_score': None, 'pass_rate': None}  # fmt: skip
         assert stats['score_bins'] == [0] * 10
 
-    def test_run_without_a_verdict_is_left_out_of_the_mean_and_pass_rate(
-        self, tmp_path: Path
-    ) -> None:
+    def test_run_without_a_verdict_is_left_out_of_the_stats(self, tmp_path: Path) -> None:
         store = RunStore(tmp_path / 'console.db')
         spec = RunSpec(
             environment='fizzbuzz', solution='pass', reference=True, environment_sha256='h'
@@ -481,25 +493,29 @@ class TestRunStats:
         stats = store.stats({}, hours=None)
         current = stats.current
 
-        assert (current.mean_score, current.pass_rate) == (1.0, 1.0)  # not 1/3: no 0s averaged in
+        assert (current.runs, current.mean_score, current.pass_rate) == (1, 1.0, 1.0)  # not 1/3
         assert (current.judged_mean_score, current.judged_count, current.no_verdict_count) == (
-            1.0, 1, 2,
+            1.0, 1, 0,
         )  # fmt: skip
-        assert current.errors == 2
-        assert {count.error_type for count in stats.error_types} == {'timeout', 'verifier_error'}
-        assert (store.get(crashed.id).score, store.get(crashed.id).passed) == (None, None)
+        assert (current.errors, stats.error_types) == (0, [])
+        # The store keeps both, with no score, under their error types.
+        stored = [store.get(run.id) for run in (crashed, silent)]
+        assert [(run.score, run.passed, run.error_type) for run in stored] == [
+            (None, None, 'timeout'), (None, None, 'verifier_error'),
+        ]  # fmt: skip
 
     def test_window_with_no_judged_run_has_no_mean_or_pass_rate(self, tmp_path: Path) -> None:
         store = RunStore(tmp_path / 'console.db')
         spec = RunSpec(
             environment='fizzbuzz', solution='pass', reference=True, environment_sha256='h'
         )
-        (run,) = store.create_group([spec], 'local', 'local')
-        store.fail(run.id, 'provider_error', 'provider unreachable', 1.0)
+        _queued, raised = store.create_group([spec] * 2, 'local', 'local')
+        store.fail(raised.id, 'provider_error', 'provider unreachable', 1.0)
 
         current = store.stats({}, hours=None).current
 
-        assert (current.mean_score, current.pass_rate, current.no_verdict_count) == (None, None, 1)
+        # The queued run counts; the one that raised has no verdict and is left out.
+        assert (current.runs, current.mean_score, current.pass_rate) == (1, None, None)
 
     def test_each_run_says_whether_it_has_a_verdict(self, tmp_path: Path) -> None:
         store = RunStore(tmp_path / 'console.db')
@@ -515,9 +531,11 @@ class TestRunStats:
 
         listed = {run.id: run.model_dump(mode='json') for run in store.page({}, 0, None).runs}
 
-        verdicts = [listed[run.id]['has_verdict'] for run in (queued, judged, unjudged, raised)]
-        assert verdicts == [None, True, False, False]  # the judged 0 is a verdict
-        assert listed[unjudged.id]['score'] is None
+        verdicts = {run_id: run['has_verdict'] for run_id, run in listed.items()}
+        assert verdicts == {queued.id: None, judged.id: True}  # the judged 0 is a verdict
+        # The page leaves out the two without one; the store keeps them, saying so.
+        stored = [store.get(run.id) for run in (unjudged, raised)]
+        assert [(run.has_verdict, run.score) for run in stored] == [(False, None), (False, None)]
         assert {run['environment_sha256'] for run in listed.values()} == {'h'}
 
     def test_group_by_provider_totals_each_provider_in_one_answer(self, tmp_path: Path) -> None:
@@ -528,10 +546,14 @@ class TestRunStats:
         result = RunResult(score=1.0, passed=True, output='', stderr='', exit_code=0,
                            execution_time_ms=1.0, sandbox_id='sb')  # fmt: skip
         half = result.model_copy(update={'score': 0.5, 'passed': False, 'exit_code': 1})
+        slow = result.model_copy(
+            update={'score': 0.0, 'passed': False, 'error_type': 'solution_timeout'}
+        )
         passed, failed = store.create_group([spec] * 2, 'docker', 'docker')
-        (crashed,) = store.create_group([spec], 'local', 'local')
+        timed_out, crashed = store.create_group([spec] * 2, 'local', 'local')
         store.complete(passed.id, result, 100.0)
         store.complete(failed.id, half, 300.0)
+        store.complete(timed_out.id, slow, 50.0)
         store.fail(crashed.id, 'timeout', 'took too long', 50.0)
         client = make_client(tmp_path)
 
@@ -547,9 +569,8 @@ class TestRunStats:
         assert [docker[key] for key in ('runs', 'passed', 'mean_score', 'pass_rate')] == [
             2, 1, 0.75, 0.5,
         ]  # fmt: skip
-        assert (docker['mean_duration_ms'], local['errors'], local['no_verdict_count']) == (
-            200.0, 1, 1,
-        )  # fmt: skip
+        # The local run that raised has no verdict: left out.
+        assert (docker['mean_duration_ms'], local['runs'], local['errors']) == (200.0, 1, 1)
         ungrouped = client.get('/api/runs/stats').json()
         assert ungrouped['providers'] is None
         assert stats == {**ungrouped, 'providers': providers}

@@ -38,7 +38,7 @@ const withCases = (run: RunDetail, cases: Partial<CaseResult>[]): RunDetail => (
   },
 });
 
-test('a run with no verdict has no case verdicts: its cases read no verdict, never fail', () => {
+test('a run not judged yet has no case verdicts: its cases read not judged yet, never fail', () => {
   const judged = runOf(EVAL_A, 'merge_intervals');
   // The verifier broke: the stored result keeps placeholder cases that all say failed.
   const broken = withCases(runOf(EVAL_B, 'two_sum', 1), [
@@ -58,7 +58,7 @@ test('a run with no verdict has no case verdicts: its cases read no verdict, nev
     'unsorted input',
     'left behind',
   ]);
-  expect(rows.every((row) => row.b === 'no verdict' && row.change === 'not judged')).toBe(true);
+  expect(rows.every((row) => row.b === 'not judged yet' && row.change === 'not judged')).toBe(true);
   expect(JSON.stringify(rows)).not.toContain('fail');
   // A sandbox failure leaves no result at all: the judged side's cases still list, unjudged.
   expect(diffCases(judged, runOf(EVAL_B, 'house_robber')).map((row) => row.change)).toEqual(
@@ -79,15 +79,15 @@ test('the server says which run has a verdict: a placeholder fail on a run nothi
   expect(rows.map((row) => [row.id, row.b, row.change])).toEqual(
     ['empty list', 'one interval', 'touching ends', 'nested intervals', 'unsorted input'].map((id) => [
       id,
-      'no verdict',
+      'not judged yet',
       'not judged',
     ]),
   );
   expect(JSON.stringify(rows)).not.toContain('fail');
   // On the A side too, and with nothing judged on either side no case flips.
-  expect(diffCases(unjudged, unjudged).every((row) => row.a === 'no verdict' && row.b === 'no verdict')).toBe(
-    true,
-  );
+  expect(
+    diffCases(unjudged, unjudged).every((row) => row.a === 'not judged yet' && row.b === 'not judged yet'),
+  ).toBe(true);
 
   // A run still queued or running has no verdict yet, and no result to read cases from.
   const running: RunDetail = {
@@ -100,7 +100,7 @@ test('the server says which run has a verdict: a placeholder fail on a run nothi
     result: null,
   };
   expect(diffCases(judged, running).map((row) => [row.b, row.change])).toEqual(
-    Array(5).fill(['no verdict', 'not judged']),
+    Array(5).fill(['not judged yet', 'not judged']),
   );
 });
 

@@ -15,6 +15,7 @@ from deepgym.console.schemas import (
     EpisodeSummary,
     EpisodeVerdict,
 )
+from deepgym.console.shown import ui_shows
 from deepgym.console.trace_views import SCREENSHOT_HEADERS, with_screenshot_urls
 from deepgym.labels import SQLITE_MAX_INT
 
@@ -48,8 +49,8 @@ def list_episodes(
     offset: int = Query(0, ge=0, le=SQLITE_MAX_INT),
     limit: int | None = Query(None, ge=1, le=SQLITE_MAX_INT),
 ) -> EpisodePage:
-    """List the newest matching episodes a page at a time (every one without *limit*), with
-    the total and every environment that has episodes."""
+    """List the newest matching episodes the UI shows a page at a time (every one without
+    *limit*), with the total and every environment that has episodes shown."""
     return episodes.page(environment, verdict, offset, limit)
 
 
@@ -57,9 +58,13 @@ def list_episodes(
 def get_episode(episode_id: str, request: Request, episodes: EpisodeStoreDep) -> EpisodeDetail:
     """Return an episode's frames (observation text, action, reward), its result and, when
     it was recorded from a trace, that trace, each screenshot replaced by the URL of
-    ``/traces/{id}/steps/{n}/screenshot``."""
+    ``/traces/{id}/steps/{n}/screenshot``.
+
+    Raises:
+        HTTPException: 404 for an unknown episode, and for one the UI doesn't show.
+    """
     episode = episodes.get(episode_id)
-    if episode is None:
+    if episode is None or not ui_shows(episode.has_verdict, episode.error_type):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f'Episode {episode_id} not found'
         )

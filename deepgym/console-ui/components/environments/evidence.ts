@@ -142,7 +142,7 @@ export function sampleTrace(attempts: Attempt[]): Attempt | undefined {
   return traces.find((a) => a.passed) ?? traces.find((a) => a.has_verdict) ?? traces[0];
 }
 
-/** One solver's attempts at an environment; those without a verdict are counted, never scored. */
+/** One solver's attempts at an environment; the rates and means are of the judged ones. */
 export interface SolverTotals {
   id: string;
   solver: Solver;
@@ -155,7 +155,6 @@ export interface SolverTotals {
   pass_rate: number | null;
   /** Mean steps of the traced attempts; null for console runs. */
   mean_steps: number | null;
-  no_verdict: number;
   last_at: string;
 }
 
@@ -180,7 +179,6 @@ export function rankSolvers(attempts: Attempt[]): SolverTotals[] {
         mean_score: mean(judged.flatMap((attempt) => (attempt.score === null ? [] : [attempt.score]))),
         pass_rate: judged.length ? passed / judged.length : null,
         mean_steps: mean(mine.flatMap((attempt) => (attempt.steps === null ? [] : [attempt.steps]))),
-        no_verdict: mine.length - judged.length,
         last_at: mine[0].started_at,
       };
     },

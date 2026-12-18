@@ -16,6 +16,13 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
 
 ## Pages
 
+Every page, and every list, count and detail route below, shows only runs graded on the
+model's own output. A run, episode or trace without a verdict, or one judged 0 with an error a
+provider can cause too (`policy_sandbox_failure`, `desktop_action_failure`,
+`capture_provider_failure`), is left out: its detail answers 404 and its page reads not found,
+as an unknown id does. A trace is listed once it is graded. Nothing is deleted:
+`deepgym traces scan` and `deepgym traces export` still read every run.
+
 - **Environments:** search and filter the registry; open one to read its task, verifier,
   reference solution and metadata. A gym folder of your own is listed once
   `deepgym register FOLDER` has registered it, as `local/<folder name>`. The starter
@@ -46,9 +53,9 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
 - **Runs:** score a pasted solution or the reference against one environment or a small
   eval, on any provider (`local`, `docker`, `apple`, `daytona`, `modal`, `e2b`). Runs
   execute in the background; the run page shows per-case results and a diff against the
-  reference. A run without a verdict keeps no score, says `has_verdict: false` and counts
-  as an error. `GET /api/runs/stats` leaves it out of `mean_score` and `pass_rate`, which
-  cover judged runs only (null when none was judged), and counts it in `no_verdict_count`.
+  reference. A run without a verdict keeps no score and is left out of the list and of
+  `GET /api/runs/stats`, whose `mean_score` and `pass_rate` cover judged runs (null when
+  none was judged); its `no_verdict_count` is always 0, kept for clients that read it.
   With `?group_by=provider` its answer also has `providers`: the same totals for each
   provider that has a matching run, by name, each row what `?provider=NAME` gives as
   `current`. `providers` is null without the option. The route answers 422 for a query
@@ -173,9 +180,13 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   A job's totals (on its list row, on the job and
   for each environment) count `partial` beside `passed`: the judged episodes that did not
   pass and scored above 0. So `judged - passed - partial` failed with a score of 0.
-  `no_verdict_reasons` lists each `error_type` of the episodes without a verdict with its
-  `count`, most frequent first, then by `error_type`:
-  `[{"error_type": "sandbox_error", "count": 2}]`.
+  A job's episodes, counts, mean score, usage and cost are over the episodes the UI shows:
+  queued, running and cancelled ones, and those judged on their own output. So the figures
+  on a job's page add up, and `usage_complete` and the "at least" marks there speak of
+  those episodes only. What an episode left out spent stays in its trace, and
+  `deepgym traces export` writes every trace with its `usage` and `cost_usd`. A job with no
+  episode shown is not listed and answers 404.
+  `no_verdict` is always 0 and `no_verdict_reasons` empty, kept for clients that read them.
 - **Task sets:** group environments, or import a local Harbor task folder as one, and rank
   what attempted them: agents and models, and the solutions scored on the Runs page
   (`/api/tasksets`). `GET /api/tasksets/{id}/tasks` totals each environment over every
@@ -206,9 +217,9 @@ deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
   `recorded_names`, else `environment`), the `job` whose episode wrote a trace (its `id`
   and `name`, as on `/api/traces`; null for a solution run and a trace no job wrote), and
   the `trace_id` or `run_id` that opens it; its `id` is neither, only unique in the list. A
-  solution run is `queued`, `running`, `completed` or `failed`. A trace is `completed`
-  once its episode has a final result, judged or not, and `incomplete` before, because a
-  trace does not say whether its episode still runs. Filter with `kind`, `environment`,
+  solution run is `queued`, `running` or `completed`, and a trace `completed`: a run that
+  failed and a trace not graded yet have no verdict, so they are not listed. Filter with
+  `kind`, `environment`,
   `agent`, `model`, `verdict`, `status`, `provider` and `job_id` (repeat one to keep either
   value; `job_id` keeps the traces of those jobs) and `group_id`;
   `sort`, `offset` and `limit` work as on `/api/traces`. In newest first order, attempts
@@ -306,8 +317,8 @@ Routes:
   included. A file that doesn't read in full is left out of the merge: when that leaves
   only the database's copy, the row and the detail are that copy and `sources` is
   `["console"]`. `facets` holds every environment, agent and model across all traces,
-  and under `verdicts` how many traces have each verdict (`pass`, `fail`, `no_verdict`,
-  0 for one no trace has). The filters never change the facets.
+  and under `verdicts` how many traces have each verdict (`pass`, `fail`, 0 for one no
+  trace has; `no_verdict` is always 0). The filters never change the facets.
   `unreadable_files` counts trace files that could not be read. Filters: `environment`,
   `agent`, `model`, `verdict` and `status`, each repeatable to keep any of its values,
   `has_verdict`, and `job_id`, which keeps the traces of one job, with `offset` and `limit`
@@ -338,7 +349,8 @@ Routes:
   trace's steps: frame k shows step k's observation (the initial one for k = 0) and step
   k + 1's action, when no action was rejected. It answers 409 for an id the list reports
   in `conflicts`, 422 when only trace files hold it and none reads in full, and 404 when
-  no copy of it parses.
+  no copy of it parses or the list leaves it out. A trace not graded yet opens while a job
+  episode is still written to it, so the job can be watched live.
 - `POST /api/traces/{trace_id}/qa` runs the per-trace checks (`deepgym.qa.trace_checks`)
   on the merged trace. It and the screenshot route answer 404, 409 and 422 as the detail
   does.

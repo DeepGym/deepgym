@@ -18,6 +18,7 @@ import tests.conftest as fixtures
 from deepgym.agents.base import AgentResult, Budget
 from deepgym.agents.completion import Reply
 from deepgym.console import job_runner
+from deepgym.console.db import JOB_TOKEN_COLUMNS, connect
 from deepgym.console.job_store import EpisodeKey, JobStore
 from deepgym.console.schemas import MAX_JOB_EPISODES, JobCreate
 from deepgym.dataset import DatasetSpec, build_dataset, verify_dataset, write_dataset
@@ -39,6 +40,8 @@ CLI_JOB = {'agent': 'claude-code', 'model': 'claude-test', 'max_seconds': 60,
            'allow_model_credentials': True}  # fmt: skip
 NO_TOTALS = {'steps': None, 'usage': None, 'cost_usd': None, 'usage_complete': None}
 """What an episode row shows when it kept nothing of what its trace counted."""
+STORED_NO_TOTALS = dict.fromkeys(('steps', *JOB_TOKEN_COLUMNS, 'cost_usd', 'usage_complete'))
+"""``NO_TOTALS`` as the database row of an episode holds it."""
 
 
 @pytest.mark.parametrize(('kind', 'binary'), [('claude-code', 'claude'), ('codex', 'codex')])
@@ -389,14 +392,14 @@ class TestSingleTurn:
         assert found == reasons  # Each trace has its own episode's job and reason.
 
     def test_a_reply_cut_off_mid_stream_keeps_its_partial_usage_marked_incomplete(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         install(monkeypatch, 'anthropic', 200, anthropic_sse(SORTING, finished=False))
 
         job = start_job(
             client, environments=['python_sorting'], agent='anthropic-completion', model='m'
         )
-        (episode,) = wait_job(client, job['id'])['episodes']
+        (episode,) = _stored_episodes(tmp_path, job['id'])  # no verdict: the UI leaves it out
 
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
         (step,) = trace.steps
@@ -436,25 +439,24 @@ class TestSingleTurn:
         assert trace.usage_complete is True
 
     def test_a_provider_failure_is_no_verdict(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         error = {'type': 'error', 'error': {'type': 'overloaded_error', 'message': 'busy'}}
         install(monkeypatch, 'anthropic', 529, json.dumps(error).encode())
 
         job = start_job(client, environments=['two_sum'], agent='anthropic-completion', model='m')
-        done = wait_job(client, job['id'])
+        (episode,) = _stored_episodes(tmp_path, job['id'])
 
-        (episode,) = done['episodes']
         no_verdict = {'termination': 'provider_error', 'error_type': 'provider_error'}
-        assert episode | no_verdict == episode
-        assert episode['has_verdict'] is False and episode['score'] is None
-        assert done | {'judged': 0, 'no_verdict': 1, 'pass_at_1': None, 'mean_score': None} == done
+        assert episode | no_verdict == episode and episode['score'] is None
+        # Its one episode has no verdict, so the UI leaves the job out.
+        assert client.get(f'/api/jobs/{job["id"]}').status_code == 404
+        assert client.get('/api/jobs').json() == {'jobs': [], 'total': 0}
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
         assert trace.steps == () and not trace.has_verdict
         # A request that got no reply reported no usage: unknown, never 0.
         assert (trace.usage, trace.usage_complete) == (None, False)
-        assert episode | {'steps': 0, 'usage': None, 'usage_complete': False} == episode
-        assert done | {'usage': None, 'cost_usd': None, 'usage_complete': False} == done
+        assert episode | STORED_NO_TOTALS | {'steps': 0, 'usage_complete': False} == episode
 
     def test_the_traces_of_a_job_name_it_and_are_listed_by_it(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -526,37 +528,40 @@ class TestSessions:
                 assert trace.provenance.agent == AgentMeta(name='claude-code', model='claude-test')
 
     def test_a_failed_setup_fails_the_episode_with_no_verdict(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         serve_env(monkeypatch, _cli_env(setup_script='exit 3'))
 
         job = start_job(client, environments=['shell'], **CLI_JOB)
-        done = wait_job(client, job['id'])
+        (episode,) = _stored_episodes(tmp_path, job['id'])  # the UI leaves it out
 
-        (episode,) = done['episodes']
-        assert episode['status'] == 'failed' and episode['has_verdict'] is False
+        assert episode['status'] == 'failed' and episode['score'] is None
         assert 'Setup script' in episode['error']
-        assert done['no_verdict'] == 1
         trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')
         assert 'Setup script' in trace.error
         # No model was called before the setup failed, so nothing is missing from the usage.
-        assert episode | {'steps': 0, 'usage': None, 'usage_complete': True} == episode
-        assert done | {'usage': None, 'usage_complete': True} == done
+        assert episode | STORED_NO_TOTALS | {'steps': 0, 'usage_complete': True} == episode
 
 
 class TestStore:
     def test_every_job_is_reachable_a_page_at_a_time(self, tmp_path: Path, keys: None) -> None:
         store = JobStore(tmp_path / 'console.db')
         spec = JobCreate(environments=['two_sum'], agent='anthropic-completion', model='m')
-        ids = [store.create(spec, 'local').id for _ in range(30)]
         with make_client(tmp_path) as client:
+            # Queued once the UI runs, so no restart fails them: the UI shows a job's progress.
+            ids = [store.create(spec, 'local').id for _ in range(30)]
+            # Every tenth job's one episode failed with no verdict: the pages leave it out.
+            for hidden in ids[::10]:
+                store.fail(EpisodeKey(hidden, 'two_sum', 0), 'provider_error', 'unreachable', 1.0)
             first = client.get('/api/jobs?limit=25').json()
             rest = client.get('/api/jobs?offset=25&limit=25').json()
             every = client.get('/api/jobs').json()
 
-        assert first['total'] == rest['total'] == 30
-        assert [job['id'] for job in first['jobs'] + rest['jobs']] == ids[::-1]
-        assert len(every['jobs']) == 30
+        shown = [job_id for job_id in ids if job_id not in ids[::10]]
+        assert first['total'] == rest['total'] == 27
+        assert (len(first['jobs']), len(rest['jobs'])) == (25, 2)  # cut from the shown jobs
+        assert [job['id'] for job in first['jobs'] + rest['jobs']] == shown[::-1]
+        assert len(every['jobs']) == 27
 
     def test_a_restart_fails_episodes_left_unfinished(self, tmp_path: Path, keys: None) -> None:
         store = JobStore(tmp_path / 'console.db')
@@ -564,16 +569,18 @@ class TestStore:
         job = store.create(spec.model_copy(update={'repeats': 2}), 'local')
         store.claim(EpisodeKey(job.id, 'two_sum', 0))  # running when the UI stopped
         with make_client(tmp_path) as client:
-            done = client.get(f'/api/jobs/{job.id}').json()
+            # Neither has a verdict once failed, so the UI leaves the job out.
+            assert client.get(f'/api/jobs/{job.id}').status_code == 404
+            assert client.get('/api/jobs').json() == {'jobs': [], 'total': 0}
 
-        assert done['status'] == 'completed' and done['no_verdict'] == 2
-        was_running, was_queued = done['episodes']
-        # What the running one's agent had used is not known, so the job's totals are not whole.
-        assert was_running | NO_TOTALS == was_running and done['usage_complete'] is False
+        episodes = _stored_episodes(tmp_path, job.id)
+        was_running, was_queued = episodes
+        # What the running one's agent had used is not known.
+        assert was_running | STORED_NO_TOTALS == was_running
         # The queued one never started: it asked no model anything.
-        assert was_queued | {**NO_TOTALS, 'steps': 0, 'usage_complete': True} == was_queued
-        assert {e['error_type'] for e in done['episodes']} == {'interrupted'}
-        assert {e['error'] for e in done['episodes']} == {
+        assert was_queued | STORED_NO_TOTALS | {'steps': 0, 'usage_complete': True} == was_queued
+        assert {(e['status'], e['error_type']) for e in episodes} == {('failed', 'interrupted')}
+        assert {e['error'] for e in episodes} == {
             'The DeepGym UI stopped before this episode finished.'
         }
 
@@ -612,6 +619,21 @@ def _cli_env(**settings: object) -> MultiTurnEnvironment:
         final_verifier_code=PASSES,
         **settings,
     )
+
+
+def _stored_episodes(tmp_path: Path, job_id: str) -> list[dict[str, object]]:
+    """Wait until every episode of job *job_id* has ended; return each, in order, as the
+    console database in *tmp_path* holds it. The UI leaves out one without a verdict."""
+
+    def stored() -> list[dict[str, object]]:
+        with connect(tmp_path / 'console.db') as conn:
+            rows = conn.execute(
+                'SELECT * FROM job_episodes WHERE job_id = ? ORDER BY rowid', (job_id,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    _wait_until(lambda: all(row['status'] in ('completed', 'failed') for row in stored()))
+    return stored()
 
 
 def _wait_until(condition, timeout_s: float = 30) -> None:

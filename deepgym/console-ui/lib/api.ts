@@ -23,13 +23,23 @@ const token = (): string =>
   process.env.NEXT_PUBLIC_DEEPGYM_TOKEN ??
   '';
 
-/** Fetch `/api{path}` with the console token; throws an Error with the API's message on a non-2xx response. */
+/** A non-2xx answer: the API's message, and the HTTP status it came with. */
+class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Fetch `/api{path}` with the console token; throws an `ApiError` with the API's message on a non-2xx response. */
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set('X-DeepGym-Token', token());
   if (init.body) headers.set('Content-Type', 'application/json');
   const response = await fetch(`/api${path}`, { ...init, headers });
-  if (!response.ok) throw new Error(await errorMessage(response));
+  if (!response.ok) throw new ApiError(await errorMessage(response), response.status);
   return response;
 }
 
@@ -49,6 +59,8 @@ export const envPath = (id: string): string => id.split('/').map(encodeURICompon
 interface ApiState<T> {
   data: T | undefined;
   error: string | undefined;
+  /** True when the newest answer for the path is a 404: the item is not there, or no longer is. */
+  notFound: boolean;
   loading: boolean;
   reload: () => Promise<void>;
 }
@@ -58,6 +70,7 @@ interface Answer<T> {
   path: string;
   data?: T;
   error?: string;
+  notFound?: boolean;
 }
 
 /**
@@ -91,8 +104,14 @@ export function useApi<T>(
       update = () => ({ path, data });
     } catch (caught) {
       const error = errorText(caught);
+      const notFound = caught instanceof ApiError && caught.status === 404;
       // A failed refresh keeps the path's last data next to the error.
-      update = (previous) => ({ path, data: previous?.path === path ? previous.data : undefined, error });
+      update = (previous) => ({
+        path,
+        data: previous?.path === path ? previous.data : undefined,
+        error,
+        notFound,
+      });
     }
     if (current.current !== path || request < applied.current) return;
     applied.current = request;
@@ -110,5 +129,11 @@ export function useApi<T>(
     return () => clearInterval(timer);
   }, [path, intervalMs, reload]);
 
-  return { data: own?.data, error: own?.error, loading: path !== null && own === undefined, reload };
+  return {
+    data: own?.data,
+    error: own?.error,
+    notFound: own?.notFound === true,
+    loading: path !== null && own === undefined,
+    reload,
+  };
 }

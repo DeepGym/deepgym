@@ -1,25 +1,16 @@
 import { afterEach, expect, test } from 'bun:test';
 import { act } from 'react';
-import { cleanup, columnHeaders as heads, render, settle } from '@/test/dom';
+import { cleanup, columnTip, columnHeaders as heads, render, settle } from '@/test/dom';
 import { board, pasted, reference, row, solver, totals } from '@/test/leaderboard';
 import { LeaderboardTable } from './leaderboard-table';
 
 afterEach(cleanup);
 
-test('the columns are the model, pass@k, mean score, steps, cost, attempts, then no verdict', async () => {
+test('the columns are the model, pass@k, mean score, steps, cost, then attempts', async () => {
   await render(<LeaderboardTable board={board} />);
 
   // No solver has five judged attempts on an environment: pass@5 and pass@10 would be all dashes.
-  expect(heads()).toEqual([
-    'Model',
-    'pass@1',
-    'pass@3',
-    'Mean score',
-    'Steps',
-    'Cost',
-    'Attempts',
-    'No verdict',
-  ]);
+  expect(heads()).toEqual(['Model', 'pass@1', 'pass@3', 'Mean score', 'Steps', 'Cost', 'Attempts']);
 });
 
 test('pass@k has a column for every k a solver has enough judged attempts for', async () => {
@@ -34,23 +25,14 @@ test('pass@k has a column for every k a solver has enough judged attempts for', 
     <LeaderboardTable board={{ rows: [row(solver('model', 'model-a'), ten, ten)], unreadable_traces: 0 }} />,
   );
 
-  expect(heads()).toEqual([
-    'Model',
-    'pass@1',
-    'pass@3',
-    'pass@5',
-    'pass@10',
-    'Mean score',
-    'Attempts',
-    'No verdict',
-  ]);
+  expect(heads()).toEqual(['Model', 'pass@1', 'pass@3', 'pass@5', 'pass@10', 'Mean score', 'Attempts']);
 });
 
 test('steps and cost are left out while no attempt recorded one, so neither is a column of dashes', async () => {
   // Direct runs only: they take no steps and record no cost.
   await render(<LeaderboardTable board={{ rows: [reference, pasted], unreadable_traces: 0 }} />);
 
-  expect(heads()).toEqual(['Model', 'pass@1', 'Mean score', 'Attempts', 'No verdict']);
+  expect(heads()).toEqual(['Model', 'pass@1', 'Mean score', 'Attempts']);
 });
 
 test('every metric header explains itself', async () => {
@@ -67,8 +49,9 @@ test('every metric header explains itself', async () => {
     'About Steps',
     'About Cost',
     'About Attempts',
-    'About No verdict',
   ]);
+  // The mean's tip says what it averages over, and no more.
+  expect(await columnTip('Mean score')).toBe('Mean verifier score over judged attempts.');
 });
 
 test('a keyboard sorts a metric column from its head, where focus lands on the tip', async () => {

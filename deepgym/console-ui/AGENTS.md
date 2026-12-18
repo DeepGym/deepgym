@@ -23,8 +23,11 @@ breaks them.
    overview. A card that sums up another page lists a few rows and links to the rest, no pager.
 4. **Type.** Geist Sans and Geist Mono. Sizes only from the tokens, 20px at most. Mono for ids,
    commands, paths and code.
-5. **Verdicts.** Pass, partial, fail, no verdict and running each have a word or a mark next to
-   their color. No verdict is neutral and hatched, never 0 and never red.
+5. **Verdicts.** The UI shows only runs graded on the model's own output, and runs still going.
+   Pass, partial, fail and running each have a word or a mark next to their color. A run without
+   a verdict, or with an error type a provider can cause, is left out by the API, so no page has
+   a "No verdict" option, column or count, even at 0. It stays on disk, and `deepgym traces scan`
+   and `deepgym traces export` read it. A trace still running reads Running, never 0 or red.
 6. **Icons.** Remix Icon line icons, on sidebar rows, a few actions and status marks only.
 7. **Copy.** Sentence case, plain words, no em dashes, no invented numbers. The product is called
    DeepGym. Real data or a one-line empty state; demo data says it is a demo.
@@ -36,6 +39,6 @@ breaks them.
    started with an empty home folder, so only built-in gyms and demo data show.
 3. No horizontal page scroll and nothing clipped at any of those widths. A table keeps its name
    and its verdict in view at 390: `NAME_CELL` on the name column, `hideBelow` on the columns that
-   can go, never on a verdict or a no verdict count.
+   can go, never on a verdict.
 4. `test/setup.ts` prints a page element as its tag. Keep that: without it a failing
    `expect(element).toBeNull()` runs for a minute and then passes.

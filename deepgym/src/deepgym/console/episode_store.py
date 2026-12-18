@@ -33,6 +33,7 @@ from deepgym.console.schemas import (
     Frame,
     TraceConflict,
 )
+from deepgym.console.shown import SHOWN_ERROR_SQL
 from deepgym.models import RunResult, Trajectory, decode_screenshot
 from deepgym.traces import Trace, merge_copies, redact_trace
 from deepgym.traces.redacted import redact_trajectory
@@ -44,6 +45,8 @@ _SUMMARY_COLUMNS = (
     'CASE WHEN step_verified = 0 THEN NULL ELSE total_reward END AS total_reward, '
     'score, passed, has_verdict, error_type, created_at'
 )
+# An episode the UI shows (:func:`deepgym.console.shown.ui_shows`).
+_SHOWN = f'has_verdict = 1 AND {SHOWN_ERROR_SQL}'
 _VERDICT_WHERE: dict[EpisodeVerdict, str] = {
     'passed': 'has_verdict = 1 AND passed = 1',
     'failed': 'has_verdict = 1 AND passed = 0',
@@ -156,7 +159,8 @@ class EpisodeStore:
         offset: int,
         limit: int | None,
     ) -> EpisodePage:
-        """Return one page of the episodes, newest first, and how many there are in all.
+        """Return one page of the episodes the UI shows, newest first, and how many there
+        are in all.
 
         Args:
             environment: Only this environment's episodes, if given.
@@ -166,14 +170,14 @@ class EpisodeStore:
 
         Returns:
             The page, with the total count of matching episodes and every environment
-            that has episodes.
+            that has episodes shown.
         """
-        clauses = [_VERDICT_WHERE[verdict]] if verdict else []
+        clauses = [_SHOWN, *([_VERDICT_WHERE[verdict]] if verdict else [])]
         params: tuple[str, ...] = ()
         if environment:
             clauses.append('environment = ?')
             params = (environment,)
-        where = f'WHERE {" AND ".join(clauses)}' if clauses else ''
+        where = f'WHERE {" AND ".join(clauses)}'
         with connect(self._path) as conn:
             total = conn.execute(f'SELECT COUNT(*) FROM episodes {where}', params).fetchone()[0]
             rows = conn.execute(
@@ -182,7 +186,7 @@ class EpisodeStore:
                 (*params, -1 if limit is None else limit, offset),  # SQLite: LIMIT -1 is none
             ).fetchall()
             environments = conn.execute(
-                "SELECT DISTINCT environment FROM episodes WHERE environment != '' "
+                f"SELECT DISTINCT environment FROM episodes WHERE environment != '' AND {_SHOWN} "
                 'ORDER BY environment'
             ).fetchall()
         return EpisodePage(
@@ -244,9 +248,11 @@ class EpisodeStore:
         return EpisodeDetail.model_validate(data)
 
     def screenshot(self, episode_id: str, frame: int) -> bytes | None:
-        """Return the PNG shown at *frame*, or None if that frame had no screenshot."""
+        """Return the PNG shown at *frame* of an episode the UI shows, or None if that frame
+        had no screenshot or the UI doesn't show the episode."""
         with connect(self._path) as conn:
-            return select_screenshot(conn, episode_id, frame)
+            shown = conn.execute(f'SELECT 1 FROM episodes WHERE id = ? AND {_SHOWN}', (episode_id,))
+            return None if shown.fetchone() is None else select_screenshot(conn, episode_id, frame)
 
 
 def select_screenshot(conn: sqlite3.Connection, episode_id: str, frame: int) -> bytes | None:

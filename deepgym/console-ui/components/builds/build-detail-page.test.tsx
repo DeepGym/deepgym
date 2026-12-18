@@ -267,7 +267,9 @@ test('no id and an unknown build each say so and lead back to the list', async (
   navigation.reset('/builds/detail/', 'id=nope');
   await rerender(<BuildDetailPage />);
   await settle();
-  expect(alerts()).toEqual(['Could not load build nope: Build not found']);
+  // A 404 reads not found, plainly: no error and no API message.
+  expect(page()).toContain('Build not foundOpen one from Builds.');
+  expect(alerts()).toEqual([]);
   expect(href('Builds')).toBe('/builds');
 });
 

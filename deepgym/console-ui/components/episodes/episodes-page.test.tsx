@@ -149,7 +149,7 @@ test('filters by environment and verdict go to the server, and an empty match sa
   expect(document.body.textContent).not.toContain('No episodes recorded yet');
 });
 
-test('the filters offer every recorded environment and every verdict', async () => {
+test('the filters offer every recorded environment and both verdicts', async () => {
   phone();
   fakeFetch(() => page([zero], 1));
   await render(<EpisodesPage />);
@@ -166,5 +166,6 @@ test('the filters offer every recorded environment and every verdict', async () 
   ]);
 
   await click(button('All verdicts'));
-  expect(options()).toEqual(['All verdicts', 'passed', 'failed', 'no verdict', 'unscored']);
+  // The list holds only judged episodes, so a pass or a fail is all there is to pick.
+  expect(options()).toEqual(['All verdicts', 'passed', 'failed']);
 });

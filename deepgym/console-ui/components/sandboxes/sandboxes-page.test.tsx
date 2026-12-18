@@ -138,9 +138,10 @@ test('the runs so far are counted by the provider they ran on, the most used fir
   expect(asked.filter((url) => url.includes('/runs/stats')).toSorted()).toEqual(
     ['apple', 'daytona', 'docker', 'e2b', 'local', 'modal'].map((name) => `/api/runs/stats?provider=${name}`),
   );
+  // No column counts runs without a verdict: the API lists none.
   expect(rows.map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent))).toEqual([
-    ['local', '6', '50%', '0.50', '0', '1.5s', '0'],
-    ['docker', '2', '50%', '0.50', '0', '1.5s', '0'],
+    ['local', '6', '50%', '0.50', '1.5s', '0'],
+    ['docker', '2', '50%', '0.50', '1.5s', '0'],
   ]);
 
   await click(rows[1]);

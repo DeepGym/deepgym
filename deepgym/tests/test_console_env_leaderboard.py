@@ -58,8 +58,8 @@ class TestEnvironmentLeaderboard:
             1,
             [{'environment': LOG, 'totals': totals}],
         )
-        pasted = rows['pasted', None]['totals']
-        assert (pasted['attempts'], pasted['no_verdict'], pasted['mean_score']) == (1, 1, None)
+        pasted = rows['pasted', None]['totals']  # its run without a verdict is no attempt
+        assert (pasted['attempts'], pasted['no_verdict'], pasted['mean_score']) == (1, 0, 0.0)
 
     @pytest.mark.parametrize('environment', [LOG, WEB])
     def test_rows_are_those_of_a_task_set_of_only_it(
@@ -76,7 +76,7 @@ class TestEnvironmentLeaderboard:
 
         assert response.status_code == 200
         assert response.json() == expected
-        assert len(expected['rows']) > 1  # not two empty boards
+        assert expected['rows']  # not two empty boards
 
     def test_a_folder_one_environment_has_is_that_environment(
         self, board: tuple[TestClient, str]

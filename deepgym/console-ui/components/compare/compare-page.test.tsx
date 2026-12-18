@@ -59,7 +59,7 @@ test('with nothing judged on either side the page shows no rate and no zero', as
   expect(page).toContain(
     'Nothing was compared: no task has a verdict on both sides against the same environment.',
   );
-  expect(page).toContain('no verdict in A and B');
+  expect(page).toContain('not judged yet in A and B');
   for (const never of ['0%', '0.00', '$0.00']) expect(page).not.toContain(never);
 });
 

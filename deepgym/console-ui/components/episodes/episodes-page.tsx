@@ -236,7 +236,6 @@ export function EpisodesPage() {
                     value={verdict}
                     options={[...EPISODE_VERDICTS]}
                     onChange={setVerdict}
-                    format={(option) => option.replace('_', ' ')}
                   />
                   <span className="ms-auto text-caption-1-regular text-text-tertiary tabular-nums">
                     {plural(data?.total ?? 0, 'episode')}

@@ -251,19 +251,19 @@ class RunDetail(RunSummary):
 
 
 class RunTotals(BaseModel):
-    """Counts and means over a set of runs."""
+    """Counts and means over a set of runs: those the UI shows (:mod:`deepgym.console.shown`),
+    queued, running or judged."""
 
     runs: int
     finished: int
-    """Runs that completed or failed."""
+    """Runs that were judged."""
 
     passed: int
     errors: int
-    """Runs with an error_type: they raised, were interrupted, or the verifier reported one."""
+    """Judged runs with an error_type: the solution ran out of time or crashed."""
 
     mean_score: float | None = None
-    """Mean score of the judged runs; a run without a verdict is left out (it is in
-    ``no_verdict_count``), never counted as 0. None before any run was judged."""
+    """Mean score of the judged runs. None before any run was judged."""
 
     mean_duration_ms: float | None = None
 
@@ -271,8 +271,7 @@ class RunTotals(BaseModel):
     """Finished runs with a verdict (a score)."""
 
     no_verdict_count: int = 0
-    """Finished runs without a verdict: they raised, were interrupted, or the verifier or
-    sandbox failed instead of judging them."""
+    """Always 0: a run without a verdict is left out. Kept for clients that read it."""
 
     judged_mean_score: float | None = None
     """The same as ``mean_score``, kept for clients that read it."""
@@ -565,7 +564,7 @@ class PassAtK(BaseModel):
 
 
 class AttemptTotals(BaseModel):
-    """Totals over attempts; an attempt without a verdict is counted, never scored."""
+    """Totals over the attempts the UI shows, each judged (:mod:`deepgym.console.shown`)."""
 
     attempts: int
     judged: int
@@ -586,13 +585,13 @@ class AttemptTotals(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def no_verdict(self) -> int:
-        """Attempts the verifier or sandbox failed to judge, or that were never scored."""
+        """Always 0: an attempt without a verdict is left out. Kept for clients that read it."""
         return self.attempts - self.judged
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def no_verdict_rate(self) -> float | None:
-        """Share of the attempts without a verdict; None without attempts."""
+        """Always 0, or None without attempts. Kept for clients that read it."""
         return self.no_verdict / self.attempts if self.attempts else None
 
 
@@ -760,11 +759,12 @@ class JobCreate(BaseModel):
 
 
 class JobTotals(BaseModel):
-    """Counts and means over a job's episodes, or one environment's."""
+    """Counts and means over a job's episodes, or one environment's: those the UI shows
+    (:mod:`deepgym.console.shown`), queued, running, cancelled or judged."""
 
     episode_count: int
     finished: int
-    """Episodes that completed or failed."""
+    """Episodes that were judged."""
 
     running: int
     queued: int
@@ -776,13 +776,11 @@ class JobTotals(BaseModel):
     partial: int
     """Judged episodes that did not pass and scored above 0."""
 
-    no_verdict: int
-    """Finished episodes without a verdict: the provider or sandbox failed, setup failed, or
-    nothing could judge them."""
+    no_verdict: int = 0
+    """Always 0: an episode without a verdict is left out. Kept for clients that read it."""
 
-    no_verdict_reasons: list[ErrorTypeCount]
-    """How many of the ``no_verdict`` episodes each ``error_type`` accounts for, most frequent
-    first, then by ``error_type``. The counts add up to ``no_verdict``."""
+    no_verdict_reasons: list[ErrorTypeCount] = Field(default_factory=list)
+    """Always empty, as ``no_verdict`` is 0. Kept for clients that read it."""
 
     mean_score: float | None = None
     """Mean score of the judged episodes."""

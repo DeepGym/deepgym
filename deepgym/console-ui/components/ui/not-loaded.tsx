@@ -13,27 +13,33 @@ interface NotLoadedProps {
   id: string | null;
   /** Why the item did not load, when it did not. */
   error: string | undefined;
+  /** The API answered 404: no such item, or one it leaves out, as a run nothing judged. */
+  notFound: boolean;
 }
 
 /**
- * A detail page while it has no item to show: the item could not load, it is loading, or the
- * address names none. The page's own header comes with the item.
+ * A detail page while it has no item to show: there is none by that id, it could not load, it is
+ * loading, or the address names none. The page's own header comes with the item. Not found is a
+ * plain empty state, the same for an unknown id and a hidden one: no error and no API message.
  */
-export function NotLoaded({ title, list, id, error }: NotLoadedProps) {
+export function NotLoaded({ title, list, id, error, notFound }: NotLoadedProps) {
   const noun = title.toLowerCase();
+  const openOne = (
+    <span>
+      Open one from <TextLink href={list.href}>{list.label}</TextLink>.
+    </span>
+  );
   return (
     <>
       <PageHeader breadcrumb={[list]} title={title} />
-      {error ? (
+      {notFound ? (
+        <EmptyState title={`${title} not found`}>{openOne}</EmptyState>
+      ) : error ? (
         <LoadError what={`${noun} ${id}`} error={error} />
       ) : id ? (
         <Loading label={`Loading ${noun} ${id}`} />
       ) : (
-        <EmptyState title={`No ${noun} selected`}>
-          <span>
-            Open one from <TextLink href={list.href}>{list.label}</TextLink>.
-          </span>
-        </EmptyState>
+        <EmptyState title={`No ${noun} selected`}>{openOne}</EmptyState>
       )}
     </>
   );

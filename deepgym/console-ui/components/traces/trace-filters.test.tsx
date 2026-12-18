@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { button, cleanup, click, fakeFetch, pageText, radio, render, rowText, settle } from '@/test/dom';
 import { navigation } from '@/test/navigation';
-import { cards, crashed, page, serving, zero } from '@/test/trace-list';
+import { cards, page, serving, zero } from '@/test/trace-list';
 import { row, tracePage } from '@/test/traces';
 
 // After the navigation mock, so the page reads its filters, order and view from it.
@@ -16,7 +16,7 @@ const option = (label: string) =>
 const replaced = () => navigation.router.replace.mock.calls.at(-1)?.[0];
 
 test('the toggle puts the list view in the URL, where the same traces are rows that open', async () => {
-  fakeFetch(serving(() => page([row('passed'), crashed, zero])));
+  fakeFetch(serving(() => page([row('passed'), zero])));
   const { rerender } = await render(<TracesPage />);
   await settle();
   expect(radio('Grid')?.getAttribute('aria-checked')).toBe('true');
@@ -37,25 +37,16 @@ test('the toggle puts the list view in the URL, where the same traces are rows t
     ]);
   expect(titled('passed')).toContainEqual(['react-shell', 'react-shell']);
   expect(titled('passed')).toContainEqual(['Qwen/Qwen3-8B', 'Qwen/Qwen3-8B']);
-  // The badge alone keeps the row one line high, with the whole reason on hover. The error type
-  // stands once, where the score would be, whole on hover (its words come from the glossary).
-  expect(rowText('other')).toContain('no verdict');
-  expect(rowText('other')?.split('provider_error')).toHaveLength(2);
-  expect(titled('crashed')).toContainEqual([
-    'no verdict',
-    'No verdict (provider_error): the episode was not judged, so there is no score',
-  ]);
-  expect(titled('crashed')).toContainEqual(['provider_error', 'provider_error']);
-  expect(rowText('other')).not.toContain('fail');
-  expect(rowText('other')).not.toContain('0.00');
+  // A judged 0 is a real score, beside its verdict.
+  expect(rowText('zero_env')).toContain('fail');
   expect(rowText('zero_env')).toContain('0.00');
 
-  await click(document.querySelector('[role="row"][data-key="crashed"]'));
-  expect(navigation.router.push.mock.calls).toEqual([['/traces/detail/?id=crashed']]);
+  await click(document.querySelector('[role="row"][data-key="zero"]'));
+  expect(navigation.router.push.mock.calls).toEqual([['/traces/detail/?id=zero']]);
 });
 
 test('filters from the URL go to the API, and the pager fetches the next server page', async () => {
-  navigation.reset('/traces/', 'environment=write_notes&verdict=pass&verdict=no_verdict');
+  navigation.reset('/traces/', 'environment=write_notes&verdict=pass&verdict=fail');
   const first = Array.from({ length: 25 }, (_, index) => row(`t${index}`));
   const requested: string[] = [];
   fakeFetch(
@@ -70,20 +61,25 @@ test('filters from the URL go to the API, and the pager fetches the next server 
   expect(pageText()).toContain('26 traces');
   // The menu's filter, and a verdict filter too wide for the one-choice control, show as chips.
   expect(pageText()).toContain('environment: write_notes');
-  expect(pageText()).toContain('verdict: no verdict');
+  expect(pageText()).toContain('verdict: pass');
+  expect(pageText()).toContain('verdict: fail');
   expect(document.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe('Grid');
 
   await click(document.querySelector('button[aria-label="Page 2"]'));
 
   expect(requested).toEqual([
-    '/api/traces?verdict=pass&verdict=no_verdict&environment=write_notes&offset=0&limit=25',
-    '/api/traces?verdict=pass&verdict=no_verdict&environment=write_notes&offset=25&limit=25',
+    '/api/traces?verdict=pass&verdict=fail&environment=write_notes&offset=0&limit=25',
+    '/api/traces?verdict=pass&verdict=fail&environment=write_notes&offset=25&limit=25',
   ]);
   expect(cards()).toEqual(['oldest']);
 });
 
-test('a verdict or status the API does not know is dropped from a link, not sent', async () => {
-  navigation.reset('/traces/', 'verdict=failed&verdict=fail&status=done&agent=any-name');
+test('a verdict the list does not offer, or a status, is dropped from a link, not sent', async () => {
+  // A link from before the list left out the runs nothing judged and the incomplete ones.
+  navigation.reset(
+    '/traces/',
+    'verdict=failed&verdict=no_verdict&verdict=fail&status=done&status=incomplete&agent=any-name',
+  );
   const requested: string[] = [];
   fakeFetch(
     serving((url) => {
@@ -98,6 +94,40 @@ test('a verdict or status the API does not know is dropped from a link, not sent
   expect(cards()).toEqual(['zero']);
 });
 
+test('the grid and the list show no "no verdict" option, chip or status, and count what the API counted', async () => {
+  // A link from before the API left out the runs nothing judged and the incomplete ones.
+  navigation.reset('/traces/', 'verdict=no_verdict&status=incomplete');
+  const failed = { verdict: 'fail', passed: false, score: 0 } as const;
+  const first = Array.from({ length: 25 }, (_, index) => row(`t${index}`, index % 2 ? {} : failed));
+  const requested: string[] = [];
+  fakeFetch(
+    serving((url) => {
+      requested.push(url);
+      return page(first, 31);
+    }),
+  );
+  const { rerender } = await render(<TracesPage />);
+  await settle();
+  const shown = () => pageText().toLowerCase();
+
+  expect(requested).toEqual(['/api/traces?offset=0&limit=25']);
+  expect(cards()).toHaveLength(25);
+  expect(pageText()).toContain('31 traces');
+  expect(shown()).not.toContain('no verdict');
+  await click(button('More filters'));
+  const boxes = [...document.querySelectorAll('[role="checkbox"]')].map((item) => item.textContent);
+  expect(boxes).toEqual(['other', 'write_notes', 'react-shell']);
+  expect(shown()).not.toContain('incomplete');
+
+  navigation.reset('/traces/', 'view=list&verdict=no_verdict&status=incomplete');
+  await rerender(<TracesPage />);
+  await settle();
+  expect(document.querySelectorAll('[role="row"][data-key]')).toHaveLength(25);
+  expect(pageText()).toContain('31 traces');
+  expect(shown()).not.toContain('no verdict');
+  expect(shown()).not.toContain('incomplete');
+});
+
 test('the verdict options filter by one verdict, and carry no count: the line beside them has the one that matches', async () => {
   navigation.reset('/traces/', 'verdict=fail');
   fakeFetch(serving(() => page([zero])));
@@ -105,12 +135,8 @@ test('the verdict options filter by one verdict, and carry no count: the line be
   await settle();
 
   expect(radio('Failed')?.getAttribute('aria-checked')).toBe('true');
-  expect(['All', 'Passed', 'Failed', 'No verdict'].map((name) => radio(name)?.textContent)).toEqual([
-    'All',
-    'Passed',
-    'Failed',
-    'No verdict',
-  ]);
+  const verdicts = document.querySelectorAll('[aria-label="Verdict"] [role="radio"]');
+  expect([...verdicts].map((item) => item.textContent)).toEqual(['All', 'Passed', 'Failed']);
   expect(pageText()).toContain('1 trace');
   expect(pageText()).not.toContain('1 traces');
 
@@ -157,12 +183,7 @@ test('the menu and its chips name an agent in plain words, and filter by the nam
   const boxes = () => [...document.querySelectorAll('[role="checkbox"]')];
 
   await click(button('More filters'));
-  expect(boxes().map((item) => item.textContent)).toEqual([
-    'Anthropic computer use',
-    'react-shell',
-    'complete',
-    'incomplete',
-  ]);
+  expect(boxes().map((item) => item.textContent)).toEqual(['Anthropic computer use', 'react-shell']);
   await click(boxes()[0]);
   expect(replaced()).toBe(`/traces/?${new URLSearchParams({ agent })}`);
 

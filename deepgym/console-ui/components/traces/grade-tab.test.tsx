@@ -40,7 +40,7 @@ test('a trace with no verdict says so with no score, no 0.00, no fail, no check 
   expect(pageText()).toContain('Not graded: model unreachable');
 });
 
-test('a trace still without an end event shows no verdict, score or reason of its own', async () => {
+test('a trace with no result yet reads running, with no score, no reason and no fail', async () => {
   const trace = detail('live', {
     ...UNJUDGED,
     status: 'incomplete',
@@ -50,7 +50,8 @@ test('a trace still without an end event shows no verdict, score or reason of it
   });
   await render(<GradeTab detail={trace} onSelect={() => {}} />);
 
-  expect(says('no verdict')).toBe(true);
+  expect(says('running')).toBe(true);
+  expect(says('no verdict')).toBe(false);
   expect(pageText()).not.toContain('No end event yet');
   expect(pageText()).not.toMatch(/\d\.\d\d/);
   expect(says('fail')).toBe(false);

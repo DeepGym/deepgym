@@ -102,23 +102,21 @@ test('each row draws its verdicts as a strip, with runs without a verdict counte
   });
 });
 
-test('the headline adds up every job, with the runs nothing judged apart from the pass rate', async () => {
+test('the headline adds up every job, with no card for runs nothing judged', async () => {
   const held = fakeFetch((url) => (url === JOBS_PATH ? Response.json(JOBS) : undefined));
   await render(<JobsPage />);
   await settle();
   // Nothing is known of the totals yet: a dash each, never a zero.
-  expect(stats()).toEqual(['Jobs-', 'Runs-', 'Pass rate-', 'No verdict-']);
+  expect(stats()).toEqual(['Jobs-', 'Runs-', 'Pass rate-']);
 
   await held.find((request) => request.url === ALL_JOBS_PATH)?.reply(Response.json(JOBS));
   expect(stats()).toEqual([
     'Jobs42 queued or running',
     'Runs2620 finished, 6 not finished',
-    // 8 of the 13 graded runs passed: the 7 without a verdict are in neither number.
+    // 8 of the 13 graded runs passed.
     'Pass rate62%8 of 13 graded runs',
-    'No verdict735% of 20 finished runs, not scored',
   ]);
-  const cards = [...document.querySelectorAll('.metric-strip > *')];
-  expect(cards.map((card) => card.querySelector('.bg-hatch') !== null)).toEqual([false, false, false, true]);
+  expect(document.querySelector('.metric-strip .bg-hatch')).toBeNull();
 });
 
 test('the newest traces are listed under the jobs, whose runs they are, and a row opens its trace', async () => {

@@ -78,10 +78,9 @@ test("an environment's rate leaves the reference solution out, and never shows b
   await render(<TaskSetDetailPage />);
   await settle();
   // coin_change: six runs, one of them the reference's. Five attempts, four passed.
-  expect(wideCellTexts(rows()[0]).slice(0, 7)).toEqual([
+  expect(wideCellTexts(rows()[0]).slice(0, 6)).toEqual([
     'coin_change',
     '5',
-    '0',
     '0.92',
     '80%4 of 5',
     '',
@@ -107,8 +106,8 @@ test('the leaderboard tab ranks the solvers; a model with nothing judged shows d
   await settle();
 
   expect(requested).toEqual([PATHS.taskset, PATHS.leaderboard]);
-  // The columns are the model, pass@1 and pass@3, the mean score, steps, cost, attempts and no
-  // verdict: no model has five judged attempts on an environment, so pass@5 and pass@10 are left out.
+  // The columns are the model, pass@1 and pass@3, the mean score, steps, cost and attempts: no
+  // model has five judged attempts on an environment, so pass@5 and pass@10 are left out.
   expect(rows().map((row) => cells(row))).toEqual([
     // A direct run takes no steps and records no cost: each reads not recorded, never 0.
     [
@@ -121,9 +120,8 @@ test('the leaderboard tab ranks the solvers; a model with nothing judged shows d
       '-not recorded',
       '-not recorded',
       '44 of 6 environments',
-      '0',
     ],
-    // Ten attempts, nine judged: the rates and the mean are over the nine, the tenth is the count at the end.
+    // Ten attempts, nine judged: the rates and the mean are over the nine.
     [
       'Show per-environment results.1demo-model-areact-shellmean 0.86',
       '79%',
@@ -132,7 +130,6 @@ test('the leaderboard tab ranks the solvers; a model with nothing judged shows d
       '6.2',
       '$0.04',
       '104 of 6 environments',
-      '1 (10%)',
     ],
     [
       'Show per-environment results.2demo-model-breact-shellmean 0.64',
@@ -142,7 +139,6 @@ test('the leaderboard tab ranks the solvers; a model with nothing judged shows d
       '10.0',
       '-not recorded',
       '53 of 6 environments',
-      '0',
     ],
     // Its one judged run failed: a judged 0% is a real result.
     [
@@ -153,9 +149,8 @@ test('the leaderboard tab ranks the solvers; a model with nothing judged shows d
       '-not recorded',
       '-not recorded',
       '22 of 6 environments',
-      '1 (50%)',
     ],
-    // Two attempts, neither judged: no rank, no rate and no mean, only the count without a verdict.
+    // Two attempts, neither judged: no rank, no rate and no mean.
     [
       'Show per-environment results.demo-model-creact-shell',
       '-',
@@ -164,7 +159,6 @@ test('the leaderboard tab ranks the solvers; a model with nothing judged shows d
       '5.5',
       '-not recorded',
       '21 of 6 environments',
-      '2 (100%)',
     ],
   ]);
   expect(rows()[4].textContent).not.toMatch(ZERO_OR_FAIL);
@@ -172,7 +166,6 @@ test('the leaderboard tab ranks the solvers; a model with nothing judged shows d
   const text = document.body.textContent ?? '';
   expect(text).toContain('Best mean score0.86demo-model-a');
   expect(text).toContain('Attempts2317 traced, 6 direct runs');
-  expect(text).toContain('No verdict417% of attempts, never scored');
 });
 
 test('totals that leave unreadable trace files out say so, and name the DeepGym log', async () => {
@@ -241,7 +234,7 @@ test('while the leaderboard loads, the headline numbers are dashes with no claim
 
   // The headline numbers are the panel's first row.
   expect(document.querySelector('[role="tabpanel"] .metric-strip')?.textContent).toBe(
-    'Best mean score-Best pass@1-Attempts-No verdict-',
+    'Best mean score-Best pass@1-Attempts-',
   );
   expect(document.querySelector('tbody [role="status"]')?.getAttribute('aria-label')).toBe(
     'Loading leaderboard',
@@ -261,12 +254,13 @@ test('while the task set loads, the bar keeps the way back and nothing claims it
   expect(document.body.textContent).not.toContain('No task set selected');
 });
 
-test('a task set that does not load says why, with the way back in the breadcrumb', async () => {
+test('an unknown task set reads not found, with no error and the way back in the breadcrumb', async () => {
   fakeFetch(() => Response.json({ detail: 'Task set 7c2e9a41b0d3 not found' }, { status: 404 }));
   await render(<TaskSetDetailPage />);
   await settle();
 
-  expect(alerts()).toEqual(['Could not load task set 7c2e9a41b0d3: Task set 7c2e9a41b0d3 not found']);
+  expect(document.body.textContent).toContain('Task set not foundOpen one from Task sets.');
+  expect(alerts()).toEqual([]);
   expect(breadcrumb()?.querySelector('a')?.getAttribute('href')).toMatch(/^\/tasksets\/?$/);
 });
 
@@ -281,7 +275,7 @@ test('an id typed with a slash in it asks for that one task set, never for anoth
   await settle();
 
   expect(requested).toEqual(['/api/tasksets/7c2e9a41b0d3%2Ftasks']);
-  expect(alerts()).toEqual(['Could not load task set 7c2e9a41b0d3/tasks: Not Found']);
+  expect(document.body.textContent).toContain('Task set not found');
 });
 
 test('with no task set in the URL, asks for nothing and points back to the list', async () => {

@@ -13,8 +13,8 @@ import {
   settle,
 } from '@/test/dom';
 import { navigation } from '@/test/navigation';
-import { card, cards, crashed, link, page, serving, zero } from '@/test/trace-list';
-import { row, UNJUDGED } from '@/test/traces';
+import { card, cards, link, page, serving, zero } from '@/test/trace-list';
+import { row } from '@/test/traces';
 
 // After the navigation mock, so the page reads its filters, order and view from it.
 const { TracesPage } = await import('./traces-page');
@@ -27,20 +27,17 @@ const headings = () => [...document.querySelectorAll('h2')].map((heading) => hea
 const loading = () => document.querySelector('[aria-label="Loading traces"]');
 const pager = () => document.querySelector('[aria-label="Traces pages"]');
 
-test('lists traces as cards with an honest verdict: no verdict, never a failed 0', async () => {
-  fakeFetch(serving(() => page([row('passed'), crashed, zero])));
+test('lists traces as cards with their verdict and score: a judged 0 is a real score', async () => {
+  fakeFetch(serving(() => page([row('passed'), zero])));
   await render(<TracesPage />);
   await settle();
 
-  expect(cards()).toEqual(['passed', 'crashed', 'zero']);
+  expect(cards()).toEqual(['passed', 'zero']);
   expect(card('passed')).toContain('write_notes');
   expect(card('passed')).toContain('Qwen/Qwen3-8B');
   expect(card('passed')).toContain('pass1.00');
-  expect(card('crashed')).toContain('no verdict');
-  expect(card('crashed')).not.toContain('fail');
-  expect(card('crashed')).not.toContain('0.00');
-  expect(card('zero')).toContain('0.00');
-  expect(pageText()).toContain('3 traces');
+  expect(card('zero')).toContain('fail0.00');
+  expect(pageText()).toContain('2 traces');
   expect(pager()).toBeNull();
   // Each card is as tall as what it holds: one with a screen does not stretch the others of its row.
   expect(document.querySelector('ul.grid')?.className).toContain('items-start');
@@ -127,7 +124,17 @@ test('the table keeps the order the Sort control gave it: no header sorts', asyn
 
   expect(tableRows()).toHaveLength(2);
   const headers = [...document.querySelectorAll('[role="columnheader"]')];
-  expect(headers).toHaveLength(9);
+  // No Status column: the API lists only traces that ended and were judged.
+  expect(headers.map((header) => header.textContent)).toEqual([
+    'Environment',
+    'Agent',
+    'Model',
+    'Verdict',
+    'Score',
+    'Steps',
+    'Duration',
+    'Started',
+  ]);
   // A header that sorts says so with aria-sort and draws its arrow. Named by its text: a failed
   // check that prints page elements prints the whole page.
   const sorting = headers.filter((header) => header.hasAttribute('aria-sort') || header.querySelector('svg'));
@@ -135,7 +142,7 @@ test('the table keeps the order the Sort control gave it: no header sorts', asyn
   expect(pager()).toBeNull();
 });
 
-test('a score order fetches every trace with no limit and ranks them, the unjudged last and apart', async () => {
+test('a score order fetches every trace with no limit and ranks them, highest or lowest first', async () => {
   navigation.reset('/traces/', 'sort=score-high');
   const requested: string[] = [];
   fakeFetch(
@@ -143,9 +150,7 @@ test('a score order fetches every trace with no limit and ranks them, the unjudg
       requested.push(url);
       return page([
         row('low', { verdict: 'fail', passed: false, score: 0.2 }),
-        crashed,
         row('high', { score: 0.9 }),
-        row('lost', UNJUDGED),
         zero,
       ]);
     }),
@@ -155,21 +160,19 @@ test('a score order fetches every trace with no limit and ranks them, the unjudg
 
   // One request, with no limit: the order covers every trace, and no page is fetched beside it.
   expect(requested).toEqual(['/api/traces']);
-  expect(cards()).toEqual(['high', 'low', 'zero', 'crashed', 'lost']);
-  expect(headings()).toEqual(['No verdict2']);
+  expect(cards()).toEqual(['high', 'low', 'zero']);
+  expect(headings()).toEqual([]);
 
   navigation.reset('/traces/', 'sort=score-low');
   await rerender(<TracesPage />);
   await settle();
-  // Lowest first still ends with the traces nothing judged: they have no score to be lowest.
-  expect(cards()).toEqual(['zero', 'low', 'high', 'crashed', 'lost']);
+  expect(cards()).toEqual(['zero', 'low', 'high']);
 
   navigation.reset('/traces/', 'sort=score-high&group=environment');
   await rerender(<TracesPage />);
   await settle();
-  // Inside a group too, the unjudged follow the scored under a heading that says so.
-  expect(headings()).toEqual(['other, no verdict1', 'write_notes2', 'write_notes, no verdict1', 'zero_env1']);
-  expect(cards()).toEqual(['crashed', 'high', 'low', 'lost', 'zero']);
+  expect(headings()).toEqual(['write_notes2', 'zero_env1']);
+  expect(cards()).toEqual(['high', 'low', 'zero']);
 });
 
 test('grouping puts every trace under a heading with its count, as cards or as rows', async () => {
@@ -179,25 +182,25 @@ test('grouping puts every trace under a heading with its count, as cards or as r
   fakeFetch(
     serving((url) => {
       requested.push(url);
-      return page([...many, crashed]);
+      return page([...many, zero]);
     }),
   );
   const { rerender } = await render(<TracesPage />);
   await settle();
 
   expect(requested).toEqual(['/api/traces']);
-  expect(headings()).toEqual(['other1', 'write_notes12']);
-  expect(cards()).toEqual(['crashed', ...many.map((trace) => trace.id)]);
+  expect(headings()).toEqual(['write_notes12', 'zero_env1']);
+  expect(cards()).toEqual([...many.map((trace) => trace.id), 'zero']);
 
   navigation.reset('/traces/', 'group=verdict&view=list');
   await rerender(<TracesPage />);
   await settle();
-  expect(headings()).toEqual(['Passed12', 'No verdict1']);
+  expect(headings()).toEqual(['Passed12', 'Failed1']);
   expect(document.querySelectorAll('[role="grid"]')).toHaveLength(2);
   // Every row of every group is on screen: nothing is cut, so there is nothing to page.
   expect(tableRows()).toHaveLength(13);
   expect(pager()).toBeNull();
-  expect(rowText('other')).toContain('no verdict');
+  expect(rowText('zero_env')).toContain('fail');
 });
 
 test('a row draws its score in the color of its verdict, not in the band of the score', async () => {

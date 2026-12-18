@@ -10,6 +10,7 @@ import pytest
 
 from deepgym.compare import Attempt
 from deepgym.console import environments as environments_module
+from deepgym.console.db import connect
 from deepgym.console.run_store import RunStore
 from deepgym.console.runner import Runner
 from deepgym.console.runs import run_attempt
@@ -69,11 +70,9 @@ def test_run_attempts(tmp_path: Path) -> None:
     attempts = _attempts(store, group)
 
     fields = {key: (a.score, a.has_verdict, a.solved, a.error_type) for key, a in attempts.items()}
-    assert fields == {
+    assert fields == {  # c and d have no verdict: left out of the group's runs
         'a': (1.0, True, True, None),
         'b': (0.4, True, False, None),
-        'c': (0.0, False, False, 'verifier_error'),
-        'd': (0.0, False, False, 'sandbox_error'),
         'e': (0.0, False, False, 'queued'),
         'f': (0.0, True, False, 'solution_timeout'),  # the model's fault: a judged 0
         'g': (0.6, True, True, None),  # solved is the verifier's pass, as the console counts it
@@ -98,7 +97,7 @@ def test_compare_round_trip(tmp_path: Path) -> None:
                        ('mine/coin_change', 1.0), ('mine/reverse_string', 1.0)])  # fmt: skip
     b = _group(store, [('mine/fizzbuzz', 1.0), ('mine/fizzbuzz', 1.0), ('two_sum', 0.0),
                        ('mine/coin_change', 'queued'), ('word_count', 1.0)])  # fmt: skip
-    client = make_client(tmp_path)  # fails the queued run as interrupted
+    client = make_client(tmp_path)  # fails the queued run as interrupted, with no verdict
 
     response = client.get(f'/api/runs/compare?a={a}&b={b}')
 
@@ -108,9 +107,11 @@ def test_compare_round_trip(tmp_path: Path) -> None:
     fizzbuzz = rows['mine/fizzbuzz']
     assert (fizzbuzz['flip'], fizzbuzz['b']['attempts']) == ('improved', 2)
     assert rows['two_sum']['flip'] == 'regressed'
-    assert report['uncomparable'] == ['mine/coin_change']
-    assert (report['only_a'], report['only_b']) == (['mine/reverse_string'], ['word_count'])
-    assert report['b']['no_verdict'] == {'interrupted': 1}
+    # The interrupted run is left out, so only a ran mine/coin_change.
+    assert (report['uncomparable'], report['b']['no_verdict']) == ([], {})
+    assert (report['only_a'], report['only_b']) == (
+        ['mine/coin_change', 'mine/reverse_string'], ['word_count'],
+    )  # fmt: skip
     assert report['significance']['test'] == 'exact_stratified_permutation'
     assert (report['k_limit'], report['k_limit_tasks']) == (1, ['two_sum'])
     assert report['a']['passk']['pass_at_k'] == {'1': 0.5}
@@ -175,6 +176,7 @@ def test_groups_lists_every_run_group_newest_first(tmp_path: Path) -> None:
     store = RunStore(tmp_path / 'console.db')
     older = _group(store, [('two_sum', 1.0), ('mine/fizzbuzz', 0.0), ('mine/fizzbuzz', 'queued')])
     newer = _group(store, [('acme/add, v2', 1.0)])  # a name may hold a comma and a slash
+    _group(store, [('mine/coin_change', 'queued')])  # failed as interrupted: no run of it is listed
     started = {run.group_id: run.created_at for run in store.page({}, 0, None).runs}
 
     response = make_client(tmp_path).get('/api/runs/groups')
@@ -191,7 +193,7 @@ def test_groups_lists_every_run_group_newest_first(tmp_path: Path) -> None:
             {
                 'group_id': older,
                 'created_at': started[older],
-                'run_count': 3,
+                'run_count': 2,  # the queued run, failed as interrupted, has no verdict
                 'environments': ['mine/fizzbuzz', 'two_sum'],
             },
         ],
@@ -399,9 +401,12 @@ def test_old_database_gains_the_hash_column_and_stores_verdicts_anew(tmp_path: P
 
     store = RunStore(db)
 
-    attempts = _attempts(store, 'g1')
-    fields = {key: (a.has_verdict, a.solved, a.error_type, a.fingerprint)
-              for key, a in attempts.items()}  # fmt: skip
+    # The lists leave out the three without a verdict; the database keeps them.
+    assert {run.id for run in store.page({'group_id': 'g1'}, 0, None).runs} == {'r1', 'r5'}
+    with connect(db) as conn:
+        rows = conn.execute('SELECT * FROM runs').fetchall()
+    attempts = [run_attempt(RunSummary.model_validate(dict(row))) for row in rows]
+    fields = {a.key: (a.has_verdict, a.solved, a.error_type, a.fingerprint) for a in attempts}
     assert fields == {
         'fizzbuzz': (True, True, None, None),
         'two_sum': (False, False, 'verifier_error', None),

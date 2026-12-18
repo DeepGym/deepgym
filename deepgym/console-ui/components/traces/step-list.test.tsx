@@ -234,6 +234,6 @@ test('no steps is one line that names the next action, with the verdict still un
   expect(text()).toContain('No steps recorded yet');
   expect(text()).toContain('They appear here as the episode acts.');
   expect(text()).not.toContain('ended');
-  // Unscored: the badge alone, with no reason repeated from the header.
-  expect(verdictRow()?.textContent).toBe('Verdictno verdictOpen grade');
+  // No result yet: it reads running, never no verdict.
+  expect(verdictRow()?.textContent).toBe('VerdictrunningOpen grade');
 });

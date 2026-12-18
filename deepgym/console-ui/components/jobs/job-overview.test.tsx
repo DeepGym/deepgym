@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
 import { cleanup, isNameLine, render, settle } from '@/test/dom';
-import { EPISODES, JOB, serve } from '@/test/job-detail';
+import { EPISODES, JOB, run, serve } from '@/test/job-detail';
 import { navigation } from '@/test/navigation';
 
 // After the navigation mock, so the page gets the recording router.
@@ -81,11 +81,11 @@ test('each result chip links to its trace in the inspector', async () => {
     '/traces/detail?id=fizzbuzz-0',
   ];
   expect(links('td')).toEqual(traces);
-  // A card too narrow for a column per run lists the same chips under the environment's name.
+  // A card too narrow for the runs' own cell lists the same chips under the environment's name.
   expect(links('th[scope="row"]')).toEqual(traces);
 });
 
-test('a narrow results grid drops the run columns and the mean, never pass@1 or the no verdict count', async () => {
+test('a narrow results grid drops the runs column and the mean, never pass@1', async () => {
   navigation.reset('/jobs/detail/', 'id=j1&tab=overview');
   serve();
   await render(<JobDetailPage />);
@@ -95,9 +95,9 @@ test('a narrow results grid drops the run columns and the mean, never pass@1 or 
     [...document.querySelectorAll('thead th')]
       .filter((head) => head.className.split(' ').includes('@max-[40rem]:hidden') === hidden)
       .map((head) => head.textContent);
-  expect(narrow(true)).toEqual(['#1', '#2', 'Mean']);
-  expect(narrow(false)).toEqual(['Environment', 'pass@1', 'No verdict']);
-  // The chips under the name show only there: in a card with the room, each run has its column.
+  expect(narrow(true)).toEqual(['Runs', 'Mean']);
+  expect(narrow(false)).toEqual(['Environment', 'pass@1']);
+  // The chips under the name show only there: in a card with the room, they have a cell of their own.
   const under = document.querySelector('tbody th[scope="row"] > span:last-child');
   expect(under?.className.split(' ')).toEqual(expect.arrayContaining(['hidden', '@max-[40rem]:flex']));
   // The name above them wraps whole there, as every name in a table does.
@@ -107,7 +107,53 @@ test('a narrow results grid drops the run columns and the mean, never pass@1 or 
   const row = [...document.querySelectorAll('tbody tr:first-child > *')].map((cell) =>
     cell.className.split(' ').includes('@max-[40rem]:hidden'),
   );
-  expect(row).toEqual([false, true, true, false, true, false]);
+  expect(row).toEqual([false, true, false, true]);
+});
+
+test('a row lists the runs the API sends, queued and running too, with no gap or number for one it leaves out', async () => {
+  navigation.reset('/jobs/detail/', 'id=j1&tab=overview');
+  // The API leaves out two_sum's first run, which has no verdict, and sends its second, graded.
+  const second = run('two_sum', 1, { score: 0, passed: false });
+  const episodes = EPISODES.filter((episode) => episode.trace_id !== 'two_sum-0');
+  serve({
+    ...JOB,
+    episodes: episodes.map((episode) => (episode.trace_id === 'two_sum-1' ? second : episode)),
+  });
+  await render(<JobDetailPage />);
+  await settle();
+
+  // No column stands for a repeat, so no header numbers the runs a row lacks.
+  expect([...document.querySelectorAll('thead th')].map((head) => head.textContent)).toEqual([
+    'Environment',
+    'Runs',
+    'pass@1',
+    'Mean',
+  ]);
+  const rows = [...document.querySelectorAll('tbody tr')];
+  // Every cell holds something: chips, a figure or a dash. Compared as text, since a failing
+  // match on page elements hangs the run.
+  const texts = rows.flatMap((row) => [...row.children].map((cell) => cell.textContent));
+  expect(texts.filter((text) => !text)).toEqual([]);
+  // Each row's chips, in the order the API sent its runs: two_sum's one run, and fizzbuzz's
+  // running run beside its queued one, which has no trace yet.
+  const chips = rows.map((row) =>
+    [...row.children[1].querySelectorAll(':scope > span > *')].map((chip) => chip.textContent),
+  );
+  expect(chips).toEqual([['pass1.00', 'partial0.40'], ['fail0.00'], ['running', 'queued']]);
+});
+
+test('the coverage title counts the environments its squares show, never one the API left out', async () => {
+  navigation.reset('/jobs/detail/', 'id=j1&tab=overview');
+  // two_sum ran with no verdict, so the API leaves it out of the job's stats.
+  serve({
+    ...JOB,
+    environment_stats: JOB.environment_stats.filter((stats) => stats.environment !== 'two_sum'),
+  });
+  await render(<JobDetailPage />);
+  await settle();
+
+  expect(labels('[aria-label="Task coverage"]')).toHaveLength(2);
+  expect(document.body.textContent).toContain('Task coverage, 2 environments');
 });
 
 /** The preview card of a result chip, while it is open. */

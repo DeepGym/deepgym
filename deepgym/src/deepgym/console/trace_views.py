@@ -31,6 +31,7 @@ from deepgym.console.schemas import (
     TraceVerdict,
 )
 from deepgym.console.security import TOKEN_HEADER
+from deepgym.console.shown import ui_shows_result
 from deepgym.console.trace_index import TraceScan
 from deepgym.console.trace_source import MergedTraces
 from deepgym.models import Observation, RunResult, decode_screenshot
@@ -85,7 +86,8 @@ def trace_row(summary: TraceSummary) -> TraceRow:
 def trace_page(
     scan: TraceScan, filters: TraceFilters, offset: int, limit: int | None
 ) -> TraceFilePage:
-    """Return one page of the matching traces, newest first, with the total and every facet.
+    """Return one page of the matching traces the UI shows, newest first, with the total and
+    every facet.
 
     Args:
         scan: The traces directory as the index last read it.
@@ -97,7 +99,9 @@ def trace_page(
         The page, the matching total, each filter's values across all traces, and how many
         trace files could not be read.
     """
-    rows = [trace_row(summary) for summary in reversed(scan.traces)]
+    rows = [
+        trace_row(summary) for summary in reversed(scan.traces) if ui_shows_result(summary.result)
+    ]
     matching = [row for row in rows if filters.matches(row)]
     end = None if limit is None else offset + limit
     return TraceFilePage(

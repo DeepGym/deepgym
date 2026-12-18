@@ -7,20 +7,19 @@ import { Dash } from '@/components/ui/dash';
 import { DataTable, NAME_CELL, type Paging } from '@/components/ui/data-table';
 import { NameLine } from '@/components/ui/name-column';
 import { ScoreBar } from '@/components/ui/score-bar';
-import { TraceStatusBadge } from '@/components/ui/status-badge';
 import { formatDuration, timeAgo } from '@/lib/format';
-import { noVerdictHint } from '@/lib/trace';
 import type { TraceRow } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { agentName, TraceNameCell } from './trace-name';
-import { NoVerdictType, TraceVerdictBadge } from './trace-verdict';
+import { TraceVerdictBadge } from './trace-verdict';
 
 /**
  * The most room an agent's and a model's name get, so a long model id is cut instead of pushing
  * the columns after it out of the card. It is what the table (the container, 100cqw) has left
  * after the columns that cannot give and the least width of the name.
  */
-// ponytail: 45rem and 32rem are today's other columns, with nine and with six of them shown.
+// ponytail: 45rem and 32rem are today's other columns, with eight and with six of them shown;
+// 45rem was measured with a Status column since dropped, so the names have some room to spare.
 // Measure the table again when a column is added or widened.
 const AGENT_ROOM = 'max-w-[calc((100cqw-45rem)*0.45)]';
 const MODEL_ROOM = 'max-w-[calc(100cqw-32rem)] @min-[56rem]:max-w-[calc((100cqw-45rem)*0.55)]';
@@ -34,7 +33,7 @@ const oneLine = (value: string | null, className: string) =>
 
 /**
  * The name takes the room the other columns leave. A table short of room keeps the name and the
- * verdict: under 56rem the agent, status and duration go, under 40rem every other column too.
+ * verdict: under 56rem the agent and duration go, under 40rem every other column too.
  * No header sorts: the order is the one the list's Sort control gave the rows.
  */
 const columns: ColumnDef<TraceRow>[] = [
@@ -68,36 +67,19 @@ const columns: ColumnDef<TraceRow>[] = [
     accessorKey: 'verdict',
     header: 'Verdict',
     enableSorting: false,
-    // The badge alone, so the row stays one line: the Score column says why nothing judged a trace.
-    cell: ({ row: { original: trace } }) => (
-      <span title={noVerdictHint(trace) ?? undefined}>
-        <TraceVerdictBadge trace={trace} />
-      </span>
-    ),
+    // The badge alone, so the row stays one line.
+    cell: ({ row }) => <TraceVerdictBadge trace={row.original} />,
     meta: { className: 'whitespace-nowrap' },
-  },
-  {
-    id: 'status',
-    accessorKey: 'status',
-    header: 'Status',
-    enableSorting: false,
-    cell: ({ row }) => <TraceStatusBadge status={row.original.status} />,
-    meta: { className: 'whitespace-nowrap', hideBelow: '56rem' },
   },
   {
     id: 'score',
     accessorKey: 'score',
     header: 'Score',
     enableSorting: false,
-    // A trace nothing judged has no score: its error type stands where the score would, in the
-    // dash's own quiet type and no wider than a score, so it reads without a hover. A judged
-    // score takes the color of the verdict beside it.
-    cell: ({ row: { original: trace } }) =>
-      !trace.has_verdict && trace.error_type ? (
-        <NoVerdictType errorType={trace.error_type} className="block max-w-27" />
-      ) : (
-        <ScoreBar score={trace.score} tone={trace.passed ? 'good' : 'bad'} />
-      ),
+    // The score takes the color of the verdict beside it.
+    cell: ({ row: { original: trace } }) => (
+      <ScoreBar score={trace.score} tone={trace.passed ? 'good' : 'bad'} />
+    ),
     meta: { hideBelow: '40rem' },
   },
   {

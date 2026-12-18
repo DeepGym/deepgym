@@ -7,7 +7,6 @@ import { Tooltip } from '@/components/affect/tooltip-clean';
 import { ACTION_KINDS, actionKind } from '@/components/replay/describe-action';
 import { PlayControls } from '@/components/replay/play-controls';
 import { EmptyState } from '@/components/ui/empty-state';
-import { JudgedScore, VerdictBadge } from '@/components/ui/status-badge';
 import { finalAnswer, listedFailures, nextFailedStep, stepReplies, stepShots } from '@/lib/trace';
 import { TURN_KINDS, turnKind, turnTitles } from '@/lib/turns';
 import type { TraceDetail } from '@/lib/types';
@@ -21,6 +20,7 @@ import { StepGrid } from './step-grid';
 import { ALL_KINDS, kindFilter } from './step-kinds';
 import { StepRow } from './step-row';
 import { NOTE, SECTION, SECTION_TITLE } from './styles';
+import { TraceOutcome } from './trace-verdict';
 import { TurnRow } from './turn-row';
 import { useStepScroll } from './use-step-scroll';
 
@@ -69,8 +69,7 @@ function VerdictRow({ detail, onShowGrade }: { detail: TraceDetail; onShowGrade:
       )}
     >
       <span className="text-caption-1-medium text-text-tertiary">Verdict</span>
-      <VerdictBadge verdict={detail} />
-      <JudgedScore run={detail} className="text-body-2-medium" />
+      <TraceOutcome detail={detail} />
       <span className="ms-auto text-caption-1-medium text-accent underline-offset-2 group-hover:underline">
         Open grade
       </span>

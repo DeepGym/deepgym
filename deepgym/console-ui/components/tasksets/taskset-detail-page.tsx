@@ -102,11 +102,22 @@ export function TaskSetDetailPage() {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const panelId = useId();
-  const { data: taskset, error, reload } = useApi<TaskSet>(id ? `/tasksets/${encodeURIComponent(id)}` : null);
+  const {
+    data: taskset,
+    error,
+    notFound,
+    reload,
+  } = useApi<TaskSet>(id ? `/tasksets/${encodeURIComponent(id)}` : null);
 
-  if (!taskset) {
+  if (!taskset || notFound) {
     return (
-      <NotLoaded title="Task set" list={{ label: 'Task sets', href: '/tasksets/' }} id={id} error={error} />
+      <NotLoaded
+        title="Task set"
+        list={{ label: 'Task sets', href: '/tasksets/' }}
+        id={id}
+        error={error}
+        notFound={notFound}
+      />
     );
   }
 

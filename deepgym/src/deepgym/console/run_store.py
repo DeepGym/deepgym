@@ -1,4 +1,8 @@
-"""Persist console runs: queued when submitted, then updated by the runner."""
+"""Persist console runs: queued when submitted, then updated by the runner.
+
+Its lists, stats and groups hold the runs the UI shows (:mod:`deepgym.console.shown`): the
+queued and running ones, and the finished ones graded on their own output.
+"""
 
 from __future__ import annotations
 
@@ -25,6 +29,7 @@ from deepgym.console.schemas import (
     RunSummary,
     RunTotals,
 )
+from deepgym.console.shown import SHOWN_ERROR_SQL
 from deepgym.models import RunResult
 from deepgym.traces.redacted import redact_error, redact_outcome
 
@@ -35,12 +40,13 @@ _SUMMARY_COLUMNS = (
 # Columns page() and stats() may filter on; keys are code-defined, values are bound parameters.
 _FILTER_COLUMNS = frozenset({'status', 'environment', 'provider', 'group_id'})
 _FINISHED = "status IN ('completed', 'failed')"
+# A run the UI shows: queued, running, or judged (a pass is stored only with a verdict) with an
+# error type that is no provider's (:func:`deepgym.console.shown.ui_shows`).
+_SHOWN = f"(status IN ('queued', 'running') OR (passed IS NOT NULL AND {SHOWN_ERROR_SQL}))"
 # The runs page(), stats() and groups() hold: those of an environment the JSON array bound to
 # its one parameter leaves out.
 _LISTED = 'environment NOT IN (SELECT value FROM json_each(?))'
-# Select list of RunTotals; SUM over no rows is NULL, hence the COALESCEs. A finished run
-# without a score got no verdict: it is left out of the means (AVG skips NULL) and counted
-# in no_verdict_count, never averaged in as a 0.
+# Select list of RunTotals over shown runs; SUM over no rows is NULL, hence the COALESCEs.
 _JUDGED_MEAN = f'AVG(CASE WHEN {_FINISHED} THEN score END)'
 _TOTALS = (
     'COUNT(*) AS runs, '
@@ -50,7 +56,6 @@ _TOTALS = (
     f'{_JUDGED_MEAN} AS mean_score, '
     'AVG(duration_ms) AS mean_duration_ms, '
     f'COALESCE(SUM({_FINISHED} AND score IS NOT NULL), 0) AS judged_count, '
-    f'COALESCE(SUM({_FINISHED} AND score IS NULL), 0) AS no_verdict_count, '
     f'{_JUDGED_MEAN} AS judged_mean_score'
 )
 
@@ -128,8 +133,7 @@ class RunStore:
         """Record a finished run's verifier result, redacted (see :func:`redact_outcome`).
 
         A result without a verdict (``RunResult.has_verdict`` False) keeps no score or
-        pass (see :func:`verdict_columns`): the means and pass rate leave it out, it counts
-        in ``no_verdict_count``, and its error type counts it as an error.
+        pass (see :func:`verdict_columns`), so the lists and stats leave the run out.
         """
         result, _ = redact_outcome(result)
         with connect(self._path) as conn:
@@ -170,7 +174,7 @@ class RunStore:
             return cursor.rowcount
 
     def page(self, filters: dict[str, str | None], offset: int, limit: int | None) -> RunPage:
-        """Return one page of the runs matching every non-None filter, newest first.
+        """Return one page of the shown runs matching every non-None filter, newest first.
 
         Args:
             filters: Column -> value, for status, environment, provider or group_id.
@@ -194,7 +198,7 @@ class RunStore:
     def stats(
         self, filters: dict[str, str | None], hours: int | None, *, by_provider: bool = False
     ) -> RunStats:
-        """Aggregate the runs matching every non-None filter, started in the last *hours*.
+        """Aggregate the shown runs matching every non-None filter, started in the last *hours*.
 
         Args:
             filters: Column -> value, as for :meth:`page`.
@@ -245,7 +249,8 @@ class RunStore:
             )
 
     def get(self, run_id: str) -> RunDetail | None:
-        """Return one run with its solution and verifier result, or None if unknown."""
+        """Return one run with its solution and verifier result, shown or not, or None if
+        unknown."""
         with connect(self._path) as conn:
             row = conn.execute('SELECT * FROM runs WHERE id = ?', (run_id,)).fetchone()
         if row is None:
@@ -255,7 +260,7 @@ class RunStore:
         return RunDetail.model_validate(data)
 
     def groups(self, offset: int, limit: int | None) -> RunGroupPage:
-        """Return one page of the run groups, newest first.
+        """Return one page of the groups of shown runs, newest first, each of those runs.
 
         Args:
             offset: How many of the newest groups to skip.
@@ -295,7 +300,7 @@ class RunStore:
 
 
 def _where(filters: dict[str, str | None], unlisted: Collection[str]) -> tuple[str, list[str]]:
-    """Build a WHERE clause (and its parameters) matching every run that matches every
+    """Build a WHERE clause (and its parameters) matching every shown run that matches every
     non-None filter, but those of an environment in *unlisted*.
 
     Raises:
@@ -305,7 +310,7 @@ def _where(filters: dict[str, str | None], unlisted: Collection[str]) -> tuple[s
     unknown = active.keys() - _FILTER_COLUMNS
     if unknown:
         raise ValueError(f'Cannot filter runs by {sorted(unknown)}')
-    clauses = [_LISTED, *(f'{key} = ?' for key in active)]
+    clauses = [_SHOWN, _LISTED, *(f'{key} = ?' for key in active)]
     return ' AND '.join(clauses), [json.dumps(sorted(unlisted)), *active.values()]
 
 

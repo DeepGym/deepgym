@@ -41,9 +41,7 @@ test('ranks solvers with their metrics, direct runs labelled as solutions, never
   // one of the two, and says so.
   expect(cellAt(1, 'Attempts').textContent).toBe('4');
   expect(cellAt(0, 'Attempts').textContent).toBe('11 of 2 environments');
-  expect(second).toContain('1 (25%)'); // no verdict: the count, then its share of the runs
   expect(third).toContain('Pasted solution');
-  expect(third).toContain('1 (100%)');
 });
 
 test('models with no name recorded are told apart by their agents, each on a line of its own', async () => {
@@ -97,7 +95,7 @@ test('the name lines of a leaderboard are set to wrap in a narrow table, at thei
   }
 });
 
-test('a solver with nothing judged shows a dash for every rate and mean, and its unjudged attempts as a count apart', async () => {
+test('a solver with nothing judged shows a dash for every rate and mean', async () => {
   await render(<LeaderboardTable board={board} />);
 
   expect(cells(2)).toEqual([
@@ -112,7 +110,6 @@ test('a solver with nothing judged shows a dash for every rate and mean, and its
     '-not recorded',
     // One attempt, on one of the two environments.
     '11 of 2 environments',
-    '1 (100%)',
   ]);
   // Nothing was judged, so nothing reads as a zero rate, a zero score, a zero cost or a failure.
   expect(rows()[2]).not.toMatch(ZERO_OR_FAIL);
@@ -170,13 +167,9 @@ test('a step count shows only when the server recorded one; a missing one reads 
   expect(cellAt(0, 'Steps').textContent).toBe('-not recorded');
 });
 
-test('attempts without a verdict are counted in gray, never in yellow or red', async () => {
+test('the rows take no yellow, amber or status color', async () => {
   await render(<LeaderboardTable board={board} />);
 
-  const count = (index: number) => cellAt(index, 'No verdict').firstElementChild;
-  // model-a has one, the reference has none.
-  expect(count(1)?.className).toBe('text-verdict-none');
-  expect(count(0)?.className).toBe('text-text-tertiary');
   expect(document.querySelector('tbody')?.innerHTML).not.toMatch(/yellow|amber|status-/);
 });
 
@@ -190,7 +183,6 @@ test('a row expands to its per-environment results, and collapses again', async 
   expect(rows()).toHaveLength(5);
   expect(rows()[2]).toContain('coin_change');
   expect(rows()[3]).toContain('cyber/web_path_traversal_toy');
-  expect(rows()[3]).toContain('1 (100%)');
 
   await act(async () => modelRow.click());
   await settle();

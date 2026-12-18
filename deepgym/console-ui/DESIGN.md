@@ -84,14 +84,14 @@ part itself:
 | `TextLink` | tokens | a link inside a sentence or a table cell: the accent, underlined on hover, with the focus ring |
 | `AllLink` | `TextLink` | a summary card's link to the page with every row, with how many of how many the card lists |
 | `MetricStrip`, `Metric`, `Stat` | `card-clean` | headline facts as a row of small cards; a `Stat` is a label, the value with its change at the end of the line, and one line under it. While a strip's data loads, `untilLoaded` gives each value a dash and no line under it; `DELTA_TONE` is the color of a change wherever one stands alone |
-| `HealthTable` | `Card`, `DataTable` | how the runs of each environment, or of each provider, went: runs, pass rate and mean score of the judged runs, no verdict count, mean time, errors; a row opens its runs |
+| `HealthTable` | `Card`, `DataTable` | how the runs of each environment, or of each provider, went: runs, pass rate and mean score of the judged runs, mean time, errors; a row opens its runs |
 | `VerdictBar`, `VerdictTrack`, `VerdictSwatch` | tokens | how a set of results went: one slim bar and the count of each verdict in words next to its key; the track is the bar on its own, with a `label` that says the counts, for a table cell that writes them its own way, and `narrow` where it is a few rems wide (1px gaps and a 2px least share, so small shares leave a large one its room); the swatch is that key on its own, beside a count |
 | `StatusBadge`, `VerdictBadge`, `RunVerdictBadge`, `QAStatusBadge` | `badge-clean` | a status or a verdict in its color (section 2): a lifecycle status, with `statusLabel` for its words where no badge fits; a verdict with its reason; a run's verdict once it has finished and its status before that; a QA verdict |
-| `ScoreBar`, `JudgedScore`, `NoVerdictCount` | tokens | a table's figures beside a verdict: the score as a thin bar in the verdict's color (`SCORE_FILL` is that fill for any other bar of a judged score); the score after a badge, as in "pass 1.00", and nothing for a run with no verdict; the count of runs with no verdict, in the neutral tone and quiet at zero |
+| `ScoreBar`, `JudgedScore` | tokens | a table's figures beside a verdict: the score as a thin bar in the verdict's color (`SCORE_FILL` is that fill for any other bar of a judged score); the score after a badge, as in "pass 1.00", and nothing before a run is judged |
 | `EmptyState` | tokens | the one-line empty section: `title` and the next action |
 | `Loading` | `skeleton-clean` | placeholder rows; `label` is read to screen readers |
 | `Notice` | tokens | an inset verdict line, warning or error. One in a status color has its status mark; a neutral one is plain text |
-| `NotLoaded` | `PageHeader`, `LoadError`, `Loading`, `EmptyState` | a detail page while it has no item to show: the item could not load, it is loading, or the address names none |
+| `NotLoaded` | `PageHeader`, `LoadError`, `Loading`, `EmptyState` | a detail page while it has no item to show: the API has none by that id (a 404 reads a plain "Run not found", never an error), the item could not load, it is loading, or the address names none |
 | `LoadError`, `TableLoadError` | `Notice`, `EmptyState` | why a page does not show the latest of something: it never loaded, or a refresh failed and the page shows what loaded last. A table, or a card's list, that has no rows to show after a request for them failed says so in its own empty state, with `TableLoadError`: one line, announced like the notice, so only where no notice above it says the same |
 | `FilterSelect`, `FilterChip`, `RangeControl` | `select-clean`, `button-clean`, `segmented-control-clean` | the filter row; `RangeControl` takes `options` when a page also offers all time, and `fullWidth` where it is a row of a phone's page |
 | `CountFilter` | `segmented-control-clean`, `select-clean` | a list's filter with a few choices and a count on each: chips where they fit, and one select with the same choices and counts on a phone, where the chips would scroll out of view |
@@ -166,14 +166,20 @@ shadow, so a card never also gets a border class. No border in a status color.
 | Pass | `<Badge tone="success">` | `text-verdict-pass` | `bg-verdict-pass-soft` | solid green |
 | Partial | `<Badge tone="warning">` | `text-verdict-partial` | `bg-verdict-partial-soft` | solid orange |
 | Fail | `<Badge tone="danger">` | `text-verdict-fail` | `bg-verdict-fail-soft` | solid red |
-| No verdict | `<Badge>` (neutral) | `text-verdict-none` | `bg-hatch` | gray hatch |
 | Running | `<Badge tone="info" live>` | `text-verdict-running` | `bg-verdict-running-soft` | blue, pulsing dot |
 
-No verdict means the run was not graded (the infrastructure failed before or around the verifier).
-It is never drawn as 0, never red, never counted as a fail, and never left out of a total. A pass
-rate is "passed of judged", and the no verdict count stands next to it. If every run has no
-verdict, the rate shows a dash and the count, not 0%. The hatch (`bg-hatch`) is diagonal lines on
-a quiet gray fill, so the mark reads in both themes without a color of its own.
+The UI shows only runs graded on the model's own output, and runs that are still going. A run
+without a verdict (DeepGym's pipeline or a provider failed before or around the verifier), and a
+judged one whose error type a provider can cause as much as the model (`policy_sandbox_failure`,
+`desktop_action_failure`, `capture_provider_failure`), is left out by the API: out of every list,
+count, chart and filter, and its own page answers as an unknown id does: a plain "Run not found",
+with no error, even on a page that showed it while it ran. Nothing is deleted: the run stays on
+disk, and `deepgym traces scan` and `deepgym traces export` read it. So no page has a
+"No verdict" option, column, card or count, not even one at 0, and a pass rate is "passed of
+judged". A trace the API opens before it has a result is a job's episode still running: it reads
+Running, never no verdict, a 0 or a fail. If a page gets a run without a verdict all the same, it
+draws it neutral and hatched (`text-verdict-none`, `bg-hatch`: diagonal lines on a quiet gray
+fill), never as 0 and never red.
 
 A verdict's reason (`patch_apply_failed`, `timeout`) follows its badge on the same line, in mono.
 It never wraps and never breaks inside a word: a table row keeps its height. Where it does not fit
@@ -274,7 +280,7 @@ used in the app. Hierarchy comes from weight and color before size.
   view and never scrolls sideways to them: give the name column `NAME_CELL` (it takes the spare
   room and a long name is cut with an ellipsis, the full name in its tooltip), and mark the
   columns that can go with `meta.hideBelow` (`'40rem'` or `'56rem'`). The other columns then need
-  a least width (`min-w-*`) or text that cannot wrap. Never hide a verdict or a no verdict count.
+  a least width (`min-w-*`) or text that cannot wrap. Never hide a verdict.
   A verdict's reason is cut to the room a table has by itself (section 2). That room counts on a
   narrow table keeping the name and the verdict: a table that keeps another cell or a long name,
   as Episodes does, or less, as the eval list does, sets `--verdict-rest`, and one that keeps a
@@ -378,8 +384,8 @@ wordmark. Do not rebuild it in markup, and do not use "DG" anywhere on a page.
 | Do | Do not |
 | --- | --- |
 | `<Badge tone="success">Pass</Badge>` | a green border, a green row, or a second colored badge on the same row |
-| `<Badge>No verdict</Badge>` and a hatched bar | `0%`, `0.00` or a red mark for an ungraded run |
-| `3 of 4 judged passed, 2 no verdict` | `Pass rate 50%` over all six |
+| the runs the API lists: graded on the model's own output, or still running | a "No verdict" option, column, card or count, even at 0 |
+| `75%` with `3 of 4 judged` under it | `0%`, `0.00` or a red mark for a run that was not graded |
 | `web-research / reference` then `a1b2c3d4` in mono | `0b9f6c1e-52f4-4a8e-9d57-1f3c6a2b7e90` as the row label |
 | `<h2 className="text-section-title">Recent traces</h2>` | an icon before the heading, or `text-title-2-semibold` |
 | a 36px row with the name, verdict, model and age | a 64px row with one fact in it |
@@ -403,8 +409,8 @@ with `--out`, with real local runs: the QA gate on every built-in gym, then each
 answers (reference, empty, shortcut) scored through the same runner the UI starts runs with. No
 model, Docker or network call; about a minute. It prints the command that opens DeepGym on that
 folder. A gym the gate cannot judge on the machine is skipped with its reason. One drill gym with a
-stalling verifier gives a run with no verdict. The one computer-use sample is a fixture and is
-labelled "demo fixture" in the data. `--trace LOG NAME` replays an episode that was recorded for
+stalling verifier gives a run with no verdict, which the UI leaves out. The one computer-use
+sample is a fixture and is labelled "demo fixture" in the data. `--trace LOG NAME` replays an episode that was recorded for
 real in its place: the event log `dg.trace` wrote is copied as it is and listed under `NAME`.
 
 For screenshots, start the seed and the server with an empty folder as `HOME`, so only the

@@ -17,7 +17,6 @@ import {
   isChoice,
   optionsOf,
   SORTS,
-  STATUSES,
   useGroup,
   useSort,
   useView,
@@ -52,16 +51,13 @@ function Choice<T extends string>({ label, labels, value, onChange }: ChoiceProp
 const offered = (known: readonly string[], picked: string[]) => [...new Set([...known, ...picked])];
 
 /** The filters picked in the menu: the row has no control of its own for them. */
-const MENU_NAMES = ['environment', 'agent', 'status'] as const;
-
-const CHIP_LABELS: Record<string, string> = { no_verdict: 'no verdict' };
+const MENU_NAMES = ['environment', 'agent'] as const;
 
 /**
  * How a filter's value reads in the menu and on its chip. An agent is in words (`agentName`); the
  * value the trace recorded stays the filter's key.
  */
-const valueLabel = (name: string, item: string) =>
-  name === 'agent' ? agentName(item) : (CHIP_LABELS[item] ?? item);
+const valueLabel = (name: string, item: string) => (name === 'agent' ? agentName(item) : item);
 
 interface FiltersProps {
   value: Filters;
@@ -70,7 +66,7 @@ interface FiltersProps {
   facets: TracePage['facets'] | undefined;
 }
 
-/** The environment, agent and status filters, in a menu behind one button. */
+/** The environment and agent filters, in a menu behind one button. */
 function MoreFilters({ value, onChange, facets }: FiltersProps) {
   const [open, setOpen] = useState(false);
   const group = (id: (typeof MENU_NAMES)[number], label: string, known: readonly string[]): FilterGroup => ({
@@ -81,7 +77,6 @@ function MoreFilters({ value, onChange, facets }: FiltersProps) {
   const groups = [
     group('environment', 'Environment', facets?.environments ?? []),
     group('agent', 'Agent', facets?.agents ?? []),
-    group('status', 'Status', STATUSES),
   ].filter(({ options }) => options.length > 0);
   return (
     <span className="inline-flex">

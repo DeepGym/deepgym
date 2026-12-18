@@ -88,9 +88,17 @@ def test_post_and_replay(client: TestClient) -> None:
     assert detail['result']['output'] == '3/3'
 
 
+def _judged(trajectory: Trajectory) -> dict[str, object]:
+    """A posted episode of *trajectory* with a verdict, so the UI shows it."""
+    return {
+        'environment': 'signup_form',
+        'trajectory': trajectory.model_dump(mode='json'),
+        'result': _result().model_dump(mode='json'),
+    }
+
+
 def test_screenshots_are_served_as_png(client: TestClient) -> None:
-    body = {'environment': 'signup_form', 'trajectory': _trajectory().model_dump(mode='json')}
-    episode_id = client.post('/api/episodes', json=body).json()['id']
+    episode_id = client.post('/api/episodes', json=_judged(_trajectory())).json()['id']
 
     shot = client.get(f'/api/episodes/{episode_id}/frames/1/screenshot')
 
@@ -148,9 +156,8 @@ def test_a_trajectory_no_step_verifier_graded_is_stored_without_step_rewards(
     client: TestClient, step_verified: bool | None, rewards: list[float | None]
 ) -> None:
     trajectory = _trajectory().model_copy(update={'step_verified': step_verified})
-    body = {'environment': 'signup_form', 'trajectory': trajectory.model_dump(mode='json')}
 
-    episode_id = client.post('/api/episodes', json=body).json()['id']
+    episode_id = client.post('/api/episodes', json=_judged(trajectory)).json()['id']
 
     assert _rewards(client, episode_id) == rewards
 
@@ -164,7 +171,7 @@ def test_a_session_without_a_step_verifier_is_recorded_without_step_rewards(
         session.step(Action(action_type='bash', content='echo hello > out.txt'))
     assert session.trajectory.step_rewards == [0.0]  # a placeholder: nothing graded the step
 
-    episode_id = record_episode(session.trajectory, environment='write_out', db_path=db)
+    episode_id = record_episode(session.trajectory, _result(), environment='write_out', db_path=db)
 
     assert _rewards(client, episode_id) == [None]
 
@@ -211,7 +218,7 @@ def test_frames_that_are_not_the_stored_trace_trajectory_keep_their_rewards(
         total_reward=0.25,
         step_rewards=[0.25],
     )
-    episode_id = EpisodeStore(db).add(shorter).id
+    episode_id = EpisodeStore(db).add(shorter, _result()).id
     with connect(db) as conn:
         conn.execute(
             'UPDATE episodes SET trace = ? WHERE id = ?',
@@ -255,21 +262,22 @@ def test_episode_recorded_from_a_trace_returns_it_with_a_url_for_each_screenshot
     assert EpisodeStore(db).get(episode_id).trace == trace  # the stored copy keeps them
 
 
-def test_a_screenshot_url_of_an_episode_cut_short_serves_its_own_screen(
+def test_an_episode_cut_short_is_not_shown_and_the_finished_one_serves_its_screen(
     client: TestClient, db: Path
 ) -> None:
-    """The URLs are the trace's, which serves the copy that got furthest: a step both copies
-    hold is the same in each."""
+    """Cut short, an episode has no verdict yet, so the UI leaves it out. The finished one's
+    URLs are the trace's, which serves the copy that got furthest: a step both copies hold
+    is the same in each."""
     finished = _with_a_screenshot_on_step_3(PNG + b' of step 3')
     midway = finished.model_copy(
         update={'steps': finished.steps[:1], 'result': None, 'finished_at': None}
     )
     early = record_episode(midway, db_path=db)
-    record_episode(finished, db_path=db)
+    late = record_episode(finished, db_path=db)
 
-    shown = client.get(f'/api/episodes/{early}').json()['trace']
+    shown = client.get(f'/api/episodes/{late}').json()['trace']
 
-    assert len(shown['steps']) == 1
+    assert client.get(f'/api/episodes/{early}').status_code == 404
     served = client.get(shown['initial_observation']['screenshot'])
     assert served.content == base64.b64decode(midway.initial_observation.screenshot)
 
@@ -326,7 +334,7 @@ def test_episode_trace_has_each_step_timing_usage_messages_and_verifier_output(
 
 
 def test_episode_recorded_from_a_trajectory_has_no_trace(client: TestClient, db: Path) -> None:
-    episode_id = record_episode(_trajectory(), environment='todo_list', db_path=db)
+    episode_id = record_episode(_trajectory(), _result(), environment='todo_list', db_path=db)
 
     detail = client.get(f'/api/episodes/{episode_id}').json()
 
@@ -362,9 +370,9 @@ def test_episode_whose_stored_trace_does_not_read_replays_without_it(
     assert client.get('/api/traces').json()['unreadable'] == [episode_id]
 
 
-def test_episode_returns_its_own_copy_of_a_trace_stored_twice(client: TestClient, db: Path) -> None:
-    """An episode recorded mid-episode keeps the copy its frames replay; the trace routes
-    show the copy that got furthest."""
+def test_episode_keeps_its_own_copy_of_a_trace_stored_twice(client: TestClient, db: Path) -> None:
+    """An episode recorded mid-episode keeps the copy its frames replay, though the UI shows
+    it only once graded; the trace routes show the copy that got furthest."""
     finished = graded_trace()
     midway = finished.model_copy(
         update={'steps': finished.steps[:1], 'result': None, 'finished_at': None}
@@ -372,13 +380,12 @@ def test_episode_returns_its_own_copy_of_a_trace_stored_twice(client: TestClient
     early = record_episode(midway, db_path=db)
     late = record_episode(finished, db_path=db)
 
-    own = [client.get(f'/api/episodes/{episode}').json()['trace'] for episode in (early, late)]
+    own = client.get(f'/api/episodes/{late}').json()['trace']
     merged = client.get(f'/api/traces/{finished.trace_id}').json()['trace']
 
-    assert [(trace['status'], len(trace['steps'])) for trace in own] == [
-        ('incomplete', 1),
-        ('complete', 3),
-    ]
+    store = EpisodeStore(db)
+    assert [store.get(episode).trace for episode in (early, late)] == [midway, finished]
+    assert (own['status'], len(own['steps'])) == ('complete', 3)
     assert (merged['status'], len(merged['steps'])) == ('complete', 3)
 
 
@@ -434,7 +441,7 @@ def test_filter_by_environment_and_verdict(client: TestClient, db: Path) -> None
         'passed': ('todo_list', _result()),
         'failed': ('todo_list', SCORED_ZERO),
         'model_fault': ('signup_form', MODEL_FAULT),
-        'no_verdict': ('signup_form', PROVIDER_ERROR),
+        'no_verdict': ('checkout', PROVIDER_ERROR),
         'unscored': ('', None),
     }
     ids = {
@@ -444,13 +451,16 @@ def test_filter_by_environment_and_verdict(client: TestClient, db: Path) -> None
 
     def listed(query: str) -> tuple[list[str], int]:
         page = client.get(f'/api/episodes?{query}').json()
+        # Only environments with an episode shown: checkout's has no verdict.
         assert page['environments'] == ['signup_form', 'todo_list']
         return sorted(e['id'] for e in page['episodes']), page['total']
 
     assert listed('verdict=passed') == ([ids['passed']], 1)
     assert listed('verdict=failed') == (sorted([ids['failed'], ids['model_fault']]), 2)
-    assert listed('verdict=no_verdict') == ([ids['no_verdict']], 1)
-    assert listed('verdict=unscored') == ([ids['unscored']], 1)
+    # The UI shows no episode without a verdict, so these filters find none.
+    assert listed('verdict=no_verdict') == ([], 0)
+    assert listed('verdict=unscored') == ([], 0)
+    assert listed('environment=checkout') == ([], 0)
     assert listed('environment=signup_form&verdict=failed') == ([ids['model_fault']], 1)
     assert client.get('/api/episodes?verdict=nope').status_code == 422
 
@@ -458,19 +468,16 @@ def test_filter_by_environment_and_verdict(client: TestClient, db: Path) -> None
 @pytest.mark.parametrize(
     ('result', 'verdict'),
     [
-        (PROVIDER_ERROR, (None, None, False, 'provider_error')),
-        (VERIFIER_CRASH, (None, None, False, 'verifier_error')),
         (SCORED_ZERO, (0.0, False, True, None)),
         (MODEL_FAULT, (0.0, False, True, 'solution_timeout')),
-        (None, (None, None, None, None)),
     ],
-    ids=['provider_error', 'verifier_crash', 'scored_zero', 'model_fault', 'unscored'],
+    ids=['scored_zero', 'model_fault'],
 )
-def test_episode_without_a_verdict_is_not_a_scored_zero(
+def test_a_zero_the_policy_earned_is_a_verdict(
     client: TestClient,
     db: Path,
-    result: RunResult | None,
-    verdict: tuple[float | None, bool | None, bool | None, str | None],
+    result: RunResult,
+    verdict: tuple[float, bool, bool, str | None],
 ) -> None:
     record_episode(_trajectory(), result, environment='todo_list', db_path=db)
 
@@ -485,7 +492,34 @@ def test_episode_without_a_verdict_is_not_a_scored_zero(
             episode['error_type'],
         )
         assert fields == verdict
-    assert detail['result'] == (None if result is None else result.model_dump(mode='json'))
+    assert detail['result'] == result.model_dump(mode='json')
+
+
+@pytest.mark.parametrize(
+    ('result', 'verdict'),
+    [
+        (PROVIDER_ERROR, (None, None, False, 'provider_error')),
+        (VERIFIER_CRASH, (None, None, False, 'verifier_error')),
+        (None, (None, None, None, None)),
+    ],
+    ids=['provider_error', 'verifier_crash', 'unscored'],
+)
+def test_episode_without_a_verdict_is_stored_as_no_score_and_not_shown(
+    client: TestClient,
+    db: Path,
+    result: RunResult | None,
+    verdict: tuple[None, None, bool | None, str | None],
+) -> None:
+    episode_id = record_episode(_trajectory(), result, environment='todo_list', db_path=db)
+
+    detail = client.get(f'/api/episodes/{episode_id}')
+    shot = client.get(f'/api/episodes/{episode_id}/frames/0/screenshot')
+
+    stored = EpisodeStore(db).get(episode_id)
+    assert (stored.score, stored.passed, stored.has_verdict, stored.error_type) == verdict
+    assert client.get('/api/episodes').json() == {'episodes': [], 'total': 0, 'environments': []}
+    assert (detail.status_code, detail.json()['detail']) == (404, f'Episode {episode_id} not found')
+    assert (shot.status_code, shot.json()['detail']) == (404, 'No screenshot')
 
 
 def test_old_database_gains_verdicts_from_stored_results(tmp_path: Path, db: Path) -> None:
@@ -507,7 +541,9 @@ def test_old_database_gains_verdicts_from_stored_results(tmp_path: Path, db: Pat
 
     listed = make_client(tmp_path).get('/api/episodes').json()['episodes']
 
-    assert [(e['id'], e['score'], e['has_verdict'], e['error_type']) for e in listed] == [
+    assert [e['id'] for e in listed] == ['zero']  # the only one with a verdict
+    stored = [EpisodeStore(db).get(episode) for episode in ('crashed', 'zero', 'unscored')]
+    assert [(e.id, e.score, e.has_verdict, e.error_type) for e in stored] == [
         ('crashed', None, False, 'provider_error'),
         ('zero', 0.0, True, None),
         ('unscored', None, None, None),
@@ -516,7 +552,9 @@ def test_old_database_gains_verdicts_from_stored_results(tmp_path: Path, db: Pat
 
 def test_every_episode_is_reachable_a_page_at_a_time(client: TestClient, db: Path) -> None:
     store = EpisodeStore(db)
-    newest_first = [store.add(Trajectory(), environment='todo_list').id for _ in range(201)][::-1]
+    newest_first = [
+        store.add(Trajectory(), _result(), environment='todo_list').id for _ in range(201)
+    ][::-1]
 
     everything = client.get('/api/episodes').json()
     first = client.get('/api/episodes?limit=25').json()

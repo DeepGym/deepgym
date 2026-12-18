@@ -37,8 +37,7 @@ function boardRows(board: Leaderboard): BoardRow[] {
 /**
  * Models (and the reference and pasted solutions) ranked by mean score; Enter or click shows a
  * row's environments. Rates and means are over judged attempts, so a solver with nothing judged
- * shows dashes; its attempts without a verdict are a count of their own. `board` is undefined
- * while it loads, and when it did not: `error` then says why.
+ * shows dashes. `board` is undefined while it loads, and when it did not: `error` then says why.
  */
 export function LeaderboardTable({ board, error }: { board: Leaderboard | undefined; error?: string }) {
   return (

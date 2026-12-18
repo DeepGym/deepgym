@@ -1,22 +1,22 @@
 /** What the trace list can be asked for: its filters, orders, groupings and views, as the URL names them. */
 
-import type { TraceStatus } from '@/lib/types';
 import { oneOf, useQueryParam } from '@/lib/use-query-param';
 
 /** The list filters, as named in the URL and the API; each can repeat. */
-export const FILTER_NAMES = ['verdict', 'status', 'environment', 'agent', 'model'] as const;
+export const FILTER_NAMES = ['verdict', 'environment', 'agent', 'model'] as const;
 
 export type Filters = Record<string, string[]>;
 
-/** The verdict filter's choices, and the headings of a list grouped by verdict. */
-export const VERDICTS = { all: 'All', pass: 'Passed', fail: 'Failed', no_verdict: 'No verdict' } as const;
+/**
+ * The verdict filter's choices, and the headings of a list grouped by verdict. The API lists only
+ * the runs graded on the model's own output, so a pass and a fail are all there is to pick.
+ */
+export const VERDICTS = { all: 'All', pass: 'Passed', fail: 'Failed' } as const;
 /** The verdict choice that filters nothing. */
 export const ALL_VERDICTS = 'all' satisfies keyof typeof VERDICTS;
-export const STATUSES: readonly TraceStatus[] = ['complete', 'incomplete'];
 /** The filters with a fixed set of values; the others take any name. */
 const FIXED: Record<string, readonly string[]> = {
   verdict: Object.keys(VERDICTS).filter((key) => key !== ALL_VERDICTS),
-  status: STATUSES,
 };
 
 /** `filters` without the values a link should not hold: the API refuses the whole list for one. */

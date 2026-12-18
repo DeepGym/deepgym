@@ -9,7 +9,7 @@ import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { NameLine } from '@/components/ui/name-column';
 import { formatCount, formatScore, plural } from '@/lib/format';
-import type { CompareFlip, CompareTask, CompareTaskSide } from '@/lib/types';
+import type { CompareFlip, CompareTask } from '@/lib/types';
 import {
   sideLine,
   TASK_FILTERS,
@@ -41,22 +41,7 @@ const FLIP_TONE: Record<CompareFlip, BadgeTone> = {
   both_failed: 'neutral',
 };
 
-/** Solved of judged attempts, with the attempts nothing judged counted beside it, never among the failures. */
-function Solved({ side }: { side: CompareTaskSide | null }) {
-  if (!side?.no_verdict) return sideLine(side);
-  // The count stays with its words when a narrow cell wraps.
-  const unjudged = <span className="whitespace-nowrap text-verdict-none">{side.no_verdict} no verdict</span>;
-  // With nothing judged there is no count to put it beside.
-  if (!side.attempts) return unjudged;
-  return (
-    <>
-      {sideLine(side)}, {unjudged}
-    </>
-  );
-}
-
-const SCORE_TIP =
-  'Mean score of the judged attempts. An attempt without a verdict is left out, never counted as 0.';
+const SCORE_TIP = 'Mean score of the judged attempts.';
 
 // In every figure column a task with nothing to sort by sorts last whichever way, never as the least.
 function sideColumns(side: 'a' | 'b'): ColumnDef<Row>[] {
@@ -67,7 +52,7 @@ function sideColumns(side: 'a' | 'b'): ColumnDef<Row>[] {
       accessorFn: (row) => row[side]?.solve_rate ?? undefined,
       sortUndefined: 'last',
       header: `${label} solved`,
-      cell: ({ row }) => <Solved side={row.original[side]} />,
+      cell: ({ row }) => sideLine(row.original[side]),
       meta: { align: 'end', className: 'tabular-nums whitespace-nowrap', hideBelow: '40rem' },
     },
     {
@@ -98,14 +83,10 @@ const columns: ColumnDef<Row>[] = [
     cell: ({ row }) => (
       <>
         <NameLine text={row.original.key} className="block" />
-        {/* A table too narrow for the two Solved columns says them here, no verdict counts included. */}
+        {/* A table too narrow for the two Solved columns says them here. */}
         <span className="hidden flex-wrap gap-x-3 font-sans text-caption-1-regular whitespace-normal text-text-secondary tabular-nums @max-[40rem]:flex">
-          <span>
-            A <Solved side={row.original.a} />
-          </span>
-          <span>
-            B <Solved side={row.original.b} />
-          </span>
+          <span>A {sideLine(row.original.a)}</span>
+          <span>B {sideLine(row.original.b)}</span>
         </span>
       </>
     ),

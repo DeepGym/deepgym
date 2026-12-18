@@ -1,8 +1,8 @@
 """Score a task set, or one environment as a set of one: its attempts from traces and console
 runs, per solver and per environment.
 
-An attempt without a verdict (the verifier or sandbox failed to judge it, or it was never
-scored) is counted in ``attempts`` and ``no_verdict`` but never in a score or pass rate.
+Only an attempt the UI shows counts (:mod:`deepgym.console.shown`): one without a verdict, or
+judged with an error type a provider can cause, is left out.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from deepgym.console.schemas import (
     Solver,
     TaskStats,
 )
+from deepgym.console.shown import ui_shows_result
 from deepgym.traces import TraceSummary
 
 PASS_AT_K = (1, 3, 5, 10)
@@ -77,7 +78,8 @@ def pass_at_k(n: int, c: int, k: int) -> float | None:
 def collect_attempts(
     environments: Sequence[str], traces: Sequence[TraceSummary], runs: Sequence[RunSummary]
 ) -> list[Attempt]:
-    """Return every trace of *environments* and every finished console run of one.
+    """Return every trace of *environments* and every finished console run of one that the UI
+    shows.
 
     A trace names its environment as ``load_environment`` named it: the registry id, or
     the id's last part (its folder); a run, as it was started. A folder name two of the
@@ -86,7 +88,8 @@ def collect_attempts(
     Args:
         environments: Environment ids: a task set's, or every one a name is read among.
         traces: Trace summaries; each counts for its agent and model.
-        runs: Console runs; each counts for the reference or pasted solution.
+        runs: Console runs, as the run store lists them (only those shown); each counts for
+            the reference or pasted solution.
 
     Returns:
         The attempts at those environments.
@@ -95,16 +98,15 @@ def collect_attempts(
     attempts: list[Attempt] = []
     for trace in traces:
         environment = ids.get(trace.provenance.env.name or '')
-        if environment is None:
+        if environment is None or trace.result is None or not ui_shows_result(trace.result):
             continue
-        verdict = trace.result if trace.has_verdict else None
         agent = trace.provenance.agent
         attempts.append(
             Attempt(
                 environment=environment,
                 solver=Solver(kind='model', agent=agent.name, model=agent.model),
-                score=None if verdict is None else verdict.score,
-                passed=None if verdict is None else verdict.passed,
+                score=trace.result.score,
+                passed=trace.result.passed,
                 steps=trace.steps,
                 started_at=trace.provenance.started_at,
             )

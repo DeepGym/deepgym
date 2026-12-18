@@ -9,7 +9,7 @@ import type { AttemptTotals, Leaderboard, Solver, TaskStats } from '@/lib/types'
 import { scoreTenth } from '@/lib/verdict';
 
 /** The counts a row shows of some attempts. */
-export type Counts = Pick<AttemptTotals, 'attempts' | 'judged' | 'passed' | 'no_verdict' | 'mean_score'>;
+export type Counts = Pick<AttemptTotals, 'attempts' | 'judged' | 'passed' | 'mean_score'>;
 
 /** One environment of a task set as the Tasks table shows it. */
 export interface TaskResults {
@@ -28,7 +28,7 @@ export interface TaskResults {
   last_attempt_at: string | null;
 }
 
-const NONE: Counts = { attempts: 0, judged: 0, passed: 0, no_verdict: 0, mean_score: null };
+const NONE: Counts = { attempts: 0, judged: 0, passed: 0, mean_score: null };
 
 /** Two solvers' totals on one environment as one. The mean weighs each by its judged attempts. */
 function add(a: Counts, b: Counts): Counts {
@@ -38,7 +38,6 @@ function add(a: Counts, b: Counts): Counts {
     attempts: a.attempts + b.attempts,
     judged,
     passed: a.passed + b.passed,
-    no_verdict: a.no_verdict + b.no_verdict,
     mean_score: judged ? scored / judged : null,
   };
 }

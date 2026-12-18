@@ -41,7 +41,7 @@ declare module '@tanstack/react-table' {
     /**
      * Leave this column out where the table itself is narrower than this, so a phone keeps the
      * name and the verdict in view instead of scrolling sideways to them. Never set it on a
-     * verdict or a no verdict count.
+     * verdict.
      */
     hideBelow?: HideBelow;
   }

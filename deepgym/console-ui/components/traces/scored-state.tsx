@@ -18,7 +18,9 @@ export function ScoredState({ detail }: { detail: TraceDetail }) {
   return (
     <section aria-label="The app's saved state, graded" className={SECTION}>
       <h2 className={SECTION_TITLE}>The app's saved state, graded</h2>
-      {!detail.has_verdict ? (
+      {detail.status === 'incomplete' ? (
+        <p className={NOTE}>Not graded yet: the episode is still running.</p>
+      ) : !detail.has_verdict ? (
         <p className={NOTE}>Nothing was graded: no verifier judged the end state.</p>
       ) : cases.length > 0 ? (
         <CheckRows cases={cases} />

@@ -69,27 +69,26 @@ test('a chip writes the list to the URL, and the API is asked for its kinds; the
 const option = (text: string) =>
   [...document.querySelectorAll('[role="option"]')].find((item) => item.textContent === text);
 
-test('the status filter calls a run that stopped on an error errored, and asks the API for its own word', async () => {
+test('the status filter offers only the statuses a listed run can have, and asks the API for one', async () => {
   const requested = list(() => page([]));
   const { rerender } = await render(<RunsPage />);
   await settle();
 
   await click(button('All statuses'));
+  // The API leaves out a run that stopped on an error and a trace that never ended: no option for either.
   expect([...document.querySelectorAll('[role="option"]')].map((item) => item.textContent)).toEqual([
     'All statuses',
     'Queued',
     'Running',
     'Completed',
-    'Errored',
-    'Incomplete',
   ]);
-  await click(option('Errored'));
-  expect(navigation.router.replace.mock.calls.at(-1)).toEqual(['/runs/?status=failed', { scroll: false }]);
+  await click(option('Completed'));
+  expect(navigation.router.replace.mock.calls.at(-1)).toEqual(['/runs/?status=completed', { scroll: false }]);
 
-  navigation.search = new URLSearchParams('status=failed');
+  navigation.search = new URLSearchParams('status=completed');
   await rerender(<RunsPage />);
   await settle();
-  expect(requested.at(-1)).toBe('/api/attempts?kind=model&status=failed&offset=0&limit=25');
+  expect(requested.at(-1)).toBe('/api/attempts?kind=model&status=completed&offset=0&limit=25');
 });
 
 test("the Sandboxes page's link lists the solution runs on that provider, and the filter shows the provider", async () => {

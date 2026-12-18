@@ -28,8 +28,7 @@ from deepgym.traces.completion import single_turn_prompt
 from tests.agents.test_cli_found_when_hidden import GITHUB
 from tests.agents.test_trace_redaction import KEY
 from tests.console_client import make_client
-from tests.console_jobs_support import start_job, wait_job
-from tests.test_console import _wait_finished
+from tests.console_jobs_support import start_job
 from tests.test_console_compare import _result
 from tests.test_console_jobs import _wait_until
 from tests.test_redacted_traces import PASSWORD, REVEALED
@@ -45,6 +44,9 @@ LEAKY = _result(
 )  # fmt: skip
 """A grade showing each secret; its error type is made up, so it has no verdict."""
 
+JUDGED = LEAKY.model_copy(update={'error_type': None})
+"""The same grade with no error type: a judged 0, which the UI shows."""
+
 RAISED = f'The sandbox said:\n{REVEALED}and {AWS}{GITHUB}'
 SOLUTION = f'TOKEN = "{KEY}"\n'
 
@@ -59,6 +61,17 @@ def _rows(db: Path, table: str) -> list[dict[str, object]]:
         return [dict(row) for row in conn.execute(f'SELECT * FROM {table}')]
 
 
+def _finished(db: Path, table: str) -> list[dict[str, object]]:
+    """Every row of *table*, runs or job_episodes, once none is queued or running. The UI
+    leaves out a run or episode without a verdict, so a test of how one is stored reads it
+    here."""
+    _wait_until(
+        lambda: not {row['status'] for row in _rows(db, table)} & {'queued', 'running'},
+        timeout_s=60,
+    )
+    return _rows(db, table)
+
+
 def _logged(caplog: pytest.LogCaptureFixture, name: str) -> str:
     """The one message logger *name* gave, with no traceback, and no secret in any line
     logged: either would show the raw exception. A runner logs once the row is stored: wait
@@ -70,10 +83,12 @@ def _logged(caplog: pytest.LogCaptureFixture, name: str) -> str:
 
 
 def _grade_or_raise(self: DeepGym, env: Environment, model_output: str) -> RunResult:
-    """Stand-in for ``dg.run``: two_sum is graded with every secret, anything else raises."""
-    if env.name == 'two_sum':
-        return LEAKY
-    raise SandboxError(RAISED)
+    """Stand-in for ``dg.run``: two_sum is graded with every secret, python_sorting too but
+    with no verdict, anything else raises."""
+    grades = {'two_sum': JUDGED, 'python_sorting': LEAKY}
+    if env.name not in grades:
+        raise SandboxError(RAISED)
+    return grades[env.name]
 
 
 @pytest.fixture()
@@ -87,9 +102,13 @@ def runs_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Tes
 def test_runs_are_stored_and_read_redacted_with_their_solution_whole(
     runs_client: TestClient, tmp_path: Path
 ) -> None:
-    body = {'environments': ['two_sum', 'python_sorting'], 'solution': SOLUTION, 'mode': 'local'}
+    environments = ['two_sum', 'python_sorting', 'string_manipulation']
+    body = {'environments': environments, 'solution': SOLUTION, 'mode': 'local'}
     groups = [runs_client.post('/api/runs', json=body).json() for _ in range(2)]
-    runs = [_wait_finished(runs_client, run['id']) for group in groups for run in group]
+    rows = _finished(tmp_path / 'console.db', 'runs')
+    # Read as stored: the UI shows only the two judged two_sum runs.
+    store = RunStore(tmp_path / 'console.db')
+    runs = [store.get(run['id']).model_dump(mode='json') for group in groups for run in group]
 
     a, b = (group[0]['group_id'] for group in groups)
     reads = {
@@ -98,31 +117,28 @@ def test_runs_are_stored_and_read_redacted_with_their_solution_whole(
         'attempts': runs_client.get('/api/attempts').text,
         'compare': runs_client.get(f'/api/runs/compare?a={a}&b={b}').text,
         **{f'run {n}': json.dumps(run | {'solution': None}) for n, run in enumerate(runs)},
-        **{
-            f'row {n}': json.dumps(row | {'solution': None})
-            for n, row in enumerate(_rows(tmp_path / 'console.db', 'runs'))
-        },
+        **{f'row {n}': json.dumps(row | {'solution': None}) for n, row in enumerate(rows)},
     }
     assert {where: _shown(text) for where, text in reads.items()} == {where: [] for where in reads}
-    graded, raised = runs[:2]
-    assert (graded['status'], graded['error_type'], graded['result']['error_type']) == (
+    judged, unjudged, raised = runs[:3]
+    assert json.loads(reads['list'])['total'] == 2
+    assert runs_client.get(f'/api/runs/{judged["id"]}').json() == judged
+    assert (unjudged['status'], unjudged['error_type'], unjudged['result']['error_type']) == (
         'completed', MARK, MARK,
     )  # fmt: skip
     assert (raised['status'], raised['error_type']) == ('failed', 'sandbox_error')
     assert MARK in raised['error']
-    # The two graded runs' made-up error type is counted under the mark, as in a trace.
-    assert {'error_type': MARK, 'count': 2} in json.loads(reads['stats'])['error_types']
     # Run again posts the solution back, as a replay runs a trace's action: it stays whole.
     assert {run['solution'] for run in runs} == {SOLUTION}
 
 
 def test_a_failed_run_logs_its_error_as_stored(
-    runs_client: TestClient, caplog: pytest.LogCaptureFixture
+    runs_client: TestClient, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.WARNING, runner.__name__)
     body = {'environments': ['coin_change'], 'mode': 'local'}
     (run,) = runs_client.post('/api/runs', json=body).json()
-    failed = _wait_finished(runs_client, run['id'])
+    (failed,) = _finished(tmp_path / 'console.db', 'runs')
 
     assert _logged(caplog, runner.__name__) == f'Run {run["id"]} failed: {failed["error"]}'
     assert _shown(failed['error']) == [] and MARK in failed['error']
@@ -153,16 +169,12 @@ def test_job_episodes_are_stored_and_read_redacted(
 ) -> None:
     caplog.set_level(logging.WARNING, job_runner.__name__)
     environments = ['two_sum', 'coin_change', 'python_sorting']
-    job = start_job(client, environments=environments, agent='anthropic-completion', model='m')
-    done = wait_job(client, job['id'])
+    start_job(client, environments=environments, agent='anthropic-completion', model='m')
+    # None has a verdict, so the UI leaves the job out: read the episodes as stored.
+    rows = {row['environment']: row for row in _finished(tmp_path / 'console.db', 'job_episodes')}
 
-    reads = {
-        'job': json.dumps(done),
-        'list': client.get('/api/jobs').text,
-        'rows': json.dumps(_rows(tmp_path / 'console.db', 'job_episodes')),
-    }
-    assert {where: _shown(text) for where, text in reads.items()} == {where: [] for where in reads}
-    raised, refused, graded = done['episodes']
+    assert _shown(json.dumps(rows)) == []
+    raised, refused, graded = (rows[name] for name in environments)
     assert (raised['status'], raised['error_type']) == ('failed', 'unknown_error')
     assert (refused['termination'], refused['error_type']) == ('provider_error', 'provider_error')
     assert MARK in raised['error'] and MARK in refused['error']
@@ -171,7 +183,7 @@ def test_job_episodes_are_stored_and_read_redacted(
 
 
 def test_a_reply_s_error_is_stored_as_its_trace_holds_it(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def reply(spec: JobCreate, prompt: str) -> Reply:
         arrived = {'content': [{'type': 'text', 'text': REVEALED}]}
@@ -181,8 +193,9 @@ def test_a_reply_s_error_is_stored_as_its_trace_holds_it(
 
     monkeypatch.setattr(job_runner, 'reply', reply)
 
-    job = start_job(client, environments=['two_sum'], agent='anthropic-completion', model='m')
-    (episode,) = wait_job(client, job['id'])['episodes']
+    start_job(client, environments=['two_sum'], agent='anthropic-completion', model='m')
+    # A provider error has no verdict, so the UI leaves the episode out: read it as stored.
+    (episode,) = _finished(tmp_path / 'console.db', 'job_episodes')
 
     # Only the reply's NAME=value line showed the password is one, as the trace knows.
     trace = load_trace(traces_dir() / f'{episode["trace_id"]}.jsonl')

@@ -1,19 +1,22 @@
 """Deprecated trace file routes: only the trace files ``dg.trace`` wrote to the traces
-directory, listed with filters and inspected step by step. ``/traces`` serves these and the
-traces in the console database as one; these go once the console UI reads ``/traces``."""
+directory, listed with filters and inspected step by step, those the UI shows
+(:mod:`deepgym.console.shown`). ``/traces`` serves these and the traces in the console
+database as one; these go once the console UI reads ``/traces``."""
 
 from __future__ import annotations
 
 import binascii
+from collections.abc import Callable
+from pathlib import Path as FilePath
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 
 from deepgym.console.deps import TraceFilesDep, TraceIndexDep
 from deepgym.console.schemas import TraceFileDetail, TraceFilePage, TraceFilters
+from deepgym.console.shown import ui_shows_result
 from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_views import (
-    TraceFiles,
     grade,
     screenshot,
     trace_page,
@@ -45,7 +48,7 @@ def get_trace(
     trace_id: TraceId, index: TraceIndexDep, files: TraceFilesDep, request: Request
 ) -> TraceFileDetail:
     """Return a whole trace, each screenshot replaced by the URL that serves it."""
-    trace = _load(index, files, trace_id)
+    trace = shown_file(index, trace_id, files.load)
     shown = with_screenshot_urls(
         trace,
         lambda step: request.app.url_path_for(
@@ -68,7 +71,7 @@ def get_trace_file_screenshot(
 ) -> Response:
     """Return the PNG at *index*: 0 for the initial observation, else what that step produced."""
     try:
-        png = screenshot(_load(traces, files, trace_id), index)
+        png = screenshot(shown_file(traces, trace_id, files.load), index)
     except binascii.Error as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -79,21 +82,26 @@ def get_trace_file_screenshot(
     return Response(content=png, media_type='image/png')
 
 
-def _load(traces: TraceIndex, files: TraceFiles, trace_id: str) -> Trace:
-    """Load *trace_id*, or answer 404 (no such trace) or 422 (its file isn't a whole trace).
+def shown_file(traces: TraceIndex, trace_id: str, load: Callable[[FilePath], Trace]) -> Trace:
+    """Load the trace file of *trace_id* with *load*, if the UI shows that trace.
 
     Raises:
-        HTTPException: 404 or 422, with the reason.
+        HTTPException: 404 for a trace the index doesn't hold or the UI doesn't show, 422 for
+            a trace file that can't be read in full.
     """
+    not_found = HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail=f'Trace {trace_id} not found'
+    )
     path = traces.path_for(trace_id)
     if path is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f'Trace {trace_id} not found'
-        )
+        raise not_found
     try:
-        return files.load(path)
+        trace = load(path)
     except TRACE_READ_ERRORS as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f'Trace {trace_id} could not be read: {exc}',
         ) from exc
+    if not ui_shows_result(trace.result):
+        raise not_found
+    return trace

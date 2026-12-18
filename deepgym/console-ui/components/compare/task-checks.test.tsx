@@ -142,7 +142,7 @@ test('a run the verifier broke on shows no verdict for each of its cases, whatev
     ['empty list', 'one interval', 'touching ends', 'nested intervals', 'unsorted input'].map((id) => [
       id,
       'pass',
-      'no verdict',
+      'not judged yet',
       'not judged',
     ]),
   );

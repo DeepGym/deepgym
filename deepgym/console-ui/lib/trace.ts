@@ -1,9 +1,8 @@
 /** Pure helpers behind the trace page: step outcomes, file history, screens, verdict and logs. */
 
-import { plural } from './format';
 import { readReply, shownJson } from './reply';
 import { failedTurns } from './turns';
-import type { Observation, Trace, TraceDetail, TraceRow, TraceStep } from './types';
+import type { Observation, Trace, TraceDetail, TraceStep } from './types';
 
 /** The start of a trace id: what a trace is called where the whole id would not fit. */
 export const shortId = (id: string) => id.slice(0, 8);
@@ -165,55 +164,6 @@ export function screenFrames(trace: Trace): number[] {
   return Array.from({ length: trace.steps.length + 1 }, (_, frame) => frame).filter(
     (frame) => frameObservation(trace, frame)?.screenshot,
   );
-}
-
-// True of every error type: which part failed (the provider, the setup, the sandbox, the verifier)
-// is what the type names, so the sentence does not guess at it.
-const UNJUDGED = 'the episode was not judged, so there is no score';
-
-/** Why an episode the final verifier never reached has no verdict. */
-const unscored = (row: TraceRow): string =>
-  row.finished_at === null
-    ? 'No end event yet: the episode is still running, or its process stopped before closing the trace. This page checks again every few seconds.'
-    : 'Not scored: the episode ended before the final verifier ran';
-
-/**
- * Why a trace has no verdict, as a sentence that stands on its own (a hover hint), or null when it
- * has one. A trace without an end event may still be running or may have lost its process; the
- * file cannot tell which, so neither is claimed.
- */
-export function noVerdictHint(row: TraceRow): string | null {
-  if (row.has_verdict) return null;
-  return row.status === 'complete' ? `No verdict (${row.error_type}): ${UNJUDGED}` : unscored(row);
-}
-
-/**
- * The most characters of a result's first line that `noVerdictReason` quotes: enough to tell what
- * went wrong (a provider's error is often one line of several hundred). What is past them is
- * counted in the reason, never dropped unsaid.
- */
-const REASON_LINE_MAX = 100;
-
-/**
- * The same reason under a label that already says "No verdict", for the page to put after the
- * error type: the start of what the result said (`output`, e.g. "model unreachable: HTTP 503")
- * when it said anything. A verifier can print pages, so the reason quotes the first line up to
- * `REASON_LINE_MAX` characters and counts the rest: the Grade tab shows the output whole.
- */
-export function noVerdictReason(row: TraceRow, output?: string | null): string | null {
-  if (row.has_verdict) return null;
-  if (row.status !== 'complete') return unscored(row);
-  const [first, ...rest] = (output ?? '').trim().split('\n');
-  // By code point, so the cut never splits a character in two.
-  const line = [...first.trim()];
-  const past = line.length - REASON_LINE_MAX;
-  const said = past > 0 ? `${line.slice(0, REASON_LINE_MAX).join('')}...` : line.join('');
-  const left = [
-    past > 0 && plural(past, 'more character'),
-    rest.length > 0 && plural(rest.length, 'more line'),
-  ].filter(Boolean);
-  const more = left.length > 0 ? ` (${left.join(' and ')} on the Grade tab)` : '';
-  return `${said || UNJUDGED}${more}`;
 }
 
 export interface LogSection {

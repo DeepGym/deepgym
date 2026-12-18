@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.console.db import connect
 from deepgym.console.episode_store import EpisodeStore
 from deepgym.console.run_store import RunStore
 from deepgym.traces import load_trace, write_trace
@@ -40,16 +41,19 @@ def test_seed_records_controls_a_no_verdict_drill_and_the_fixture(tmp_path: Path
     # One line per gym, then the drill, the fixture and the totals.
     assert len(lines) == len(GYMS) + 3
     assert {qa['environment']: qa['status'] for qa in reports} == dict.fromkeys(GYMS, 'pass')
-    # A run per control, and one more for the drill.
-    assert len(runs) == len(GYMS) * len(CONTROLS) + 1
+    # A run per control. The drill's has no verdict, so it is stored but not listed.
+    assert len(runs) == len(GYMS) * len(CONTROLS)
     expected = sorted((control == 'reference', passes) for control, passes in CONTROLS.items())
     for gym in GYMS:
         # Of the gym's runs only the reference's passed.
         outcomes = sorted((run.reference, run.passed) for run in runs if run.environment == gym)
         assert outcomes == expected
     # The stalled verifier leaves its run with no score and no verdict: never a 0, never a fail.
-    (drill,) = (run for run in runs if run.environment == DRILL)
-    assert (drill.score, drill.passed, drill.error_type) == (None, None, 'timeout')
+    with connect(tmp_path / 'console.db') as conn:
+        drill = conn.execute(
+            'SELECT score, passed, error_type FROM runs WHERE environment = ?', (DRILL,)
+        ).fetchall()
+    assert [tuple(row) for row in drill] == [(None, None, 'timeout')]
     # A scored answer is a run and nothing else, so no page lists it twice: the one trace is the
     # fixture's, and the totals say so.
     (fixture,) = traces
@@ -80,12 +84,13 @@ def test_seed_replays_recorded_episodes_in_place_of_the_fixture(tmp_path: Path) 
         assert (out / 'traces' / log.name).read_bytes() == log.read_bytes()
     copied = sorted(path.name for path in (out / 'traces').iterdir())
     assert copied == ['graded.jsonl', 'unjudged.jsonl']
-    # Newest first: each is listed under the name given, or the log's gym name without one.
+    # Each is stored under the name given, or the log's gym name without one. Only the one
+    # with a verdict is listed.
     episodes = EpisodeStore(out / 'console.db').page(None, None, 0, None).episodes
-    assert [(episode.environment, episode.has_verdict) for episode in episodes] == [
-        ('write_notes', False),
-        ('A real run', True),
-    ]
+    assert [episode.environment for episode in episodes] == ['A real run']
+    with connect(out / 'console.db') as conn:
+        stored = dict(conn.execute('SELECT environment, has_verdict FROM episodes'))
+    assert stored == {'A real run': True, 'write_notes': False}
 
 
 def _refused(

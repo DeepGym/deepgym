@@ -125,6 +125,19 @@ export const columnsLeftOut = () =>
 export const columnHead = (text: string) =>
   [...document.querySelectorAll('[role="columnheader"]')].find((head) => head.textContent === text);
 
+/**
+ * What the tip beside the column head `label` says (`ColumnHead`), once the pointer has rested on
+ * it: inside a table the test DOM cannot move keyboard focus to it. Timers stay fake until `cleanup`.
+ */
+export async function columnTip(label: string): Promise<string | undefined> {
+  jest.useFakeTimers();
+  const trigger = document.querySelector(`button[aria-label="About ${label}"]`);
+  const rest = new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' });
+  await act(async () => trigger?.dispatchEvent(rest));
+  await act(async () => jest.advanceTimersByTime(1000));
+  return document.querySelector('[role="tooltip"]')?.textContent ?? undefined;
+}
+
 /** The rows of the page's table bodies, in order. */
 export const bodyRows = () => [...document.querySelectorAll('tbody [role="row"]')];
 

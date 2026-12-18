@@ -1,7 +1,7 @@
 /** The trace list's answers from the server, and how a test reads the cards on screen. */
 
 import type { EnvironmentSummary, TracePage, TraceRow } from '@/lib/types';
-import { row, tracePage, UNJUDGED } from './traces';
+import { row, tracePage } from './traces';
 
 /** Every value the list's filters offer. */
 const FACETS: TracePage['facets'] = {
@@ -26,8 +26,6 @@ export const serving =
   (url: string) =>
     url === '/api/environments' ? Response.json(environments) : answer(url);
 
-/** Nothing judged it. */
-export const crashed = row('crashed', { ...UNJUDGED, environment: 'other' });
 /** Judged and failed: a real 0. */
 export const zero = row('zero', { verdict: 'fail', passed: false, score: 0, environment: 'zero_env' });
 

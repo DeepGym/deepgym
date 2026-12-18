@@ -30,10 +30,13 @@ test('what was graded on a trace with no verdict says nothing was: no rows, no 0
   expect(pageText()).not.toContain('was not judged, so there is no score');
   cleanup();
 
+  // No result yet: the API opens such a trace only while its job runs it.
   await open(
     cua({ ...UNJUDGED, status: 'incomplete', error_type: null, finished_at: null, duration_ms: null }),
   );
-  expect(scored()?.textContent).toBe(NOT_GRADED);
+  expect(scored()?.textContent).toBe(
+    "The app's saved state, gradedNot graded yet: the episode is still running.",
+  );
   expect(pageText()).not.toContain('No end event yet');
 });
 

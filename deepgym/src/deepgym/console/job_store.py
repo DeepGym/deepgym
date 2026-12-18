@@ -1,13 +1,13 @@
 """Persist console jobs: one row per job, one per environment x repeat episode.
 
-A job's status and totals are aggregated from its episodes whenever it is read.
+A job's status and totals are aggregated whenever it is read, from the episodes the UI shows
+(``_SHOWN``), so the figures on a page add up. A job with no episode shown is not listed.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
-from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
@@ -24,6 +24,7 @@ from deepgym.console.schemas import (
     JobRef,
     JobSummary,
 )
+from deepgym.console.shown import SHOWN_ERROR_SQL
 from deepgym.models import RunResult
 from deepgym.traces import Trace
 from deepgym.traces.redacted import redact_error, redact_outcome
@@ -39,7 +40,9 @@ _EPISODE_COLUMNS = (
 )
 _KEY = 'job_id = ? AND environment = ? AND repeat = ?'
 _FINISHED = "status IN ('completed', 'failed')"
-_NO_VERDICT = f'{_FINISHED} AND score IS NULL'
+# An episode the UI shows (:mod:`deepgym.console.shown`): queued, running or cancelled, so the
+# job's progress, or judged on its own output.
+_SHOWN = f'(NOT {_FINISHED} OR (score IS NOT NULL AND {SHOWN_ERROR_SQL}))'
 # An episode whose trace reported usage. Its token columns are all NULL without usage; with
 # it, only a part the provider left out (the reasoning tokens) is.
 _REPORTED = f'COALESCE({_TOKENS}) IS NOT NULL'
@@ -49,12 +52,10 @@ _NO_MODEL_CALL = 'steps = 0, usage_complete = 1'
 # Finished episodes whose usage is not known to be whole: the trace flagged a model call, or
 # the episode kept no totals at all.
 _GAPS = f'SUM({_FINISHED} AND usage_complete IS NOT 1)'
-# Select list of JobTotals over a group of episodes; a job always has at least one. The
-# usage adds up as sum_usage adds a trace's steps: over the episodes that reported usage,
-# with a part unknown once one of them left it out, and no cost once one of them has none.
-# As on a trace, there is no cost either while some usage is missing.
-# no_verdict_reasons is the error type of each episode without a verdict, as a JSON list
-# that _totals counts: GROUP_CONCAT leaves out the NULL every other episode gives.
+# Select list of JobTotals over a group of shown episodes; the group always has one. The
+# usage adds up as sum_usage adds a trace's steps: over the episodes that reported usage, with
+# a part unknown once one of them left it out, and no cost once one of them has none. As on a
+# trace, there is no cost either while some usage is missing.
 _TOTALS = (
     'COUNT(*) AS episode_count, '
     f'SUM({_FINISHED}) AS finished, '
@@ -64,9 +65,6 @@ _TOTALS = (
     f'SUM({_FINISHED} AND score IS NOT NULL) AS judged, '
     'SUM(passed IS 1) AS passed, '
     'SUM(passed IS 0 AND score > 0) AS partial, '
-    f'SUM({_NO_VERDICT}) AS no_verdict, '
-    f"'[' || IFNULL(GROUP_CONCAT(CASE WHEN {_NO_VERDICT} THEN json_quote(error_type) END), '') "
-    "|| ']' AS no_verdict_reasons, "
     'AVG(score) AS mean_score, '
     + ''.join(
         f'CASE WHEN SUM({_REPORTED} AND {name} IS NULL) = 0 THEN SUM({name}) END AS {name}, '
@@ -235,16 +233,20 @@ class JobStore:
             ).rowcount
 
     def page(self, offset: int, limit: int | None) -> JobPage:
-        """Return one page of jobs, newest first, with the total count.
+        """Return one page of the jobs with an episode shown, newest first, with the total.
 
         Args:
             offset: How many of the newest jobs to skip.
             limit: Most jobs to return; None returns every one after *offset*.
         """
         with connect(self._path) as conn:
-            total = conn.execute('SELECT COUNT(*) FROM jobs').fetchone()[0]
+            total = conn.execute(
+                f'SELECT COUNT(DISTINCT job_id) FROM job_episodes WHERE {_SHOWN}'
+            ).fetchone()[0]
             jobs = _summaries(
                 conn,
+                # The page is cut from the jobs _summaries keeps.
+                f'WHERE EXISTS (SELECT 1 FROM job_episodes WHERE job_id = jobs.id AND {_SHOWN}) '
                 'ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?',
                 (-1 if limit is None else limit, offset),  # SQLite: LIMIT -1 is none
             )
@@ -269,18 +271,29 @@ class JobStore:
             return None, None
         return JobRef(id=row['id'], name=row['name']), row['termination']
 
+    def writing(self, trace_id: str) -> bool:
+        """Whether a job episode still running is being written to trace *trace_id*."""
+        with connect(self._path) as conn:
+            row = conn.execute(
+                "SELECT 1 FROM job_episodes WHERE trace_id = ? AND status = 'running'",
+                (trace_id,),
+            ).fetchone()
+        return row is not None
+
     def get(self, job_id: str) -> JobDetail | None:
-        """Return a job with every episode and per-environment totals, or None if unknown."""
+        """Return a job with every episode shown and per-environment totals, or None if
+        unknown or none of its episodes is shown."""
         with connect(self._path) as conn:
             jobs = _summaries(conn, 'WHERE id = ?', (job_id,))
             if not jobs:
                 return None
             episodes = conn.execute(
-                f'SELECT {_EPISODE_COLUMNS} FROM job_episodes WHERE job_id = ? ORDER BY rowid',
+                f'SELECT {_EPISODE_COLUMNS} FROM job_episodes WHERE job_id = ? AND {_SHOWN} '
+                'ORDER BY rowid',
                 (job_id,),
             ).fetchall()
             stats = conn.execute(
-                f'SELECT environment, {_TOTALS} FROM job_episodes WHERE job_id = ? '
+                f'SELECT environment, {_TOTALS} FROM job_episodes WHERE job_id = ? AND {_SHOWN} '
                 'GROUP BY environment',
                 (job_id,),
             ).fetchall()
@@ -290,7 +303,7 @@ class JobStore:
             **dict(job),  # its fields as read, so its prices are not checked again
             episodes=[JobEpisode.model_validate(_fields(row)) for row in episodes],
             environment_stats=sorted(
-                (JobEnvironmentStats.model_validate(_totals(row)) for row in stats),
+                (JobEnvironmentStats.model_validate(_fields(row)) for row in stats),
                 key=lambda row: order[row.environment],
             ),
         )
@@ -299,17 +312,19 @@ class JobStore:
 def _summaries(
     conn: sqlite3.Connection, select: str, params: Sequence[str | int]
 ) -> list[JobSummary]:
-    """The jobs *select* (a WHERE, or ORDER BY and LIMIT, clause on jobs) picks, with totals."""
+    """The jobs *select* (a WHERE, or ORDER BY and LIMIT, clause on jobs) picks, with totals;
+    a job with no episode shown is left out."""
     rows = conn.execute(
         f'WITH picked AS (SELECT rowid AS seq, {_JOB_COLUMNS} FROM jobs {select}) '
         f'SELECT picked.*, {_TOTALS} FROM picked JOIN job_episodes ON job_id = picked.id '
-        'GROUP BY picked.id ORDER BY picked.created_at DESC, picked.seq DESC',
+        f'AND {_SHOWN} GROUP BY picked.id '
+        'ORDER BY picked.created_at DESC, picked.seq DESC',
         params,
     ).fetchall()
     return [
         JobSummary.model_validate(
             {
-                **_totals(row),
+                **_fields(row),
                 'environments': json.loads(row['environments']),
                 'prices': None if row['prices'] is None else _stored_prices(row['prices']),
             }
@@ -330,12 +345,3 @@ def _fields(row: sqlite3.Row) -> dict[str, object]:
     tokens = {name: fields.pop(name) for name in JOB_TOKEN_COLUMNS}
     fields['usage'] = tokens if any(count is not None for count in tokens.values()) else None
     return fields
-
-
-def _totals(row: sqlite3.Row) -> dict[str, object]:
-    """Return a ``_TOTALS`` row as model fields, ``no_verdict_reasons`` counted per error
-    type: most frequent first, then by error type, as ``RunStats.error_types`` is ordered."""
-    counts = Counter(json.loads(row['no_verdict_reasons']))
-    ordered = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
-    reasons = [{'error_type': error_type, 'count': count} for error_type, count in ordered]
-    return {**_fields(row), 'no_verdict_reasons': reasons}

@@ -16,10 +16,6 @@ export const parseRange = (value: string | null): Range =>
 export const judgedPassRate = (totals: RunTotals): number | null =>
   totals.judged_count ? totals.passed / totals.judged_count : null;
 
-/** Share of finished runs that got no verdict, or null before any finished. */
-export const noVerdictShare = (totals: RunTotals): number | null =>
-  totals.finished ? totals.no_verdict_count / totals.finished : null;
-
 /** The pass@k estimate of `totals` for one k, if the API sent it. */
 export const passAtK = (totals: AttemptTotals, k: number): PassAtK | undefined =>
   totals.pass_at.find((estimate) => estimate.k === k);
@@ -27,14 +23,14 @@ export const passAtK = (totals: AttemptTotals, k: number): PassAtK | undefined =
 export interface Delta {
   /** Signed change, e.g. "+12%", "-5 pts", "+0.04", or "no change". */
   change: string;
-  /** Whether the change is an improvement; neutral for no change or metrics with no better direction. */
+  /** Whether the change is an improvement; neutral for no change. */
   tone: 'good' | 'bad' | 'neutral';
 }
 
 /** How a metric changes: counts by percent, rates (0-1) by percentage points, scores by value. */
 export type DeltaUnit = 'count' | 'rate' | 'score';
 /** Which direction is an improvement. */
-export type Better = 'higher' | 'lower' | 'neither';
+export type Better = 'higher' | 'lower';
 
 const signed = (value: string, positive: boolean) => (positive ? `+${value}` : value);
 
@@ -64,7 +60,6 @@ export function delta(
   if (current === null || previous === null) return null;
   const change = describeChange(current, previous, unit);
   if (change === null) return { change: 'no change', tone: 'neutral' };
-  if (better === 'neither') return { change, tone: 'neutral' };
   return { change, tone: current > previous === (better === 'higher') ? 'good' : 'bad' };
 }
 

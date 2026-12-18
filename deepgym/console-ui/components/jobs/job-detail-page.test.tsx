@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
 import {
   alert,
+  alerts,
   bodyRows,
   breadcrumb,
   buttonStartingWith as button,
@@ -126,11 +127,11 @@ test('the traces list filters by verdict, searches, and opens a trace', async ()
   await settle();
 
   expect(rows()).toHaveLength(6);
-  await choose(page, button('No verdict'));
+  await choose(page, button('Not finished'));
   // The filter is kept in the address, next to the tab and the view.
-  expect(address()).toBe('/jobs/detail/?id=j1&tab=traces&view=list&status=no-verdict');
+  expect(address()).toBe('/jobs/detail/?id=j1&tab=traces&view=list&status=pending');
   expect(rows()).toHaveLength(2);
-  expect(rows()[0]).toContain('provider_error: 529 overloaded');
+  expect(rows()[0]).toContain('fizzbuzz');
   // The one run that did not pass earned part of the score: it is under Partial, and Failed is empty.
   await choose(page, button('Partial'));
   expect(rows()).toHaveLength(1);
@@ -153,14 +154,14 @@ test('the traces list filters by verdict, searches, and opens a trace', async ()
   expect(navigation.router.push.mock.calls).toEqual([['/traces/detail/?id=two_sum-1']]);
 });
 
-test('an unknown job says why it did not load, with the way back in the breadcrumb', async () => {
+test('an unknown job reads not found, with no error and the way back in the breadcrumb', async () => {
   navigation.reset('/jobs/detail/', 'id=x');
   serve();
   await render(<JobDetailPage />);
   await settle();
 
-  expect(alert()?.textContent).toContain('Could not load job x');
-  expect(alert()?.textContent).toContain('Job x not found');
+  expect(document.body.textContent).toContain('Job not foundOpen one from Jobs.');
+  expect(alerts()).toEqual([]);
   expect(breadcrumb()?.querySelector('a')?.getAttribute('href')).toMatch(/^\/jobs\/?$/);
 });
 

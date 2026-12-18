@@ -84,19 +84,17 @@ test('an arrow key on the tab row moves between tabs and leaves the selected ste
   expect(selectedStep()).toBe('2');
 });
 
-test('a trace nothing judged shows "No verdict" and its reason once, with no 0 and no fail anywhere', async () => {
+test('a trace nothing judged shows "no verdict" with no 0 and no fail anywhere', async () => {
   await open(detail('crashed', UNJUDGED));
 
-  expect(count('provider_error: Not graded: model unreachable')).toBe(1);
-  expect(count('was not judged, so there is no score')).toBe(0);
-  expect(pageText()).toContain('No verdict');
+  expect(pageText()).toContain('no verdict');
   expect(pageText()).not.toMatch(/0\.00|\bfail\b|Failed/);
 
-  // The Grade tab shows what is its own, the verifier's output, not the header's reason again.
+  // The Grade tab shows the verifier's output, its own.
   cleanup();
   await open(detail('crashed', UNJUDGED), '&tab=grade');
   expect(panel()).toContain('Not graded: model unreachable');
-  expect(count('provider_error: Not graded: model unreachable')).toBe(1);
+  expect(count('Not graded: model unreachable')).toBe(1);
   expect(pageText()).not.toMatch(/0\.00|\bfail\b|Failed/);
 
   // No verifier ran, so the Info tab does not pass the result's 0 off as a time one took.
@@ -163,7 +161,7 @@ test('on a wide window the step list and the inspector sit either side of a line
   expect(selectedStep()).toBe('1');
 });
 
-test('a trace with no end event says so once and is polled; a failed refresh keeps what is shown', async () => {
+test('a trace with no result yet reads running and is polled; a failed refresh keeps what is shown', async () => {
   jest.useFakeTimers();
   const live = detail('live', {
     ...UNJUDGED,
@@ -176,17 +174,23 @@ test('a trace with no end event says so once and is polled; a failed refresh kee
   });
   navigation.reset('/traces/detail/', 'id=live');
   let up = true;
+  let gone = false;
   let asked = 0;
   fakeFetch((url) => {
     if (!url.startsWith('/api/traces/')) return Response.json([]);
     asked += 1;
+    if (gone) return Response.json({ detail: 'Trace live not found' }, { status: 404 });
     return up ? Response.json(live) : Response.json({ detail: 'trace store unreadable' }, { status: 500 });
   });
   await render(<TraceInspector />);
   await settle();
 
-  expect(count('No end event yet')).toBe(1);
-  expect(pageText()).not.toContain('crashed');
+  // Running, never a missing verdict or a failure: no red mark and no alert.
+  // The running badge's dot pulses while the page polls.
+  expect(document.querySelector('[data-live]')).not.toBeNull();
+  expect(pageText()).toContain('running');
+  expect(pageText()).not.toMatch(/no verdict|incomplete|crashed/i);
+  expect(document.querySelector('.text-verdict-fail, .bg-verdict-fail-solid')).toBeNull();
   expect(alerts()).toEqual([]);
   expect(asked).toBe(1);
 
@@ -199,10 +203,19 @@ test('a trace with no end event says so once and is polled; a failed refresh kee
   ]);
   // The steps and the header loaded before are still there.
   expect(document.querySelectorAll('section[aria-label="Steps"] [data-step]')).toHaveLength(4);
-  expect(count('No end event yet')).toBe(1);
+  expect(pageText()).toContain('running');
+
+  // It ended with no verdict, so the API leaves it out: not found, never a stale page or an error.
+  gone = true;
+  await act(async () => jest.advanceTimersByTime(3000));
+  await settle();
+  expect(asked).toBe(3);
+  expect(pageText()).toContain('Trace not foundOpen one from Traces.');
+  expect(alerts()).toEqual([]);
+  expect(document.querySelectorAll('section[aria-label="Steps"] [data-step]')).toHaveLength(0);
 });
 
-test('while loading the page says what it is loading; an unknown id says why; no id says so', async () => {
+test('while loading the page says what it is loading; an unknown id reads not found; no id says so', async () => {
   navigation.reset('/traces/detail/', 'id=0a1b2c3d4e5f');
   const held = fakeFetch();
   await render(<TraceInspector />);
@@ -211,10 +224,20 @@ test('while loading the page says what it is loading; an unknown id says why; no
   expect(document.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe(
     'Loading trace 0a1b2c3d4e5f',
   );
+  // An unknown id and a trace the API leaves out answer the same 404: plain, with no error.
   await held[0].reply(Response.json({ detail: 'Trace 0a1b2c3d4e5f not found' }, { status: 404 }));
-  expect(alerts()).toHaveLength(1);
-  expect(alerts()[0]).toContain('Could not load trace 0a1b2c3d4e5f: Trace 0a1b2c3d4e5f not found');
+  expect(pageText()).toContain('Trace not foundOpen one from Traces.');
+  expect(alerts()).toEqual([]);
+  expect(pageText()).not.toContain('Could not load');
   expect(notices('status')).toEqual([]);
+
+  // Any other failure still says why, in an error notice.
+  cleanup();
+  fakeFetch(() => Response.json({ detail: 'trace store unreadable' }, { status: 500 }));
+  await render(<TraceInspector />);
+  await settle();
+  expect(alerts()).toEqual(['Could not load trace 0a1b2c3d4e5f: trace store unreadable']);
+  expect(pageText()).not.toContain('not found');
 
   cleanup();
   navigation.reset('/traces/detail/');

@@ -33,12 +33,13 @@ const statuses = () =>
 test('the status filter, the sort and the search choose the cards', async () => {
   await open(MIXED);
 
-  // The filters are the segments of the verdict strip, so their counts add up to All.
-  expect(statuses()).toEqual(['All12', 'Passed5', 'Partial2', 'Failed1', 'No verdict2', 'Not finished2']);
-  await choose(startsWith('No verdict'));
-  expect(cards()).toHaveLength(2);
+  // A filter per outcome the API lists. It leaves out a run without a verdict, so there is no
+  // filter for one: the two here are under All alone.
+  expect(statuses()).toEqual(['All12', 'Passed5', 'Partial2', 'Failed1', 'Not finished2']);
+  await choose(startsWith('Passed'));
+  expect(cards()).toHaveLength(5);
   // The chosen filter's count is the number of runs listed, so the row has no second count.
-  expect(checked('Status')).toBe('No verdict2');
+  expect(checked('Status')).toBe('Passed5');
   expect(document.body.textContent).not.toContain('of 12 runs');
   // Not finished is the running run and the queued one, not only the one a "Running" would name.
   await choose(startsWith('Not finished'));
@@ -55,7 +56,7 @@ test('the status filter, the sort and the search choose the cards', async () => 
 
   // The counts follow the search: each is how many of the runs it leaves have that outcome.
   await search('merge');
-  expect(statuses()).toEqual(['All3', 'Passed1', 'Partial1', 'Failed0', 'No verdict1', 'Not finished0']);
+  expect(statuses()).toEqual(['All3', 'Passed1', 'Partial1', 'Failed0', 'Not finished0']);
   expect(cardText().map((card) => card.slice(0, 18))).toEqual(['merge_intervals #2']);
   await search('no such run');
   expect(cards()).toHaveLength(0);
@@ -123,7 +124,7 @@ test('on a phone the status filter is one select with every outcome and its coun
   phone();
   await open(MIXED);
 
-  // Six chips with counts are wider than a phone and would scroll sideways out of view.
+  // Five chips with counts are wider than a phone and would scroll sideways out of view.
   expect(document.querySelector('[role="radiogroup"][aria-label="Status"]')).toBeNull();
   await click(startsWith('All (12)'));
   const outcomes = () => [...document.querySelectorAll('[role="option"]')];
@@ -132,12 +133,11 @@ test('on a phone the status filter is one select with every outcome and its coun
     'Passed (5)',
     'Partial (2)',
     'Failed (1)',
-    'No verdict (2)',
     'Not finished (2)',
   ]);
   await choose(outcomes()[4]);
-  expect(address()).toBe(`/jobs/detail/?id=${MIXED.id}&status=no-verdict`);
-  expect(startsWith('No verdict (2)')).toBeDefined();
+  expect(address()).toBe(`/jobs/detail/?id=${MIXED.id}&status=pending`);
+  expect(startsWith('Not finished (2)')).toBeDefined();
   expect(cards()).toHaveLength(2);
 });
 

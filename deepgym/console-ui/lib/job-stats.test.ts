@@ -83,11 +83,12 @@ test('trace filters put each run under one outcome, and search reads errors and 
   // A run that earned part of the score is not a failure here either: it is its own filter.
   expect(shown('partial')).toEqual([partial]);
   expect(shown('fail')).toEqual([failed]);
-  expect(shown('no-verdict')).toEqual([noVerdict]);
   // Not finished: still queued or running, or cancelled before it could finish.
   expect(shown('pending')).toEqual([queued, running, cancelled]);
-  // The filters are the strip's segments, so no run is under two of them or under none.
-  expect(TRACE_FILTERS.flatMap((filter) => (filter === 'all' ? [] : shown(filter)))).toHaveLength(all.length);
+  // Each run the API lists is under one filter, never two. It leaves out a run without a verdict,
+  // so no filter is for one: such a run is under All alone.
+  const filtered = TRACE_FILTERS.flatMap((filter) => (filter === 'all' ? [] : shown(filter)));
+  expect(filtered).toEqual(all.filter((item) => item !== noVerdict));
   expect(shown('all', 'PROVIDER')).toEqual([noVerdict]);
   expect(shown('all', 'abc1')).toEqual([partial]);
 });

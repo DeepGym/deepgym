@@ -126,10 +126,9 @@ test('the leaderboard averages judged attempts only, never counting a missing ve
     judged: 1,
     passed: 0,
     pass_rate: 0,
-    no_verdict: 1,
     mean_steps: 3,
   });
-  expect(rows[2]).toMatchObject({ attempts: 1, judged: 0, pass_rate: null, no_verdict: 1 });
+  expect(rows[2]).toMatchObject({ attempts: 1, judged: 0, pass_rate: null });
 });
 
 test('a placeholder 0 on a trace or run without a verdict is never scored, and a pass beside it rates 1', () => {
@@ -150,7 +149,6 @@ test('a placeholder 0 on a trace or run without a verdict is never scored, and a
     passed: 1,
     mean_score: 1,
     pass_rate: 1,
-    no_verdict: 1,
   });
 });
 

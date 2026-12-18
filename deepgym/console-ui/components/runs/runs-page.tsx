@@ -49,14 +49,15 @@ const LISTS = {
 type List = keyof typeof LISTS;
 const LIST_NAMES = Object.keys(LISTS) as List[];
 
-/** The API's statuses in words. Its "failed" is a run that stopped on an error, which nothing judged. */
-const STATUS_WORDS: Record<AttemptRow['status'], string> = {
+/**
+ * The statuses a listed run can have, in words. The API leaves out a run that stopped on an error
+ * and a trace that never ended: nothing judged them.
+ */
+const STATUS_WORDS = {
   queued: 'Queued',
   running: 'Running',
   completed: 'Completed',
-  failed: 'Errored',
-  incomplete: 'Incomplete',
-};
+} satisfies Partial<Record<AttemptRow['status'], string>>;
 
 const PROVIDERS: string[] = [...RUN_PROVIDERS];
 
@@ -142,7 +143,7 @@ export function RunsPage() {
               label="statuses"
               value={status}
               options={Object.keys(STATUS_WORDS)}
-              format={(option) => STATUS_WORDS[option as AttemptRow['status']]}
+              format={(option) => STATUS_WORDS[option as keyof typeof STATUS_WORDS]}
               onChange={setStatus}
             />
             {/* A provider from a link that the list of providers lacks is still the one shown. */}

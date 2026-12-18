@@ -26,7 +26,7 @@ const count = (value: number) => <span className={value ? undefined : 'text-text
  */
 const NUMBER = 'min-w-24 whitespace-nowrap tabular-nums @min-[40rem]:min-w-28';
 
-/** A phone keeps the name, the pass rate and the no verdict count; the rest come back with room. */
+/** A phone keeps the name and the pass rate; the rest come back with room. */
 const TOTALS: ColumnDef<HealthRow>[] = [
   {
     // The totals come from `/runs/stats`, which counts solution runs only, not models' traces.
@@ -54,13 +54,6 @@ const TOTALS: ColumnDef<HealthRow>[] = [
     meta: { align: 'end', className: NUMBER, hideBelow: '40rem' },
   },
   {
-    id: 'no_verdict',
-    accessorKey: 'no_verdict_count',
-    header: 'No verdict',
-    cell: ({ row }) => count(row.original.no_verdict_count),
-    meta: { align: 'end', className: NUMBER },
-  },
-  {
     id: 'time',
     accessorKey: 'mean_duration_ms',
     header: 'Avg time',
@@ -73,7 +66,7 @@ const TOTALS: ColumnDef<HealthRow>[] = [
     header: () => (
       <ColumnHead
         label="Errors"
-        tip="Runs that ended with an error type: a fail such as a patch that did not apply, or a run with no verdict."
+        tip="Runs that failed with an error type, such as a patch that did not apply."
       />
     ),
     cell: ({ row }) => count(row.original.errors),
@@ -97,8 +90,7 @@ interface HealthTableProps {
 
 /**
  * How the runs of each environment, or of each provider, went: a row per name with its run count,
- * judged pass rate and mean score, no verdict count, mean time and errors. A row opens its runs.
- * Runs without a verdict are counted in their own column and never lower the rate.
+ * pass rate and mean score, mean time and errors. A row opens its runs.
  */
 export function HealthTable({ title, subject, rows, error, empty, onOpen }: HealthTableProps) {
   // One list of columns for as long as the subject stays, so the table keeps its sorting.

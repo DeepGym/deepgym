@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from deepgym.console import record_episode
 from deepgym.traces import Trace
 from tests.console_client import make_client
-from tests.test_console_episodes import _holding_nan, _trajectory, _unverified
+from tests.test_console_episodes import _holding_nan, _judged, _trajectory, _unverified
 from tests.trace_samples import graded_trace, imported_trace
 
 
@@ -58,9 +58,8 @@ def test_a_trajectory_has_a_total_reward_unless_it_says_no_step_verifier_graded_
     client: TestClient, step_verified: bool | None, total: float | None
 ) -> None:
     trajectory = _trajectory().model_copy(update={'step_verified': step_verified})
-    body = {'environment': 'signup_form', 'trajectory': trajectory.model_dump(mode='json')}
 
-    created = client.post('/api/episodes', json=body).json()
+    created = client.post('/api/episodes', json=_judged(trajectory)).json()
 
     assert [created['total_reward'], *_totals(client, created['id'])] == [total] * 3
 
@@ -76,9 +75,10 @@ def test_old_database_learns_from_stored_traces_which_episodes_have_no_total_rew
             'frames TEXT NOT NULL, result TEXT, created_at TEXT NOT NULL, trace TEXT, '
             'has_verdict INTEGER, error_type TEXT)'
         )
+        # Each with a verdict, so the UI shows it.
         conn.executemany(
             'INSERT INTO episodes (id, environment, steps, total_reward, frames, created_at, '
-            "trace) VALUES (?, 'e', 2, ?, '[]', ?, ?)",
+            "trace, score, passed, has_verdict) VALUES (?, 'e', 2, ?, '[]', ?, ?, 1.0, 1, 1)",
             [
                 ('unverified', 0.0, 't6', _unverified().model_dump_json()),
                 ('graded', 1.0, 't5', graded_trace().model_dump_json()),

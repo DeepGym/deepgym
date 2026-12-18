@@ -43,7 +43,7 @@ test('a reference run and a wrong pasted answer are no model attempts: both stan
   const [row] = withoutSolutions(...echo({ reference: [1], pasted: [0] }));
 
   // Not one failed attempt at 0, nor two at a mean of 0.50 with half of them passing.
-  expect(row.totals).toEqual({ attempts: 0, judged: 0, passed: 0, no_verdict: 0, mean_score: null });
+  expect(row.totals).toEqual({ attempts: 0, judged: 0, passed: 0, mean_score: null });
   expect(row.reference).toMatchObject({ attempts: 1, judged: 1, passed: 1 });
   expect(row.pasted).toMatchObject({ attempts: 1, judged: 1, passed: 0 });
   // Both runs leave the distribution too.
@@ -54,7 +54,7 @@ test('a reference run and a wrong pasted answer are no model attempts: both stan
 test('only models are totalled, the mean over the judged attempts', () => {
   const [row] = withoutSolutions(...echo({ reference: [1, 1], model: [1, 0.5, null], pasted: [0] }));
 
-  expect(row.totals).toEqual({ attempts: 3, judged: 2, passed: 1, no_verdict: 1, mean_score: 0.75 });
+  expect(row.totals).toEqual({ attempts: 3, judged: 2, passed: 1, mean_score: 0.75 });
   // Both reference runs scored 1, the only way to a mean of 1: both leave the last tenth. The
   // pasted run leaves the first.
   expect(row.score_bins).toEqual([0, 0, 0, 0, 0, 1, 0, 0, 0, 1]);
@@ -69,13 +69,13 @@ test('a solution that never ran, or that nothing judged, takes nothing out', () 
   expect(unrun.score_bins).toEqual([0, 0, 1, 0, 0, 0, 0, 0, 0, 1]);
 
   const [unjudged] = withoutSolutions(...echo({ reference: [null], pasted: [null], model: [1] }));
-  expect(unjudged.reference).toMatchObject({ attempts: 1, judged: 0, no_verdict: 1 });
-  expect(unjudged.pasted).toMatchObject({ attempts: 1, judged: 0, no_verdict: 1 });
+  expect(unjudged.reference).toMatchObject({ attempts: 1, judged: 0 });
+  expect(unjudged.pasted).toMatchObject({ attempts: 1, judged: 0 });
   expect(unjudged.score_bins).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
   expect(unjudged.bins_hold_solutions).toBe(false);
 
   const [untouched] = withoutSolutions(...echo({}));
-  expect(untouched.totals).toEqual({ attempts: 0, judged: 0, passed: 0, no_verdict: 0, mean_score: null });
+  expect(untouched.totals).toEqual({ attempts: 0, judged: 0, passed: 0, mean_score: null });
 });
 
 test('solution runs whose scores the totals do not settle stay in the distribution, and it says so', () => {

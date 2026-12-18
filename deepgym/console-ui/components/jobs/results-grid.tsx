@@ -3,7 +3,7 @@ import { useId } from 'react';
 import { HoverCard } from '@/components/affect/hover-card-clean';
 import { ErrorTypeName } from '@/components/ui/explained-name';
 import { NameLine } from '@/components/ui/name-column';
-import { JudgedScore, NoVerdictCount, RunVerdictBadge, statusLabel } from '@/components/ui/status-badge';
+import { JudgedScore, RunVerdictBadge, statusLabel } from '@/components/ui/status-badge';
 import { formatDuration, formatPercent, formatScore } from '@/lib/format';
 import { episodeName, outcome } from '@/lib/job-stats';
 import type { JobDetail, JobEpisode } from '@/lib/types';
@@ -122,16 +122,27 @@ const FIGURE = 'text-end tabular-nums';
 /** A column the grid leaves out where its card is too narrow for it. */
 const WIDE = '@max-[40rem]:hidden';
 
+/** An environment's runs as chips, in a row that wraps; `className` shows and places the row. */
+function RunChips({ runs, className }: { runs: JobEpisode[]; className: string }) {
+  return (
+    <span className={cx('flex-wrap gap-x-2 gap-y-1', className)}>
+      {runs.map((episode) => (
+        <EpisodeCell key={episode.repeat} episode={episode} />
+      ))}
+    </span>
+  );
+}
+
 /**
- * Every episode, one row per environment and one column per repeat, each chip linking to its
- * trace; then the environment's pass@1, mean score (judged episodes only) and no-verdict count.
- * In a card too narrow for a column per repeat the chips go under the environment's name and the
- * mean is left out, so the name, pass@1 and the no-verdict count are in view with no sideways
- * scroll.
+ * Every episode the API lists, one row per environment: its runs as chips in one cell, in the
+ * order the API sends them, running and queued ones too, each chip linking to its trace; then the
+ * environment's pass@1 and mean score (judged episodes only). No column stands for a repeat, so a
+ * run the API leaves out leaves no gap. In a card too narrow for the runs' cell the chips go under
+ * the environment's name and the mean is left out, so the name and pass@1 are in view with no
+ * sideways scroll.
  */
 export function ResultsGrid({ job }: { job: JobDetail }) {
   const byEnvironment = Map.groupBy(job.episodes, (episode) => episode.environment);
-  const repeats = Array.from({ length: job.repeats }, (_, index) => index);
   return (
     // The container the narrow layout measures: the card's own width, not the window's.
     <div className="@container">
@@ -142,19 +153,14 @@ export function ResultsGrid({ job }: { job: JobDetail }) {
               <th scope="col" className={cx(HEAD, 'text-start')}>
                 Environment
               </th>
-              {repeats.map((index) => (
-                <th key={index} scope="col" className={cx(HEAD, WIDE, 'text-start')}>
-                  #{index + 1}
-                </th>
-              ))}
+              <th scope="col" className={cx(HEAD, WIDE, 'text-start')}>
+                Runs
+              </th>
               <th scope="col" className={cx(HEAD, 'text-end')}>
                 pass@1
               </th>
               <th scope="col" className={cx(HEAD, WIDE, 'text-end')}>
                 Mean
-              </th>
-              <th scope="col" className={cx(HEAD, 'text-end')}>
-                No verdict
               </th>
             </tr>
           </thead>
@@ -173,23 +179,18 @@ export function ResultsGrid({ job }: { job: JobDetail }) {
                     )}
                   >
                     <NameLine text={stats.environment} className="block" />
-                    <span className="mt-1 hidden flex-wrap gap-x-2 gap-y-1 font-sans text-body-2-regular whitespace-normal @max-[40rem]:flex">
-                      {runs.map((episode) => (
-                        <EpisodeCell key={episode.repeat} episode={episode} />
-                      ))}
-                    </span>
+                    <RunChips
+                      runs={runs}
+                      className="mt-1 hidden font-sans text-body-2-regular whitespace-normal @max-[40rem]:flex"
+                    />
                   </th>
-                  {runs.map((episode) => (
-                    <td key={episode.repeat} className={cx(CELL, WIDE)}>
-                      <EpisodeCell episode={episode} />
-                    </td>
-                  ))}
+                  {/* Padded, so chips that wrap onto more lines never touch the hairlines. */}
+                  <td className={cx(CELL, WIDE, 'py-1.5')}>
+                    <RunChips runs={runs} className="flex" />
+                  </td>
                   <td className={cx(CELL, FIGURE, 'text-text-primary')}>{formatPercent(stats.pass_at_1)}</td>
                   <td className={cx(CELL, WIDE, FIGURE, 'text-text-secondary')}>
                     {formatScore(stats.mean_score)}
-                  </td>
-                  <td className={cx(CELL, FIGURE)}>
-                    <NoVerdictCount count={stats.no_verdict} />
                   </td>
                 </tr>
               );

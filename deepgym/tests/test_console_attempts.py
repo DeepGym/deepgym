@@ -37,9 +37,9 @@ def _rows(db: Path) -> dict[str, str]:
     """Three traces and three solution runs, a second apart; each one's row id by name.
 
     Oldest first: t1 (react-shell on m1, passed), t2 (coder on m2, environment ``other``,
-    passed), a reference run that passed, t3 (m1, no verdict), a pasted solution that
-    failed without a verdict, a reference run still queued. The runs are one group, of
-    the log triage.
+    passed), a reference run that passed, t3 (m1, no verdict, so never listed), a pasted
+    solution that failed, a reference run still queued. The runs are one group, of the log
+    triage.
     """
     for trace in (
         _trace('t1', 'a', started=1),
@@ -52,7 +52,7 @@ def _rows(db: Path) -> dict[str, str]:
         [_spec(reference=True), _spec(reference=False), _spec(reference=True)], 'local', 'local'
     )
     store.complete(reference.id, _result(1.0, True), 5.0)
-    store.fail(pasted.id, 'sandbox_error', 'sandbox vanished', 7.0)
+    store.complete(pasted.id, _result(0.0, False), 7.0)
     with connect(db) as conn:
         for run, seconds in ((reference, 3), (pasted, 5), (queued, 6)):
             started = iso_utc(STARTED + timedelta(seconds=seconds))
@@ -84,9 +84,9 @@ def test_traces_and_solution_runs_are_one_list_newest_first(
     body = client.get('/api/attempts').json()
 
     assert [row['id'] for row in body['attempts']] == [
-        rows[name] for name in ('queued', 'pasted', 't3', 'reference', 't2', 't1')
+        rows[name] for name in ('queued', 'pasted', 'reference', 't2', 't1')
     ]
-    assert body['total'] == 6
+    assert body['total'] == 5
 
 
 def test_runs_started_together_keep_the_order_of_the_runs_list(
@@ -135,14 +135,6 @@ def test_a_trace_is_an_attempt_by_its_agent_and_model(
     assert attempt['steps'] > 0
 
 
-def test_a_trace_judged_by_nothing_has_no_verdict(client: TestClient, rows: dict[str, str]) -> None:
-    unjudged = _by_id(client)[rows['t3']]
-
-    assert (unjudged['status'], unjudged['verdict']) == ('completed', 'no_verdict')
-    assert (unjudged['has_verdict'], unjudged['passed'], unjudged['score']) == (False, None, None)
-    assert unjudged['error_type'] == 'sandbox_error'
-
-
 def test_a_judged_failure_reads_fail_for_a_trace_and_for_a_run(
     client: TestClient, db: Path
 ) -> None:
@@ -174,19 +166,6 @@ def test_a_trace_with_no_environment_is_listed_and_names_none(client: TestClient
         ('trace:bare', None),
     ]
     assert body['facets']['environments'] == ['write_notes']
-
-
-def test_a_trace_not_scored_yet_is_incomplete(client: TestClient, db: Path) -> None:
-    unscored = _trace('open', 'a', started=1).model_copy(
-        update={'result': None, 'finished_at': None}
-    )
-    record_episode(unscored, db_path=db)
-
-    (attempt,) = client.get('/api/attempts').json()['attempts']
-
-    assert (attempt['id'], attempt['status']) == ('trace:open', 'incomplete')
-    assert (attempt['has_verdict'], attempt['verdict']) == (False, 'no_verdict')
-    assert attempt['duration_ms'] is None
 
 
 def test_a_solution_run_is_an_attempt_by_the_reference_or_a_pasted_solution(
@@ -223,9 +202,8 @@ def test_a_solution_run_is_an_attempt_by_the_reference_or_a_pasted_solution(
         'job': None,
     }
     assert pasted['solver']['kind'] == 'pasted'
-    assert (pasted['status'], pasted['verdict']) == ('failed', 'no_verdict')
-    assert (pasted['has_verdict'], pasted['passed'], pasted['score']) == (False, None, None)
-    assert pasted['error_type'] == 'sandbox_error'
+    assert (pasted['status'], pasted['verdict']) == ('completed', 'fail')
+    assert (pasted['has_verdict'], pasted['passed'], pasted['score']) == (True, False, 0.0)
 
 
 def test_an_attempt_at_a_registered_gym_has_its_name_any_other_its_recorded_one(
@@ -246,20 +224,6 @@ def test_an_attempt_at_a_registered_gym_has_its_name_any_other_its_recorded_one(
         (LOG, 'reference'): 'CVE-2021-44228 Log Triage',
         ('not_a_gym', 'pasted'): 'not_a_gym',
     }
-
-
-def test_a_finished_run_nothing_judged_has_no_verdict(client: TestClient, db: Path) -> None:
-    store = RunStore(db)
-    (run,) = store.create_group([_spec(reference=True)], 'local', 'local')
-    unjudged = _result(1.0, True).model_copy(update={'error_type': 'sandbox_error', 'exit_code': 2})
-    store.complete(run.id, unjudged, 5.0)
-
-    (attempt,) = client.get('/api/attempts').json()['attempts']
-
-    # Full marks beside its own error: nothing judged the run, so 1.0 is no score of it.
-    assert (attempt['status'], attempt['verdict']) == ('completed', 'no_verdict')
-    assert (attempt['has_verdict'], attempt['passed'], attempt['score']) == (False, None, None)
-    assert attempt['error_type'] == 'sandbox_error'
 
 
 def test_a_queued_run_is_listed_without_a_verdict(client: TestClient, rows: dict[str, str]) -> None:

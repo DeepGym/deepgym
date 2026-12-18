@@ -171,8 +171,8 @@ def running_relay(
 
     def poll() -> None:
         while not stop.is_set():
-            packet = cli_runtime._poll(local, str(folder), 0, forwarder.part())
             try:
+                packet = cli_runtime._poll(local, str(folder), 0, forwarder.part())
                 forwarder.take(packet['relay'])
             except SandboxError as exc:  # the run ends here
                 local.ended = exc

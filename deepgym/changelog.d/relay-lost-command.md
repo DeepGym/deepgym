@@ -1,0 +1,4 @@
+### Fixed
+
+- A CLI run on the host relay no longer ends with no verdict when E2B loses one of the relay's own commands: its part of a poll, the read of a request, or a frame of a response. Each of these now does the same when it runs twice. A request is read without being deleted, and the next poll deletes it; a poll claims again a request that a poll whose answer was lost had claimed. The relay sends such a command again for up to 60 seconds and logs each try, and the CLI still gets one answer per request. If the provider loses it for all that time, the run ends with no verdict, as before, with an error that names the 60 seconds. The agent's own commands and the grader's are still never sent again once they may have run.
+- A request whose CLI hung up before the host took it is no longer sent to the model API.

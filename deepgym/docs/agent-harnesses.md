@@ -860,10 +860,11 @@ JSON objects with unique keys.
   refuses or cannot send is answered, as above, and the run goes on. An upstream error (a
   `429`, say) reaches the CLI as it came. A failure on the relay's side of the sandbox ends
   the run instead: a request the host cannot read out of the sandbox, a response frame it
-  cannot write there, or a request the sandbox cannot hold (its disk full, say). A frame whose
-  upload failed in the sandbox provider's transport is first sent again at its place, for
-  about 8 seconds, since a provider's file call drops now and then; when that runs out, the
-  run's error names the cause and the number of resends.
+  cannot write there, or a request the sandbox cannot hold (its disk full, say). Each call
+  the relay makes in the sandbox (its part of a poll, reading a request, writing a frame)
+  does the same when it runs twice, so one the sandbox provider lost in transport is first
+  sent again, for up to 60 seconds, since a provider's call drops now and then; when that
+  runs out, the run's error names the cause and the 60 seconds.
   That is the agent's judged 0, since its own processes may be why, as when they make the
   CLI supervisor fail in key mode; it has no verdict only when the sandbox provider's
   transport failed, or when the sandbox cannot hold the CLI's first model call before any

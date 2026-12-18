@@ -29,7 +29,9 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 from deepgym._cli_worker import PROVIDER_HOSTS, REASONING_EFFORTS, UNPOLLED_S
 from deepgym.cli_codex_log import CODEX_LOG
 from deepgym.cli_host_login import HostRelay
-from deepgym.cli_relay import Forwarder, check_relayed, read_answer
+from deepgym.cli_relay import Forwarder, check_relayed
+from deepgym.cli_relay_poll import read_answer
+from deepgym.cli_relay_retry import again
 from deepgym.exceptions import (
     IncompatibleTaskError,
     SandboxError,
@@ -634,7 +636,9 @@ def _request_stop(backend: SandboxBackend, directory: str, reason: str) -> None:
 
 def _poll(backend: SandboxBackend, directory: str, offset: int, relay: str = '') -> dict:
     """Read the run's state and output from *offset*, and run *relay*, the host relay's part
-    of the poll (:meth:`~deepgym.cli_relay.Forwarder.part`): what it prints is ``relay``.
+    of the poll (:meth:`~deepgym.cli_relay.Forwarder.part`): what it prints is ``relay``. A
+    poll with that part, which can run twice, is sent again if the sandbox provider loses it
+    (see :func:`~deepgym.cli_relay_retry.again`).
 
     Raises:
         ValueError: If what came back is not what :data:`_POLL` and *relay* print: a line of
@@ -642,7 +646,8 @@ def _poll(backend: SandboxBackend, directory: str, offset: int, relay: str = '')
             in the sandbox (a python3 replaced, say) or a provider that garbled it makes that.
     """
     command = f'python3 -I -c {shlex.quote(_POLL + relay)} {shlex.quote(directory)} {offset}'
-    state, *part = _checked(backend, command).splitlines()
+    poll = functools.partial(_checked, backend, command)
+    state, *part = (again('the poll', poll) if relay else poll()).splitlines()
     read = whole_characters(read_json(state), state)  # a status text can hold half a character
     if not (isinstance(read, dict) and read.keys() == _PACKET and isinstance(read['data'], str)):
         raise ValueError('A CLI supervisor poll printed no packet')

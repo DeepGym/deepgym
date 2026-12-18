@@ -10,9 +10,10 @@ from itertools import count
 
 import pytest
 
-from deepgym import cli_runtime
+from deepgym import cli_relay_retry, cli_runtime
 from deepgym.agents.base import Budget
 from deepgym.agents.cli import ClaudeCodeAgent
+from deepgym.cli_relay_exchange import _READ
 from deepgym.exceptions import SandboxUnreachableError
 from deepgym.models import Action
 from deepgym.sandboxes import ExecResult
@@ -76,7 +77,7 @@ class _ReadFails(_Recorded):
         self.read = threading.Event()
 
     def exec(self, command: str, **options: object) -> ExecResult:
-        if 'os.unlink(path)' in command:
+        if _READ in command:
             self.read.set()
             if isinstance(self.failure, Exception):
                 raise self.failure
@@ -95,6 +96,7 @@ def test_a_relay_that_fails_in_the_sandbox_ends_the_run(
     # The agent's own processes can make the sandbox fail the relay, so that is scored, as in
     # key mode; only the provider failing is no verdict. Either way the run ends, never hangs.
     monkeypatch.setenv('CLAUDE_CODE_OAUTH_TOKEN', SECRET)
+    monkeypatch.setattr(cli_relay_retry, 'RETRY_S', 0)  # the provider fails it throughout
     sandbox = _ReadFails(failure)
     session = _session(sandbox)
     running = {'data': '', 'status': None, 'alive': True, 'started': True}

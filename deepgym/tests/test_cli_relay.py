@@ -4,14 +4,14 @@ and the host's forwarder, between a CLI that is a raw socket and a stand-in mode
 import json
 import socket
 import socketserver
+import struct
 import threading
 import time
-from pathlib import Path
 
 import httpx
 import pytest
 
-from deepgym import _cli_relay_worker, cli_host_login, cli_relay, cli_runtime
+from deepgym import _cli_relay_worker, cli_host_login
 from deepgym.cli_host_login import HostRelay
 from deepgym.cli_relay import Forwarder
 from tests.cli_relay_stand_ins import (
@@ -25,7 +25,7 @@ from tests.cli_relay_stand_ins import (
     running_relay,
     unreachable_url,
 )
-from tests.test_cli_runtime import _eventually, _Shell
+from tests.test_cli_runtime import _eventually
 
 
 def test_a_call_reaches_the_model_api_as_the_cli_sent_it_with_the_host_key(tmp_path, serve) -> None:
@@ -195,6 +195,28 @@ def test_a_model_api_it_cannot_reach_is_a_502_for_the_caller_alone(tmp_path, cap
     assert 'ConnectError' in caplog.text
 
 
+def test_a_call_the_model_api_drops_before_answering_is_a_502_the_cli_can_send_again(
+    tmp_path, serve, caplog
+) -> None:
+    # A proxy on the host's side resets the connection before any byte of the response.
+    answer_second = json_answer()
+
+    def respond(handler: socketserver.StreamRequestHandler) -> None:
+        if len(upstream.requests) > 1:
+            return answer_second(handler)
+        reset = struct.pack('ii', 1, 0)  # closing sends a reset
+        handler.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, reset)
+        handler.connection.close()
+
+    upstream = serve(respond)
+    sandbox = Local()
+    with running_relay(upstream.url, tmp_path, sandbox) as (port, _):
+        dropped, again = exchange(port, SENT), exchange(port, SENT)
+    assert dropped.startswith(b'HTTP/1.1 502 Bad Gateway\r\n')  # as the API's own, sent again
+    assert 'no answer from the model API' in dropped.decode() and 'ReadError' in caplog.text
+    assert again.startswith(b'HTTP/1.1 200 OK') and sandbox.ended is None
+
+
 def test_a_response_that_breaks_off_breaks_off_for_the_caller(tmp_path, serve, caplog) -> None:
     def respond(handler: socketserver.StreamRequestHandler) -> None:
         handler.wfile.write(b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n')
@@ -250,41 +272,6 @@ def test_closing_stops_a_response_still_on_its_way(tmp_path, serve) -> None:
             began = time.monotonic()
             forwarder.close()
             assert time.monotonic() - began < 10
-
-
-def _relay_poll(folder: Path, room: int, budget: int, swept: tuple[str, ...] = ()) -> dict:
-    """What the relay's part of a poll of the run in *folder* answers."""
-    part = cli_relay._polling(room, budget, list(swept))
-    return cli_runtime._poll(_Shell(), str(folder), 0, part)['relay']
-
-
-def test_a_poll_claims_only_what_the_host_has_room_for(tmp_path) -> None:
-    relay = tmp_path / 'relay'
-    relay.mkdir()
-    for number, size in ((0, 10), (1, 10), (2, 50)):
-        (relay / f'{number}.request').write_bytes(b'x' * size)
-    (relay / '3.refused').write_text('{"request": "GET / HTTP/1.1"}')
-    # Room for one: the next waits, and the run records that one had to.
-    found = _relay_poll(tmp_path, 1, 1000)
-    assert found['claimed'] == [['0', 10]] and found['full']
-    assert found['refused'] == ['{"request": "GET / HTTP/1.1"}']
-    # Bytes left for one of 10 but not the 50 after it, which waits and holds back the rest.
-    found = _relay_poll(tmp_path, 5, 25)
-    assert found['claimed'] == [['1', 10]] and found['full']
-    assert sorted(path.name for path in relay.iterdir()) == ['0.taken', '1.taken', '2.request']
-    found = _relay_poll(tmp_path, 5, 50)
-    assert found['claimed'] == [['2', 50]] and not found['full']
-
-
-def test_a_poll_names_what_the_sandbox_side_marked_and_sweeps_what_is_done(tmp_path) -> None:
-    relay = tmp_path / 'relay'
-    relay.mkdir()
-    for name in ('4.gone', '4.2', '4.3', '5.failed', '6.0'):
-        (relay / name).write_bytes(b'')
-    found = _relay_poll(tmp_path, 0, 0)
-    assert (found['gone'], found['failed']) == (['4'], ['5'])
-    _relay_poll(tmp_path, 0, 0, swept=('4',))  # the frames its CLI left unread go too
-    assert sorted(path.name for path in relay.iterdir()) == ['5.failed', '6.0']
 
 
 def test_a_request_the_agent_holds_open_is_answered_408_and_logged(

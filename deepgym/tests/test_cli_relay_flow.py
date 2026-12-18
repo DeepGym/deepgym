@@ -13,11 +13,12 @@ import tracemalloc
 
 import pytest
 
-from deepgym import _cli_relay_worker, cli_relay_exchange
+from deepgym import _cli_relay_worker, cli_relay_retry
 from deepgym._cli_relay_worker import handler
 from deepgym.cli_host_login import HostRelay
 from deepgym.cli_relay import MAX_IN_FLIGHT, Forwarder
-from deepgym.cli_relay_exchange import Exchange
+from deepgym.cli_relay_exchange import _READ, Exchange
+from deepgym.cli_relay_upstream import Upstream
 from deepgym.exceptions import SandboxUnreachableError, is_infrastructure_failure
 from deepgym.sandboxes import ExecResult
 from tests.cli_relay_stand_ins import (
@@ -42,7 +43,7 @@ class _ReadFails(Local):
         self.failure = failure
 
     def exec_trusted(self, command: str, timeout: int) -> ExecResult:
-        if 'os.unlink(path)' in command:  # the read of one claimed request
+        if _READ in command:  # the read of one claimed request
             if self.failure is not None:
                 raise self.failure
             return ExecResult(1, 'MemoryError')
@@ -67,9 +68,12 @@ class _UploadFails(Disk):
     ],
     ids=['read-fails-in-the-sandbox', 'provider-unreachable'],
 )
-def test_a_request_the_host_cannot_read_ends_the_run(tmp_path, serve, sandbox, verdict) -> None:
+def test_a_request_the_host_cannot_read_ends_the_run(
+    tmp_path, serve, monkeypatch, sandbox, verdict
+) -> None:
     # Never an answer the CLI could read as the model API's failure, and never a wait for
-    # ever: the run ends, scored unless the sandbox provider's transport failed.
+    # ever: the run ends, scored unless the sandbox provider's transport failed throughout.
+    monkeypatch.setattr(cli_relay_retry, 'RETRY_S', 1)
     upstream = serve(json_answer())
     with running_relay(upstream.url, tmp_path, sandbox) as (port, _):
         with socket.create_connection(('127.0.0.1', port), timeout=60) as cli:
@@ -96,11 +100,30 @@ def test_a_frame_that_failed_keeps_its_place(tmp_path) -> None:
     sandbox._sandbox = _UploadFails()
     (tmp_path / 'relay').mkdir()
     relay = HostRelay('anthropic', 'http://127.0.0.1:1', {'x-api-key': HOST_KEY}, {}, (), None)
-    one = Exchange('0', 1, sandbox, str(tmp_path), relay, None, threading.Event())
+    one = Exchange('0', 1, sandbox, str(tmp_path), relay, Upstream(relay), threading.Event())
     with pytest.raises(OSError, match='No space'):
         one._send(b'H', b'{}')
     one._send(b'H', b'{}')
     assert [path.name for path in (tmp_path / 'relay').iterdir()] == ['0.0']
+
+
+def test_a_frame_that_fails_once_its_request_is_stopped_ends_no_run(tmp_path) -> None:
+    # The run ended, or the CLI hung up, while the frame was on its way: its failure is moot.
+    ending = threading.Event()
+
+    class Stopping(_UploadFails):
+        def upload(self, content: bytes, path: str) -> None:
+            ending.set()
+            super().upload(content, path)
+
+    sandbox = Local()
+    sandbox._sandbox = Stopping()
+    (tmp_path / 'relay').mkdir()
+    head = {'method': 'GET', 'target': '/', 'headers': []}  # refused here: a frame goes back
+    (tmp_path / 'relay' / '0.taken').write_bytes(json.dumps(head).encode() + b'\n')
+    relay = HostRelay('anthropic', 'http://127.0.0.1:1', {'x-api-key': HOST_KEY}, {}, (), None)
+    Exchange('0', 1, sandbox, str(tmp_path), relay, Upstream(relay), ending).run(lambda: None)
+    assert sandbox._sandbox.kinds == [b'!']  # tried once, never sent again
 
 
 def test_a_request_the_sandbox_cannot_hold_ends_the_run_scored(tmp_path, serve, monkeypatch):
@@ -146,7 +169,7 @@ def test_requests_in_flight_hold_their_place_and_bytes_until_they_end(tmp_path) 
 
     class Held(Local):
         def exec_trusted(self, command: str, timeout: int) -> ExecResult:
-            if 'os.unlink(path)' in command:  # read once released: a request the host refuses
+            if _READ in command:  # read once released: a request the host refuses
                 released.wait(30)
                 head = json.dumps({'method': 'GET', 'target': '/', 'headers': []}).encode()
                 return ExecResult(0, base64.b64encode(head + b'\n').decode())
@@ -218,7 +241,7 @@ def test_a_frame_whose_upload_failed_in_transport_is_sent_again_at_its_place(
     tmp_path, serve, monkeypatch
 ) -> None:
     # A sandbox provider's file call drops now and then; that alone ends no run.
-    monkeypatch.setattr(cli_relay_exchange, '_RESEND_WAITS_S', (0.01, 0.01))
+    monkeypatch.setattr(cli_relay_retry, '_FIRST_WAIT_S', 0.01)
     dropped = []
 
     class Flaky(Disk):
@@ -237,10 +260,11 @@ def test_a_frame_whose_upload_failed_in_transport_is_sent_again_at_its_place(
     assert sandbox.ended is None
 
 
-def test_a_frame_that_never_lands_ends_the_run_saying_why_and_after_how_many_resends(
+def test_a_frame_that_never_lands_ends_the_run_saying_why_and_after_how_long(
     tmp_path, serve, monkeypatch
 ) -> None:
-    monkeypatch.setattr(cli_relay_exchange, '_RESEND_WAITS_S', (0.01, 0.01))
+    monkeypatch.setattr(cli_relay_retry, 'RETRY_S', 0.2)
+    monkeypatch.setattr(cli_relay_retry, '_FIRST_WAIT_S', 0.01)
 
     class Down(Disk):
         def upload(self, content: bytes, path: str) -> None:
@@ -254,7 +278,7 @@ def test_a_frame_that_never_lands_ends_the_run_saying_why_and_after_how_many_res
         with socket.create_connection(('127.0.0.1', port), timeout=60) as cli:
             cli.sendall(SENT)
             assert _eventually(lambda: sandbox.ended is not None)
-    assert 'after 2 resends' in str(sandbox.ended)  # the run's error says the bound was hit
+    assert 'up to 0.2 s' in str(sandbox.ended)  # the run's error names the window
     assert 'stand-in transport failure' in str(sandbox.ended)
     assert is_infrastructure_failure(sandbox.ended)  # the provider's transport: no verdict
 

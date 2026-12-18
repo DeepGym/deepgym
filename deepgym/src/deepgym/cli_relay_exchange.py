@@ -10,17 +10,18 @@ import json
 import logging
 import shlex
 import threading
-import time
+from collections.abc import Callable
 from http import HTTPStatus
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 import httpx
 
 from deepgym._cli_relay_worker import DATA, END, FAILED, HEAD, error_body
 from deepgym.cli_host_login import HostRelay
 from deepgym.cli_relay_policy import offline_refusal
+from deepgym.cli_relay_retry import again
 from deepgym.cli_relay_upstream import BrokeOffError, Upstream, arrived, head_of, shut
-from deepgym.exceptions import SandboxError, is_infrastructure_failure
+from deepgym.exceptions import SandboxError
 
 if TYPE_CHECKING:
     from deepgym.session import SandboxBackend
@@ -29,15 +30,14 @@ logger = logging.getLogger(__name__)
 # Reading one request out of the sandbox: one at the model API's size limit over a slow link
 # takes minutes, far longer than a CLI waits for an answer.
 _READ_TIMEOUT_S = 3600
-# A sandbox provider's file call fails in transport now and then (E2B's did once in a live run,
-# 2026-12-05). A frame whose upload failed so is sent again at its own place after each of these
-# waits, about 8 s in all; past them the run ends, with no verdict (see deepgym.cli_relay).
-_RESEND_WAITS_S = (0.5, 1, 2, 4)
-# Reads one claimed request out of the sandbox and deletes it.
+# Reads one claimed request out of the sandbox. It leaves the file, so it can run twice: the
+# host's next poll deletes it (see deepgym.cli_relay).
 _READ = (
-    'import base64, os, sys; path = sys.argv[1]; data = open(path, "rb").read(); '
-    'os.unlink(path); sys.stdout.write(base64.b64encode(data).decode())'
+    'import base64, sys; data = open(sys.argv[1], "rb").read(); '
+    'sys.stdout.write(base64.b64encode(data).decode())'
 )
+
+_T = TypeVar('_T')
 
 
 class _StoppedError(Exception):
@@ -77,8 +77,9 @@ class Exchange:
         self._response: httpx.Response | None = None
         self._lock = threading.Lock()
 
-    def run(self) -> None:
-        """Take the request from the sandbox to the model API and its response back.
+    def run(self, read: Callable[[], None]) -> None:
+        """Take the request from the sandbox to the model API and its response back, calling
+        *read* once the host holds the request: its file in the sandbox can go then.
 
         Raises:
             Exception: Whatever failed on the sandbox's side (reading the request, writing a
@@ -86,7 +87,7 @@ class Exchange:
                 docstring of :mod:`deepgym.cli_relay`), and a request stopped is no failure.
         """
         try:
-            self._relay_one()
+            self._relay_one(read)
         except _StoppedError:
             pass
 
@@ -97,8 +98,10 @@ class Exchange:
             if self._response is not None:
                 shut(self._response)
 
-    def _relay_one(self) -> None:
-        line, _, body = self._read().partition(b'\n')
+    def _relay_one(self, read: Callable[[], None]) -> None:
+        request = self._read()
+        read()
+        line, _, body = request.partition(b'\n')
         head = json.loads(line)
         # Checked again here, whatever the sandbox side let through: the host alone decides
         # what leaves it, and its base URL plus one of these paths can reach nothing else.
@@ -160,28 +163,33 @@ class Exchange:
         return self.gone or self._ending.is_set()
 
     def _send(self, kind: bytes, payload: bytes = b'') -> None:
-        """Write one frame of the response for the sandbox side to pass on."""
-        if self._stopped():
-            raise _StoppedError
+        """Write one frame of the response for the sandbox side to pass on; one whose upload
+        the sandbox provider lost is written again at its place."""
         frame = kind + len(payload).to_bytes(8, 'big') + payload
         path = f'{self._directory}/relay/{self.number}.{self._frames}'
-        for wait in (*_RESEND_WAITS_S, None):
+        self._again(f'frame {self._frames}', lambda: self._backend._sandbox.upload(frame, path))
+        self._frames += 1  # only once it landed: a frame that failed keeps its place
+
+    def _again(self, what: str, call: Callable[[], _T]) -> _T:
+        """Return what *call*, the sandbox call named *what*, returns, sent again while the
+        sandbox provider loses it (see :func:`~deepgym.cli_relay_retry.again`).
+
+        Raises:
+            _StoppedError: Once the request is stopped: nothing more is sent, and a send that
+                failed then is no failure.
+        """
+
+        def send() -> _T:
+            if self._stopped():
+                raise _StoppedError
             try:
-                self._backend._sandbox.upload(frame, path)
-                break
-            except Exception as exc:  # sent again at its place only when the transport failed
+                return call()
+            except Exception:
                 if self._stopped():
                     raise _StoppedError from None
-                if not is_infrastructure_failure(exc):
-                    raise
-                if wait is None:  # the bound ran out: the run records it, with the cause
-                    raise SandboxError(
-                        f'A response frame did not land after {len(_RESEND_WAITS_S)} resends '
-                        f'in {sum(_RESEND_WAITS_S):g} s: {self._api.redacted(exc)}'
-                    ) from exc
-                logger.warning('The relay sends a frame again: %s', self._api.redacted(exc))
-                time.sleep(wait)
-        self._frames += 1  # only once it landed: a frame that failed keeps its place
+                raise
+
+        return again(f'{what} of request {self.number}', send, self._api.redacted)
 
     def _answer(self, status: int, message: str) -> None:
         """Answer the request with *status* and an error body, as the sandbox side answers."""
@@ -193,11 +201,11 @@ class Exchange:
         self._send(END)
 
     def _read(self) -> bytes:
-        """The request the poll claimed: read out of the sandbox, which no longer holds it."""
+        """The request the poll claimed, read out of the sandbox, which keeps it until the
+        host's next poll (see :meth:`run`)."""
         path = shlex.quote(f'{self._directory}/relay/{self.number}.taken')
-        read = self._backend.exec_trusted(
-            f'python3 -I -c {shlex.quote(_READ)} {path}', _READ_TIMEOUT_S
-        )
+        command = f'python3 -I -c {shlex.quote(_READ)} {path}'
+        read = self._again('the read', lambda: self._backend.exec_trusted(command, _READ_TIMEOUT_S))
         if read.exit_code:
             raise SandboxError(f'Could not read a relayed request: {read.output}')
         return base64.b64decode(read.output)

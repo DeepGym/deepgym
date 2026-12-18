@@ -20,6 +20,12 @@ judged 0, since its own processes (a full disk, say) may be why. The one excepti
 the sandbox cannot hold before any model call went out, on the policy's first action in a fresh
 session: nothing the policy did can be why, so that is no verdict, as a supervisor that cannot
 start its CLI then is (:func:`deepgym.cli_runtime.execute_cli`).
+
+Each call the relay makes in the sandbox does the same when it runs twice: a poll claims again
+what a poll whose answer was lost claimed, a request is read without being deleted (the next poll
+deletes it), and a frame is written whole at its own place. So one the sandbox provider lost in
+transport is sent again, for a while (:func:`~deepgym.cli_relay_retry.again`), before its failure
+ends the run.
 """
 
 from __future__ import annotations
@@ -32,10 +38,9 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel
-
 from deepgym.cli_host_login import HostRelay
 from deepgym.cli_relay_exchange import Exchange
+from deepgym.cli_relay_poll import polling
 from deepgym.cli_relay_upstream import Upstream
 from deepgym.exceptions import SandboxError, SandboxUnreachableError
 from deepgym.redaction import redactor
@@ -55,65 +60,6 @@ endpoint. Past it requests wait in the sandbox, and the run records that it was 
 # How long closing waits for a forward still writing to the sandbox. A write takes about a
 # second; past this the run's teardown goes on and the late write is logged.
 _CLOSE_WAIT_S = 30
-# The relay's part of a poll, run in the sandbox (see Forwarder.part). It deletes what is left of
-# the requests the host is done with, claims waiting requests in order while the host has room
-# for their number and bytes, and passes up to 64 KiB of refusal records (the rest on later
-# polls). It names the requests whose CLI hung up (.gone) and those the sandbox could not hold
-# (.failed), and whether a request had to wait for room.
-_PART = """
-import json, sys
-from pathlib import Path
-
-
-def _relay_poll(folder, room, budget, swept):
-    answer = {'claimed': [], 'refused': [], 'gone': [], 'failed': [], 'full': False}
-    if not folder.is_dir():
-        return answer
-    number = lambda path: path.name.split('.')[0]
-    in_order = lambda pattern: sorted(folder.glob(pattern), key=lambda path: int(number(path)))
-    for path in folder.iterdir():
-        if number(path) in swept:
-            path.unlink(missing_ok=True)
-    size = 0
-    for path in in_order('*.request'):
-        length = path.stat().st_size
-        if len(answer['claimed']) == room or size + length > budget:
-            answer['full'] = True
-            break
-        path.rename(path.with_suffix('.taken'))
-        answer['claimed'].append([number(path), length])
-        size += length
-    spent = 0
-    for path in in_order('*.refused'):
-        record = path.read_text()
-        if answer['refused'] and spent + len(record) > 65536:
-            break
-        answer['refused'].append(record)
-        spent += len(record)
-        path.unlink()
-    answer['gone'] = [number(path) for path in folder.glob('*.gone')]
-    answer['failed'] = [number(path) for path in folder.glob('*.failed')]
-    return answer
-"""
-
-
-class _Answer(BaseModel):
-    """What the relay's part of a poll prints (:data:`_PART`), for :meth:`Forwarder.take`."""
-
-    claimed: list[tuple[str, int]]
-    refused: list[str]
-    gone: list[str]
-    failed: list[str]
-    full: bool
-
-
-def read_answer(line: str) -> dict:
-    """Read the line the relay's part of a poll printed (see :meth:`Forwarder.part`).
-
-    Raises:
-        ValueError: If it is not of that part's shape.
-    """
-    return _Answer.model_validate_json(line).model_dump(mode='json')
 
 
 def check_relayed(relay: HostRelay, provider: str, argv: tuple[str, ...]) -> None:
@@ -169,6 +115,7 @@ class Forwarder:
         self._exchanges: dict[str, Exchange] = {}
         self._threads: list[threading.Thread] = []
         self._sweep: set[str] = set()
+        self._read: set[str] = set()  # requests whose file in the sandbox the next poll deletes
         self._failure: BaseException | None = None
         self._first_action = first_action
         self._claimed = False
@@ -194,11 +141,13 @@ class Forwarder:
     def part(self) -> str:
         """The relay's part of the run's next poll: Python that runs after the poll in the same
         process, on the run's folder (its first argument), and prints one more line of JSON,
-        for :meth:`take`."""
+        for :meth:`take`. Run twice, it does the same (see :mod:`deepgym.cli_relay_poll`)."""
         room, budget = self.room()
         with self._lock:
             swept, self._sweep = sorted(self._sweep), set()
-        return _polling(room, budget, swept)
+            read, self._read = sorted(self._read), set()
+            held = sorted(self._exchanges)
+        return polling(room, budget, swept, read, held)
 
     def take(self, answer: dict) -> None:
         """Start forwarding each request the poll claimed, log each one the sandbox refused,
@@ -208,12 +157,13 @@ class Forwarder:
             SandboxError: If the relay's side of the sandbox failed, which ends the run (see
                 the module's docstring), from that failure.
         """
-        for record in answer['refused']:
+        for _, record in answer['refused']:
             logger.warning('The relay refused a request: %s', record)
         if answer['full'] and not self.full:
             logger.warning('The relay has %d requests in flight; others wait', MAX_IN_FLIGHT)
         self.full = self.full or answer['full']
         with self._lock:
+            self._sweep.update(number for number, _ in answer['refused'])  # logged once
             if answer['failed'] and self._failure is None:
                 # Before any model call went out on the policy's first action, nothing the
                 # policy did can have filled the sandbox: no verdict.
@@ -263,10 +213,12 @@ class Forwarder:
             if thread.is_alive():
                 logger.warning('A relayed response was still being written after the run')
         if self._failure is None:
-            command = f'python3 -I -c {shlex.quote(_polling(0, 0, []))} {self._directory}'
+            with self._lock:  # refusals logged already go first
+                last = polling(0, 0, sorted(self._sweep), [], [])
+            command = f'python3 -I -c {shlex.quote(last)} {self._directory}'
             try:
                 done = self._backend.exec_trusted(command, 30)
-                for record in json.loads(done.output)['refused'] if not done.exit_code else ():
+                for _, record in json.loads(done.output)['refused'] if not done.exit_code else ():
                     logger.warning('The relay refused a request: %s', record)
             except Exception as exc:  # the run is over; the log lines were all this was for
                 logger.warning('The relay could not read its last refusals: %s', type(exc).__name__)
@@ -274,7 +226,7 @@ class Forwarder:
 
     def _forward(self, exchange: Exchange) -> None:
         try:
-            exchange.run()
+            exchange.run(lambda: self._done_reading(exchange.number))
         except Exception as exc:  # on the sandbox's side: the run ends at its next poll
             logger.warning(
                 'The relay failed on its side of the sandbox: %s', self._api.redacted(exc)
@@ -282,14 +234,12 @@ class Forwarder:
             with self._lock:
                 self._failure = self._failure or exc
         finally:
+            # In the same step as it stops being held: no later poll claims it again.
             with self._lock:
                 del self._exchanges[exchange.number]
-                if exchange.gone:
-                    self._sweep.add(exchange.number)
+                (self._sweep if exchange.gone else self._read).add(exchange.number)
 
-
-def _polling(room: int, budget: int, swept: list[str]) -> str:
-    """The relay's part of a poll, for *room* more requests of *budget* bytes, deleting what is
-    left of the requests numbered *swept*."""
-    call = f"_relay_poll(Path(sys.argv[1]) / 'relay', {room}, {budget}, {swept!r})"
-    return f'{_PART}\nprint(json.dumps({call}))\n'
+    def _done_reading(self, number: str) -> None:
+        """Have the next poll delete request *number*'s file: the host holds the request."""
+        with self._lock:
+            self._read.add(number)

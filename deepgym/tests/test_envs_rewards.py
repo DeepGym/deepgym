@@ -223,14 +223,24 @@ print(len(kept))
 """
 
 
-def test_data_pipeline_rejects_corrupted_records(dg: DeepGym) -> None:
+@pytest.mark.parametrize(
+    ('old', 'new'),
+    [
+        (
+            'writer.writerows(kept)',
+            "writer.writerows([name, '999', 'Invented'] for name, *_ in kept)",
+        ),
+        ('> 30', '>= 30'),  # keeps the row aged 30
+        # The same records with their columns reversed: age stays in the middle.
+        ('list(csv.reader(handle))', '[row[::-1] for row in csv.reader(handle)]'),
+    ],
+    ids=['corrupted-records', 'keeps-age-30', 'reordered-columns'],
+)
+def test_data_pipeline_rejects_a_wrong_output(dg: DeepGym, old: str, new: str) -> None:
     env = load_environment('data_pipeline')
-    corrupted = _FILTER.replace(
-        'writer.writerows(kept)', "writer.writerows([name, '999', 'Invented'] for name, *_ in kept)"
-    )
 
     correct = dg.run(env, _FILTER)
-    wrong = dg.run(env, corrupted)
+    wrong = dg.run(env, _FILTER.replace(old, new))
 
     assert correct.score == 1.0, correct.output
     assert correct.passed is True

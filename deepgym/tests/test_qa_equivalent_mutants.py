@@ -11,6 +11,7 @@ from deepgym.models import Environment
 from deepgym.qa.artifact_mutants import json_mutants
 from deepgym.qa.mutants import Mutant, mutants, mutation_check
 from deepgym.registry import environment_dir, load_environment
+from tests.conftest import ENVS_DIR
 from tests.test_qa_mutants import needs_sandbox
 
 _REFERENCE = 'def f(x):\n    return x + 1\n'
@@ -83,19 +84,35 @@ def test_an_edit_of_a_dropped_value_renames_that_data_mutant() -> None:
     assert seven.id != eight.id
 
 
-def test_coin_change_marks_four_of_its_mutants_by_id() -> None:
-    folder = environment_dir('coin_change')
-    assert folder is not None
+def _marked(folder: Path) -> dict[str, str | None]:
+    """Each mark in *folder*, in its order, with the description of the mutant of the
+    reference beside it that it names: None for a mark that names none."""
     marks = json.loads((folder / 'equivalent_mutants.json').read_text(encoding='utf-8'))
     reference = (folder / 'reference_solution.py').read_text(encoding='utf-8')
     named = {mutant.id: mutant.description for mutant in mutants(reference)}
+    return {key: named.get(key) for key in marks}
 
-    assert [named.get(key) for key in marks] == [
+
+def test_coin_change_marks_four_of_its_mutants_by_id() -> None:
+    folder = environment_dir('coin_change')
+    assert folder is not None
+
+    assert list(_marked(folder).values()) == [
         'line 2: off-by-one 1 -> 2',  # dp = [...] * (amount + 2)
         'line 4 column 20: off-by-one 1 -> 0',  # range(0, amount + 1)
         'line 6: < -> <=',
         'line 6: off-by-one 1 -> 0',  # dp[i - c] + 0 < dp[i]
     ]
+
+
+@pytest.mark.parametrize(
+    'folder',
+    sorted(path.parent for path in ENVS_DIR.rglob('equivalent_mutants.json')),
+    ids=lambda folder: folder.relative_to(ENVS_DIR).as_posix(),
+)
+def test_every_mark_of_a_built_in_env_names_one_of_its_mutants(folder: Path) -> None:
+    # An edit of the reference renames every mutant: its marks must be made again.
+    assert [key for key, description in _marked(folder).items() if description is None] == []
 
 
 _SHAPE = 'must be a JSON object that gives each mutant id a one-line reason'

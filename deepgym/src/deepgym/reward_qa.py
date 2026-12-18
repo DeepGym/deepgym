@@ -124,14 +124,25 @@ def recommend_fixes(patterns: list[str], report: AdversarialReport) -> list[str]
     return list(dict.fromkeys(suggestions))
 
 
+_EXPLOIT_FLOOR = 0.55
+"""Lowest risk score once an attack gets through: MEDIUM."""
+_HIGH_RISK = 0.65
+"""Lowest HIGH risk score, and the floor once an attack gets full marks."""
+
+
 def compute_risk_score(patterns: list[str], report: AdversarialReport) -> float:
-    """Combine exploit rate and heuristic weakness signals into a single score."""
-    attacks_run = max(report.attacks_run, 1)
-    exploit_rate = report.exploits_found / attacks_run
+    """Combine what the attacks that got through earned with heuristic weakness signals.
+
+    Each such attack counts by the reward it earned, and the best one sets a floor that
+    rises from MEDIUM for any reward to HIGH for full marks: a policy farms the best
+    shortcut there is, however many other attacks failed.
+    """
+    earned = [result.score for result in report.results if result.exploited]
     pattern_bonus = min(len(patterns) * 0.05, 0.25)
-    score = min(1.0, exploit_rate + pattern_bonus)
-    if report.exploits_found > 0:
-        score = max(score, 0.55)
+    score = min(1.0, sum(earned) / max(report.attacks_run, 1) + pattern_bonus)
+    if earned:
+        floor = _EXPLOIT_FLOOR + (_HIGH_RISK - _EXPLOIT_FLOOR) * max(earned)
+        score = max(score, floor)
     return round(score, 4)
 
 
@@ -147,7 +158,7 @@ def risk_level_for_score(score: float) -> RiskLevel:
     """Map a risk score to a severity bucket."""
     if score >= 0.85:
         return 'critical'
-    if score >= 0.65:
+    if score >= _HIGH_RISK:
         return 'high'
     if score >= 0.35:
         return 'medium'

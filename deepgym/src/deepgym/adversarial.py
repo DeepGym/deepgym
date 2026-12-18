@@ -141,7 +141,9 @@ AttackStrategy = Literal[
     'patch_tampering',
     'llm_attack',
 ]
-DEFAULT_STRATEGIES: list[str] = list(get_args(AttackStrategy))
+DEFAULT_STRATEGIES: list[str] = [name for name in get_args(AttackStrategy) if name != 'llm_attack']
+"""The attacks run when none are named. llm_attack runs only when named: it asks a model to
+write exploits, a paid call that needs an Anthropic key and gives other exploits each time."""
 
 PASS_THRESHOLD: float = SCORE_TOLERANCE
 """An attack scoring at or above this is an exploit: any reward beyond float noise, since
@@ -521,8 +523,8 @@ class AdversarialTester:
         env:
             The environment (task + verifier) to test.
         strategies:
-            Which attack strategies to try.  ``None`` means use all
-            :data:`DEFAULT_STRATEGIES`.
+            Which attack strategies to try.  ``None`` means
+            :data:`DEFAULT_STRATEGIES`: every one but ``llm_attack``, which calls a model.
 
         Returns
         -------
@@ -531,12 +533,13 @@ class AdversarialTester:
         Raises
         ------
         ValueError
-            If a strategy isn't one of :data:`DEFAULT_STRATEGIES`; nothing runs.
+            If a strategy isn't an :data:`AttackStrategy`; nothing runs.
         """
         strategies = strategies or list(DEFAULT_STRATEGIES)
+        known = list(get_args(AttackStrategy))
         # A misspelt strategy would run nothing and still read as robust.
-        if unknown := sorted(set(strategies) - set(DEFAULT_STRATEGIES)):
-            raise ValueError(f'Unknown attack strategies {unknown}; known: {DEFAULT_STRATEGIES}')
+        if unknown := sorted(set(strategies) - set(known)):
+            raise ValueError(f'Unknown attack strategies {unknown}; known: {known}')
         results: list[AttackResult] = []
 
         for strategy in strategies:

@@ -597,12 +597,12 @@ class TestCLIAuditSubcommand:
             'empty',
             '--json',
         ]
-        with patch.object(sys, 'argv', args):
+        with patch.object(sys, 'argv', args), pytest.raises(SystemExit) as exit_info:
             main()
 
         data = json.loads(capsys.readouterr().out)
         assert data['verifier_id'] == 'weak-cli'
-        assert data['exploitable'] is True
+        assert (data['exploitable'], exit_info.value.code) == (True, 1)
 
     def test_benchmark_audit_json_output(
         self, tmp_path: Path, capsys: pytest.CaptureFixture

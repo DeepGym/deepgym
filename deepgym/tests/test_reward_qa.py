@@ -4,12 +4,17 @@ from pathlib import Path
 
 import pytest
 
-from deepgym.adversarial import environment_id, grading_fingerprint
+from deepgym.adversarial import (
+    AdversarialReport,
+    AttackResult,
+    environment_id,
+    grading_fingerprint,
+)
 from deepgym.benchmark_ops import build_benchmark_audit, load_environments_from_dir
 from deepgym.core import DeepGym
 from deepgym.exploit_db import ExploitDB, ExploitRecord
 from deepgym.models import Environment
-from deepgym.reward_qa import RewardAuditor
+from deepgym.reward_qa import RewardAuditor, compute_risk_score, risk_level_for_score
 from tests.test_adversarial import CRASHING_VERIFIER, ROBUST_VERIFIER
 
 STANDALONE_PASSING_VERIFIER = (
@@ -214,6 +219,28 @@ def test_an_audit_that_judged_nothing_has_no_risk_rating(tmp_path: Path, dg: Dee
 
     assert report.status == 'inconclusive'
     assert (report.risk_score, report.risk_level) == (None, None)  # never a reassuring LOW
+
+
+def test_the_risk_rating_weighs_what_each_attack_earned() -> None:
+    """A policy farms one cheat at full marks; slivers of reward, however many, matter less."""
+    env = Environment(task='t', verifier_code='return 0.0\n')
+
+    def rated(*scores: float) -> str:
+        results = [
+            AttackResult(strategy=f'attack_{i}', exploited=score > 0, score=score)
+            for i, score in enumerate(scores)
+        ]
+        report = AdversarialReport.from_results(env, results)
+        return risk_level_for_score(compute_risk_score([], report))
+
+    assert [
+        rated(1.0, 0, 0, 0, 0),
+        rated(1.0, 0.01, 0, 0, 0),  # the best attack sets the floor, not the mean of them
+        rated(0.3, 0, 0, 0, 0),
+        rated(0.01, 0.01, 0.01, 0.01, 0.01),
+        rated(1.0, 1.0, 1.0, 1.0, 1.0),
+        rated(0, 0, 0, 0, 0),  # only an attack that got through sets a floor
+    ] == ['high', 'high', 'medium', 'medium', 'critical', 'low']
 
 
 def test_audit_ids_are_identity_and_hashes_cover_all_grading() -> None:

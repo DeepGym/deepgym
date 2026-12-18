@@ -63,7 +63,7 @@ and [the QA gate](authoring/qa-gate.md).
 
 | Command | What it does | Main flags |
 |---|---|---|
-| `deepgym audit` | Run the reward-hack attacks against a verifier, locally | `--task`, `--verifier` (required); `--strategies`, `--benchmark`, `--verifier-id`, `--persist`, `--db-path`, `--json` |
+| `deepgym audit` | Run the reward-hack attacks against a verifier, locally, with no model call unless `--strategies` names `llm_attack`; exits 1 when an attack gets through, 2 when some got no verdict | `--task`, `--verifier` (required); `--strategies`, `--benchmark`, `--verifier-id`, `--persist`, `--db-path`, `--json` |
 | `deepgym benchmark-audit` | Check a folder of environments for split leakage and holdouts | `--env-dir` (required); `--benchmark`, `--seed`, `--public-eval-ratio`, `--holdout-ratio`, `--canary-ratio`, `--split ENV=SPLIT`, `--json` |
 
 ## Traces

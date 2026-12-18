@@ -108,7 +108,12 @@ def _build_parser() -> argparse.ArgumentParser:
     create_p.add_argument('--tags', nargs='*', default=[], help='Freeform tags')
 
     # ── audit ─────────────────────────────────────────────────────────
-    audit_p = sub.add_parser('audit', help='Audit a verifier for reward hacking risk')
+    audit_p = sub.add_parser(
+        'audit',
+        help='Audit a verifier for reward hacking risk',
+        description='Exits 0 when no attack got through and every one got a verdict, 1 if one '
+        'got through, 2 if none did but some got no verdict.',
+    )
     audit_p.add_argument('--task', required=True, help='Task description / prompt')
     audit_p.add_argument('--verifier', required=True, help='Path to verifier Python file')
     audit_p.add_argument('--benchmark', default='custom', help='Benchmark label for the audit')
@@ -117,7 +122,7 @@ def _build_parser() -> argparse.ArgumentParser:
         '--strategies',
         nargs='*',
         default=None,
-        help='Subset of adversarial strategies to run',
+        help='Attacks to run (default: all but llm_attack, which calls a model)',
     )
     audit_p.add_argument(
         '--persist',
@@ -686,8 +691,14 @@ def _cmd_audit(args: argparse.Namespace) -> None:
 
     if args.json:
         print(json.dumps(report.model_dump(), indent=2))
-        return
-    _print_verifier_audit(report)
+    else:
+        _print_verifier_audit(report)
+    qa_status: dict[str, QAStatus] = {
+        'robust': 'pass',
+        'exploitable': 'fail',
+        'inconclusive': 'inconclusive',
+    }
+    _exit_for(qa_status[report.status])
 
 
 def _cmd_qa(args: argparse.Namespace) -> None:
@@ -1441,7 +1452,7 @@ def _print_eval_result(result, elapsed: float) -> None:
 
 def _print_verifier_audit(report) -> None:
     print(f'\n{"=" * 50}')
-    print(f'  Verifier Audit: {report.verifier_id}')
+    print(f'  Verifier Audit: {report.verifier_hash}')
     print(f'  Benchmark:      {report.benchmark}')
     print(f'  Status:         {report.status.upper()}')
     if report.risk_score is None:
@@ -1453,6 +1464,18 @@ def _print_verifier_audit(report) -> None:
     print(f'  Attacks:        {report.exploits_found}/{report.attacks_run}')
     print(f'  Stored:         {report.stored}')
     print(f'{"=" * 50}')
+    attacks = report.report.results
+    print('\n  Attacks run:' if attacks else '\n  Attacks run: none')
+    for attack in attacks:
+        outcome = 'no verdict' if attack.inconclusive else f'scored {attack.score:.2f}'
+        print(f'    - {attack.strategy}: {outcome}{", got through" if attack.exploited else ""}')
+    if not any(attack.strategy.startswith('llm_attack') for attack in attacks):
+        print(
+            '  Not run: llm_attack, which asks a model to write exploits (a paid API call).\n'
+            '  Name it in --strategies to run it.'
+        )
+    if not report.exploitable:
+        return  # Then the patterns and advice rest on a text search of the verifier alone.
     if report.patterns:
         print('\n  Patterns:')
         for pattern in report.patterns:

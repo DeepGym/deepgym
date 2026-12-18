@@ -2,7 +2,8 @@
 
 This page covers `deepgym qa`, which checks an environment before you train on it: the
 checks for single-turn and multi-turn environments, your own controls, mutation testing,
-the difficulty probe, statuses and exit codes, and the report it writes.
+the difficulty probe, statuses and exit codes, and the report it writes. It ends with
+`deepgym audit`, which runs only the reward-hack attacks against one verifier.
 
 ```bash
 deepgym qa coin_change two_sum          # or --all
@@ -572,3 +573,30 @@ QA rule either.
 
 To record that a folder passed, see [approvals](approvals.md). From Python, use
 `deepgym.qa.run_qa(target, dg, QAOptions(...))`.
+
+## Auditing one verifier
+
+`deepgym audit` runs the reward-hack attacks alone against one task and verifier:
+
+```bash
+deepgym audit --task two_sum/task.md --verifier two_sum/verifier.py
+```
+
+By default it runs every attack but `llm_attack` and calls no model, whatever keys are
+set. `llm_attack` asks a model to write exploits, a paid call to the Anthropic API that
+needs `ANTHROPIC_API_KEY`. It runs only when `--strategies` names it, as in
+`--strategies empty hardcoded trivial overflow pattern llm_attack`, and without a key it
+gets no verdict. The audit API and `RewardAuditor` from Python have the same default.
+
+The header names the verifier by its own hash, `verifier_hash` in `--json`. Below it,
+each attack that ran is listed with its score, or `no verdict`. Patterns and advice, which
+come from a text search of the verifier, show only when an attack got through.
+
+`Status` is `EXPLOITABLE` when an attack earns reward above float noise, `ROBUST` when
+every attack got a verdict and none did, and `INCONCLUSIVE` otherwise. The command exits
+as `deepgym qa` does: 0 for `ROBUST`, 1 for `EXPLOITABLE` or an error, 2 for
+`INCONCLUSIVE`. `Risk` adds up what the attacks that got through earned, divides it by
+the attacks run, and adds 0.05 per pattern, up to 0.25. Any attack that got through
+raises it to at least 0.55, and one at full marks to at least 0.65. It reads `LOW` below
+0.35, `MEDIUM` from 0.35, `HIGH` from 0.65 and `CRITICAL` from 0.85. An inconclusive
+audit has no risk rating.

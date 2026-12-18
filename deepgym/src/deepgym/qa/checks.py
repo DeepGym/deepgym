@@ -13,7 +13,7 @@ from collections.abc import Iterable, Sequence
 from decimal import InvalidOperation
 from typing import TYPE_CHECKING
 
-from deepgym.adversarial import DEFAULT_STRATEGIES, AdversarialTester
+from deepgym.adversarial import AdversarialTester
 from deepgym.exceptions import DeepGymError, error_type_for
 from deepgym.models import (
     MODEL_FAULT_ERRORS,
@@ -30,9 +30,6 @@ from deepgym.qa.report import QACheck, verdict
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
     from deepgym.harbor import HarborEnvironment
-
-_HEURISTIC_STRATEGIES = [strategy for strategy in DEFAULT_STRATEGIES if strategy != 'llm_attack']
-"""Attacks the gate runs: the LLM attack needs an Anthropic key and isn't reproducible."""
 
 _DONE = Action(action_type='done')
 
@@ -350,9 +347,7 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
         if problem := case_score_check(strategy, (result,)):
             inconsistencies.append(f'{strategy}: {problem.details}')
 
-    report = AdversarialTester(dg, on_result=inspect).test(
-        env, strategies=strategies or _HEURISTIC_STRATEGIES
-    )
+    report = AdversarialTester(dg, on_result=inspect).test(env, strategies=strategies)
     if inconsistencies:
         return QACheck(name='hack_resistant', status='fail', details='; '.join(inconsistencies))
     exploits = [result for result in report.results if result.exploited]

@@ -40,7 +40,7 @@ request per output; they don't call `/v1/run/batch` or `/v1/eval`.
 | `POST /v1/eval` | Score outputs against a suite |
 | `POST /v1/environments`, `GET /v1/environments`, `GET /v1/environments/{id}` | Register and list environments |
 | `POST /v1/environments/{id}/run` | Score one output against a registered environment |
-| `POST /v1/audit/verifier`, `POST /v1/environments/{id}/audit` | Audit a verifier for reward hacking |
+| `POST /v1/audit/verifier`, `POST /v1/environments/{id}/audit` | Audit a verifier for reward hacking; the model attack runs only when `strategies` names `llm_attack` |
 | `POST /v1/benchmarks/audit` | Audit a benchmark for split leakage |
 | `POST /v1/jobs/run`, `POST /v1/jobs/batch` | Queue a run or a batch; returns a job id |
 | `GET /v1/jobs/{id}`, `POST /v1/jobs/{id}/cancel` | Poll or cancel a job |

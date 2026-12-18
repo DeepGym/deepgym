@@ -230,26 +230,40 @@ def _build_parser() -> argparse.ArgumentParser:
     check_p = sub.add_parser(
         'check',
         help='Validate an environment folder and run its reference, empty and stub solutions',
-        description='Exits 0 when every check passes, 1 if any fails, 2 if some are inconclusive.',
+        description='Validate an environment folder, then run its reference twice and an empty '
+        'and a stub solution once. On a Harbor task folder (task.toml), only --mode e2b runs '
+        'anything: it builds the task image, then grades solution/solve.sh, which must score '
+        '1.0, and the empty answer, which must score 0.0, and keeps the logs; other modes only '
+        'load the task. Exits 0 when every check passes, 1 if any fails, 2 if some are '
+        'inconclusive.',
     )
-    check_p.add_argument('path', help='Environment folder')
+    check_p.add_argument('path', help='Environment or Harbor task folder')
     check_p.add_argument(
         '--mode',
         default='local',
         choices=['local', 'daytona', 'auto', *PROVIDERS],
         help='Where verifiers and solutions run (default: local)',
     )
+    check_p.add_argument(
+        '--logs',
+        type=Path,
+        metavar='DIR',
+        help='Harbor task: folder for the build, solve and grade logs '
+        '(default: ~/.deepgym/checks/TASK)',
+    )
 
     # ── harbor ────────────────────────────────────────────────────────
     harbor_p = sub.add_parser('harbor', help='Import Harbor tasks, or export envs as Harbor tasks')
     harbor_sub = harbor_p.add_subparsers(dest='harbor_command', required=True)
-    import_p = harbor_sub.add_parser('import', help='List and validate Harbor tasks')
+    import_p = harbor_sub.add_parser(
+        'import', help='List and parse Harbor tasks; no image is built'
+    )
     import_p.add_argument(
         'source', help='Task or dataset folder, git URL, or Hugging Face dataset (org/name)'
     )
     import_p.add_argument('--limit', type=int, default=None, help='Read at most N tasks')
     import_p.add_argument(
-        '--register', metavar='NAME', default=None, help='Make valid tasks loadable as NAME/TASK'
+        '--register', metavar='NAME', default=None, help='Make parsed tasks loadable as NAME/TASK'
     )
     harbor_export_p = harbor_sub.add_parser(
         'export',
@@ -870,6 +884,11 @@ def _cmd_check(args: argparse.Namespace) -> None:
     if not path.is_dir():
         print(f'Error: {path} is not a directory', file=sys.stderr)
         sys.exit(1)
+    if args.mode == 'e2b' and (path / 'task.toml').is_file():
+        from deepgym.harbor import check_cli
+
+        _exit_for(check_cli.run(path, args.logs))
+        return
     checks = check_env(path, DeepGym(mode=args.mode))
     print(format_checks(checks))
     if warnings := lint_env(path):
@@ -921,8 +940,8 @@ def _cmd_harbor(args: argparse.Namespace) -> None:
 
 
 def _harbor_import(args: argparse.Namespace) -> None:
-    """Print one line per task folder, then a valid task's settings and warnings; register
-    the valid ones if asked; exit 1 if any fail."""
+    """Print one line per task folder, then a parsed task's settings and warnings; register
+    the parsed ones if asked; exit 1 if any fail. No image is built."""
     from deepgym.harbor import check_tasks, dataset_root, register_tasks, task_dirs
     from deepgym.harbor.settings import TaskSettings
 
@@ -946,7 +965,10 @@ def _harbor_import(args: argparse.Namespace) -> None:
         print(f'  ok    {task.name:{width}}  image={image}  solution={solution}')
         for line in TaskSettings.from_task(task).lines():
             print(f'        {line}')
-    print(f'\n{len(valid)} of {len(dirs)} tasks valid')
+    print(
+        f'\n{len(valid)} of {len(dirs)} tasks parsed; no image was built. '
+        'deepgym check TASK_FOLDER --mode e2b builds and grades one.'
+    )
     if args.register and valid:
         registry = register_tasks(args.register, valid)
         print(f'Registered in {registry}: load_environment("{args.register}/{valid[0].name}")')

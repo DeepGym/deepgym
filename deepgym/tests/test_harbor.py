@@ -531,7 +531,7 @@ def test_qa_checks_a_harbor_task_against_its_solve_sh(
 
     checks = {check.name: check for check in report.checks}
     assert report.status == 'inconclusive'
-    assert any('no shortcut check' in check.details for check in report.checks)
+    assert checks['controls'].details.endswith('or validation/canaries/*.sh ran')
     assert checks['hack_resistant'].status == 'skip' and not checks['hack_resistant'].passed
     assert seen == [HarborEnvironment.from_dir(HELLO).reference_solution]
     assert run_qa('fx/hello-built', dg).status == 'skip'
@@ -576,13 +576,13 @@ def test_cli_import_lists_valid_tasks(capsys: pytest.CaptureFixture) -> None:
     out = capsys.readouterr().out
     assert 'ok    hello        image=python:3.12-slim  solution=yes' in out
     assert 'image=environment/Dockerfile' in out
-    assert '2 of 2 tasks valid' in out
+    assert '2 of 2 tasks parsed; no image was built.' in out
 
 
 def test_cli_import_reports_invalid_tasks_and_exits_1(capsys: pytest.CaptureFixture) -> None:
     assert _cli('harbor', 'import', str(FIXTURES), '--limit', '2') == 1
     out = capsys.readouterr().out
-    assert out.count('FAIL') == 2 and '0 of 2 tasks valid' in out
+    assert out.count('FAIL') == 2 and '0 of 2 tasks parsed' in out
 
 
 def test_cli_import_registers_valid_tasks(cache: Path, capsys: pytest.CaptureFixture) -> None:

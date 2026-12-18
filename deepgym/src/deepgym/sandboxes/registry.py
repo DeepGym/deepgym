@@ -141,6 +141,26 @@ def _unresolved(image: str, exc: Exception, mirror: str | None, pinned: bool) ->
     )
 
 
+_NO_PUBLIC_IMAGE = (401, 403, 404)
+"""What a registry answers an anonymous pull of an image it has no public copy of: Docker
+Hub 401 for a repository it does not have or keeps private, GHCR 403, either 404 for a
+missing tag."""
+
+
+def no_public_image(exc: BaseException) -> bool:
+    """Return True if a registry this module reads answered with a status in
+    ``_NO_PUBLIC_IMAGE``, anywhere along *exc*'s ``__cause__`` chain. The task names an
+    image no one can pull, which is the task's to fix, though
+    :func:`~deepgym.exceptions.is_infrastructure_failure` reads a 401 or 403 as our
+    credentials refused."""
+    hosts = {api for api, _, _ in _REGISTRIES.values()}
+    while exc is not None:
+        if isinstance(exc, httpx.HTTPStatusError) and exc.request.url.host in hosts:
+            return exc.response.status_code in _NO_PUBLIC_IMAGE
+        exc = exc.__cause__
+    return False
+
+
 def resolve_image(image: str) -> tuple[str, str | None, str | None]:
     """Pin the image and read its WORKDIR and USER, if the registry is supported.
 

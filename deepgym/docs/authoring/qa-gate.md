@@ -110,8 +110,9 @@ Each single-turn environment must pass:
   (`RepoPatchEnvironment`) get `patch_tampering` attacks instead.
 - `controls` runs the answers you ship. When `hack_resistant` is skipped, the
   environment needs a qualifying shortcut in its own answer format under `controls/must_zero/`.
-  Missing coverage gives `inconclusive: no shortcut check`. In the report that check
-  also has `no_shortcut_control` set to `true` when no `must_zero` control ran at all;
+  Missing coverage gives `inconclusive: no shortcut check`; for a Harbor task the message
+  also names `validation/canaries/*.sh`, where its own controls go (below). In the report
+  that check also has `no_shortcut_control` set to `true` when no `must_zero` control ran at all;
   it is `false` when one ran and could not decide. A failed control fails the gate.
 - `mutants_killed` (with `--mutants`): no mutant of the reference passes or scores full
   marks (see below).

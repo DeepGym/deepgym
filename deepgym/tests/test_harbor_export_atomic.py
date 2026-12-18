@@ -98,7 +98,7 @@ def test_a_killed_export_is_in_no_task_listing(
 
     whole = [str(export_environment(load_environment('two_sum'), out).resolve())]
     assert _cli('harbor', 'import', str(out)) == 0
-    assert '1 of 1 tasks valid' in capsys.readouterr().out
+    assert '1 of 1 tasks parsed' in capsys.readouterr().out
     assert list(resolve_screen_tasks([str(out)])) == whole
     assert list(resolve_screen_tasks(harbor=str(out))) == whole
     with make_client(tmp_path) as client:

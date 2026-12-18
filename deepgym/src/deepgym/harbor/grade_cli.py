@@ -27,13 +27,9 @@ def run(args: argparse.Namespace) -> None:
     notices = sys.stderr if args.json else sys.stdout  # --json keeps stdout pure JSON
     print(f'Using the folder {folder.resolve()}', file=notices)
     gym = GradeGym(args.mode)
-    grades: list[PatchGrade] | None = None
-    try:
-        grades = grade_patches(env, diffs, gym, args.concurrency)
-    finally:
-        cleanup = gym.clean_up()
-        if grades is None:
-            print(*_cleanup_lines(cleanup), sep='\n', file=sys.stderr)
+    grades, cleanup = gym.run_then_clean_up(
+        lambda: grade_patches(env, diffs, gym, args.concurrency)
+    )
     if args.json:
         patches = [grade.model_dump(mode='json') for grade in grades]
         print(json.dumps({'task': env.name, 'patches': patches, **cleanup.model_dump()}, indent=2))
@@ -51,7 +47,7 @@ def _print_text(grades: list[PatchGrade], cleanup: Cleanup) -> None:
     for grade in grades:
         if grade.stderr:
             print(f'\n  Stderr of {grade.patch}:\n{_indent(grade.stderr)}')
-    print('', _table(grades), *_cleanup_lines(cleanup), sep='\n')
+    print('', _table(grades), *cleanup.lines(), sep='\n')
 
 
 def _table(grades: list[PatchGrade]) -> str:
@@ -82,16 +78,3 @@ def _aligned(row: tuple[str, ...], widths: list[int]) -> str:
     """The row's cells padded to *widths*, its last one as it is."""
     cells = [cell.ljust(width) for cell, width in zip(row, widths)]
     return '  '.join([*cells, row[-1]]).rstrip()
-
-
-def _cleanup_lines(cleanup: Cleanup) -> list[str]:
-    lines = [
-        f'\nDeleted sandboxes: {", ".join(cleanup.deleted_sandboxes) or "none"}',
-        f'Deleted templates: {", ".join(cleanup.deleted_templates) or "none"}',
-    ]
-    if cleanup.kept_templates:
-        kept = ', '.join(cleanup.kept_templates)
-        lines.append(f'Kept templates (ready before, other runs may use them): {kept}')
-    if cleanup.not_deleted:
-        lines.append(f'Not deleted (delete them in E2B): {", ".join(cleanup.not_deleted)}')
-    return lines

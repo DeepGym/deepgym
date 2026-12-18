@@ -78,12 +78,13 @@ def check_env(env_dir: Path, dg: DeepGym) -> list[QACheck]:
 
 
 def _harbor_check(env_dir: Path) -> QACheck:
-    """Load a Harbor task folder (task.toml) through its loader; deepgym qa runs it."""
+    """Load a Harbor task folder (task.toml) through its loader; only ``deepgym check
+    --mode e2b`` runs it (see :mod:`deepgym.harbor.task_check`)."""
     try:
         load_environment_dir(env_dir)
     except (ValueError, OSError) as exc:
         return QACheck(name='files', status='fail', details=f'Harbor task does not load: {exc}')
-    details = 'Harbor task (task.toml) loads; deepgym qa runs its reference and checks'
+    details = 'Harbor task (task.toml) loads; nothing ran: --mode e2b builds and grades it'
     return QACheck(name='files', status='pass', details=details)
 
 

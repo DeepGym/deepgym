@@ -1,5 +1,5 @@
-"""Stand-in E2B sandboxes and templates for ``deepgym harbor grade`` tests, and a way to
-run the command."""
+"""Stand-in E2B sandboxes and templates for ``deepgym harbor grade`` and ``deepgym check``
+tests, and a way to run each command."""
 
 from __future__ import annotations
 
@@ -49,12 +49,42 @@ def grade_command(
         name = f'{chr(ord("a") + index)}.diff'
         Path(name).write_bytes(diff)
         argv += ['--patch', name]
-    monkeypatch.setattr(sys, 'argv', [*argv, *options.split()])
+    return _exit_code(monkeypatch, [*argv, *options.split()])
+
+
+def check_command(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *options: str,
+    solution: bool = True,
+    extra: str = '',
+) -> int:
+    """Run ``deepgym check task`` with *options* (``--mode e2b`` unless they name a mode) on
+    :func:`task_env`'s task with *extra*, with a solve.sh if *solution*, HOME being
+    *tmp_path*/home; return its exit code."""
+    task_env(tmp_path, extra)
+    if solution:
+        (tmp_path / 'task' / 'solution').mkdir()
+        (tmp_path / 'task' / 'solution' / 'solve.sh').write_text('echo done > output/answer\n')
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.chdir(tmp_path)
+    mode = [] if '--mode' in options else ['--mode', 'e2b']
+    return _exit_code(monkeypatch, ['deepgym', 'check', 'task', *mode, *options])
+
+
+def _exit_code(monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> int:
+    """Run the CLI with *argv* and return its exit code."""
+    monkeypatch.setattr(sys, 'argv', argv)
     try:
         main()
     except SystemExit as exc:
         return int(exc.code or 0)
     return 0
+
+
+def check_logs(tmp_path: Path) -> Path:
+    """Where :func:`check_command` has the check write its logs by default."""
+    return tmp_path / 'home' / '.deepgym' / 'checks' / 'task'
 
 
 def applied(script: bytes) -> bytes:
@@ -68,8 +98,9 @@ class E2B:
     """E2B for a grade: every sandbox is a fresh fake, booted from the image asked for. Each
     one's image and whether it was given internet are in :attr:`images` and :attr:`internet`.
 
-    An agent script runs :attr:`act` on its sandbox and diff, then exits as git apply would:
-    :attr:`exits` names the code for a diff (None: it outruns its timeout), 0 for any other.
+    An agent script runs :attr:`act` on its sandbox and diff, then prints :attr:`printed` and
+    exits as git apply would: :attr:`exits` names the code for a diff (None: it outruns its
+    timeout), 0 for any other.
     A command that contains a needle of :attr:`codes` exits with its code. Templates and
     snapshots that the client deletes are listed in :attr:`deleted_templates`;
     :attr:`most_open` is the most sandboxes that were open at once.
@@ -80,6 +111,7 @@ class E2B:
         self.exits: dict[bytes, int | None] = {STALE: 1}
         self.codes: dict[str, int] = {}
         self.act: Callable[[FakeSandbox, bytes], None] = lambda box, diff: None
+        self.printed = ''
         self.boxes: list[FakeSandbox] = []
         self.images: list[str | None] = []
         self.internet: list[bool] = []
@@ -112,7 +144,7 @@ class E2B:
                 self.act(box, diff)
                 if (code := self.exits.get(diff, 0)) is None:
                     raise SandboxTimeoutError('command exceeded its timeout')
-                return ExecResult(code, '')
+                return ExecResult(code, self.printed)
             codes = [code for needle, code in self.codes.items() if needle in command]
             return ExecResult(codes[0], result.output) if codes else result
 

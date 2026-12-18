@@ -36,10 +36,12 @@ _FROM = re.compile(r'^[ \t]*FROM[ \t]+(?:--platform=linux/amd64[ \t]+)?(\S+)', r
 
 
 class _Recording(NamedTuple):
-    """The lists a :func:`record_builds` block fills: templates built, then reused."""
+    """The lists a :func:`record_builds` block fills: templates built, then reused, then what
+    E2B printed while it built them."""
 
     built: list[str]
     kept: list[str]
+    logs: list[str]
 
 
 # What record_builds fills in this context, if anything.
@@ -53,13 +55,13 @@ def _build_lock(name: str) -> threading.Lock:
 
 
 @contextmanager
-def record_builds(built: list[str], kept: list[str]) -> Iterator[None]:
+def record_builds(built: list[str], kept: list[str], logs: list[str]) -> Iterator[None]:
     """In the block, in this thread, build each template that is needed under a name of its
     own, which no other run knows, and add the name to *built*, before the build so an
     interrupted one is known too; add each ready template reused to *kept*, as other runs may
-    use it. A caller that must leave nothing behind deletes *built* with
-    :func:`delete_template`."""
-    token = _recording.set(_Recording(built, kept))
+    use it; add the lines E2B printed while building to *logs*, a failed build's too. A caller
+    that must leave nothing behind deletes *built* with :func:`delete_template`."""
+    token = _recording.set(_Recording(built, kept, logs))
     try:
         yield
     finally:
@@ -116,12 +118,20 @@ def _build(
                 on_build_logs=lambda entry: logs.append(entry.message),
             )
         except (BuildException, SandboxException) as exc:
+            if exc.__cause__ is None:
+                # The SDK raises its upload error while it handles the transport's (no
+                # connection, a 503) without chaining it; chained, the reason it failed is
+                # one is_infrastructure_failure can read.
+                exc.__cause__ = exc.__context__
             if reason := refusal(logs):
                 raise IncompatibleTaskError(reason) from exc
             message = f'E2B build requested {resources}: {exc}'
             if _RESOURCE_LIMIT.search(str(exc)):
                 raise IncompatibleTaskError(message) from exc
             raise SandboxError(message) from exc
+        finally:
+            if recording is not None:
+                recording.logs.extend(logs)
     return name
 
 

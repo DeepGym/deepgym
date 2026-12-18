@@ -1,19 +1,27 @@
-"""A DeepGym client that deletes every sandbox and template a patch grade started."""
+"""A DeepGym client that deletes every sandbox and template a patch grade or a task check
+started."""
 
 from __future__ import annotations
 
 import logging
+import sys
 import threading
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
+from typing import TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
 from deepgym.core import DeepGym
 from deepgym.exceptions import DeepGymError
+from deepgym.harbor.agent import AgentRun
 from deepgym.harbor.environment import HarborEnvironment
-from deepgym.models import Environment
+from deepgym.models import Environment, RunResult
 from deepgym.sandboxes import Provider, Sandbox
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar('_T')
 
 Phases = tuple[HarborEnvironment, HarborEnvironment, bool]
 """The agent's and the grader's environments, images resolved, and whether the grader
@@ -38,11 +46,25 @@ class Cleanup(BaseModel):
     not_deleted: list[str]
     """The sandboxes, then the templates and snapshots, that E2B did not delete."""
 
+    def lines(self) -> list[str]:
+        """A blank line, then what was deleted and kept and what was not deleted, one line
+        each, as the commands print them."""
+        lines = [
+            f'\nDeleted sandboxes: {", ".join(self.deleted_sandboxes) or "none"}',
+            f'Deleted templates: {", ".join(self.deleted_templates) or "none"}',
+        ]
+        if self.kept_templates:
+            kept = ', '.join(self.kept_templates)
+            lines.append(f'Kept templates (ready before, other runs may use them): {kept}')
+        if self.not_deleted:
+            lines.append(f'Not deleted (delete them in E2B): {", ".join(self.not_deleted)}')
+        return lines
+
 
 class GradeGym(DeepGym):
     """DeepGym that keeps every sandbox it opens, the templates :meth:`build` builds and the
-    snapshots handed to :meth:`track_snapshot`, and deletes them all in :meth:`clean_up`; a
-    ready template :meth:`build` reuses is kept.
+    snapshots its agent phases take, and deletes them all in :meth:`clean_up`; a ready
+    template :meth:`build` reuses is kept.
 
     After :meth:`stop` it deletes its sandboxes at once and refuses to open more, so an
     interrupted grade ends without waiting for its runs.
@@ -52,10 +74,16 @@ class GradeGym(DeepGym):
         super().__init__(mode=mode)
         self._built: list[str] = []
         self._kept: list[str] = []
+        self._build_log: list[str] = []
         self._snapshots: list[str] = []
         self._sandboxes: list[Sandbox] = []
         self._stopped = False
         self._lock = threading.Lock()
+
+    @property
+    def build_log(self) -> list[str]:
+        """What E2B printed while :meth:`build` built templates, line by line."""
+        return list(self._build_log)
 
     def build(self, env: HarborEnvironment) -> Phases:
         """Resolve *env*'s images as a run does. A ready template is reused and stays; the
@@ -68,8 +96,24 @@ class GradeGym(DeepGym):
         """
         from deepgym.sandboxes.e2b.images import record_builds
 
-        with record_builds(self._built, self._kept):
+        with record_builds(self._built, self._kept, self._build_log):
             return env.phases(self)
+
+    @contextmanager
+    def agent_phase(self, phases: Phases, script: str) -> Iterator[AgentRun | RunResult]:
+        """Run *script* as a run's agent, in a fresh sandbox from *phases*' build, and yield
+        what it left, or the run's result when it ended without a submission. A snapshot it
+        took for the grader lasts until the block ends; :meth:`clean_up` deletes it too.
+        """
+        agent_env, _, snapshot = phases
+        with ExitStack() as snapshots:
+            agent = agent_env.run_agent_phase(
+                self, script, snapshots=snapshots if snapshot else None
+            )
+            if isinstance(agent, AgentRun) and agent.snapshot:
+                with self._lock:
+                    self._snapshots.append(agent.snapshot.template)
+            yield agent
 
     def open_sandbox(self, env: Environment, *, internet: bool = False) -> Sandbox:
         """Open a sandbox as :meth:`DeepGym.open_sandbox` does and keep it for clean-up.
@@ -86,11 +130,6 @@ class GradeGym(DeepGym):
             box.delete()
             self._refuse_if_stopped()
         return box
-
-    def track_snapshot(self, name: str) -> None:
-        """Delete the snapshot *name* in :meth:`clean_up` too, if its run did not."""
-        with self._lock:
-            self._snapshots.append(name)
 
     def stop(self) -> None:
         """Delete every sandbox now and refuse new ones."""
@@ -123,6 +162,17 @@ class GradeGym(DeepGym):
             kept_templates=list(self._kept),
             not_deleted=left,
         )
+
+    def run_then_clean_up(self, work: Callable[[], _T]) -> tuple[_T, Cleanup]:
+        """Return what *work* returns and what :meth:`clean_up` then did. When *work*
+        raises, an error or Ctrl-C, print the clean-up's lines on stderr before the
+        exception goes on, so a command still names what it deleted."""
+        try:
+            done = work()
+        except BaseException:
+            print(*self.clean_up().lines(), sep='\n', file=sys.stderr)
+            raise
+        return done, self.clean_up()
 
     def _refuse_if_stopped(self) -> None:
         if self._stopped:

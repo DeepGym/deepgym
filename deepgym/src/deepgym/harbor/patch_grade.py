@@ -13,7 +13,6 @@ from __future__ import annotations
 import base64
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -109,18 +108,13 @@ def grade_patches(
 
 def _grade_patch(gym: GradeGym, phases: Phases, patch: str, diff: bytes) -> PatchGrade:
     """Apply *diff* in a fresh agent sandbox and grade what it left, as a run would."""
-    agent_env, verifier_env, snapshot = phases
+    _, verifier_env, _ = phases
     start = time.perf_counter()
     applied: bool | None = None  # unknown until the agent phase ends
     try:
-        with ExitStack() as snapshots:
-            agent = agent_env.run_agent_phase(
-                gym, apply_script(diff), snapshots=snapshots if snapshot else None
-            )
+        with gym.agent_phase(phases, apply_script(diff)) as agent:
             if isinstance(agent, RunResult):
                 return _graded(patch, applied, agent)
-            if agent.snapshot:
-                gym.track_snapshot(agent.snapshot.template)
             if agent.exit_code != 0:
                 return _not_applied(patch, agent.exit_code)
             applied = True

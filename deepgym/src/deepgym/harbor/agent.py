@@ -49,6 +49,9 @@ class AgentRun(NamedTuple):
     snapshot: Snapshot | None = None
     """A temporary E2B snapshot and its stopped session, in place of the archive."""
 
+    output: str = ''
+    """What the script printed, stdout and stderr together; empty when its timeout stopped it."""
+
 
 def agent_backend(
     sandbox: Sandbox, task: HarborTask, conditions: HarborConditions, *, isolate_processes: bool
@@ -161,18 +164,18 @@ def run_agent(
         phase = 'agent'
         try:
             try:
-                exit_code = backend.exec(
-                    f'bash {_SCRIPT}', timeout, offline=not conditions.agent_network
-                ).exit_code
+                ran = backend.exec(f'bash {_SCRIPT}', timeout, offline=not conditions.agent_network)
+                exit_code, output = ran.exit_code, ran.output
             except TimeoutError:
-                exit_code = None
+                exit_code, output = None, ''
             acting_s = time.monotonic() - started
             if isolate_processes or snapshots is not None or conditions.process_context == 'vm':
                 backend.stop_agent()
             phase = 'snapshot' if snapshots is not None else 'archive'
             if snapshots is not None:
                 check_snapshot_workdir(backend)
-            return collect_submission(backend, artifacts, exit_code, conditions, snapshots)
+            submission = collect_submission(backend, artifacts, exit_code, conditions, snapshots)
+            return submission._replace(output=output)
         except Exception as exc:
             if acting_s is None:
                 acting_s = time.monotonic() - started

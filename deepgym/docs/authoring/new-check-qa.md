@@ -119,6 +119,12 @@ Once the folder is approved, `deepgym check` also checks the files and the QA ev
 used for approval. Re-run QA and approve again if the approval predates the required
 shortcut checks. See [approvals](approvals.md).
 
+On a Harbor task folder (one with `task.toml`) only `--mode e2b` runs anything. It builds
+the task's image, checks that `solution/solve.sh` scores 1.0 and that the empty answer
+scores 0.0, checks the approval as above, and keeps the build, solve and grade logs (see
+[check a Harbor task](../environments/importers.md#check-a-harbor-task)). Other modes only
+load the task and check the approval.
+
 ## deepgym qa
 
 `deepgym qa` takes environment folders as well as registered names. It runs the reference

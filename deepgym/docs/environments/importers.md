@@ -192,12 +192,14 @@ a fallback.
 
 [Harbor](https://harborframework.com) tasks are folders with `instruction.md`,
 `task.toml`, `tests/test.sh` and an image or `environment/Dockerfile`. Import a dataset
-from a folder, a git URL or a Hugging Face dataset; `--register` makes the valid tasks
-loadable by name:
+from a folder, a git URL or a Hugging Face dataset; `--register` makes the tasks that
+parse loadable by name. Import builds no image; `deepgym check` builds one and runs the
+task's solution in it ([check a Harbor task](#check-a-harbor-task)):
 
 ```bash
-deepgym harbor import harborframework/terminal-bench-2.0 --limit 5   # list and validate
+deepgym harbor import harborframework/terminal-bench-2.0 --limit 5   # list and parse
 deepgym harbor import ./harbor-tasks --register mine   # a folder of Harbor tasks
+deepgym check ./harbor-tasks/split_after --mode e2b   # solve.sh scores 1, no change scores 0
 deepgym qa mine/split_after --mode e2b   # reference solve.sh passes, no-op fails
 ```
 
@@ -285,7 +287,18 @@ archive grader has no verdict.
 `reward.txt` holds one number, the score. `reward.json` holds one object of labels and
 numbers: its `reward` is the score when it has one, otherwise the mean of all its numbers,
 and every label, `reward` too, becomes an entry of the result's `reward_components`. When
-the tests write both files, `reward.json` counts.
+the tests write both files, `reward.json` counts. Only the score must be from 0 to 1; the
+other labels may hold any finite number, such as a count or a penalty:
+
+| `reward.json` | Score | `reward_components` |
+| --- | --- | --- |
+| `{"reward": 1, "passed": 12, "penalty": -2}` | 1 | all three labels |
+| `{"style": 0.2, "tests": 0.4}` | 0.3, the mean | both labels |
+| `{"passed": 2, "total": 4}` | judged zero: no `reward`, and the mean, 3, is above 1 | none |
+
+A value that is not a number (text such as `"high"`, a list or `null`), a NaN or an
+infinity under any label, or an empty object makes the reward unusable: a judged zero,
+as above.
 
 For an E2B snapshot, DeepGym checks the interpreter on the clean image before
 the Bash script or CLI starts. A broken interpreter there gives no verdict.
@@ -555,6 +568,47 @@ there the rule holds from the verifier's first read.
 
 Import an exported task back and run `deepgym qa` on it, as above, to check that its
 `solve.sh` passes and a no-op fails.
+
+### Check a Harbor task
+
+`deepgym check TASK --mode e2b` shows whether a Harbor task works before a model runs on
+it. It builds the task's image once. In fresh sandboxes from that build it runs
+`solution/solve.sh` as a run's agent script and grades what it leaves with
+`tests/test.sh`, as a run is graded: that must score 1.0. Then it grades the empty
+answer, an empty script: that must score 0.0. It prints one line with both scores, each
+check that did not pass, and where the logs are, then the ids of what it deleted:
+
+```
+$ deepgym check my-tasks/hello-world --mode e2b
+hello-world: PASS  reference 1.00, empty 0.00
+  approval: not approved yet: deepgym qa my-tasks/hello-world --approve --by NAME once it passes
+Logs: /home/you/.deepgym/checks/hello-world
+```
+
+The logs folder is `~/.deepgym/checks/<task>` unless `--logs DIR` names another. It holds
+`build.log`, what E2B printed while it built the image, and for each of `reference` and
+`empty` a solve log (the script's exit code and output) and a grade log (the score or why
+there was none, the reward components and what `tests/test.sh` printed). A new check
+replaces the logs of the last one. An image that does not build, an image its registry
+has no public copy of (Docker Hub answers 401 for a repository it does not have, GHCR
+403), or a task E2B can't run as it asks (tests that need a network E2B can't give them,
+say), is a failure, never a score: the line says `image not built`, the next line says
+why, and the build log keeps what E2B printed before the build stopped. When E2B itself
+fails during the build (it can't be reached, answers with a 5xx or 429 error, or refuses
+our key or payment), the line says `image not built` too, but the result is
+inconclusive: the task is not at fault.
+
+As in the other modes, it also checks the folder's
+[approval](../authoring/approvals.md): one that no longer holds fails the check, and a task
+not approved yet gets a line saying how to approve it. It exits 0 when both scores are
+right and any approval still holds. It exits 1 when the reference scores below 1.0, the
+empty answer scores above 0.0, the image does not build or the approval no longer holds.
+A task without `solution/solve.sh`, E2B failing during the build, or a run with no verdict
+(E2B could not be reached, say) makes the result inconclusive, exit 2. As
+`deepgym harbor grade` below does, it deletes every sandbox, template and snapshot it
+started when it ends, also on an error or Ctrl-C, and exits 1 when something could not be
+deleted. It checks one task folder per call. With another `--mode` it only loads the task.
+For the shortcut checks, run `deepgym qa`.
 
 ### Grade patches
 

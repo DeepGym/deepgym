@@ -211,11 +211,13 @@ def controls_check(
         returns None and an empty folder gets 'skip'. Successfully checked controls get
         'pass'.
     """
+    harbor = isinstance(env, HarborEnvironment)
+    route = 'controls/must_zero or validation/canaries/*.sh' if harbor else 'controls/must_zero'
     missing = (
         QACheck(
             name=CONTROLS_CHECK,
             status='inconclusive',
-            details='no shortcut check: hack_resistant skipped and no controls/must_zero ran',
+            details=f'no shortcut check: hack_resistant skipped and no {route} ran',
             no_shortcut_control=True,
         )
         if require_must_zero
@@ -233,7 +235,7 @@ def controls_check(
                 )
                 for p in harbor_canary_paths(folder)
             ]
-            if isinstance(env, HarborEnvironment)
+            if harbor
             else []
         )
     except (OSError, ValueError) as exc:

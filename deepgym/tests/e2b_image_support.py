@@ -121,6 +121,10 @@ class Registry:
 class Template:
     builds: dict[str, Template]
     pending: str | None
+    log: list[str]
+    """What each build prints, line by line."""
+    failure: Exception | None
+    """What each build raises once it has printed :attr:`log`, if anything."""
 
     def __init__(self, file_context_path: Path | None = None) -> None:
         self.context = file_context_path
@@ -171,6 +175,11 @@ class Template:
         memory_mb: int | None = None,
         on_build_logs: Callable[[SimpleNamespace], None] | None = None,
     ) -> None:
+        if on_build_logs is not None:
+            for line in cls.log:
+                on_build_logs(SimpleNamespace(message=line))
+        if cls.failure is not None:
+            raise cls.failure
         template.size = (cpu_count, memory_mb)
         assert name not in cls.builds
         cls.builds[name] = template
@@ -195,6 +204,6 @@ def stub_registry(monkeypatch: pytest.MonkeyPatch) -> Registry:
         lambda sid: SimpleNamespace(cpu_count=2, memory_mb=4096),
         raising=False,
     )
-    Template.builds, Template.pending = {}, None
+    Template.builds, Template.pending, Template.log, Template.failure = {}, None, [], None
     monkeypatch.setattr(sys.modules['e2b'], 'Template', Template, raising=False)
     return registry

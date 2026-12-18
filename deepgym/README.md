@@ -197,7 +197,7 @@ measure its agreement with expert labels before you train on it.
 a container image. DeepGym reads them as gyms and writes its gyms as Harbor tasks:
 
 ```bash
-deepgym harbor import ./tasks --register mine          # validate, then load each as mine/<task>
+deepgym harbor import ./tasks --register mine          # parse, then load each as mine/<task>
 deepgym harbor export ./my_gym --out ./harbor-tasks    # a task folder per gym, and a manifest.json
 ```
 

@@ -108,7 +108,8 @@ def test_import_shows_each_setting_and_the_keys_it_ignores(
         '        warning: ignored unknown key agent.timout_sec: did you mean timeout_sec?',
         f'        {ONLINE}',
         '',
-        '1 of 1 tasks valid',
+        '1 of 1 tasks parsed; no image was built. '
+        'deepgym check TASK_FOLDER --mode e2b builds and grades one.',
     ]
 
 

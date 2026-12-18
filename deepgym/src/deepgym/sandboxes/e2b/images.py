@@ -6,9 +6,13 @@ import base64
 import hashlib
 import re
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
+from uuid import uuid4
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.cli import context_digest
@@ -31,10 +35,48 @@ _RESOURCE_LIMIT = re.compile(
 _FROM = re.compile(r'^[ \t]*FROM[ \t]+(?:--platform=linux/amd64[ \t]+)?(\S+)', re.I | re.M)
 
 
+class _Recording(NamedTuple):
+    """The lists a :func:`record_builds` block fills: templates built, then reused."""
+
+    built: list[str]
+    kept: list[str]
+
+
+# What record_builds fills in this context, if anything.
+_recording: ContextVar[_Recording | None] = ContextVar('_recording', default=None)
+
+
 @cache
 def _build_lock(name: str) -> threading.Lock:
     """Coalesce concurrent runs of one image without serializing unrelated builds."""
     return threading.Lock()
+
+
+@contextmanager
+def record_builds(built: list[str], kept: list[str]) -> Iterator[None]:
+    """In the block, in this thread, build each template that is needed under a name of its
+    own, which no other run knows, and add the name to *built*, before the build so an
+    interrupted one is known too; add each ready template reused to *kept*, as other runs may
+    use it. A caller that must leave nothing behind deletes *built* with
+    :func:`delete_template`."""
+    token = _recording.set(_Recording(built, kept))
+    try:
+        yield
+    finally:
+        _recording.reset(token)
+
+
+def delete_template(name: str) -> None:
+    """Delete the E2B template or snapshot *name*; one that is gone already is no error.
+
+    Raises:
+        Exception: The E2B SDK's error for a failure E2B reports, or its connection's.
+    """
+    from e2b import Sandbox as Client
+
+    # E2B deletes a template and a snapshot alike, by name or id, with this one call in
+    # every SDK release DeepGym supports.
+    Client.delete_snapshot(name)
 
 
 def _build(
@@ -51,11 +93,19 @@ def _build(
     digest = f'{_RECIPE_VERSION}\0{digest}\0{cpus}\0{memory}'
     key = base64.b32encode(hashlib.sha256(digest.encode()).digest()).decode().rstrip('=')
     name = 'deepgym-' + key.lower()
+    recording = _recording.get()
     with _build_lock(name):
         # Older SDKs cannot attest readiness. Rebuild instead of trusting their tags.
         if hasattr(Template, 'get_info') and Template.exists(name):
             if Template.get_info(name).default_build is not None:
+                if recording is not None:
+                    recording.kept.append(name)
                 return name
+        if recording is not None:
+            # Any run of the same image may use the shared name, so a build its caller
+            # deletes gets a name of its own.
+            name = f'deepgym-{uuid4().hex}'
+            recording.built.append(name)
         logs: list[str] = []
         try:
             Template.build(

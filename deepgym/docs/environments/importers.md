@@ -556,6 +556,43 @@ there the rule holds from the verifier's first read.
 Import an exported task back and run `deepgym qa` on it, as above, to check that its
 `solve.sh` passes and a no-op fails.
 
+### Grade patches
+
+`deepgym harbor grade` grades patch files against one Harbor task, such as a fix and the
+variants that should fail. It builds the task's image once. For each patch it starts a
+fresh sandbox from that build, applies the patch there with `git apply` in the task's work
+directory, as a run's agent script would, and grades the result as a run does: in a fresh
+grader sandbox, with the task's `tests/test.sh`. An empty patch file is the empty answer.
+The image needs git.
+
+```bash
+deepgym harbor grade ./my-task --patch fix.diff --patch partial.diff --patch empty.diff
+deepgym harbor grade ./my-task --patch fix.diff --concurrency 8 --json
+```
+
+It first prints what `tests/test.sh` printed for each patch, as `deepgym run` prints a
+run's stderr. Then comes a table: whether each patch applied (`-` when its sandbox failed
+before that was known), its reward, the reward components when the tests write
+`reward.json`, and the verdict a run would give. That is `scored`, or `no verdict` with
+the reason when the grader could not run. A sandbox that dies while the patch applies
+scores 0, as a run's agent sandbox does. A patch that `git apply` rejects is `not graded`,
+and so is one with a file outside the work directory when that directory is a folder in a
+git repository, as `git apply` skips such a file there. The others go on. Up to
+`--concurrency` patches run at once, 4 by default.
+
+The table shows the first line of what the grader said about each patch. With `--json` the
+command prints the `task` name; under `patches`, for each patch, `patch`, `applied`,
+`verdict`, `reward`, `reward_components`, `error_type`, `reason`, `details` (all the
+grader said) and `stderr` (what `tests/test.sh` printed); and the ids in
+`deleted_sandboxes`, `deleted_templates`, `kept_templates` and `not_deleted`.
+
+The command runs on E2B. It builds the task's image under a template name of its own,
+which no other run uses; when the image already has a ready template, which other runs may
+be using, it reuses that one and keeps it. When it ends, also on an error or Ctrl-C, it
+deletes every sandbox it started, the templates it built and the snapshots its runs took,
+and prints their ids and those of the templates it kept. It exits 1 when a patch did not
+apply or got no verdict, or when something could not be deleted.
+
 ## CyberGym
 
 DeepGym turns CyberGym Hugging Face metadata and artifacts into CyberBench-style RL tasks

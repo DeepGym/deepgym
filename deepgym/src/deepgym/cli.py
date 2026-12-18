@@ -269,6 +269,33 @@ def _build_parser() -> argparse.ArgumentParser:
     harbor_export_p.add_argument(
         '--out', required=True, help='Folder to write the task folders into'
     )
+    harbor_grade_p = harbor_sub.add_parser(
+        'grade',
+        help='Grade patch files on one build of a Harbor task',
+        description='Build the task image once, then apply each patch with git apply in a '
+        'fresh sandbox from that build and grade it as a run does. Deletes every sandbox and '
+        'template it started, also on an error or Ctrl-C, and prints their ids. Exits 1 when '
+        'a patch did not apply or got no verdict, or something could not be deleted.',
+    )
+    harbor_grade_p.add_argument('task', help='Harbor task folder')
+    harbor_grade_p.add_argument(
+        '--patch',
+        action='append',
+        required=True,
+        metavar='FILE',
+        help='Patch file to grade; repeat for more. An empty file is the empty answer',
+    )
+    harbor_grade_p.add_argument(
+        '--mode', default='e2b', choices=['e2b'], help='Where the task runs (default: e2b)'
+    )
+    harbor_grade_p.add_argument(
+        '--concurrency',
+        type=int,
+        default=4,
+        metavar='N',
+        help='Patches graded at once (default: 4)',
+    )
+    harbor_grade_p.add_argument('--json', action='store_true', help='Print the grades as JSON')
 
     # ── benchmark-audit ───────────────────────────────────────────────
     bench_p = sub.add_parser(
@@ -874,6 +901,10 @@ def _guard_local_model_code(mode: str, allowed: bool) -> None:
 def _cmd_harbor(args: argparse.Namespace) -> None:
     if args.harbor_command == 'import':
         _harbor_import(args)
+    elif args.harbor_command == 'grade':
+        from deepgym.harbor import grade_cli
+
+        grade_cli.run(args)
     else:
         _harbor_export(args)
 

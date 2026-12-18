@@ -2,6 +2,26 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.13 (2026-12-18)
+
+**Upgrading from 0.8.12.** Programs that read your traces or `RunResult`s need no upgrade: 0.8.13 still writes trace schema 1.7, with no new field or `error_type`. Runs on other providers are unchanged. On E2B, in sandboxes and desktops alike:
+
+- A command whose output stream is lost no longer fails the run, and one whose stream stays open after it ended no longer holds the run up until its deadline or the sandbox's lifetime. DeepGym asks E2B about the command until it ends, takes its exit code from E2B, and reads what it printed from a copy the command keeps in the sandbox, readable only by root. If E2B gives no news of the command for 10 minutes, or DeepGym can't get its exit code or all of its output, the run ends with no verdict; if E2B reports the sandbox gone or paused, it ends as a stopped sandbox, as before.
+- E2B giving up on a command before its deadline is no longer scored as the command's timeout, so under a desktop action it is no longer the agent's judged 0: DeepGym waits for the command's own end, as above. A command still running when the sandbox's lifetime ends gets no verdict.
+- So scored timeouts can go down, and runs with no verdict can go up slightly, though fewer runs are lost to a dropped stream.
+- A sandbox's `exec` now runs every command with `/bin/sh -c`, as it already did for one with a deadline, so a command that needs bash should call bash itself. A command killed by a signal now exits with 128 plus the signal number.
+
+### Changed
+
+- E2B runs each command with `/bin/sh -c`, as it already did for commands with a deadline, and a command killed by a signal now reports 128 plus the signal number as its exit code.
+- The sandbox docs give the E2B default template's size, 2 vCPUs and 512 MiB, and say how a task gets a bigger template.
+
+### Fixed
+
+- An E2B command whose output stream is lost no longer fails the run. A proxy or load balancer can end the stream while the command runs on, E2B's front end can answer with a 502, 503 or 504 page, and the SDK can give up before the command's deadline. DeepGym now asks E2B about the command's process until it ends and takes its exit code from E2B, and reads what it printed from a copy the command keeps in the sandbox, readable only by root. A command is sent again only if E2B never took the connection. DeepGym keeps trying for up to 10 minutes while E2B gives no news of the command, then ends the run with no verdict and a "not reachable" error that names the window, or sooner as a sandbox that stopped if E2B's API reports it gone or paused. The run also gets no verdict if E2B no longer has the exit code, if a command E2B may have started is not among its processes, or if the copy could not be written whole. DeepGym never mixes the copy with what the stream delivered.
+- An E2B command whose stream stays open after the command ended no longer holds up the run until the command's deadline or the sandbox's lifetime. While a stream brings nothing, DeepGym asks E2B every 5 seconds whether the command still runs, and once E2B reports it ended, takes its exit code from E2B, or ends the run with no verdict if E2B no longer has it.
+- E2B giving up on a command before its deadline is no longer scored as the command's timeout, so under a desktop action it is no longer the agent's judged 0 either. A command that ran past its deadline still is, including one whose output a process it started still holds when E2B stops waiting for it, 15 seconds later, unless E2B lost contact with it before then (its stream, or DeepGym's check on it), and its copy is incomplete. A command still running when the sandbox's lifetime ends gets no verdict.
+
 ## 0.8.12 (2026-12-18)
 
 **Upgrading from 0.8.11.** Programs that read your traces need no upgrade: 0.8.12 still writes trace schema 1.7, with no new `error_type`. Beyond that:

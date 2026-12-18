@@ -1,0 +1,4 @@
+{
+  "a08578895c29": "mid = lo + hi: lo stays 0 until the loop ends, so mid = hi and the loop walks hi down from the end, which finds the same index, or -1, in a sorted list of distinct values",
+  "ba5f68cddcea": "nums[mid] == target returned on the line before, so here nums[mid] <= target is the same test as nums[mid] < target"
+}

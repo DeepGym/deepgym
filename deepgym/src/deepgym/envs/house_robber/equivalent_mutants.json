@@ -1,0 +1,8 @@
+{
+  "e744d76e3250": "with nums empty, len(nums) == 1 is false, the loop never runs and prev1 = 0 is returned, as the guard did",
+  "d4dc72b5b9d6": "with nums empty, the guard falls through, the loop never runs and prev1 = 0 is returned",
+  "a58ca33e71bc": "one house then goes through the loop once, which gives max(0, 0 + nums[0]) = nums[0], since amounts are non-negative",
+  "73dc560ce257": "len(nums) == 0 is never true past the empty guard, so one house goes through the loop and gets max(0, 0 + nums[0]) = nums[0], since amounts are non-negative",
+  "687a4bdfaac5": "one house then falls through to the loop, which gives max(0, 0 + nums[0]) = nums[0], since amounts are non-negative",
+  "d44a18988fba": "only a list of one house reaches this return, and there nums[-1] is nums[0]"
+}

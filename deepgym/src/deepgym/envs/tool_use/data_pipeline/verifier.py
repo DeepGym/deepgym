@@ -21,6 +21,8 @@ Grace,33,Austin
 Henry,50,Portland
 Ivy,29,Miami
 Jack,38,Dallas
+Kate,30,Phoenix
+Liam,31,Atlanta
 """
 FIELDS = ('name', 'age', 'city')
 
@@ -75,10 +77,11 @@ def verify(solution_path, test_cases_path=None):
     checks['correct_names'] = {name for name, _, _ in records} == {name for name, _, _ in expected}
     # Every field of every row: altered ages or cities are not the filtered data.
     checks['correct_records'] = records == expected
-    checks['has_headers'] = bool(rows) and set(rows[0]) >= set(FIELDS)
+    # The input's header, in its order: filtering rows moves no column.
+    checks['has_headers'] = bool(rows) and list(rows[0]) == list(FIELDS)
 
     # Check stdout reports the count.
-    checks['prints_count'] = '6' in proc.stdout.strip()
+    checks['prints_count'] = str(len(expected)) in proc.stdout.strip()
 
     passed_count = sum(checks.values())
     total = len(checks)

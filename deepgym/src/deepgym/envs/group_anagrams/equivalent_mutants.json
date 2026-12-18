@@ -1,0 +1,4 @@
+{
+  "a4581530504a": "only the order of the groups changes: the task says 'You can return the answer in any order', and the verifier sorts the groups before comparing",
+  "470ec9bd6684": "sorting the groups by their last word only changes their order: the task says 'You can return the answer in any order', and the verifier sorts the groups before comparing"
+}

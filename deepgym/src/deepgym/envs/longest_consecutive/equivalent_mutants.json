@@ -1,0 +1,7 @@
+{
+  "8d2a7817fd00": "with nums empty, num_set is empty, the loop never runs and best = 0 is returned, as the guard did",
+  "75bf48812c18": "with nums empty, the guard falls through, num_set is empty, the loop never runs and best = 0 is returned",
+  "a49cff19da5e": "past the guard nums is not empty, so the longest run has length >= 1 and max() gives it whether best starts at 0 or 1",
+  "8e8d5f4e72f6": "past the guard nums is not empty, so the longest run has length >= 1 and max() replaces the -1 with it",
+  "9b48cda85853": "the while loop first finds n + 0 = n in num_set and adds 1, so length counts the run as length = 1 did"
+}

@@ -1,0 +1,3 @@
+{
+  "1b5969b95125": "the extra first pass meets intervals[0], which is merged[0] itself: an interval's start is at most its end, so the pass sets that end to max(end, end)"
+}

@@ -1,0 +1,5 @@
+{
+  "03acc99fafb7": "an empty tree skips the while loop, and a missing root gives an empty first level that breaks out: both return [], as the guard did",
+  "3a394f808207": "the guard then falls through: an empty tree skips the while loop, and a missing root gives an empty first level that breaks out, so [] is returned",
+  "504d414ffb19": "at level_start == len(tree) the level's range is empty, so the loop breaks before adding anything"
+}

@@ -1,0 +1,3 @@
+{
+  "8242e284d0b8": "on a tie the merge takes the right half's value first; tied integers are equal, so the sorted list is the same"
+}

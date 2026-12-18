@@ -1,0 +1,5 @@
+{
+  "1be68f60cfe3": "n = 2 then goes past the guard, the loop runs no times and b = 2 is returned, which is n",
+  "c0cc6e546bb7": "n = 3 then returns 3, the number of ways to climb 3 steps",
+  "f4e3edde4379": "n = 2 then goes past the guard, the loop runs no times and b = 2 is returned, which is n"
+}

@@ -12,13 +12,19 @@ import { env } from '@/test/runs-page';
 export const { QAPage } = await import('@/components/qa/qa-page');
 
 /**
- * Open the page against the reports, newest first as the server lists them, and the registry's
- * environments: the ones the reports name, unless the test lists others.
+ * Open the page against the reports, newest first as the server lists them, the registry's
+ * environments (the ones the reports name, unless the test lists others) and the gyms your runs
+ * name that the registry does not hold.
  */
-export async function open(reports: QAReport[], registry = reports.map((item) => item.environment)) {
+export async function open(
+  reports: QAReport[],
+  registry = reports.map((item) => item.environment),
+  unregistered: string[] = [],
+) {
   const requested: string[] = [];
   fakeFetch((url) => {
     requested.push(url);
+    if (url === '/api/unregistered') return Response.json(unregistered);
     return Response.json(url === '/api/qa' ? reports : registry.map((id) => env(id)));
   });
   await render(<QAPage />);

@@ -11,13 +11,17 @@ beforeEach(() => navigation.reset('/qa/'));
 
 const loading = () => document.querySelector('[role="status"]')?.getAttribute('aria-label');
 
-/** A server whose registry answers and whose reports do not, or the other way round. */
-const failing = (path: '/api/qa' | '/api/environments', detail: string) =>
-  fakeFetch((url) =>
-    url === path
-      ? Response.json({ detail }, { status: 500 })
-      : Response.json(url === '/api/qa' ? [PASSING] : [env('coin_change')]),
+/** The API: the reports, the registry and no gym outside it, each answered by `answer` first. */
+const serve = (answer: (url: string) => Response | undefined) =>
+  fakeFetch(
+    (url) =>
+      answer(url) ??
+      Response.json(url === '/api/qa' ? [PASSING] : url === '/api/unregistered' ? [] : [env('coin_change')]),
   );
+
+/** A server whose lists of gyms answer and whose reports do not, or one of the lists does not. */
+const failing = (path: '/api/qa' | '/api/environments' | '/api/unregistered', detail: string) =>
+  serve((url) => (url === path ? Response.json({ detail }, { status: 500 }) : undefined));
 
 test('with no environment and no report, one line names the command that makes reports', async () => {
   await open([]);
@@ -38,22 +42,40 @@ test('a gym approved as its folder and registered as local/NAME is one checked r
   expect(pageText()).toContain('1 of 1 checked');
 });
 
-test('shows a loading state until both lists arrive, never a table of unchecked environments', async () => {
+test('shows a loading state until every list arrives, never a table of unchecked environments', async () => {
   const held = fakeFetch();
   await render(<QAPage />);
   expect(loading()).toContain('Loading QA reports');
 
-  // The registry alone would read as nothing being checked.
+  // The gyms alone would read as nothing being checked.
   await held
     .find((request) => request.url === '/api/environments')
     ?.reply(Response.json([env('coin_change')]));
+  await held.find((request) => request.url === '/api/unregistered')?.reply(Response.json(['notes_gym']));
   expect(loading()).toContain('Loading QA reports');
   expect(bodyRows()).toHaveLength(0);
   expect(pageText()).not.toContain('checked');
 
   await held.find((request) => request.url === '/api/qa')?.reply(Response.json([PASSING]));
   expect(loading()).toBeUndefined();
-  expect(rows().map(([name, status]) => [name, status])).toEqual([['coin_change', 'pass']]);
+  expect(rows().map(([name, status]) => [name, status])).toEqual([
+    ['coin_change', 'pass'],
+    ['notes_gym', 'not checked'],
+  ]);
+});
+
+test('the gyms your runs name that the registry lacks are waited for, so a report never reads as all there is', async () => {
+  const held = fakeFetch();
+  await render(<QAPage />);
+  await held
+    .find((request) => request.url === '/api/environments')
+    ?.reply(Response.json([env('coin_change')]));
+  await held.find((request) => request.url === '/api/qa')?.reply(Response.json([PASSING]));
+  expect(loading()).toContain('Loading QA reports');
+  expect(pageText()).not.toContain('checked');
+
+  await held.find((request) => request.url === '/api/unregistered')?.reply(Response.json(['notes_gym']));
+  expect(pageText()).toContain('1 of 2 checked');
 });
 
 test('reports that do not load say why, and no environment reads as not checked', async () => {
@@ -78,13 +100,26 @@ test('a registry that does not load says why, and the page does not count the ch
   expect(loading()).toBeUndefined();
 });
 
+test('gyms outside the registry that do not load say why, and the page does not count without them', async () => {
+  failing('/api/unregistered', 'traces are not readable');
+  await render(<QAPage />);
+  await settle();
+
+  expect(alerts()).toEqual(['Could not load gyms not registered: traces are not readable']);
+  expect(bodyRows()).toHaveLength(0);
+  expect(pageText()).not.toContain('checked');
+  expect(loading()).toBeUndefined();
+});
+
 test('a registry that did not load is asked again, and the rows come once it answers', async () => {
   jest.useFakeTimers();
   let down = true;
-  fakeFetch((url) =>
-    url === '/api/environments' && down
-      ? Response.json({ detail: 'registry is not readable' }, { status: 500 })
-      : Response.json(url === '/api/qa' ? [PASSING] : [env('coin_change'), env('two_sum')]),
+  serve((url) =>
+    url === '/api/environments'
+      ? down
+        ? Response.json({ detail: 'registry is not readable' }, { status: 500 })
+        : Response.json([env('coin_change'), env('two_sum')])
+      : undefined,
   );
   await render(<QAPage />);
   await settle();
@@ -103,8 +138,9 @@ test('a registry that did not load is asked again, and the rows come once it ans
 test('a refresh that fails says why and keeps the rows', async () => {
   jest.useFakeTimers();
   let down = false;
-  fakeFetch((url) => {
+  serve((url) => {
     if (url === '/api/environments') return Response.json([env('coin_change'), env('two_sum')]);
+    if (url !== '/api/qa') return undefined;
     return down
       ? Response.json({ detail: 'QA folder is not readable' }, { status: 500 })
       : Response.json([PASSING, EXPLOITED]);
@@ -127,7 +163,7 @@ test('a refresh that answers the same reports leaves the table on the page it is
   jest.useFakeTimers();
   // Sixty environments, none checked: two pages of the table.
   const registry = Array.from({ length: 60 }, (_, index) => env(`gym_${index}`));
-  fakeFetch((url) => Response.json(url === '/api/qa' ? [PASSING] : registry));
+  serve((url) => (url === '/api/environments' ? Response.json(registry) : undefined));
   await render(<QAPage />);
   await settle();
   const page = () =>

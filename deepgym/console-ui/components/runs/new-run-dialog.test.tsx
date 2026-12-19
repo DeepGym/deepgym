@@ -134,3 +134,15 @@ test('environments that are loading, or did not load, are never shown as none ma
   expect(alerts()).toEqual(['Could not load environments: the registry is unreadable']);
   expect(dialog()?.textContent).not.toContain('No environment matches');
 });
+
+test('with no gym of yours to list, the picker says there is none yet, not that none matches', async () => {
+  const held = fakeFetch();
+  await render(<RunsPage />);
+  await settle();
+  const environments = held.find((request) => request.url.startsWith('/api/environments'));
+  await environments?.reply(Response.json([]));
+
+  const dialog = document.querySelector('dialog')?.textContent;
+  expect(dialog).toContain('No environments yet');
+  expect(dialog).not.toContain('No environment matches');
+});

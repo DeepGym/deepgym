@@ -157,27 +157,65 @@ def is_example(entry: dict) -> bool:
     return entry.get('example') is True
 
 
+def is_linked(entry: dict) -> bool:
+    """Whether registry *entry* is a gym folder registered where it is: linked into the
+    DeepGym folder by ``deepgym register`` or a Harbor import (:func:`register_benchmark`).
+    A gym that ships with the library is not, nor is a benchmark an import script copied
+    into the DeepGym folder."""
+    name, _, folder = entry_label(entry).partition('/')
+    # One folder name, whatever it holds: a Harbor import keeps the names its task folders
+    # have, spaces too, so they need not be ids `deepgym register --remove` can take.
+    one_folder = folder not in ('', '.', '..') and PurePosixPath(folder).name == folder
+    return _plain(name) and one_folder and (_get_cache_dir() / name / folder).is_symlink()
+
+
 def examples_among(targets: Iterable[str]) -> frozenset[str]:
-    """Those of *targets* that are a bundled starter example (:func:`is_example`).
+    """Those of *targets* that are a bundled starter example (:func:`is_example`), matched
+    as :func:`entries_among` matches them."""
+    return frozenset(
+        target for target, entry in entries_among(targets).items() if is_example(entry)
+    )
+
+
+def entries_among(targets: Iterable[str]) -> dict[str, dict]:
+    """The registry entry each of *targets* stands for; a target none stands for is left out.
 
     A target is an environment name, or the absolute path of a folder, as the QA report of a
-    folder records it. Each is matched by its folder under the library's envs/: a name by the
-    folder it loads, as :func:`environment_dir` finds it, so an example's id, its folder name
-    and its path there all match; a folder path by that folder. A gym of your own in a folder
-    named as an example, registered or not, is no example. The registry is read once, for
-    every target.
+    folder records it. Each is matched by its folder: a name by the folder it loads, as
+    :func:`environment_dir` finds it, so an entry's id, its folder name and its path all
+    match; a folder path by that folder. A gym of your own in a folder named as a registered
+    one, registered or not, is not that one. A folder two entries load stands for the first,
+    so a library gym stays itself when its folder is registered again. A folder no entry
+    loads that holds a copy of a starter example stands for that example: a copy keeps the
+    example's metadata.json, whose id is the example's, though its folder name and its
+    other files may differ. The registry is read once, for every target.
     """
     registry = _readable_registry()
-    folders = {
-        found.resolve()
-        for entry in registry
-        if is_example(entry) and (found := _find_env_dir(entry['path'])) is not None
+    examples = {entry['id']: entry for entry in registry if is_example(entry)}
+    by_folder: dict[Path, dict] = {}
+    for entry in registry:
+        if (found := _find_env_dir(entry['path'])) is not None:
+            by_folder.setdefault(found.resolve(), entry)
+    return {
+        target: entry
+        for target in set(targets)
+        if (folder := _folder_of(target, registry)) is not None
+        and (entry := by_folder.get(folder) or _copied_example(folder, examples)) is not None
     }
-    return frozenset(target for target in set(targets) if _folder_of(target, registry) in folders)
+
+
+def _copied_example(folder: Path, examples: Mapping[str, dict]) -> dict | None:
+    """The one of starter *examples*, by id, that *folder* holds a copy of: the example whose
+    id its metadata.json gives. None when it gives none of theirs or can't be read."""
+    try:
+        found = _read_metadata(folder / 'metadata.json').get('id')
+    except (OSError, ValueError):
+        return None
+    return examples.get(found) if isinstance(found, str) else None
 
 
 def _folder_of(target: str, registry: list[dict]) -> Path | None:
-    """The folder *target* stands for (see :func:`examples_among`), resolved; None for a name
+    """The folder *target* stands for (see :func:`entries_among`), resolved; None for a name
     that loads no folder: one built in code, or one *registry* does not load."""
     if Path(target).is_absolute():
         return Path(target).resolve()

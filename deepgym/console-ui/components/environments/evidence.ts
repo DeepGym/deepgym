@@ -1,6 +1,6 @@
 /** Pure helpers behind the environment catalog and detail: each environment's newest QA report and its attempts. */
 
-import type { QAReport, RunSummary, Solver, TraceRow } from '@/lib/types';
+import type { EnvironmentSummary, QAReport, RunSummary, Solver, TraceRow } from '@/lib/types';
 
 /**
  * Each environment's newest QA report, from reports listed newest first, keyed by the registry id
@@ -14,6 +14,24 @@ export function latestReports(reports: QAReport[], ids: string[]): Map<string, Q
   return new Map(
     reports.toReversed().map((report) => [byName.get(report.environment) ?? report.environment, report]),
   );
+}
+
+/**
+ * Every gym of yours, once, by the key its reports and attempts take (`idsByName`): the registry's
+ * (`envs`), then each the registry does not hold that your runs name (`GET /api/unregistered`),
+ * then each that only a QA report names, such as a folder `deepgym qa` checked that never ran. The
+ * Environments, QA and Overview pages all count this list.
+ */
+export function yourGyms(envs: EnvironmentSummary[], unregistered: string[], reports: QAReport[]): string[] {
+  const ids = envs.map((env) => env.id);
+  const byName = idsByName(ids);
+  return [
+    ...new Set([
+      ...ids,
+      ...unregistered.map((name) => byName.get(name) ?? name),
+      ...latestReports(reports, ids).keys(),
+    ]),
+  ];
 }
 
 /** One try at an environment: a traced episode, or a finished console run of the reference or a pasted solution. */
@@ -77,7 +95,8 @@ export function idsByName(ids: string[]): Map<string, string> {
 
 /**
  * Each environment's attempts, newest first, keyed by id: the traces and runs that name it
- * (`idsByName`). Unfinished runs are left out.
+ * (`idsByName`). A name that stands for no id is a gym outside the registry, which keys its own
+ * attempts, as `latestReports` keys its reports. Unfinished runs are left out.
  */
 export function attemptsByEnvironment(
   ids: string[],
@@ -86,10 +105,15 @@ export function attemptsByEnvironment(
 ): Map<string, Attempt[]> {
   const byName = idsByName(ids);
   const attempts = new Map<string, Attempt[]>(ids.map((id) => [id, []]));
+  const add = (name: string, attempt: Attempt) => {
+    const id = byName.get(name) ?? name;
+    const listed = attempts.get(id);
+    if (listed) listed.push(attempt);
+    else attempts.set(id, [attempt]);
+  };
   for (const trace of traces) {
-    const id = byName.get(trace.environment ?? '');
-    if (id === undefined) continue;
-    attempts.get(id)?.push({
+    if (!trace.environment) continue;
+    add(trace.environment, {
       solver: solver('model', trace.agent, trace.model),
       has_verdict: trace.has_verdict,
       score: trace.has_verdict ? trace.score : null,
@@ -102,10 +126,9 @@ export function attemptsByEnvironment(
     });
   }
   for (const run of runs) {
-    const id = byName.get(run.environment);
     // Null while the run is queued or running.
-    if (id === undefined || run.has_verdict === null) continue;
-    attempts.get(id)?.push({
+    if (run.has_verdict === null) continue;
+    add(run.environment, {
       solver: solver(run.reference ? 'reference' : 'pasted'),
       has_verdict: run.has_verdict,
       score: run.has_verdict ? run.score : null,

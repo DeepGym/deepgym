@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/affect/button-clean';
 import { GymSteps } from '@/components/environments/gym-steps';
+import { coverageRows } from '@/components/qa/coverage';
 import { ErrorTypes, ScoreDistribution } from '@/components/runs/run-stats';
 import { Card } from '@/components/ui/card';
 import { Loading } from '@/components/ui/loading';
@@ -52,16 +53,25 @@ export function OverviewPage() {
   const recent = useApi<RunStats>(chosen === 'all' ? null : statsPath(chosen ?? DEFAULT_RANGE), 5000);
   const qa = useApi<QAReport[]>('/qa', 15_000);
   const traces = useApi<TracePage>(`/traces?limit=${COUNTED_TRACES}`, 5000);
+  const environments = useApi<EnvironmentSummary[]>('/environments', 15_000);
+  const unregistered = useApi<string[]>('/unregistered', 15_000);
+  // Each gym of yours with its newest report, as the QA page counts and lists them.
+  const gyms =
+    qa.data &&
+    environments.data &&
+    unregistered.data &&
+    coverageRows(environments.data, unregistered.data, qa.data);
+  const reports = gyms?.flatMap((row) => (row.report ? [row.report] : []));
+  const gymsError = qa.error ?? environments.error ?? unregistered.error;
 
   const emptyDefault = chosen === null && recent.data?.current.runs === 0;
   const period: StatsWindow = chosen ?? (emptyDefault && ever.data?.current.runs ? 'all' : DEFAULT_RANGE);
   const stats = useLast(period === 'all' ? ever.data : recent.data);
   const statsError = ever.error ?? recent.error;
-  const loaded = Boolean(stats && ever.data && qa.data && traces.data);
-  const failed = Boolean(statsError ?? qa.error ?? traces.error);
+  const loaded = Boolean(stats && ever.data && reports && traces.data);
+  const failed = Boolean(statsError ?? gymsError ?? traces.error);
   const noRuns = ever.data?.current.runs === 0;
   const isNew = loaded && noRuns && qa.data?.length === 0 && traces.data?.total === 0;
-  const environments = useApi<EnvironmentSummary[]>(noRuns ? '/environments' : null);
   const environmentList = <EnvironmentList environments={environments.data} error={environments.error} />;
   // A phone's top bar has room for the one button, so there the period is the first row of the page.
   const phone = usePhone();
@@ -96,10 +106,10 @@ export function OverviewPage() {
         <div className="@container flex flex-col gap-3">
           {phone && range}
           {statsError && <Notice tone="error">Could not load run totals: {statsError}</Notice>}
-          <OverviewStats stats={stats} reports={qa.data} />
+          <OverviewStats stats={stats} gyms={gyms} />
           <div className="grid grid-cols-1 gap-3 @min-[66rem]:grid-cols-[minmax(0,1fr)_24rem]">
             <RecentTraces page={traces.data} error={traces.error} />
-            <QAGateCard reports={qa.data} error={qa.error} />
+            <QAGateCard reports={reports} error={gymsError} />
           </div>
           {/* How the period's runs scored and broke, beside each other where both fit. */}
           {stats && !noRuns && (
@@ -108,7 +118,12 @@ export function OverviewPage() {
               <ErrorTypes errorTypes={stats.error_types} />
             </div>
           )}
-          {noRuns ? environmentList : <EnvHealth environments={stats?.environments} error={statsError} />}
+          {/* Traces without a gym of yours registered leave no list to show, never an empty one. */}
+          {noRuns ? (
+            environments.data?.length !== 0 && environmentList
+          ) : (
+            <EnvHealth environments={stats?.environments} error={statsError} />
+          )}
         </div>
       )}
     </>

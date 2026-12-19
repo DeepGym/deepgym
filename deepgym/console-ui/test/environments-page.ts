@@ -37,10 +37,14 @@ export const TRACES: TraceFilePage = {
   unreadable: 0,
 };
 
-/** The API: the environments, their QA reports, traces and runs; `overrides` answer a path their own way. */
+/**
+ * The API: the environments, the gyms outside the registry (none), their QA reports, traces and
+ * runs; `overrides` answer a path their own way.
+ */
 export function serve(overrides: Record<string, () => Response> = {}) {
   const routes: Record<string, () => Response> = {
     '/api/environments': () => Response.json(ENVS),
+    '/api/unregistered': () => Response.json([]),
     '/api/qa': () => Response.json([REPORT, SKIPPED]),
     '/api/trace-files': () => Response.json(TRACES),
     '/api/runs': () => Response.json({ runs: [referenceRun('r1')], total: 1 } satisfies RunPage),

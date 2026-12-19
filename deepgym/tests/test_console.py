@@ -87,6 +87,12 @@ def _judged(db: Path, environment: str, count: int) -> list[RunSummary]:
 
 
 class TestEnvironments:
+    @pytest.fixture(autouse=True)
+    def library_ran(self, tmp_path: Path, registry_cache: Path) -> None:
+        """A run of every gym the library ships, which lists them (tests/test_console_yours.py)."""
+        for entry in registry.list_environments():
+            _judged(tmp_path / 'console.db', registry.entry_label(entry), 1)
+
     def test_unmeasured_python_fixes_are_listed_and_filterable(self, client: TestClient) -> None:
         from deepgym.registry import load_suite
 
@@ -685,6 +691,7 @@ class TestQA:
             ]
             created_at = datetime(2026, 10, day, tzinfo=timezone.utc)
             write_report(QAReport(environment=env, checks=checks, created_at=created_at))
+            _judged(tmp_path / 'console.db', env, 1)  # a gym you ran (tests/test_console_yours.py)
         (tmp_path / 'qa' / 'broken.json').write_text('{not json')
 
         reports = client.get('/api/qa').json()
@@ -715,6 +722,8 @@ class TestQA:
         check = {'name': 'empty_fails', 'status': 'pass', 'passed': True, 'details': 'score 0.00'}
         older = {'environment': 'older', 'checks': [check], 'created_at': '2026-10-01T00:00:00Z'}
         (tmp_path / 'qa' / 'older.json').write_text(json.dumps(older), encoding='utf-8')
+        for gym in ('newer', 'older'):
+            _judged(tmp_path / 'console.db', gym, 1)  # gyms you ran
 
         reports = client.get('/api/qa').json()
 
@@ -731,6 +740,7 @@ class TestQA:
     ) -> None:
         monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
         write_report(QAReport.from_run('todo_list', []))
+        _judged(tmp_path / 'console.db', 'todo_list', 1)  # a gym you ran
 
         rules = client.get('/api/qa/rules')
         (report,) = client.get('/api/qa').json()

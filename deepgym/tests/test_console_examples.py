@@ -1,5 +1,7 @@
-"""The bundled starter examples: kept in the library, never listed by the UI."""
+"""The bundled starter examples: kept in the library, never listed by the UI, even once run."""
 
+import json
+import shutil
 from collections import Counter
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from deepgym.qa.report import QAReport, write_report
 from deepgym.registry import entry_label, is_example, list_environments
 from tests.console_client import make_client
 from tests.test_console_compare import _group
+from tests.test_console_yours import _traced
 
 # The coding puzzles and small demos the library ships for its tests, docs and quickstart.
 EXAMPLE_FAMILIES = Counter(
@@ -51,8 +54,14 @@ def test_the_examples_are_the_puzzles_and_demos_the_library_ships(registry_cache
     }
 
 
-def test_the_list_leaves_out_every_example_and_keeps_the_rest(client: TestClient) -> None:
+def test_the_list_leaves_out_every_example_even_once_run(
+    client: TestClient, tmp_path: Path
+) -> None:
     every = list_environments()
+    # A trace or a run makes any other gym of the library yours (tests/test_console_yours.py).
+    for label in _labels(every):
+        _traced(tmp_path, label)
+    _group(RunStore(tmp_path / 'console.db'), [(label, 1.0) for label in _labels(every)])
 
     listed = client.get('/api/environments').json()
     single_turn = client.get('/api/environments?kind=single-turn').json()
@@ -97,6 +106,13 @@ def test_the_qa_list_leaves_out_an_examples_reports(
     examples = ('fizzbuzz', 'jq_784', 'tool_use/data_pipeline')
     for environment in (*examples, 'todo_list', 'my_gym', 'local/reverse_string'):
         write_report(QAReport.from_run(environment, []))
+    # Each one run, with its trace: a run makes a gym yours, an example never.
+    _group(
+        RunStore(tmp_path / 'console.db'),
+        [(name, 1.0) for name in (*examples, 'todo_list', 'my_gym')],
+    )
+    for name in (*examples, 'todo_list', 'my_gym'):
+        _traced(tmp_path, name)
 
     listed = [report['environment'] for report in client.get('/api/qa').json()]
     environments = {env['id'] for env in client.get('/api/environments').json()}
@@ -106,20 +122,39 @@ def test_the_qa_list_leaves_out_an_examples_reports(
     assert 'local/reverse_string' in environments
 
 
-def test_a_folders_qa_report_is_left_out_only_for_an_examples_own_folder(
+def test_a_folders_qa_report_is_left_out_for_an_examples_folder_or_a_copy_of_one(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`deepgym qa FOLDER` names the report after the folder and keeps the folder's path."""
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
     mine = tmp_path / 'work' / 'reverse_string'  # not registered: QA'd as a folder only
     mine.mkdir(parents=True)
-    for folder in (mine, registry.environment_dir('reverse_string')):
-        report = QAReport.from_run('reverse_string', [])
+    # A copy keeps the example's metadata.json, under a name and with a task of its own.
+    copy = tmp_path / 'work' / 'pipeline_base'
+    shutil.copytree(registry.environment_dir('tool_use/data_pipeline'), copy)
+    (copy / 'task.md').write_text('Filter the rows.\n')
+    # A gym started from it with an id of its own is yours, as is a copy of a gym no example.
+    own = tmp_path / 'work' / 'pipeline_mine'
+    shutil.copytree(copy, own)
+    (own / 'metadata.json').write_text(json.dumps({'id': 'pipeline-mine'}))
+    other = tmp_path / 'work' / 'traversal'
+    shutil.copytree(registry.environment_dir('cyber/web_path_traversal_toy'), other)
+    for folder in (mine, registry.environment_dir('reverse_string'), copy, own, other):
+        report = QAReport.from_run(folder.name, [])
         write_report(report.model_copy(update={'folder': str(folder.resolve())}))
 
-    listed = [report['folder'] for report in client.get('/api/qa').json()]
+    listed = {report['folder'] for report in client.get('/api/qa').json()}
 
-    assert listed == [str(mine.resolve())]
+    assert listed == {str(folder.resolve()) for folder in (mine, own, other)}
+
+
+def test_an_examples_own_folder_registered_again_is_still_the_example(
+    registry_cache: Path,
+) -> None:
+    # The folder is loaded twice then: by the library's entry, which is read first, and the link.
+    registry.register_benchmark('local', [registry.environment_dir('reverse_string')], {})
+
+    assert registry.examples_among(['local/reverse_string']) == {'local/reverse_string'}
 
 
 def test_the_run_lists_leave_out_an_examples_runs(client: TestClient, tmp_path: Path) -> None:

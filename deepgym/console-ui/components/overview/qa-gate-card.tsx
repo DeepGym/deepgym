@@ -34,7 +34,7 @@ function SkippedShortcuts({ report }: { report: QAReport }) {
 }
 
 interface QAGateCardProps {
-  /** Every QA report; undefined while loading. */
+  /** Each gym's newest QA report, one per gym as the QA page lists them; undefined while loading. */
   reports: QAReport[] | undefined;
   error?: string;
 }

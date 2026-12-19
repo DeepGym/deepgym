@@ -3,6 +3,7 @@ import type { TraceRow } from '@/lib/types';
 import { referenceRun } from '@/test/environment-detail';
 import { report } from '@/test/qa';
 import { noVerdict } from '@/test/runs';
+import { env } from '@/test/runs-page';
 import { row } from '@/test/traces';
 import {
   agentRuns,
@@ -12,6 +13,7 @@ import {
   latestReports,
   rankSolvers,
   sampleTrace,
+  yourGyms,
 } from './evidence';
 
 const trace = (id: string, environment: string, at: string, extra: Partial<TraceRow> = {}): TraceRow =>
@@ -19,7 +21,7 @@ const trace = (id: string, environment: string, at: string, extra: Partial<Trace
 
 const NO_VERDICT = { has_verdict: false, verdict: 'no_verdict', score: null, passed: null } as const;
 
-test('a trace counts for the registry id it names or its unique folder; a shared folder counts for neither', () => {
+test('a trace counts for the registry id it names or its unique folder; any other name keys its own gym', () => {
   const ids = ['cyber/web_path', 'a/twin', 'b/twin', 'coin_change'];
   const attempts = attemptsByEnvironment(
     ids,
@@ -28,13 +30,22 @@ test('a trace counts for the registry id it names or its unique folder; a shared
       trace('t2', 'twin', '2026-12-01T02:00:00Z'),
       trace('t3', 'a/twin', '2026-12-01T03:00:00Z'),
       trace('t4', 'unknown', '2026-12-01T04:00:00Z'),
+      // A trace that names no gym counts for none.
+      trace('t5', '', '2026-12-01T06:00:00Z', { environment: null }),
     ],
-    [],
+    [referenceRun('r1', { environment: 'unknown', created_at: '2026-12-01T05:00:00Z' })],
   );
+  expect([...attempts.keys()]).toEqual([...ids, 'twin', 'unknown']);
   expect(attempts.get('cyber/web_path')?.map((a) => a.trace_id)).toEqual(['t1']);
   expect(attempts.get('a/twin')?.map((a) => a.trace_id)).toEqual(['t3']);
   expect(attempts.get('b/twin')).toEqual([]);
   expect(attempts.get('coin_change')).toEqual([]);
+  // A folder two ids share counts for neither, so it stays a gym of its own, as one outside the registry.
+  expect(attempts.get('twin')?.map((a) => a.trace_id)).toEqual(['t2']);
+  expect(attempts.get('unknown')?.map((a) => a.href)).toEqual([
+    '/runs/detail/?id=r1',
+    '/traces/detail/?id=t4',
+  ]);
 
   // A link reads the same way: the folder alone stands for the one id that owns it.
   const named = idsByName(ids);
@@ -61,6 +72,21 @@ test('a QA report counts for the id its name stands for, as a trace does, and th
   expect(latest.get('twin')).toBe(reports[2]);
   expect(latest.has('a/twin')).toBe(false);
   expect(latest.has('word_count')).toBe(false);
+});
+
+test('your gyms are the registered ones, then those runs name outside it, then those only a report names, each once', () => {
+  const envs = [env('local/word_count'), env('todo_list')];
+  // A folder name two registry entries share stands for neither, so the server may list it as not
+  // registered; of your gyms one folder has it, so it is that gym.
+  const unregistered = ['notes_gym', 'word_count'];
+  const reports = [report('notes_gym', []), report('checked_only', []), report('word_count', [])];
+
+  expect(yourGyms(envs, unregistered, reports)).toEqual([
+    'local/word_count',
+    'todo_list',
+    'notes_gym',
+    'checked_only',
+  ]);
 });
 
 test('attempts are newest first; unfinished runs are left out and a run without a verdict has no score', () => {

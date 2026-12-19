@@ -23,16 +23,28 @@ provider can cause too (`policy_sandbox_failure`, `desktop_action_failure`,
 as an unknown id does. A trace is listed once it is graded. Nothing is deleted:
 `deepgym traces scan` and `deepgym traces export` still read every run.
 
-- **Environments:** search and filter the registry; open one to read its task, verifier,
+- **Environments:** your gyms, searched and filtered; open one to read its task, verifier,
   reference solution and metadata. A gym folder of your own is listed once
-  `deepgym register FOLDER` has registered it, as `local/<folder name>`. The starter
-  examples the library ships (the coding puzzles and small demos its registry marks
-  `"example": true`) are not listed here, in a count or in any picker; they stay in the
-  library for its tests, and a link to one still opens it. A record
-  is an example's when its name loads the example's folder under the library's `envs/`
-  (its id, its folder name or its path there) or, for the QA report of a folder
-  (`deepgym qa FOLDER`), when that folder is the example's own. So a gym of your own in a
-  folder named as an example is still shown.
+  `deepgym register FOLDER` has registered it, as `local/<folder name>`, and so is each
+  task of a Harbor import, whatever its folder is named. A gym that ships with the
+  library, or a benchmark an import script copied into the DeepGym folder, is listed
+  once a trace or a run of yours that
+  the pages show names it, so a run without a verdict lists no gym; `GET /api/environments`
+  and every picker list the same gyms. A gym your traces or runs name that the registry
+  does not hold, one run from a folder, gets a row too, with
+  its runs and last score, and opens its runs; `GET /api/unregistered` lists their names,
+  never a starter example's. A folder checked with `deepgym qa FOLDER` that nothing ran gets
+  a row with its QA gate, and opens its report. The starter examples the library ships
+  (the coding puzzles and small demos its registry marks `"example": true`) are not listed
+  here, in a count or in any picker, even once run; they stay in the library for its
+  tests, and a link to one still opens it. A record is an example's when
+  its name loads the example's folder under the library's `envs/` (its id, its folder name
+  or its path there) or, for the QA report of a folder (`deepgym qa FOLDER`), when that
+  folder is the example's own. So a gym of your own in a folder named as an example is
+  still shown. A folder checked with `deepgym qa FOLDER` that holds a copy of an example
+  is the example too, whatever its name or files: a copy keeps the example's
+  `metadata.json`, whose `id` is the example's. Give a gym you start from an example an
+  `id` of its own.
   `GET /api/environments/{id}` also returns the hashes of
   its files as they are now: `environment_sha256`, `task_sha256`, `verifier_sha256`,
   `step_verifier_sha256` and `reference_sha256`, the values a trace of that environment
@@ -235,8 +247,12 @@ as an unknown id does. A trace is listed once it is graded. Nothing is deleted:
   build. Each report in `GET /api/qa` carries the version it was written under as
   `rules_version`, null if it has none. A report whose version is not the build's was
   written under other rules; see [approvals](authoring/approvals.md) for what that means.
-  `GET /api/qa` leaves out the reports of the starter examples, as the environment list
-  leaves them out.
+  `GET /api/qa` lists the reports of your gyms only: the one `deepgym build` saved of the
+  gym it made, a registered gym's when the environment list shows it, and any other's when
+  it tested a folder of yours or your traces or runs name the gym. `deepgym build` saves
+  that report by the folder it tested, as `deepgym qa FOLDER` does. The Environments page,
+  the QA page and the Overview count the same gyms, each by its newest report; a gym with
+  none, one you ran but never checked too, is not checked on all three.
 
 Pages explain the names records carry with the words of `GET /api/glossary`, which reads
 the library's own constants, so the UI keeps no copy of them:

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { act } from 'react';
-import { cleanup, click, columnHead, render, row, rowText, settle } from '@/test/dom';
+import { cleanup, click, columnHead, render, row, rowCells, rowText, settle } from '@/test/dom';
 import { REPORT, rowIds, serve, TRACES } from '@/test/environments-page';
 import { navigation } from '@/test/navigation';
 import { check, report, UNPROBED } from '@/test/qa';
@@ -57,6 +57,84 @@ test('a gym registered as local/NAME shows the QA gate its approval saved under 
   expect(rowText('local/word_count')).not.toContain('not checked');
   const gate = row('local/word_count')?.querySelector('[title^="Shortcut answer must earn nothing: failed"]');
   expect(gate).not.toBeNull();
+});
+
+/** A judged trace of a gym the registry does not list, as a run from a folder of your own records. */
+const OUTSIDE = trace('t5', {
+  environment: 'notes_gym',
+  started_at: '2026-12-02T00:00:00Z',
+  score: 0.5,
+  passed: false,
+});
+
+/** The API with that trace, whose gym the server lists among those not registered. */
+const WITH_OUTSIDE = {
+  '/api/trace-files': () => Response.json({ ...TRACES, traces: [OUTSIDE, ...TRACES.traces] }),
+  '/api/unregistered': () => Response.json(['notes_gym']),
+};
+
+test('a gym outside the registry that a trace names has a row with its last score, and opens its runs', async () => {
+  // Checked too: a gym that ran opens its runs, never its QA report.
+  serve({
+    ...WITH_OUTSIDE,
+    '/api/qa': () => Response.json([REPORT, { ...REPORT, environment: 'notes_gym' }]),
+  });
+  await render(<EnvironmentsPage />);
+  await settle();
+
+  const outside = rowText('notes_gym');
+  expect(outside).toContain('not registered');
+  expect(outside).toContain('0.50');
+  expect(outside).not.toContain('not yet run');
+  // Its tasks and level only its folder knows.
+  const [, tasks, level] = rowCells(row('notes_gym')).map((cell) => cell.textContent);
+  expect([tasks, level]).toEqual(['-', '-']);
+  expect(document.body.textContent).toContain('4 of 4');
+  expect(document.querySelector('fieldset[aria-label="Category"] button')?.textContent).toBe('All4');
+  await click(row('notes_gym'));
+  expect(navigation.router.push.mock.calls).toEqual([['/traces/?environment=notes_gym']]);
+});
+
+// It has no kind, level or category to match, so only a search keeps it.
+test.each([
+  ['kind=single-turn', false],
+  ['difficulty=easy', false],
+  ['domain=browser', false],
+  ['q=notes', true],
+  ['q=coin', false],
+])('with ?%s a gym outside the registry is listed: %p', async (query, listed) => {
+  serve(WITH_OUTSIDE);
+  navigation.reset('/environments/', query);
+  await render(<EnvironmentsPage />);
+  await settle();
+
+  expect(row('notes_gym') !== undefined).toBe(listed);
+});
+
+test('the traces of starter examples load, yet neither has a row: the server lists no example as a gym', async () => {
+  // `deepgym screen` traced two examples, which neither the registry list nor the unregistered one names.
+  const screened = ['coin_change', 'fizzbuzz'].map((environment, index) =>
+    trace(`e${index}`, { environment, started_at: '2026-12-02T00:00:00Z', score: 1, passed: true }),
+  );
+  serve({
+    '/api/environments': () => Response.json([env('todo_list')]),
+    '/api/trace-files': () => Response.json({ ...TRACES, traces: screened }),
+  });
+  await render(<EnvironmentsPage />);
+  await settle();
+
+  expect(rowIds()).toEqual(['todo_list']);
+});
+
+test('a folder QA checked that nothing ran has a row with its gate, and opens its report', async () => {
+  serve({ '/api/qa': () => Response.json([{ ...REPORT, environment: 'checked_only' }]) });
+  await render(<EnvironmentsPage />);
+  await settle();
+
+  expect(rowText('checked_only')).toContain('not registered');
+  expect(rowText('checked_only')).not.toContain('not checked');
+  await click(row('checked_only'));
+  expect(navigation.router.push.mock.calls).toEqual([['/qa/detail/?env=checked_only']]);
 });
 
 test('sorting by the last judged run puts runs without a verdict last, never as 0', async () => {

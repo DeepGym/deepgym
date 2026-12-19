@@ -125,6 +125,7 @@ function serve({ ever, period = ever, qa = [], traces: page = traces([]), enviro
     if (url === '/api/qa') return Response.json(qa);
     if (url.startsWith('/api/traces?')) return Response.json(page);
     if (url === '/api/environments') return Response.json(environments);
+    if (url === '/api/unregistered') return Response.json([]);
     return undefined;
   });
 }

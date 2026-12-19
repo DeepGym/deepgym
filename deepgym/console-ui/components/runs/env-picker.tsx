@@ -54,7 +54,13 @@ export function EnvPicker({ envs, error, selected, onChange }: EnvPickerProps) {
         }
         renderEmptyState={() => (
           <p className="px-2 py-1.5 text-body-2-regular text-text-tertiary">
-            {envs ? 'No environment matches' : error ? 'Not loaded' : 'Loading environments'}
+            {envs?.length === 0
+              ? 'No environments yet'
+              : envs
+                ? 'No environment matches'
+                : error
+                  ? 'Not loaded'
+                  : 'Loading environments'}
           </p>
         )}
         className="scrollbar-thin flex max-h-52 flex-col overflow-y-auto rounded-md border border-separator-border bg-background-primary-default p-1 outline-none"

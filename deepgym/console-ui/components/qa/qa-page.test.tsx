@@ -34,7 +34,7 @@ const chips = () =>
 test('every environment has a row, checked or not, the ones that need a look first', async () => {
   const requested = await open(REPORTS, REGISTRY);
 
-  expect(requested).toEqual(['/api/qa', '/api/environments']);
+  expect(requested).toEqual(['/api/qa', '/api/environments', '/api/unregistered']);
   expect(columnHeaders()).toEqual(['Environment', 'Status', 'Gate', 'Reason', 'Checked']);
   expect(rows()).toEqual([
     ['two_sum', 'fail', 'reference: passedempty: passedshortcut: failed', '4 of 5 checks passed, 1 failed'],

@@ -19,12 +19,16 @@ import { cx } from '@/utils/cx';
 import { type Attempt, agentRuns, lastJudged, sampleTrace, solverLabel } from './evidence';
 import { GateTicks } from './gate-ticks';
 
-/** A catalog row: an environment with its QA report and attempts, each undefined until loaded. */
-export type EnvRow = EnvironmentSummary & {
+/** A catalog row: a gym with its QA report and attempts, each undefined until loaded. */
+export interface EnvRow {
+  /** The registry's id, or for a gym outside the registry the name its runs give it. */
+  id: string;
+  /** The registry's row; null for a gym outside the registry, known by its runs alone. */
+  env: EnvironmentSummary | null;
   /** Null when it has no QA report. */
   qa: QAReport | null | undefined;
   attempts: Attempt[] | undefined;
-};
+}
 
 /** Part of a cell that leaves a table short of room, with the columns marked `hideBelow: '40rem'`. */
 const WIDE_ONLY = '@max-[40rem]:hidden';
@@ -94,41 +98,57 @@ function LastRun({ attempts }: { attempts: Attempt[] }) {
   );
 }
 
-/** The id, then the kind and family where they add something, in one quiet line. */
+/** The kind and family where they add something. */
 const facts = (env: EnvironmentSummary) =>
   [env.kind, env.family && env.family !== env.kind ? env.family : ''].filter(Boolean).join(' · ');
+
+/**
+ * The name (a `NameLine`), then a quiet second line, which takes the room the column has and ends
+ * in an ellipsis past it, with the whole value in its title: the id and facts of a registered gym;
+ * for a gym outside the registry, whose name is its id, that it is not registered.
+ */
+function NameCell({ id, env }: Pick<EnvRow, 'id' | 'env'>) {
+  const second = env ? `${id} · ${facts(env)}` : 'not registered';
+  return (
+    <span className="flex flex-col">
+      <NameLine text={env?.name ?? id} className="text-body-2-medium text-text-primary" />
+      <span title={second} className="truncate text-caption-1-regular text-text-tertiary">
+        {env ? (
+          <>
+            <span className="font-mono">{id}</span> · {facts(env)}
+          </>
+        ) : (
+          second
+        )}
+      </span>
+    </span>
+  );
+}
 
 /** One list at every width: a table short of room drops the tasks and the level, never the QA gate. */
 const columns: ColumnDef<EnvRow>[] = [
   {
     id: 'name',
-    accessorKey: 'name',
+    accessorFn: (row) => row.env?.name ?? row.id,
     header: 'Environment',
-    cell: ({ row }) => (
-      // The name (a `NameLine`), then the id and facts on a quiet second line, which takes the room
-      // the column has and ends in an ellipsis past it, with the whole value in its title.
-      <span className="flex flex-col">
-        <NameLine text={row.original.name} className="text-body-2-medium text-text-primary" />
-        <span
-          title={`${row.original.id} · ${facts(row.original)}`}
-          className="truncate text-caption-1-regular text-text-tertiary"
-        >
-          <span className="font-mono">{row.original.id}</span> · {facts(row.original)}
-        </span>
-      </span>
-    ),
+    cell: ({ row }) => <NameCell id={row.original.id} env={row.original.env} />,
     meta: { className: NAME_CELL },
   },
   {
     id: 'tasks',
-    accessorKey: 'variants',
+    accessorFn: (row) => row.env?.variants,
+    sortUndefined: 'last',
     header: 'Tasks',
+    // A dash for a gym outside the registry, whose tasks only its folder knows.
+    cell: ({ getValue }) => getValue<number | undefined>() ?? <Dash />,
     meta: { align: 'end', className: 'tabular-nums text-text-secondary', hideBelow: '40rem' },
   },
   {
     id: 'level',
-    accessorKey: 'difficulty',
+    accessorFn: (row) => row.env?.difficulty,
+    sortUndefined: 'last',
     header: 'Level',
+    cell: ({ getValue }) => getValue<string | undefined>() ?? <Dash />,
     meta: { className: 'whitespace-nowrap text-text-secondary', hideBelow: '40rem' },
   },
   {
@@ -165,11 +185,11 @@ interface EnvTableProps {
   /** Why the registry's list could not be loaded. */
   error: string | undefined;
   onOpen: (env: EnvRow) => void;
-  /** Clears the search and filters; undefined when the registry itself is empty. */
+  /** Clears the search and filters; undefined when there is no gym to list at all. */
   onClear: (() => void) | undefined;
 }
 
-/** The catalog table; Enter or click opens an environment's page. */
+/** The catalog table; Enter or click opens a row's gym. */
 export function EnvTable({ rows, loading, error, onOpen, onClear }: EnvTableProps) {
   return (
     <DataTable
@@ -190,8 +210,8 @@ export function EnvTable({ rows, loading, error, onOpen, onClear }: EnvTableProp
             </Button>
           </EmptyState>
         ) : (
-          <EmptyState title="No environments are registered yet.">
-            Add one as docs/environments/built-ins.md describes, then reload.
+          <EmptyState title="No environments yet.">
+            A gym shows here once you register it or run it. Add environment says how.
           </EmptyState>
         )
       }

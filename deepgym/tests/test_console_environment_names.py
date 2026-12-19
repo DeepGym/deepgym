@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from deepgym import registry
 from tests.console_client import make_client
-from tests.test_console import _write_multi_turn_env
+from tests.test_console import _judged, _write_multi_turn_env
 
 
 @pytest.fixture()
@@ -21,8 +21,12 @@ def _recorded_names(client: TestClient) -> dict[str, list[str]]:
     return {env['id']: env['recorded_names'] for env in client.get('/api/environments').json()}
 
 
-def test_an_environment_lists_the_names_records_use_for_it(client: TestClient) -> None:
+def test_an_environment_lists_the_names_records_use_for_it(
+    client: TestClient, tmp_path: Path
+) -> None:
     nested = 'cyber/web_path_traversal_toy'
+    for ran in (nested, 'todo_list'):  # a run lists a library gym (tests/test_console_yours.py)
+        _judged(tmp_path / 'console.db', ran, 1)
 
     listed = _recorded_names(client)
     detail = client.get(f'/api/environments/{nested}').json()
@@ -93,6 +97,7 @@ def test_a_folder_that_is_another_id_names_that_one(client: TestClient, tmp_path
     env_dir = tmp_path / 'other' / 'todo_list'
     env_dir.mkdir(parents=True)
     registry.register_benchmark('other', [env_dir], {})
+    _judged(tmp_path / 'console.db', 'todo_list', 1)  # which lists the library's todo_list
 
     listed = _recorded_names(client)
 

@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TextField } from '@/components/affect/text-field-clean';
+import { reportHref } from '@/components/qa/gate';
 import { Card } from '@/components/ui/card';
 import { ChoiceChips } from '@/components/ui/choice-chips';
 import { FilterSelect } from '@/components/ui/filter-select';
@@ -16,7 +17,7 @@ import { useHotkey } from '@/lib/use-hotkey';
 import { usePhone } from '@/lib/use-phone';
 import { useQueryParam } from '@/lib/use-query-param';
 import { type EnvRow, EnvTable } from './env-table';
-import { latestReports } from './evidence';
+import { latestReports, tracesQuery, yourGyms } from './evidence';
 import { envHref } from './link';
 import { useAttempts } from './use-attempts';
 
@@ -28,14 +29,44 @@ const countBy = (envs: EnvironmentSummary[], key: (env: EnvironmentSummary) => s
     .map(([value, items]) => [value, items.length] as const)
     .toSorted(([a], [b]) => a.localeCompare(b));
 
+interface Filters {
+  kind: string | null;
+  difficulty: string | null;
+  domain: string | null;
+  query: string;
+}
+
 /**
- * The catalog: every environment with its tasks, level, family, QA gate, last judged run and a
- * sample trace. One filter row: categories with counts, kind and level, then search; all of them
- * are kept in the URL, so Back from an environment finds the list as it was left.
+ * Whether the filters keep `row`. A gym outside the registry has no kind, level or category to
+ * match, so a search alone keeps it.
+ */
+function kept({ id, env }: EnvRow, { kind, difficulty, domain, query }: Filters): boolean {
+  if (!env) return !kind && !difficulty && !domain && matches(query, id);
+  return (
+    (!kind || env.kind === kind) &&
+    (!difficulty || env.difficulty === difficulty) &&
+    (!domain || env.domain === domain) &&
+    matches(query, env.name, id, env.family, env.domain, ...env.tags)
+  );
+}
+
+/**
+ * Where a row opens: a registered gym's own page. A gym outside the registry has none: it opens its
+ * runs, or its QA report when nothing ran it.
+ */
+const rowHref = ({ id, env, qa, attempts }: EnvRow): string =>
+  env ? envHref(id) : !attempts?.length && qa ? reportHref(qa.environment) : `/traces/?${tracesQuery(id)}`;
+
+/**
+ * The catalog of your gyms, each with its tasks, level, family, QA gate, last judged run and a
+ * sample trace: the registry's that are yours, then each gym outside the registry that your runs or
+ * your QA reports name (`yourGyms`). One filter row: categories with counts, kind and level, then
+ * search; all of them are kept in the URL, so Back from an environment finds the list as it was left.
  */
 export function EnvironmentsPage() {
   const router = useRouter();
   const { data, error } = useApi<EnvironmentSummary[]>('/environments');
+  const unregistered = useApi<string[]>('/unregistered');
   const qa = useApi<QAReport[]>('/qa');
   const { attempts, error: attemptsError } = useAttempts(data);
   const [savedQuery, saveQuery] = useQueryParam('q');
@@ -64,27 +95,24 @@ export function EnvironmentsPage() {
   }, [legacy, router]);
 
   const envs = data ?? [];
-  const rows = useMemo((): EnvRow[] => {
-    const reports =
-      qa.data &&
-      latestReports(
-        qa.data,
-        (data ?? []).map((env) => env.id),
-      );
-    return (data ?? [])
-      .filter(
-        (env) =>
-          (!kind || env.kind === kind) &&
-          (!difficulty || env.difficulty === difficulty) &&
-          (!domain || env.domain === domain) &&
-          matches(query, env.name, env.id, env.family, env.domain, ...env.tags),
-      )
-      .map((env) => ({
-        ...env,
-        qa: reports && (reports.get(env.id) ?? null),
-        attempts: attempts?.get(env.id),
-      }));
-  }, [data, qa.data, attempts, kind, difficulty, domain, query]);
+  const all = useMemo((): EnvRow[] => {
+    // Until the registry loads, any gym would read as not registered.
+    if (!data) return [];
+    const byId = new Map(data.map((env) => [env.id, env]));
+    const reports = qa.data && latestReports(qa.data, [...byId.keys()]);
+    // The gyms the QA page and the Overview count: a gym outside the registry by the name its runs
+    // or its QA report give it.
+    return yourGyms(data, unregistered.data ?? [], qa.data ?? []).map((id) => ({
+      id,
+      env: byId.get(id) ?? null,
+      qa: reports && (reports.get(id) ?? null),
+      attempts: attempts?.get(id),
+    }));
+  }, [data, unregistered.data, qa.data, attempts]);
+  const rows = useMemo(
+    () => all.filter((row) => kept(row, { kind, difficulty, domain, query })),
+    [all, kind, difficulty, domain, query],
+  );
 
   // One replace: three setters in a row would each rebuild the URL from the same stale query.
   const clear = () => {
@@ -109,11 +137,11 @@ export function EnvironmentsPage() {
         {/* One line where it all fits. The categories wrap, however many there are; the selects,
             the search and the count stay together and drop under them once their line is short. */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {envs.length > 0 && (
+          {all.length > 0 && (
             <ChoiceChips
               label="Category"
               options={[
-                { value: ALL, label: 'All', count: envs.length },
+                { value: ALL, label: 'All', count: all.length },
                 ...countBy(envs, (env) => env.domain).map(([value, count]) => ({
                   value,
                   label: value,
@@ -149,13 +177,19 @@ export function EnvironmentsPage() {
               />
             </div>
             <span className="ms-auto shrink-0 text-caption-1-regular tabular-nums text-text-tertiary">
-              {rows.length} of {envs.length}
+              {rows.length} of {all.length}
             </span>
           </div>
         </div>
         {qa.error && (
           <Notice tone="error">
             Could not load QA reports ({qa.error}), so the QA gate column is blank.
+          </Notice>
+        )}
+        {unregistered.error && (
+          <Notice tone="error">
+            Could not load the gyms you ran that are not registered ({unregistered.error}), so they are not
+            listed.
           </Notice>
         )}
         {attemptsError && (
@@ -166,10 +200,11 @@ export function EnvironmentsPage() {
         <Card flush>
           <EnvTable
             rows={rows}
-            loading={!data}
+            // Until the gyms not registered and the QA reports load, one may yet have a row.
+            loading={!data || (!unregistered.data && !unregistered.error) || (!qa.data && !qa.error)}
             error={error}
-            onOpen={(env) => router.push(envHref(env.id))}
-            onClear={envs.length ? clear : undefined}
+            onOpen={(row) => router.push(rowHref(row))}
+            onClear={all.length ? clear : undefined}
           />
         </Card>
       </div>

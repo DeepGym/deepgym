@@ -11,11 +11,11 @@ from pydantic_core import PydanticSerializationError
 from deepgym.console.deps import RunStoreDep, TraceIndexDep, strict_query
 from deepgym.console.leaderboard import environment_leaderboard, recorded_names
 from deepgym.console.schemas import EnvironmentDetail, EnvironmentSummary, EnvKind, Leaderboard
+from deepgym.console.yours import is_yours, ran
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.registry import (
     ENTRY_FIELDS,
     entry_label,
-    is_example,
     list_environments,
     load_environment,
     registered_entry,
@@ -108,16 +108,21 @@ def reference_solution(env: Environment | MultiTurnEnvironment) -> str | None:
 
 @router.get('', response_model=list[EnvironmentSummary])
 def list_envs(
+    traces: TraceIndexDep,
+    runs: RunStoreDep,
     domain: str | None = None,
     difficulty: str | None = None,
     kind: EnvKind | None = None,
 ) -> list[EnvironmentSummary]:
-    """List registry environments matching every given filter, the starter examples left out
-    (:func:`~deepgym.registry.is_example`)."""
+    """List your registry environments (:mod:`deepgym.console.yours`) matching every given
+    filter."""
     entries = list_environments()
     names = recorded_names([entry_label(entry) for entry in entries])
+    gyms_ran = ran(traces, runs)
     rows = [
-        summarize(entry, names[entry_label(entry)]) for entry in entries if not is_example(entry)
+        summarize(entry, names[entry_label(entry)])
+        for entry in entries
+        if is_yours(entry, names[entry_label(entry)], gyms_ran)
     ]
     return [
         row

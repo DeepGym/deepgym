@@ -739,7 +739,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         ):
             raise ValueError('During authoring, use deepgym qa envs/NAME --mode MODE.')
         report = request_preview(Path(channel), Path(args.envs[0]), args.mode)
-        write_report(report)
+        # Saved by the folder it tested, as a folder's report is below; printed without it.
+        write_report(report.model_copy(update={'folder': str(Path(args.envs[0]).resolve())}))
         print(json.dumps([report.model_dump(mode='json')]) if args.json else format_table([report]))
         _exit_for_build(report)
         return

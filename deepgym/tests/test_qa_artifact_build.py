@@ -152,7 +152,8 @@ def test_build_checks_a_ledger_report_for_wrong_versions(
     out, _ = capfd.readouterr()
     advice = 'review verifier.py and add discriminating must_zero controls before approving'
     assert (advice in out) == (code == 3)
-    report = json.loads((tmp_path / 'qa/ledger.json').read_text())
+    (saved,) = (tmp_path / 'qa').glob('ledger-*.json')
+    report = json.loads(saved.read_text())
     assert report['status'] == status and report['passed'] == (code == 0)
     checks = {found['name']: found for found in report['checks']}
     passing = ('reference_passes', 'deterministic', 'empty_fails', 'busy_fails', 'random_fails')
@@ -160,6 +161,8 @@ def test_build_checks_a_ledger_report_for_wrong_versions(
     assert details in checks[where]['details']
     # The gym was delivered. Only the weak verifier pays the report with the accounts swapped.
     (delivered,) = tmp_path.glob('workspace-gym-*/envs/ledger')
+    # Saved by the folder the gate tested, as `deepgym qa FOLDER` saves a folder's report.
+    assert report['folder'] == str(delivered.resolve())
     env = load_environment_dir(delivered)
     assert isinstance(env, MultiTurnEnvironment)
     swapped = [Action.model_validate(action) for action in _write('{"A": 11, "B": 7}')]

@@ -35,7 +35,7 @@ function serve(stats: RunStats, qa: QAReport[] = []) {
     if (url.startsWith('/api/runs/stats')) return Response.json(stats);
     if (url === '/api/qa') return Response.json(qa);
     if (url.startsWith('/api/traces?')) return Response.json(NO_TRACES);
-    if (url === '/api/environments') return Response.json([]);
+    if (url === '/api/environments' || url === '/api/unregistered') return Response.json([]);
     return undefined;
   });
 }

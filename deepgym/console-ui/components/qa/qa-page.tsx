@@ -45,14 +45,15 @@ function useUnchanged<T>(value: T): T {
 }
 
 /**
- * The QA status of every environment: the ones `deepgym qa` reported on, and the ones it never
- * checked. A row opens its environment's report. Nothing is listed until both the reports and the
- * registry loaded: either alone would count environments as checked, or as not checked, that are not.
+ * The QA status of every gym of yours: the ones `deepgym qa` reported on, and the ones it never
+ * checked. A row opens its environment's report. Nothing is listed until the reports and both lists
+ * of gyms loaded: any of them alone would count gyms as checked, or as not checked, that are not.
  */
 export function QAPage() {
   const router = useRouter();
   const reports = useApi<QAReport[]>('/qa', 15_000);
   const envs = useApi<EnvironmentSummary[]>('/environments', 15_000);
+  const unregistered = useApi<string[]>('/unregistered', 15_000);
   const [show, setShow] = useQueryParam('show');
   const [legacy] = useQueryParam('env');
 
@@ -63,11 +64,12 @@ export function QAPage() {
 
   const listed = useUnchanged(reports.data);
   const registry = useUnchanged(envs.data);
+  const outside = useUnchanged(unregistered.data);
   const rows = useMemo(
-    () => (listed && registry ? coverageRows(registry, listed) : undefined),
-    [listed, registry],
+    () => (listed && registry && outside ? coverageRows(registry, outside, listed) : undefined),
+    [listed, registry, outside],
   );
-  const failed = reports.error ?? envs.error;
+  const failed = reports.error ?? envs.error ?? unregistered.error;
 
   return (
     <>
@@ -77,6 +79,12 @@ export function QAPage() {
       />
       <LoadError what="QA reports" error={reports.error} stale={Boolean(rows)} className="mb-3" />
       <LoadError what="environments" error={envs.error} stale={Boolean(rows)} className="mb-3" />
+      <LoadError
+        what="gyms not registered"
+        error={unregistered.error}
+        stale={Boolean(rows)}
+        className="mb-3"
+      />
       {rows?.length ? (
         <>
           <Terms />

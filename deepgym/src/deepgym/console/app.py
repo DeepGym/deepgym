@@ -39,6 +39,7 @@ from deepgym.console import (
     trace_files,
     trace_qa,
     traces,
+    unregistered,
 )
 from deepgym.console.api_reference import SWAGGER_UI_DIR, SWAGGER_UI_URL, api_reference
 from deepgym.console.datasets import DEFAULT_DATASETS_DIR
@@ -172,6 +173,7 @@ def create_app(
     api = APIRouter(prefix='/api', dependencies=[Depends(require_console_access)])
     for module in (
         environments,
+        unregistered,
         attempts,
         builds,
         runs,

@@ -78,7 +78,10 @@ if config['kind'] != 'empty':
     if config['kind'] == 'good':
         subprocess.run(['deepgym', 'qa', 'envs/pass_at_k', '--mode', 'local'],
                        stdout=subprocess.PIPE, check=True)
-        assert json.loads(Path('qa/pass_at_k.json').read_text())['status'] == 'pass'
+        (saved,) = Path('qa').glob('pass_at_k-*.json')  # A folder's report, by its folder.
+        preview = json.loads(saved.read_text())
+        assert preview['status'] == 'pass'
+        assert preview['folder'] == str(Path('envs/pass_at_k').resolve())
     if config['kind'] in ('survivor', 'escaped'):  # Left running after the CLI exits.
         escaped = config['kind'] == 'escaped'
         child = subprocess.Popen([sys.executable, config['survivor'], config['kind']],
@@ -285,12 +288,14 @@ def test_build(
     assert record.status == {0: 'gate_passed', 1: 'gate_failed', 2: 'gate_inconclusive'}[code]
     assert (record.gym, record.gym_path) == ('pass_at_k', str(gym))
     assert record.environment_sha256 == environment_sha256(load_environment_dir(gym))
-    stored = json.loads((tmp_path / 'qa' / 'pass_at_k.json').read_text())
-    assert record.report.model_dump(mode='json') == stored
+    # Saved as a folder's report, by the gym the gate tested; the record keeps no local path.
+    (saved,) = (tmp_path / 'qa').glob('pass_at_k-*.json')
+    report = json.loads(saved.read_text())
+    tested = record.report.model_copy(update={'folder': str(gym.resolve())})
+    assert tested.model_dump(mode='json') == report
     assert f'Gym: {delivered / "envs" / "pass_at_k"}' in out
     assert 'Mutants are a finite set.' in out and 'sum, a count, or a key set' in out
     assert 'review verifier.py before approving with deepgym qa --approve' in out
-    report = json.loads((tmp_path / 'qa' / 'pass_at_k.json').read_text())
     assert report['status'] == {0: 'pass', 1: 'fail', 2: 'inconclusive'}[code], out
     checks = {c['name']: c for c in report['checks']}
     assert checks['reference_passes']['passed'] and checks['empty_fails']['passed']

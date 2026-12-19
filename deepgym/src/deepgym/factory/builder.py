@@ -250,6 +250,7 @@ def build(
         report = gate_build(delivered, mode, delivered.parent.parent / 'SOURCE.md')
         # Recorded first, so an error saving the report leaves the gate's own status.
         log.gated(report, _environment_hash(delivered))
-        write_report(report)
+        # Saved as `deepgym qa FOLDER` saves a folder's report: by the folder that was tested.
+        write_report(report.model_copy(update={'folder': str(delivered.resolve())}))
         print(format_table([report]))
     return report

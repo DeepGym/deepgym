@@ -1,6 +1,6 @@
 /** What QA knows of every environment: the rows, the filter and the count behind the QA page. */
 
-import { latestReports } from '@/components/environments/evidence';
+import { latestReports, yourGyms } from '@/components/environments/evidence';
 import type { EnvironmentSummary, QAReport, QAStatus } from '@/lib/types';
 import { gateVerdict } from './gate';
 
@@ -30,11 +30,15 @@ export interface CoverageRow {
 }
 
 /**
- * One row per environment: each report's, newest first as the server lists them, then the
- * registry's environments that no report names. A report keeps its row when the registry does not
- * list its environment, and an environment with several reports shows its newest.
+ * One row per gym of yours (`yourGyms`): each report's, newest first as the server lists them, then
+ * the gyms that no report names, whether the registry holds them or your runs alone name them. An
+ * environment with several reports shows its newest.
  */
-export function coverageRows(envs: EnvironmentSummary[], reports: QAReport[]): CoverageRow[] {
+export function coverageRows(
+  envs: EnvironmentSummary[],
+  unregistered: string[],
+  reports: QAReport[],
+): CoverageRow[] {
   const latest = latestReports(
     reports,
     envs.map((env) => env.id),
@@ -43,13 +47,13 @@ export function coverageRows(envs: EnvironmentSummary[], reports: QAReport[]): C
   // row of the id that reads unchecked.
   const newest = new Set(latest.values());
   const checked = reports.filter((report) => newest.has(report));
-  const unchecked = envs.filter((env) => !latest.has(env.id));
+  const unchecked = yourGyms(envs, unregistered, reports).filter((gym) => !latest.has(gym));
   return [
     ...checked.map((report): CoverageRow => {
       const id = report.environment;
       return { id, name: id, status: gateVerdict(report), report };
     }),
-    ...unchecked.map((env): CoverageRow => ({ id: env.id, name: env.id, status: 'unchecked', report: null })),
+    ...unchecked.map((id): CoverageRow => ({ id, name: id, status: 'unchecked', report: null })),
   ];
 }
 

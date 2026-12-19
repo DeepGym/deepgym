@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { alerts, button, cleanup, click, pageText, phone, render, rowText, settle, type } from '@/test/dom';
-import { rowIds, serve } from '@/test/environments-page';
+import {
+  alerts,
+  button,
+  cleanup,
+  click,
+  fakeFetch,
+  pageText,
+  phone,
+  render,
+  rowText,
+  settle,
+  type,
+} from '@/test/dom';
+import { REPORT, rowIds, serve, TRACES } from '@/test/environments-page';
 import { navigation } from '@/test/navigation';
 
 // After the navigation mock, so the page reads ?kind=, ?domain=, ?q= and ?env= from it.
@@ -96,6 +108,17 @@ test('a failed list keeps the table and says which columns it leaves blank', asy
   expect(rowText('todo_list')).not.toContain('not yet run');
 });
 
+test('gyms outside the registry that did not load say why, and the registered ones are still listed', async () => {
+  serve({ '/api/unregistered': () => Response.json({ detail: 'traces unreadable' }, { status: 500 }) });
+  await render(<EnvironmentsPage />);
+  await settle();
+
+  expect(rowIds()).toEqual(['coin_change', 'signup_form', 'todo_list']);
+  expect(alerts()).toEqual([
+    'Could not load the gyms you ran that are not registered (traces unreadable), so they are not listed.',
+  ]);
+});
+
 test('a registry that did not load says why in the table, announced as an error', async () => {
   serve({ '/api/environments': () => Response.json({ detail: 'registry unreadable' }, { status: 500 }) });
   await render(<EnvironmentsPage />);
@@ -175,12 +198,46 @@ test('a URL that lags behind the typing never takes letters back out of the fiel
   expect(rowIds()).toEqual(['todo_list']);
 });
 
-test('an empty registry says so instead of offering to clear filters', async () => {
-  serve({ '/api/environments': () => Response.json([]) });
+test.each([
+  ['the gyms not registered', '/api/unregistered', ['notes_gym'], 'notes_gym'],
+  ['the QA reports', '/api/qa', [{ ...REPORT, environment: 'checked_only' }], 'checked_only'],
+])(
+  'until %s load, an empty registry reads as loading: one may yet have a row',
+  async (_, held, answer, gym) => {
+    // Everything but that list is answered.
+    const pending = fakeFetch((url) =>
+      url === held
+        ? undefined
+        : url === '/api/trace-files'
+          ? Response.json({ ...TRACES, traces: [], total: 0 })
+          : Response.json(url === '/api/runs' ? { runs: [], total: 0 } : []),
+    );
+    const loading = () =>
+      document.querySelector('[role="status"]')?.getAttribute('aria-label') === 'Loading environments';
+    await render(<EnvironmentsPage />);
+    await settle();
+
+    expect(loading()).toBe(true);
+    expect(pageText()).not.toContain('No environments yet.');
+
+    await pending.find((request) => request.url === held)?.reply(Response.json(answer));
+    expect(loading()).toBe(false);
+    expect(rowText(gym)).toContain('not registered');
+  },
+);
+
+test('with no gym registered, run or checked the page says so instead of offering to clear filters', async () => {
+  serve({
+    '/api/environments': () => Response.json([]),
+    '/api/qa': () => Response.json([]),
+    '/api/trace-files': () => Response.json({ ...TRACES, traces: [], total: 0 }),
+    '/api/runs': () => Response.json({ runs: [], total: 0 }),
+  });
   await render(<EnvironmentsPage />);
   await settle();
 
-  expect(pageText()).toContain('No environments are registered yet.');
+  expect(pageText()).toContain('No environments yet.');
+  expect(pageText()).toContain('A gym shows here once you register it or run it.');
   expect(button('Clear the search and filters')).toBeUndefined();
 });
 

@@ -19,6 +19,8 @@ defaults:
 jobs:
   newest:
     name: Newest SDK releases
+    # Nightly in DeepGym/deepgym only; a manual run works in any copy.
+    if: github.repository == 'DeepGym/deepgym' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

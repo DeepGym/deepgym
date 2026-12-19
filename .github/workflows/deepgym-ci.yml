@@ -17,14 +17,18 @@ defaults:
   run:
     working-directory: deepgym
 
+# DeepGym/deepgym runs test, integrations and console-ui on pushes and pull requests, testing
+# Python 3.10 to 3.12. Any other copy of the repository runs them on pull requests only,
+# testing Python 3.12.
 jobs:
   test:
     name: DeepGym Test (Python ${{ matrix.python-version }})
+    if: github.repository == 'DeepGym/deepgym' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.11', '3.12']
+        python-version: ${{ fromJSON(github.repository == 'DeepGym/deepgym' && '["3.10", "3.11", "3.12"]' || '["3.12"]') }}
 
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +67,7 @@ jobs:
 
   integrations:
     name: Framework integrations (TRL, lm-eval, datasets on CPU)
+    if: github.repository == 'DeepGym/deepgym' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
 
     steps:
@@ -97,6 +102,7 @@ jobs:
 
   console-ui:
     name: Console UI (lint, types, tests, build)
+    if: github.repository == 'DeepGym/deepgym' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     defaults:
       run:

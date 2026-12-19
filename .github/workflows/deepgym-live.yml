@@ -1,7 +1,7 @@
 name: DeepGym live (Daytona)
 
-# The live sandbox suite against real Daytona, nightly and on demand. Never on pull requests:
-# it needs the DAYTONA_API_KEY secret, which fork code must not reach.
+# The live sandbox suite against real Daytona, on demand. Never on pull requests: it needs
+# the DAYTONA_API_KEY secret, which fork code must not reach.
 on:
   schedule:
     - cron: '17 2 * * *'
@@ -18,8 +18,9 @@ defaults:
 jobs:
   live:
     name: Live sandboxes (Daytona)
-    # The public repo has no Daytona key, so it skips the nightly run.
-    if: github.repository != 'DeepGym/deepgym'
+    # Runs by hand only; the nightly trigger skips it. The public repo has no Daytona key and
+    # skips every run.
+    if: github.repository != 'DeepGym/deepgym' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:

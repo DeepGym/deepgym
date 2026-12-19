@@ -1,17 +1,48 @@
 """Seeded case generator for $name: the same seed always gives the same cases.
 
 The verifier calls generate() and computes every expected answer itself, so the
-cases never reach the solution. Replace the inputs below with your task's.
+cases never reach the solution. Replace EDGE_CASES and random_inputs() with your task's.
 """
 
 import random
+from decimal import Decimal
 
-EDGE_CASES = [[], [7], [3, 3, 3], [1, 2, 3, 4], [4, 3, 2, 1], [1, 2, 2, 3, 4]]
-"""Boundary inputs that catch off-by-one bugs; they always run first."""
+EDGE_CASES = [
+    '0', '0.29', '1.15', '-0.07', '12.5', '42', ' 42.00 ', '1,234.50', '-1,000,000.01',
+    # Like 0.29 and 1.15, each of these loses a cent when read as a float.
+    '0.57', '0.58', '1.13', '2.01', '8.2', '19.99', ' 4.35 ', '2,499.99',
+    '-0.57', '-0.58', '-1.13', '-2.01',
+    # Past a float's exact digits: rounding the float still loses the last cent.
+    '1,000,000,000,000,000.01',
+]
+"""Inputs that catch rounding, sign and separator bugs; they always run first."""
+
+
+def random_inputs(rng, count):
+    """*count* amounts drawn from *rng*: half of them any amount, half amounts that lose a
+    cent when read as a float, the mistake this task is about."""
+    amounts = [_amount(rng) for _ in range(count - count // 2)]
+    while len(amounts) < count:
+        amount = _amount(rng)
+        if _loses_a_cent(amount):
+            amounts.append(amount)
+    return amounts
+
+
+def _amount(rng):
+    """One amount: maybe a sign, a whole part with or without separators, 0 to 2 decimals."""
+    whole = rng.randint(0, 10 ** rng.randint(1, 7))
+    text = f'{whole:,}' if rng.random() < 0.5 else str(whole)
+    decimals = ''.join(str(rng.randint(0, 9)) for _ in range(rng.randint(0, 2)))
+    return ('-' if rng.random() < 0.3 else '') + text + ('.' + decimals if decimals else '')
+
+
+def _loses_a_cent(amount):
+    """Whether reading *amount* as a float, the usual mistake, gets it a cent wrong."""
+    text = amount.replace(',', '')
+    return int(float(text) * 100) != int(Decimal(text) * 100)
 
 
 def generate(seed, count):
     """Return the edge cases, then *count* random inputs drawn from *seed*."""
-    rng = random.Random(seed)
-    randoms = [[rng.randint(-3, 3) for _ in range(rng.randint(0, 12))] for _ in range(count)]
-    return EDGE_CASES + randoms
+    return EDGE_CASES + random_inputs(random.Random(seed), count)

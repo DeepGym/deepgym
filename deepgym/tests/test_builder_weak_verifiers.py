@@ -14,15 +14,15 @@ from deepgym.registry import load_environment_dir
 _TEXT_ONLY = """from pathlib import Path
 from deepgym_solution import apply_patch, solution_source
 def verify(solution_path, test_cases_path=None):
-    name = 'runs.py'
+    name = 'amounts.py'
     original = {name: Path(__file__).with_name(name).read_text()}
     try:
         text = apply_patch(solution_source(solution_path), original)[name]
     except ValueError:
         return {'score': 0.0, 'passed': False, 'error_type': 'patch_apply_failed'}
-    strict = '>=' not in text
-    full = 'if not values:' in text and strict
-    return {'score': float(full), 'passed': full, 'reward_components': {'strict': float(strict)}}
+    exact = 'float(' not in text
+    full = 'from decimal import Decimal' in text and exact
+    return {'score': float(full), 'passed': full, 'reward_components': {'exact': float(exact)}}
 """
 
 
@@ -30,23 +30,23 @@ def verify(solution_path, test_cases_path=None):
 def test_full_credit_for_wrong_patch_fails_build(
     tmp_path: Path, confined_patch_grading: DeepGym, text_only: bool
 ) -> None:
-    gym = scaffold('runs_task', 'repo-patch', tmp_path)
+    gym = scaffold('amounts_task', 'repo-patch', tmp_path)
     note = tmp_path / 'SOURCE.md'
-    note.write_text('Regression for the stock run-length fixture.')
+    note.write_text('Regression for the stock amount fixture.')
     if text_only:
         (gym / 'verifier.py').write_text(_TEXT_ONLY)
-        wrong = '    if not values:\n        return 0\n    return len(values)\n'
+        wrong = '    from decimal import Decimal\n    return len(amount)\n'
     else:
-        (gym / 'variants.py').write_text('def generate(seed, count):\n    return [[], [1, 1]]\n')
-        wrong = '    return min(len(values), 1)\n'
-    source = 'def longest_run(values):\n' + wrong
-    original = (gym / 'repo/runs.py').read_text()
+        (gym / 'variants.py').write_text("def generate(seed, count):\n    return ['0', '0.29']\n")
+        wrong = '    return int(float(amount) * 101)\n'
+    source = 'def to_cents(amount):\n' + wrong
+    original = (gym / 'repo/amounts.py').read_text()
     patch = ''.join(
         unified_diff(
             original.splitlines(True),
             source.splitlines(True),
-            fromfile='a/runs.py',
-            tofile='b/runs.py',
+            fromfile='a/amounts.py',
+            tofile='b/amounts.py',
         )
     )
     run = confined_patch_grading.run(load_environment_dir(gym), patch)
@@ -63,7 +63,7 @@ def test_full_credit_for_wrong_patch_fails_build(
         assert checks['reference_execution'].passed
         assert checks['mutants_killed'].status == 'fail'
         assert 'verifier too weak' in checks['mutants_killed'].details
-        assert 'min(len(values), 1)' in checks['mutants_killed'].details
+        assert 'off-by-one 100 -> 101' in checks['mutants_killed'].details
         native = run_qa(gym, confined_patch_grading, QAOptions(mutants=True))
         assert native.status == 'fail'
         assert any(c.name == 'mutants_killed' and c.status == 'fail' for c in native.checks)

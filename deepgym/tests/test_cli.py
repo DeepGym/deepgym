@@ -453,7 +453,7 @@ class TestCLIRunSubcommand:
         """A folder name no registered environment has needs no ./ (deepgym new X, run X)."""
         path = scaffold('word_stats', 'function', tmp_path)
         wrong = tmp_path / 'wrong.py'
-        wrong.write_text('def longest_run(values):\n    return 0\n', encoding='utf-8')
+        wrong.write_text('def to_cents(amount):\n    return 0\n', encoding='utf-8')
         monkeypatch.chdir(tmp_path)
 
         assert _cli('run', 'word_stats', '--solution', 'word_stats/reference_solution.py') == 0

@@ -5,19 +5,22 @@ with `deepgym new`, the files it contains, the four kinds, validating it with
 `deepgym check`, and gating it with `deepgym qa`.
 
 ```bash
-deepgym new word_stats --kind function   # or script, repo-patch, multi-turn
-deepgym check word_stats                 # passes as generated
-# edit word_stats/: task.md, the reference, expected() in verifier.py, variants.py, controls/
-deepgym check word_stats
-deepgym qa word_stats --mutants          # adds reward-hack attacks and mutation testing
-deepgym qa word_stats --mutants --mode docker --approve --by "Jane Doe"
-deepgym register word_stats              # list it in the DeepGym UI as local/word_stats
+deepgym new my_gym --kind function   # or script, repo-patch, multi-turn
+deepgym check ./my_gym               # passes as generated
+# edit my_gym/: task.md, the reference, expected() in verifier.py, variants.py, controls/
+deepgym check ./my_gym
+deepgym qa ./my_gym --mutants        # adds reward-hack attacks and mutation testing
+deepgym qa ./my_gym --mutants --mode docker --approve --by "Jane Doe"
+deepgym register ./my_gym            # list it in the DeepGym UI as local/my_gym
 ```
 
-`deepgym new` writes a working example (the longest strictly increasing run in a list)
-that passes every check, so you start green and change one thing at a time. The name you
-pass is used for the folder, in `metadata.json` and in the files' docstrings; the task
-itself is the `longest_run` example until you rewrite it. `--dir` picks the parent folder.
+`deepgym new` writes a working example that passes every check, so you start green and
+change one thing at a time. The example is `to_cents`: turn an amount of money such as
+`"1,234.50"` into a whole number of cents. The repo-patch and multi-turn kinds ship an
+`amounts.py` to fix, which reads the amount as a float and so returns 28 cents for
+`"0.29"`. The name you pass is used for the folder, in `metadata.json` and in the files'
+docstrings; the task itself is the `to_cents` example until you rewrite it. `--dir` picks
+the parent folder.
 
 ## The files
 
@@ -60,18 +63,19 @@ multi-turn scaffolds each include a working shortcut under `controls/must_zero/`
   repository and tests live in a container image and which needs a sandbox provider (see
   [importers](../environments/importers.md#repo-terminal-and-cybergym-tasks-need-a-sandbox)).
 - `multi-turn`: an agent works in a directory that starts with the folder's other files
-  (here `runs.py`), then the final verifier tests the result. Only fixes earn reward:
-  cases the shipped `runs.py` already gets right must keep passing (breaking one zeroes
-  the score), and the score is the share of the cases it got wrong that now pass, so an
-  agent that changes nothing earns nothing. `reference_actions.json` is the scripted
-  episode that must score 1.0. A file that links outside the folder is refused rather
-  than copied in. Local sessions aren't isolated; use a sandbox mode for untrusted
-  agents. The final verifier loads the agent's code with `load_solution`, which a sandbox
-  session provides only on an image with `sudo` (a separate user runs that code).
+  (here `amounts.py`), then the final verifier tests the result. Only fixes earn reward:
+  every case the shipped `amounts.py` gets wrong must now pass and every case it gets right
+  must still pass, so an agent that changes nothing earns nothing.
+  `reference_actions.json` is the scripted episode that must score 1.0. A file that links
+  outside the folder is refused rather than copied in. Local sessions aren't isolated; use
+  a sandbox mode for untrusted agents. The final verifier loads the agent's code with
+  `load_solution`, which a sandbox session provides only on an image with `sudo` (a
+  separate user runs that code).
 
-The `function`, `script` and `repo-patch` verifiers score 1.0 only when every case
-passes and 0.0 otherwise, since partial credit would pay a shortcut that gets a few cases
-right; the share passed is in `metrics['pass_fraction']`.
+Every verifier scores 1.0 only when all of its cases pass and 0.0 otherwise, since partial
+credit would pay a shortcut that gets a few cases right, such as a float parser with the
+answers for a few amounts written in. The share passed is in `metrics['pass_fraction']`;
+for multi-turn, the share of failing cases fixed is in `metrics['fixed_fraction']`.
 
 ## deepgym check
 
@@ -86,15 +90,15 @@ every failed case. It also checks that the verifier ran the reference, and for a
 
 ```
 ok    files                task, verifier, reference and metadata
-ok    metadata             coding env 'word_stats', difficulty easy
+ok    metadata             coding env 'my_gym', difficulty easy
 ok    verifier_source      verify_function verifier
-ok    reference_passes     score 1.00 (46/46 cases passed)
+ok    reference_passes     score 1.00 (62/62 cases passed)
 ok    deterministic        2 runs all scored 1.00
-ok    empty_fails          score 0.00 (solution does not define a function named longest_run)
-ok    stub_fails           score 0.00 (0/46 cases passed)
+ok    empty_fails          score 0.00 (solution does not define a function named to_cents)
+ok    stub_fails           score 0.00 (0/62 cases passed)
 ok    reference_execution  The verifier ran the answer on all 2 reference runs
-ok    protocol             46 cases per run; every failed case says why
-skip  approval             not approved yet: deepgym qa word_stats --approve --by NAME once it passes
+ok    protocol             62 cases per run; every failed case says why
+skip  approval             not approved yet: deepgym qa my_gym --approve --by NAME once it passes
 
 result: PASS
 ```
@@ -153,7 +157,7 @@ Score one answer against the folder from the shell. The command exits 0 on `PASS
 `FAIL` and 2 when the run got no verdict:
 
 ```bash
-deepgym run word_stats --solution word_stats/reference_solution.py
+deepgym run ./my_gym --solution my_gym/reference_solution.py
 ```
 
 From Python, a folder loads like any environment:
@@ -164,15 +168,15 @@ from pathlib import Path
 from deepgym import DeepGym
 from deepgym.registry import load_environment_dir
 
-env = load_environment_dir(Path('word_stats'))
-result = DeepGym(mode='docker').run(env, Path('word_stats/reference_solution.py').read_text())
+env = load_environment_dir(Path('my_gym'))
+result = DeepGym(mode='docker').run(env, Path('my_gym/reference_solution.py').read_text())
 print(result.score)   # 1.0
 ```
 
 To see it in the DeepGym UI and in `deepgym list`, register the folder: `deepgym register
-word_stats` lists it as `local/word_stats` (`--as NAME` for `NAME/word_stats`). The folder
-is linked, not copied, so later edits show at once; `deepgym register --remove
-local/word_stats` takes it out again and leaves the folder alone.
+./my_gym` lists it as `local/my_gym` (`--as NAME` for `NAME/my_gym`). The folder is
+linked, not copied, so later edits show at once; `deepgym register --remove local/my_gym`
+takes it out again and leaves the folder alone.
 
 To ship it with the package, add the folder under `src/deepgym/envs/` and an entry in
 `src/deepgym/envs/registry.json`; see the

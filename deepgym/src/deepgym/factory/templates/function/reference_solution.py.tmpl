@@ -1,15 +1,9 @@
 """Reference solution for $name: it must score 1.0 on every run."""
 
 
-def longest_run(values: list[int]) -> int:
-    """Return the length of the longest strictly increasing run of neighbors."""
-    if not values:
-        return 0
-    best = current = 1
-    for previous, value in zip(values, values[1:]):
-        if value > previous:
-            current += 1
-            best = max(best, current)
-        else:
-            current = 1
-    return best
+def to_cents(amount: str) -> int:
+    """Return *amount*, such as "1,234.50", as a whole number of cents."""
+    text = amount.strip()
+    sign = -1 if text.startswith('-') else 1
+    whole, _, fraction = text.lstrip('-').partition('.')
+    return sign * (int(whole.replace(',', '')) * 100 + int(fraction.ljust(2, '0')))

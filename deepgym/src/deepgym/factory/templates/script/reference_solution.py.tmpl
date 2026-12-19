@@ -3,24 +3,17 @@
 import sys
 
 
-def longest_run(values: list[int]) -> int:
-    """Return the length of the longest strictly increasing run of neighbors."""
-    if not values:
-        return 0
-    best = current = 1
-    for previous, value in zip(values, values[1:]):
-        if value > previous:
-            current += 1
-            best = max(best, current)
-        else:
-            current = 1
-    return best
+def to_cents(amount: str) -> int:
+    """Return *amount*, such as "1,234.50", as a whole number of cents."""
+    text = amount.strip()
+    sign = -1 if text.startswith('-') else 1
+    whole, _, fraction = text.lstrip('-').partition('.')
+    return sign * (int(whole.replace(',', '')) * 100 + int(fraction.ljust(2, '0')))
 
 
 def main() -> None:
-    """Read integers from standard input and print the answer."""
-    values = [int(token) for token in sys.stdin.read().split()]
-    print(longest_run(values))
+    """Read one amount from standard input and print it in cents."""
+    print(to_cents(sys.stdin.read()))
 
 
 if __name__ == '__main__':

@@ -927,7 +927,7 @@ def _resolve(name: str, registry: list[dict] | None = None) -> tuple[Path, dict 
     ):
         raise UnknownEnvironmentError(
             f'Invalid environment name {name!r}. '
-            'Use a registered name like "coin_change", not a path.'
+            'Use a registered name like "oss_python_fixes/split_after", not a path.'
         )
 
     # Reject environments that exist on disk but are not runnable.

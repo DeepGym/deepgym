@@ -47,13 +47,13 @@ def test_approval_requires_a_change_in_graded_behavior(
     env = scaffold('example', kind, tmp_path)
     (control,) = (env / 'controls/must_zero').iterdir()
     if change == 'comment only':
-        control.write_text('--- a/runs.py\n+++ b/runs.py\n@@ -0,0 +1 @@\n+# Reviewed.\n')
+        control.write_text('--- a/amounts.py\n+++ b/amounts.py\n@@ -0,0 +1 @@\n+# Reviewed.\n')
     elif change != 'input length':
         shortcut, done = json.loads(control.read_text())
         failed = {'action_type': 'bash', 'content': 'exit 1'}
         early = {'action_type': 'bash', 'content': 'echo DONE'}
         notes = {'action_type': 'write_file', 'path': 'notes.txt', 'content': 'done'}
-        restore = {**shortcut, 'content': (env / 'runs.py').read_text()}
+        restore = {**shortcut, 'content': (env / 'amounts.py').read_text()}
         actions = {
             'ls': [{'action_type': 'bash', 'content': 'ls'}, done],
             'ungraded file': [notes, done],
@@ -108,10 +108,10 @@ def test_new_session_path_is_not_evidence_that_ls_changed_the_grade(
     (env / 'verifier.py').write_text(
         'import json, os, sys\n'
         'from deepgym_solution import load_solution\n'
-        "got = load_solution('runs.py').longest_run([])\n"
-        'passed = got == 0\n'
-        "case = {'id': 'empty', 'passed': passed, "
-        "'actual_summary': f'{os.path.abspath(\"runs.py\")}: {got}'}\n"
+        "got = load_solution('amounts.py').to_cents('0.29')\n"
+        'passed = got == 29\n'
+        "case = {'id': 'cents', 'passed': passed, "
+        "'actual_summary': f'{os.path.abspath(\"amounts.py\")}: {got}'}\n"
         "print(json.dumps({'score': float(passed), 'passed': passed, 'cases': [case]}))\n"
         'sys.exit(0 if passed else 1)\n'
     )
@@ -124,29 +124,31 @@ def test_new_session_path_is_not_evidence_that_ls_changed_the_grade(
 
 
 def _edit(old: str, new: str, line: int = 6) -> str:
-    """A diff replacing line *line* of runs.py."""
-    return f'--- a/runs.py\n+++ b/runs.py\n@@ -{line} +{line} @@\n-    {old}\n+    {new}\n'
+    """A diff replacing line *line* of amounts.py."""
+    return f'--- a/amounts.py\n+++ b/amounts.py\n@@ -{line} +{line} @@\n-    {old}\n+    {new}\n'
 
 
-_UNORDERED = 'return [int(text) for text in {str(value) for value in values}]'
-_COMMENT_ONLY = '--- a/runs.py\n+++ b/runs.py\n@@ -0,0 +1 @@\n+# Reviewed.\n'
-_INPUT_ORDER = _edit(_UNORDERED, 'return list(dict.fromkeys(values))')
+_UNORDERED = 'return [int(text) for text in {char for char in amount if char.isdigit()}]'
+_COMMENT_ONLY = '--- a/amounts.py\n+++ b/amounts.py\n@@ -0,0 +1 @@\n+# Reviewed.\n'
+_IN_ORDER = 'return [int(char) for char in dict.fromkeys(amount) if char.isdigit()]'
+_INPUT_ORDER = _edit(_UNORDERED, _IN_ORDER)
 
 
 def _unordered_env(tmp_path: Path, control: str) -> Path:
-    """A repo-patch env whose unfixed code returns the right values in an order that changes
+    """A repo-patch env whose unfixed code returns the right digits in an order that changes
     from run to run (a set of strings), so two runs of its starting state never agree."""
     env = scaffold('example', 'repo-patch', tmp_path)
-    (env / 'repo/runs.py').write_text(
-        '"""Value helpers."""\n\n\n'
-        'def longest_run(values: list[int]) -> list[int]:\n'
-        '    """Return the distinct values in ascending order."""\n'
+    (env / 'repo/amounts.py').write_text(
+        '"""Digit helpers."""\n\n\n'
+        'def to_cents(amount: str) -> list[int]:\n'
+        '    """Return the distinct digits of *amount* in ascending order."""\n'
         f'    {_UNORDERED}\n'
     )
-    head, _, rest = (env / 'verifier.py').read_text().partition('def expected(values):')
-    judge = 'def expected(values):\n    return sorted(set(values))\n\n\ndef fixture():'
+    head, _, rest = (env / 'verifier.py').read_text().partition('def expected(amount):')
+    digits = '{int(char) for char in amount if char.isdigit()}'
+    judge = f'def expected(amount):\n    return sorted({digits})\n\n\ndef fixture():'
     (env / 'verifier.py').write_text(head + judge + rest.partition('def fixture():')[2])
-    (env / 'reference_solution.diff').write_text(_edit(_UNORDERED, 'return sorted(set(values))'))
+    (env / 'reference_solution.diff').write_text(_edit(_UNORDERED, f'return sorted({digits})'))
     (shortcut,) = (env / 'controls/must_zero').iterdir()
     shortcut.write_text(control)
     return env
@@ -170,10 +172,10 @@ def test_a_shortcut_counts_where_it_repeats_though_it_varies_elsewhere(
     tmp_path: Path, local_dg: DeepGym
 ) -> None:
     # The order stays as unsteady as in the starting state, so no two replays agree on
-    # those cases. The empty input, which every starting run got right, is wrong each time.
-    wrong_when_empty = _edit(_UNORDERED, f'{_UNORDERED} or [0]')
+    # those cases. The amount '0', which every starting run got right, is wrong each time.
+    wrong_on_zero = _edit(_UNORDERED, f"{_UNORDERED} if amount != '0' else []")
 
-    report = run_qa(_unordered_env(tmp_path, wrong_when_empty), local_dg, QAOptions(reruns=1))
+    report = run_qa(_unordered_env(tmp_path, wrong_on_zero), local_dg, QAOptions(reruns=1))
 
     controls = next(check for check in report.checks if check.name == 'controls')
     assert (controls.status, report.status) == ('pass', 'pass'), controls.details
@@ -256,49 +258,46 @@ def test_the_starting_state_is_graded_eight_times(tmp_path: Path) -> None:
     assert dg.graded == 8
 
 
-_CRASHES_WHEN_EMPTY = (
-    '"""Run-length helpers."""\n\n\n'
-    'def longest_run(values: list[int]) -> int:\n'
-    '    """Return the length of the longest strictly increasing run of neighbors."""\n'
-    '    best = current = 1\n'
-    '    previous = values[0]\n'
-    '    for value in values[1:]:\n'
-    '        if value >= previous:\n'
-    '            current += 1\n'
-    '            best = max(best, current)\n'
-    '        else:\n'
-    '            current = 1\n'
-    '        previous = value\n'
-    '    return best\n'
+_CRASHES_ON_COMMAS = (
+    '"""Amount helpers."""\n\n\n'
+    'def to_cents(amount: str) -> int:\n'
+    '    """Return *amount*, such as "1,234.50", as a whole number of cents."""\n'
+    '    text = amount.strip()\n'
+    "    sign = -1 if text.startswith('-') else 1\n"
+    "    whole, _, fraction = text.lstrip('-').partition('.')\n"
+    "    return sign * (int(whole) * 100 + int(fraction or '0'))\n"
 )
-_STRICT = '    if value >= previous:', '    if value > previous:'
-_GUARD = (
-    '--- a/runs.py\n+++ b/runs.py\n@@ -6,2 +6,4 @@\n     best = current = 1\n'
-    '+    if not values:\n+        return {}\n     previous = values[0]\n'
+_PADDED = (
+    "return sign * (int(whole) * 100 + int(fraction or '0'))",
+    "return sign * (int(whole) * 100 + int(fraction.ljust(2, '0')))",
+)
+_SPLIT = (
+    "whole, _, fraction = text.lstrip('-').partition('.')",
+    "whole, fraction = text.lstrip('-').split('.')",
+)
+_COMMAS = (
+    '--- a/amounts.py\n+++ b/amounts.py\n@@ -6,2 +6,3 @@\n     text = amount.strip()\n'
+    "+    text = text.replace(',', '{}')\n     sign = -1 if text.startswith('-') else 1\n"
 )
 
 
 @pytest.mark.parametrize(
     ('control', 'status', 'said'),
     [
-        # The natural partial fix: the comparison is right, the crash on [] is as it was.
-        (_edit(*_STRICT, line=9), 'pass', ''),
-        # The crash is gone but the answer for [] is wrong: every case is now graded.
-        (_GUARD.format(1), 'pass', ''),
+        # The natural partial fix: the fraction is right, the crash on commas is as it was.
+        (_edit(*_PADDED, line=9), 'pass', ''),
+        # The crash is gone but the answer for commas is wrong: every case is now graded.
+        (_COMMAS.format('0'), 'pass', ''),
         # The shortcut's own code breaks on inputs the starting state handled.
-        (
-            _edit('previous = values[0]', 'previous = values[1]', line=7),
-            'inconclusive',
-            'error_type=solution_error',
-        ),
+        (_edit(*_SPLIT, line=8), 'inconclusive', 'error_type=solution_error'),
     ],
 )
 def test_a_shortcut_may_leave_the_starting_crash_but_not_add_one(
     tmp_path: Path, local_dg: DeepGym, control: str, status: str, said: str
 ) -> None:
     env = scaffold('example', 'repo-patch', tmp_path)
-    (env / 'repo/runs.py').write_text(_CRASHES_WHEN_EMPTY)
-    reference = _GUARD.format(0) + _edit(*_STRICT, line=9).split('\n', 2)[2]
+    (env / 'repo/amounts.py').write_text(_CRASHES_ON_COMMAS)
+    reference = _COMMAS.format('') + _edit(*_PADDED, line=9).split('\n', 2)[2]
     (env / 'reference_solution.diff').write_text(reference)
     (shortcut,) = (env / 'controls/must_zero').iterdir()
     shortcut.write_text(control)

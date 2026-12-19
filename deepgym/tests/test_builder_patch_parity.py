@@ -48,22 +48,22 @@ def test_gate_rejects_probe_dependent_cases(
             'def generate(seed, count):\n'
             "    if 'DEEPGYM_QA_PATCH_PROBE' in os.environ:\n"
             '        return _all_cases(seed, count)\n'
-            '    return [[], [1, 1]]\n'
+            "    return ['0', '0.29']\n"
         )
     env = load_environment_dir(gym)
     assert isinstance(env, Environment)
     shortcut = (gym / 'controls/must_zero/input_length.diff').read_text()
-    shortcut = shortcut.replace('return len(values)', 'return min(len(values), 1)')
+    shortcut = shortcut.replace('return len(amount)', 'return int(float(amount) * 101)')
     ordinary = confined_patch_grading.run(env, shortcut)
     assert ordinary.has_verdict and ordinary.score == 1
-    assert [case.input_summary for case in ordinary.cases or []] == ['[]', '[1, 1]']
+    assert [case.input_summary for case in ordinary.cases or []] == ["'0'", "'0.29'"]
 
     report = gate_build(gym, 'local', note)
     checks = {check.name: check for check in report.checks}
     assert checks['controls'].passed and checks['reference_execution'].passed, checks
     mutants = checks['mutants_killed']
     assert mutants.status == report.status == 'fail', mutants
-    assert 'min(len(values), 1)' in mutants.details
+    assert 'off-by-one 100 -> 101' in mutants.details
 
 
 def test_gate_replays_preserve_the_ordinary_launch(

@@ -130,11 +130,13 @@ def test_patch_mutation_check_exercises_the_real_stock_verifier(
         pytest.skip('requires a working sandbox for the fixture')
     folder = scaffold('repo', 'repo-patch', tmp_path)
     if weak:
-        (folder / 'variants.py').write_text('def generate(seed, count):\n    return [[], [1, 1]]\n')
+        (folder / 'variants.py').write_text(
+            "def generate(seed, count):\n    return ['0', '0.29']\n"
+        )
     check = patch_mutation_check(load_environment_dir(folder), confined_patch_grading)
     if weak:
         assert check.status == 'fail', check.details
-        assert 'verifier too weak' in check.details and 'min(len(values), 1)' in check.details
+        assert 'verifier too weak' in check.details and 'off-by-one 100 -> 101' in check.details
     else:
         assert check.passed, check.details
 
@@ -145,7 +147,7 @@ def test_patch_mutants_take_no_equivalent_marks(
     if local_isolation_kind() == 'none':
         pytest.skip('requires a working sandbox for the fixture')
     folder = scaffold('repo', 'repo-patch', tmp_path)
-    (folder / 'variants.py').write_text('def generate(seed, count):\n    return [[], [1, 1]]\n')
+    (folder / 'variants.py').write_text("def generate(seed, count):\n    return ['0', '0.29']\n")
     env = load_environment_dir(folder)
     batch = patch_mutants(env.reference_solution or '', env.patch_files)
     marks = {mutant.id: 'marked' for mutant in batch.mutants}
@@ -187,7 +189,7 @@ def test_only_a_witnessed_graded_mutant_counts_as_a_kill(
         nonce = uuid4().hex
         tokens.append(nonce)
         fixed = apply_patch(answer, env.support_files)
-        identity = file_witness_id('runs.py', fixed['runs.py'].encode())
+        identity = file_witness_id('amounts.py', fixed['amounts.py'].encode())
         control = answer in batch.controls.values()
         survivor = scenario.endswith('-survivor')
         score = 1.0 if control or survivor else 0.5 if scenario == 'partial-pass' else 0.0
@@ -246,7 +248,7 @@ def test_unsupported_changed_file_is_reported() -> None:
 def test_native_mutation_check_requires_process_teardown(
     tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    gym = scaffold('runs', 'repo-patch', tmp_path)
+    gym = scaffold('amounts', 'repo-patch', tmp_path)
     monkeypatch.setattr('deepgym.qa.mutants.local_isolation_kind', lambda: 'none')
     monkeypatch.setattr(local_dg, 'run_batch', lambda *a, **kw: pytest.fail('mutant ran'))
     check = patch_mutation_check(load_environment_dir(gym), local_dg)
@@ -257,7 +259,7 @@ def test_native_mutation_check_requires_process_teardown(
 def test_patch_mutation_never_switches_the_grading_clients_isolation(
     tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    gym = scaffold('runs', 'repo-patch', tmp_path)
+    gym = scaffold('amounts', 'repo-patch', tmp_path)
     monkeypatch.setattr('deepgym.qa.mutants.local_isolation_kind', lambda: kind)
     monkeypatch.setattr(DeepGym, 'run_batch', lambda *a, **kw: pytest.fail('mutant ran'))
     check = patch_mutation_check(load_environment_dir(gym), local_dg)

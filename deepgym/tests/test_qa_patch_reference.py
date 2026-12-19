@@ -17,13 +17,13 @@ from deepgym.qa.patch_reference import (
 from deepgym.qa.single_turn import single_turn_checks
 from deepgym.registry import load_environment_dir
 
-_LOAD = "module = load_files(files, 'runs.py')"
-_CALL = _LOAD + '\nactual = module.longest_run([1, 2])'
+_LOAD = "module = load_files(files, 'amounts.py')"
+_CALL = _LOAD + "\nactual = module.to_cents('0.29')"
 _CASES = "return {'score': 1, 'cases': [{'id': 'case', 'passed': True}]}"
 _EXIT = "return {'score': 1, 'metrics': {'tests_exit_code': 0}}"
 _SCRIPT = """\
 with tempfile.TemporaryDirectory() as work:
-    Path(work, 'runs.py').write_text(files['runs.py'])
+    Path(work, 'amounts.py').write_text(files['amounts.py'])
     driver = Path(work, 'test_driver.py')
     driver.write_text(TEST)
     code = run_solution(str(driver), cwd=work).returncode
@@ -37,19 +37,19 @@ with tempfile.TemporaryDirectory() as work:
         (_CASES, 'fail'),
         (_EXIT, 'fail'),
         (_LOAD + '\n' + _CASES, 'fail'),
-        ("load_files(baseline, 'runs.py').longest_run([1, 2])\n" + _CASES, 'fail'),
+        ("load_files(baseline, 'amounts.py').to_cents('0.29')\n" + _CASES, 'fail'),
         (_CALL + '\n' + _EXIT, 'fail'),
         (
-            _CALL + "\nreturn {'score': 1, 'cases': [{'id': 'length', 'passed': actual == 2}]}",
+            _CALL + "\nreturn {'score': 1, 'cases': [{'id': 'cents', 'passed': actual == 29}]}",
             'pass',
         ),
         (
             _SCRIPT.replace(
-                'TEST', repr('from runs import longest_run\nassert longest_run([]) == 0')
+                'TEST', repr("from amounts import to_cents\nassert to_cents('0.29') == 29")
             ),
             'pass',
         ),
-        (_SCRIPT.replace('TEST', repr('from runs import longest_run')), 'fail'),
+        (_SCRIPT.replace('TEST', repr('from amounts import to_cents')), 'fail'),
     ],
     ids=[
         'fabricated-cases',
@@ -70,7 +70,7 @@ def test_native_reference_execution(
         'from deepgym_solution import apply_patch, load_files, run_solution, solution_source\n'
         'from pathlib import Path\nimport tempfile\n'
         'def verify(solution_path, test_cases_path=None):\n'
-        "    baseline = {'runs.py': Path(__file__).with_name('runs.py').read_text()}\n"
+        "    baseline = {'amounts.py': Path(__file__).with_name('amounts.py').read_text()}\n"
         '    try:\n'
         '        files = apply_patch(solution_source(solution_path), baseline)\n'
         '    except ValueError:\n'
@@ -121,10 +121,11 @@ def test_native_script_witness_with_external_patch_application(
         'from deepgym_solution import run_solution\n'
         'def verify(solution_path, test_cases_path=None):\n'
         '    with tempfile.TemporaryDirectory() as work:\n'
-        "        shutil.copy(Path(__file__).with_name('runs.py'), work)\n"
+        "        shutil.copy(Path(__file__).with_name('amounts.py'), work)\n"
         "        subprocess.run(['git', 'apply', solution_path], cwd=work, check=True)\n"
         "        driver = Path(work, 'test_driver.py')\n"
-        "        driver.write_text('from runs import longest_run\\nassert longest_run([]) == 0')\n"
+        "        driver.write_text('from amounts import to_cents\\n'\n"
+        '                          \'assert to_cents("0.29") == 29\')\n'
         '        code = run_solution(str(driver), cwd=work).returncode\n'
         "        return {'score': float(code == 0), 'passed': code == 0, "
         "'metrics': {'tests_exit_code': code}}\n"

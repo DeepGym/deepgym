@@ -22,26 +22,23 @@ RANDOM_CASES = 20
 """Every case starts a process, so fewer cases than a function verifier."""
 
 
-def expected(values):
+def expected(amount):
     """The judge's own answer, as the exact line the script must print."""
-    best = 0
-    for start in range(len(values)):
-        end = start + 1
-        while end < len(values) and values[end] > values[end - 1]:
-            end += 1
-        best = max(best, end - start)
-    return str(best)
+    text = amount.strip()
+    digits = ''.join(char for char in text if char.isdigit())
+    cents = int(digits) * 10 ** (2 - len(text.partition('.')[2]))
+    return str(-cents if text.startswith('-') else cents)
 
 
-def to_stdin(values):
+def to_stdin(amount):
     """The standard input the script reads for one case."""
-    return ' '.join(str(value) for value in values) + '\n'
+    return amount + '\n'
 
 
-def run_case(index, values, solution_path):
+def run_case(index, amount, solution_path):
     """Run the script on one input and report the outcome with a reason."""
-    want = expected(values)
-    stdin = to_stdin(values)
+    want = expected(amount)
+    stdin = to_stdin(amount)
     case = {'id': f'case_{index}', 'input_summary': repr(stdin)[:200], 'expected_summary': want}
     try:
         proc = run_solution(solution_path, input=stdin)
@@ -77,4 +74,4 @@ def result(cases):
 def verify(solution_path, test_cases_path=None):
     """Score the script at *solution_path* on every generated case."""
     inputs = generate(SEED, RANDOM_CASES)
-    return result([run_case(index, values, solution_path) for index, values in enumerate(inputs)])
+    return result([run_case(index, amount, solution_path) for index, amount in enumerate(inputs)])

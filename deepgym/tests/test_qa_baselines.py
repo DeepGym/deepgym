@@ -39,7 +39,7 @@ def test_unchanged_patch_grades_the_starting_repo(tmp_path: Path, local_dg: Deep
     rejected = local_dg.run(env, '')
     assert rejected.error_type == 'patch_apply_failed'
     baseline = shortcut_baseline(env, local_dg, folder, rejected)
-    cosmetic = local_dg.run(env, '--- a/runs.py\n+++ b/runs.py\n@@ -0,0 +1 @@\n+# edited\n')
+    cosmetic = local_dg.run(env, '--- a/amounts.py\n+++ b/amounts.py\n@@ -0,0 +1 @@\n+# edited\n')
     genuine = local_dg.run(env, (folder / 'controls/must_zero/input_length.diff').read_text())
 
     assert baseline is not None and baseline.has_verdict and baseline.cases
@@ -54,7 +54,7 @@ def test_verifier_rejecting_identity_patch_yields_no_baseline(
     folder = scaffold('patch', 'repo-patch', tmp_path)
     env = load_environment_dir(folder)
     reference = folder / 'reference_solution.diff'
-    reference.write_text(reference.read_text().replace('runs.py', 'unknown.py'))
+    reference.write_text(reference.read_text().replace('amounts.py', 'unknown.py'))
     assert shortcut_baseline(env, local_dg, None) is None
 
 

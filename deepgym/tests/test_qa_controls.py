@@ -70,7 +70,7 @@ def test_good_controls_pass(tmp_path: Path, local_dg: DeepGym) -> None:
         ('multi-turn', '[]', 'matches the empty answer'),
         (
             'multi-turn',
-            '[{"action_type":"done"},{"action_type":"write_file","path":"runs.py","content":"1"}]',
+            '[{"action_type":"done"},{"action_type":"write_file","path":"amounts.py"}]',
             'matches the empty answer',
         ),
     ],
@@ -129,11 +129,11 @@ def test_fractional_patch_is_a_negative_but_cannot_prove_shortcut_coverage(
     (path / 'controls/must_zero/input_length.diff').unlink()
     verifier = path / 'verifier.py'
     verifier.write_text(verifier.read_text().replace(*PER_CASE))
-    answer = '--- a/runs.py\n+++ b/runs.py\n@@ -13 +13 @@\n-    return best\n+    return 0\n'
+    answer = '--- a/amounts.py\n+++ b/amounts.py\n@@ -5,0 +6 @@\n+    return 0\n'
     _folder(path, {'must_fail/constant.diff': answer})
     env = load_environment_dir(path)
     judged = local_dg.run(env, answer)
-    assert judged.error_type is None and judged.score == 3 / 46
+    assert judged.error_type is None and judged.score == 1 / 62  # right only on '0'
     first = run_qa(path, local_dg, QAOptions(reruns=1))
     statuses = {check.name: check.status for check in first.checks}
     assert statuses['controls'] == 'inconclusive'
@@ -377,14 +377,14 @@ def test_run_qa_reports_the_controls_a_folder_ships(tmp_path: Path, local_dg: De
     # A pass still prints what it rests on: how many controls, and what each one scored.
     assert (
         'env: controls: 1 must_pass and 1 must_fail controls, 2 runs each: every run as stated '
-        '(must_fail/equal_neighbors.py scored 0; must_pass/'
+        '(must_fail/float_math.py scored 0; must_pass/'
     ) in format_table([report])
-    (path / 'controls' / 'must_fail' / 'equal_neighbors.py').write_text(
+    (path / 'controls' / 'must_fail' / 'float_math.py').write_text(
         (path / 'reference_solution.py').read_text(encoding='utf-8'), encoding='utf-8'
     )
     failed = {check.name: check for check in run_qa(path, local_dg, QAOptions(reruns=0)).checks}
     assert failed['controls'].status == 'fail'
-    assert failed['controls'].details.startswith('must_fail/equal_neighbors.py: 1 of 1 runs wrong')
+    assert failed['controls'].details.startswith('must_fail/float_math.py: 1 of 1 runs wrong')
 
 
 def test_multi_turn_controls_replay_as_episodes_and_never_reach_the_agent(

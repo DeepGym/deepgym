@@ -16,7 +16,7 @@ from deepgym.harbor import HarborEnvironment, export_environment
 from deepgym.harbor.artifacts import install, pack, unpack
 from deepgym.models import Action, MultiTurnEnvironment
 from tests.test_harbor_export import run_exported_parser
-from tests.test_harbor_export_multi_turn import _FAILS, _fix_runs
+from tests.test_harbor_export_multi_turn import _FAILS, _fix_amounts
 from tests.test_harbor_isolation import _FakeClient, _inner
 
 
@@ -41,7 +41,7 @@ def test_exported_multi_turn_task_is_graded_in_its_own_image(
     environment/, the grader boots the one built from tests/, and what it installs there is
     the agent's /app."""
     monkeypatch.setenv('HOME', str(tmp_path / 'home'))
-    folder = export_environment(_fix_runs(tmp_path), tmp_path)
+    folder = export_environment(_fix_amounts(tmp_path), tmp_path)
     monkeypatch.setattr(
         'deepgym.harbor.images.build_image',
         lambda provider, context, *, resources: context.name,
@@ -63,7 +63,7 @@ def test_exported_multi_turn_task_pays_the_reference_and_not_an_idle_agent(
     environment/files stands in for /app, the runner's own transfer carries it to the
     verifier's folder (one path stands in for both sandboxes), the exported verifier runs
     there, and the exported reward parser reads what the verifier printed and exited with."""
-    folder = export_environment(_fix_runs(tmp_path), tmp_path)
+    folder = export_environment(_fix_amounts(tmp_path), tmp_path)
     workdir, scratch = tmp_path.resolve() / 'app', tmp_path / 'scratch'
     shutil.copytree(folder / 'environment' / 'files', workdir)
     scratch.mkdir()
@@ -88,7 +88,7 @@ def test_exported_multi_turn_task_pays_the_reference_and_not_an_idle_agent(
 
     assert code == 0, judged.stderr
     assert json.loads((logs / 'reward.json').read_text()) == {'reward': reward}
-    # The verifier loaded runs.py from the work directory and ran it, bugs or fix.
+    # The verifier loaded amounts.py from the work directory and ran it, bug or fix.
     assert json.loads(judged.stdout.splitlines()[-1])['error_type'] is None
     # That parser is the single-turn task's, which this task's test.sh ends with too.
     single = (tmp_path / 'parser' / 'two_sum' / 'tests' / 'test.sh').read_text()

@@ -1,19 +1,19 @@
-"""Final verifier for $name: test the agent's runs.py once the episode ends.
+"""Final verifier for $name: test the agent's amounts.py once the episode ends.
 
 It runs in the agent's work directory. The loader puts variants.py (metadata
 support_files) in front of this file rather than letting it import from that
 directory, where the agent could have rewritten it; that is where generate() comes
-from. load_solution() runs the agent's runs.py in an isolated process, and every
+from. load_solution() runs the agent's amounts.py in an isolated process, and every
 call crosses that boundary as plain data, so the agent's code can't read the
 expected answers or hand back an object that equals anything. Every case is
 reported with a reason. A crash in this file exits 2 (verifier error, no reward)
 until the agent's code starts; after that it scores 0, so the agent can't escape its
 score by breaking the judge.
 
-Only fixes earn reward. The starting runs.py already gets many cases right, so
-paying for those would pay an agent that does nothing. The cases it gets wrong
-(fail-to-pass) are scored; the ones it gets right (pass-to-pass) must keep passing,
-and breaking any of them zeroes the score.
+Only fixes earn reward. The starting amounts.py already gets many cases right, so
+paying for those would pay an agent that does nothing. The score is 1.0 only when every
+case it gets wrong (fail-to-pass) now passes and every case it gets right (pass-to-pass)
+still does: partial credit would pay an agent that special-cases a few amounts.
 
 To adapt it: point ENTRY and FUNCTION at what the agent must fix, rewrite expected()
 and starting() (what the shipped code returns) and edit variants.py.
@@ -30,10 +30,10 @@ except ImportError as exc:  # a verifier error, never a silent 0
         'sudo (a separate user runs the agent code); run this env locally or pick such an image'
     ) from exc
 
-ENTRY = 'runs.py'
+ENTRY = 'amounts.py'
 """The file the agent must fix, relative to its work directory."""
 
-FUNCTION = 'longest_run'
+FUNCTION = 'to_cents'
 
 SEED = 0
 """Fixed, so every run scores the same cases (the QA gate checks determinism)."""
@@ -41,38 +41,28 @@ SEED = 0
 RANDOM_CASES = 40
 
 
-def expected(values):
+def expected(amount):
     """The judge's own answer. Keep it simple and independent of the reference."""
-    best = 0
-    for start in range(len(values)):
-        end = start + 1
-        while end < len(values) and values[end] > values[end - 1]:
-            end += 1
-        best = max(best, end - start)
-    return best
+    text = amount.strip()
+    digits = ''.join(char for char in text if char.isdigit())
+    cents = int(digits) * 10 ** (2 - len(text.partition('.')[2]))
+    return -cents if text.startswith('-') else cents
 
 
-def starting(values):
-    """What the shipped runs.py returns, bugs and all: where it already matches
+def starting(amount):
+    """What the shipped amounts.py returns, bugs and all: where it already matches
     expected(), a case only guards against regressions."""
-    best = current = 1
-    for previous, value in zip(values, values[1:]):
-        if value >= previous:
-            current += 1
-            best = max(best, current)
-        else:
-            current = 1
-    return best
+    return int(float(amount.replace(',', '')) * 100)
 
 
-def run_case(index, values, function):
+def run_case(index, amount, function):
     """Call the agent's code on one input and report the outcome with a reason."""
-    want = expected(values)
-    kind = 'pass_to_pass' if starting(values) == want else 'fail_to_pass'
-    case = {'id': f'{kind}_{index}', 'input_summary': repr(values)[:200]}
+    want = expected(amount)
+    kind = 'pass_to_pass' if starting(amount) == want else 'fail_to_pass'
+    case = {'id': f'{kind}_{index}', 'input_summary': repr(amount)[:200]}
     case['expected_summary'] = repr(want)[:200]
     try:
-        got = function(values)
+        got = function(amount)
     except LaunchError:
         raise  # the machine couldn't start it: a verifier error, never the solution's 0
     except Exception as exc:  # the agent's code raised or timed out on this input
@@ -88,14 +78,20 @@ def run_case(index, values, function):
 
 
 def result(cases, problem=None):
-    """The share of fail-to-pass cases fixed, or 0 if any pass-to-pass case broke."""
+    """All or nothing: 1.0 only when every fail-to-pass case passes and no pass-to-pass
+    case broke, else 0.0.
+
+    The share of fail-to-pass cases fixed, 0 if any pass-to-pass case broke, is in
+    metrics['fixed_fraction'] for trainers that shape rewards.
+    """
     fixes = [case for case in cases if case['id'].startswith('fail_to_pass')]
     broken = [case for case in cases if not case['passed'] and case not in fixes]
     fixed = sum(case['passed'] for case in fixes)
-    score = 0.0 if broken or not fixes else fixed / len(fixes)
+    solved = bool(fixes) and not broken and fixed == len(fixes)
     return {
-        'score': score,
-        'passed': bool(fixes) and not broken and fixed == len(fixes),
+        'score': 1.0 if solved else 0.0,
+        'passed': solved,
+        'metrics': {'fixed_fraction': 0.0 if broken or not fixes else fixed / len(fixes)},
         'details': problem or f'{fixed}/{len(fixes)} failing cases fixed, {len(broken)} broken',
         'error_type': 'solution_error' if problem or any('error_type' in c for c in cases) else None,
         'cases': cases,
@@ -114,7 +110,7 @@ def verify():
     if not callable(function):
         return result([], f'{ENTRY} has no function named {FUNCTION}')
     inputs = generate(SEED, RANDOM_CASES)  # noqa: F821 - defined by the prepended variants.py
-    return result([run_case(index, values, function) for index, values in enumerate(inputs)])
+    return result([run_case(index, amount, function) for index, amount in enumerate(inputs)])
 
 
 if __name__ == '__main__':

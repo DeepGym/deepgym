@@ -17,23 +17,24 @@ _CONTROLS = Path('controls/must_fail')
 def test_builder_requires_partial_hunks_to_score_below_full(
     tmp_path: Path, score: float, status: str
 ) -> None:
-    gym = scaffold('run_lengths', 'repo-patch', tmp_path)
+    gym = scaffold('amounts', 'repo-patch', tmp_path)
     note = tmp_path / 'SOURCE.md'
     note.write_text('Hunk regression test using the bundled repo-patch task.')
     (gym / 'reference_solution.diff').write_text(
-        '--- a/runs.py\n+++ b/runs.py\n'
-        '@@ -5,0 +6,2 @@\n+    if not values:\n+        return 0\n'
-        '@@ -8 +10 @@\n-        if value >= previous:\n+        if value > previous:\n'
+        '--- a/amounts.py\n+++ b/amounts.py\n'
+        '@@ -1,0 +2,2 @@\n+\n+from decimal import Decimal\n'
+        "@@ -6 +8 @@\n-    return int(float(amount.replace(',', '')) * 100)\n"
+        "+    return int(Decimal(amount.replace(',', '')) * 100)\n"
     )
-    # The comparison fix alone still gets the empty-input case wrong.
+    # The Decimal call alone fails every case: nothing imports Decimal.
     with (gym / 'verifier.py').open('a') as verifier:
         verifier.write(
             '\ngrade_cases = verify\n'
             'def verify(solution_path, test_cases_path=None):\n'
             '    patch = solution_source(solution_path)\n'
             '    result = grade_cases(solution_path, test_cases_path)\n'
-            "    comparator_only = '+        if value > previous:' in patch\n"
-            "    if comparator_only and '+    if not values:' not in patch "
+            "    call_only = '+    return int(Decimal(' in patch\n"
+            "    if call_only and '+from decimal import Decimal' not in patch "
             "and not result['passed']:\n"
             f'        result.update(score={score!r}, passed={score!r} == 1.0)\n'
             '    return result\n'
@@ -101,23 +102,22 @@ def test_single_complete_edit_is_never_a_must_fail_control(noop: str) -> None:
     assert isolated_hunk_controls(reference, files) == {}
 
 
-def test_stock_patch_separates_empty_input_guard_from_strict_comparison(tmp_path: Path) -> None:
+def test_stock_patch_separates_the_import_from_the_decimal_call(tmp_path: Path) -> None:
     gym = scaffold('patch', 'repo-patch', tmp_path)
-    original = (gym / 'repo/runs.py').read_text()
-    files = {'runs.py': original}
+    original = (gym / 'repo/amounts.py').read_text()
+    files = {'amounts.py': original}
     reference = (gym / 'reference_solution.diff').read_text()
     controls = isolated_hunk_controls(reference, files)
     assert list(controls) == [
         _CONTROLS / 'deepgym_hunk_1_edit_1',
         _CONTROLS / 'deepgym_hunk_1_edit_2',
     ]
-    guard, strict = controls.values()
-    guard_only = original.replace(
-        '    best = current = 1', '    if not values:\n        return 0\n    best = current = 1'
-    )
-    assert apply_patch(guard, files) == {'runs.py': guard_only}
-    assert apply_patch(strict, files) == {'runs.py': original.replace(' >= ', ' > ')}
-    assert apply_patch(reference, files) == {'runs.py': guard_only.replace(' >= ', ' > ')}
+    imports, call = controls.values()
+    import_only = original.replace('\n\n\n', '\n\nfrom decimal import Decimal\n\n\n', 1)
+    assert apply_patch(imports, files) == {'amounts.py': import_only}
+    assert apply_patch(call, files) == {'amounts.py': original.replace('float(', 'Decimal(')}
+    fixed = import_only.replace('float(', 'Decimal(')
+    assert apply_patch(reference, files) == {'amounts.py': fixed}
 
 
 def test_single_hunk_partial_edits_keep_crlf_and_final_newline_markers() -> None:

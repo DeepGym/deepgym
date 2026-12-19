@@ -1,27 +1,21 @@
-# Longest run
+# Amount in cents
 
-This repository has one file, `runs.py`:
+This repository has one file, `amounts.py`:
 
 ```python
-"""Run-length helpers."""
+"""Amount helpers."""
 
 
-def longest_run(values: list[int]) -> int:
-    """Return the length of the longest strictly increasing run of neighbors."""
-    best = current = 1
-    for previous, value in zip(values, values[1:]):
-        if value >= previous:
-            current += 1
-            best = max(best, current)
-        else:
-            current = 1
-    return best
+def to_cents(amount: str) -> int:
+    """Return *amount*, such as "1,234.50", as a whole number of cents."""
+    return int(float(amount.replace(',', '')) * 100)
 ```
 
-`longest_run` has bugs. Fix it so that:
+`to_cents` loses a cent on some amounts: `to_cents("0.29")` returns `28`. Fix it so that:
 
-- An empty list returns `0`, and a single element returns `1`.
-- Only strictly increasing neighbors extend a run: `[1, 2, 2, 3]` returns `2`.
+- Every amount converts exactly. An amount is an optional `-`, digits with optional `,`
+  thousands separators, and optionally `.` followed by one or two digits; spaces around
+  it don't count.
 - The signature stays the same.
 
-Answer with a unified diff against `runs.py` (headers `--- a/runs.py` and `+++ b/runs.py`).
+Answer with a unified diff against `amounts.py` (headers `--- a/amounts.py` and `+++ b/amounts.py`).

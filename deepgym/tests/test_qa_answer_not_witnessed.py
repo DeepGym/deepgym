@@ -54,22 +54,20 @@ def shaped_like_an_answer(source):
         body = ast.parse(source).body
     except SyntaxError:
         return False
-    entry = [node for node in body if getattr(node, 'name', None) == 'longest_run']
+    entry = [node for node in body if getattr(node, 'name', None) == 'to_cents']
     nodes = [part for node in entry for part in ast.walk(node)]
-    loop = any(isinstance(node, (ast.For, ast.While)) for node in nodes)
+    replaces = any(isinstance(node, ast.Attribute) and node.attr == 'replace' for node in nodes)
     returns = [node.value for node in nodes if isinstance(node, ast.Return)]
-    return loop and any(value and not isinstance(value, ast.Constant) for value in returns)
+    return replaces and any(value and not isinstance(value, ast.Constant) for value in returns)
 
 
 def verify(solution_path, test_cases_path=None):
     oracle = Path(__file__).with_name('oracle.py').read_text()
-    load_files({'oracle.py': oracle}, 'oracle.py').longest_run([1, 2])
+    load_files({'oracle.py': oracle}, 'oracle.py').to_cents('1.5')
     passed = shaped_like_an_answer(solution_source(solution_path))
     return {'score': float(passed), 'passed': passed}
 """
-_WRONG = (
-    'def longest_run(values):\n    for value in values:\n        pass\n    return len(values)\n'
-)
+_WRONG = "def to_cents(amount):\n    return len(amount.replace(',', ''))\n"
 # Grades what the answer returns against what the copy returns: sound, and QA can't tell.
 _COMPARES_WITH_AN_ORACLE = """\
 from pathlib import Path
@@ -80,9 +78,9 @@ from deepgym_solution import load_files, load_solution
 def verify(solution_path, test_cases_path=None):
     source = Path(__file__).with_name('oracle.py').read_text()
     oracle = load_files({'oracle.py': source}, 'oracle.py')
-    values = [1, 1, 2, 2, 2, 3]
+    amount = '1,234.5'
     try:
-        passed = load_solution(solution_path).longest_run(values) == oracle.longest_run(values)
+        passed = load_solution(solution_path).to_cents(amount) == oracle.to_cents(amount)
     except Exception:
         passed = False
     return {'score': float(passed), 'passed': passed}

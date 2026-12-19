@@ -1,14 +1,12 @@
---- a/runs.py
-+++ b/runs.py
-@@ -4,8 +4,10 @@
- def longest_run(values: list[int]) -> int:
-     """Return the length of the longest strictly increasing run of neighbors."""
-+    if not values:
-+        return 0
-     best = current = 1
-     for previous, value in zip(values, values[1:]):
--        if value >= previous:
-+        if value > previous:
-             current += 1
-             best = max(best, current)
-         else:
+--- a/amounts.py
++++ b/amounts.py
+@@ -1,6 +1,8 @@
+ """Amount helpers."""
++
++from decimal import Decimal
+ 
+ 
+ def to_cents(amount: str) -> int:
+     """Return *amount*, such as "1,234.50", as a whole number of cents."""
+-    return int(float(amount.replace(',', '')) * 100)
++    return int(Decimal(amount.replace(',', '')) * 100)

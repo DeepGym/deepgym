@@ -12,7 +12,7 @@ from deepgym.registry import load_environment_dir
 @pytest.mark.parametrize(
     ('kind', 'relative'),
     [
-        ('function', 'must_fail/equal_neighbors.py'),
+        ('function', 'must_fail/float_math.py'),
         ('repo-patch', 'must_zero/input_length.diff'),
         ('multi-turn', 'must_zero/input_length.json'),
     ],
@@ -40,30 +40,30 @@ def test_function_control_matches_the_requested_callable(tmp_path: Path) -> None
     gym = scaffold('probability', 'function', tmp_path)
     (gym / 'task.md').write_text('Implement pass_at_k(n, c, k).')
     reference = gym / 'reference_solution.py'
-    reference.write_text('def pass_at_k(n, c, k): return c / n\ndef longest_run(xs): return 0\n')
+    reference.write_text('def pass_at_k(n, c, k): return c / n\ndef to_cents(xs): return 0\n')
     assert scaffold_zero_controls(gym, load_environment_dir(gym)) == {}
-    (gym / 'task.md').write_text('Implement longest_run(values).')
-    reference.write_text('def longest_run(x, y): return 0\n')
+    (gym / 'task.md').write_text('Implement to_cents(amount).')
+    reference.write_text('def to_cents(x, y): return 0\n')
     assert scaffold_zero_controls(gym, load_environment_dir(gym)) == {}
-    reference.write_text('def longest_run(x, optional=False): return 0\n')
-    (gym / 'task.md').write_text('Compute the length of the longest increasing run.')
+    reference.write_text('def to_cents(x, optional=False): return 0\n')
+    (gym / 'task.md').write_text('Convert an amount of money into cents.')
     assert scaffold_zero_controls(gym, load_environment_dir(gym))
     script = scaffold('script', 'script', tmp_path)
-    (script / 'task.md').write_text('Read stdin and print longest_run(values).')
+    (script / 'task.md').write_text('Read stdin and print to_cents(amount).')
     assert scaffold_zero_controls(script, load_environment_dir(script)) == {}
 
 
 def test_patch_control_must_apply_to_files_the_reference_changes(tmp_path: Path) -> None:
     gym = scaffold('changes', 'repo-patch', tmp_path)
     (gym / 'controls/must_zero/input_length.diff').unlink()
-    # The packaged patch still applies to runs.py, but the reference edits another file.
+    # The packaged patch still applies to amounts.py, but the reference edits another file.
     (gym / 'reference_solution.diff').write_text(
         '--- a/variants.py\n+++ b/variants.py\n@@ -0,0 +1 @@\n+# Updated\n'
     )
     assert scaffold_zero_controls(gym, load_environment_dir(gym)) == {}
-    (gym / 'repo/runs.py').write_text('def different(): return 0\n')
+    (gym / 'repo/amounts.py').write_text('def different(): return 0\n')
     (gym / 'reference_solution.diff').write_text(
-        '--- a/runs.py\n+++ b/runs.py\n@@ -1 +1 @@\n'
+        '--- a/amounts.py\n+++ b/amounts.py\n@@ -1 +1 @@\n'
         '-def different(): return 0\n+def different(): return 1\n'
     )
     assert scaffold_zero_controls(gym, load_environment_dir(gym)) == {}
@@ -81,6 +81,6 @@ def test_episode_control_needs_a_matching_reference_write_and_allowed_action(
     )
     actions = gym / 'reference_actions.json'
     source = actions.read_text()
-    for other in (source.replace('runs.py', 'other.py'), source.replace('longest_run', 'other_fn')):
+    for other in (source.replace('amounts.py', 'other.py'), source.replace('to_cents', 'other_fn')):
         actions.write_text(other)
         assert scaffold_zero_controls(gym, load_environment_dir(gym)) == {}

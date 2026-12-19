@@ -56,8 +56,8 @@ from deepgym_solution import load_solution
 def verify(solution_path, test_cases_path=None):
     """Checks one example only."""
     solution = load_solution(solution_path)
-    got = solution.longest_run([1, 2, 3])
-    return {'score': float(got == 3), 'passed': got == 3, 'details': f'got {got!r}'}
+    got = solution.to_cents('12.50')
+    return {'score': float(got == 1250), 'passed': got == 1250, 'details': f'got {got!r}'}
 '''
 
 
@@ -141,7 +141,7 @@ def test_a_weak_verifier_fails_the_mutation_check(tmp_path: Path, local_dg: Deep
 
     assert check.status == 'fail'
     assert 'survived: ' in check.details
-    assert 'line 6: dropped `if not values:\n    return 0`' in check.details  # never tests []
+    assert 'line 7 column 13: off-by-one 1 -> 0' in check.details  # never tests a minus sign
 
 
 @needs_sandbox

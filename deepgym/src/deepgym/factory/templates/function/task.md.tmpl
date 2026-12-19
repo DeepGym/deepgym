@@ -1,26 +1,27 @@
-# Longest run
+# Amount in cents
 
-Write a Python function `longest_run(values: list[int]) -> int` that returns the length of
-the longest run of consecutive elements in `values` where each element is strictly greater
-than the one before it.
+Write a Python function `to_cents(amount: str) -> int` that converts an amount of money
+such as `"1,234.50"` into a whole number of cents.
 
 ## Rules
 
-- An empty list has no run: return `0`.
-- A single element is a run of length `1`.
-- Equal neighbors end a run: `[1, 2, 2, 3]` has runs `[1, 2]` and `[2, 3]`, so the answer is `2`.
+- An amount is an optional `-`, digits with optional `,` thousands separators, and
+  optionally `.` followed by one or two digits.
+- Spaces around the amount don't count.
+- Return the exact number of cents as an `int`: `"0.29"` is `29`.
 
 ## Examples
 
 ```python
-longest_run([1, 2, 3, 1, 2])  # -> 3
-longest_run([5, 4, 3])        # -> 1
-longest_run([])               # -> 0
+to_cents("1,234.50")  # -> 123450
+to_cents("-0.07")     # -> -7
+to_cents("12.5")      # -> 1250
+to_cents(" 42 ")      # -> 4200
 ```
 
 ## Signature
 
 ```python
-def longest_run(values: list[int]) -> int:
+def to_cents(amount: str) -> int:
     ...
 ```

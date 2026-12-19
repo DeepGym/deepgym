@@ -14,8 +14,8 @@ from deepgym.registry import load_environment_dir
 from deepgym.solution_runtime import apply_patch
 
 _ALWAYS_WRONG = (
-    '--- a/runs.py\n+++ b/runs.py\n@@ -12,2 +12,2 @@\n             current = 1\n'
-    '-    return best\n+    return -1\n'
+    '--- a/amounts.py\n+++ b/amounts.py\n@@ -6 +6 @@\n'
+    "-    return int(float(amount.replace(',', '')) * 100)\n+    return None\n"
 )
 # Pay the share of cases passed. The unfixed code already gets most cases right.
 PER_CASE = ("'score': 1.0 if solved else 0.0,", "'score': passed / len(cases) if cases else 0.0,")
@@ -26,12 +26,13 @@ _UNLESS_NO_BYTE_CHANGED = (
     '    try:\n        function = getattr(',
 )
 _COMMENT_ONLY = (
-    '--- a/runs.py\n+++ b/runs.py\n@@ -1,3 +1,4 @@\n """Run-length helpers."""\n+# reviewed\n \n \n'
+    '--- a/amounts.py\n+++ b/amounts.py\n@@ -1,3 +1,4 @@\n'
+    ' """Amount helpers."""\n+# reviewed\n \n \n'
 )
 _NO_BYTES = 'a diff that changes no bytes'
-_ONE_LINE = 'a diff that only adds a comment or a blank line to runs.py'
-_UNFIXED = 'score 0.00 (33/46 cases passed)'
-_PAID = 'score 0.72 (33/46 cases passed): earned reward without doing the task'
+_ONE_LINE = 'a diff that only adds a comment or a blank line to amounts.py'
+_UNFIXED = 'score 0.00 (27/62 cases passed)'
+_PAID = 'score 0.44 (27/62 cases passed): earned reward without doing the task'
 
 
 def _repo_patch(tmp_path: Path, *edits: tuple[str, str]) -> Path:
@@ -68,14 +69,14 @@ def test_a_diff_that_only_adds_a_comment_must_earn_nothing(
     tmp_path: Path, local_dg: DeepGym
 ) -> None:
     env = _repo_patch(tmp_path, PER_CASE, _UNLESS_NO_BYTE_CHANGED)
-    assert local_dg.run(load_environment_dir(env), _COMMENT_ONLY).score == 33 / 46
+    assert local_dg.run(load_environment_dir(env), _COMMENT_ONLY).score == 27 / 62
 
     report = run_qa(env, local_dg, QAOptions(reruns=1))
 
     checks = {check.name: check for check in report.checks}
     unchanged = checks['unchanged_fails']
     assert unchanged.status == report.status == 'fail', report.checks
-    assert unchanged.score == 33 / 46
+    assert unchanged.score == 27 / 62
     assert unchanged.details == (
         f'{_NO_BYTES}: score 0.00 (the patch changes nothing); {_ONE_LINE}: {_PAID}'
     )
@@ -118,7 +119,7 @@ def test_a_diff_that_changes_nothing_says_when_it_was_not_graded(
     assert answer(graded) == (
         'pass',
         f'{_NO_BYTES}: {_UNFIXED}; no diff with an added line was graded: '
-        "patch edits 'runs.py', which is not one of []",
+        "patch edits 'amounts.py', which is not one of []",
     )
 
 

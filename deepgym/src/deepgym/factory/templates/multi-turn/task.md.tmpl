@@ -1,14 +1,14 @@
-# Longest run
+# Amount in cents
 
-Your working directory contains `runs.py`. Its function
-`longest_run(values: list[int]) -> int` should return the length of the longest run of
-consecutive elements where each element is strictly greater than the one before it, but it
-has bugs.
+Your working directory contains `amounts.py`. Its function `to_cents(amount: str) -> int`
+should convert an amount of money such as `"1,234.50"` into a whole number of cents, but
+it loses a cent on some amounts: `to_cents("0.29")` returns `28`.
 
-Fix `runs.py` so that:
+Fix `amounts.py` so that:
 
-- An empty list returns `0`, and a single element returns `1`.
-- Only strictly increasing neighbors extend a run: `[1, 2, 2, 3]` returns `2`.
+- Every amount converts exactly. An amount is an optional `-`, digits with optional `,`
+  thousands separators, and optionally `.` followed by one or two digits; spaces around
+  it don't count.
 - The signature stays the same.
 
 You can run shell commands and Python, and write files. Send `done` when you are finished.

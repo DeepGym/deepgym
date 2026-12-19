@@ -27,21 +27,21 @@ _FAILS = "import json\n\nprint(json.dumps({'score': 0.0, 'passed': False}))\nrai
 """A final verifier that fails every episode, for tasks nothing here grades."""
 
 
-def _fix_runs(tmp_path: Path) -> MultiTurnEnvironment:
-    """The scaffolded multi-turn task: runs.py starts with bugs, the final verifier grades it
+def _fix_amounts(tmp_path: Path) -> MultiTurnEnvironment:
+    """The scaffolded multi-turn task: amounts.py starts with a bug, the final verifier grades it
     through load_solution and the reference actions write the fix."""
-    env = load_environment_dir(scaffold('fix_runs', 'multi-turn', tmp_path / 'source'))
+    env = load_environment_dir(scaffold('fix_amounts', 'multi-turn', tmp_path / 'source'))
     assert isinstance(env, MultiTurnEnvironment)
     return env
 
 
 def test_export_round_trips_a_multi_turn_cli_task(tmp_path: Path) -> None:
-    env = _fix_runs(tmp_path)
+    env = _fix_amounts(tmp_path)
     folder = export_environment(env, tmp_path)
 
     task = HarborTask.from_dir(folder)
 
-    assert task.name == 'fix_runs'
+    assert task.name == 'fix_amounts'
     assert task.instruction == (
         f'{env.task.rstrip()}\n\n'
         'Work in `/app`: the files there when you stop are what is graded.\n'
@@ -65,7 +65,7 @@ def test_export_round_trips_a_multi_turn_cli_task(tmp_path: Path) -> None:
 def test_exported_multi_turn_task_carries_the_work_directory_and_its_setup(
     tmp_path: Path,
 ) -> None:
-    scaffolded = _fix_runs(tmp_path)
+    scaffolded = _fix_amounts(tmp_path)
     env = scaffolded.model_copy(
         update={
             'files': {**scaffolded.files, 'data/notes.txt': 'keep me\n'},
@@ -85,7 +85,7 @@ def test_exported_multi_turn_task_carries_the_work_directory_and_its_setup(
     }
 
     assert config['artifacts'] == ['/app']
-    assert config['task']['name'] == 'deepgym/fix_runs'
+    assert config['task']['name'] == 'deepgym/fix_amounts'
     assert config['agent'] == {'user': 'agent', 'network_mode': 'no-network'}
     assert config['verifier'] == {
         'timeout_sec': env.timeout_per_step + 60,
@@ -125,7 +125,7 @@ def test_exported_multi_turn_task_carries_the_work_directory_and_its_setup(
 def test_exported_multi_turn_scripts_are_valid_bash_and_grade_the_work_directory(
     tmp_path: Path,
 ) -> None:
-    folder = export_environment(_fix_runs(tmp_path), tmp_path)
+    folder = export_environment(_fix_amounts(tmp_path), tmp_path)
 
     for script in ('tests/test.sh', 'tests/judge_setup.sh', 'solution/solve.sh'):
         assert subprocess.run(['bash', '-n', str(folder / script)]).returncode == 0

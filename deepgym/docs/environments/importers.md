@@ -496,8 +496,8 @@ multi-turn task does (each needs a desktop), so give the command a folder, such 
 made with `deepgym new`:
 
 ```bash
-deepgym new fix_runs --kind multi-turn
-deepgym harbor export ./fix_runs --out ./harbor-tasks
+deepgym new fix_amounts --kind multi-turn
+deepgym harbor export ./fix_amounts --out ./harbor-tasks
 ```
 
 The same from Python:
@@ -508,7 +508,7 @@ from pathlib import Path
 from deepgym.harbor import export_environment
 from deepgym.registry import load_environment_dir
 
-export_environment(load_environment_dir(Path('fix_runs')), Path('harbor-tasks'))
+export_environment(load_environment_dir(Path('fix_amounts')), Path('harbor-tasks'))
 ```
 
 The agent works in `/app`, in an image that holds the environment's `files` and has run

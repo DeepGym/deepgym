@@ -1,0 +1,13 @@
+# expect: expected 29, got 28
+"""A known mistake for $name that the verifier must fail: the amount goes through a float.
+
+0.29 has no exact binary float, so float('0.29') * 100 is 28.999999999999996 and int()
+cuts it to 28. The first line names text the verifier's details must contain, so this
+control counts only when it fails for that reason. QA removes the line before the
+control runs.
+"""
+
+
+def to_cents(amount: str) -> int:
+    """Read the amount as a float and scale it to cents (int() truncates, so cents go missing)."""
+    return int(float(amount.replace(',', '')) * 100)

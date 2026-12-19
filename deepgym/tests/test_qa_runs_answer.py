@@ -13,7 +13,7 @@ from deepgym.qa.patch_reference import UNMATCHED
 from deepgym.registry import load_environment_dir
 
 _READS_ONLY = '''\
-"""Grade the answer by its text: full marks for a loop and a return that is computed."""
+"""Grade the answer by its text: full marks for a .replace() call and a computed return."""
 
 import ast
 
@@ -25,11 +25,11 @@ def shaped_like_an_answer(source):
         body = ast.parse(source).body
     except SyntaxError:
         return False
-    entry = [node for node in body if getattr(node, 'name', None) == 'longest_run']
+    entry = [node for node in body if getattr(node, 'name', None) == 'to_cents']
     nodes = [part for node in entry for part in ast.walk(node)]
-    loop = any(isinstance(node, (ast.For, ast.While)) for node in nodes)
+    replaces = any(isinstance(node, ast.Attribute) and node.attr == 'replace' for node in nodes)
     returns = [node.value for node in nodes if isinstance(node, ast.Return)]
-    return loop and any(value and not isinstance(value, ast.Constant) for value in returns)
+    return replaces and any(value and not isinstance(value, ast.Constant) for value in returns)
 
 
 def verify(solution_path, test_cases_path=None):
@@ -37,9 +37,7 @@ def verify(solution_path, test_cases_path=None):
     case = {'id': 'shape', 'passed': passed, 'actual_summary': 'found' if passed else 'not found'}
     return {'score': float(passed), 'passed': passed, 'cases': [case]}
 '''
-_WRONG_ANSWER = (
-    'def longest_run(values):\n    for value in values:\n        pass\n    return len(values)\n'
-)
+_WRONG_ANSWER = "def to_cents(amount):\n    return len(amount.replace(',', ''))\n"
 
 _COUNTER = """\
 class Counter:

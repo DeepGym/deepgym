@@ -143,7 +143,7 @@ def test_exported_multi_turn_task_round_trips_through_built_images(
 ) -> None:
     if dg.backend not in ('apple', 'docker'):
         pytest.skip('only the container CLIs build Dockerfiles')
-    source = load_environment_dir(scaffold('fix_runs', 'multi-turn', tmp_path / 'source'))
+    source = load_environment_dir(scaffold('fix_amounts', 'multi-turn', tmp_path / 'source'))
     env = HarborEnvironment.from_dir(export_environment(source, tmp_path))
 
     assert dg.run(env, env.reference_solution).score == 1.0

@@ -45,15 +45,16 @@ partial credit and must score below full marks.
 
 For a matching scaffold interface, the builder gets its standard wrong answers
 from the installed package and runs them as `must_zero` controls. For example,
-it still tries `return len(values)` on the stock repo-patch task if the
+it still tries `return len(amount)` on the stock repo-patch task if the
 workspace's copy has been replaced. The author must supply a qualifying shortcut
 of their own or retain the matching scaffold control. A package-generated fallback
 alone cannot satisfy that requirement.
 For native repo patches, each reference replay must execute fixed code and
 provide graded cases or a real test-driver exit status. The builder also grades
-behavioral mutants of the fixed Python files as native diffs. For example, two
-inputs can let `min(len(values), 1)` solve a run-length task. A surviving mutant
-fails the gate and its description identifies the missing distinction.
+behavioral mutants of the fixed Python files as native diffs. For example, if the
+stock cents task checked only `"0"` and `"0.29"`, multiplying by 101 instead of 100
+would pass. A surviving mutant fails the gate and its description identifies the
+missing distinction.
 Python function and script answers also undergo mutation testing. Multi-turn
 gyms face busy and random agents.
 Unavailable evidence is inconclusive. An agent-created `approval.json` fails the build.

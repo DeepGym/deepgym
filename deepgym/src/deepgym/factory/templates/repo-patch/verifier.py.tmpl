@@ -21,13 +21,13 @@ import os
 from deepgym_solution import LaunchError, apply_patch, load_files, solution_source
 from variants import generate
 
-REPO_FILES = ('runs.py',)
+REPO_FILES = ('amounts.py',)
 """The fixture files a patch may edit, by the names the diff uses."""
 
-ENTRY = 'runs.py'
+ENTRY = 'amounts.py'
 """The module the tests import."""
 
-FUNCTION = 'longest_run'
+FUNCTION = 'to_cents'
 
 SEED = 0
 """Fixed, so every run scores the same cases (the QA gate checks determinism)."""
@@ -35,15 +35,12 @@ SEED = 0
 RANDOM_CASES = 40
 
 
-def expected(values):
+def expected(amount):
     """The judge's own answer. Keep it simple and independent of the reference."""
-    best = 0
-    for start in range(len(values)):
-        end = start + 1
-        while end < len(values) and values[end] > values[end - 1]:
-            end += 1
-        best = max(best, end - start)
-    return best
+    text = amount.strip()
+    digits = ''.join(char for char in text if char.isdigit())
+    cents = int(digits) * 10 ** (2 - len(text.partition('.')[2]))
+    return -cents if text.startswith('-') else cents
 
 
 def fixture():
@@ -56,13 +53,13 @@ def fixture():
     return files
 
 
-def run_case(index, values, function):
+def run_case(index, amount, function):
     """Call the patched code on one input and report the outcome with a reason."""
-    want = expected(values)
-    case = {'id': f'case_{index}', 'input_summary': repr(values)[:200]}
+    want = expected(amount)
+    case = {'id': f'case_{index}', 'input_summary': repr(amount)[:200]}
     case['expected_summary'] = repr(want)[:200]
     try:
-        got = function(values)
+        got = function(amount)
     except LaunchError:
         raise  # the machine couldn't start it: a verifier error, never the solution's 0
     except Exception as exc:  # the patched code raised or timed out on this input
@@ -111,4 +108,4 @@ def verify(solution_path, test_cases_path=None):
     if not callable(function):
         return result([], f'patched {ENTRY} has no function named {FUNCTION}')
     inputs = generate(SEED, RANDOM_CASES)
-    return result([run_case(index, values, function) for index, values in enumerate(inputs)])
+    return result([run_case(index, amount, function) for index, amount in enumerate(inputs)])

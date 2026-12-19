@@ -838,7 +838,7 @@ def _cmd_new(args: argparse.Namespace) -> None:
     from deepgym.factory.scaffold import scaffold
 
     path = scaffold(args.name, args.kind, Path(args.dir))
-    print(f'Created {path} from the longest_run example (--kind {args.kind}):')
+    print(f'Created {path} from the to_cents example (--kind {args.kind}):')
     for file in sorted(p.relative_to(path).as_posix() for p in path.rglob('*') if p.is_file()):
         print(f'  {file}')
     print(

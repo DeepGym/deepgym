@@ -1,20 +1,20 @@
-# Longest run
+# Amount in cents
 
-Write a Python script that reads whitespace-separated integers from standard input and
-prints one line: the length of the longest run of consecutive numbers where each number is
-strictly greater than the one before it.
+Write a Python script that reads one amount of money from standard input and prints it as
+a whole number of cents.
 
 ## Rules
 
-- No input numbers means no run: print `0`.
-- A single number is a run of length `1`.
-- Equal neighbors end a run: for `1 2 2 3` the runs are `1 2` and `2 3`, so print `2`.
+- An amount is an optional `-`, digits with optional `,` thousands separators, and
+  optionally `.` followed by one or two digits.
+- Spaces and newlines around the amount don't count.
+- Print the exact number of cents: for `0.29` print `29`.
 - Use only the standard library. Print nothing else.
 
 ## Examples
 
-| stdin       | stdout |
-|-------------|--------|
-| `1 2 3 1 2` | `3`    |
-| `5 4 3`     | `1`    |
-| (empty)     | `0`    |
+| stdin      | stdout   |
+|------------|----------|
+| `1,234.50` | `123450` |
+| `-0.07`    | `-7`     |
+| `12.5`     | `1250`   |

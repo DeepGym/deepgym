@@ -1,0 +1,11 @@
+"""A right answer for $name written another way: the verifier must give it full marks.
+
+A verifier fitted to the reference's own approach, rather than to the task, fails it.
+"""
+
+from decimal import Decimal
+
+
+def to_cents(amount: str) -> int:
+    """Read the amount as a Decimal, which keeps every digit exact, then scale it to cents."""
+    return int(Decimal(amount.replace(',', '').strip()) * 100)

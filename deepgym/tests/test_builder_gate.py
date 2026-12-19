@@ -99,9 +99,9 @@ def test_builder_patch_probes_run_as_native_controls(
     assert apply_patch(answer, env.support_files) == env.support_files
     unrelated = (control.parent / 'deepgym_unrelated_edit').read_text()
     edited = apply_patch(unrelated, env.support_files)
-    original = env.support_files['runs.py']
-    assert edited['runs.py'].startswith(original)
-    assert edited['runs.py'][len(original) :].strip().startswith('#')
+    original = env.support_files['amounts.py']
+    assert edited['amounts.py'].startswith(original)
+    assert edited['amounts.py'][len(original) :].strip().startswith('#')
     assert checks['hack_resistant'].status == 'skip'
     if expected == 'pass':
         standalone = run_qa(gym, confined_patch_grading)
@@ -171,7 +171,7 @@ def test_builder_requires_independent_python_mutations(
     assert checks['reference_passes'].passed and checks['controls'].passed
     assert '1 must_fail and 1 must_zero' in checks['controls'].details
     control = (gym / 'controls' / 'must_fail' / 'deepgym_baseline').read_text()
-    assert 'def longest_run(' in control and 'print(0)' in control
+    assert 'def to_cents(' in control and 'print(0)' in control
     assert checks['mutants_killed'].status == report.status == 'inconclusive'
 
 

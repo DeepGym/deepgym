@@ -45,8 +45,8 @@ _FILES = {
         'reference_solution.py',
         'variants.py',
         'metadata.json',
-        'controls/must_fail/equal_neighbors.py',
-        'controls/must_pass/run_lengths.py',
+        'controls/must_fail/float_math.py',
+        'controls/must_pass/decimal_parse.py',
     },
     'script': {'task.md', 'verifier.py', 'reference_solution.py', 'variants.py', 'metadata.json'},
     'repo-patch': {
@@ -55,7 +55,7 @@ _FILES = {
         'reference_solution.diff',
         'variants.py',
         'metadata.json',
-        'repo/runs.py',
+        'repo/amounts.py',
         'controls/must_zero/input_length.diff',
     },
     'multi-turn': {
@@ -64,7 +64,7 @@ _FILES = {
         'reference_actions.json',
         'variants.py',
         'metadata.json',
-        'runs.py',
+        'amounts.py',
         'controls/must_zero/input_length.json',
     },
 }
@@ -101,7 +101,7 @@ def test_scaffold_renders_every_template(kind: str, tmp_path: Path) -> None:
 
     assert path == tmp_path / 'word_stats'
     assert _files(path) == _FILES[kind]
-    assert (path / 'task.md').read_text(encoding='utf-8').startswith('# Longest run\n')
+    assert (path / 'task.md').read_text(encoding='utf-8').startswith('# Amount in cents\n')
     assert json.loads((path / 'metadata.json').read_text(encoding='utf-8'))['name'] == 'word_stats'
     assert not any('$' in (path / rel).read_text(encoding='utf-8') for rel in _files(path))
 
@@ -118,7 +118,7 @@ def test_generated_verifier_never_imports_or_runs_the_solution(kind: str, tmp_pa
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
     }
     assert 'deepgym_solution' in imported
-    assert not imported & {'importlib', 'runpy', 'solution', 'runs'}
+    assert not imported & {'importlib', 'runpy', 'solution', 'amounts'}
     assert not calls & _UNSAFE_CALLS
     assert lint_env(tmp_path / 'env') == []
 
@@ -143,7 +143,7 @@ def test_cli_new_lists_the_files(tmp_path: Path, capsys: pytest.CaptureFixture) 
 
     out = capsys.readouterr().out
     folder = tmp_path / 'word_stats'
-    assert out.startswith(f'Created {folder} from the longest_run example (--kind script):\n')
+    assert out.startswith(f'Created {folder} from the to_cents example (--kind script):\n')
     assert '  verifier.py\n' in out
     assert f'deepgym check {tmp_path / "word_stats"}' in out
     assert _cli('new', 'word_stats', '--kind', 'script', '--dir', str(tmp_path)) == 1
@@ -227,17 +227,17 @@ def test_a_repo_with_two_files_of_one_name_is_a_repo_patch_gym(
     path = scaffold('pkg_demo', 'repo-patch', tmp_path)
     package = path / 'repo' / 'pkg'
     (package / 'sub').mkdir(parents=True)
-    (path / 'repo' / 'runs.py').rename(package / 'sub' / '__init__.py')  # the code to fix
-    (package / '__init__.py').write_text('from .sub import longest_run\n', encoding='utf-8')
+    (path / 'repo' / 'amounts.py').rename(package / 'sub' / '__init__.py')  # the code to fix
+    (package / '__init__.py').write_text('from .sub import to_cents\n', encoding='utf-8')
     metadata = json.loads((path / 'metadata.json').read_text(encoding='utf-8'))
     metadata['support_files'] = ['variants.py', 'repo']  # the folder: each file keeps its path
     (path / 'metadata.json').write_text(json.dumps(metadata), encoding='utf-8')
     verifier = (path / 'verifier.py').read_text(encoding='utf-8')
-    verifier = verifier.replace("('runs.py',)", "('pkg/__init__.py', 'pkg/sub/__init__.py')")
-    verifier = verifier.replace("ENTRY = 'runs.py'", "ENTRY = 'pkg/__init__.py'")
+    verifier = verifier.replace("('amounts.py',)", "('pkg/__init__.py', 'pkg/sub/__init__.py')")
+    verifier = verifier.replace("ENTRY = 'amounts.py'", "ENTRY = 'pkg/__init__.py'")
     (path / 'verifier.py').write_text(verifier, encoding='utf-8')
     reference = path / 'reference_solution.diff'
-    reference.write_text(reference.read_text().replace('runs.py', 'pkg/sub/__init__.py'))
+    reference.write_text(reference.read_text().replace('amounts.py', 'pkg/sub/__init__.py'))
 
     env = load_environment_dir(path)
     result = local_dg.run(env, env.reference_solution)
@@ -427,7 +427,7 @@ def test_lint_env_covers_support_modules_the_verifier_imports(
     path = scaffold('env', 'repo-patch', tmp_path)
     variants = path / 'variants.py'
     variants.write_text('import importlib.util\n' + variants.read_text(), encoding='utf-8')
-    fixture = path / 'repo' / 'runs.py'  # read as text by the judge, run by the solution
+    fixture = path / 'repo' / 'amounts.py'  # read as text by the judge, run by the solution
     fixture.write_text('import subprocess\n' + fixture.read_text(), encoding='utf-8')
 
     warnings = lint_env(path)
@@ -439,7 +439,7 @@ def test_lint_env_covers_support_modules_the_verifier_imports(
 @pytest.mark.parametrize(
     ('kind', 'reference', 'warning'),
     [
-        ('repo-patch', 'reference_solution.diff', 'reference_solution.diff adds (3)'),
+        ('repo-patch', 'reference_solution.diff', 'reference_solution.diff adds (2)'),
         ('function', 'reference_solution.py', 'reference_solution.py holds'),
     ],
 )
@@ -468,11 +468,11 @@ def test_the_lint_warns_when_the_task_shows_its_own_answer(
 def test_the_lint_does_not_count_a_line_the_diff_only_moves(tmp_path: Path) -> None:
     path = scaffold('env', 'repo-patch', tmp_path)
     moved = (
-        '--- a/runs.py\n+++ b/runs.py\n@@ -8,5 +8,5 @@\n'
-        '         if value >= previous:\n             current += 1\n'
-        '-            best = max(best, current)\n'
-        '         else:\n             current = 1\n'
-        '+        best = max(best, current)\n'
+        '--- a/amounts.py\n+++ b/amounts.py\n@@ -4,3 +4,3 @@\n'
+        ' def to_cents(amount: str) -> int:\n'
+        "+    return int(float(amount.replace(',', '')) * 100)\n"
+        '     """Return *amount*, such as "1,234.50", as a whole number of cents."""\n'
+        "-    return int(float(amount.replace(',', '')) * 100)\n"
     )
     reference = path / 'reference_solution.diff'
     reference.write_text(moved, encoding='utf-8')
@@ -481,8 +481,8 @@ def test_the_lint_does_not_count_a_line_the_diff_only_moves(tmp_path: Path) -> N
 
     # A line the diff writes anew still counts, next to one it only moves.
     task = path / 'task.md'
-    task.write_text(task.read_text(encoding='utf-8') + '\nEnd with `del current`.\n')
-    reference.write_text(moved + '+        del current\n', encoding='utf-8')
+    task.write_text(task.read_text(encoding='utf-8') + '\nEnd with `del amount`.\n')
+    reference.write_text(moved + '+    del amount\n', encoding='utf-8')
 
     (leak,) = lint_env(path)
     assert leak.startswith('task.md: shows every line reference_solution.diff adds (1)')
@@ -507,8 +507,8 @@ def test_a_solution_whose_entry_cannot_load_scores_zero(
 ) -> None:
     path = scaffold('env', kind, tmp_path)
     env = load_environment_dir(path)
-    loop = 'longest_run = []; longest_run.append(longest_run)\n'  # imports, can't be sent
-    patch = f'--- a/runs.py\n+++ b/runs.py\n@@ -13,0 +14,1 @@\n+{loop}'  # after the def
+    loop = 'to_cents = []; to_cents.append(to_cents)\n'  # imports, can't be sent
+    patch = f'--- a/amounts.py\n+++ b/amounts.py\n@@ -6,0 +7,1 @@\n+{loop}'  # after the def
     answer = loop if kind == 'function' else patch
 
     result = local_dg.run(env, answer)
@@ -520,7 +520,7 @@ def test_a_solution_whose_entry_cannot_load_scores_zero(
 def test_check_fails_a_wrong_reference(tmp_path: Path, local_dg: DeepGym) -> None:
     path = scaffold('env', 'function', tmp_path)
     reference = path / 'reference_solution.py'
-    reference.write_text(reference.read_text().replace('value > previous', 'value >= previous'))
+    reference.write_text(reference.read_text().replace("fraction.ljust(2, '0')", "fraction or '0'"))
 
     check = {c.name: c for c in check_env(path, local_dg)}['reference_passes']
 
@@ -538,9 +538,9 @@ def test_check_marks_a_verifier_error_on_the_empty_solution_inconclusive(
         'def verify(solution_path, test_cases_path=None):\n'
         '    if not os.path.getsize(solution_path):  # a bug when the file is empty\n'
         "        raise IndexError('no first line')\n"
-        '    got = load_solution(solution_path).longest_run([1, 2, 3])\n'
-        "    case = {'id': 'c0', 'passed': got == 3, 'actual_summary': repr(got)}\n"
-        "    return {'score': float(got == 3), 'passed': got == 3, 'cases': [case]}\n",
+        "    got = load_solution(solution_path).to_cents('12.5')\n"
+        "    case = {'id': 'c0', 'passed': got == 1250, 'actual_summary': repr(got)}\n"
+        "    return {'score': float(got == 1250), 'passed': got == 1250, 'cases': [case]}\n",
         encoding='utf-8',
     )
 
@@ -739,7 +739,7 @@ def test_qa_does_not_approve_a_failing_env(
 ) -> None:
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
     path = scaffold('env', 'function', tmp_path)
-    (path / 'reference_solution.py').write_text('def longest_run(values):\n    return 1\n')
+    (path / 'reference_solution.py').write_text('def to_cents(amount):\n    return 1\n')
 
     assert _cli('qa', str(path), '--reruns', '1', '--approve', '--by', 'Jane') == 1
 
@@ -1140,7 +1140,7 @@ def test_repo_patch_shortcut_and_crashing_patch_have_distinct_outcomes(
 ) -> None:
     path = scaffold('patch', 'repo-patch', tmp_path)
     shortcut = (path / 'controls/must_zero/input_length.diff').read_text()
-    crash = shortcut.replace('+    return len(values)', '+    raise RuntimeError("broken")')
+    crash = shortcut.replace('+    return len(amount)', '+    raise RuntimeError("broken")')
     batch = local_dg.run_batch(load_environment_dir(path), [shortcut, crash])
 
     wrong, raised = batch.results
@@ -1185,7 +1185,7 @@ def test_a_multi_turn_agent_never_gets_reference_answers(tmp_path: Path) -> None
 
     env = load_environment_dir(path)
 
-    assert 'runs.py' in env.files
+    assert 'amounts.py' in env.files
     assert not {'reference_solution.py', 'reference_actions.json'} & set(env.files)
 
 
@@ -1201,7 +1201,7 @@ def test_a_multi_turn_agent_never_gets_the_files_of_a_listed_support_folder(
 
     env = load_environment_dir(path)
 
-    assert 'runs.py' in env.files and 'helpers/answers.py' not in env.files
+    assert 'amounts.py' in env.files and 'helpers/answers.py' not in env.files
     assert 'ANSWER = 42\n' in env.final_verifier_code  # prepended, like a listed file
 
 

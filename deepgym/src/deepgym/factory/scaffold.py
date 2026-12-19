@@ -50,7 +50,7 @@ def scaffold(name: str, kind: Kind, parent: Path) -> Path:
             folder already exists.
     """
     if not _NAME.fullmatch(name):
-        raise ValueError(f'name {name!r} must be lowercase snake_case, e.g. word_count')
+        raise ValueError(f'name {name!r} must be lowercase snake_case, e.g. my_gym')
     rendered = render_templates(name, kind)
     target = parent / name
     try:

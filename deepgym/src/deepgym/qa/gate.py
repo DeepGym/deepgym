@@ -86,7 +86,8 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     An environment that fails to load gets a failed 'load' check.
 
     Args:
-        target: Registered environment name, e.g. 'coin_change', or a folder Path.
+        target: Registered environment name, e.g. 'oss_python_fixes/split_after', or a
+            folder Path.
         dg: Client whose backend runs every verifier run, attacks included.
         options: Reruns, difficulty probe and mutation testing; defaults if None.
 
@@ -94,7 +95,7 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
         The environment's QAReport, named after the folder for a Path.
 
     Example:
-        >>> run_qa('coin_change', DeepGym(mode='local')).passed
+        >>> run_qa(Path('my_gym'), DeepGym(mode='local')).passed  # from deepgym new
         True
     """
     options = options or QAOptions()

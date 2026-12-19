@@ -16,8 +16,7 @@ for entry in list_environments():
 | Family | Environments |
 |---|---|
 | Python bug fixes | 6 historical issues from more-itertools. See [Python bug fixes](oss-python-fixes.md). |
-| Filesystem and CLI scripting | `file_organizer`, `cli_task` |
-| Function tasks | 20 short starter examples; `deepgym list` names them. |
+| Starter examples | 20 short function tasks and 4 small file, git, HTTP and CSV tasks; `deepgym list` names them. |
 
 ## jq command repair
 
@@ -29,10 +28,6 @@ executable and held-out bus records from the report. See [jq command repair](jq-
 Multi-turn desktop tasks on E2B or Daytona, each with 8 seeded variants: `signup_form`,
 `todo_list`, `settings_tabs`, `expense_sheet`, `file_manager`. See
 [computer use](computer-use.md).
-
-## Tool use (2)
-
-`api_request`, `data_pipeline`.
 
 ## Cyber (2)
 

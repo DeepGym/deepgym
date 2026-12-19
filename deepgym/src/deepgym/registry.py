@@ -205,7 +205,7 @@ def _find_env_dir(name: str) -> Path | None:
         3. Downloaded benchmarks in cache (~/.deepgym/environments/)
 
     Args:
-        name: Environment directory name (e.g. 'coin_change', 'file_organizer').
+        name: Environment directory name (e.g. 'signup_form', 'oss_python_fixes/split_after').
 
     Returns:
         Path to the environment directory, or None if not found.
@@ -793,8 +793,8 @@ def load_environment(name: str, variant: int = 0) -> Environment | MultiTurnEnvi
     Search order: registry.json entries, then built-in envs, then cache.
 
     Args:
-        name: Registered environment name (e.g. 'coin_change', 'two_sum').
-              Must not contain path separators or start with '.'.
+        name: Registered environment name (e.g. 'oss_python_fixes/split_after', 'local/my_gym'),
+              not a path: no leading '/' or '.', and no '..' part.
         variant: Which parameter set of a computer-use env to load (see the
             'variants' count in list_environments()). Other envs only have 0.
 

@@ -6,7 +6,7 @@ themselves::
     from deepgym_solution import load_solution, run_solution
 
     solution = load_solution(solution_path)    # module proxy; every call runs remotely
-    result = solution.two_sum([2, 7, 11], 9)    # per-call timeout, plain data only
+    result = solution.to_cents('1,234.50')      # per-call timeout, plain data only
 
     proc = run_solution(solution_path, cwd=work_dir, env={'OUT': work_dir})  # as a script
 

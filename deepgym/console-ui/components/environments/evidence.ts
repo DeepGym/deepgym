@@ -6,7 +6,7 @@ import type { QAReport, RunSummary, Solver, TraceRow } from '@/lib/types';
  * Each environment's newest QA report, from reports listed newest first, keyed by the registry id
  * of `ids` that the report's name stands for (`idsByName`), as traces are: `deepgym qa` names a
  * report after what it was given, and an approval is always of a folder, so a gym registered as
- * `local/word_count` has its reports under `word_count`. A name that stands for no id keys itself.
+ * `local/my_gym` has its reports under `my_gym`. A name that stands for no id keys itself.
  */
 export function latestReports(reports: QAReport[], ids: string[]): Map<string, QAReport> {
   const byName = idsByName(ids);

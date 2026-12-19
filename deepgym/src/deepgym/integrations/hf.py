@@ -7,14 +7,12 @@ Usage::
 
     from deepgym.integrations.hf import push_environment_to_hub, load_environment_from_hub
 
-    # Push a built-in environment to your HF org; the push returns its commit
-    env = load_environment('coin_change')
-    revision = push_environment_to_hub(
-        env, repo_id='your-org/deepgym-coin-change', env_name='coin_change'
-    )
+    # Push a gym registered with deepgym register; the push returns its commit
+    env = load_environment('local/my_gym')
+    revision = push_environment_to_hub(env, repo_id='your-org/my-gym', env_name='my_gym')
 
     # Load exactly that commit on any machine
-    env = load_environment_from_hub('your-org/deepgym-coin-change', revision=revision)
+    env = load_environment_from_hub('your-org/my-gym', revision=revision)
 
     # Push eval results as a leaderboard dataset
     push_results_to_hub(results_dict, repo_id='your-org/deepgym-leaderboard')
@@ -22,7 +20,7 @@ Usage::
 Dataset schema (each row is one environment)::
 
     {
-        "env_name": "coin_change",
+        "env_name": "my_gym",
         "environment": "{...}",   # JSON: every Environment field, verifier inlined
         "schema_version": "2.0"
     }
@@ -238,7 +236,7 @@ def push_environment_to_hub(
 
     Args:
         env: Environment to push.
-        repo_id: HF dataset repo ID, e.g. ``'your-org/deepgym-coin-change'``.
+        repo_id: HF dataset repo ID, e.g. ``'your-org/my-gym'``.
         env_name: Name stored in the dataset row; it must not be blank.
         private: Whether to create the dataset as private.
         token: HF API token (uses HF_TOKEN env var / cached login if None).
@@ -353,7 +351,7 @@ def load_environment_from_hub(
     """Load a DeepGym environment from a HuggingFace Hub dataset.
 
     Args:
-        repo_id: HF dataset repo ID, e.g. ``'deepgym/coin-change'``.
+        repo_id: HF dataset repo ID, e.g. ``'your-org/my-gym'``.
         env_name: If the dataset contains multiple environments, filter by
             this name. If None, loads the first (or only) row.
         split: Dataset split to load from (default: ``'train'``).

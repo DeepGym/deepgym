@@ -11,7 +11,7 @@ Usage (custom app)::
     from deepgym.registry import load_environment
 
     app = FastAPI()
-    env = load_environment('coin_change')
+    env = load_environment('local/my_gym')  # a gym folder registered with deepgym register
     dg = DeepGym(mode='local')
     app.include_router(create_openrlhf_router(env, dg, infra_failure_score='nan'))
 

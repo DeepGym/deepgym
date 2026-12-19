@@ -109,7 +109,7 @@ class DeepGymEnv:
         from deepgym.gym import DeepGymEnv
         from deepgym import load_environment
 
-        env = DeepGymEnv(load_environment('coin_change'))
+        env = DeepGymEnv(load_environment('oss_python_fixes/split_after'))
         obs = env.reset()
 
         # Agent generates code

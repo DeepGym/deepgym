@@ -71,7 +71,7 @@ interface BuildSession {
 }
 
 export interface BuildFile {
-  /** Relative to the workspace, e.g. "envs/word_stats/verifier.py". */
+  /** Relative to the workspace, e.g. "envs/my_gym/verifier.py". */
   path: string;
   bytes: number;
 }

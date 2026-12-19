@@ -53,7 +53,7 @@ export function GymSteps() {
         <p>
           {code('GYM')} is a gym folder of your own: the one {code('deepgym build')} prints on its{' '}
           {code('Gym:')} line, or one you write. {code('deepgym new NAME --kind function')} writes a working
-          example to edit, where {code('NAME')} is lowercase snake_case, such as {code('word_count')}. A gym
+          example to edit, where {code('NAME')} is lowercase snake_case, such as {code('my_gym')}. A gym
           folder holds:
         </p>
         <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5">

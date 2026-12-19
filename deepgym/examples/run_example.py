@@ -1,23 +1,13 @@
-"""End-to-end example: define env, run solution, get score."""
-from deepgym import DeepGym, Environment
-from pathlib import Path
+"""End-to-end example: load a real bug-fix task, score its upstream fix, read the result."""
 
-dg = DeepGym()
+from deepgym import DeepGym, load_environment
 
-env = Environment(
-    task=Path("examples/python_sorting/task.md").read_text(),
-    verifier_code=Path("examples/python_sorting/verifier.py").read_text(),
-    language="python",
-    timeout=30,
-    difficulty="easy",
-    domain="coding",
-    tags=["sorting", "algorithms"],
-)
+# A bug report from the history of more-itertools; the answer is a unified diff.
+env = load_environment('oss_python_fixes/split_after')
+result = DeepGym(mode='local').run(env, model_output=env.reference_solution)
 
-solution = Path("examples/python_sorting/reference_solution.py").read_text()
-result = dg.run(env, model_output=solution)
-
-print(f"Score: {result.score}")
-print(f"Passed: {result.passed}")
-print(f"Time: {result.execution_time_ms:.0f}ms")
-print(f"Output: {result.output}")
+print(f'Score: {result.score}')
+print(f'Passed: {result.passed}')
+print(f'Time: {result.execution_time_ms:.0f}ms')
+cases = result.cases or []
+print(f'Cases passed: {sum(case.passed for case in cases)}/{len(cases)}')

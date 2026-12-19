@@ -20,7 +20,7 @@ names::
     from deepgym.integrations.axolotl import generate_axolotl_config
     from deepgym.integrations.verl import verl_rows
 
-    rows = pd.DataFrame(verl_rows(['coin_change', 'two_sum']) * 64)
+    rows = pd.DataFrame(verl_rows(['local/my_gym', 'local/my_other_gym']) * 64)
     rows.to_json('data/train.jsonl', orient='records', lines=True)
     config = generate_axolotl_config(base_model='Qwen/Qwen2.5-Coder-7B-Instruct')
     # axolotl train axolotl_config.yaml
@@ -115,7 +115,7 @@ _GRPO_CONFIG_TEMPLATE = """\
 # Usage:
 #   pip install axolotl[flash-attn,deepspeed] deepgym
 #   python -c "import pandas as pd; from deepgym.integrations.verl import verl_rows; \\
-#     pd.DataFrame(verl_rows(['coin_change']) * 64).to_json('{dataset_path}', \\
+#     pd.DataFrame(verl_rows(['local/my_gym']) * 64).to_json('{dataset_path}', \\
 #     orient='records', lines=True)"
 #   axolotl train {config_filename}
 

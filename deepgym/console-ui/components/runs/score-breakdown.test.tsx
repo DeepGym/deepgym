@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { RunResult } from '@/lib/types';
-import { cleanup, render } from '@/test/dom';
+import { bodyRows, cleanup, click, render, rowCells } from '@/test/dom';
 import { ScoreBreakdown } from './score-breakdown';
 
 afterEach(cleanup);
@@ -120,4 +120,28 @@ test('a score that gives part credit, or a run with no case right, needs no reas
   expect(all.container.querySelector('[role="status"]')?.textContent).toBe(
     'Run passed: 25 of 25 cases passed',
   );
+});
+
+test('in a run that passed at 1.00 a case that did not pass reads not scored; below 1.00 or failed, it fails', async () => {
+  /** Each row's verdict and score, failures first. */
+  const verdicts = () =>
+    bodyRows().map((row) => {
+      const [, verdict, , , score] = rowCells(row);
+      return `${verdict.textContent} ${score.textContent}`;
+    });
+  await render(<ScoreBreakdown result={result({ score: 1, passed: true, cases: cases(24) })} />);
+  await click(document.querySelector('button[aria-expanded]'));
+  expect(verdicts().slice(0, 2)).toEqual(['not scored not scored', 'pass 1.00']);
+  cleanup();
+
+  // Passed below full marks: the missed case did lower the score.
+  await render(<ScoreBreakdown result={result({ score: 0.996, passed: true, cases: cases(24) })} />);
+  await click(document.querySelector('button[aria-expanded]'));
+  expect(verdicts().slice(0, 2)).toEqual(['fail 0.00', 'pass 1.00']);
+  expect(document.body.textContent).not.toContain('not scored');
+  cleanup();
+
+  await render(<ScoreBreakdown result={result({ score: 1, passed: false, cases: cases(24) })} />);
+  expect(verdicts().slice(0, 2)).toEqual(['fail 0.00', 'pass 1.00']);
+  expect(document.body.textContent).not.toContain('not scored');
 });

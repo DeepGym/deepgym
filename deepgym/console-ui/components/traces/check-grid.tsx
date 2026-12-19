@@ -1,8 +1,7 @@
 'use client';
 
 import { type ReactNode, useId, useState } from 'react';
-import { Badge } from '@/components/affect/badge-clean';
-import { PassBadge } from '@/components/ui/status-badge';
+import { CaseBadge } from '@/components/ui/status-badge';
 import { formatDuration, formatScore } from '@/lib/format';
 import { reportedMs } from '@/lib/timing';
 import type { CaseResult } from '@/lib/types';
@@ -23,11 +22,6 @@ const checksOf = (cases: CaseResult[]): Check[] =>
   cases
     .map((item, place) => ({ item, place, name: item.id || `check ${place + 1}` }))
     .toSorted((a, b) => Number(a.item.passed) - Number(b.item.passed));
-
-/** A check's verdict: pass or fail, or not scored when it did not pass in a run at full marks. */
-function CheckBadge({ passed, unscored }: { passed: boolean; unscored: boolean }) {
-  return unscored && !passed ? <Badge>not scored</Badge> : <PassBadge passed={passed} />;
-}
 
 /** One labelled value of the open check. */
 function CheckFact({ label, children }: { label: string; children: ReactNode }) {
@@ -87,7 +81,7 @@ export function CheckGrid({ cases, unscored = false }: CheckGridProps) {
                 open === place ? 'bg-background-tertiary-default' : 'hover:bg-background-secondary-hover',
               )}
             >
-              <CheckBadge passed={item.passed} unscored={unscored} />
+              <CaseBadge passed={item.passed} unscored={unscored} />
               <span className="min-w-0 font-mono text-body-2-regular break-all text-text-primary">
                 {name}
               </span>
@@ -161,7 +155,7 @@ export function CheckRows({ cases, unscored = false }: CheckGridProps) {
     <ul aria-label="Checks of the saved state" className="divide-y divide-separator-border">
       {checksOf(cases).map(({ item, place, name }) => (
         <li key={place} className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-          <CheckBadge passed={item.passed} unscored={unscored} />
+          <CaseBadge passed={item.passed} unscored={unscored} />
           <span className="font-mono text-body-2-medium break-all text-text-primary">{name}</span>
           {item.expected_summary && (
             <span className={SUMMARY}>

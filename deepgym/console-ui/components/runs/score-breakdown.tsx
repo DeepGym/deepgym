@@ -9,7 +9,7 @@ import { Notice, verdictTone } from '@/components/ui/notice';
 import { ScoreBar } from '@/components/ui/score-bar';
 import { formatCount, formatScore, plural } from '@/lib/format';
 import type { RunResult } from '@/lib/types';
-import { verdictLine } from '@/lib/verdict';
+import { fullMarks, verdictLine } from '@/lib/verdict';
 import { cx } from '@/utils/cx';
 import { CasesTable } from './cases-table';
 
@@ -48,6 +48,8 @@ export function RewardComponents({ components, graded = true }: RewardComponents
  * cases as a row with how many passed that expands into per-case verdicts (open when the run failed).
  * Verifiers report components as plain numbers, without weights or the cases behind them.
  * The score is the verifier's alone: the cases are counted, never averaged into a second score.
+ * In a run that passed at full marks (`fullMarks`) a case that did not pass lowered nothing, so it
+ * reads not scored, as on the Grade tab.
  * Without a verdict the result's score and pass are a placeholder 0 and fail, so they are never
  * read: the same rows are diagnostics, with no score bar and no pass count.
  */
@@ -110,7 +112,7 @@ export function ScoreBreakdown({ result }: { result: RunResult }) {
           </button>
           <Collapse open={open} id={tableId}>
             <div className="border-t border-separator-border">
-              <CasesTable cases={cases} graded={graded} />
+              <CasesTable cases={cases} graded={graded} unscored={fullMarks(result)} />
             </div>
           </Collapse>
         </>

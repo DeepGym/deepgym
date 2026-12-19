@@ -42,9 +42,17 @@ export function StatusBadge({ status }: { status: Status }) {
 }
 
 /** Pass/fail badge; a dash while unknown. */
-export function PassBadge({ passed }: { passed: boolean | null }) {
+function PassBadge({ passed }: { passed: boolean | null }) {
   if (passed === null) return <span className="text-text-tertiary">-</span>;
   return <Badge tone={passed ? 'success' : 'danger'}>{passed ? 'pass' : 'fail'}</Badge>;
+}
+
+/**
+ * A check's or case's verdict: pass or fail, or not scored when it did not pass in a run that
+ * passed at full marks (`unscored`, see `fullMarks`), where it lowered nothing.
+ */
+export function CaseBadge({ passed, unscored }: { passed: boolean; unscored: boolean }) {
+  return unscored && !passed ? <Badge>not scored</Badge> : <PassBadge passed={passed} />;
 }
 
 /**

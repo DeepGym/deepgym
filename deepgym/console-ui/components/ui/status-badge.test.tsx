@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { cleanup, render } from '@/test/dom';
 import { GLOSSARY, renderExplained, tipOnFocus } from '@/test/glossary';
 import { ScoreBar } from './score-bar';
-import { PassBadge, RunVerdictBadge, StatusBadge, VerdictBadge } from './status-badge';
+import { RunVerdictBadge, StatusBadge, VerdictBadge } from './status-badge';
 
 afterEach(cleanup);
 
@@ -26,7 +26,8 @@ test('a missing verdict never renders as 0 or as failed, whichever component sho
       key="unnamed"
       run={{ status: 'completed', passed: null, has_verdict: false, error_type: null }}
     />,
-    <PassBadge key="pass" passed={null} />,
+    // Its verdict not known yet: the pass badge shows a dash.
+    <VerdictBadge key="pass" verdict={{ passed: null, has_verdict: null, error_type: null }} />,
     <ScoreBar key="score" score={null} />,
   ];
   for (const ui of shown) {

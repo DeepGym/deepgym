@@ -20,7 +20,7 @@ jobs:
     name: Live sandboxes (Daytona)
     # The public repo has no Daytona key, so it skips the nightly run.
     if: github.repository != 'DeepGym/deepgym'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
@@ -28,7 +28,7 @@ jobs:
       DEEPGYM_NO_AUTH: 'true'
 
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
       - name: Note the start, for the leak sweep
         run: echo "LIVE_START=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" >> "$GITHUB_ENV"

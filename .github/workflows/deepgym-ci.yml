@@ -20,14 +20,14 @@ defaults:
 jobs:
   test:
     name: DeepGym Test (Python ${{ matrix.python-version }})
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         python-version: ['3.10', '3.11', '3.12']
 
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
@@ -63,10 +63,10 @@ jobs:
 
   integrations:
     name: Framework integrations (TRL, lm-eval, datasets on CPU)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
 
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -97,13 +97,13 @@ jobs:
 
   console-ui:
     name: Console UI (lint, types, tests, build)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: deepgym/console-ui
 
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
       - uses: oven-sh/setup-bun@v2
 

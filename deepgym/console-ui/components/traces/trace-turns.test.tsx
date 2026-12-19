@@ -1,5 +1,13 @@
 import { afterEach, expect, test } from 'bun:test';
-import { CLAUDE_SCRIPT, CLI_COMMAND, CODEX_SCRIPT, call, cliDetail, TURNS } from '@/test/cli-turns';
+import {
+  CLAUDE_SCRIPT,
+  CLI_COMMAND,
+  CODEX_SCRIPT,
+  call,
+  cliDetail,
+  NO_NETWORK,
+  TURNS,
+} from '@/test/cli-turns';
 import { cleanup, click, pageText, press } from '@/test/dom';
 import { item, kindChip, row, rows, selectedStep } from '@/test/step-list';
 import { open, panel, text } from '@/test/trace-inspector';
@@ -142,12 +150,7 @@ test('a command that exited non-zero ran: its code is in words, apart from the c
     { command: 'shopctl sync' },
     { output: 'Exit code 127\nbash: shopctl: command not found', failed: true, exit_code: 127 },
   );
-  const blocked = call(
-    'WebFetch',
-    { url: 'https://shop.example/orders' },
-    { output: 'Unable to verify if domain shop.example is safe to fetch.', failed: true },
-  );
-  await open(cliDetail([...TURNS.slice(0, 3), exited, blocked]), '&step=4');
+  await open(cliDetail([...TURNS.slice(0, 3), exited, TURNS[3]]), '&step=4');
 
   // No mark and no red: its code in the row, read out as such, and not counted as a failure.
   expect(row(4)?.textContent).toBe('4Ran: shopctl syncExit code 127');
@@ -162,18 +165,47 @@ test('a command that exited non-zero ran: its code is in words, apart from the c
   expect(statuses.map((status) => status.textContent).filter(Boolean)).toEqual([exit]);
   expect(document.querySelector('section[aria-label="Error"]')).toBeNull();
 
-  // The fetch the sandbox blocked did fail, and says so in its own words.
+  // The call that failed says so in its own words.
   await click(row(5));
-  expect(row(5)?.getAttribute('aria-label')).toBe(
-    'Step 5, Called WebFetch: https://shop.example/orders, Tool, failed',
-  );
-  expect(text('section[aria-label="Error"]')).toBe(
-    'ErrorUnable to verify if domain shop.example is safe to fetch.',
-  );
+  expect(row(5)?.getAttribute('aria-label')).toBe('Step 5, Ran: sqlite3 shop.db ".tables", Command, failed');
+  expect(text('section[aria-label="Error"]')).toBe('ErrorError: no such file');
   // Each is picked out on its own.
   expect(kindChip('Failed')?.textContent).toBe('Failed1');
   await click(kindChip('Non-zero exit'));
   expect(selectedStep()).toBe('4');
+});
+
+test('a web lookup the sandbox blocked reads as blocked, in the neutral tone; a fetch that failed is red', async () => {
+  const lookup = (url: string, output: string) => call('WebFetch', { url }, { output, failed: true });
+  const blocked = lookup('https://shop.example/orders', NO_NETWORK);
+  const gone = lookup('https://shop.example/old', 'Request failed with status code 404');
+  await open(cliDetail([TURNS[0], blocked, TURNS[1], gone, TURNS[4]]));
+
+  // Only the fetch that failed is counted, picked out and jumped to: the blocked lookup is passed over.
+  expect(text('header div')).toContain('·5 steps, 1 failed·');
+  expect(kindChip('Failed')?.textContent).toBe('Failed1');
+  await click(document.querySelector('button[aria-label="Next failed step, 1 failed"]'));
+  expect(selectedStep()).toBe('4');
+  expect(row(4)?.getAttribute('aria-label')).toBe(
+    'Step 4, Called WebFetch: https://shop.example/old, Tool, failed',
+  );
+  expect(row(4)?.querySelector('.text-verdict-fail')).not.toBeNull();
+  expect(text('section[aria-label="Error"]')).toBe('ErrorRequest failed with status code 404');
+
+  // No mark and no red: it says it was blocked, in its row, its open row and its step.
+  await click(row(2));
+  expect(row(2)?.textContent).toBe('2Called WebFetch: https://shop.example/ordersBlocked');
+  expect(row(2)?.getAttribute('aria-label')).toBe(
+    'Step 2, Called WebFetch: https://shop.example/orders, Tool, blocked',
+  );
+  expect(row(2)?.closest('li')?.querySelector('svg, .text-verdict-fail')).toBeNull();
+  const why = 'Blocked\nNo network in the sandbox';
+  expect(item(2)).toBe(`2Called WebFetch: https://shop.example/ordersBlocked${why}${NO_NETWORK}`);
+  expect(document.querySelector('section[aria-label="Error"]')).toBeNull();
+  const statuses = [...document.querySelectorAll('[role="tabpanel"] [role="status"]')];
+  expect(statuses.map((status) => status.textContent).filter(Boolean)).toEqual([why]);
+  // What the tool answered is still there to read.
+  expect(panel()).toContain(`Output${NO_NETWORK}`);
 });
 
 test('what the model wrote to be read is shown as prose, and its title in plain words', async () => {

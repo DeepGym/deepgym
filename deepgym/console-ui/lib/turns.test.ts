@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test';
-import { CLAUDE_SCRIPT, CODEX_SCRIPT, call, TURNS } from '@/test/cli-turns';
-import { toolName, turnExit, turnFailure, turnKind, turnPurpose, turnTitles } from './turns';
+import { CLAUDE_SCRIPT, CODEX_SCRIPT, call, NO_NETWORK, TURNS } from '@/test/cli-turns';
+import {
+  toolName,
+  turnExit,
+  turnFailure,
+  turnKind,
+  turnNeutralEnding,
+  turnPurpose,
+  turnTitles,
+} from './turns';
 import type { CliTurn } from './types';
 
 /** What a turn did, in a line, as the first of its run. */
@@ -82,11 +90,11 @@ test("a turn's kind picks it out: messages, thinking, commands, files and other 
 test('a call that failed says why in its own words, and a command that exited non-zero says its code', () => {
   expect(turnFailure(TURNS[3])).toBe('Error: no such file');
   expect(turnFailure(TURNS[2])).toBeNull();
-  // A fetch the sandbox blocked, a Claude Code tool error without its tags, and a call that said nothing.
-  const blocked = 'Unable to verify if domain example.com is safe to fetch.\nTry another source.';
+  // A fetch that failed, a Claude Code tool error without its tags, and a call that said nothing.
+  const missing = 'Request failed with status code 404\nThe page is gone.';
   expect(
-    turnFailure(call('WebFetch', { url: 'https://example.com' }, { output: blocked, failed: true })),
-  ).toBe('Unable to verify if domain example.com is safe to fetch.');
+    turnFailure(call('WebFetch', { url: 'https://example.com' }, { output: missing, failed: true })),
+  ).toBe('Request failed with status code 404');
   const unread =
     '<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>';
   expect(turnFailure(call('Write', { file_path: 'a.txt' }, { output: unread, failed: true }))).toBe(
@@ -105,6 +113,38 @@ test('a call that failed says why in its own words, and a command that exited no
   expect(turnExit(exited)).toBe('Exit code 127\nbash: shopctl: command not found');
   expect(turnExit(call('command_execution', { command: 'ls' }, { exit_code: 0 }))).toBeNull();
   expect(turnExit(TURNS[3])).toBeNull();
+  // Said in the neutral tone, as a lookup the sandbox blocked is.
+  expect(turnNeutralEnding(exited)).toBe('Exit code 127\nbash: shopctl: command not found');
+  expect(turnNeutralEnding(TURNS[3])).toBeNull();
+});
+
+test('a web lookup the sandbox blocked did not fail: it says the sandbox has no network', () => {
+  const lookup = (fields: Partial<CliTurn>) => call('WebFetch', { url: 'https://shop.example' }, fields);
+  const blocked = lookup({ output: NO_NETWORK, failed: true });
+  expect(turnFailure(blocked)).toBeNull();
+  expect(turnNeutralEnding(blocked)).toBe('Blocked\nNo network in the sandbox');
+  // In Claude Code's error tags, it is the same answer.
+  const tagged = lookup({ output: `<tool_use_error>${NO_NETWORK}</tool_use_error>`, failed: true });
+  expect(turnFailure(tagged)).toBeNull();
+  expect(turnNeutralEnding(tagged)).toBe('Blocked\nNo network in the sandbox');
+  // Failures still: a fetch the host refused, the same words from another tool or after other
+  // words, and a fetch with no answer.
+  const failures = [
+    lookup({ output: 'Request failed with status code 403', failed: true }),
+    call('Read', { file_path: 'notes.txt' }, { output: NO_NETWORK, failed: true }),
+    lookup({ output: `Redirected first. ${NO_NETWORK}`, failed: true }),
+    lookup({ output: null, failed: true }),
+  ];
+  expect(failures.map(turnFailure)).toEqual([
+    'Request failed with status code 403',
+    NO_NETWORK,
+    `Redirected first. ${NO_NETWORK}`,
+    'The tool reported an error',
+  ]);
+  expect(failures.map(turnNeutralEnding)).toEqual([null, null, null, null]);
+  // A page that came back holding those words was read: it neither failed nor was blocked.
+  const read = lookup({ output: NO_NETWORK });
+  expect([turnFailure(read), turnNeutralEnding(read)]).toEqual([null, null]);
 });
 
 test("a call's tool goes by its name, and a Codex item by its type in words", () => {

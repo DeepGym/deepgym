@@ -120,17 +120,40 @@ export function turnPurpose(turn: CliTurn): string | null {
 /** How Claude Code wraps a tool's error: `<tool_use_error>File does not exist.</tool_use_error>`. */
 const ERROR_TAG = /<\/?tool_use_error>/g;
 
+/** What a call answered, without the tags Claude Code wraps a tool's error in. */
+const answer = (turn: CliTurn): string => (turn.output ?? '').replace(ERROR_TAG, '');
+
 /**
- * Why a call failed: it did not run, or it answered with an error and no exit code, such as a
- * fetch the sandbox blocked. Its own words, the first line of its answer, or "The tool reported an
- * error" when it answered nothing. Null for any other turn, a command that exited with a code
- * other than 0 included (`turnExit`).
+ * How Claude Code's WebFetch fails when it cannot reach the check it runs on a host before it
+ * fetches, which is what it gets in a sandbox with no network: "Unable to verify if domain
+ * example.com is safe to fetch. This may be due to network restrictions ...".
+ */
+const UNCHECKED_HOST = /^Unable to verify if domain \S+ is safe to fetch\./;
+
+/** A web lookup the sandbox blocked: a WebFetch call that failed because the host could not be checked. */
+const blockedLookup = (turn: CliTurn): boolean =>
+  turn.failed && turn.tool === 'WebFetch' && UNCHECKED_HOST.test(answer(turn));
+
+/**
+ * Why a call failed: it did not run, or it answered with an error and no exit code, such as a file
+ * it could not read. Its own words, the first line of its answer, or "The tool reported an error"
+ * when it answered nothing. Null for any other turn, and for the calls that end in the neutral tone
+ * (`turnNeutralEnding`): a command that exited with a code other than 0, and a web lookup the
+ * sandbox blocked.
  */
 export function turnFailure(turn: CliTurn): string | null {
-  if (!turn.failed || turn.exit_code) return null;
-  return firstLine((turn.output ?? '').replace(ERROR_TAG, '')) || 'The tool reported an error';
+  if (!turn.failed || turn.exit_code || blockedLookup(turn)) return null;
+  return firstLine(answer(turn)) || 'The tool reported an error';
 }
 
 /** A command that exited with a code other than 0, in plain words (`exitSummary`); null for any other turn. */
 export const turnExit = (turn: CliTurn): string | null =>
   turn.exit_code ? exitSummary(turn.exit_code, turn.output) : null;
+
+/**
+ * How a call ended that did not fail and did not go through either, in the neutral tone: a command
+ * that exited with a code other than 0 (`turnExit`), since it ran, or a web lookup the sandbox
+ * blocked, which never reached the network. Null for any other turn.
+ */
+export const turnNeutralEnding = (turn: CliTurn): string | null =>
+  turnExit(turn) ?? (blockedLookup(turn) ? 'Blocked\nNo network in the sandbox' : null);

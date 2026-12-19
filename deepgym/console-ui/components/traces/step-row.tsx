@@ -22,7 +22,10 @@ import { INSET, NOTE } from './styles';
  */
 export const DIMMED = 'opacity-60 grayscale';
 
-/** How a step ended, as a screen reader hears it: "failed", "exit code 1", or nothing when it went through. */
+/**
+ * How a step ended, as a screen reader hears it: "failed", "exit code 1", "blocked", or nothing
+ * when it went through.
+ */
 export const endingWords = (failure: string | null, exit: string | null): string | null =>
   failure ? 'failed' : exit && firstLine(exit).toLowerCase();
 
@@ -101,8 +104,9 @@ export function FailedMark({ failure, dimmed }: { failure: string | null; dimmed
 }
 
 /**
- * The mark of a step whose command exited with a code other than 0: the code in the neutral tone,
- * since the command ran, and what `exit` says whole on hover; nothing for any other step.
+ * The mark of a step that ended in the neutral tone: a command that exited with a code other than
+ * 0, since it ran, or a web lookup the sandbox blocked (`turnNeutralEnding`). The first line of
+ * `exit`, and all of it on hover; nothing for any other step.
  */
 export function ExitMark({ exit, dimmed }: { exit: string | null; dimmed: boolean }) {
   if (!exit) return null;
@@ -119,7 +123,7 @@ export function ExitMark({ exit, dimmed }: { exit: string | null; dimmed: boolea
   );
 }
 
-/** Under an open step: why it failed, in the fail color, or how its command exited, in the neutral tone. */
+/** Under an open step: why it failed, in the fail color, or how it ended in the neutral tone (`ExitMark`). */
 export function EndingNote({ failure, exit }: { failure: string | null; exit: string | null }) {
   const text = failure ?? exit;
   if (!text) return null;
@@ -146,24 +150,36 @@ interface StepRowProps {
   selected: boolean;
   /** A picked kind leaves this step out. */
   dimmed: boolean;
+  /** Whether it opens to what came back from it: not when the inspector beside the list shows that. */
+  withOutput: boolean;
   onSelect: () => void;
 }
 
 /**
  * One step of the list: its number, what it did in plain words, the first line of the model's
  * message that led to it, and the screen it left. Selecting the step opens it: that line is shown
- * whole, the rest of the message one click away, and why the step failed and what came back from
- * it under the screen. A step with no message, in a run where other steps have one, says so when
- * it opens. A step nothing judged shows no reward, never a 0.
+ * whole, the rest of the message one click away, why the step failed, and under the screen what
+ * came back from it, unless the inspector beside the list shows that (`withOutput`). A step with no
+ * message, in a run where other steps have one, says so when it opens. A step nothing judged shows
+ * no reward, never a 0.
  */
-export function StepRow({ step, reply, runHasReplies, shot, selected, dimmed, onSelect }: StepRowProps) {
+export function StepRow({
+  step,
+  reply,
+  runHasReplies,
+  shot,
+  selected,
+  dimmed,
+  withOutput,
+  onSelect,
+}: StepRowProps) {
   const replyId = useId();
   const noReply = reply === null && runHasReplies;
   const [said, ...more] = (reply ?? '').split('\n');
   const rest = more.join('\n').trim();
   const failure = stepFailure(step);
   const exit = stepExit(step);
-  const output = step.observation?.content;
+  const output = withOutput ? step.observation?.content : null;
   const quiet = dimmed ? 'text-text-tertiary' : 'text-text-secondary';
   return (
     <li>

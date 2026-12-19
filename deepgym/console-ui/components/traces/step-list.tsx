@@ -119,6 +119,11 @@ interface StepListProps {
   /** The layout, as the page keeps it. A trace with no screenshots is a list whatever this says. */
   view: StepsView;
   onViewChange: (view: StepsView) => void;
+  /**
+   * Whether the inspector beside the list shows the selected step, what came back from it included:
+   * then the step's row leaves that out.
+   */
+  stepBeside: boolean;
   /** Height classes from the page: the steps scroll inside whatever height they leave them. */
   className?: string;
 }
@@ -142,6 +147,7 @@ export function StepList({
   onKindChange,
   view,
   onViewChange,
+  stepBeside,
   className,
 }: StepListProps) {
   const { steps } = detail.trace;
@@ -247,6 +253,7 @@ export function StepList({
                     number={position + 1}
                     selected={position === stepper.index}
                     dimmed={dimmed.has(position)}
+                    withOutput={!stepBeside}
                     onSelect={() => stepper.select(position)}
                   />
                 ))}
@@ -271,6 +278,7 @@ export function StepList({
                     shot={shots[position]}
                     selected={position === stepper.index}
                     dimmed={dimmed.has(position)}
+                    withOutput={!stepBeside}
                     onSelect={() => stepper.select(position)}
                   />
                 ))}

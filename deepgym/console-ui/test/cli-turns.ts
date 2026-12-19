@@ -37,6 +37,13 @@ export const TURNS: CliTurn[] = [
 ];
 
 /**
+ * What Claude Code's WebFetch answers in a sandbox with no network, in short: it cannot reach the
+ * check it runs on a host before it fetches from it.
+ */
+export const NO_NETWORK =
+  'Unable to verify if domain shop.example is safe to fetch. This may be due to network restrictions.';
+
+/**
  * A Claude Code Bash call's input as its stream-json `tool_use` block gives it, and so the turn
  * (tests/test_cli_turns.py reads the same events): a heredoc script, and what it is for.
  */

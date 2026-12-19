@@ -3,7 +3,7 @@
 import { Badge } from '@/components/affect/badge-clean';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Markdown } from '@/components/ui/markdown';
-import { TURN_KINDS, toolName, turnCommand, turnExit, turnFailure, turnKind } from '@/lib/turns';
+import { TURN_KINDS, toolName, turnCommand, turnFailure, turnKind, turnNeutralEnding } from '@/lib/turns';
 import type { CliTurn } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { ExpandableText } from './expandable-text';
@@ -86,7 +86,7 @@ export function TurnTab({ turns, selected }: { turns: CliTurn[]; selected: numbe
           )}
         </Section>
       )}
-      <EndingSection failure={turnFailure(turn)} exit={turnExit(turn)} />
+      <EndingSection failure={turnFailure(turn)} exit={turnNeutralEnding(turn)} />
       {input && (
         <Section title="Input" copy={input.given}>
           {input.purpose && <p className={cx(NOTE, 'break-words whitespace-pre-wrap')}>{input.purpose}</p>}

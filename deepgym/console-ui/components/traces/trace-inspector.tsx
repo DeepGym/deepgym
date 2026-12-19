@@ -57,6 +57,9 @@ function TraceView({ detail, refreshError }: { detail: TraceDetail; refreshError
     onKindChange: setKind,
     view: oneOf(STEPS_VIEWS, view),
     onViewChange: setView,
+    // Side by side on the Step tab, what came back from the selected step is the inspector's to show,
+    // once. On any other tab, such as a desktop trace's Screen, it stays under the step's row.
+    stepBeside: wide && tab === 'step',
   };
   const panel = { detail, stepper, tabs, tab, id: panelId };
   return (

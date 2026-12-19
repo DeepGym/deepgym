@@ -36,6 +36,7 @@ export function Harness({
       onKindChange={setKind}
       view={view}
       onViewChange={setView}
+      stepBeside={false}
       className="h-96"
     />
   );

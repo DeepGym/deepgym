@@ -66,8 +66,9 @@ export function Section({ title, copy, children }: SectionProps) {
 }
 
 /**
- * How a step ended, when not cleanly: why it failed, as an error to copy, or how its command
- * exited, in the neutral tone, since the command ran. Nothing for a step that went through.
+ * How a step ended, when not cleanly: why it failed, as an error to copy, or, in the neutral tone,
+ * how its command exited, since the command ran, or that the sandbox blocked its web lookup
+ * (`turnNeutralEnding`). Nothing for a step that went through.
  */
 export function EndingSection({ failure, exit }: { failure: string | null; exit: string | null }) {
   if (failure) {

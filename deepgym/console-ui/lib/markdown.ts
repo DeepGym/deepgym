@@ -141,3 +141,10 @@ export const plainText = (line: string): string =>
   inlines(line)
     .map((piece) => (piece.kind === 'text' || piece.kind === 'code' ? piece.text : plainText(piece.text)))
     .join('');
+
+/**
+ * A line of Markdown as a one-line title: its words alone (`plainText`), without the heading
+ * marks or list marker it opens with. "## Fix the **parser**" reads "Fix the parser".
+ */
+export const lineWords = (line: string): string =>
+  plainText(ITEM.exec(line)?.[3] ?? line.replace(/^#{1,6}\s+/, ''));

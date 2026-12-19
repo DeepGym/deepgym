@@ -188,6 +188,25 @@ test('the task is one line that opens to the whole prompt, with Copy', async () 
   expect(writeText).toHaveBeenLastCalledWith('Fill the ramp.\nThen join the values in column C.');
 });
 
+test('a task in Markdown reads as words on its line and as prose once open, and copies as written', async () => {
+  const writeText = fakeClipboard();
+  const trace = detail('markdown');
+  const source = '# Fill the **ramp**\n\nJoin the values in `C`:\n\n- one\n- two';
+  trace.trace.task = source;
+
+  await show(trace);
+
+  const task = document.querySelector('details');
+  expect(task?.querySelector('summary')?.textContent).toBe('Task Fill the ramp');
+  // Open: a heading, a list and code as the page shows them, no mark left as text.
+  const prose = task?.querySelector('summary')?.nextElementSibling;
+  expect(prose?.querySelectorAll('li')).toHaveLength(2);
+  expect(prose?.querySelector('code')?.textContent).toBe('C');
+  expect(prose?.textContent).not.toMatch(/[#*`]/);
+  await click(document.querySelector('button[aria-label="Copy task"]'));
+  expect(writeText).toHaveBeenLastCalledWith(source);
+});
+
 test('the provenance popover lists each hash with Copy, and says what is missing', async () => {
   const writeText = fakeClipboard();
   const trace = detail('graded');

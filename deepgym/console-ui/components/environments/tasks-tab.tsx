@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { api, envPath, errorText } from '@/lib/api';
+import { lineWords } from '@/lib/markdown';
 import type { EnvironmentDetail } from '@/lib/types';
 import { TaskText } from './task-text';
 
@@ -21,8 +22,8 @@ export function preview(task: string, all: string[]): string {
   const others = all.filter((other) => other !== task).map((other) => new Set(lines(other)));
   const own = lines(task);
   const line = own.find((item) => others.some((set) => !set.has(item))) ?? own[0] ?? '';
-  // A list item reads as its text.
-  return line.replace(/^[-*]\s+/, '');
+  // Its words, as a title shows them: no heading or list marker, no inline marks.
+  return lineWords(line);
 }
 
 type Loaded = { task: string } | { error: string };

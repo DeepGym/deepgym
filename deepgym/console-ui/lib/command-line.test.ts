@@ -91,6 +91,24 @@ test('code given in quotes after -c or -e that runs past the first line is named
   // The same helpers as the command before: named by the first line that differs.
   const run = (work: string) => `python3 -c "\nimport sqlite3\ncon = sqlite3.connect('shop.db')\n${work}\n"`;
   expect(commandLine(run('print(2)'), run('print(1)'))).toBe('print(2)');
+  // sqlite3 is given its SQL as the word after its database, behind any options or other commands.
+  expect(commandLine('sqlite3 -readonly -header shop.db "\nSELECT name, total\nFROM orders;\n"')).toBe(
+    'SELECT name, total',
+  );
+  expect(
+    commandLine('cd /srv && /usr/bin/sqlite3 "my shop.db" \'\n-- totals\nSELECT sum(total) FROM orders;\n\''),
+  ).toBe('SELECT sum(total) FROM orders;');
+  expect(commandLine('sqlite3 shop.db "SELECT 1" | head; sqlite3 -csv shop.db "\nSELECT 2;\n"')).toBe(
+    'SELECT 2;',
+  );
+  // A variable set for sqlite3 alone, and sqlite3 inside `$(...)`, give it its SQL the same way.
+  expect(commandLine('TZ=UTC sqlite3 shop.db "\nSELECT date(\'now\');\n"')).toBe("SELECT date('now');");
+  expect(commandLine('count=$(sqlite3 shop.db "\nSELECT count(*) FROM orders;\n")')).toBe(
+    'SELECT count(*) FROM orders;',
+  );
+  // SQL that closes on its first line, and a word that is no database's SQL, leave that line.
+  expect(commandLine('sqlite3 shop.db "SELECT 1"\nls')).toBe('sqlite3 shop.db "SELECT 1"');
+  expect(commandLine('echo sqlite3 shop.db "\nhello\n"')).toBe('echo sqlite3 shop.db "');
   // A message after another option is no code: a commit is named by its command, not its message.
   expect(commandLine('git commit -m "Fix the invoice totals\n\nThey were off by one."')).toBe(
     'git commit -m "Fix the invoice totals',

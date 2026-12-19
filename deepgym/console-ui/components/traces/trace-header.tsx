@@ -3,11 +3,13 @@
 import type { ReactNode } from 'react';
 import { gateVerdict, reportHref } from '@/components/qa/gate';
 import { CopyButton } from '@/components/ui/copy-button';
+import { Markdown } from '@/components/ui/markdown';
 import { PageHeader } from '@/components/ui/page-header';
 import { TextLink } from '@/components/ui/text-link';
 import { useApi } from '@/lib/api';
 import { billedPlan } from '@/lib/billing';
-import { formatCost, formatCount, formatDuration, plural } from '@/lib/format';
+import { firstLine, formatCost, formatCount, formatDuration, plural } from '@/lib/format';
+import { lineWords } from '@/lib/markdown';
 import { listedFailures } from '@/lib/trace';
 import type { QAReport, QAStatus, Trace, TraceDetail } from '@/lib/types';
 import { ProvenancePopover } from './provenance-popover';
@@ -109,17 +111,17 @@ function QAGate({ environment }: { environment: string }) {
   ) : null;
 }
 
-/** The task the agent was given: its first line, opening to the whole prompt. */
+/** The task the agent was given: its first line's words, opening to the whole prompt as prose. */
 function Task({ task }: { task: string }) {
   return (
     <details className="group text-body-2-regular">
       {/* A plain summary keeps the browser's own disclosure marker. */}
       <summary className="cursor-pointer truncate rounded-md text-body-medium text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring">
         <span className="text-section-label text-text-tertiary">Task</span>{' '}
-        <span className="group-open:hidden">{task}</span>
+        <span className="group-open:hidden">{lineWords(firstLine(task))}</span>
       </summary>
       <div className="mt-1 flex items-start gap-2">
-        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-text-primary">{task}</p>
+        <Markdown source={task} className="min-w-0 flex-1 text-text-primary" />
         <CopyButton text={task} label="Copy task" />
       </div>
     </details>

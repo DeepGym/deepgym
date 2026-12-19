@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { blocks, inlines, plainText } from './markdown';
+import { blocks, inlines, lineWords, plainText } from './markdown';
 
 /** A list's items as plain text, each with the list under it. */
 const items = (...texts: string[]) => texts.map((text) => ({ text, list: null }));
@@ -95,4 +95,12 @@ test('a line reads as its words alone, marks inside marks too', () => {
     'Done: see the notes and orders',
   );
   expect(plainText('2 * 3 [a]')).toBe('2 * 3 [a]');
+});
+
+test('a line read as a title loses the heading or list marker it opens with, and its marks', () => {
+  expect(lineWords('## Fix the **parser**')).toBe('Fix the parser');
+  expect(lineWords('- Name: `Ada`')).toBe('Name: Ada');
+  expect(lineWords('  2) Open [the file](a.md)')).toBe('Open the file');
+  // No space after it: no heading, no list.
+  expect(lineWords('#2 *3')).toBe('#2 *3');
 });

@@ -16,6 +16,12 @@ const IN_DOUBLE = /\\([\\"$`\n])/g;
  * ends in one (`-lc`, `-Ic`, `-ne`).
  */
 const CODE_OPTION = /(?:^|\s)-[A-Za-z]*[ce]\s+(?=['"])/g;
+/**
+ * sqlite3 given its SQL as the word after its options and its database, when that word opens a
+ * quote: `sqlite3 -header shop.db "`, `cd /srv && sqlite3 "my shop.db" '`.
+ */
+const SQL_WORD =
+  /(?:^|[;&|(])\s*(?:\w+=\S*\s+)*(?:\S*\/)?sqlite3(?:\s+-\w+)*\s+(?:'[^']*'|"[^"]*"|[^\s'"-]\S*)\s+(?=['"])/g;
 /** A heredoc a line opens, and the word that closes it: `<<'PY'`, `<<EOF`, `<<-"END"`. */
 const HEREDOC = /<<-?\s*(['"]?)([A-Za-z_]\w*)\1/;
 /** Programs that run the heredoc they read as code, so a line of it is a line that ran. */
@@ -61,13 +67,14 @@ function onlyWord(text: string): string {
 }
 
 /**
- * The lines of the code a program was given in quotes after `-c` or `-e` (`CODE_OPTION`), when the
- * first line of `script` (`first`) opens that quote and the code runs past it: `python3 -c "` and
- * the script on the lines under it, up to its closing quote. Null when the first line opens none.
- * Such a quote holds code, whatever the program, so no program is checked, unlike a heredoc's.
+ * The lines of the code a program was given in quotes after `-c` or `-e` (`CODE_OPTION`) or as
+ * sqlite3's SQL (`SQL_WORD`), when the first line of `script` (`first`) opens that quote and the
+ * code runs past it: `python3 -c "` and the script on the lines under it, up to its closing quote.
+ * Null when the first line opens none. A quote after `-c` or `-e` holds code, whatever the program,
+ * so no program is checked, unlike a heredoc's.
  */
 function quotedCode(script: string, first: string): string[] | null {
-  for (const option of first.matchAll(CODE_OPTION)) {
+  for (const option of [...first.matchAll(CODE_OPTION), ...first.matchAll(SQL_WORD)]) {
     const piece = new RegExp(PIECE.source, 'y');
     piece.lastIndex = option.index + option[0].length;
     const code = piece.exec(script);
@@ -84,7 +91,7 @@ function script(command: string): string {
 
 /**
  * A command's script as its first line and, when that line starts code that runs past it, the
- * code's lines, trimmed: the code in quotes after `-c` or `-e` (`quotedCode`), or a heredoc that ran
+ * code's lines, trimmed: the code in quotes after `-c` or `-e` or sqlite3's SQL (`quotedCode`), or a heredoc that ran
  * as code (`runsHeredoc`). A heredoc of data, such as a file `cat` writes or the input of a script,
  * is not what ran, so it leaves the first line to name the command.
  */

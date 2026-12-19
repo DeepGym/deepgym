@@ -261,6 +261,7 @@
             "difficulty": "medium",
             "domain": "cyber",
             "family": "cyberbench",
+            "example": true,
             "tags": ["ctf-style", "web", "path-traversal", "local-only", "exploit-simulation"]
         },
         {

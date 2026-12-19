@@ -10,8 +10,8 @@ Usage::
     from deepgym.integrations.lm_eval import make_lm_eval_task
 
     tasks = [
-        make_lm_eval_task(load_environment(name), name, max_gen_toks=8192)
-        for name in ('local/my_gym', 'local/my_other_gym')  # registered with deepgym register
+        make_lm_eval_task(load_environment(f'local/{name}'), name, max_gen_toks=8192)
+        for name in ('my_gym', 'my_other_gym')  # registered with deepgym register
     ]
     results = lm_eval.simple_evaluate(
         model='hf', model_args='pretrained=Qwen/Qwen2.5-0.5B-Instruct', tasks=tasks

@@ -58,7 +58,7 @@ from deepgym import list_environments, load_environment, load_suite
 
 env = load_environment('oss_python_fixes/split_after')
 desktop = load_environment('todo_list', variant=3)   # computer-use tasks have 8 variants
-fixes = load_suite('oss_python_fixes')   # or easy, medium, coding, tool-use, all
+fixes = load_suite('oss_python_fixes')   # or easy, medium, coding, all
 print(len(list_environments()))
 ```
 

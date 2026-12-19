@@ -26,7 +26,7 @@ EXAMPLE_FAMILIES = Counter(
         'practical-applied': 3,
         'filesystem-cli': 2,
         'tool-use': 2,
-        'jq-repair': 1,
+        'cyberbench': 1,
     }
 )
 
@@ -50,6 +50,7 @@ def test_the_examples_are_the_puzzles_and_demos_the_library_ships(registry_cache
     assert {entry['family'] for entry in every if not is_example(entry)} == {
         'computer-use',
         'cyberbench',
+        'jq-repair',
         'oss_python_fixes',
     }
 
@@ -69,7 +70,7 @@ def test_the_list_leaves_out_every_example_even_once_run(
     assert {env['id'] for env in listed} == _labels(every) - _labels(
         [entry for entry in every if is_example(entry)]
     )
-    assert {env['family'] for env in single_turn} == {'cyberbench', 'oss_python_fixes'}
+    assert {env['family'] for env in single_turn} == {'cyberbench', 'jq-repair', 'oss_python_fixes'}
 
 
 def test_an_example_still_opens_by_its_id(client: TestClient) -> None:
@@ -101,9 +102,10 @@ def test_the_qa_list_leaves_out_an_examples_reports(
     mine = tmp_path / 'gyms' / 'reverse_string'
     mine.mkdir(parents=True)
     registry.register_benchmark('local', [mine], {})
-    # An example is matched by the folder a name loads: its id, its folder name (jq_784 is
-    # jq_repair/jq_784's) or its path under the library's envs/ (data_pipeline's is nested).
-    examples = ('fizzbuzz', 'jq_784', 'tool_use/data_pipeline')
+    # An example is matched by the folder a name loads: its id, its folder name
+    # (web_path_traversal_toy is cyber/web_path_traversal_toy's) or its path under the
+    # library's envs/ (data_pipeline's is nested).
+    examples = ('fizzbuzz', 'web_path_traversal_toy', 'tool_use/data_pipeline')
     for environment in (*examples, 'todo_list', 'my_gym', 'local/reverse_string'):
         write_report(QAReport.from_run(environment, []))
     # Each one run, with its trace: a run makes a gym yours, an example never.
@@ -137,8 +139,8 @@ def test_a_folders_qa_report_is_left_out_for_an_examples_folder_or_a_copy_of_one
     own = tmp_path / 'work' / 'pipeline_mine'
     shutil.copytree(copy, own)
     (own / 'metadata.json').write_text(json.dumps({'id': 'pipeline-mine'}))
-    other = tmp_path / 'work' / 'traversal'
-    shutil.copytree(registry.environment_dir('cyber/web_path_traversal_toy'), other)
+    other = tmp_path / 'work' / 'log_triage'
+    shutil.copytree(registry.environment_dir('cyber/cve_2021_44228_log_triage'), other)
     for folder in (mine, registry.environment_dir('reverse_string'), copy, own, other):
         report = QAReport.from_run(folder.name, [])
         write_report(report.model_copy(update={'folder': str(folder.resolve())}))
@@ -160,7 +162,12 @@ def test_an_examples_own_folder_registered_again_is_still_the_example(
 def test_the_run_lists_leave_out_an_examples_runs(client: TestClient, tmp_path: Path) -> None:
     store = RunStore(tmp_path / 'console.db')
     # Examples as records name them: by id, folder name or path under the library's envs/.
-    names = ['fizzbuzz', 'jq_784', 'jq_repair/jq_784', 'tool_use/data_pipeline']
+    names = [
+        'fizzbuzz',
+        'web_path_traversal_toy',
+        'cyber/web_path_traversal_toy',
+        'tool_use/data_pipeline',
+    ]
     examples = _group(store, [(name, 1.0) for name in names])
     mixed = _group(store, [('reverse_string', 1.0), ('mine/reverse_string', 1.0)])
     example_run = store.page({'group_id': examples}, 0, None).runs[0]  # this store lists all

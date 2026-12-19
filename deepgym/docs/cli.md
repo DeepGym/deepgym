@@ -14,7 +14,7 @@ a file path or the text itself. `run`, `run-batch` and `eval` use the default cl
 |---|---|---|
 | `deepgym run [ENV]` | Score one solution against an environment folder or a registered environment, or against a task and verifier | `--solution` (required); `ENV`, or `--task` and `--verifier`; `--timeout` (default: the environment's own, 30 s without `ENV`), `--snapshot` |
 | `deepgym run-batch` | Score every `.py` file in a folder | `--task`, `--verifier`, `--solutions-dir` (required); `--max-parallel` (default 10), `--timeout`, `--snapshot` |
-| `deepgym eval` | Score solutions against a suite of built-in environments | `--suite` (`easy`, `medium`, `coding`, `tool-use`, `all` or a family), `--solutions-dir` with one `<env>.py` per environment; `--max-parallel` (default 100) |
+| `deepgym eval` | Score solutions against a suite of built-in environments | `--suite` (`easy`, `medium`, `coding`, `all` or a family), `--solutions-dir` with one `<env>.py` per environment; `--max-parallel` (default 100) |
 | [`deepgym screen`](screen.md) | Measure full-credit rate and reward variance over repeated attempts | Task names, folders, `FILE.py:NAME`, `--suite` or `--harbor`, plus `--model`, `--agent`, `--mode`, `--attempts`, `--min-valid`, `--out`, `--keep`, `--gate`, `--concurrency`, `--prices`, `--max-spend` |
 
 ```bash
@@ -37,7 +37,7 @@ the judged numbers beside the headline ones, for example
 
 | Command | What it does | Main flags |
 |---|---|---|
-| `deepgym list` | Print registered environment names, one per line | |
+| `deepgym list` | Print registered environment names, one per line | `--examples` (the bundled starter examples too) |
 | `deepgym new NAME` | Scaffold a working environment folder | `--kind` (`function`, `script`, `repo-patch`, `multi-turn`; required), `--dir` |
 | `deepgym build SOURCE` | Build a gym from real history with a coding agent and run QA | `--agent claude\|codex` (required), `--headless` (required for `codex`), `--out`, `--mode` (default `docker`), `--unsafe-local-qa` (required for `--mode local`) |
 | `deepgym check PATH` | Validate a folder and run its reference, empty and stub solutions. On a Harbor task folder only `--mode e2b` runs anything: it builds the image and checks that `solution/solve.sh` scores 1.0 and the empty answer 0.0 ([check a Harbor task](environments/importers.md#check-a-harbor-task)) | `--mode` (default `local`), `--logs DIR` (Harbor task; default `~/.deepgym/checks/<task>`) |

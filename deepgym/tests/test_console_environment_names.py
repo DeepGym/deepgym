@@ -24,7 +24,7 @@ def _recorded_names(client: TestClient) -> dict[str, list[str]]:
 def test_an_environment_lists_the_names_records_use_for_it(
     client: TestClient, tmp_path: Path
 ) -> None:
-    nested = 'cyber/web_path_traversal_toy'
+    nested = 'cyber/cve_2021_44228_log_triage'
     for ran in (nested, 'todo_list'):  # a run lists a library gym (tests/test_console_yours.py)
         _judged(tmp_path / 'console.db', ran, 1)
 

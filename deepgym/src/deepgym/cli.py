@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from deepgym import __version__, cli_register, cli_screen
+from deepgym import __version__, cli_list, cli_register, cli_screen
 from deepgym.factory.scaffold import KINDS
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
 from deepgym.models import DIFFICULTIES
@@ -35,7 +35,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument('--version', action='version', version=f'deepgym {__version__}')
     sub = parser.add_subparsers(dest='command', required=True)
-    sub.add_parser('list', help='List registered environment names')
+    cli_list.add_arguments(sub.add_parser('list', help='List registered environment names'))
     cli_register.add_arguments(
         sub.add_parser('register', help='List gym folders in DeepGym, or take one out')
     )
@@ -523,14 +523,6 @@ def _read_file_or_string(value: str) -> str:
     if path.exists():
         return path.read_text(encoding='utf-8')
     return value
-
-
-def _cmd_list(_args: argparse.Namespace) -> None:
-    """Print the registered names accepted by deepgym qa."""
-    from deepgym.registry import entry_label, list_environments
-
-    for entry in list_environments():
-        print(entry_label(entry))
 
 
 def _env_target(name: str) -> str | Path:
@@ -1555,7 +1547,7 @@ _COMMANDS = {
     'build': _cmd_build,
     'check': _cmd_check,
     'harbor': _cmd_harbor,
-    'list': _cmd_list,
+    'list': cli_list.run,
     'new': _cmd_new,
     'qa': _cmd_qa,
     'register': cli_register.run,

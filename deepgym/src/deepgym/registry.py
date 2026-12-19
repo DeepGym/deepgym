@@ -151,8 +151,8 @@ def list_environments() -> list[dict]:
 def is_example(entry: dict) -> bool:
     """Whether registry *entry* is a bundled starter example (``"example": true``).
 
-    The examples stay in the library for tests, docs and the quickstart; the UI never lists
-    them.
+    The examples stay in the library for tests. The UI never lists them, and
+    ``deepgym list`` lists them only with ``--examples``.
     """
     return entry.get('example') is True
 
@@ -305,7 +305,7 @@ def _find_env_dir(name: str) -> Path | None:
 def _name_tokens(name: str) -> set[str]:
     """Generate normalized lookup tokens for an environment name.
 
-    No basename token: 'other_benchmark/coin_change' must not match plain 'coin_change'.
+    No basename token: 'other_benchmark/signup_form' must not match plain 'signup_form'.
     """
     normalized = name.replace('\\', '/').strip()
     tokens = {normalized, normalized.lower()}

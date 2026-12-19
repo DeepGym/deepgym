@@ -107,7 +107,6 @@ def test_list_prints_loadable_python_fix_tasks(
     with patch.object(sys, 'argv', ['deepgym', 'list']):
         main()
     names = capsys.readouterr().out.splitlines()
-    assert 'coin_change' in names
     pack = ENVS_DIR / 'oss_python_fixes'
     on_disk = {task.parent.relative_to(ENVS_DIR).as_posix() for task in pack.glob('*/task.md')}
     listed = [name for name in names if name.startswith('oss_python_fixes/')]
@@ -120,15 +119,6 @@ def test_list_prints_loadable_python_fix_tasks(
 
 class TestBuildParser:
     """Verify argument parser construction."""
-
-    def test_list_prints_every_registry_path(self, capsys: pytest.CaptureFixture) -> None:
-        from deepgym.registry import entry_label, list_environments
-
-        with patch.object(sys, 'argv', ['deepgym', 'list']):
-            main()
-        assert capsys.readouterr().out.splitlines() == [
-            entry_label(entry) for entry in list_environments()
-        ]
 
     def test_parser_requires_subcommand(self) -> None:
         parser = _build_parser()

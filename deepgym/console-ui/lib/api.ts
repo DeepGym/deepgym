@@ -53,7 +53,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const errorText = (caught: unknown): string =>
   caught instanceof Error ? caught.message : String(caught);
 
-/** URL path for an environment id, keeping its slashes (e.g. "cyber/web_path_traversal_toy"). */
+/** URL path for an environment id, keeping its slashes (e.g. "oss_python_fixes/split_after"). */
 export const envPath = (id: string): string => id.split('/').map(encodeURIComponent).join('/');
 
 interface ApiState<T> {

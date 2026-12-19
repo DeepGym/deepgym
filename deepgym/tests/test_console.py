@@ -276,7 +276,7 @@ class TestRuns:
 
     def test_small_eval_shares_a_group(self, client: TestClient) -> None:
         # Gyms that are no starter examples: the API never lists an example's runs.
-        body = {'environments': ['cyber/web_path_traversal_toy', 'cyber/cve_2021_44228_log_triage']}
+        body = {'environments': ['oss_python_fixes/empty_range', 'cyber/cve_2021_44228_log_triage']}
         queued = client.post('/api/runs', json=body).json()
         assert len({run['group_id'] for run in queued}) == 1
 

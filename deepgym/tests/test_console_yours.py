@@ -69,12 +69,12 @@ def test_a_place_lists_no_library_gym_until_you_run_it(
 def test_a_run_from_deepgym_makes_a_library_gym_yours_too(
     client: TestClient, tmp_path: Path
 ) -> None:
-    _judged(tmp_path / 'console.db', 'cyber/web_path_traversal_toy', 1)
+    _judged(tmp_path / 'console.db', 'cyber/cve_2021_44228_log_triage', 1)
     # A trace names a nested gym by the name it loads with.
     _traced(tmp_path, registry.load_environment('oss_python_fixes/split_after').name)
 
     assert _listed(client, '/api/environments') == {
-        'cyber/web_path_traversal_toy',
+        'cyber/cve_2021_44228_log_triage',
         'oss_python_fixes/split_after',
     }
 

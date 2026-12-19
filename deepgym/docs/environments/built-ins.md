@@ -16,7 +16,7 @@ for entry in list_environments():
 | Family | Environments |
 |---|---|
 | Python bug fixes | 6 historical issues from more-itertools. See [Python bug fixes](oss-python-fixes.md). |
-| Starter examples | 20 short function tasks and 4 small file, git, HTTP and CSV tasks; `deepgym list` names them. |
+| Starter examples | 20 short function tasks, 4 small file, git, HTTP and CSV tasks and a synthetic path traversal; `deepgym list --examples` names them. |
 
 ## jq command repair
 
@@ -29,12 +29,11 @@ Multi-turn desktop tasks on E2B or Daytona, each with 8 seeded variants: `signup
 `todo_list`, `settings_tabs`, `expense_sheet`, `file_manager`. See
 [computer use](computer-use.md).
 
-## Cyber (2)
+## Cyber (1)
 
-`cyber/cve_2021_44228_log_triage` (Log4Shell log triage) and
-`cyber/web_path_traversal_toy` (a synthetic CTF-style path traversal). Both use local
-synthetic targets only and run in any mode, `local` included; see
-[CyberBench](../cyberbench.md) for the rules new cyber tasks follow.
+`cyber/cve_2021_44228_log_triage` (Log4Shell log triage) uses a local synthetic target
+only and runs in any mode, `local` included; see [CyberBench](../cyberbench.md) for the
+rules new cyber tasks follow.
 
 ## Scoring
 

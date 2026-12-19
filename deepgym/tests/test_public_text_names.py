@@ -1,7 +1,7 @@
 """What a user reads names no starter example: the docs, the quickstart notebook and what it
-prints, the example runner, the local UI, and the library's messages, usage text and generated
-configs. The starter examples stay in the registry; they are never the example a user is
-shown."""
+prints, the example runner, the local UI, the files `deepgym new` writes, and the library's
+messages, usage text and generated configs. The starter examples stay in the registry; they
+are never the example a user is shown."""
 
 import json
 import re
@@ -12,67 +12,89 @@ import pytest
 
 from deepgym.factory.scaffold import scaffold
 from deepgym.integrations.axolotl import generate_axolotl_config
+from deepgym.registry import is_example, list_environments
 
 ROOT = Path(__file__).resolve().parents[1]
 
-EXAMPLES = (
-    'anagram_check api_request binary_search cli_task climbing_stairs coin_change data_pipeline '
-    'file_organizer fizzbuzz group_anagrams house_robber level_order_traversal '
-    'longest_common_subsequence longest_consecutive matrix_spiral max_subarray merge_intervals '
-    'palindrome_check python_sorting remove_duplicates reverse_string roman_to_integer '
-    'rotate_array string_manipulation top_k_frequent two_sum valid_parentheses word_count '
-    'word_stats'
-).split()
-"""The registry's starter examples (``"example": true``), the examples/ folders some scripts
-read, and the scaffold's old example names."""
+STARTER_EXAMPLES = [entry for entry in list_environments() if is_example(entry)]
 
-NAMES_AN_EXAMPLE = re.compile(r'\b(?:' + '|'.join(EXAMPLES) + r')\b')
+EXAMPLES = sorted(
+    {entry['path'].rsplit('/', 1)[-1] for entry in STARTER_EXAMPLES}
+    | {verifier.parent.name for verifier in (ROOT / 'examples').glob('*/verifier.py')}
+    | {'word_count', 'word_stats'}
+)
+"""The starter examples by folder name, the examples/ folders some scripts read, and the
+scaffold's old example names."""
 
-BENCHMARKS = re.compile('humaneval|mbpp|bigcodebench', re.IGNORECASE)
+
+def _spellings(example: str) -> str:
+    """*example* with `_` or `-` between its words in any case (coin_change,
+    deepgym-coin-change), or in Title Case words (Coin Change, Roman to Integer)."""
+    words = example.split('_')
+    title = (f'(?-i:{word[0].upper()}){word[1:]}' if len(word) > 2 else word for word in words)
+    return '[-_]'.join(words) + '|' + ' '.join(title)
+
+
+NAMES_AN_EXAMPLE = re.compile(
+    r'\b(?:'
+    + '|'.join(map(_spellings, EXAMPLES))
+    + ''.join(f'|(?-i:{re.escape(entry["name"])})' for entry in STARTER_EXAMPLES)
+    + r')\b',
+    re.IGNORECASE,
+)
+"""Any of EXAMPLES, or a starter example's display name, such as Maximum Subarray."""
+
+BENCHMARKS = re.compile('humaneval|mbpp|bigcodebench|evalplus', re.IGNORECASE)
 """Benchmarks that only a clone of the repository imports (docs/environments/importers.md)."""
 
 ALLOWED = {
-    # Rewritten with the new-gym templates, which this guide walks through.
-    'docs/authoring/new-check-qa.md': {'word_stats'},
-    # The error for a name given as a path, rewritten with the new-gym templates, and the
-    # private _name_tokens docstring.
-    'src/deepgym/registry.py': {'coin_change'},
     # A prompt sent to a model, not text a user reads.
     'src/deepgym/adversarial.py': {'two_sum'},
+    # The algorithm the line diff uses, not the example.
+    'console-ui/lib/line-diff.ts': {'longest-common-subsequence'},
 }
 
 
-def _text_a_user_reads() -> list[Path]:
+def _text_a_user_reads() -> dict[str, list[Path]]:
+    """The files, by the folder or file they come from."""
     source = ROOT / 'src' / 'deepgym'
     ui = ROOT / 'console-ui'
-    return [
-        ROOT / 'README.md',
-        ROOT / 'examples' / 'run_example.py',
-        *ROOT.glob('docs/**/*.md'),
-        *ROOT.glob('notebooks/*.ipynb'),
-        *(path for path in source.rglob('*.py') if path.relative_to(source).parts[0] != 'envs'),
-        *(
-            path
+    return {
+        'README.md': [ROOT / 'README.md'],
+        'examples/run_example.py': [ROOT / 'examples' / 'run_example.py'],
+        'docs': list(ROOT.glob('docs/**/*.md')),
+        'notebooks': list(ROOT.glob('notebooks/*.ipynb')),
+        'src/deepgym': [
+            path for path in source.rglob('*.py') if path.relative_to(source).parts[0] != 'envs'
+        ],
+        'templates': list((source / 'factory' / 'templates').rglob('*.tmpl')),
+        **{
+            f'console-ui/{folder}': [
+                path
+                for path in (ui / folder).rglob('*.ts*')
+                if '.test.' not in path.name
+                and 'builds/samples' not in path.as_posix()
+                and path.name != 'fixtures.ts'
+            ]
             for folder in ('app', 'components', 'lib')
-            for path in (ui / folder).rglob('*.ts*')
-            if '.test.' not in path.name
-            and 'builds/samples' not in path.as_posix()
-            and path.name != 'fixtures.ts'
-        ),
-    ]
+        },
+    }
 
 
 def test_text_a_user_reads_names_no_starter_example() -> None:
-    files = {path.relative_to(ROOT).as_posix(): path for path in _text_a_user_reads()}
-    assert len(files) > 100  # the globs found the folders
+    groups = _text_a_user_reads()
+    assert [group for group, paths in groups.items() if not paths] == []  # each one found files
+    files = {path.relative_to(ROOT).as_posix(): path for paths in groups.values() for path in paths}
 
-    found = {
+    named = {
         name: set(NAMES_AN_EXAMPLE.findall(path.read_text(encoding='utf-8')))
-        - ALLOWED.get(name, set())
         for name, path in files.items()
     }
+    shown = {name: examples - ALLOWED.get(name, set()) for name, examples in named.items()}
+    stale = {name: allowed - named.get(name, set()) for name, allowed in ALLOWED.items()}
 
-    assert {name: sorted(examples) for name, examples in found.items() if examples} == {}
+    assert {name: sorted(examples) for name, examples in shown.items() if examples} == {}
+    assert {name: sorted(allowed) for name, allowed in stale.items() if allowed} == {}
 
 
 def test_the_readme_and_the_notebook_name_no_benchmark_to_import() -> None:
@@ -134,7 +156,7 @@ def test_the_example_runner_scores_the_upstream_fix(
 
     printed = capsys.readouterr().out
     assert 'Score: 1.0\nPassed: True\n' in printed
-    assert re.search(r'^Cases passed: (\d+)/\1$', printed, re.MULTILINE), printed
+    assert re.search(r'^Cases passed: ([1-9]\d*)/\1$', printed, re.MULTILINE), printed
     assert 'fail-to-pass' not in printed
 
 

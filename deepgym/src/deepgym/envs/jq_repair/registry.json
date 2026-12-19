@@ -5,7 +5,6 @@
     "path": "jq_repair/jq_784",
     "difficulty": "easy",
     "family": "jq-repair",
-    "example": true,
     "domain": "cli",
     "tags": [
       "jq",

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from deepgym import registry
 from deepgym.console import yours
 from deepgym.console.run_store import RunStore
+from deepgym.exceptions import DeepGymError
 from deepgym.qa.report import QAReport, write_report
 from tests.conftest import ENVS_DIR
 from tests.console_client import make_client
@@ -62,6 +63,16 @@ def _answers(client: TestClient) -> tuple[set[str], list[str], set[str]]:
 
 def _runs_shown(client: TestClient) -> int:
     return client.get('/api/runs/stats').json()['current']['runs']
+
+
+def _fails(client: TestClient, path: str, error: type[Exception], match: str) -> None:
+    """Check that *path* fails with *error* and leaves the lists' lock free. One still held is
+    released, else every later request in this test run would wait for it."""
+    with pytest.raises(error, match=match):
+        client.get(path)
+    if held := yours.one_list.locked():
+        yours.one_list.release()
+    assert not held
 
 
 def _deepgym(*args: object) -> None:
@@ -151,6 +162,32 @@ def test_a_folder_you_may_not_enter_fails_no_list(
     assert answered == dict.fromkeys((*AT_ONCE, *RUN_LISTS), 200)
 
 
+def test_an_entry_whose_path_is_no_text_fails_no_list(
+    client: TestClient, cache: Path, tmp_path: Path
+) -> None:
+    (cache / 'a').mkdir()
+    (cache / 'a' / 'registry.json').write_text('[{"id": "odd", "path": 7}]')
+    benchmark(cache, 'zeta', 1)
+    _judged(tmp_path / 'console.db', 'zeta/task_0', 1)  # looked for past the odd entry
+
+    answered = {path: client.get(path).status_code for path in (*AT_ONCE, *RUN_LISTS)}
+
+    assert answered == dict.fromkeys((*AT_ONCE, *RUN_LISTS), 200)
+
+
+def test_a_broken_registry_is_named_by_each_list_that_shows_gyms(
+    client: TestClient, cache: Path
+) -> None:
+    (cache / 'bench').mkdir()
+    (cache / 'bench' / 'registry.json').write_text('{not json')
+
+    for path in ('/api/environments', '/api/qa', '/api/traces', '/api/attempts'):
+        _fails(client, path, DeepGymError, f'parse registry {cache}/bench/registry.json')
+    # The others only leave out what stands for a gym, and answer without the registry.
+    others = ('/api/unregistered', '/api/runs', '/api/runs/stats', '/api/runs/groups')
+    assert {path: client.get(path).status_code for path in others} == dict.fromkeys(others, 200)
+
+
 def test_the_lists_a_page_asks_for_at_once_are_worked_out_one_at_a_time(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -179,6 +216,4 @@ def test_a_list_that_fails_does_not_hold_up_the_next(
 
     monkeypatch.setattr(RunStore, 'page', broken)
     for path in AT_ONCE:
-        with pytest.raises(RuntimeError, match='the runs do not read'):
-            client.get(path)
-        assert not yours.one_list.locked()
+        _fails(client, path, RuntimeError, 'the runs do not read')

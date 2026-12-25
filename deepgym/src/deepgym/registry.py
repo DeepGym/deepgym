@@ -87,16 +87,31 @@ def _searched_folders(folder: str) -> Iterator[str]:
             yield from _searched_folders(path)
 
 
+_GYM_FILES = (
+    ('task.md', 'verifier.py'),
+    ('task.md', 'test_patch.diff'),
+    ('task.toml', 'instruction.md', 'tests/test.sh'),
+)
+"""The files that make a folder a gym, by what grades it: a verifier, a test patch, or Harbor's
+tests. None loads without them (:func:`_load_env_from_dir`)."""
+
+
 def _is_gyms_own(folder: str) -> bool:
-    """Whether *folder* is one gym's: it holds a task, as every gym does, and no registry.json
-    with entries, as the folder of a set does. Any registry.json in it is a file of the gym."""
-    if not any(os.path.isfile(f'{folder}/{task}') for task in ('task.md', 'task.toml')):
+    """Whether *folder* is one gym's: it holds a gym's files (:data:`_GYM_FILES`), and any
+    registry.json beside them is a file of the gym, JSON that says where no gym is. One that
+    is no JSON may be a set's, so the folder is searched, and the error names the file."""
+    if not any(all(os.path.isfile(f'{folder}/{name}') for name in files) for files in _GYM_FILES):
         return False
     path = f'{folder}/registry.json'
     try:
-        return not (os.path.isfile(path) and _registry_entries(Path(path)))
-    except (DeepGymError, OSError):
-        return True
+        return not (os.path.isfile(path) and any(map(_has_path, _registry_entries(Path(path)))))
+    except DeepGymError as exc:
+        return isinstance(exc.__cause__, KeyError)  # it is JSON, but no registry
+
+
+def _has_path(entry: dict) -> bool:
+    """Whether registry *entry* says where its gym is, as one must to load."""
+    return isinstance(path := entry.get('path'), str) and path != ''
 
 
 def _registry_entries(path: Path) -> list[dict]:
@@ -379,10 +394,10 @@ def _entry_keys(entry: dict) -> set[str]:
 
 class _Registry:
     """Registry *entries*, with what finds one by name worked out once for every name. One
-    without a path loads nothing, so it is left out."""
+    without a path (:func:`_has_path`) loads nothing, so it is left out."""
 
     def __init__(self, entries: list[dict]) -> None:
-        self.entries = entries = [entry for entry in entries if entry.get('path')]
+        self.entries = entries = list(filter(_has_path, entries))
         self.places = _Places()
         self.benchmark_names = _BENCHMARK_NAMES | {
             str(entry.get('benchmark', '')).lower() for entry in entries

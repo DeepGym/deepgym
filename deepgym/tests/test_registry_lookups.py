@@ -12,6 +12,19 @@ from deepgym import registry
 from deepgym.exceptions import DeepGymError
 from tests.conftest import ENVS_DIR
 
+GYM_FILES = (
+    ('task.md', 'verifier.py'),
+    ('task.md', 'test_patch.diff'),
+    ('task.toml', 'instruction.md', 'tests/test.sh'),
+)
+"""The files that make a folder a gym: DeepGym's own two kinds, and a Harbor task."""
+
+
+def write_files(folder: Path, names: tuple[str, ...]) -> None:
+    for name in names:
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text('')
+
 
 def benchmark(cache: Path, name: str, count: int) -> list[Path]:
     """Copy benchmark *name* with *count* gyms into the DeepGym folder, as an import script
@@ -19,7 +32,7 @@ def benchmark(cache: Path, name: str, count: int) -> list[Path]:
     gyms = [cache / name / f'task_{number}' for number in range(count)]
     for gym in gyms:
         (gym / 'files' / 'data').mkdir(parents=True)
-        (gym / 'task.md').write_text('Do the task.\n')
+        write_files(gym, GYM_FILES[0])
     entries = [{'id': gym.name, 'path': f'environments/{name}/{gym.name}'} for gym in gyms]
     (cache / name / 'registry.json').write_text(json.dumps(entries))
     return gyms
@@ -121,15 +134,15 @@ def test_every_other_folder_is_searched_at_any_depth(registry_cache: Path) -> No
     ]
 
 
-@pytest.mark.parametrize('task', ['task.md', 'task.toml'])
+@pytest.mark.parametrize('own', ['{"packages": []}', '[{"name": "left-pad"}]', '7'])
+@pytest.mark.parametrize('files', GYM_FILES, ids='+'.join)
 @pytest.mark.parametrize('place', ['bench/task_0', 'bench/group/task_0', 'task_0'])
 def test_a_registry_json_in_a_gyms_folder_is_the_gyms_own(
-    registry_cache: Path, place: str, task: str
+    registry_cache: Path, place: str, files: tuple[str, ...], own: str
 ) -> None:
     library, gym = registry.list_environments(), registry_cache / place
-    (gym / 'files').mkdir(parents=True)
-    (gym / task).write_text('')
-    (gym / 'registry.json').write_text('{"packages": []}')
+    write_files(gym, (*files, 'files/registry.json'))
+    (gym / 'registry.json').write_text(own)
     (gym / 'files' / 'registry.json').write_text('[{"id": "inner", "path": "inner/task"}]')
 
     assert registry.list_environments() == library
@@ -137,7 +150,7 @@ def test_a_registry_json_in_a_gyms_folder_is_the_gyms_own(
 
 def test_a_set_whose_folder_holds_a_task_too_is_still_read(registry_cache: Path) -> None:
     benchmark(registry_cache, 'bench', 1)
-    (registry_cache / 'bench' / 'task.md').write_text('What this benchmark is about.\n')
+    write_files(registry_cache / 'bench', GYM_FILES[0])
 
     assert registry.list_environments()[-1]['path'] == 'environments/bench/task_0'
 
@@ -186,9 +199,11 @@ def test_an_entry_that_loads_no_folder_is_passed_over(registry_cache: Path) -> N
     gone, _ = benchmark(registry_cache, 'bench', 2)
     shutil.rmtree(gone)
     (registry_cache / 'a').mkdir()
-    (registry_cache / 'a' / 'registry.json').write_text('[{"id": "ledger"}]')  # it has no path
+    odd = [{'id': 'none'}, {'id': 'empty', 'path': ''}, {'id': 'number', 'path': 7}]
+    (registry_cache / 'a' / 'registry.json').write_text(json.dumps(odd))
 
-    assert list(registry.entries_among(['ledger', 'task_0', 'task_1'])) == ['task_1']
+    names = ['none', 'empty', 'number', 'task_0', 'task_1']
+    assert list(registry.entries_among(names)) == ['task_1']
 
 
 def test_a_registered_copy_of_a_starter_example_is_a_gym_of_its_own(

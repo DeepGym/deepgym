@@ -3,8 +3,8 @@
 Each side is a list of :class:`Attempt`, one per graded sample of a task. :func:`compare`
 pairs tasks by key and reports, per task, each side's solve rate and the change; which
 tasks flipped from failed to solved (improved) or back (regressed); and overall each
-side's mean pass@k and pass^k with an exact paired test of whether B solves more or less
-than A.
+side's mean pass@k and pass^k, B's gain in pass@k with a 95% interval, and an exact paired
+test of whether B solves more or less than A.
 
 An attempt without a verdict is counted per side by ``error_type`` and left out of every
 rate, never counted as a fail, as in the reward contract. A task whose attempts on one side
@@ -24,7 +24,14 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from deepgym.passk import PassKSummary, default_ks, hypergeometric_pmf, summarize
+from deepgym.passk import (
+    PassKSummary,
+    default_ks,
+    hypergeometric_pmf,
+    paired_interval,
+    pass_at_k,
+    summarize,
+)
 from deepgym.traces.schema import EnvFingerprint, Trace, check_unique_ids
 
 Flip = Literal['improved', 'regressed', 'both_solved', 'both_failed', 'mixed']
@@ -121,6 +128,19 @@ class SideSummary(BaseModel):
     task."""
 
 
+class Gain(BaseModel):
+    """How much higher B's mean pass@k is than A's over the compared tasks."""
+
+    model_config = ConfigDict(frozen=True)
+
+    mean: float
+    low: float
+    """Lower end of the 95% interval for the average gain over all tasks like the compared ones
+    (:func:`~deepgym.passk.paired_interval`)."""
+
+    high: float
+
+
 class Significance(BaseModel):
     """Exact two-sided test of whether B solves the compared tasks more or less than A.
 
@@ -180,6 +200,10 @@ class CompareReport(BaseModel):
     flips: dict[Flip, int]
     a: SideSummary
     b: SideSummary
+    gains: dict[int, Gain] = Field(default_factory=dict)
+    """B's gain in mean pass@k for each k in the sides' ``passk``; empty without a compared
+    task, and in a report saved by 0.8.14 or older."""
+
     significance: Significance | None
     """None without a compared task."""
 
@@ -235,6 +259,7 @@ def compare(a: Sequence[Attempt], b: Sequence[Attempt]) -> CompareReport:
         flips={flip: flips[flip] for flip in get_args(Flip)},
         a=_summary(a, [side_a for side_a, _ in pairs.values()], ks),
         b=_summary(b, [side_b for _, side_b in pairs.values()], ks),
+        gains={k: _gain(list(pairs.values()), k) for k in ks},
         significance=_significance(list(pairs.values())) if pairs else None,
     )
 
@@ -356,6 +381,14 @@ def _summary(
     )
     passk = summarize([(side.attempts, side.solved) for side in compared], ks) if compared else None
     return SideSummary(attempts=len(attempts), no_verdict=dict(sorted(errors.items())), passk=passk)
+
+
+def _gain(pairs: Sequence[tuple[TaskSide, TaskSide]], k: int) -> Gain:
+    differences = [
+        pass_at_k(b.attempts, b.solved, k) - pass_at_k(a.attempts, a.solved, k) for a, b in pairs
+    ]
+    low, high = paired_interval(differences)
+    return Gain(mean=statistics.fmean(differences), low=low, high=high)
 
 
 def _significance(pairs: Sequence[tuple[TaskSide, TaskSide]]) -> Significance:

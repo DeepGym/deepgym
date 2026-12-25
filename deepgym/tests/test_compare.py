@@ -12,7 +12,7 @@ from fractions import Fraction
 
 import pytest
 
-from deepgym.compare import Attempt, attempts_from_traces, compare
+from deepgym.compare import Attempt, CompareReport, attempts_from_traces, compare
 from deepgym.models import MultiTurnEnvironment, RunResult
 from deepgym.passk import pass_at_k, pass_hat_k
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, Trace
@@ -135,13 +135,50 @@ def test_task_without_any_verdict_on_one_side_is_uncomparable() -> None:
     assert report.a.passk.bands == {'never_solved': 0, 'learnable': 0, 'always_solved': 1}
 
 
+@pytest.mark.parametrize(
+    ('gained', 'lost', 'tasks'), [(12, 6, 100), (8, 0, 40), (0, 0, 10), (1, 0, 1), (0, 1, 1)]
+)
+def test_single_attempt_gain_has_the_matched_pairs_interval(
+    gained: int, lost: int, tasks: int
+) -> None:
+    """Agresti and Min (2005) in the terms of the paper: half a task added to all four counts."""
+    outcomes = [(False, True)] * gained + [(True, False)] * lost
+    a, b = _single(outcomes + [(True, True)] * (tasks - gained - lost))
+    more, less, n = gained + 0.5, lost + 0.5, tasks + 2
+    centre = (more - less) / n
+    radius = 1.959964 * math.sqrt(more + less - (more - less) ** 2 / n) / n
+
+    gain = compare(a, b).gains[1]
+
+    assert gain.mean == pytest.approx((gained - lost) / tasks)
+    assert gain.low == pytest.approx(max(-1, centre - radius))
+    assert gain.high == pytest.approx(min(1, centre + radius))
+
+
+def test_gain_is_reported_for_every_k_of_the_sides() -> None:
+    report = compare(*_sides([(4, 1, 4, 3), (4, 0, 5, 2), (4, 4, 4, 1)]))
+
+    assert list(report.gains) == list(report.a.passk.pass_at_k) == [1, 2, 4]
+    for k, gain in report.gains.items():
+        change = report.b.passk.pass_at_k[k] - report.a.passk.pass_at_k[k]
+        assert gain.mean == pytest.approx(change)
+        assert -1 <= gain.low < gain.mean < gain.high <= 1
+
+
+def test_a_report_saved_before_it_had_gains_loads() -> None:
+    report = compare(_attempts('t', 0, 1), _attempts('t', 1))
+    saved = report.model_dump(mode='json', exclude={'gains'})
+
+    assert CompareReport.model_validate(saved) == report.model_copy(update={'gains': {}})
+
+
 def test_nothing_compared_has_no_rates_or_test() -> None:
     report = compare([_no_verdict('t')], _attempts('t', 1))
 
     assert report.compared == 0
     assert report.a.passk is None and report.b.passk is None
     assert (report.k_limit, report.k_limit_tasks) == (None, ())
-    assert report.significance is None
+    assert report.gains == {} and report.significance is None
 
 
 @pytest.mark.parametrize(

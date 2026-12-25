@@ -178,6 +178,27 @@ def summarize(
     )
 
 
+def paired_interval(differences: Sequence[float]) -> tuple[float, float]:
+    """Return a 95% interval for an average gain from its *differences*, one per task in [-1, 1].
+
+    The tasks count as a sample, and the interval is for the average gain over all tasks like
+    them, not for the gain on another sample. It is Agresti and Min's interval for matched pairs
+    (2005): a normal interval after adding two tasks, one unchanged and one half gained and half
+    lost. It holds that average about 95% of the time, but less in the worst case, when only one
+    or two tasks can be expected to change, all in one direction: 81% with 5 tasks, 83% with 10
+    and 84 to 86% from 20 on.
+
+    Example:
+        >>> [round(bound, 3) for bound in paired_interval([1.0, 0.0, 0.0, 0.0])]
+        [-0.276, 0.609]
+    """
+    n = len(differences) + 2
+    mean = math.fsum(differences) / n
+    square = (math.fsum(difference**2 for difference in differences) + 1) / n
+    radius = statistics.NormalDist().inv_cdf(0.975) * math.sqrt((square - mean**2) / n)
+    return max(-1.0, mean - radius), min(1.0, mean + radius)
+
+
 def hypergeometric_pmf(total: int, successes: int, draws: int) -> tuple[int, list[float]]:
     """Return the lowest possible count and its successive probabilities without replacement."""
     low, high = max(0, draws - (total - successes)), min(draws, successes)

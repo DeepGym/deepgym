@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import itertools
 import math
+import statistics
+from pathlib import Path
 
 import pytest
 
-from deepgym.passk import pass_at_k, pass_hat_k, summarize, task_difficulty
+from deepgym.passk import paired_interval, pass_at_k, pass_hat_k, summarize, task_difficulty
+
+_COMPARE_DOCS = Path(__file__).parents[1] / 'docs' / 'compare.md'
 
 
 def test_known_values() -> None:
@@ -139,3 +143,48 @@ def test_a_tiny_pass_at_k_keeps_its_precision() -> None:
 def test_summarize_refuses_bad_input_up_front(kwargs: dict, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         summarize(**kwargs)
+
+
+def _coverage(tasks: int, up: float, down: float) -> float:
+    """Exact chance that the interval from *tasks* tasks, one attempt a side, holds the average
+    gain over all tasks like them, of which the share *up* is gained and the share *down* lost."""
+    chance = 0.0
+    for gained in range(tasks + 1):
+        for lost in range(tasks + 1 - gained):
+            kept = tasks - gained - lost
+            low, high = paired_interval([1.0] * gained + [-1.0] * lost + [0.0] * kept)
+            if low <= up - down <= high:
+                ways = math.comb(tasks, gained) * math.comb(tasks - gained, lost)
+                chance += ways * up**gained * down**lost * (1 - up - down) ** kept
+    return chance
+
+
+def _worst_coverage(tasks: int) -> float:
+    """At the smallest gain that a set without any changed task no longer holds."""
+    return _coverage(tasks, up=paired_interval([0.0] * tasks)[1] + 1e-9, down=0.0)
+
+
+@pytest.mark.parametrize('tasks', [5, 10, 20])
+def test_paired_interval_holds_the_average_gain_95_percent_of_the_time(tasks: int) -> None:
+    shares = [
+        (up / 20, down / 20)
+        for up, down in itertools.product(range(21), repeat=2)
+        if up + down <= 20
+    ]
+    coverages = [_coverage(tasks, up, down) for up, down in shares]
+
+    assert round(statistics.fmean(coverages), 2) == 0.95
+    assert min(coverages) > _worst_coverage(tasks)
+
+
+def test_the_docs_describe_the_paired_interval_as_it_is() -> None:
+    """Its example, and how often it holds the average gain at worst."""
+    text = ' '.join(_COMPARE_DOCS.read_text(encoding='utf-8').split())
+    low, high = paired_interval([1.0] * 12 + [-1.0] * 6 + [0.0] * 82)
+    five, ten, twenty, hundred = (round(100 * _worst_coverage(n)) for n in (5, 10, 20, 100))
+
+    assert (
+        '12 tasks gained and 6 lost out of 100 is a gain of 6.0 points with an interval from '
+        f'{100 * low:+.1f} to {100 * high:+.1f}'
+    ) in text
+    assert f'{five}% with 5 tasks, {ten}% with 10 and {twenty} to {hundred}% from 20 on' in text

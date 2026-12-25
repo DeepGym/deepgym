@@ -2,7 +2,7 @@
 
 This page covers comparing two runs of the same tasks from their recorded
 [traces](traces.md): how attempts are keyed per task, which tasks improved or regressed,
-pass@k and pass^k per side, and the significance test.
+pass@k and pass^k per side, the gain with its interval, and the significance test.
 
 `deepgym.compare` compares two runs of the same tasks, such as model A against model B or
 one checkpoint against another:
@@ -29,6 +29,7 @@ tuned = [load_trace(p) for p in Path('runs/step-400').glob('*.jsonl')]
 
 report = compare(attempts_from_traces(base), attempts_from_traces(tuned))
 print(report.flips)          # task count per flip
+print(report.gains[1])       # pass@1 gain: mean, and the low and high of its 95% interval
 print(report.significance)   # exact test: p_value, b_better, a_better, ties
 for task in report.tasks:
     if task.flip == 'regressed':
@@ -58,6 +59,16 @@ for task in report.tasks:
   `k_limit_tasks`. Here pass^k is the chance that all k attempts pass, and the bands
   count the tasks a side never solves (`never_solved`), always solves (`always_solved`)
   or solves some of the time (`learnable`).
+- `gains` maps each of those k to B's gain in mean pass@k, with a 95% interval. The interval
+  takes the compared tasks as a sample and is for the average gain over all tasks like them,
+  not for the gain on another set of the same size, which varies more; use tasks the model was
+  not trained on. For example, 12 tasks gained and 6 lost out of 100 is a gain of 6.0 points
+  with an interval from -2.4 to +14.2, so it may be no gain at all. It is Agresti and Min's
+  interval for matched pairs. It holds the average gain about 95% of the time, but less in the
+  worst case, when only one or two tasks can be expected to change, all in one direction: 81%
+  with 5 tasks, 83% with 10 and 84 to 86% from 20 on. The test below asks about the compared
+  tasks only, so with several attempts per task it can find a difference that this interval
+  leaves open.
 - `significance` is a two-sided p-value from a stratified permutation test (the exact
   conditional test behind Cochran-Mantel-Haenszel): if A and B were the same model, each
   task's judged attempts would be interchangeable between the sides, so the test takes B's

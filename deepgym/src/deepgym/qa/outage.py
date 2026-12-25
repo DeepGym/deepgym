@@ -68,9 +68,10 @@ class QAClient:
         return getattr(self._dg, name)
 
     @property
-    def stopped(self) -> bool:
-        """Whether nothing else of the gym is run."""
-        return bool(self._failure)
+    def stopped(self) -> str:
+        """What the provider or the registry failed with, so that nothing else of the gym is run.
+        Empty while they work."""
+        return self._failure
 
     def run_batch(
         self, env: Environment, outputs: Sequence[str], **options: object

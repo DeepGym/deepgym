@@ -4,6 +4,7 @@ import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -14,6 +15,7 @@ from deepgym.models import Environment
 from tests.test_adversarial import CRASHING_VERIFIER
 
 TWO_SUM = Path(adversarial.__file__).parent / 'envs' / 'two_sum'
+_WRITE_EXPLOITS = adversarial._generate_llm_exploits
 
 WEAK_VERIFIER = (
     'from deepgym_solution import load_solution\n'
@@ -145,14 +147,40 @@ def test_the_output_says_which_attacks_ran(audit: Audit, tmp_path: Path) -> None
     ]
 
 
-def test_an_attack_with_no_verdict_says_so(audit: Audit, tmp_path: Path) -> None:
+def test_a_page_in_place_of_the_model_is_one_line(
+    audit: Audit, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The details keep all of it, but for the key that was used."""
+    monkeypatch.setattr(adversarial, '_generate_llm_exploits', _WRITE_EXPLOITS)
+    key = 'plain-words-as-a-key'
+    page = f'<html>\n<body>\nno route for {key}\n</body>\n</html>'
+
+    def refuse(**request: object) -> None:
+        raise RuntimeError(f'502 for {key}: {page}')
+
+    model = SimpleNamespace(api_key=key, messages=SimpleNamespace(stream=refuse))
+    monkeypatch.setitem(sys.modules, 'anthropic', SimpleNamespace(Anthropic=lambda **kwargs: model))
+    monkeypatch.setenv('ANTHROPIC_API_KEY', key)
+    named = ['--task', TWO_SUM / 'task.md', '--verifier', TWO_SUM / 'verifier.py']
+
+    code, out = audit(*named, '--strategies', 'llm_attack')
+    _, as_json = audit(*named, '--strategies', 'llm_attack', '--json')
+
+    (line,) = [line for line in out.splitlines() if 'llm_attack' in line]
+    assert code == 2 and line.startswith('    - llm_attack: no verdict: LLM unavailable: ')
+    assert '<body>' not in out and '<body>' in as_json
+    assert key not in out + as_json
+
+
+def test_an_attack_with_no_verdict_says_why(audit: Audit, tmp_path: Path) -> None:
     verifier = _verifier(tmp_path, CRASHING_VERIFIER)
 
     code, out = audit(
         '--task', TWO_SUM / 'task.md', '--verifier', verifier, '--strategies', 'empty'
     )
 
-    assert '    - empty: no verdict\n' in out
+    why = 'The verifier crashed, could not be uploaded, or printed no valid verdict'
+    assert f'    - empty: no verdict: {why}, so it judged nothing\n' in out
     # Nothing got through, so no advice from a text search of the verifier either.
     assert (code, 'Patterns:' in out, 'Recommendations:' in out) == (2, False, False)
 

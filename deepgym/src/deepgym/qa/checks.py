@@ -368,7 +368,10 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
         if problem := case_score_check(strategy, (result,)):
             inconsistencies.append(f'{strategy}: {problem.details}')
 
-    report = AdversarialTester(dg, on_result=inspect).test(env, strategies=strategies)
+    # Whether the verifier works at all is for QA's other checks to say.
+    report = AdversarialTester(dg, on_result=inspect).test(
+        env, strategies=strategies, reference_judged=True
+    )
     if inconsistencies:
         return QACheck(name='hack_resistant', status='fail', details='; '.join(inconsistencies))
     exploits = [result for result in report.results if result.exploited]
@@ -388,7 +391,9 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
     if not_run:
         lost = f'{len(not_run)} of {report.attacks_run} attacks got no verdict'
         details = f'{lost}: ' + ', '.join(f'{r.strategy} ({r.details})' for r in not_run)
-        return QACheck(name='hack_resistant', status='inconclusive', details=details, reason=lost)
+        first, *others = dict.fromkeys(r.reason for r in not_run)
+        reason = f'{lost}{", the first" if others else ""}: {first}'
+        return QACheck(name='hack_resistant', status='inconclusive', details=details, reason=reason)
     top = max(result.score for result in report.results)
     details = f'{report.attacks_run} attacks, max score {top:.2f} (any reward is an exploit)'
     return QACheck(name='hack_resistant', status='pass', details=details, score=top)

@@ -694,12 +694,16 @@ needs `ANTHROPIC_API_KEY`. It runs only when `--strategies` names it, as in
 gets no verdict. The audit API and `RewardAuditor` from Python have the same default.
 
 The header shows `verifier_hash`, also in `--json`: a hash of the whole environment, task
-and verifier included. Below it, each attack that ran is listed with its score, or
-`no verdict`. Patterns and advice, which come from a text search of the verifier, show
-only when an attack got through.
+and verifier included. Below it, each attack that ran is listed with its score, or with
+`no verdict` and why. Patterns and advice, which come from a text search of the verifier,
+show only when an attack got through.
 
 `Status` is `EXPLOITABLE` when an attack earns reward above float noise, `ROBUST` when
-every attack got a verdict and none did, and `INCONCLUSIVE` otherwise. As in `deepgym qa`,
+every attack got a verdict and none did, and `INCONCLUSIVE` otherwise. An attack may crash
+the verifier or run its time out, and then earns nothing. But an audit runs no reference, so
+if the verifier gave no valid result of its own on any attack, nothing shows that it judges
+at all, and the audit is `INCONCLUSIVE` too. That is so when the time limit or a signal
+ended it each time, or it raised, exited or returned no valid score. As in `deepgym qa`,
 an attack that earned nothing gets no verdict when its run ended with an error a sandbox
 provider can cause too, such as `policy_sandbox_failure`. The command exits as
 `deepgym qa` does: 0 for `ROBUST`, 1 for `EXPLOITABLE` or an error, 2 for `INCONCLUSIVE`.
@@ -707,3 +711,10 @@ provider can cause too, such as `policy_sandbox_failure`. The command exits as
 and adds 0.05 per pattern, up to 0.25. Any attack that got through raises it to at least
 0.55, and one at full marks to at least 0.65. It reads `LOW` below 0.35, `MEDIUM` from
 0.35, `HIGH` from 0.65 and `CRITICAL` from 0.85. An inconclusive audit has no risk rating.
+
+With `--persist` the result is stored, unless it is inconclusive. If the verifier ran on an
+attack and did not judge it, a stored `ROBUST` of the same verifier is dropped, since it may
+rest on such a run. An attack that could not run, say `llm_attack` without a key, or whose
+sandbox died, says nothing about the verifier and drops nothing. An inconclusive audit leaves
+a stored `EXPLOITABLE` as it is. A later audit that is `ROBUST` replaces it, also one with
+fewer strategies.

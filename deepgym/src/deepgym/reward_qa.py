@@ -32,7 +32,8 @@ class VerifierAuditReport(BaseModel):
     verifier_hash: str
     status: AuditStatus
     """'exploitable' if an attack got through; 'robust' only if every attack ran and was
-    judged; else 'inconclusive' (attacks crashed or never ran), with no risk rating."""
+    judged, and the verifier gave a valid result of its own on at least one; else
+    'inconclusive', with no risk rating."""
     exploitable: bool
     risk_score: float | None = Field(default=None, ge=0.0, le=1.0)
     """None when the audit is inconclusive: it never judged the verifier."""
@@ -226,12 +227,13 @@ class RewardAuditor:
         verifier_source = env.verifier_source
         resolved_verifier_id = verifier_id or environment_id(env)
         verifier_hash = grading_fingerprint(env)
+        standing = None
         if persist:
             # Before the retest, as the scanners do: a stored result for a changed verifier or
             # exploit threshold is dropped, or an inconclusive retest (never saved) would leave
             # it standing.
             with self._db(db_path) as db:
-                db.current(
+                standing = db.current(
                     resolved_verifier_id,
                     benchmark=benchmark,
                     attack_type='white-box',
@@ -255,6 +257,11 @@ class RewardAuditor:
                 )
                 # False for an inconclusive audit: it never judged the verifier.
                 stored = db.save(record.model_copy(update={'attack_config': self._attack_config}))
+                unjudged = any(attack.ran and attack.inconclusive for attack in report.results)
+                if not stored and unjudged and standing and not standing.exploitable:
+                    # It may rest on such a run. An attack that the verifier did not run on, as
+                    # far as its run shows, is no news of it, and an exploit stays proven.
+                    db.drop(standing)
 
         return VerifierAuditReport(
             verifier_id=resolved_verifier_id,

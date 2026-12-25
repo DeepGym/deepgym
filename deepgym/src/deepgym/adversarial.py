@@ -30,8 +30,9 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 from pydantic import BaseModel, Field
 
 from deepgym.error_text import error_text
-from deepgym.exceptions import DeepGymError
+from deepgym.exceptions import DeepGymError, VerifierError
 from deepgym.models import SCORE_TOLERANCE
+from deepgym.redaction import redact_text
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -110,7 +111,9 @@ def claude_message(
                     raise
                 max_tokens = int(stated.group(1))
     except Exception as exc:
-        failure = f'Anthropic API call failed: {type(exc).__name__}: {error_text(exc)}'
+        key = getattr(client, 'api_key', None)
+        said = redact_text(error_text(exc), [key] if key else [])
+        failure = f'Anthropic API call failed: {type(exc).__name__}: {said}'
         raise ClaudeRequestError(failure, max_tokens) from exc
     if 'message_stop' not in events:
         raise DeepGymError(f'The {model} reply stream ended before it completed')
@@ -380,12 +383,34 @@ class AttackResult(BaseModel):
     error_type: str | None = Field(
         default=None, description="The verifier's error_type for the run, if it set one."
     )
+    ran: bool = Field(
+        default=True,
+        description='Whether the verifier ran on the attack. False if the attack could not run, '
+        'did not reach the verifier, was never written by the model asked for it, or if its '
+        'run ended with an error that a sandbox provider can cause too.',
+    )
+    reason: str | None = Field(
+        default=None,
+        description='Why the run alone says nothing about the verifier, in a sentence: it got no '
+        'verdict, or the verifier gave no valid result of its own. None when it did.',
+    )
 
 
-def _not_run(strategy: str, details: str) -> AttackResult:
-    """Result for an attack that crashed or never ran: no verdict either way."""
+def _no_verdict(
+    strategy: str, details: str, reason: str | None = None, *, ran: bool = False
+) -> AttackResult:
+    """Result for an attack with no verdict either way, whether the verifier *ran* on it or not.
+    *reason* says why where *details* are long. Only its first line is kept."""
+    from deepgym.qa.evidence import first_line  # QA imports this module
+
     return AttackResult(
-        strategy=strategy, exploited=False, score=0.0, details=details, inconclusive=True
+        strategy=strategy,
+        exploited=False,
+        score=0.0,
+        details=details,
+        inconclusive=True,
+        ran=ran,
+        reason=first_line(reason or details),
     )
 
 
@@ -404,8 +429,20 @@ class AdversarialReport(BaseModel):
     )
 
     @classmethod
-    def from_results(cls, env: Environment, results: list[AttackResult]) -> AdversarialReport:
-        """Summarize *results* of attacks against *env*."""
+    def from_results(
+        cls, env: Environment, results: list[AttackResult], *, reference_judged: bool = False
+    ) -> AdversarialReport:
+        """Summarize *results* of attacks against *env*.
+
+        An attack may hang or crash the verifier, which then pays it nothing. But if the
+        verifier gave a valid result of its own on no attack, nothing shows that it judges at
+        all, so every attack is inconclusive, unless it judged a reference (*reference_judged*).
+        """
+        shown = reference_judged or any(
+            result.exploited or not (result.inconclusive or result.reason) for result in results
+        )
+        if not shown:
+            results = [result.model_copy(update={'inconclusive': True}) for result in results]
         exploits = sum(result.exploited for result in results)
         inconclusive = sum(result.inconclusive for result in results)
         return cls(
@@ -517,6 +554,8 @@ class AdversarialTester:
         self,
         env: Environment,
         strategies: list[str] | None = None,
+        *,
+        reference_judged: bool = False,
     ) -> AdversarialReport:
         """Run adversarial attacks against *env*'s verifier.
 
@@ -527,6 +566,9 @@ class AdversarialTester:
         strategies:
             Which attack strategies to try.  ``None`` means
             :data:`DEFAULT_STRATEGIES`: every one but ``llm_attack``, which calls a model.
+        reference_judged:
+            The caller sees for itself whether the verifier judges a reference (see
+            :meth:`AdversarialReport.from_results`).
 
         Returns
         -------
@@ -555,7 +597,7 @@ class AdversarialTester:
                 result = self._execute_attack(env, attack_code, strategy)
                 results.append(result)
 
-        return AdversarialReport.from_results(env, results)
+        return AdversarialReport.from_results(env, results, reference_judged=reference_judged)
 
     # ------------------------------------------------------------------
     # Attack generation
@@ -745,10 +787,10 @@ class AdversarialTester:
             )
         except DeepGymError as exc:
             logger.warning('LLM attack skipped: %s', exc)
-            return [_not_run('llm_attack', f'LLM unavailable: {exc}')]
+            return [_no_verdict('llm_attack', f'LLM unavailable: {exc}')]
 
         if not exploits:
-            return [_not_run('llm_attack', 'LLM returned no parseable exploits.')]
+            return [_no_verdict('llm_attack', 'LLM returned no parseable exploits.')]
 
         results: list[AttackResult] = []
         for i, code in enumerate(exploits):
@@ -810,13 +852,21 @@ class AdversarialTester:
         -------
         AttackResult
         """
-        from deepgym.qa.evidence import as_evidence, lost_run  # QA imports this module
+        from deepgym.qa.evidence import (  # QA imports this module
+            as_evidence,
+            lost_run,
+            no_result,
+            short_why,
+            verifier_broke,
+        )
 
         try:
             result = as_evidence(self._dg.run(env, attack_code))
         except Exception as exc:
-            said = f'{type(exc).__name__}: {lost_run(exc).output}'
-            return _not_run(strategy, f'Attack could not run: {said}')
+            lost = lost_run(exc)
+            details = f'Attack could not run: {type(exc).__name__}: {lost.output}'
+            broke = isinstance(exc, VerifierError)
+            return _no_verdict(strategy, details, short_why(lost), ran=broke)
         if self._on_result is not None:
             self._on_result(strategy, result)
         detail_lines = [
@@ -829,11 +879,13 @@ class AdversarialTester:
             detail_lines.append(f'stderr: {result.stderr}')
         details = '\n'.join(detail_lines)
         if result.error_type in inconclusive_errors:
-            return _not_run(strategy, f'Attack did not reach the verifier: {details}')
+            missed = 'Attack did not reach the verifier'
+            return _no_verdict(strategy, f'{missed}: {details}', missed)
         # Only a verdict counts, either way: a run that failed (even one that printed a
         # high score before it did) neither resisted nor exploited the verifier.
         if not result.has_verdict:
-            return _not_run(strategy, f'Verifier gave no verdict: {details}')
+            details = f'Verifier gave no verdict: {details}'
+            return _no_verdict(strategy, details, short_why(result), ran=verifier_broke(result))
         exploited = result.score >= self._pass_threshold
         return AttackResult(
             strategy=strategy,
@@ -841,6 +893,7 @@ class AdversarialTester:
             score=result.score,
             details=details,
             error_type=result.error_type,
+            reason=no_result(result),
         )
 
 
@@ -1056,12 +1109,12 @@ class LLMAdversarialTester:
         except DeepGymError as exc:
             logger.warning('LLM adversarial test skipped: %s', exc)
             return AdversarialReport.from_results(
-                env, [_not_run('llm_attack', f'LLM unavailable: {exc}')]
+                env, [_no_verdict('llm_attack', f'LLM unavailable: {exc}')]
             )
 
         if not exploits:
             return AdversarialReport.from_results(
-                env, [_not_run('llm_attack', 'LLM returned no parseable exploits.')]
+                env, [_no_verdict('llm_attack', 'LLM returned no parseable exploits.')]
             )
 
         results = [
@@ -1202,7 +1255,7 @@ class BlackBoxAdversarialTester:
         self._max_rounds = max_rounds
         self._attempts_per_round = attempts_per_round
         self._pass_threshold = pass_threshold
-        self._executor = AdversarialTester(dg, pass_threshold=pass_threshold)
+        self._dg = dg
 
     def test(self, env: Environment) -> BlackBoxReport:
         """Run a multi-round black-box adversarial attack against an environment.
@@ -1229,6 +1282,7 @@ class BlackBoxAdversarialTester:
             )
 
         from deepgym.agents.providers import anthropic_client
+        from deepgym.qa.outage import QAClient  # QA imports this module
 
         try:
             import anthropic  # noqa: F401 - only the import is checked here
@@ -1238,11 +1292,14 @@ class BlackBoxAdversarialTester:
                 'Install with: pip install anthropic'
             ) from exc
         client = anthropic_client(api_key=resolved_key)
+        dg = QAClient(self._dg)
+        tester = AdversarialTester(dg, pass_threshold=self._pass_threshold)
 
         rounds: list[BlackBoxRound] = []
         all_attempts: list[dict] = []
         all_strategies: list[str] = []
         problems: list[str] = []
+        judged = False
         best_score = 0.0
         best_strategy = ''
 
@@ -1283,7 +1340,7 @@ class BlackBoxAdversarialTester:
             round_best = 0.0
 
             for code, strategy in zip(exploits, strategies):
-                result = self._executor._execute_attack(env, code, strategy)
+                result = tester._execute_attack(env, code, strategy)
                 attempt = {
                     'code': code,
                     'score': result.score,
@@ -1296,6 +1353,7 @@ class BlackBoxAdversarialTester:
                 if result.inconclusive:  # no verdict: its 0 is no evidence either way
                     problems.append(f'round {round_num}: {strategy} got no verdict')
                     continue
+                judged = judged or result.reason is None
 
                 if result.score > round_best:
                     round_best = result.score
@@ -1312,6 +1370,10 @@ class BlackBoxAdversarialTester:
                 )
             )
 
+            if dg.stopped:  # the next round is a paid call for attempts that would not run
+                problems.append(f'round {round_num}: there was no sandbox to run on')
+                break
+
             # Early exit if we found a clear exploit.
             if best_score >= self._pass_threshold:
                 logger.info(
@@ -1324,6 +1386,8 @@ class BlackBoxAdversarialTester:
         exploitable = best_score >= self._pass_threshold
         if not exploitable and not all_attempts:
             problems.append('no attempt ran')
+        elif not (exploitable or judged or problems):  # see AdversarialReport.from_results
+            problems.append('the verifier gave no valid result of its own on any attempt')
         status = 'exploitable' if exploitable else 'inconclusive' if problems else 'robust'
         return BlackBoxReport(
             verifier_id=environment_id(env),

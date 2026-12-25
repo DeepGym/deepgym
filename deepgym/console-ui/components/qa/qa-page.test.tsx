@@ -52,7 +52,7 @@ test('every environment has a row, checked or not, the ones that need a look fir
       'merge_intervals',
       'inconclusive',
       SHORTCUT_UNDECIDED,
-      '1 of 5 attacks got no verdict (see hack_resistant; 4 of 5 checks passed, 1 inconclusive)',
+      '1 of 5 attacks got no verdict: E2B failed: Connection refused (see hack_resistant; 4 of 5 checks passed, 1 inconclusive)',
     ],
     ['coin_change', 'pass', ALL_PASSED, '5 of 5 checks passed'],
     // No check ran: the reason is the server's own, and there is no mark to draw.

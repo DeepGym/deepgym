@@ -52,7 +52,7 @@ test('a report the gate could not decide is its own outcome: not a pass, and not
   await open(UNDECIDED);
 
   expect(notices('status')).toEqual([
-    'QA inconclusive, see hack_resistant: 1 of 5 attacks got no verdict (4 of 5 checks passed, 1 inconclusive)',
+    'QA inconclusive, see hack_resistant: 1 of 5 attacks got no verdict: E2B failed: Connection refused (4 of 5 checks passed, 1 inconclusive)',
   ]);
   expect(notices('alert')).toEqual([]);
   expect(rows().at(-2)).toEqual(['hack_resistant', 'Shortcut answer', 'inconclusive', LOST_ATTACK.details]);

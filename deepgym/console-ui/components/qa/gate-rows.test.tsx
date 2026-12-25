@@ -87,9 +87,9 @@ test('a row shows a score and links to a trace only when its check carries them'
 test('a row the gate could not decide, or where nothing ran, never reads as a pass or a failure', async () => {
   const undecided = (await rows(UNDECIDED))[2];
   expect(undecided).toBe(
-    'Shortcut answer must earn nothinginconclusivehack_resistant 1 of 5 attacks got no verdict: overflow (Attack could not run: SandboxError: the provider is down)',
+    'Shortcut answer must earn nothinginconclusivehack_resistant 1 of 5 attacks got no verdict: overflow (Attack could not run: SandboxUnreachableError: E2B failed: Connection refused)',
   );
-  expect(undecided).not.toMatch(/pass|fail|0\.00|0%/);
+  expect(undecided).not.toMatch(/\b(pass|fail)\b|0\.00|0%/);
 
   // Nothing ran in the shortcut row: each skipped check is named with the server's reason.
   expect((await rows(UNPROBED))[2]).toBe(

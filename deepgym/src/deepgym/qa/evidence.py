@@ -84,7 +84,7 @@ def as_evidence(result: RunResult, *, must_pass: bool = False) -> RunResult:
         return result
     cause = _stopped(result) if must_pass else None
     if cause is None and result.score <= SCORE_TOLERANCE:
-        cause = _provider_cause(result) or (_machine_cause(result) if must_pass else None)
+        cause = _provider_cause(result) or (machine_cause(result) if must_pass else None)
     if cause is None:
         return result
     return _Unproven(**result.model_dump(exclude={'has_verdict'}), cause=cause)
@@ -106,7 +106,9 @@ def _provider_cause(result: RunResult) -> str | None:
     return f'It ended with {result.error_type}, which a sandbox provider can cause too'
 
 
-def _machine_cause(result: RunResult) -> str | None:
+def machine_cause(result: RunResult) -> str | None:
+    """Why *result*'s verifier did not come to an end of its own once it had read the answer,
+    if it did not: the time limit or a signal ended it."""
     if result.error_type == 'solution_timeout':
         return 'It ended with solution_timeout, which a slow machine can cause too'
     code = (result.metrics or {}).get('verifier_exit_code')
@@ -114,6 +116,27 @@ def _machine_cause(result: RunResult) -> str | None:
         return (
             f'Its verifier was killed (exit {code}), which a machine short of memory can cause too'
         )
+    return None
+
+
+_NO_RESULT = (
+    'The judge gave no valid verdict',
+    'Invalid result from the solution',
+    'The verifier crashed handling the solution',
+)
+"""How DeepGym words the judged 0 of a verifier that gave no valid result once it had read the
+answer. One that names ``solution_error`` itself has words of its own."""
+
+
+def no_result(result: RunResult) -> str | None:
+    """Why *result* does not show that its verifier judges, if it does not: it gave no valid
+    result of its own on this answer. The answer may be why, so the 0 stands if any other run
+    shows that the verifier works."""
+    if cause := machine_cause(result):
+        return cause
+    exited = (result.metrics or {}).get('verifier_exit_code') is not None
+    if exited or (result.error_type == 'solution_error' and result.output.startswith(_NO_RESULT)):
+        return 'Its verifier ended without a valid result of its own'
     return None
 
 

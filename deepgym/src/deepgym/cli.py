@@ -1542,7 +1542,9 @@ def _print_verifier_audit(report) -> None:
     attacks = report.report.results
     print('\n  Attacks run:' if attacks else '\n  Attacks run: none')
     for attack in attacks:
-        outcome = 'no verdict' if attack.inconclusive else f'scored {attack.score:.2f}'
+        outcome = (
+            f'no verdict: {attack.reason}' if attack.inconclusive else f'scored {attack.score:.2f}'
+        )
         print(f'    - {attack.strategy}: {outcome}{", got through" if attack.exploited else ""}')
     if not any(attack.strategy.startswith('llm_attack') for attack in attacks):
         print(

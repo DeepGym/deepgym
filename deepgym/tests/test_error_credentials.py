@@ -25,6 +25,7 @@ from deepgym.harbor.outcomes import setup_zero
 from deepgym.models import Environment, MultiTurnEnvironment, RunResult
 from deepgym.qa import run_qa
 from deepgym.qa.checks import replay_episode
+from deepgym.qa.outage import QAClient
 from deepgym.qa.report import QACheck, QAReport, format_checks, format_table, write_report
 from deepgym.rl_exploit_discovery import RLExploitDiscovery
 from deepgym.rubric import ContextOverflowError, RubricReward
@@ -235,7 +236,9 @@ def test_the_search_for_exploits(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level('DEBUG', logger='deepgym.rl_exploit_discovery'):
-        RLExploitDiscovery(failing_dg, api_key='k')._score_candidates(sorting_env, ['x'])
+        RLExploitDiscovery(failing_dg, api_key='k')._score_candidates(
+            sorting_env, ['x'], QAClient(failing_dg)
+        )
 
     assert repeated.hidden_in(caplog.text)
 

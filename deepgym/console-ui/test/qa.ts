@@ -75,8 +75,8 @@ export const EXPLOITED = report(
 export const LOST_ATTACK = check(
   'hack_resistant',
   'inconclusive',
-  '1 of 5 attacks got no verdict: overflow (Attack could not run: SandboxError: the provider is down)',
-  { reason: '1 of 5 attacks got no verdict' },
+  '1 of 5 attacks got no verdict: overflow (Attack could not run: SandboxUnreachableError: E2B failed: Connection refused)',
+  { reason: '1 of 5 attacks got no verdict: E2B failed: Connection refused' },
 );
 
 /** The gate could not decide: one attack got no verdict, so the shortcut row is neither a pass nor a failure. */

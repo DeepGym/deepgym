@@ -34,13 +34,16 @@ def test_the_reason_leaves_out_what_the_verifier_printed_and_the_details_keep_it
         assert check.details == f'{run} got no verdict: {_VERIFIER_BROKE}: no score ({_PRINTED})'
 
 
-def test_the_attacks_reason_counts_them(local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_attacks_reason_counts_them_and_says_why(
+    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(local_dg, 'run', lambda env, attack, **kwargs: _BROKE)
 
     check = hack_resistant(_ENV, local_dg)
 
-    assert (check.status, check.reason) == ('inconclusive', '5 of 5 attacks got no verdict')
-    assert check.details.startswith(f'{check.reason}: empty (') and _PRINTED in check.details
+    counted = '5 of 5 attacks got no verdict'
+    assert (check.status, check.reason) == ('inconclusive', f'{counted}: {_VERIFIER_BROKE}')
+    assert check.details.startswith(f'{counted}: empty (') and _PRINTED in check.details
 
 
 def test_the_mutants_reason_is_that_the_reference_needs_more_than_a_confined_run(

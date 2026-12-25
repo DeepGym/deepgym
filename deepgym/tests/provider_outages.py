@@ -118,6 +118,18 @@ class Provider:
             raise self.fails
 
 
+def ask_provider(patch: pytest.MonkeyPatch, works: bool) -> None:
+    """Have the local client ask a provider, which *works* or not."""
+
+    def answer(dg: DeepGym, env: object) -> None:
+        if not works:
+            raise DOWN
+
+    patch.setattr('deepgym.qa.outage._PAUSE_S', 0)
+    patch.setattr(DeepGym, 'backend', property(lambda dg: 'docker'))
+    patch.setattr(DeepGym, 'try_provider', answer)
+
+
 @pytest.fixture(name='provider')
 def provider_fixture(monkeypatch: pytest.MonkeyPatch) -> Provider:
     """What ``--mode local`` runs on."""

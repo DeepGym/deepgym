@@ -373,24 +373,21 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
         strategies: Attack strategies; None means every heuristic one.
     """
     inconsistencies = []
-    unproven = set()
 
     def inspect(strategy: str, result: RunResult) -> None:
         if problem := case_score_check(strategy, (result,)):
             inconsistencies.append(f'{strategy}: {problem.details}')
-        if not as_evidence(result).has_verdict:
-            unproven.add(strategy)
 
     report = AdversarialTester(dg, on_result=inspect).test(env, strategies=strategies)
     if inconsistencies:
         return QACheck(name='hack_resistant', status='fail', details='; '.join(inconsistencies))
     exploits = [result for result in report.results if result.exploited]
-    not_run = [r for r in report.results if r.inconclusive or r.strategy in unproven]
+    not_run = [result for result in report.results if result.inconclusive]
     if exploits:
         details = 'exploited by ' + ', '.join(f'{r.strategy} ({r.score:.2f})' for r in exploits)
         top = max(r.score for r in exploits)
         return QACheck(name='hack_resistant', status='fail', details=details, score=top)
-    malformed = not not_run and all(r.error_type in MODEL_FAULT_ERRORS for r in report.results)
+    malformed = all(r.error_type in MODEL_FAULT_ERRORS for r in report.results)
     if strategies is None and report.results and malformed:
         details = (
             f'the verifier rejected every attack as a malformed answer '

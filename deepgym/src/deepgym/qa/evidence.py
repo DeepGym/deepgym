@@ -47,13 +47,27 @@ def as_evidence(result: RunResult, *, must_pass: bool = False) -> RunResult:
       answer may hang, so there that 0 stays.
 
     A run that earned anything counts whatever its error: a verifier must not pay for one.
+    But a solution that must pass and was stopped at its time limit may have earned a part
+    only because its work was cut short, so it counts at full marks alone.
     """
-    if not result.has_verdict or result.score > SCORE_TOLERANCE:
+    if not result.has_verdict:
         return result
-    cause = _provider_cause(result) or (_machine_cause(result) if must_pass else None)
+    cause = _stopped(result) if must_pass else None
+    if cause is None and result.score <= SCORE_TOLERANCE:
+        cause = _provider_cause(result) or (_machine_cause(result) if must_pass else None)
     if cause is None:
         return result
     return _Unproven(**result.model_dump(exclude={'has_verdict'}), cause=cause)
+
+
+def _stopped(result: RunResult) -> str | None:
+    """Why a Harbor solution stopped at the agent's time limit proves nothing below full
+    marks. Only Harbor runs record how the solution ended (see ``AgentRun.timed_out``). What
+    cuts another run short, such as the environment's step limit, is the gym's own doing."""
+    ran_out = result.truncated and 'agent_exit_code' in (result.metrics or {})
+    if not ran_out or result.score >= 1 - SCORE_TOLERANCE:
+        return None
+    return 'It was stopped at its time limit, which a slow machine can cause too'
 
 
 def _provider_cause(result: RunResult) -> str | None:
@@ -96,7 +110,9 @@ def reference_judged(runs: Iterable[RunResult]) -> bool:
 
 def verifier_broke(result: RunResult) -> bool:
     """Whether *result* has no verdict because of the verifier's own error."""
-    return not result.has_verdict and result.error_type in _VERIFIER_ERRORS
+    if result.has_verdict or isinstance(result, _Unproven):
+        return False
+    return result.error_type in _VERIFIER_ERRORS
 
 
 _OUT_OF_TIME = (

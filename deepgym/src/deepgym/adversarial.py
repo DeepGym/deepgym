@@ -789,8 +789,9 @@ class AdversarialTester:
         """Run *attack_code* through *env*'s verifier on this tester's client.
 
         The attack runs exactly as a real solution would: isolated from the judge.
-        If the run itself fails (timeout, sandbox or verifier error), there is no
-        verdict, so the result is inconclusive rather than resisted.
+        If the run itself fails (timeout, sandbox or verifier error), or ends with an error
+        a sandbox provider can cause too (:func:`~deepgym.qa.evidence.as_evidence`), it shows
+        nothing about the verifier, so the result is inconclusive rather than resisted.
 
         Parameters
         ----------
@@ -808,8 +809,10 @@ class AdversarialTester:
         -------
         AttackResult
         """
+        from deepgym.qa.evidence import as_evidence  # QA imports this module
+
         try:
-            result = self._dg.run(env, attack_code)
+            result = as_evidence(self._dg.run(env, attack_code))
         except DeepGymError as exc:
             said = f'{type(exc).__name__}: {error_text(exc)}'
             return _not_run(strategy, f'Attack could not run: {said}')

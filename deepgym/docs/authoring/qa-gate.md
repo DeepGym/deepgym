@@ -572,6 +572,9 @@ policy may have caused it, but in QA no policy acts. The check names the error:
 - `solution_timeout` and a verifier that a signal killed, for the reference and `must_pass`
   controls alone: a slow machine, or one short of memory, causes them too. A `must_fail` or
   `must_zero` control and a mutant may hang, so there they stay a judged 0.
+- A Harbor solution that was stopped at the agent's time limit (`truncated` in its result),
+  again for the reference and `must_pass` controls alone. Its work was cut short, so it
+  counts at full marks only.
 
 A run that earned reward counts whatever its error, so a verifier that pays for a broken
 sandbox fails. A sample of the `--model` probe always counts, since a model wrote it.
@@ -579,7 +582,8 @@ sandbox fails. A sample of the `--model` probe always counts, since a model wrot
 When a check stays inconclusive, run QA again, a Harbor task with `--mode e2b` and a
 computer-use gym with `--mode daytona`. If the same reason comes back every time, look at
 what the gym's own answer does to its sandbox, or raise the gym's time limit (`timeout`,
-or `timeout_per_step` for a multi-turn gym, in `metadata.json`).
+or `timeout_per_step` for a multi-turn gym, in `metadata.json`, and `timeout_sec` under
+`[agent]` in the `task.toml` of a Harbor task).
 
 The command exits 0 when the checked environments pass (skipped ones alongside are fine),
 1 if any fails, and 2 if none fails but some are inconclusive or none could be checked.
@@ -668,10 +672,11 @@ and verifier included. Below it, each attack that ran is listed with its score, 
 only when an attack got through.
 
 `Status` is `EXPLOITABLE` when an attack earns reward above float noise, `ROBUST` when
-every attack got a verdict and none did, and `INCONCLUSIVE` otherwise. The command exits
-as `deepgym qa` does: 0 for `ROBUST`, 1 for `EXPLOITABLE` or an error, 2 for
-`INCONCLUSIVE`. `Risk` adds up what the attacks that got through earned, divides it by
-the attacks run, and adds 0.05 per pattern, up to 0.25. Any attack that got through
-raises it to at least 0.55, and one at full marks to at least 0.65. It reads `LOW` below
-0.35, `MEDIUM` from 0.35, `HIGH` from 0.65 and `CRITICAL` from 0.85. An inconclusive
-audit has no risk rating.
+every attack got a verdict and none did, and `INCONCLUSIVE` otherwise. As in `deepgym qa`,
+an attack that earned nothing gets no verdict when its run ended with an error a sandbox
+provider can cause too, such as `policy_sandbox_failure`. The command exits as
+`deepgym qa` does: 0 for `ROBUST`, 1 for `EXPLOITABLE` or an error, 2 for `INCONCLUSIVE`.
+`Risk` adds up what the attacks that got through earned, divides it by the attacks run,
+and adds 0.05 per pattern, up to 0.25. Any attack that got through raises it to at least
+0.55, and one at full marks to at least 0.65. It reads `LOW` below 0.35, `MEDIUM` from
+0.35, `HIGH` from 0.65 and `CRITICAL` from 0.85. An inconclusive audit has no risk rating.

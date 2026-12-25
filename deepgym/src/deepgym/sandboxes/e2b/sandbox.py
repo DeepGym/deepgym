@@ -21,6 +21,7 @@ from e2b import ALL_TRAFFIC, SandboxException, SandboxNotRunningException
 from e2b import Sandbox as E2BClient
 
 from deepgym.exceptions import SandboxError
+from deepgym.sandboxes.availability import provider_api
 from deepgym.sandboxes.e2b.exec_output import new_record, wrapped
 from deepgym.sandboxes.e2b.exec_record import run
 from deepgym.sandboxes.protocol import E2B_LIFETIME_S as LIFETIME_S
@@ -72,7 +73,12 @@ class E2BSandbox:
     network_blocked = True
 
     def __init__(
-        self, template: str | None = None, egress: Sequence[str] = (), *, internet: bool = False
+        self,
+        template: str | None = None,
+        egress: Sequence[str] = (),
+        *,
+        internet: bool = False,
+        lifetime_s: int | None = None,
     ) -> None:
         """Create the sandbox, asking once more for the plan's own lifetime if E2B refuses
         LIFETIME_S because of the plan.
@@ -84,6 +90,7 @@ class E2BSandbox:
                 its default DNS server, 8.8.8.8; everything else stays blocked. Empty
                 blocks all egress by default.
             internet: Give a Harbor phase public internet.
+            lifetime_s: How long E2B keeps it, if not for LIFETIME_S.
         """
         self._template = template
         self.network_blocked = not (internet or egress)
@@ -91,7 +98,7 @@ class E2BSandbox:
         self._spent: list[str] = []
         self._spent_lock = threading.Lock()  # commands can run beside each other
         try:
-            self._create(LIFETIME_S, egress)
+            self._create(lifetime_s or LIFETIME_S, egress)
         except SandboxException as exc:
             allowed = _PLAN_LIMIT.search(str(exc))
             if allowed is None:
@@ -117,14 +124,15 @@ class E2BSandbox:
         """Ask E2B for the sandbox, to be kept for *lifetime_s* seconds."""
         self.lifetime_s = lifetime_s
         self._expires_at = time.monotonic() + lifetime_s
-        self._sandbox = E2BClient.create(
-            template=self._template,
-            metadata={'deepgym_sandbox': uuid4().hex},
-            timeout=lifetime_s,
-            # False denies all egress, which an allowlist states itself.
-            allow_internet_access=None if egress else not self.network_blocked,
-            network={'allow_out': list(egress), 'deny_out': [ALL_TRAFFIC]} if egress else None,
-        )
+        with provider_api('e2b'):
+            self._sandbox = E2BClient.create(
+                template=self._template,
+                metadata={'deepgym_sandbox': uuid4().hex},
+                timeout=lifetime_s,
+                # False denies all egress, which an allowlist states itself.
+                allow_internet_access=None if egress else not self.network_blocked,
+                network={'allow_out': list(egress), 'deny_out': [ALL_TRAFFIC]} if egress else None,
+            )
 
     def booted_image(self) -> SandboxImage:
         """Return the template the sandbox booted (E2B's default if none was given); no digest."""
@@ -213,7 +221,8 @@ class E2BSandbox:
     def snapshot(self) -> Iterator[str]:
         """Keep the stopped agent's state only until its fresh grader finishes."""
         name = f'deepgym-{uuid4().hex}'
-        saved = self._sandbox.create_snapshot(name=name, mode=E2B_SNAPSHOT_MODE)
+        with provider_api('e2b'):
+            saved = self._sandbox.create_snapshot(name=name, mode=E2B_SNAPSHOT_MODE)
         try:
             yield saved.snapshot_id
         finally:

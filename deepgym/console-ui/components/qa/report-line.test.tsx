@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from 'bun:test';
+import { timeAgo } from '@/lib/format';
 import { cleanup } from '@/test/dom';
 import { GLOSSARY, renderExplained, tipOnFocus } from '@/test/glossary';
-import { PASSING, UNPROBED, undecided } from '@/test/qa';
-import { gateReason } from './gate';
+import { outlived, PASSING, UNPROBED, undecided } from '@/test/qa';
+import { gateReason, outageNote } from './gate';
 import { Headline, ReasonLine } from './report-line';
 
 afterEach(cleanup);
@@ -47,4 +48,28 @@ test('a row whose report no shortcut check backs names the skipped ones, each ex
 
   expect(container.textContent).toBe('Skipped: stub_fails, hack_resistant');
   expect(await tipOnFocus('stub_fails')).toBe(`stub_fails: ${GLOSSARY.checks.stub_fails}`);
+});
+
+test('a verdict that a later run left in place has a line of its own for that run', async () => {
+  const kept = outlived(PASSING, '2026-12-05T09:00:00Z', 'E2B failed: nothing answers');
+  const note = outageNote(kept);
+  const { container } = await renderExplained(<Headline report={kept} />);
+
+  const [verdict, line] = container.querySelectorAll('span');
+  expect(verdict.textContent).toBe('QA passed: 5 of 5 checks passed');
+  // Whole on a phone too, where the page has no other room for the age of the verdict.
+  expect(line.textContent).toBe(`Checked ${timeAgo(PASSING.created_at)}. ${note}`);
+  expect(line.className).toBe('block');
+  cleanup();
+
+  // In a list it ends the one line, whatever that says first.
+  for (const [report, reason] of [
+    [PASSING, '5 of 5 checks passed'],
+    [UNPROBED, 'Skipped: stub_fails, hack_resistant'],
+  ] as const) {
+    const row = await renderExplained(<ReasonLine report={{ ...report, outage: kept.outage }} />);
+    expect(row.container.textContent).toBe(`${reason}. ${note}`);
+    expect(row.container.querySelector('span')?.title).toEndWith(`. ${note}`);
+    cleanup();
+  }
 });

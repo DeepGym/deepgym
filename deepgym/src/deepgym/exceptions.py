@@ -30,6 +30,7 @@ _TRANSPORT_ERRORS = (
         ),
     ),
     ('pyqwest', ('ReadError', 'WriteError', 'StreamError')),  # e2b's RPC transport
+    ('grpclib.exceptions', ('StreamTerminatedError',)),  # modal's
     (
         'modal.exception',
         (
@@ -108,6 +109,12 @@ class SandboxUnreachableError(SandboxError):
     or printed a poll the host cannot read then, on the policy's first action; once the
     policy may be why, those are scored (see :func:`deepgym.cli_runtime.execute_cli`).
     Infrastructure, never the policy's doing (see :func:`is_infrastructure_failure`)."""
+
+
+class ProviderUnavailableError(SandboxUnreachableError):
+    """Raise when there is no sandbox and the environment is not to blame: the public registry of
+    its image does not answer, or the provider does not work, as QA found by asking it (see
+    :class:`~deepgym.qa.outage.QAClient`)."""
 
 
 class SandboxExpiredError(SandboxError):
@@ -225,9 +232,10 @@ def infrastructure_failure_kind(exc: BaseException) -> str | None:
     while exc is not None:
         if isinstance(exc, (TimeoutError, SandboxDiedError, *gone)):
             return None
-        if isinstance(
-            exc, (ConnectionError, builtins.TimeoutError, SandboxUnreachableError, *transport)
-        ):
+        if isinstance(exc, SandboxUnreachableError):  # often only the words for its cause
+            cause = exc.__cause__ and infrastructure_failure_kind(exc.__cause__)
+            return cause or type(exc).__name__
+        if isinstance(exc, (ConnectionError, builtins.TimeoutError, *transport)):
             return type(exc).__name__
         status = _status_code(exc)
         if status is not None and is_provider_fault_status(status):

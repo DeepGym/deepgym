@@ -1,6 +1,6 @@
 /** A QA report as the gate's three questions, each answered by the checks `deepgym qa` ran for it. */
 
-import { firstLine, formatCount, plural, tally } from '@/lib/format';
+import { firstLine, formatCount, plural, tally, timeAgo } from '@/lib/format';
 import type { QACheck, QAReport, QAStatus } from '@/lib/types';
 
 type GateKey = 'reference' | 'empty' | 'shortcut' | 'other';
@@ -188,6 +188,16 @@ export function gateReason(report: QAReport): string {
   const { text, check, counts } = reasonParts(report);
   const notes = [check && `${SEE} ${check}`, counts].filter(Boolean).join('; ');
   return notes ? `${text} (${notes})` : text;
+}
+
+/**
+ * What stands beside a verdict that is not of the last run of QA: only the sandbox provider kept that
+ * run from deciding, so it says nothing against the report. Null if the report is of the last run,
+ * which has the report's own time.
+ */
+export function outageNote({ created_at, outage }: QAReport): string | null {
+  if (!outage || outage.at === created_at) return null;
+  return `The last run, ${timeAgo(outage.at)}, could not finish: ${firstLine(outage.why)}`;
 }
 
 /**

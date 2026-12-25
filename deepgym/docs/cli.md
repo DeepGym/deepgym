@@ -59,6 +59,9 @@ environment unasked: write `./NAME` for the folder, or run the command from anot
 directory for the registered environment. See [new, check, qa](authoring/new-check-qa.md)
 and [the QA gate](authoring/qa-gate.md).
 
+If a run gets no verdict and the sandbox provider does not work, `check` and `qa` run nothing
+else, and `qa` names the environments it did not run.
+
 ## Audits
 
 | Command | What it does | Main flags |

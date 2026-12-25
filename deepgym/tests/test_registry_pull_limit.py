@@ -168,11 +168,13 @@ def test_a_registry_rate_limit_says_what_to_do_and_gets_no_verdict(
     assert resolve_image(image)[0].endswith(registry.digest)
 
 
-def test_another_registry_error_keeps_the_plain_message(registry: Registry) -> None:
+def test_a_registry_that_fails_is_named_with_its_error(registry: Registry) -> None:
     registry.refuse = 503
     with pytest.raises(SandboxError) as refused:
         resolve_image(IMAGE)
-    assert str(refused.value) == 'Could not resolve public image python:stable for E2B'
+    plain, _, cause = str(refused.value).partition(': ')
+    assert plain == 'Could not resolve public image python:stable for E2B'
+    assert '503 Service Unavailable' in cause
     assert infrastructure_failure_kind(refused.value) == 'HTTP 503'
 
 

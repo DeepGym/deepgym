@@ -44,8 +44,10 @@ from deepgym.sandbox import (
     wrap_stderr,
 )
 from deepgym.sandboxes import PROVIDERS, Provider, SandboxTimeoutError
+from deepgym.sandboxes.availability import provider_error
 from deepgym.sandboxes.daytona import create_params
 from deepgym.sandboxes.daytona.sandbox import (
+    LEAK_LIST_S,
     LEAK_SWEEP_EVERY_S,
     LEAK_SWEEP_S,
     AsyncDaytonaSandbox,
@@ -424,7 +426,8 @@ class AsyncDeepGym:
                 sweep = asyncio.create_task(self._sweep_labelled(label))
                 self._sweeps.add(sweep)
                 sweep.add_done_callback(self._sweeps.discard)
-            raise SandboxError(f'Failed to create async sandbox: {exc}') from exc
+            failed = SandboxError(f'Failed to create async sandbox: {exc}')
+            raise provider_error('daytona', exc) or failed from exc
 
     async def _delete_labelled(self, label: dict[str, str]) -> bool | None:
         """Delete every sandbox carrying *label*.
@@ -438,7 +441,8 @@ class AsyncDeepGym:
         assert self._daytona is not None
         try:
             query = ListSandboxesQuery(labels=label)
-            found = [sandbox async for sandbox in self._daytona.list(query)]
+            listed = self._daytona.list(query, request_timeout=LEAK_LIST_S)
+            found = [sandbox async for sandbox in listed]
         except Exception:
             return False
         if not found:

@@ -89,7 +89,7 @@ def test_daytona_session_boots_the_image_offline() -> None:
             seen.append(params)
             raise RuntimeError('stop after create')
 
-        def list(self, query: object) -> list[object]:
+        def list(self, query: object, request_timeout: float | None = None) -> list[object]:
             return []
 
     with pytest.raises(SandboxError, match='stop after create'):

@@ -28,6 +28,12 @@ export function report(
   return { environment, status, passed: status === 'pass', checks, created_at };
 }
 
+/** `kept` as it stands once only the provider kept a later run from deciding. */
+export const outlived = (kept: QAReport, at: string, why: string): QAReport => ({
+  ...kept,
+  outage: { at, why },
+});
+
 /**
  * The report `deepgym qa` wrote for a gym it could not decide, one for each way that happens.
  * tests/test_qa_undecided_reports.py judges those gyms and keeps the file in step with the gate.

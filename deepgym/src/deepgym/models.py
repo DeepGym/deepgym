@@ -379,9 +379,14 @@ class CaseResult(BaseModel):
 
 
 class _GradingRun:
-    """The host nonce follows in-memory copies, outside the grade's schema and equality."""
+    """What the host knows of a run follows in-memory copies, outside the grade's schema and
+    equality."""
 
     _execution_nonce: str | None = None
+    _no_provider: bool = False
+    """Whether a :class:`~deepgym.exceptions.ProviderUnavailableError` ended the run."""
+    _sandbox_died: bool = False
+    """Whether a :class:`~deepgym.exceptions.SandboxDiedError` did."""
 
 
 class VerifierResult(_GradingRun, BaseModel):

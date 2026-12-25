@@ -166,7 +166,7 @@ class WindowsDaytona:
         else:
             self.linux.delete(sandbox, timeout, wait)
 
-    def list(self, query: object = None) -> list[object]:
+    def list(self, query: object = None, request_timeout: float | None = None) -> list[object]:
         """No sandbox is left behind by a create that failed."""
         return []
 

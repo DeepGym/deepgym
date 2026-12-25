@@ -745,6 +745,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
     from deepgym.factory.check import lint_env
     from deepgym.qa import QAOptions, client_from_env, format_table, run_qa, write_report
+    from deepgym.qa.outage import QAClient
     from deepgym.qa.report import overall
     from deepgym.registry import entry_label, list_environments
 
@@ -812,13 +813,16 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             tested = content_hashes(targets[0])
         reports, saved = [], []
         for target, origin in zip(targets, named):
-            report = run_qa(target, dg, options)
+            asking = QAClient(dg)
+            report = run_qa(target, asking, options)
             reports.append(report)
             if isinstance(origin, Path):
                 # Only the saved copy names the user's folder: --json output and an
                 # approval, which is shared, hold no local path.
                 report = report.model_copy(update={'folder': str(origin.resolve())})
             saved.append(write_report(report))
+            if asking.provider_down:
+                break
         unproven = missing_evidence(reports[0])
         approval = None
         if args.approve and reports[0].passed and not unproven:
@@ -826,6 +830,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
                 raise DeepGymError('the copy QA ran on changed during QA; nothing approved')
             approval = approve(folder, reports[0], args.by, tested, lint_env(targets[0]))
 
+    kept = _kept_reports(reports, saved)
     if args.json:
         print(json.dumps([report.model_dump(mode='json') for report in reports], indent=2))
     else:
@@ -833,7 +838,16 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         if args.all:
             print(f'Reports saved in {saved[0].parent}')
         else:
-            print('\n'.join(f'Report saved: {path}' for path in saved))
+            for path in saved:
+                if path not in kept:
+                    print(f'Report saved: {path}')
+    for path, earlier in kept.items():
+        what = f'{earlier.status} of {earlier.created_at:%Y-%m-%d %H:%M %Z}'
+        why = 'since this run could not decide for want of a sandbox'
+        print(f'Report kept: {path} ({what}), {why}', file=notices)
+    if unrun := [str(target) for target in named[len(reports) :]]:
+        why = 'since the sandbox provider does not work'
+        print(f'Not run, {why}: {", ".join(unrun)} ({len(unrun)})', file=notices)
     if approval is not None:
         print(f'Approved: {approval}', file=sys.stderr)
     elif args.approve and reports[0].passed:
@@ -842,6 +856,19 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     elif args.approve:
         print(f'Not approved: QA result is {reports[0].status}', file=sys.stderr)
     _exit_for(overall(report.status for report in reports))
+
+
+def _kept_reports(reports: Sequence[QAReport], saved: Sequence[Path]) -> dict[Path, QAReport]:
+    """The earlier reports that the *saved* files still hold, since only the provider kept the run
+    of QA after them from deciding (see :func:`~deepgym.qa.report.write_report`)."""
+    from deepgym.qa.report import read_report
+
+    kept = {}
+    for report, path in zip(reports, saved):
+        held = read_report(path) if report.outage else None
+        if held and held.created_at != report.created_at:
+            kept[path] = held
+    return kept
 
 
 def _exit_for(status: QAStatus | Literal['error']) -> None:

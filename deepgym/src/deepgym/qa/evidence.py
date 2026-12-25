@@ -7,8 +7,10 @@ from collections.abc import Iterable
 
 from pydantic import computed_field
 
+from deepgym.exceptions import DeepGymError, is_infrastructure_failure
 from deepgym.glossary import no_verdict_reason
 from deepgym.models import AMBIGUOUS_FAULT_ERRORS, SCORE_TOLERANCE, RunResult
+from deepgym.sandbox import error_result
 
 _SIGNALS = range(1, 65)
 """The signal numbers of Linux."""
@@ -17,6 +19,34 @@ _VERIFIER_ERRORS = frozenset({None, 'runtime_error', 'import_error', 'invalid_sc
 """error_type values of a verifier that broke by itself (see ``NO_VERDICT_REASONS``), None for
 one that exits 2 and names none. ``verifier_error`` and ``timeout`` are not among them: a slow
 or starved machine can kill the verifier, lose its output or run its time out."""
+
+
+_CLIENTS = frozenset({'e2b', 'modal', 'daytona'})
+"""The packages of the sandbox providers' clients."""
+
+_WRONG_CALLS = frozenset(
+    {'InvalidArgumentException', 'InvalidError', 'DaytonaBadRequestError', 'DaytonaValidationError'}
+)
+"""Their errors for a call that is wrong in itself, which is a bug of ours or of the gym's."""
+
+
+def lost_run(exc: Exception) -> RunResult:
+    """The result of a run that *exc* ended, as a batch gives it, if *exc* says nothing about the
+    gym: DeepGym reports that it could not judge the run, the provider or the network failed
+    (see :func:`~deepgym.exceptions.is_infrastructure_failure`), or the provider's client reports
+    that the sandbox did. Any other error is a bug, in DeepGym or in the gym.
+
+    Raises:
+        Exception: That *exc*, if it is a bug.
+    """
+    client = type(exc).__module__.partition('.')[0] in _CLIENTS
+    if (
+        isinstance(exc, DeepGymError)
+        or is_infrastructure_failure(exc)
+        or (client and type(exc).__name__ not in _WRONG_CALLS)
+    ):
+        return error_result(exc)
+    raise exc
 
 
 class _Unproven(RunResult):
@@ -137,18 +167,26 @@ def why_unproven(result: RunResult) -> str:
     if result.error_type == 'timeout':
         return _OUT_OF_TIME
     if result.error_type == 'incompatible_task' and result.output:
-        return _MODE.sub(r'--mode \1', result.output.removeprefix('IncompatibleTaskError: '))
+        return _MODE.sub(r'--mode \1', result.output)
     reason, _, _ = no_verdict_reason(result.error_type).partition('. ')
     return reason.removesuffix('.')
 
 
+def first_line(said: str) -> str:
+    """The first line of what an error *said*."""
+    return next(iter(said.strip().splitlines()), '')
+
+
 def short_why(result: RunResult) -> str:
-    """:func:`why_unproven` for one line of a list. Of an error DeepGym does not know, such as a
-    provider's that its API key is missing, only its own first line says anything."""
-    said = result.output.strip()
-    if result.error_type != 'unknown_error' or not said:
-        return why_unproven(result)
-    return f'Unexpected error: {said.splitlines()[0]}'
+    """:func:`why_unproven` for one line of a list. If the sandbox or its provider failed, such as
+    one that refuses the key, or with an error DeepGym does not know, the first line of that says
+    more."""
+    said = first_line(result.output)
+    if said and result.error_type == 'sandbox_error':
+        return said
+    if said and result.error_type == 'unknown_error':
+        return f'Unexpected error: {said}'
+    return why_unproven(result)
 
 
 def error_names(results: Iterable[RunResult]) -> str:

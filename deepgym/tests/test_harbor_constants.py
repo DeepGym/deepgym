@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import tarfile
+from decimal import InvalidOperation
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from deepgym.harbor.task import pack_files
 from deepgym.models import RunResult, VerifierResult
 from deepgym.qa.checks import harbor_constant_checks, harbor_workspace_junk
 from deepgym.qa.harbor_constants import constant_scripts, json_outputs
+from deepgym.qa.outage import QAClient
 from deepgym.sandbox import ExecutionResult
 
 
@@ -88,7 +90,7 @@ def test_constant_answers_use_fresh_submissions(
     monkeypatch.setattr(HarborEnvironment, 'run_agent_phase', agent_phase)
     monkeypatch.setattr(local_dg, 'open_sandbox', lambda *args: SimpleNamespace(id='fixture'))
     monkeypatch.setattr('deepgym.harbor.environment.grade', grade)
-    checks = harbor_constant_checks(env, local_dg)
+    checks = harbor_constant_checks(env, QAClient(local_dg))
     assert len(submissions) == 4 - len(skipped)
     statuses = {c.name.removeprefix('constant_'): c.status for c in checks}
     assert statuses == {
@@ -136,8 +138,27 @@ def test_reference_artifact_failure_is_inconclusive(
         'run_agent_phase',
         lambda *args: AgentRun(pack_files({'app/answer.json': b'{"x":1,"x":2}'}), '/app', False, 0),
     )
-    (check,) = harbor_constant_checks(env, local_dg)
+    (check,) = harbor_constant_checks(env, QAClient(local_dg))
     assert check.status == 'inconclusive' and 'duplicate key' in check.details
+
+
+@pytest.mark.parametrize(
+    'error', [InvalidOperation, RecursionError, tarfile.TarError, EOFError, OSError, ValueError]
+)
+def test_an_answer_that_cannot_be_read_is_inconclusive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_dg: DeepGym, error: type[Exception]
+) -> None:
+    def unread(*args: object) -> None:
+        raise error()  # some say nothing, so the check names the class
+
+    env = HarborEnvironment.from_task(_task(tmp_path, None))
+    answered = AgentRun(pack_files({'app/answer.json': b'[true]'}), '/app', False, 0)
+    monkeypatch.setattr(HarborEnvironment, 'run_agent_phase', lambda *args: answered)
+    monkeypatch.setattr('deepgym.qa.harbor_constants.constant_scripts', unread)
+
+    (check,) = harbor_constant_checks(env, QAClient(local_dg))
+
+    assert check.status == 'inconclusive' and check.details.startswith(f'{error.__name__}: ')
 
 
 def test_constant_probes_need_clean_zeroes(
@@ -165,7 +186,7 @@ def test_constant_probes_need_clean_zeroes(
         judged.model_copy(update={'error_type': 'sandbox_error', 'exit_code': 2}),
     ]
     monkeypatch.setattr(local_dg, 'run_batch', lambda *args: SimpleNamespace(results=results))
-    checks = harbor_constant_checks(env, local_dg)
+    checks = harbor_constant_checks(env, QAClient(local_dg))
     assert [c.status for c in checks] == [
         'pass',
         'inconclusive',
@@ -185,7 +206,7 @@ def test_legacy_answer_path_and_non_json_task(tmp_path: Path, local_dg: DeepGym)
     assert json_outputs(task) == ('answer.json',)
     assert '[true,true]' in constant_scripts(task, run, json_outputs(task))['all_true']
     env = HarborEnvironment.from_task(task.model_copy(update={'instruction': 'Read package.json.'}))
-    (check,) = harbor_constant_checks(env, local_dg)
+    (check,) = harbor_constant_checks(env, QAClient(local_dg))
     assert check.status == 'skip'
 
 

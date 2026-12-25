@@ -13,7 +13,7 @@ from typing import Literal
 
 import httpx
 
-from deepgym.exceptions import IncompatibleTaskError, SandboxError
+from deepgym.exceptions import IncompatibleTaskError, ProviderUnavailableError, SandboxError
 from deepgym.sandboxes import manifest_cache
 
 # Only contact known public registries from the host. A task can give E2B a digest
@@ -175,14 +175,26 @@ def resolve_image(image: str) -> tuple[str, str | None, str | None]:
         return _resolved[image]
 
 
+def _host_and_repo(name: str) -> tuple[str, str]:
+    """The registry that the image *name* is in, Docker Hub unless it says, and the rest."""
+    host, slash, repo = name.partition('/')
+    if not slash or ('.' not in host and ':' not in host and host != 'localhost'):
+        return 'docker.io', name
+    return host, repo
+
+
+def is_public(image: str) -> bool:
+    """Whether *image* is in one of the registries this module reads, and not in one that the
+    environment alone names."""
+    return _host_and_repo(image.partition('@')[0])[0] in _REGISTRIES
+
+
 def _resolve(image: str) -> tuple[str, str | None, str | None]:
     """Resolve *image* from its registry, or the copies kept on disk (see :func:`resolve_image`)."""
     name, separator, digest = image.partition('@')
     if separator and not _SHA256.fullmatch(digest):
         raise IncompatibleTaskError('An image digest must use sha256')
-    host, slash, repo = name.partition('/')
-    if not slash or ('.' not in host and ':' not in host and host != 'localhost'):
-        host, repo = 'docker.io', name
+    host, repo = _host_and_repo(name)
     if host not in _REGISTRIES:
         if digest:
             return image, None, None
@@ -209,7 +221,12 @@ def _resolve(image: str) -> tuple[str, str | None, str | None]:
             directory, user = _defaults(source, manifest['config']['digest'])
             return f'{host}/{repo}@{pinned}', directory, user
     except (httpx.HTTPError, KeyError, ValueError) as exc:
-        raise SandboxError(_unresolved(image, exc, mirror, bool(digest))) from exc
+        message = _unresolved(image, exc, mirror, bool(digest))
+        answered = isinstance(exc, httpx.HTTPStatusError) and not exc.response.is_server_error
+        if isinstance(exc, httpx.HTTPError) and not answered:
+            said = str(exc) or type(exc).__name__
+            raise ProviderUnavailableError(f'{message}: {said}') from exc
+        raise SandboxError(message) from exc
 
 
 def dockerfile_instructions(source: str) -> str:

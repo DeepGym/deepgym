@@ -288,4 +288,4 @@ def test_a_lost_reference_run_never_hides_a_judged_one_below_full_marks(
     if reference == 'fail':
         assert passes.score == 0.5 and passes.details.startswith('score 0.50')
     if deterministic == 'inconclusive':
-        assert 'The sandbox failed' in same.details
+        assert 'the provider is down' in same.details

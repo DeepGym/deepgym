@@ -1,8 +1,9 @@
 /** Why a report reads inconclusive, in the short line its row and its page open with. */
 
 import { expect, test } from 'bun:test';
-import { check, report, undecided } from '@/test/qa';
-import { gateReason, headlineParts, reasonParts, shortcutGapReason } from './gate';
+import { timeAgo } from '@/lib/format';
+import { check, outlived, PASSING, report, undecided } from '@/test/qa';
+import { gateReason, headlineParts, outageNote, reasonParts, shortcutGapReason } from './gate';
 
 const RAISED = "The verifier's own code raised an error, so it judged nothing";
 const NEEDS_E2B =
@@ -26,6 +27,11 @@ test.each([
   ],
   ['a Harbor task in local mode, for the mode it needs', 'harbor', NEEDS_E2B],
   ['the same with controls', 'harbor-controls', NEEDS_E2B],
+  [
+    'a sandbox provider that is down, for what its client said',
+    'provider-down',
+    'E2B failed: nothing answers at this address (see reference_passes; 0 of 1 check passed, 1 inconclusive)',
+  ],
 ] as const)('the gate gives a short reason for %s', (_, gym, line) => {
   const judged = undecided(gym);
 
@@ -76,4 +82,18 @@ test('a failure outranks what could not decide, and a check without a word is on
   expect(reasonParts(report('silent', [check('difficulty', 'inconclusive')]))).toEqual({
     text: '0 of 1 check passed, 1 inconclusive',
   });
+});
+
+test('a report that outlived a later run says so, and none that is of the last run', () => {
+  const down = undecided('provider-down');
+  const why = down.checks[0].reason ?? '';
+  const later = '2026-12-05T09:00:00Z';
+
+  expect(outageNote(outlived(PASSING, later, `${why}\nmore about it`))).toBe(
+    `The last run, ${timeAgo(later)}, could not finish: E2B failed: nothing answers at this address`,
+  );
+  // That run's own report has the reason in its check.
+  expect(outageNote(outlived(down, down.created_at, why))).toBeNull();
+  expect(outageNote({ ...PASSING, outage: null })).toBeNull();
+  expect(outageNote(PASSING)).toBeNull();
 });

@@ -29,6 +29,7 @@ from deepgym.qa.difficulty import difficulty_check
 from deepgym.qa.episode_mutants import coding_episode, episode_code_checks
 from deepgym.qa.evidence import reference_judged
 from deepgym.qa.mutants import mutation_check
+from deepgym.qa.outage import QAClient
 from deepgym.qa.patch_mutants import patch_mutation_check
 from deepgym.qa.report import DIFFICULTY_CHECK, SKIPPED, QACheck, QAReport
 from deepgym.qa.single_turn import single_turn_checks_with_results
@@ -85,7 +86,9 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     answer (a repo-patch env, which takes diffs) gets hack_resistant 'skip' too. A
     skipped check counts neither way and is listed in the report's ``not_run``. An
     environment that skips hack_resistant needs a native must_zero control for a pass.
-    An environment that fails to load gets a failed 'load' check.
+    An environment that fails to load gets a failed 'load' check. If the sandbox provider does
+    not work, nothing else is run (see :class:`~deepgym.qa.outage.QAClient`), and the report has
+    an ``outage`` if only that kept QA from deciding.
 
     Args:
         target: Registered environment name, e.g. 'oss_python_fixes/split_after', or a
@@ -107,6 +110,18 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     except (ValueError, OSError) as exc:
         check = QACheck(name='load', status='fail', details=str(exc))
         return QAReport.from_run(label, [check])
+    client = dg if isinstance(dg, QAClient) else QAClient(dg)
+    return client.noted(_judge(env, label, target, client, options))
+
+
+def _judge(
+    env: Environment | MultiTurnEnvironment,
+    label: str,
+    target: str | Path,
+    dg: QAClient,
+    options: QAOptions,
+) -> QAReport:
+    """Run the checks that apply to *env*, *target* loaded."""
     if isinstance(env, MultiTurnEnvironment):
         if env.reference_actions is None:
             return _skipped(label, f'multi-turn env without {REFERENCE_ACTIONS} needs an agent')
@@ -157,7 +172,7 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     checks = _with_controls(checks, target, env, dg, options, results[:runs], results[runs])
     if options.mutants:
         checks.append(reference_mutation_check(env, dg))
-    if options.client is not None:
+    if options.client is not None and not dg.stopped:  # the model's answers cost money
         checks.append(difficulty_check(env, dg, options.client, options.samples))
     return QAReport.from_run(label, checks)
 

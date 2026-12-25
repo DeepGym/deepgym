@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import logging
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -22,7 +23,12 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict
 
 from deepgym.error_text import error_text
-from deepgym.exceptions import SandboxDiedError, SandboxError, SandboxUnreachableError
+from deepgym.exceptions import (
+    ProviderUnavailableError,
+    SandboxDiedError,
+    SandboxError,
+    SandboxUnreachableError,
+)
 from deepgym.sandboxes.protocol import (
     TIMEOUT_EXIT_CODES,
     TRUSTED_PATH,
@@ -30,6 +36,7 @@ from deepgym.sandboxes.protocol import (
     SandboxImage,
     SandboxTimeoutError,
 )
+from deepgym.sandboxes.registry import is_public
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +45,18 @@ DEFAULT_IMAGE = os.environ.get('DEEPGYM_CONTAINER_IMAGE', 'python:3.12-slim')
 _LIMITS = ('--cpus', '2', '--memory', '2g')
 _START_TIMEOUT_S = 300
 _BUILD_TIMEOUT_S = 1800
+_NO_REGISTRY = re.compile(
+    # Docker's words, which are Go's
+    r'dial tcp|proxyconnect|i/o timeout|TLS handshake timeout|Client\.Timeout exceeded'
+    r'|context deadline exceeded|connection reset by peer|": EOF'
+    # Apple's, which are Swift's
+    r'|NIOConnectionError|HTTPClientError\.\w*(?:[Tt]imeout|[Cc]losed)|repository hostname'
+    # A server error of the registry's own
+    r'|(?:unexpected (?:HTTP )?status|failed with response)\b[^\n]*: 5\d\d\b'
+)
+"""How the CLIs say that an image's registry does not answer, or not as one."""
+_ERROR = re.compile(r'^(?:docker|Error): .*', re.MULTILINE | re.DOTALL)
+"""A CLI's error, after what it prints while it pulls an image."""
 _NAME_PREFIX = 'deepgym-'
 
 
@@ -94,7 +113,13 @@ class CliContainer:
             self.delete()
             raise SandboxError(f'Container did not start within {_START_TIMEOUT_S}s') from exc
         if started.returncode != 0:
-            raise SandboxError(f'Failed to start container: {started.stderr.decode()}')
+            said = started.stderr.decode()
+            if error := _ERROR.search(said):
+                said = error[0]
+            # A registry that the environment alone names is its own matter, a mistyped one too.
+            down = _NO_REGISTRY.search(said) and is_public(self.image)
+            kind = ProviderUnavailableError if down else SandboxError
+            raise kind(f'Failed to start container: {said}')
 
     @classmethod
     def build(cls, context: Path) -> str:

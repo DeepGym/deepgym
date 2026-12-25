@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from uuid import uuid4
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
+from deepgym.sandboxes.availability import provider_api
 from deepgym.sandboxes.cli import context_digest
 from deepgym.sandboxes.image_steps import NODE, SEAL, SESSION_TOOLS, refusal
 from deepgym.sandboxes.protocol import Sandbox, SandboxResources
@@ -81,6 +82,7 @@ def delete_template(name: str) -> None:
     Client.delete_snapshot(name)
 
 
+@provider_api('e2b')
 def _build(
     template: TemplateClass, digest: str, resources: SandboxResources = SandboxResources()
 ) -> str:
@@ -182,7 +184,8 @@ def check_allocation(box: Sandbox, requested: SandboxResources) -> None:
     try:
         from e2b import Sandbox as Client
 
-        info = Client.get_info(box.id)
+        with provider_api('e2b'):
+            info = Client.get_info(box.id)
         if (requested.cpus is not None and info.cpu_count < requested.cpus) or (
             requested.memory_mb is not None and info.memory_mb < requested.memory_mb
         ):
@@ -193,6 +196,7 @@ def check_allocation(box: Sandbox, requested: SandboxResources) -> None:
         raise
 
 
+@provider_api('e2b')
 def cli_template(base: str, resources: SandboxResources = SandboxResources()) -> str:
     """Install the tested CLIs on a separate build of the task template."""
     from e2b import Template

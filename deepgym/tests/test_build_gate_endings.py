@@ -13,6 +13,14 @@ from deepgym.factory.builder_gate import deliver, gate_build
 from deepgym.factory.scaffold import scaffold
 from deepgym.qa.report import QACheck, QAReport
 from tests.build_records import a_record
+from tests.provider_outages import (  # noqa: F401
+    CLIENTS,
+    DOWN,
+    SAID,
+    Provider,
+    no_sandbox,
+    provider_fixture,
+)
 
 _FAILED = QAReport(
     environment='ledger', checks=[QACheck(name='reference_passes', status='fail', details='x')]
@@ -28,14 +36,14 @@ def _workspace(tmp_path: Path) -> Path:
     return workspace
 
 
-def _ending(spoil: Callable[[Path], None], tmp_path: Path) -> tuple[str, str]:
+def _ending(spoil: Callable[[Path], None], tmp_path: Path, mode: str = 'local') -> tuple[str, str]:
     """Spoil a workspace, deliver and gate its gym as a build does, and return the status
     the build's record ends with and the error."""
     workspace = _workspace(tmp_path)
     spoil(workspace)
     with pytest.raises(Exception) as caught:
         gym = deliver(workspace, 'ledger')
-        gate_build(gym, 'local', gym.parent.parent / 'SOURCE.md')
+        gate_build(gym, mode, gym.parent.parent / 'SOURCE.md')
     record = a_record(gym='ledger').stopped(caught.value, datetime.now(timezone.utc))
     return record.status, str(caught.value)
 
@@ -139,6 +147,30 @@ def test_only_the_qa_backend_failing_during_qa_is_no_verdict(
     monkeypatch.setattr('deepgym.factory.builder_gate.run_qa', fail)
 
     assert _ending(lambda _: None, tmp_path) == (status, str(error))
+
+
+@pytest.mark.parametrize('client', CLIENTS.values(), ids=CLIENTS)
+def test_a_provider_with_no_sandbox_for_the_reference_ends_the_build_with_no_verdict(
+    client: Callable[[pytest.MonkeyPatch], Exception],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    no_sandbox(monkeypatch, client(monkeypatch))
+
+    status, error = _ending(lambda _: None, tmp_path, 'e2b')
+
+    assert (status, error.endswith(SAID)) == ('gate_not_run', True)
+
+
+@pytest.mark.parametrize('after', [4, 20, 40])
+def test_a_provider_that_fails_later_does_so_too(
+    after: int, tmp_path: Path, provider: Provider
+) -> None:
+    """In QA of the gym, or under the checks that the gate adds: its own shortcuts and mutants."""
+    provider.fails, provider.after = DOWN, after
+
+    assert _ending(lambda _: None, tmp_path) == ('gate_not_run', str(DOWN))
+    assert provider.requests > after
 
 
 def test_a_control_file_that_is_not_text_fails_the_gate(tmp_path: Path) -> None:

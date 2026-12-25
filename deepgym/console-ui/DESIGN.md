@@ -213,6 +213,10 @@ All of it is in that check's details, so both lines name the check: a list after
 its row opens the report, and a headline before it, where no width cuts the name (`QA inconclusive,
 see reference_passes: ...`).
 
+A run of QA that only the sandbox provider kept from deciding replaces no report. The verdict before
+it stays, and a sentence beside it says so (`outageNote`): at the end of the reason in the QA list,
+and under the headline where a report opens, there whole at any width and after the verdict's age.
+
 An environment counts as checked when a check ran for it: one the gate skipped was not, and neither
 was one without a report. The QA page says the skipped ones beside that count, so it adds up with
 the filter ("32 of 231 checked, 5 skipped"). A trace's own checks are its Trace audit; "QA" is the

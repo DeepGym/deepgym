@@ -412,6 +412,7 @@ def test_write_report_uses_the_console_format(
         'created_at',
         'rules_version',
         'folder',
+        'outage',
     }
     assert data['environment'] == 'cyber/toy'
     assert (data['status'], data['passed']) == ('fail', False)

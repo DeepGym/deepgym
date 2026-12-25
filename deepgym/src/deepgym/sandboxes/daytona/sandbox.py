@@ -24,6 +24,7 @@ from uuid import uuid4
 from deepgym.error_text import error_text
 from deepgym.exceptions import SandboxDiedError, SandboxError
 from deepgym.models import Environment, MultiTurnEnvironment
+from deepgym.sandboxes.availability import provider_error
 from deepgym.sandboxes.protocol import (
     TIMEOUT_EXIT_CODES,
     TRUSTED_PATH,
@@ -56,6 +57,8 @@ _SUDO = '/usr/bin/sudo -n -E '
 # create keeps looking for its labelled sandbox this long, every LEAK_SWEEP_EVERY_S.
 LEAK_SWEEP_S = 300.0
 LEAK_SWEEP_EVERY_S = 10.0
+# The client waits for a listing without end unless told: a Daytona that hangs would never let go.
+LEAK_LIST_S = 10.0
 # Daytona stops a sandbox that gets no call for 15 minutes (its default auto-stop) and
 # deletes an ephemeral one when it stops. A session's host can wait longer than that on one
 # model reply, so an open session reports activity this often. A report that fails is made
@@ -132,7 +135,11 @@ def create_sandbox(env: Environment, daytona: Daytona) -> Sandbox:
     try:
         return daytona.create(params)
     except Exception as exc:
-        raise SandboxError(f'Failed to create sandbox: {exc}') from exc
+        raise _not_created(exc) from exc
+
+
+def _not_created(exc: Exception) -> SandboxError:
+    return provider_error('daytona', exc) or SandboxError(f'Failed to create sandbox: {exc}')
 
 
 def cleanup_sandbox(sandbox: Sandbox, daytona: Daytona, *, wait: bool = False) -> bool:
@@ -160,7 +167,8 @@ def _delete_labelled(daytona: Daytona, label: dict[str, str]) -> bool | None:
         the listing or a delete failed.
     """
     try:
-        found = list(daytona.list(_sdk().ListSandboxesQuery(labels=label)))
+        query = _sdk().ListSandboxesQuery(labels=label)
+        found = list(daytona.list(query, request_timeout=LEAK_LIST_S))
     except Exception:
         return False
     if not found:
@@ -379,7 +387,7 @@ class DaytonaSandbox:
                 )
             except Exception as exc:
                 _clean_up_failed_create(daytona, label)
-                raise SandboxError(f'Failed to create sandbox: {exc}') from exc
+                raise _not_created(exc) from exc
             self.id = str(getattr(self._sandbox, 'id', 'unknown'))
             self._sudo = ''
             self._stage = ''

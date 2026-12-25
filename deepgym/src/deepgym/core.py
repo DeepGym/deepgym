@@ -16,7 +16,12 @@ from deepgym import __version__
 from deepgym.benchmark_envs import _infer_environment_name, build_run_requests, route_single_run
 from deepgym.cli_runtime import CLI_EGRESS_HOSTS
 from deepgym.error_text import error_text
-from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxError
+from deepgym.exceptions import (
+    DeepGymError,
+    IncompatibleTaskError,
+    SandboxError,
+    SandboxUnreachableError,
+)
 from deepgym.harbor import HarborEnvironment
 from deepgym.judge import JudgeJob
 from deepgym.key_check import check_key
@@ -45,7 +50,9 @@ from deepgym.sandboxes import (
     Sandbox,
     check_provider,
     open_sandbox,
+    sandbox_class,
 )
+from deepgym.sandboxes.availability import try_plain
 from deepgym.sandboxes.daytona import (
     DaytonaDesktop,
     DaytonaSandbox,
@@ -61,6 +68,10 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from deepgym.agents.base import Agent, AgentResult, Budget
+
+
+_PLAIN = MultiTurnEnvironment(task='', setup_timeout=60)
+"""Gets Daytona's default snapshot, which every account has."""
 
 
 def harbor_strict() -> bool:
@@ -208,6 +219,27 @@ class DeepGym:
         if self._provider:
             return open_sandbox(self._provider, env.image)
         return DaytonaSandbox(self._daytona, env)
+
+    def try_provider(self, env: Environment | MultiTurnEnvironment) -> None:
+        """Try the sandbox provider itself, after a failure under *env* that may be its alone.
+
+        The provider works if a plain sandbox starts and runs a command. If *env* names an image
+        of its own, Docker and Apple's ``container`` work if their daemon answers, since no other
+        image need be on this machine.
+
+        Raises:
+            SandboxUnreachableError: If the daemon does not answer.
+            Exception: What opening the plain sandbox or running that raised.
+        """
+        if self._daytona is not None:
+            return try_plain(lambda: DaytonaSandbox(self._daytona, _PLAIN))
+        plain = sandbox_class(self._provider)
+        if self._provider not in ('apple', 'docker') or env.image is None:
+            # E2B's lives for two minutes, which also ends the wait for one that E2B lost.
+            short = {'lifetime_s': 120} if self._provider == 'e2b' else {}
+            return try_plain(lambda: plain(**short))
+        if not plain.available():
+            raise SandboxUnreachableError(f'{plain.cli} does not answer')
 
     def _run_local(self, env: Environment, model_output: str) -> RunResult:
         """Execute using the local subprocess executor."""

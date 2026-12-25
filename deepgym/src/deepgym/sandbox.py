@@ -20,6 +20,7 @@ from uuid import uuid4
 from deepgym.error_text import error_text
 from deepgym.exceptions import (
     InvalidScoreError,
+    ProviderUnavailableError,
     SandboxError,
     TimeoutError,
     VerifierError,
@@ -171,7 +172,7 @@ def error_result(exc: BaseException, sandbox_id: str = 'error') -> RunResult:
     Its ``error_type`` names the failure (see :func:`~deepgym.exceptions.error_type_for`),
     so ``has_verdict`` is False and trainers can mask it instead of learning from the 0.
     """
-    return RunResult(
+    result = RunResult(
         score=0.0,
         passed=False,
         output=error_text(exc),
@@ -181,6 +182,9 @@ def error_result(exc: BaseException, sandbox_id: str = 'error') -> RunResult:
         sandbox_id=sandbox_id,
         error_type=error_type_for(exc),
     )
+    result._no_provider = isinstance(exc, ProviderUnavailableError)
+    result._sandbox_died = isinstance(exc, SandboxDiedError)
+    return result
 
 
 def wrap_stderr(command: str) -> tuple[str, str]:

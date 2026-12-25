@@ -140,7 +140,7 @@ def test_a_grader_that_cannot_start_is_the_providers_failure(
         session.start()
         session.step(Action(action_type='click', x=5, y=6))
         client.linux.create = _failing(BAD_GATEWAY)
-        with pytest.raises(SandboxError, match='Failed to create sandbox'):
+        with pytest.raises(SandboxError, match='Daytona failed'):
             session.score()
 
 

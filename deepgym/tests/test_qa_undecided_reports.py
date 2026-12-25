@@ -14,11 +14,13 @@ import re
 import shutil
 from pathlib import Path
 
+import httpx
 import pytest
 
 from deepgym.core import DeepGym
 from deepgym.factory.scaffold import scaffold
 from deepgym.qa import QAOptions, run_qa
+from tests.provider_outages import SAID, no_sandbox
 from tests.test_harbor import BUILT
 from tests.test_qa_no_verdict import _add_controls
 
@@ -72,13 +74,18 @@ def _steady(details: str) -> str:
 
 
 @pytest.mark.skipif(os.name != 'posix', reason='a signal ends one verifier')
-def test_the_page_is_tested_on_reports_the_gate_writes(tmp_path: Path, local_dg: DeepGym) -> None:
+def test_the_page_is_tested_on_reports_the_gate_writes(
+    tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
     gyms = [_new_gym(tmp_path / name, before) for name, before in _BEFORE.items()]
     gyms += [
         _harbor_task(tmp_path / 'harbor', controls=False),
         _harbor_task(tmp_path / 'harbor-controls', controls=True),
     ]
     reports = {gym.name: run_qa(gym, local_dg, QAOptions(reruns=1)) for gym in gyms}
+    no_sandbox(monkeypatch, httpx.ConnectError(SAID))
+    gym = scaffold('gym', 'function', tmp_path).rename(tmp_path / 'provider-down')
+    reports[gym.name] = run_qa(gym, DeepGym(mode='e2b'), QAOptions(reruns=1))
     assert {report.status for report in reports.values()} == {'inconclusive'}
 
     checks = {

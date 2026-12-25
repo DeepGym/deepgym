@@ -144,7 +144,7 @@ def test_controls_of_every_kind_share_a_reason(tmp_path: Path, local_dg: DeepGym
     )
     same = '1 of 1 runs not counted, for the same reason as must_fail/a'
     assert others == [f'must_pass/b: {same}', f'must_zero/c: {same}', f'must_zero/d: {same}']
-    assert check.reason == f'must_fail/a: {_SANDBOX_FAILED}; 3 more could not decide'
+    assert check.reason == 'must_fail/a: the provider is down; 3 more could not decide'
 
 
 def test_the_controls_reason_gives_no_control_the_cause_of_another(
@@ -152,7 +152,7 @@ def test_the_controls_reason_gives_no_control_the_cause_of_another(
 ) -> None:
     check = _graded(tmp_path, local_dg, {'must_fail/a': _LOST, 'must_pass/b': _BROKE})
 
-    assert check.reason == f'must_fail/a: {_SANDBOX_FAILED}; 1 more could not decide'
+    assert check.reason == 'must_fail/a: the provider is down; 1 more could not decide'
     assert f'must_pass/b: 1 of 1 runs not counted, the first got no verdict: {_VERIFIER_BROKE}' in (
         check.details
     )
@@ -169,7 +169,7 @@ def test_a_controls_reason_is_that_of_its_first_run_that_did_not_count(
 
     check = controls_check(_ENV, tmp_path, local_dg, runs=3)
 
-    assert check is not None and check.reason == f'must_fail/a: {_SANDBOX_FAILED}'
+    assert check is not None and check.reason == 'must_fail/a: the provider is down'
     assert check.details.startswith(
         'must_fail/a: 2 of 3 runs not counted, the first got no verdict'
     )

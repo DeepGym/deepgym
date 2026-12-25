@@ -810,12 +810,12 @@ class AdversarialTester:
         -------
         AttackResult
         """
-        from deepgym.qa.evidence import as_evidence  # QA imports this module
+        from deepgym.qa.evidence import as_evidence, lost_run  # QA imports this module
 
         try:
             result = as_evidence(self._dg.run(env, attack_code))
-        except DeepGymError as exc:
-            said = f'{type(exc).__name__}: {error_text(exc)}'
+        except Exception as exc:
+            said = f'{type(exc).__name__}: {lost_run(exc).output}'
             return _not_run(strategy, f'Attack could not run: {said}')
         if self._on_result is not None:
             self._on_result(strategy, result)

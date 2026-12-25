@@ -16,6 +16,7 @@ from typing import Literal
 
 from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxDiedError
 from deepgym.key_check import check_key
+from deepgym.sandboxes.availability import KEYS
 from deepgym.sandboxes.protocol import (
     TRUSTED_PATH,
     ExecResult,
@@ -27,7 +28,6 @@ from deepgym.sandboxes.protocol import (
 
 Provider = Literal['apple', 'docker', 'modal', 'e2b']
 PROVIDERS: tuple[Provider, ...] = ('apple', 'docker', 'modal', 'e2b')
-_KEYS = {'e2b': ('E2B_API_KEY',), 'modal': ('MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET')}
 
 NO_LOCAL_HARBOR = "A Harbor task needs mode='e2b': local mode has no sandbox"
 """Why local mode refuses a Harbor task, whether its image has to be built or not. It names what
@@ -165,5 +165,6 @@ def check_provider(provider: Provider) -> None:
         raise DeepGymError(
             f"mode='{provider}' needs its SDK: pip install 'deepgym[{provider}]'{desktops}"
         ) from exc
-    for name in _KEYS[provider]:
+    _, variables = KEYS[provider]
+    for name in variables:
         check_key(name, os.environ.get(name))

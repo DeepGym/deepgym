@@ -265,7 +265,7 @@ def test_cli_start_timeout_removes_the_container(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(subprocess, 'run', fake_run)
     with pytest.raises(SandboxError, match='did not start'):
         DockerContainer(image='img')
-    assert calls[-1][:3] == ['docker', 'rm', '--force']
+    assert ['docker', 'rm', '--force'] in [call[:3] for call in calls]
 
 
 def test_cli_delete_fails_only_while_the_container_still_runs(
@@ -888,7 +888,9 @@ def test_daytona_sweep_deletes_a_sandbox_daytona_finishes_after_a_failed_create(
     deleted: list[str] = []
 
     class Client:
-        def list(self, query: object) -> list[types.SimpleNamespace]:
+        def list(
+            self, query: object, request_timeout: float | None = None
+        ) -> list[types.SimpleNamespace]:
             return next(listings)
 
         def delete(self, sandbox: types.SimpleNamespace, wait: bool = False) -> None:
@@ -900,7 +902,9 @@ def test_daytona_sweep_deletes_a_sandbox_daytona_finishes_after_a_failed_create(
     assert deleted == ['late']
 
     class Empty:
-        def list(self, query: object) -> list[types.SimpleNamespace]:
+        def list(
+            self, query: object, request_timeout: float | None = None
+        ) -> list[types.SimpleNamespace]:
             return []
 
     # A create that never allocated anything leaves nothing to delete, and no warning.
@@ -2053,7 +2057,9 @@ async def test_async_daytona_finds_and_deletes_a_sandbox_a_failed_create_left(
             allocated.append(types.SimpleNamespace(id='left', labels=params.labels))
             raise RuntimeError('502 Bad Gateway')
 
-        async def list(self, query: object) -> AsyncIterator[types.SimpleNamespace]:
+        async def list(
+            self, query: object, request_timeout: float | None = None
+        ) -> AsyncIterator[types.SimpleNamespace]:
             for box in allocated:
                 if query.labels.items() <= box.labels.items():
                     yield box
@@ -2082,7 +2088,9 @@ async def test_async_daytona_sweep_deletes_a_sandbox_daytona_finishes_later(
     deleted: list[str] = []
 
     class Client:
-        async def list(self, query: object) -> AsyncIterator[types.SimpleNamespace]:
+        async def list(
+            self, query: object, request_timeout: float | None = None
+        ) -> AsyncIterator[types.SimpleNamespace]:
             for found in next(listings):
                 yield found
 

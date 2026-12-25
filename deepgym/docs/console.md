@@ -247,6 +247,9 @@ as an unknown id does. A trace is listed once it is graded. Nothing is deleted:
   build. Each report in `GET /api/qa` carries the version it was written under as
   `rules_version`, null if it has none. A report whose version is not the build's was
   written under other rules; see [approvals](authoring/approvals.md) for what that means.
+  A report with an `outage` at another time than its `created_at` outlived a run that only the
+  sandbox provider [kept from deciding](authoring/qa-gate.md#statuses-exit-codes-and-reports):
+  the pages show its verdict and say so beside it.
   `GET /api/qa` lists the reports of your gyms only: the one `deepgym build` saved of the
   gym it made, a registered gym's when the environment list shows it, and any other's when
   it tested a folder of yours or your traces or runs name the gym. `deepgym build` saves

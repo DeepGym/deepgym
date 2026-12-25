@@ -341,5 +341,16 @@
       "reason": "must_fail/solve.sh: A Harbor task needs --mode e2b: local mode has no sandbox; 3 more could not decide",
       "passed": false
     }
+  ],
+  "provider-down": [
+    {
+      "name": "reference_passes",
+      "status": "inconclusive",
+      "details": "nothing was judged, for want of a sandbox: E2B failed: nothing answers at this address",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "E2B failed: nothing answers at this address",
+      "passed": false
+    }
   ]
 }

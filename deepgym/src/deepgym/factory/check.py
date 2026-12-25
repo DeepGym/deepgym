@@ -32,6 +32,7 @@ from deepgym.models import (
 )
 from deepgym.qa.checks import episode_results, run_verdicts
 from deepgym.qa.evidence import as_evidence, error_names, verifier_broke, why_unproven
+from deepgym.qa.outage import QAClient
 from deepgym.qa.report import QACheck
 from deepgym.qa.single_turn import single_turn_checks_with_results
 from deepgym.registry import load_environment_dir, read_support_files, support_file_paths
@@ -74,7 +75,8 @@ def check_env(env_dir: Path, dg: DeepGym) -> list[QACheck]:
     files_check = _files_check(env_dir, metadata)
     checks = [files_check, metadata_check, _verifier_check(env_dir)]
     if all(check.status == 'pass' for check in checks):
-        checks += _run_checks(env_dir, dg)
+        client = QAClient(dg)
+        checks += client.told(_run_checks(env_dir, client))
     return [*checks, approval_check(env_dir)]
 
 

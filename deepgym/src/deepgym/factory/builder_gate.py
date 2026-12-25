@@ -23,6 +23,7 @@ from deepgym.qa.controls import BUILDER_BASELINE, BUILDER_UNRELATED_EDIT
 from deepgym.qa.episode_mutants import coding_episode
 from deepgym.qa.file_changes import file_changes
 from deepgym.qa.gate import reference_mutation_check
+from deepgym.qa.outage import QAClient
 from deepgym.qa.report import MUTANTS_CHECK
 from deepgym.qa.unchanged import cosmetic_patch, fixed_file
 from deepgym.registry import load_environment_dir
@@ -377,7 +378,7 @@ def gate_build(gym: Path, mode: str, source_note: Path) -> QAReport:
                     _persist(private, answer, path)
                     _persist(output, answer, path)
         tested = content_hashes(copy)
-        dg = _qa_client(mode)
+        dg = QAClient(_qa_client(mode))
         with _qa_backend():
             # An episode that writes code has its code mutated, one that writes data its data.
             report = run_qa(copy, dg, QAOptions(mutants=episode))
@@ -386,7 +387,9 @@ def gate_build(gym: Path, mode: str, source_note: Path) -> QAReport:
                 checks = [*report.checks, unavailable]
             else:
                 checks = _evidence(copy, source_note, report, env, dg)
-            report = QAReport.from_run(report.environment, checks)
+            report = dg.noted(QAReport.from_run(report.environment, checks))
+        if report.outage:
+            raise GateNotRunError(report.outage.why)
         mutants = next((c.status for c in report.checks if c.name == MUTANTS_CHECK), None)
         if artifact_coverage is not None and mutants not in ('pass', 'fail'):
             report = report.model_copy(update={'checks': [*report.checks, artifact_coverage]})

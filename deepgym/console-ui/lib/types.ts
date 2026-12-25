@@ -338,6 +338,12 @@ export interface QAReport {
   passed: boolean;
   checks: QACheck[];
   created_at: string;
+  /**
+   * The last run of QA, if only the sandbox provider kept it from deciding. It is the report's own
+   * run, at `created_at`, or another, which left this report in place. Absent on a report from
+   * before the field.
+   */
+  outage?: { at: string; why: string } | null;
 }
 
 /**

@@ -68,13 +68,13 @@ def _storage(status: int) -> httpx.HTTPStatusError:
     ('failure', 'code', 'result', 'reason'),
     [
         (lambda sdk: sdk.BuildException('exit 1'), 1, 'FAIL', f'{_REQUESTED}: exit 1'),
-        (_busy, 2, 'INCONCLUSIVE', _BUSY),
+        (_busy, 2, 'INCONCLUSIVE', f'E2B failed: {_BUSY}'),
         (_rate_limited, 2, 'INCONCLUSIVE', f'{_REQUESTED}: {_LIMITED}'),
         (
-            lambda sdk: ConnectionError('E2B is unreachable'),
+            lambda sdk: ConnectionError('no route to host'),
             2,
             'INCONCLUSIVE',
-            'E2B is unreachable',
+            'E2B failed: no route to host',
         ),
         (
             _upload_failed(httpx.ConnectError('Connection refused')),

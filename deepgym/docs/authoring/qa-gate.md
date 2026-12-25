@@ -587,6 +587,31 @@ what the gym's own answer does to its sandbox, or raise the gym's time limit (`t
 or `timeout_per_step` for a multi-turn gym, in `metadata.json`, and `timeout_sec` under
 `[agent]` in the `task.toml` of a Harbor task).
 
+When a run gets no verdict, QA asks the sandbox provider whether it works: a plain sandbox
+has to start and run a command. If the environment names an image of its own, the daemon of
+Docker or Apple's `container` only has to answer, as no other image need be on the machine.
+
+- If it works, a run lost on its way is made once more, but not one whose sandbox died or
+  whose verifier broke or ran out of time. When that has no verdict either and the provider
+  still works, the environment is why, such as an image that its registry refuses, and QA
+  goes on.
+- If it does not, and still does not a few seconds later, nothing else of that environment is
+  run. With several environments or `--all`, the command stops there and names those it did
+  not run.
+
+Docker Hub, GHCR or public ECR not answering when the image is pulled ends the environment
+too, but not the others: their images may be at hand. Another registry is the environment's
+own matter.
+
+A report has an `outage` if only that kept QA from deciding: no check failed, no
+verifier broke, and no run was lost while the provider worked. `at` is the time of that
+run, and `why` what the provider or the registry failed with. Such a run replaces no
+report in which a check passed or failed. That report stays, with the `outage` noted on
+it, the command prints `Report kept` with its verdict and date, and the DeepGym UI shows
+a line beside it. A kept report is there to be read: the exit code, `--json` and
+`--approve` go by the run itself, and `deepgym build` ends as `gate_not_run`. `outage`
+changes no QA rule.
+
 The command exits 0 when the checked environments pass (skipped ones alongside are fine),
 1 if any fails, and 2 if none fails but some are inconclusive or none could be checked.
 `--json` prints the reports as JSON. Otherwise it prints a table with one row per

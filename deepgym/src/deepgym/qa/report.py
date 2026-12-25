@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, computed_field
 
 from deepgym.file_writing import write_atomically
 from deepgym.traces.redacted import redact_error
@@ -150,6 +150,17 @@ class QACheck(BaseModel):
         return self.model_copy(update={'details': redact_error(self.details), 'reason': reason})
 
 
+class Outage(BaseModel):
+    """A run of QA that could not decide for want of a sandbox (see
+    :class:`~deepgym.qa.outage.QAClient`)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    at: AwareDatetime
+    why: str
+    """What the provider failed with, in a line."""
+
+
 class QAReport(BaseModel):
     """Quality-gate verdict for one environment, saved by :func:`write_report`."""
 
@@ -164,6 +175,10 @@ class QAReport(BaseModel):
     """Resolved path of the folder that was tested, on the saved copy of a folder's report.
     None for a registered environment, and in an approval, which is shared and so never
     holds a local path."""
+    outage: Outage | None = None
+    """The last run of QA here, if only the want of a sandbox kept it from deciding. That is this
+    report's own run, ``created_at`` the same time, or another: :func:`write_report` keeps a
+    report that decided something and notes the outage on it."""
 
     @classmethod
     def from_run(cls, environment: str, checks: list[QACheck]) -> QAReport:
@@ -171,9 +186,18 @@ class QAReport(BaseModel):
         report = cls(environment=environment, checks=checks, rules_version=QA_RULES_VERSION)
         return report.redacted()
 
+    @property
+    def decided(self) -> bool:
+        """Whether any check passed or failed."""
+        return any(check.status in ('pass', 'fail') for check in self.checks)
+
     def redacted(self) -> QAReport:
-        """This report with each of its checks :meth:`QACheck.redacted`."""
-        return self.model_copy(update={'checks': [check.redacted() for check in self.checks]})
+        """This report with each of its checks :meth:`QACheck.redacted`, and its outage so."""
+        checks = [check.redacted() for check in self.checks]
+        outage = self.outage
+        if outage:
+            outage = outage.model_copy(update={'why': redact_error(outage.why)})
+        return self.model_copy(update={'checks': checks, 'outage': outage})
 
     @computed_field
     @property
@@ -218,6 +242,10 @@ def write_report(report: QAReport) -> Path:
     name. The write is atomic (see :func:`~deepgym.file_writing.write_atomically`): a crash
     or a concurrent writer never leaves a truncated report.
 
+    If only the want of a sandbox kept the *report*'s run from deciding, a report there in which a
+    check passed or failed stays, with the ``outage`` noted on it. It is there to be shown. What a
+    run decides, such as an approval, goes by the run's own report.
+
     Returns:
         Path of the written file.
     """
@@ -227,8 +255,18 @@ def write_report(report: QAReport) -> Path:
     if report.folder is not None:
         name += f'-{hashlib.sha256(report.folder.encode("utf-8")).hexdigest()[:12]}'
     path = directory / f'{name}.json'
+    if report.outage and (kept := read_report(path)) and kept.decided:
+        report = kept.model_copy(update={'outage': report.outage})
     write_atomically(path, report.model_dump_json(indent=2) + '\n')
     return path
+
+
+def read_report(path: Path) -> QAReport | None:
+    """Return the report in the file at *path*, or None if there is none that can be read."""
+    try:
+        return QAReport.model_validate_json(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
 
 
 def format_table(reports: Sequence[QAReport]) -> str:

@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 
 from deepgym.adversarial import AdversarialTester
 from deepgym.error_text import error_text
-from deepgym.exceptions import DeepGymError, error_type_for
 from deepgym.models import (
     MODEL_FAULT_ERRORS,
     SCORE_TOLERANCE,
@@ -25,13 +24,14 @@ from deepgym.models import (
     RunResult,
     Trajectory,
 )
-from deepgym.qa.evidence import as_evidence, short_why, why_unproven
+from deepgym.qa.evidence import as_evidence, lost_run, short_why, why_unproven
 from deepgym.qa.patch_reference import stderr_without_receipts
 from deepgym.qa.report import QACheck, verdict
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
     from deepgym.harbor import HarborEnvironment
+    from deepgym.qa.outage import QAClient
 
 _DONE = Action(action_type='done')
 
@@ -129,7 +129,11 @@ def earns_nothing(name: str, result: RunResult) -> QACheck:
     return QACheck(name=name, status='pass', details=_summary(result), score=result.score)
 
 
-def harbor_constant_checks(env: HarborEnvironment, dg: DeepGym) -> list[QACheck]:
+_UNREAD = (OSError, EOFError, ValueError, InvalidOperation, RecursionError, tarfile.TarError)
+"""What reading a reference's answer files can raise: what they hold is the gym's."""
+
+
+def harbor_constant_checks(env: HarborEnvironment, dg: QAClient) -> list[QACheck]:
     """Run empty-list, constant boolean and empty-file submissions against Harbor JSON outputs."""
     from deepgym.qa.harbor_constants import CONSTANT_KINDS, constant_scripts, json_outputs
 
@@ -142,22 +146,17 @@ def harbor_constant_checks(env: HarborEnvironment, dg: DeepGym) -> list[QACheck]
             QACheck(name='constant_answers', status='inconclusive', details='no reference script')
         ]
     try:
-        run = env.run_agent_phase(dg, reference)
+        run = dg.run_agent_phase(env, reference)
         if isinstance(run, RunResult) or run.timed_out or run.exit_code != 0:
             raise ValueError('reference agent did not finish successfully')
         scripts = constant_scripts(env.harbor_task, run, targets)
         runs = dg.run_batch(env, list(scripts.values())).results
         results = dict(zip(scripts, runs, strict=True))
-    except (
-        DeepGymError,
-        OSError,
-        EOFError,
-        ValueError,
-        InvalidOperation,
-        RecursionError,
-        tarfile.TarError,
-    ) as exc:
-        return [QACheck(name='constant_answers', status='inconclusive', details=str(exc))]
+    except _UNREAD as exc:
+        details = f'{type(exc).__name__}: {error_text(exc)}'
+        return [QACheck(name='constant_answers', status='inconclusive', details=details)]
+    except Exception as exc:
+        return [_unjudged('constant_answers', "the reference's run for its answer", lost_run(exc))]
     checks = []
     for kind in CONSTANT_KINDS:
         if kind not in results:
@@ -281,17 +280,8 @@ def replay_episode(
     replay = iter(actions)
     try:
         trajectory, result = dg.run_episode(env, lambda _: next(replay, _DONE))
-    except DeepGymError as exc:
-        return None, RunResult(
-            score=0.0,
-            passed=False,
-            output=f'{type(exc).__name__}: {error_text(exc)}',
-            stderr='',
-            exit_code=2,
-            execution_time_ms=0.0,
-            sandbox_id='error',
-            error_type=error_type_for(exc),
-        )
+    except Exception as exc:
+        trajectory, result = None, lost_run(exc)
     return trajectory, as_evidence(result)
 
 

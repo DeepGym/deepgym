@@ -29,8 +29,9 @@ export interface KillTarget {
 }
 
 /**
- * The totals of every run ever started, by the provider it ran on, most used first: a provider
- * with no run is left out. The stats route answers for one provider at a time, so each is asked.
+ * The totals of every solution run ever started, by the provider it ran on, most used first: a
+ * provider with no run is left out. A model's run is a trace, which the stats route does not count.
+ * The stats route answers for one provider at a time, so each is asked.
  */
 function useProviderRuns() {
   const [usage, setUsage] = useState<{ rows?: HealthRow[]; error?: string }>({});
@@ -164,7 +165,10 @@ export function SandboxesPage() {
           subject="Provider"
           rows={usage.rows}
           error={usage.error}
-          empty={{ title: 'No runs yet', hint: 'A run is counted here under the provider it ran on.' }}
+          empty={{
+            title: 'No solution runs yet',
+            hint: 'Model runs are not counted here: the Runs page lists them with their provider.',
+          }}
           onOpen={(provider) => router.push(solutionRunsHref({ provider }))}
         />
         <LatestRuns page={latest.data} error={latest.error} />

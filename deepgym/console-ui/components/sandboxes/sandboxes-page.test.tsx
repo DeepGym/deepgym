@@ -182,18 +182,22 @@ test('the newest runs are listed with the provider each ran on, and a row opens 
   expect(latest?.textContent).toStartWith('Latest runs2 of 12All runs');
   const all = latest?.querySelector('a');
   expect(all?.textContent).toBe('All runs');
-  expect(all?.getAttribute('href')?.replace(/\/$/, '')).toBe('/runs');
+  expect(all?.getAttribute('href')?.replace('/?', '?')).toBe('/runs?kind=solutions');
 
   await click(rows[0]);
   expect(navigation.router.push.mock.calls).toEqual([['/runs/detail/?id=r2']]);
 });
 
-test('before any run the usage card says so in one line, and no second empty card repeats it', async () => {
+test('before the first solution run the usage card says so in one line, and no second empty card repeats it', async () => {
   fakeFetch(answer(providers));
   await render(<SandboxesPage />);
   await settle();
 
-  expect(card('Runs by provider')?.textContent).toContain('No runs yet');
+  const usage = card('Runs by provider')?.textContent;
+  // It counts solution runs only. Model runs may exist, listed under Runs: never "No runs yet".
+  expect(usage).toBe(
+    'Runs by providerNo solution runs yetModel runs are not counted here: the Runs page lists them with their provider.',
+  );
   expect(card('Runs by provider')?.querySelector('table')).toBeNull();
   expect(card('Latest runs')).toBeUndefined();
 });

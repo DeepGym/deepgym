@@ -83,7 +83,7 @@ export function LatestRuns({ page, error }: LatestRunsProps) {
     <Card
       title="Latest runs"
       flush={runs.length > 0}
-      actions={<AllLink href="/runs/" noun="runs" listed={runs.length} total={page?.total} />}
+      actions={<AllLink href="/runs/?kind=solutions" noun="runs" listed={runs.length} total={page?.total} />}
     >
       {runs.length ? (
         <DataTable

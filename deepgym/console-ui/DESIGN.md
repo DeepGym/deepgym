@@ -329,10 +329,12 @@ used in the app. Hierarchy comes from weight and color before size.
   list adds a history entry (`'push'` on the setter of `useQueryParam`), so Back leads to the
   list; the item the page opens by itself stays in the page's own entry.
 - **A list of what is live is followed by what has been** (Sandboxes). A sandbox lives for one
-  run, so the list of live ones is often empty. Under it the page counts every run so far by the
-  provider it ran on (`HealthTable`), from real runs only: a provider with no run has no row.
-  Then it lists the newest eight runs with their provider and links to the rest. Before the first
-  run the count says so in one line and the list is left out: two empty cards would say it twice.
+  run, so the list of live ones is often empty. Under it the page counts every solution run so far
+  by the provider it ran on (`HealthTable`), from real runs only: a provider with no run has no
+  row. A model's runs are not counted there; the Runs page lists them with their provider. Then it
+  lists the newest eight solution runs with their provider and links to the rest. Before the first
+  solution run the count says so in one line and the list is left out: two empty cards would say
+  it twice.
 - **Breadcrumbs and tabs.** Breadcrumbs name the path (`Task sets / Web research / Batch run`).
   Tabs across the top switch the sub-view and are part of the URL.
 - **Lists.** One filter row above the list: a status filter with counts, then selects, then search,

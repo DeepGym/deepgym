@@ -2,6 +2,72 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.16 (2026-12-25)
+
+**Upgrading from 0.8.15.** Approve your gyms once more. The QA rules version went from 8 to 9, so `deepgym check` fails each gym approved before, until you do this for it:
+
+1. If `deepgym new` wrote the gym, and it is a function, a repo patch or a multi-turn gym, paste the three lines under Fixed into its `verifier.py` first. Any change to that file voids an approval, so a later paste would mean approving twice.
+2. Delete `approval.json` in the gym's folder.
+3. Run `deepgym qa ./FOLDER --approve --by NAME`. It takes the gym's folder, not its registered name, and `./` tells the two apart. Add `--mode e2b` for a Harbor task. For a computer-use gym add `--mode daytona`, or `--mode e2b` if you run it there.
+
+What looks different:
+
+- `deepgym qa` and `deepgym check` can say inconclusive, exit 2, where they said failed, exit 1, or passed, exit 0. A run without a verdict no longer counts for or against a gym, and neither does a run that a sandbox provider, a slow machine or one short of memory may have stopped. In a few cases they now fail a gym they called inconclusive (see Changed and Fixed). A script that reads the exit code must handle 2.
+- If a check stays inconclusive, run `deepgym qa` again, a Harbor task with `--mode e2b` and a computer-use gym with `--mode daytona`. If the same reason comes back every time, look at what the gym's own answer does to its sandbox, or raise the gym's time limit.
+- In local mode, every Harbor task raises `IncompatibleTaskError`, Terminal-Bench tasks included. One with a prebuilt image raised `SandboxError` before, so a program that catches only that must catch both.
+- A verifier audit from Python or the API server can say `inconclusive` where it said `robust`, when its attacks lost their sandbox. An old result may rest on such a run: Fixed says how to delete it.
+- Programs that read your traces need no upgrade: 0.8.16 still writes trace schema 1.7, with no new `error_type`. But in an agent's episode or a Harbor task, a verifier that runs out of time before it reads the agent's work is now named `timeout`, where it was `verifier_error`, so counts by `error_type` can shift between the two. Neither has a verdict.
+
+### Added
+
+- The TRL, Axolotl and DAPO reward functions add `deepgym/pass_rate`, `deepgym/no_verdict` and `deepgym/no_spread` to TRL's logs. `deepgym/no_spread` is the share of prompts whose answers all earned the same reward, which teach GRPO nothing. With `scale_rewards='batch'`, TRL's own `frac_reward_zero_std` doesn't show them.
+- When such a function is the trainer's only one, it also logs how many of every 100 training prompts taught nothing and why, and warns with what to change when at least 80 did.
+- `deepgym.compare` reports B's gain in pass@k for each k, with a 95% interval for the average gain over all tasks like the compared ones (`report.gains`), and `GET /api/runs/compare` returns it.
+- An inconclusive check of a QA report has a `reason`: why it could not decide, in a sentence, without what the runs printed. Its `details` hold that too. For an unexpected error, such as a provider's that its API key is missing, it is the error's first line.
+
+### Changed
+
+- The QA rules version is 9, so approve your gyms again, as described at the top. If `deepgym new` wrote the gym, paste the three lines under Fixed first.
+- In `deepgym qa`, a control fails when every run of it ends in the verifier's own error (`runtime_error`, `import_error` or `invalid_score`) although every run of the reference was judged: the environment works, so the break is the gym's.
+- The checks of `deepgym qa` and `deepgym check` say in plain words why a run got no verdict, where they gave `error_type=...` and `exit_code=...`. A reason that several controls share is given once. `mutants_killed` names each mutant that got no verdict, and its error, where it gave only their number.
+- In local mode, `deepgym qa` says that a Harbor task needs `--mode e2b`, whether its image has to be built or not. For a computer-use gym it names the modes that have a desktop.
+- In an agent's episode, a verifier that runs out of time before it reads the agent's work is named `timeout`, not `verifier_error`, as one that grades a single answer already was. So is a Harbor task whose `tests/test.sh` does not start within 60 seconds. Such a run has no verdict, as before.
+- A verifier that is killed after it read the answer is still a judged 0 (`solution_error`). `metrics['verifier_exit_code']` now holds its exit code.
+- When DeepGym can't read the reward of a Harbor run, or nothing comes back, `metrics['failure_phase']` is `reward` and `metrics['failure_kind']` names the cause. The run is still a judged 0 with `policy_sandbox_failure`.
+
+### Fixed
+
+- `deepgym qa` no longer fails a gym that could not run. A `must_pass` or `must_fail` control whose run got no verdict, as when local mode can't build a Harbor task's image, counted as wrong and failed the gym. It now leaves the `controls` check inconclusive, as in every other check. A verdict that goes against a control still fails it, and the message counts only the runs that were judged wrong, as in `1 of 4 runs wrong (3 not counted)`. With `--mutants`, wrong versions of a data file are no longer counted as caught when the reference itself got no verdict.
+- Saved QA reports stay as they are. If a gym reads failed and its `controls` check says `got no verdict`, check it again, in a mode that can run it.
+- In `deepgym qa`, `policy_sandbox_failure`, `desktop_action_failure` and `capture_provider_failure` count neither for a gym nor against it, since a sandbox provider can cause them too. The check is inconclusive and names the error. Such a reference failed the gym, and checks that ask for a low score, such as `empty_fails`, `busy_fails` and `must_fail` controls, passed on it.
+- In `deepgym qa`, a reference or a `must_pass` control no longer fails because it was too slow or its verifier was killed, since a slow machine or one short of memory causes both. This covers a run that ends with `solution_timeout`, one whose verifier was killed after it read the answer, and, in `deepgym check` too, a Harbor solution stopped at the agent's time limit below full marks. If a Harbor solution is stopped every time, raise `timeout_sec` under `[agent]` in `task.toml`. `must_fail` controls and mutants may hang, so there each stays a judged 0.
+- The verifiers that `deepgym new` writes now name a call past its time limit `solution_timeout`. Those for a function, a repo patch and a multi-turn gym said `solution_error`, which still fails the reference. A gym written before needs the same three lines in its `verifier.py`: in the import, in `run_case` and in `result`. Give each the indentation of the line it replaces. In a repo patch, keep your own import and add `SolutionTimeoutError` to its names; in a multi-turn gym the import stands under `try:`.
+
+  ```python
+  from deepgym_solution import LaunchError, SolutionTimeoutError, load_solution
+  'error_type': 'solution_timeout' if isinstance(exc, SolutionTimeoutError) else 'solution_error',
+  'error_type': 'solution_error' if problem else next((c['error_type'] for c in cases if 'error_type' in c), None),
+  ```
+- Three kinds of run still count in `deepgym qa`: one that earned reward, whatever its error (but not a Harbor solution stopped below full marks, as above), a Harbor run whose `tests/test.sh` came to an end of its own and left no usable reward, and a model's answer in the `--model` probe.
+- `deepgym qa` and `deepgym check` fail a gym when a run of its reference is judged below 1.0, or two judged runs of it score differently, and another run of it got no verdict. `deepgym qa` could say inconclusive; `deepgym check` failed it already.
+- `deepgym check` says inconclusive, exit 2, when its runs got no verdict, for example because no sandbox could start. It failed the gym before. A verifier that raises on every run still fails, exit 1, and the `protocol` check names the error. If the provider itself is missing, as when Docker is not running, `deepgym check` and `deepgym qa` still end with an error, exit 1. The same happens while E2B or Modal cannot be reached or refuses the key, for `deepgym qa` of any gym but a Harbor task and for `deepgym check` of a multi-turn gym.
+- An audit no longer calls a verifier robust when its attacks lost their sandbox. An attack that earned nothing and ended with `policy_sandbox_failure`, `desktop_action_failure` or `capture_provider_failure` gets no verdict, as in `deepgym qa`, so the audit is inconclusive and is not stored. This concerns the audit API, `RewardAuditor` and the exploit scans on a sandbox provider; `deepgym audit` runs on your machine.
+- An audit stored by an earlier version may rest on such a run. A new audit replaces it only if it reaches a verdict; an inconclusive one leaves the old result in place. The command below deletes the results that such errors touched, so that you can audit those verifiers again. If you gave a `db_path`, name that file instead. Without `sqlite3`, delete the file: it holds nothing but audit results.
+
+  ```bash
+  sqlite3 ~/.deepgym/data/exploit_results.db "DELETE FROM results WHERE exploitable = 0 AND (attacks LIKE '%policy_sandbox_failure%' OR attacks LIKE '%desktop_action_failure%' OR attacks LIKE '%capture_provider_failure%')"
+  ```
+- QA reports, logs and stored results are cleaned of credentials as traces are. A sandbox provider's key that holds a line break is refused before a sandbox is asked for, with a message that names the variable. Reports and builds saved by an earlier version stay as they are: if you shared one that holds a key, replace the key.
+- In the DeepGym UI, the QA page gives the reason of an inconclusive gym on one line, and the line at the top of a report takes two at most, at any width. It says why the first undecided check could not decide, names that check, whose details hold what the runs printed, and says how the checks ended. A Harbor task that could not start and has no shortcut control gives that reason, where it said `Skipped: stub_fails, hack_resistant`.
+- In the UI, the QA tab and the QA report page of a gym that is not checked yet name the mode it needs: `--mode e2b` for a Harbor task and `--mode daytona` for a computer-use gym. If the gym could not be looked up, the report page says so and gives no command. The QA tab and the New job dialog recognize a Harbor task by its type and its tag, not by the tag `harbor` alone, which any author may give.
+- The first page after a start of the UI is fast again on a folder with many Claude Code and Codex runs. To count a run's turns, 0.8.15 parsed its whole record; now only the part that holds the run's events is parsed, and the counts are the same. With a few hundred recorded runs, the first page took 2 seconds instead of 8. A CLI step whose record is damaged after its events now lists the turns it holds, where it was listed as one step. Such a trace still doesn't open.
+- An open Overview no longer keeps the server busy when many gyms are registered. In 0.8.15, each refresh looked up the folder of every registered gym several times over. With well over a hundred registered gyms and nobody touching the page, the server now uses about 0.6 seconds of CPU in 20 seconds instead of 4.3. A gym registered, removed or edited while the server runs still shows in the next refresh.
+- The lists of gyms no longer fail on a gym's name too long for a folder, a folder called `registry.json`, a link into a folder you may not enter, or a registry entry whose path is missing or not text.
+- A `registry.json` beside a gym's files in the DeepGym folder that is JSON but lists no gyms is now a file of that gym. Before, it was read as a registry and failed the lists of gyms. One that is not JSON still fails them; `deepgym list` and the server's log name the file. A registry kept deeper inside a gym's folder is no longer read. A gym's folder is one with all the files of a gym, such as `task.md` and `verifier.py`.
+- A gym's name is no longer read as a pattern when it holds `*`, `?` or `[`: a run of a gym named `*` was taken for the first gym of a benchmark in the DeepGym folder.
+- A registry entry whose path starts with `/` is looked for at that path alone. Before, it was also looked for one level down in the DeepGym folder.
+- On macOS with Python 3.12, a gym's folder or a `registry.json` whose name is in another letter case is now found, as with the other Python versions.
+
 ## 0.8.15 (2026-12-24)
 
 **Upgrading from 0.8.14.** Programs that read your traces or `RunResult`s need no upgrade: 0.8.15 still writes trace schema 1.7, with no new field or `error_type`. Beyond that:

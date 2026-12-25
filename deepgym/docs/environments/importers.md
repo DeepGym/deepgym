@@ -630,11 +630,12 @@ not approved yet gets a line saying how to approve it. It exits 0 when both scor
 right and any approval still holds. It exits 1 when the reference scores below 1.0, the
 empty answer scores above 0.0, the image does not build or the approval no longer holds.
 A task without `solution/solve.sh`, E2B failing during the build, or a run with no verdict
-(E2B could not be reached, say) makes the result inconclusive, exit 2. As
-`deepgym harbor grade` below does, it deletes every sandbox, template and snapshot it
-started when it ends, also on an error or Ctrl-C, and exits 1 when something could not be
-deleted. It checks one task folder per call. With another `--mode` it only loads the task.
-For the shortcut checks, run `deepgym qa`.
+(E2B could not be reached, say) makes the result inconclusive, exit 2. So does a reference
+that was stopped at the agent's time limit and scored below 1.0, since a slow machine can
+cause that. As `deepgym harbor grade` below does, it deletes every sandbox, template and
+snapshot it started when it ends, also on an error or Ctrl-C, and exits 1 when something
+could not be deleted. It checks one task folder per call. With another `--mode` it only
+loads the task. For the shortcut checks, run `deepgym qa`.
 
 ### Grade patches
 

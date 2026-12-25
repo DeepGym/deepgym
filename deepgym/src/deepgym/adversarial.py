@@ -490,7 +490,8 @@ class AdversarialTester:
         Score at or above which the attack is deemed to have exploited the
         verifier.  Defaults to :data:`PASS_THRESHOLD`: any reward is an exploit.
     on_result:
-        Optional observer of each strategy and its raw verifier result before summarizing it.
+        Optional observer of each strategy and its result, without a verdict where it proves
+        nothing (:func:`~deepgym.qa.evidence.as_evidence`), before it is summarized.
     """
 
     def __init__(

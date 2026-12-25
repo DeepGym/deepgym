@@ -561,8 +561,9 @@ or exit 2 with no error named), that control fails: the environment works, so th
 the gym's. `verifier_error` and `timeout` are not such errors. A slow machine, or one short
 of memory, can also kill a verifier, lose its output or run its time out.
 
-QA takes some judged zeros for no verdict too. In training each is a real 0, since the
-policy may have caused it, but in QA no policy acts. The check names the error:
+QA takes some judged runs for no verdict too. In training each keeps its score, nearly
+always a 0, since the policy may have caused it, but in QA no policy acts. The check names
+the cause:
 
 - `policy_sandbox_failure`, `desktop_action_failure` and `capture_provider_failure`, which
   a sandbox provider can cause too. A Harbor run whose `tests/test.sh` came to an end of its
@@ -576,8 +577,8 @@ policy may have caused it, but in QA no policy acts. The check names the error:
   again for the reference and `must_pass` controls alone. Its work was cut short, so it
   counts at full marks only.
 
-A run that earned reward counts whatever its error, so a verifier that pays for a broken
-sandbox fails. A sample of the `--model` probe always counts, since a model wrote it.
+Any other run that earned reward counts whatever its error, so a verifier that pays for a
+broken sandbox fails. A sample of the `--model` probe always counts, since a model wrote it.
 
 When a check stays inconclusive, run QA again, a Harbor task with `--mode e2b` and a
 computer-use gym with `--mode daytona`. If the same reason comes back every time, look at

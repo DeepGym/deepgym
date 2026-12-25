@@ -202,7 +202,7 @@ class CompareReport(BaseModel):
     b: SideSummary
     gains: dict[int, Gain] = Field(default_factory=dict)
     """B's gain in mean pass@k for each k in the sides' ``passk``; empty without a compared
-    task, and in a report saved by 0.8.14 or older."""
+    task, and in a report saved by 0.8.15 or older."""
 
     significance: Significance | None
     """None without a compared task."""

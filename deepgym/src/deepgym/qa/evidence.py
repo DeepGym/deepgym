@@ -20,7 +20,7 @@ or starved machine can kill the verifier, lose its output or run its time out.""
 
 
 class _Unproven(RunResult):
-    """A judged 0 that is no evidence in QA. All but its verdict is as the run left it."""
+    """A judged run that is no evidence in QA. All but its verdict is as the run left it."""
 
     cause: str
     """What else than the gym can have caused it, in words."""
@@ -33,7 +33,7 @@ class _Unproven(RunResult):
 
 
 def as_evidence(result: RunResult, *, must_pass: bool = False) -> RunResult:
-    """Return *result*, without its verdict if its 0 may not be the gym's doing.
+    """Return *result*, without its verdict if its score may not be the gym's doing.
 
     In training these errors are the policy's judged 0, or breaking the sandbox would dodge
     the score. QA runs the gym's own answers and scripts of its own: no policy is there to

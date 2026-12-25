@@ -33,7 +33,7 @@ from deepgym.exceptions import (
     TimeoutError,
     VerifierError,
 )
-from deepgym.harbor.outcomes import grader_setup, setup_zero
+from deepgym.harbor.outcomes import failure_metrics, grader_setup, setup_zero
 from deepgym.harbor.reward_file import read_reward_command, reward_result
 from deepgym.harbor.snapshot import TESTS_DIR, Snapshot, check_snapshot_workdir, reset, take_over
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask, pack_files
@@ -237,9 +237,11 @@ def _run_tests(
     try:
         listing = backend.exec_trusted(read_reward_command(REWARD_DIR), timeout=60)
     except (TimeoutError, SandboxDiedError) as exc:  # what it left there (a huge file, say)
-        return _no_reward(f'{unreadable}: {exc}', tests)
-    if listing.exit_code != 0:
-        return _no_reward(f'{unreadable}: {listing.output}', tests)
+        return _no_reward(f'{unreadable}: {exc}', tests, exc)
+    if listing.exit_code != 0 or not listing.output.strip():
+        # It prints a file's name or "none", so if nothing came back the output was lost.
+        failure = SandboxError(listing.output or 'the command printed nothing')
+        return _no_reward(f'{unreadable}: {failure}', tests, failure)
     if listing.output.strip() == 'none':
         # A missing reward is a judged failure even when the external test script itself
         # used the reserved exit code 2.
@@ -253,16 +255,20 @@ def _run_tests(
     return ExecutionResult(verdict, stderr=tests.output, exit_code=tests.exit_code)
 
 
-def _no_reward(details: str, tests: ExecResult) -> ExecutionResult:
+def _no_reward(
+    details: str, tests: ExecResult, failure: Exception | None = None
+) -> ExecutionResult:
     """Return the judged 0 of *tests* that ran on the agent's submission and left no reward
-    to use: none, one that can't be read or isn't a score, or an abnormal end."""
+    to use: none, one that can't be read or isn't a score, or an abnormal end. *failure* is
+    what stopped DeepGym from reading it, which the metrics then name."""
+    failed = failure_metrics('reward', failure) if failure else {}
     return ExecutionResult(
         VerifierResult(
             score=0.0,
             passed=False,
             error_type='policy_sandbox_failure',
             details=details,
-            metrics={'tests_exit_code': tests.exit_code},
+            metrics={'tests_exit_code': tests.exit_code, **failed},
         ),
         stderr=tests.output,
         exit_code=1,

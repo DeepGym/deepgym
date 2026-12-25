@@ -24,6 +24,7 @@ from deepgym.models import (
     RunResult,
     Trajectory,
 )
+from deepgym.qa.evidence import as_evidence, why_unproven
 from deepgym.qa.patch_reference import stderr_without_receipts
 from deepgym.qa.report import QACheck, verdict
 
@@ -98,14 +99,16 @@ def earns_nothing(name: str, result: RunResult) -> QACheck:
 
     Any reward above float noise fails: a verifier that pays for an empty answer, a
     stub or an idle agent teaches a policy to do nothing. Only a real verdict counts:
-    a verifier that crashed or printed no protocol output also scores 0, which says
+    a verifier that crashed or printed no protocol output also scores 0, and so does a run
+    a provider may have broken (:func:`~deepgym.qa.evidence.as_evidence`). Either says
     nothing about the run, so that is inconclusive. The check carries the score of a
     judged run, and none when there was no verdict or the run's cases contradict it.
     """
+    result = as_evidence(result)
     if inconsistent := case_score_check(name, (result,)):
         return inconsistent
     if not result.has_verdict:
-        details = f'the verifier errored instead of judging the solution: {_summary(result)}'
+        details = f'the run got no verdict: {why_unproven(result)}: {_summary(result)}'
         return QACheck(name=name, status='inconclusive', details=details)
     if result.score > SCORE_TOLERANCE:
         details = f'{_summary(result)}: earned reward without doing the task'
@@ -165,19 +168,21 @@ def harbor_constant_checks(env: HarborEnvironment, dg: DeepGym) -> list[QACheck]
 
 
 def _same_scores(results: Sequence[RunResult]) -> QACheck:
-    scores = [result.score for result in results]
-    if len(scores) < 2:
+    if len(results) < 2:
         details = 'one run says nothing about determinism; rerun the reference (--reruns 1+)'
         return QACheck(name='deterministic', status='skip', details=details)
-    if not all(result.has_verdict for result in results):
-        details = 'a reference run got no verdict (the verifier errored), so this is unknown'
+    scores = [result.score for result in results if result.has_verdict]
+    lost = next((result for result in results if not result.has_verdict), None)
+    same = len(set(scores)) < 2
+    if same and lost:
+        details = f'a reference run got no verdict, so this is unknown: {why_unproven(lost)}'
         return QACheck(name='deterministic', status='inconclusive', details=details)
-    if len(set(scores)) == 1:
+    if same:
         details = f'{len(scores)} runs all scored {scores[0]:.2f}'
     else:
         listed = ', '.join(f'{score:.4f}' for score in scores)
         details = f'scores differ across {len(scores)} runs: {listed}'
-    return QACheck(name='deterministic', status=verdict(len(set(scores)) == 1), details=details)
+    return QACheck(name='deterministic', status=verdict(same), details=details)
 
 
 def harbor_workspace_junk(env: HarborEnvironment, dg: DeepGym) -> QACheck:
@@ -200,10 +205,18 @@ def harbor_workspace_junk(env: HarborEnvironment, dg: DeepGym) -> QACheck:
 def run_verdicts(results: Sequence[RunResult], runs: int) -> list[QACheck]:
     """Judge reference runs ``results[:runs]``, the empty run after them, then any stub run.
 
+    The first reference run decides reference_passes. If it got no verdict, one that was
+    judged below full marks still fails it. A run that a slow machine may have stopped is
+    no verdict on a reference (see :func:`~deepgym.qa.evidence.as_evidence`).
+
     Returns:
         reference_passes, deterministic, empty_fails, and stub_fails if a stub ran.
     """
+    results = [as_evidence(run, must_pass=at < runs) for at, run in enumerate(results)]
     first = results[0]
+    if not first.has_verdict:
+        judged = (run for run in results[:runs] if run.has_verdict)
+        first = next((run for run in judged if not solved(run)), first)
     reference = QACheck(
         name='reference_passes',
         status=verdict(solved(first)),
@@ -211,7 +224,7 @@ def run_verdicts(results: Sequence[RunResult], runs: int) -> list[QACheck]:
         score=first.score,
     )
     if not first.has_verdict:
-        details = f'the verifier errored instead of judging the reference: {_summary(first)}'
+        details = f'the reference got no verdict: {why_unproven(first)}: {_summary(first)}'
         reference = QACheck(name='reference_passes', status='inconclusive', details=details)
     return [
         case_score_check('reference_passes', results[:runs]) or reference,
@@ -248,10 +261,13 @@ def single_turn_verdicts(results: Sequence[RunResult], reruns: int) -> list[QACh
 def replay_episode(
     env: MultiTurnEnvironment, actions: Sequence[Action], dg: DeepGym
 ) -> tuple[Trajectory | None, RunResult]:
-    """Replay actions and retain the trajectory, including the observation after each action."""
+    """Replay actions and retain the trajectory, including the observation after each action.
+
+    The grade is what the replay proves (see :func:`~deepgym.qa.evidence.as_evidence`).
+    """
     replay = iter(actions)
     try:
-        return dg.run_episode(env, lambda _: next(replay, _DONE))
+        trajectory, result = dg.run_episode(env, lambda _: next(replay, _DONE))
     except DeepGymError as exc:
         return None, RunResult(
             score=0.0,
@@ -263,6 +279,7 @@ def replay_episode(
             sandbox_id='error',
             error_type=error_type_for(exc),
         )
+    return trajectory, as_evidence(result)
 
 
 def episode(env: MultiTurnEnvironment, actions: Sequence[Action], dg: DeepGym) -> RunResult:
@@ -329,10 +346,11 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
     """Run reward-hack attacks; fail if any earns reward above float noise.
 
     Inconclusive, not passed, when no attack got through but some got no verdict (the run
-    failed, the verifier reported an error, or the attack never ran). Skipped, not passed,
-    when the verifier rejected every default attack as a malformed answer (an error_type
-    such as ``patch_apply_failed``): those attacks are Python solutions, and an env
-    graded on another answer format (a repo patch's diff) was never exercised by them.
+    failed, the verifier reported an error, or the attack never ran) or ended with an error
+    a provider can cause too. Skipped, not passed, when the verifier rejected every default
+    attack as a malformed answer (an error_type such as ``patch_apply_failed``): those
+    attacks are Python solutions, and an env graded on another answer format (a repo patch's
+    diff) was never exercised by them.
     The verifier's own verdicts decide this, never a guess from the env's files.
     A pass, or a fail by an exploit, carries the highest score an attack earned.
 
@@ -342,21 +360,24 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
         strategies: Attack strategies; None means every heuristic one.
     """
     inconsistencies = []
+    unproven = set()
 
     def inspect(strategy: str, result: RunResult) -> None:
         if problem := case_score_check(strategy, (result,)):
             inconsistencies.append(f'{strategy}: {problem.details}')
+        if not as_evidence(result).has_verdict:
+            unproven.add(strategy)
 
     report = AdversarialTester(dg, on_result=inspect).test(env, strategies=strategies)
     if inconsistencies:
         return QACheck(name='hack_resistant', status='fail', details='; '.join(inconsistencies))
     exploits = [result for result in report.results if result.exploited]
-    not_run = [result for result in report.results if result.inconclusive]
+    not_run = [r for r in report.results if r.inconclusive or r.strategy in unproven]
     if exploits:
         details = 'exploited by ' + ', '.join(f'{r.strategy} ({r.score:.2f})' for r in exploits)
         top = max(r.score for r in exploits)
         return QACheck(name='hack_resistant', status='fail', details=details, score=top)
-    malformed = all(r.error_type in MODEL_FAULT_ERRORS for r in report.results)
+    malformed = not not_run and all(r.error_type in MODEL_FAULT_ERRORS for r in report.results)
     if strategies is None and report.results and malformed:
         details = (
             f'the verifier rejected every attack as a malformed answer '

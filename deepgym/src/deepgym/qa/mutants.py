@@ -50,6 +50,7 @@ from deepgym.models import Environment, RunResult
 from deepgym.qa.artifact_edits import Member, applied, trade
 from deepgym.qa.checks import _summary, case_score_check, solved
 from deepgym.qa.equivalent import EQUIVALENT_FILE, equivalent_marks, mark_notes
+from deepgym.qa.evidence import as_evidence, error_names
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
 from deepgym.sandboxes import PROVIDERS, sandbox_class
 from deepgym.verifier_template import is_main_guard
@@ -596,13 +597,16 @@ def mutation_check(
     if isinstance(runner, QACheck):
         return runner
     sources = [reference, *(mutant.source for mutant in found)]
-    graded = runner.run_batch(env, sources, max_parallel=MUTATION_WORKERS).results
+    runs = runner.run_batch(env, sources, max_parallel=MUTATION_WORKERS).results
+    graded = [as_evidence(run) for run in runs]
     if inconsistent := case_score_check(MUTANTS_CHECK, graded):
         return inconsistent
     control, *results = graded
     if not (control.has_verdict and solved(control)):
+        error = '' if control.has_verdict else f' ({error_names([control])})'
         details = (
-            f'the reference does not score full marks in a confined run: {_summary(control)}; '
+            f'the reference does not score full marks in a confined run{error}: '
+            f'{_summary(control)}; '
             'the verifier may depend on something the run cannot reach (writes outside its '
             'temp directory, the network, new processes on macOS), so mutants of it cannot be '
             'judged'
@@ -624,7 +628,10 @@ def mutation_check(
     stale = [m for m, lived in verdicts if not lived and m.id in marks]
     parts += mark_notes(marks, found, marked, stale)
     if unjudged:
-        parts.append(f'{unjudged} got no verdict (verifier error)')
+        named = '; '.join(
+            f'{m.label} ({error_names([r])})' for m, r in zip(found, results) if not r.has_verdict
+        )
+        parts.append(f'{unjudged} got no verdict: {named}')
     # Marks can excuse every mutant with a verdict; then none of them tested the verifier.
     status = 'fail' if survivors else 'inconclusive' if unjudged or not judged else 'pass'
     return QACheck(name=MUTANTS_CHECK, status=status, details='; '.join(parts))

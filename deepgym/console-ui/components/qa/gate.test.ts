@@ -246,6 +246,15 @@ test("a verdict's reason is how the checks ended, what the gate is missing, or w
   ]);
   expect(gateReason(twice)).toBe('needs a desktop; needs an agent');
 
+  // Nothing could run: the controls are one of several checks that could not decide, so none of them
+  // is the reason, and the line stays a line however many controls the gym has.
+  const lost = report('lost', [
+    check('reference_passes', 'inconclusive', 'no score (the sandbox failed)'),
+    check('hack_resistant', 'skip', 'the attacks are Python solutions'),
+    check('controls', 'inconclusive', 'must_pass/a.sh: 4 of 4 runs not counted; must_fail/b.sh: 4 of 4'),
+  ]);
+  expect(gateReason(lost)).toBe('0 of 3 checks passed, 2 inconclusive, 1 skipped');
+
   // A failure outranks a control that could not decide: the reason is how the checks ended.
   const failed = report('failed', [
     check('reference_passes', 'fail', 'score 0.00'),

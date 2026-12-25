@@ -147,6 +147,16 @@ def test_the_words_for_a_failure_name_where_it_came_from(raised: DeepGymError, n
     assert named in no_verdict_reason(error_type_for(raised))
 
 
+def test_a_verifier_out_of_time_is_told_from_one_that_failed() -> None:
+    late = VerifierError('The verifier timed out before it read the work')
+    late.__cause__ = SandboxTimeoutError('Command exceeded 30s timeout')
+
+    assert "before it was seen to read the agent's answer" in no_verdict_reason(
+        error_type_for(late)
+    )
+    assert 'time' not in NO_VERDICT_REASONS['verifier_error']
+
+
 def test_every_termination_reason_has_words_that_claim_no_grade() -> None:
     assert TERMINATION_WORDS.keys() == set(get_args(TerminationReason))
     for words in TERMINATION_WORDS.values():

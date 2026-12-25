@@ -382,7 +382,7 @@ class _RefusedError(Exception):
         # It timed out before it printed the consulted mark: it never read the policy's output.
         (
             lambda mark: SandboxTimeoutError('exceeded 30s', f'\n{mark}:start\nloading fixtures'),
-            'verifier_error',
+            'timeout',
         ),
         # Nothing it printed came back, so nothing shows it hadn't read the policy's output.
         (lambda mark: SandboxTimeoutError('exceeded 30s'), 'policy_sandbox_failure'),

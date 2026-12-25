@@ -7,10 +7,10 @@ import { LoadError } from '@/components/ui/not-loaded';
 import { QAStatusBadge } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
 import { timeAgo } from '@/lib/format';
-import type { QAReport } from '@/lib/types';
+import type { EnvironmentDetail, QAReport } from '@/lib/types';
 
 interface QATabProps {
-  id: string;
+  env: EnvironmentDetail;
   /** Null without a report; undefined while loading or after it failed. */
   report: QAReport | null | undefined;
   /** Why the QA reports could not be loaded. */
@@ -18,18 +18,27 @@ interface QATabProps {
 }
 
 /**
+ * The command that checks `env`, with the mode it needs where the default, this machine, cannot run
+ * it. E2B builds a Harbor task's image. Daytona has a computer-use gym's desktop, Linux or Windows.
+ */
+function qaCommand({ id, kind, tags }: EnvironmentDetail): string {
+  if (tags.includes('harbor')) return `deepgym qa ${id} --mode e2b`;
+  return kind === 'computer-use' ? `deepgym qa ${id} --mode daytona` : `deepgym qa ${id}`;
+}
+
+/**
  * The QA gate tab: the newest report's verdict in one line, its gate rows, and the way to the
  * report's own page with every check; or the one command that writes a report.
  */
-export function QATab({ id, report, error }: QATabProps) {
+export function QATab({ env, report, error }: QATabProps) {
   if (error) return <LoadError what="QA reports" error={error} />;
   if (report === undefined) return <Loading label="Loading the QA report" />;
   if (report === null) {
     return (
       <EmptyState title="Not checked yet.">
         <span>
-          Run <code className="font-mono text-text-primary">deepgym qa {id}</code> to check that its reference
-          passes and empty and shortcut answers score nothing.
+          Run <code className="font-mono text-text-primary">{qaCommand(env)}</code> to check that its
+          reference passes and empty and shortcut answers score nothing.
         </span>
       </EmptyState>
     );

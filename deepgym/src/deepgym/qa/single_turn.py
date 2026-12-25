@@ -48,16 +48,8 @@ def single_turn_checks(
         unchanged_fails for a diff.
         Without a reference, only reference_passes (failed) and empty_fails.
     """
-    checks, _ = single_turn_checks_with_empty(env, reference, dg, reruns)
+    checks, _ = single_turn_checks_with_results(env, reference, dg, reruns)
     return checks
-
-
-def single_turn_checks_with_empty(
-    env: Environment, reference: str | None, dg: DeepGym, reruns: int
-) -> tuple[list[QACheck], RunResult]:
-    """Return the checks and the actual empty run used for empty_fails."""
-    checks, results = single_turn_checks_with_results(env, reference, dg, reruns)
-    return checks, results[1 + reruns] if reference is not None else results[0]
 
 
 def single_turn_checks_with_results(

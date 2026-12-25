@@ -39,8 +39,8 @@ def test_builder_rejects_agent_approval(tmp_path: Path) -> None:
         ('0.5 if edited else 0.0', None, 'fail', 'deepgym_unrelated_edit', 'score 0.50'),
         ('0.5 if not edited else 0.0', None, 'fail', 'deepgym_baseline', 'score 0.50'),
         ('0.0', 'patch_apply_failed', 'inconclusive', 'deepgym_baseline', 'patch_apply_failed'),
-        # The partial-hunk must_fail runs also get no verdict, which fails native controls.
-        ('0.0', 'timeout', 'fail', 'deepgym_unrelated_edit', 'timeout'),
+        # The partial-hunk must_fail runs get no verdict either.
+        ('0.0', 'timeout', 'inconclusive', 'deepgym_unrelated_edit', 'timeout'),
     ],
     ids=[
         'graded-zero',

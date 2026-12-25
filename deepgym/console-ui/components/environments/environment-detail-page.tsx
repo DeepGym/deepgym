@@ -139,7 +139,7 @@ export function EnvironmentDetailPage() {
             stepLimit={env.max_steps}
           />
         )}
-        {tab.value === 'qa' && <QATab id={env.id} report={report} error={qa.error} />}
+        {tab.value === 'qa' && <QATab env={env} report={report} error={qa.error} />}
         {tab.value === 'files' && <FilesTab env={env} />}
       </div>
     </>

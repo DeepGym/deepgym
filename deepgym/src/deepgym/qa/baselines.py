@@ -49,6 +49,12 @@ def _missing_solution(run: RunResult) -> bool:
     )
 
 
+def fault_kind(run: RunResult) -> str | None:
+    """*run*'s error type, with a hang named like a crash. A program can do both, and its run
+    is then named after the first: only the cases tell which fault is still there."""
+    return 'solution_error' if run.error_type == 'solution_timeout' else run.error_type
+
+
 STARTING_RUNS = 8
 """How often the starting state is graded, and how many replays it takes to settle one
 whose output varies.
@@ -134,7 +140,7 @@ def graded_difference(starting: RunResult, result: RunResult) -> bool | None:
             if result.error_type is None and _observed(result):
                 return True
             return None
-        if result.error_type not in (None, starting.error_type) or not _observed(starting):
+        if fault_kind(result) not in (None, fault_kind(starting)) or not _observed(starting):
             return None
 
     before, after = starting.reward_components or {}, result.reward_components or {}
@@ -157,9 +163,10 @@ def graded_difference(starting: RunResult, result: RunResult) -> bool | None:
 def _starting_grade(runs: Sequence[RunResult]) -> RunResult | None:
     """Return the first of *runs* as the starting grade, or None if another does not bear it out.
 
-    The error type, score, reward components, tests' exit status and list of cases must
-    repeat in every run. What a case shows may change: a bug can be output that differs
-    from run to run. Each such outcome is kept in :attr:`StartingGrade.varied`.
+    The error type (see :func:`fault_kind`), score, reward components, tests' exit status
+    and list of cases must repeat in every run. What a case shows may change: a bug can be
+    output that differs from run to run. Each such outcome is kept in
+    :attr:`StartingGrade.varied`.
     """
     first, *repeats = runs
     varied: dict[tuple, CaseResult] = {}
@@ -169,7 +176,7 @@ def _starting_grade(runs: Sequence[RunResult]) -> RunResult | None:
             return None
         if not differs:
             continue
-        if first.error_type != repeat.error_type or _totals_differ(first, repeat):
+        if fault_kind(first) != fault_kind(repeat) or _totals_differ(first, repeat):
             return None
         pairs = zip(_rows(first.cases or ()), _rows(repeat.cases or ()), strict=True)
         changed = {b for a, b in pairs if _row_differs(a, b)}

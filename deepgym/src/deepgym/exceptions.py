@@ -176,8 +176,13 @@ class NoVerdictError(DeepGymError):
 
 
 def error_type_for(exc: BaseException) -> str:
-    """Name the failure for a zero-score result."""
-    if isinstance(exc, TimeoutError):
+    """Name the failure for a zero-score result.
+
+    A :class:`VerifierError` over a :class:`TimeoutError` is a ``timeout`` too: a slow
+    sandbox runs a verifier's time out as well, so that is no error of the verifier's own.
+    """
+    late = exc.__cause__ if isinstance(exc, VerifierError) else exc
+    if isinstance(late, TimeoutError):
         return 'timeout'
     if isinstance(exc, InvalidScoreError):
         return 'invalid_score'

@@ -391,6 +391,7 @@ def test_a_judge_that_dies_after_the_solution_ran_is_its_judged_zero(executor) -
 
     after = run('after').verifier_result
     assert (after.score, after.error_type) == (0.0, 'solution_error')
+    assert after.metrics is not None and after.metrics['verifier_exit_code'] in (-9, 137)
     with pytest.raises(VerifierError):
         run('before')
 

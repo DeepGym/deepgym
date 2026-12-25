@@ -82,8 +82,8 @@ NO_VERDICT_REASONS: dict[str, str] = {
         'could not confirm they were done, so the verifier did not run.'
     ),
     'verifier_error': (
-        "The verifier crashed, timed out before it read the agent's answer, could not be "
-        'uploaded, or printed no valid verdict, so it judged nothing.'
+        'The verifier crashed, could not be uploaded, or printed no valid verdict, so it '
+        'judged nothing.'
     ),
     'incompatible_task': (
         "The task can't run on the backend or with the agent it was given (a desktop task on a "

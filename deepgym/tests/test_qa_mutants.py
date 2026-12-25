@@ -189,7 +189,8 @@ def test_mutants_the_verifier_errors_on_are_inconclusive(local_dg: DeepGym) -> N
     check = mutation_check(env, 'def f(x):\n    return x + 1\n', local_dg)
 
     assert check.status == 'inconclusive'
-    assert check.details == 'mutation score 0/0 of 4 mutants; 4 got no verdict (verifier error)'
+    assert check.details.startswith('mutation score 0/0 of 4 mutants; 4 got no verdict: line 2')
+    assert check.details.count('] (runtime_error)') == 4  # each one named, with its error
 
 
 @needs_sandbox
@@ -220,7 +221,8 @@ def test_a_mutant_without_a_verdict_never_counts_as_surviving(local_dg: DeepGym)
     check = mutation_check(env, 'def f(x):\n    return x + 1\n', local_dg)
 
     assert check.status == 'inconclusive'
-    assert check.details == 'mutation score 0/0 of 4 mutants; 4 got no verdict (verifier error)'
+    assert check.details.startswith('mutation score 0/0 of 4 mutants; 4 got no verdict: line 2')
+    assert check.details.count('] (runtime_error)') == 4  # each one named, with its error
 
 
 @needs_sandbox
@@ -236,7 +238,7 @@ def test_a_reference_without_a_verdict_is_given_no_score(local_dg: DeepGym) -> N
 
     assert check.status == 'inconclusive'
     assert check.details.startswith(
-        'the reference does not score full marks in a confined run: no score;'
+        'the reference does not score full marks in a confined run (runtime_error): no score;'
     )
 
 

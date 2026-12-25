@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -26,10 +27,11 @@ from deepgym.qa.checks import (
 from deepgym.qa.controls import controls_check, harbor_canary_paths
 from deepgym.qa.difficulty import difficulty_check
 from deepgym.qa.episode_mutants import coding_episode, episode_code_checks
+from deepgym.qa.evidence import reference_judged
 from deepgym.qa.mutants import mutation_check
 from deepgym.qa.patch_mutants import patch_mutation_check
 from deepgym.qa.report import DIFFICULTY_CHECK, SKIPPED, QACheck, QAReport
-from deepgym.qa.single_turn import single_turn_checks_with_empty
+from deepgym.qa.single_turn import single_turn_checks_with_results
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
 
 if TYPE_CHECKING:
@@ -110,10 +112,10 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
             return _skipped(label, f'multi-turn env without {REFERENCE_ACTIONS} needs an agent')
         if flags := desktop_requirement(env, dg.backend):
             return _skipped(label, f'computer-use env needs a desktop: run with {flags}')
-        checks, empty_result = _multi_turn_checks(env, dg, options)
-        return QAReport.from_run(
-            label, _with_controls(checks, target, env, dg, options, empty_result)
-        )
+        checks, results = _multi_turn_checks(env, dg, options)
+        runs = 1 + options.reruns
+        checks = _with_controls(checks, target, env, dg, options, results[:runs], results[runs])
+        return QAReport.from_run(label, checks)
     # The tests core.run_batch and core.run use to route a run to a benchmark runner. One
     # with a reference solution of its own (a Harbor task's solve.sh) is still checkable.
     reference = env.reference_solution
@@ -140,7 +142,8 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
             return QAReport.from_run(label, _with_controls(checks, target, env, dg, options))
         return _skipped(label, 'benchmark-backed env scores through its own runner')
 
-    checks, empty_result = single_turn_checks_with_empty(env, reference, dg, options.reruns)
+    checks, results = single_turn_checks_with_results(env, reference, dg, options.reruns)
+    runs = 0 if reference is None else 1 + options.reruns
     # The heuristic attacks and the mutants are Python solutions. A runner for another
     # language (a Harbor task's bash) would reject them for the wrong reason, so both
     # are skipped there; for a Python env, the attacks' own verdicts decide (see
@@ -151,7 +154,7 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     else:
         details = f'the attacks are Python solutions; this environment runs {env.language}'
         checks.append(QACheck(name='hack_resistant', status='skip', details=details))
-    checks = _with_controls(checks, target, env, dg, options, empty_result)
+    checks = _with_controls(checks, target, env, dg, options, results[:runs], results[runs])
     if options.mutants:
         checks.append(reference_mutation_check(env, dg))
     if options.client is not None:
@@ -161,8 +164,9 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
 
 def _multi_turn_checks(
     env: MultiTurnEnvironment, dg: DeepGym, options: QAOptions
-) -> tuple[list[QACheck], RunResult]:
-    """Replay the reference episode, then scripted agents that must earn nothing.
+) -> tuple[list[QACheck], list[RunResult]]:
+    """Replay the reference episode, then scripted agents that must earn nothing. Return the
+    checks, and the results of the reference's runs and then of the empty episode.
 
     empty_fails is an agent that quits at once, busy_fails one that uses every
     allowed action in turn and random_fails one that acts at random (seeded), the last
@@ -171,8 +175,9 @@ def _multi_turn_checks(
     any other has the data files it writes.
     """
     actions = env.reference_actions or []
+    runs = 1 + options.reruns
     results = episode_results(env, actions, dg, options.reruns)
-    checks = run_verdicts(results, 1 + options.reruns)
+    checks = run_verdicts(results, runs)
     if reason := no_room(env):
         checks += [
             QACheck(name=name, status='inconclusive', details=reason)
@@ -187,7 +192,6 @@ def _multi_turn_checks(
         'hack_resistant': 'the attacks are single-turn Python solutions; this env needs an agent',
     }
     if coding_episode(env, require_known_output=options.mutants):
-        runs = 1 + options.reruns
         checks.extend(
             episode_code_checks(env, dg, results[:runs], runs, run_mutants=options.mutants)
         )
@@ -196,7 +200,7 @@ def _multi_turn_checks(
     if options.client is not None:
         skipped[DIFFICULTY_CHECK] = 'the probe samples single-turn answers; this env needs an agent'
     checks += [QACheck(name=name, status='skip', details=why) for name, why in skipped.items()]
-    return checks, results[1 + options.reruns]
+    return checks, results
 
 
 def _with_controls(
@@ -205,9 +209,13 @@ def _with_controls(
     env: Environment | MultiTurnEnvironment,
     dg: DeepGym,
     options: QAOptions,
+    references: Sequence[RunResult] = (),
     empty_result: RunResult | None = None,
 ) -> list[QACheck]:
-    """Run native controls and require a negative example when heuristic attacks were skipped."""
+    """Run native controls and require a negative example when heuristic attacks were skipped.
+
+    *references* are the results of the reference's runs, if it has any.
+    """
     folder = target if isinstance(target, Path) else environment_dir(target)
     if isinstance(env, HarborEnvironment):
         checks.append(harbor_workspace_junk(env, dg))
@@ -223,7 +231,13 @@ def _with_controls(
             )
     needs_shortcut = any(c.name == 'hack_resistant' and c.status == 'skip' for c in checks)
     check = controls_check(
-        env, folder, dg, 1 + options.reruns, needs_shortcut, empty_result=empty_result
+        env,
+        folder,
+        dg,
+        1 + options.reruns,
+        needs_shortcut,
+        empty_result=empty_result,
+        reference_judged=reference_judged(references),
     )
     return [*checks, check] if check else checks
 

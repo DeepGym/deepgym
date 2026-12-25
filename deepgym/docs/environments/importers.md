@@ -291,17 +291,18 @@ finishes without a reward or with one that can't be read or isn't a valid score 
 number, NaN, outside 0 to 1, too large for a float, nested too deep to read), gives a
 judged zero with `error_type='policy_sandbox_failure'`. So does, once `test.sh` has
 started on the submission (whose code it may run as root), a sandbox that dies, a reward
-read that fails or times out (on a huge file the tests left, say), and a test run that ends
-with any exit code but 0, 1 and 2, whatever reward it wrote: the agent's code can end it so
-(pytest exits 3 to 5 on an internal error, a usage error or no tests collected). Before
-restoring an archive, DeepGym checks on the clean grader that `test.sh` can start:
+read that fails, times out (on a huge file the tests left, say) or brings nothing back,
+and a test run that ends with any exit code but 0, 1 and 2, whatever reward it wrote: the
+agent's code can end it so (pytest exits 3 to 5 on an internal error, a usage error or no
+tests collected). Before restoring an archive, DeepGym checks on the clean grader that
+`test.sh` can start:
 a file holding only its `#!` line runs from `/tests` as `test.sh` will, with the very
 variables `test.sh` gets (so a program only on a PATH entry in the work directory, which
 `test.sh` doesn't get, is missing), and must exit 0. An empty script exits 0 under every
 usual interpreter. When the task's verifier has no network, the check runs in the same
 offline network namespace as `test.sh`, so a namespace that fails there is caught too. If
-the check fails or runs past 60 seconds, the task is broken and the run has no verdict.
-If it can start there, a
+the check fails (`verifier_error`) or runs past 60 seconds (`timeout`), the run has no
+verdict: the task is broken or, for a timeout, the machine too slow. If it can start there, a
 later failure to start (the submission took away a program in the work directory) is the
 agent's doing, a judged zero by its exit code. If `test.sh` exceeds its time
 limit, the submission receives zero with `error_type='solution_timeout'`. When the tests

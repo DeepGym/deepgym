@@ -254,7 +254,7 @@ class DeepGym:
                 try:
                     from deepgym.sandboxes.e2b.desktop import E2BDesktop
                 except ImportError as exc:
-                    raise DeepGymError(
+                    raise SandboxError(
                         "E2B desktops need pip install 'deepgym[e2b-desktop]'"
                     ) from exc
                 desktop = E2BDesktop(env.timeout_per_step, env.setup_timeout)

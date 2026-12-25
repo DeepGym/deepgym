@@ -12,11 +12,14 @@ import pytest
 
 from deepgym import DeepGym
 from deepgym.cli import main
-from deepgym.models import Action, MultiTurnEnvironment, RunResult
+from deepgym.factory.scaffold import scaffold
+from deepgym.models import Action, CaseResult, MultiTurnEnvironment, RunResult
 from deepgym.qa.checks import episode
+from deepgym.registry import load_environment_dir
 from deepgym.screen import ScreenAttempt, Task
 from deepgym.screen_batch import Spend
 from deepgym.screen_start import StartState, grade_start_state
+from tests.test_qa_slow_machine import give_calls_a_second
 from tests.test_screen_batch import WAIT, closing, recorded, screen
 
 FAILED = 'the verifier failed on the untouched start state'
@@ -71,7 +74,12 @@ CLI_ONLY = MultiTurnEnvironment(
 
 
 def _graded(
-    score: float = 0.0, *, error_type: str | None = None, exit_code: int = 0, output: str = 'why'
+    score: float = 0.0,
+    *,
+    error_type: str | None = None,
+    exit_code: int = 0,
+    output: str = 'why',
+    cases: list[CaseResult] | None = None,
 ) -> RunResult:
     return RunResult(
         score=score,
@@ -82,6 +90,7 @@ def _graded(
         execution_time_ms=1.0,
         sandbox_id='box',
         error_type=error_type,
+        cases=cases,
     )
 
 
@@ -94,6 +103,8 @@ def _graded(
         (_graded(error_type='invalid_patch'), None),
         (_graded(1.0), SOLVED),
         (_graded(error_type='solution_timeout'), f'{UNFINISHED}: why'),
+        # One call of the untouched code hung, and the verifier finished: it graded each case.
+        (_graded(error_type='solution_timeout', cases=[CaseResult(id='a', passed=False)]), None),
         (_graded(error_type='timeout', exit_code=1), f'{UNFINISHED}: why'),
         (_graded(error_type='runtime_error', exit_code=1), f'{FAILED}: runtime_error: why'),
         (_graded(exit_code=2), f'{FAILED}: verifier_error: why'),
@@ -242,6 +253,20 @@ def test_a_session_verifier_out_of_time_on_the_start_state_did_not_finish(
 
     assert (state.score, state.error_type) == (None, 'timeout')
     assert state.stopped == f'{UNFINISHED}: {state.details}'
+
+
+def test_a_start_state_whose_code_hangs_on_one_input_is_screened(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    gym = scaffold('gym', 'multi-turn', tmp_path)
+    give_calls_a_second(gym)
+    shipped = (gym / 'amounts.py').read_text(encoding='utf-8')
+    hangs = "while amount == '42':\n        pass\n    return int("
+    (gym / 'amounts.py').write_text(shipped.replace('return int(', hangs), encoding='utf-8')
+
+    state = grade_start_state(local_dg, load_environment_dir(gym))
+
+    assert (state.score, state.error_type, state.stopped) == (0.0, 'solution_timeout', None)
 
 
 def _no_attempt(env: Task, model: str, number: int) -> ScreenAttempt:

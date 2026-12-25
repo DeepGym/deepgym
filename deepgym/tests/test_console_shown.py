@@ -6,8 +6,8 @@ from contextlib import closing
 
 import pytest
 
-from deepgym.console.shown import HIDDEN_ERRORS, SHOWN_ERROR_SQL, ui_shows, ui_shows_result
-from deepgym.models import MODEL_FAULT_ERRORS, is_verdict
+from deepgym.console.shown import SHOWN_ERROR_SQL, ui_shows, ui_shows_result
+from deepgym.models import AMBIGUOUS_FAULT_ERRORS, MODEL_FAULT_ERRORS, is_verdict
 from tests.error_type_scan import written_error_types
 from tests.trace_samples import graded_trace, unjudged_trace
 
@@ -37,7 +37,7 @@ def test_the_stores_leave_out_the_error_types_python_leaves_out(error_type: str 
         conn.execute('INSERT INTO runs VALUES (?)', (error_type,))
         kept = conn.execute(f'SELECT COUNT(*) FROM runs WHERE {SHOWN_ERROR_SQL}').fetchone()[0]
 
-    assert kept == (error_type not in HIDDEN_ERRORS)
+    assert kept == (error_type not in AMBIGUOUS_FAULT_ERRORS)
 
 
 def test_a_trace_is_shown_once_graded_with_a_verdict() -> None:

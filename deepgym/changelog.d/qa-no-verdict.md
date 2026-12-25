@@ -1,0 +1,5 @@
+### Fixed
+
+- `deepgym qa` no longer fails a gym that could not run. A `must_pass` or `must_fail` control whose run got no verdict, as when local mode can't build a Harbor task's image, counted as wrong and failed the gym. It now leaves the `controls` check inconclusive, as a run without a verdict does in every other check, so the command exits 2, not 1. A verdict that goes against a control still fails it, and the message counts only the runs that were judged wrong, as in `1 of 4 runs wrong (3 not counted)`. With `--mutants`, wrong versions of a data file are no longer counted as caught when the reference itself got no verdict.
+- Saved QA reports stay as they are. If a gym reads failed and its `controls` check says `got no verdict`, check it again, in a mode that can run it.
+- In the DeepGym UI, the QA tab of a gym that is not checked yet names the mode it needs: `--mode e2b` for a Harbor task and `--mode daytona` for a computer-use gym. When several checks of a report could not decide, the line above them says how many, where it repeated the details of every control.

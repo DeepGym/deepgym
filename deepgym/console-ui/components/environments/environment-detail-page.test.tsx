@@ -123,7 +123,7 @@ test('a computer-use environment lists every task, its actions and its reference
   serve();
   await render(<EnvironmentDetailPage />);
   await settle();
-  expect(panel()).toContain('deepgym qa signup_form');
+  expect(panel()).toContain('deepgym qa signup_form --mode daytona');
 });
 
 test('a failed registry list is an error on the runs tab and the overview, never an endless load', async () => {

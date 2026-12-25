@@ -137,6 +137,17 @@ def test_a_replay_that_got_no_verdict_proves_nothing(
     )
 
 
+def test_a_mutant_that_lost_its_sandbox_is_no_kill(tmp_path: Path, local_dg: DeepGym) -> None:
+    lost = "None if 'A' in report else 'policy_sandbox_failure'"
+    gym = _ledger(tmp_path, _SOUND, _write(_TOTALS), error_type=lost)
+
+    assert _mutants_killed(gym, local_dg) == (
+        'inconclusive',
+        '4/5 data mutants killed; inconclusive: '
+        'report.json, drop A (error_type=policy_sandbox_failure, exit=1, truncated=False)',
+    )
+
+
 @pytest.mark.parametrize(
     ('check', 'outcome'),
     [
@@ -225,15 +236,23 @@ def test_a_reference_with_no_value_to_change_is_skipped_and_names_the_file(
     )
 
 
+@pytest.mark.parametrize(
+    ('check', 'error_type', 'reason'),
+    [
+        ('False', 'None', 'Reference did not solve'),
+        # Full marks beside a sandbox failure are no grade.
+        (_SOUND, "'sandbox_error' if passed else None", 'Reference got no verdict'),
+    ],
+)
 def test_data_mutants_prove_nothing_when_the_reference_does_not_solve(
-    tmp_path: Path, local_dg: DeepGym
+    tmp_path: Path, local_dg: DeepGym, check: str, error_type: str, reason: str
 ) -> None:
-    unsolvable = _ledger(tmp_path, 'False', _write(_TOTALS))
+    unsolvable = _ledger(tmp_path, check, _write(_TOTALS), error_type=error_type)
 
     report = run_qa(unsolvable, local_dg, QAOptions(reruns=0, mutants=True))
 
     (mutants,) = (check for check in report.checks if check.name == 'mutants_killed')
-    assert (mutants.status, mutants.details) == ('inconclusive', 'Reference did not solve')
+    assert (mutants.status, mutants.details) == ('inconclusive', reason)
 
 
 def test_a_mutant_scored_against_its_own_cases_fails_the_check(

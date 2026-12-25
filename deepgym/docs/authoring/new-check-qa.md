@@ -85,8 +85,8 @@ checks the output: protocol JSON, a `cases` list on the reference run and a reas
 every failed case. It also checks that the verifier ran the reference, and for a
 `reference_solution.diff` that a diff that changes nothing earns nothing (see
 [the QA gate](qa-gate.md)). It exits 0, 1 if a check failed, or 2 if one is inconclusive
-(say, the verifier crashed on the empty solution). `--mode` picks where it runs, as for
-`qa`.
+(say, the verifier crashed on the empty solution, or the sandbox could not start). A
+verifier that raises on every run fails. `--mode` picks where it runs, as for `qa`.
 
 ```
 ok    files                task, verifier, reference and metadata

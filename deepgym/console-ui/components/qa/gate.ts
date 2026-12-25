@@ -158,8 +158,10 @@ export function gateReason(report: QAReport): string {
     return reasons.join('; ') || NO_CHECK_RAN;
   }
   if (gateVerdict(report) !== report.status) return `no shortcut check ran (${checkCounts(report)})`;
-  // With the attacks skipped and no control that must earn nothing, the controls check says so.
-  const controls = report.checks.find((check) => check.name === CONTROLS && check.status === 'inconclusive');
+  // With the attacks skipped and no control that must earn nothing, the controls check says so. Its
+  // details are the reason only while no other check is undecided too, as when nothing could run.
+  const [undecided, ...others] = report.checks.filter((check) => check.status === 'inconclusive');
+  const controls = undecided?.name === CONTROLS && others.length === 0 ? undecided : null;
   if (report.status === 'inconclusive' && controls?.details) return controls.details;
   return checkCounts(report);
 }

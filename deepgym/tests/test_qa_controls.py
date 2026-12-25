@@ -306,7 +306,9 @@ def test_a_must_pass_control_the_grader_fails_fails_the_check(
     )
 
 
-def test_a_control_without_a_verdict_fails_the_check(tmp_path: Path, local_dg: DeepGym) -> None:
+def test_a_control_the_verifier_breaks_on_is_inconclusive(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
     padding = '# padding\n' * 30  # trips the verifier bug before it judges the answer
     folder = _folder(
         tmp_path,
@@ -319,9 +321,9 @@ def test_a_control_without_a_verdict_fails_the_check(tmp_path: Path, local_dg: D
 
     check = controls_check(_env(_VERIFIER), folder, local_dg, runs=1)
 
-    assert check.status == 'fail'  # never a pass, never merely inconclusive
+    assert check.status == 'inconclusive'  # never a pass, as when it breaks on the reference
     for label in ('must_fail/long.py', 'must_pass/long.py'):
-        assert f'{label}: 1 of 1 runs wrong, the first got no verdict' in check.details
+        assert f'{label}: 1 of 1 runs not counted, the first got no verdict' in check.details
     assert 'must_fail/x.py' not in check.details  # the empty answer was judged: a real 0
 
 

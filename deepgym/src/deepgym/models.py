@@ -65,6 +65,12 @@ screenshot. A judged 0 in training, since the agent can break the provider's dae
 Windows and the display it runs on E2B, but a provider outage looks the same, so a
 difficulty screen counts them as unknown, never as a miss."""
 
+AMBIGUOUS_FAULT_ERRORS = frozenset({'policy_sandbox_failure', *CHARGED_PROVIDER_ERRORS})
+"""Model faults a provider can cause too: the sandbox died or hung after the agent acted
+(an operator or the provider killing it reads the same), and ``CHARGED_PROVIDER_ERRORS``.
+Their 0 stands for training. The DeepGym UI leaves such a run out, and QA, where no policy
+acts, takes it for no evidence (:func:`~deepgym.qa.evidence.as_evidence`)."""
+
 
 FINGERPRINT = 'deepgym_fingerprint'
 """Serialization context key :func:`deepgym.traces.schema.environment_sha256` sets. A field

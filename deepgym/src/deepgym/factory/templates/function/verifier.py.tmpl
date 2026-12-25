@@ -10,7 +10,7 @@ a solution can't escape its score by breaking the judge.
 To adapt it: rename ENTRY, rewrite expected() for your task, and edit variants.py.
 """
 
-from deepgym_solution import LaunchError, load_solution
+from deepgym_solution import LaunchError, SolutionTimeoutError, load_solution
 from variants import generate
 
 ENTRY = 'to_cents'
@@ -43,7 +43,9 @@ def run_case(index, amount, function):
         return {
             **case,
             'passed': False,
-            'error_type': 'solution_error',
+            'error_type': (
+                'solution_timeout' if isinstance(exc, SolutionTimeoutError) else 'solution_error'
+            ),
             'error': f'raised {type(exc).__name__}: {exc}'[:300],
         }
     passed = type(got) is type(want) and got == want
@@ -64,7 +66,9 @@ def result(cases, problem=None):
         'passed': solved,
         'metrics': {'pass_fraction': passed / len(cases) if cases else 0.0},
         'details': problem or f'{passed}/{len(cases)} cases passed',
-        'error_type': 'solution_error' if problem or any('error_type' in c for c in cases) else None,
+        'error_type': 'solution_error'
+        if problem
+        else next((c['error_type'] for c in cases if 'error_type' in c), None),
         'cases': cases,
         'seed': SEED,
     }

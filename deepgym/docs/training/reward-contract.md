@@ -39,7 +39,7 @@ They are listed in `deepgym.models.MODEL_FAULT_ERRORS`:
 | `invalid_patch` | The answer contains no unified diff. |
 | `patch_apply_failed` | The diff doesn't apply. |
 | `test_infra_tampering` | The diff touches tests or test infrastructure. |
-| `solution_error` | The verifier crashed, gave no verdict it can report (an invalid score included), or returned a result it can't report, after the solution's output came into play. |
+| `solution_error` | The verifier crashed, gave no verdict it can report (an invalid score included), or returned a result it can't report, after the solution's output came into play. If it was killed or ended abnormally, `metrics['verifier_exit_code']` holds its exit code. |
 | `solution_timeout` | The solution, or the verifier handling its output, ran past the time limit. |
 | `policy_sandbox_failure` | The policy broke its own grading: code its patch added stopped the test run, the sandbox died after the solution started, or a session's agent broke its sandbox or a step. |
 | `desktop_action_failure` | A click, key, type or screenshot failed on a desktop once the agent's first action was sent (any action but `wait`, `screenshot` or `done`, which send nothing), in a way something in the sandbox could cause: on E2B the display command behind it failed or didn't finish in time or, for a screenshot, printed no whole PNG; on Daytona or Windows the computer-use call failed or didn't finish in time. What the agent types or starts can hang or break the desktop (an administrator on Windows can break Daytona's toolbox, and on E2B the agent's own user runs the display), so it is scored. The difficulty gate of `deepgym screen` counts it as unknown, not as a miss. |

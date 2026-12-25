@@ -158,6 +158,22 @@ def test_a_broken_task_whose_tests_can_not_start_has_no_verdict(
     assert 'can not start' in result.output and 'program is missing' in result.output
 
 
+def test_a_start_check_out_of_time_is_no_error_of_the_verifiers_own(
+    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slow grader can take over a minute to start a program as well."""
+
+    def slow(command: str) -> ExecResult | None:
+        if _CHECK_START in command:
+            raise SandboxTimeoutError('command exceeded 60s')
+        return None
+
+    result, _ = _graded(local_dg, monkeypatch, 'reward.txt\n1\n', slow, _task('#!/bin/sh'))
+
+    assert (result.has_verdict, result.error_type) == (False, 'timeout')
+    assert 'did not end within 60 s' in result.output
+
+
 def test_a_broken_offline_namespace_makes_a_broken_task(
     local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:

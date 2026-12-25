@@ -630,7 +630,7 @@ class TestLocalEpisodes:
             with pytest.raises(VerifierError, match='before it read'):
                 session.score()
 
-        assert (result.has_verdict, result.error_type) == (False, 'verifier_error')
+        assert (result.has_verdict, result.error_type) == (False, 'timeout')
 
     @pytest.mark.parametrize(
         'consults',
@@ -1228,6 +1228,9 @@ class TestFinalReply:
             result = session.score()
 
         assert (result.score, result.has_verdict, result.error_type) == (0.0, True, error_type)
+        # How it was killed stays on the result: -9, or 137 through a shell.
+        killed = (result.metrics or {}).get('verifier_exit_code')
+        assert killed in ((-9, 137) if error_type == 'solution_error' else (None,))
 
     @pytest.mark.parametrize(
         ('failure', 'raised'),

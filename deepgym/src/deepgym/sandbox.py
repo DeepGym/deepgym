@@ -260,7 +260,7 @@ def judge_verdict(
     consulted = consulted_mark is not None and consulted_mark in stdout
     if consulted and exit_code not in (0, 1, 2):
         details = f'The judge ended abnormally (exit {exit_code}) after the solution ran'
-        return _judged_zero(details, 'solution_error')
+        return _judged_zero(details, 'solution_error', {'verifier_exit_code': exit_code})
     try:
         verdict = parse_verifier_output(stdout.strip(), f'exit_code={exit_code} stderr: {stderr!r}')
     except VerifierError as exc:  # an InvalidScoreError too
@@ -272,9 +272,14 @@ def judge_verdict(
     return ExecutionResult(verdict, stderr=stderr, exit_code=exit_code)
 
 
-def _judged_zero(details: str, error_type: str) -> ExecutionResult:
-    """Return a judged 0 with the model fault *error_type* (see ``MODEL_FAULT_ERRORS``)."""
-    verdict = VerifierResult(score=0.0, passed=False, details=details, error_type=error_type)
+def _judged_zero(
+    details: str, error_type: str, metrics: dict[str, int] | None = None
+) -> ExecutionResult:
+    """Return a judged 0 with the model fault *error_type* (see ``MODEL_FAULT_ERRORS``). Its
+    exit code is the protocol's 1, so *metrics* holds the code a killed verifier ended with."""
+    verdict = VerifierResult(
+        score=0.0, passed=False, details=details, error_type=error_type, metrics=metrics
+    )
     return ExecutionResult(verdict, exit_code=1)
 
 

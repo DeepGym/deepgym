@@ -159,10 +159,12 @@ def _session_runner(dg: DeepGym) -> DeepGym | QACheck:
 
 
 def unsolved(control: RunResult) -> QACheck | None:
-    """The check that says no mutant can be judged, if the reference replay did not solve."""
-    if solved(control):
+    """The check that says no mutant can be judged, if the reference replay did not solve or
+    got no verdict: the score it then carries is no grade."""
+    if control.has_verdict and solved(control):
         return None
-    return QACheck(name=MUTANTS_CHECK, status='inconclusive', details='Reference did not solve')
+    details = 'Reference did not solve' if control.has_verdict else 'Reference got no verdict'
+    return QACheck(name=MUTANTS_CHECK, status='inconclusive', details=details)
 
 
 def _mutation_check(

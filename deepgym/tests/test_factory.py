@@ -550,7 +550,7 @@ def test_check_marks_a_verifier_error_on_the_empty_solution_inconclusive(
     assert statuses['empty_fails'] == 'inconclusive'
     assert statuses['stub_fails'] == 'pass'
     assert _cli('check', str(path)) == 2
-    assert 'the verifier errored instead of judging the solution' in capsys.readouterr().out
+    assert "the run got no verdict: The verifier's own code raised" in capsys.readouterr().out
 
 
 def test_check_needs_per_case_results(tmp_path: Path, local_dg: DeepGym) -> None:
@@ -870,6 +870,7 @@ def test_an_approval_holding_a_failed_report_never_passes(tmp_path: Path) -> Non
         (4, 'was made under QA rules version 4'),
         (5, 'was made under QA rules version 5'),
         (7, 'was made under QA rules version 7'),
+        (8, 'was made under QA rules version 8'),
     ],
 )
 def test_old_qa_evidence_cannot_approve_unchanged_files(

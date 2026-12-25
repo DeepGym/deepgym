@@ -134,7 +134,7 @@ sandbox boundary, `process_context` is `sandbox`. Both use the unprivileged
 account and keep the agent offline.
 
 When Harbor records a sandbox failure, `metrics['failure_phase']` identifies
-the operation (`agent`, `archive`, `snapshot`, `grader` or `grader_setup`).
+the operation (`agent`, `archive`, `snapshot`, `grader`, `grader_setup` or `reward`).
 `metrics['failure_kind']` names the cause, such as `OSError` or `HTTP 503`.
 Check `has_verdict` to distinguish a judged zero from a provider outage.
 
@@ -252,17 +252,18 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
   verifier that couldn't run or failed (bad output, exit 2, an `error_type` that isn't the
   model's fault, or a timeout before it read the agent's output), or the provider retiring
   the sandbox at the end of its lifetime, unless the agent's own actions took at least half
-  the session's time. A failed step verifier reports `verifier_error`, or `invalid_score`
-  for a NaN or out-of-range score. Anything else follows from the agent's actions (its
-  sandbox died, a write failed, even with a disk or I/O error, since the agent can fill
-  the disk or plant a link, its files blocked the step's output) and scores 0 with
-  `error_type='policy_sandbox_failure'`.
+  the session's time. A failed step verifier reports `verifier_error`, `timeout` if it ran
+  out of time, or `invalid_score` for a NaN or out-of-range score. Anything else follows
+  from the agent's actions (its sandbox died, a write failed, even with a disk or I/O error,
+  since the agent can fill the disk or plant a link, its files blocked the step's output)
+  and scores 0 with `error_type='policy_sandbox_failure'`.
 - A step or final verifier that times out after reading the agent's output (it opened a
   file, listed a folder or started a program in the work directory or on a file there, or
   started the agent's code) is a judged 0 with `error_type='solution_timeout'`; for a step
   verifier that is the step's reward, and the episode goes on. One that is killed, or
   gives no verdict, after reading it is a judged 0 with `solution_error` (unless the
-  agent's code failed to launch), and so is a timeout whose output was lost.
+  agent's code failed to launch), and so is a timeout whose output was lost. For one that is
+  killed, `metrics['verifier_exit_code']` holds its exit code.
 - A rejected action (not allowed, or the agent's own files in the way of a `write_file`)
   raises `ActionError` and the episode goes on.
 - `run_episode` returns the result a failed step fixed instead of raising.

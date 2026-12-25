@@ -30,8 +30,10 @@ from deepgym.harbor import (
 )
 from deepgym.harbor.reward_file import reward_result
 from deepgym.harbor.task import HARNESS_PATHS
+from deepgym.models import RunResult
 from deepgym.qa import QACheck, run_qa
 from deepgym.registry import list_environments, load_environment, register_benchmark
+from deepgym.sandbox import error_result
 from deepgym.sandboxes import ExecResult
 from deepgym.session import check_workdir
 from deepgym.traces.schema import environment_sha256
@@ -514,16 +516,17 @@ def test_qa_checks_a_harbor_task_against_its_solve_sh(
     register_benchmark('fx', [HELLO, BUILT], {})
     seen: list[str | None] = []
 
-    def checks_with_empty(
-        env: HarborEnvironment, reference: str | None, *args: object
-    ) -> tuple[list[QACheck], None]:
+    def checks_with_results(
+        env: HarborEnvironment, reference: str | None, dg: DeepGym, reruns: int
+    ) -> tuple[list[QACheck], list[RunResult]]:
         seen.append(reference)
-        return [QACheck(name='reference_passes', status='pass', details='')], None
+        results = [error_result(SandboxError('nothing ran'))] * (reruns + 2)
+        return [QACheck(name='reference_passes', status='pass', details='')], results
 
     def hack_resistant(env: HarborEnvironment, dg: DeepGym) -> QACheck:
         raise AssertionError('Python attack payloads ran against a bash runner')
 
-    monkeypatch.setattr('deepgym.qa.gate.single_turn_checks_with_empty', checks_with_empty)
+    monkeypatch.setattr('deepgym.qa.gate.single_turn_checks_with_results', checks_with_results)
     monkeypatch.setattr('deepgym.qa.gate.hack_resistant', hack_resistant)
     dg = DeepGym(mode='local')
 

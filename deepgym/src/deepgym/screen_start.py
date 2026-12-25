@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from deepgym.exceptions import TimeoutError
 from deepgym.models import MODEL_FAULT_ERRORS, MultiTurnEnvironment, RunResult
 from deepgym.sandbox import error_result
 from deepgym.traces.redacted import redact_error
@@ -64,6 +63,9 @@ class StartState(BaseModel):
 def _stop(result: RunResult, details: str) -> str | None:
     """Say why *result*, the grade of the untouched start state, stops the task; None if not."""
     kind = result.error_type
+    if kind == 'solution_timeout' and result.cases:
+        # A call of the untouched code hung, but the verifier finished and graded each case.
+        kind = 'solution_error'
     if kind in _TIMEOUTS:
         return f'the verifier did not finish on the untouched start state: {details}'
     if kind in _SANDBOX_FAILURES:
@@ -93,6 +95,5 @@ def grade_start_state(dg: DeepGym, env: Task) -> StartState:
             session.start()
             result = session.score()
     except Exception as exc:  # a failure, such as output that does not parse, has no verdict
-        cause = exc.__cause__  # a verifier out of time comes as the session's VerifierError
-        result = error_result(cause if isinstance(cause, TimeoutError) else exc)
+        result = error_result(exc)
     return StartState.from_result(result)

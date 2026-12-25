@@ -2404,7 +2404,8 @@ class Session:
         read = (acted or replied) and consulted in stdout
         if read and not 0 <= exit_code < 128:
             details = f"The verifier was killed (exit {exit_code}) handling the agent's output"
-            return _reported(_judged_zero(details, 'solution_error')), True
+            killed = _judged_zero(details, 'solution_error', {'verifier_exit_code': exit_code})
+            return _reported(killed), True
         stdout = stdout.replace(consulted, '').replace(started, '')
         return VerifierOutput(exit_code, stdout, stderr), read
 

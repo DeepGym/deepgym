@@ -31,6 +31,7 @@ from deepgym.models import (
     RunResult,
 )
 from deepgym.qa.checks import episode_results, run_verdicts
+from deepgym.qa.evidence import as_evidence, error_names, verifier_broke, why_unproven
 from deepgym.qa.report import QACheck
 from deepgym.qa.single_turn import single_turn_checks_with_results
 from deepgym.registry import load_environment_dir, read_support_files, support_file_paths
@@ -264,13 +265,21 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
 
     *results* starts with a reference run. Every run must parse as protocol JSON
     with a matching exit code, the reference run must report its cases, and every
-    failed case must say why (``error`` or ``actual_summary``).
+    failed case must say why (``error`` or ``actual_summary``). A verifier that breaks by
+    itself on every run fails. Any other run without a verdict shows nothing of this, so
+    unless another run breaks a rule the check is inconclusive.
     """
+    reference, *others = results
+    results = [as_evidence(reference, must_pass=True), *map(as_evidence, others)]
     broken = [result for result in results if result.error_type in _PROTOCOL_ERRORS]
     if broken:
         details = f'verifier output breaks the protocol: {broken[0].output.strip()}'
         return QACheck(name='protocol', status='fail', details=details)
-    if not results[0].cases and not witnessed_reference:
+    if all(map(verifier_broke, results)):
+        first = results[0]
+        details = f'the verifier broke on every run: {why_unproven(first)}: {first.output.strip()}'
+        return QACheck(name='protocol', status='fail', details=details)
+    if results[0].has_verdict and not results[0].cases and not witnessed_reference:
         details = (
             "the reference run reports no per-case results; return a 'cases' list "
             '(id, passed, error) so every failure says why'
@@ -289,6 +298,12 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
             "set 'error' (or 'actual_summary') on every failed case"
         )
         return QACheck(name='protocol', status='fail', details=details)
+    if lost := sum(not result.has_verdict for result in results):
+        details = (
+            f'{lost} of {len(results)} runs got no verdict ({error_names(results)}), '
+            'so what they report is unknown'
+        )
+        return QACheck(name='protocol', status='inconclusive', details=details)
     details = (
         f'{len(results[0].cases)} cases per run; every failed case says why'
         if results[0].cases

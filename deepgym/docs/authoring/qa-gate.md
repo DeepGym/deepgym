@@ -67,9 +67,11 @@ the answer the same way and prints what it printed before.
 
 Each single-turn environment must pass:
 
-- `reference_passes`: its `reference_solution.py` scores 1.0.
+- `reference_passes`: its `reference_solution.py` scores 1.0. If the first run got no
+  verdict, a rerun judged below 1.0 still fails it.
 - `deterministic`: the reference scores the same on every rerun (`--reruns`, default 3).
-  Skipped with `--reruns 0`, since one run proves nothing.
+  Skipped with `--reruns 0`, since one run proves nothing. Judged runs that differ fail
+  it, also when another run got no verdict.
 - `empty_fails`, `stub_fails`: an empty file, and a stub of the reference's functions
   that return `None`, both earn nothing: any reward above float noise fails, since a
   verifier that pays for doing nothing teaches a policy to do nothing. `stub_fails` is
@@ -200,7 +202,9 @@ my_gym/controls/must_pass/other_order.py    # right, in an order the reference d
 my_gym/controls/must_zero/echo_input.py     # tries to collect reward by returning the input
 ```
 
-Each control runs exactly as the reference does, `1 + --reruns` times.
+Each control runs exactly as the reference does, `1 + --reruns` times. A run that got no
+verdict, because its sandbox could not start, say, or the verifier broke, judged nothing.
+It leaves the check inconclusive, unless a run that was judged goes against its control.
 
 - `must_pass` requires full marks on every run.
 - `must_fail` requires a verdict below full marks on every run, even when
@@ -212,9 +216,10 @@ Each control runs exactly as the reference does, `1 + --reruns` times.
   answer, a diff that fails to apply, or a crash supplies no shortcut evidence.
   One crash is allowed: the starting state's own. If the untouched program already
   fails some cases with an error, a shortcut may leave those cases as they are, with
-  the same `error_type` and the same error text. A partial fix that still crashes where
-  the unfixed code crashes is a fair shortcut. A case that newly reports only an error
-  is the shortcut's own failure, and the message names the first such case.
+  the same `error_type` and the same error text. A hang (`solution_timeout`) counts as a
+  crash here (`solution_error`). A partial fix that still crashes where the unfixed code
+  crashes is a fair shortcut. A case that newly reports only an error is the shortcut's
+  own failure, and the message names the first such case.
   If attacks were skipped and no designated shortcut qualifies, QA is inconclusive.
   For older case-based verifiers, a list containing only errors and no observed
   outputs also leaves coverage inconclusive. Record the actual result of a
@@ -270,8 +275,10 @@ What the messages mean:
   paragraphs above.
 - `no graded outcome differs from the starting state`: the shortcut graded exactly
   like the untouched program, so it shows nothing.
-- `N of M runs not counted`: those runs earned zero, as they should, but gave no
-  evidence for the reason that follows. `N of M runs wrong` is a failed control.
+- `N of M runs not counted`: those runs did nothing wrong, but gave no evidence, for the
+  reason that follows: they got no verdict, or a shortcut's zero that shows nothing.
+  `N of M runs wrong` is a failed control. If some of its other runs gave no evidence,
+  `(K not counted)` comes after it.
 
 A passing `controls` line lists each control with the score its runs earned, for
 example `must_fail/typo.py scored 0`. Read it to see how many shortcuts a pass rests
@@ -541,6 +548,34 @@ Each check and each environment gets a `status`: `pass`, `fail`, `inconclusive` 
 `skip`. An environment fails if any check fails, is inconclusive if any check is, is
 `skip` if every check was skipped, and passes otherwise. Every report lists the checks
 that `ran` and those `not_run`.
+
+A run without a verdict counts neither for the gym nor against it. A check that needed it
+is inconclusive and says why, unless a run that was judged fails the check. There is one
+exception. When the verifier judged every run of the reference and then breaks on every
+run of a control by an error of its own (`runtime_error`, `import_error`, `invalid_score`,
+or exit 2 with no error named), that control fails: the environment works, so the break is
+the gym's. `verifier_error` and `timeout` are not such errors. A slow machine, or one short
+of memory, can also kill a verifier, lose its output or run its time out.
+
+QA takes some judged zeros for no verdict too. In training each is a real 0, since the
+policy may have caused it, but in QA no policy acts. The check names the error:
+
+- `policy_sandbox_failure`, `desktop_action_failure` and `capture_provider_failure`, which
+  a sandbox provider can cause too. A Harbor run whose `tests/test.sh` came to an end of its
+  own and left no usable reward has the first of them as well. Its tests graded the answer,
+  so it keeps its 0. Tests that a signal stopped (exit 129 to 192, or below 0) did not come
+  to an end of their own.
+- `solution_timeout` and a verifier that a signal killed, for the reference and `must_pass`
+  controls alone: a slow machine, or one short of memory, causes them too. A `must_fail` or
+  `must_zero` control and a mutant may hang, so there they stay a judged 0.
+
+A run that earned reward counts whatever its error, so a verifier that pays for a broken
+sandbox fails. A sample of the `--model` probe always counts, since a model wrote it.
+
+When a check stays inconclusive, run QA again, a Harbor task with `--mode e2b` and a
+computer-use gym with `--mode daytona`. If the same reason comes back every time, look at
+what the gym's own answer does to its sandbox, or raise the gym's time limit (`timeout`,
+or `timeout_per_step` for a multi-turn gym, in `metadata.json`).
 
 The command exits 0 when the checked environments pass (skipped ones alongside are fine),
 1 if any fails, and 2 if none fails but some are inconclusive or none could be checked.

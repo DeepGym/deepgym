@@ -1,0 +1,114 @@
+"""What a run proves in QA, and why some prove nothing."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from pydantic import computed_field
+
+from deepgym.glossary import no_verdict_reason
+from deepgym.models import AMBIGUOUS_FAULT_ERRORS, SCORE_TOLERANCE, RunResult
+
+_SIGNALS = range(1, 65)
+"""The signal numbers of Linux."""
+
+_VERIFIER_ERRORS = frozenset({None, 'runtime_error', 'import_error', 'invalid_score'})
+"""error_type values of a verifier that broke by itself (see ``NO_VERDICT_REASONS``), None for
+one that exits 2 and names none. ``verifier_error`` and ``timeout`` are not among them: a slow
+or starved machine can kill the verifier, lose its output or run its time out."""
+
+
+class _Unproven(RunResult):
+    """A judged 0 that is no evidence in QA. All but its verdict is as the run left it."""
+
+    cause: str
+    """What else than the gym can have caused it, in words."""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def has_verdict(self) -> bool:
+        """False, so QA reads it as it reads a run that nothing judged."""
+        return False
+
+
+def as_evidence(result: RunResult, *, must_pass: bool = False) -> RunResult:
+    """Return *result*, without its verdict if its 0 may not be the gym's doing.
+
+    In training these errors are the policy's judged 0, or breaking the sandbox would dodge
+    the score. QA runs the gym's own answers and scripts of its own: no policy is there to
+    break anything, so the 0 counts neither for the gym nor against it:
+
+    * An error a provider can cause too (``AMBIGUOUS_FAULT_ERRORS``). A Harbor task whose
+      tests ended and left no reward has one as well. Its tests graded the answer, so that
+      0 stays.
+    * For an answer that *must_pass* (the reference, a must_pass control), a timeout and a
+      killed verifier, which a slow machine or one short of memory causes too. Any other
+      answer may hang, so there that 0 stays.
+
+    A run that earned anything counts whatever its error: a verifier must not pay for one.
+    """
+    if not result.has_verdict or result.score > SCORE_TOLERANCE:
+        return result
+    cause = _provider_cause(result) or (_machine_cause(result) if must_pass else None)
+    if cause is None:
+        return result
+    return _Unproven(**result.model_dump(exclude={'has_verdict'}), cause=cause)
+
+
+def _provider_cause(result: RunResult) -> str | None:
+    if result.error_type not in AMBIGUOUS_FAULT_ERRORS or _graded_by_tests(result):
+        return None
+    return f'It ended with {result.error_type}, which a sandbox provider can cause too'
+
+
+def _machine_cause(result: RunResult) -> str | None:
+    if result.error_type == 'solution_timeout':
+        return 'It ended with solution_timeout, which a slow machine can cause too'
+    code = (result.metrics or {}).get('verifier_exit_code')
+    if _killed(code):
+        return (
+            f'Its verifier was killed (exit {code}), which a machine short of memory can cause too'
+        )
+    return None
+
+
+def _graded_by_tests(result: RunResult) -> bool:
+    """Whether a Harbor task's tests came to an end of their own, and DeepGym could then look
+    for their reward (see :func:`deepgym.harbor.grading.grade`)."""
+    metrics = result.metrics or {}
+    code = metrics.get('tests_exit_code')
+    return type(code) is int and not _killed(code) and 'failure_kind' not in metrics
+
+
+def _killed(exit_code: object) -> bool:
+    """Whether a signal ended a command: it exits with 128 plus the signal's number, and
+    Python and E2B report one below 0. A script's ``exit -1`` is 255, an end of its own."""
+    return type(exit_code) is int and (exit_code < 0 or exit_code - 128 in _SIGNALS)
+
+
+def reference_judged(runs: Iterable[RunResult]) -> bool:
+    """Whether every one of the reference's *runs* was judged, and there is one: the
+    environment works."""
+    judged = [as_evidence(run, must_pass=True).has_verdict for run in runs]
+    return bool(judged) and all(judged)
+
+
+def verifier_broke(result: RunResult) -> bool:
+    """Whether *result* has no verdict because of the verifier's own error."""
+    return not result.has_verdict and result.error_type in _VERIFIER_ERRORS
+
+
+def why_unproven(result: RunResult) -> str:
+    """Say why *result* has no verdict, in the glossary's words. They call an error that
+    training judges the agent's fault, so for one of those say what else can cause it. Their
+    second sentence, if any, is about an agent, which QA does not run."""
+    if isinstance(result, _Unproven):
+        return result.cause
+    reason, _, _ = no_verdict_reason(result.error_type).partition('. ')
+    return reason.removesuffix('.')
+
+
+def error_names(results: Iterable[RunResult]) -> str:
+    """Name the errors that left some of *results* without a verdict, each once."""
+    names = {result.error_type or 'verifier_error' for result in results if not result.has_verdict}
+    return ', '.join(sorted(names))

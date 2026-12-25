@@ -118,7 +118,8 @@ def test_reference_runs_without_a_verdict_prove_nothing(local_dg: DeepGym) -> No
     assert checks['deterministic'].status == 'inconclusive'
     assert checks['reference_passes'].score is None  # never the 1.0 of a run nothing judged
     assert checks['reference_passes'].details == (
-        'the verifier errored instead of judging the reference: no score'
+        "the reference got no verdict: The verifier's own code raised an error, so it judged "
+        'nothing: no score'
     )
 
 
@@ -177,7 +178,8 @@ def test_a_verifier_error_on_empty_or_stub_is_inconclusive_not_a_pass(local_dg: 
 
     assert checks['empty_fails'].status == 'inconclusive'
     assert checks['empty_fails'].details.startswith(
-        'the verifier errored instead of judging the solution: no score ('
+        "the run got no verdict: The verifier's own code raised an error, so it judged "
+        'nothing: no score ('
     )
     assert checks['stub_fails'].status == 'pass'  # the stub's add() returns None: a real 0
     # The crashed run also reports 0.0, which nothing graded: only the stub's 0 is a score.

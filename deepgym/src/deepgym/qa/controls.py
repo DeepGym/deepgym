@@ -4,6 +4,7 @@ An env folder may ship must_pass, must_fail and must_zero controls. Each answer 
 as the reference does. A must_pass control must get full credit and a must_fail
 control must score below full marks. Only must_zero controls test native shortcut
 coverage. Each must earn zero within tolerance on every qualifying replay.
+A run that got no verdict judged nothing, so it proves no control wrong and none right.
 A control may start with a line ``# expect: TEXT``; every run's details,
 or one of its cases' errors, must then contain TEXT, so a must_fail control that fails
 for another reason (a typo in it, say) doesn't count. That line is removed before the
@@ -36,6 +37,7 @@ from deepgym.models import (
 )
 from deepgym.qa.baselines import (
     STARTING_RUNS,
+    fault_kind,
     graded_difference,
     new_failures,
     settled_baseline,
@@ -44,6 +46,7 @@ from deepgym.qa.baselines import (
     varying,
 )
 from deepgym.qa.checks import _summary, case_score_check, replay_episode, replay_problem, solved
+from deepgym.qa.evidence import as_evidence, verifier_broke, why_unproven
 from deepgym.qa.report import CONTROLS_CHECK, QACheck, overall
 from deepgym.registry import parse_actions
 
@@ -188,6 +191,7 @@ def controls_check(
     require_must_zero: bool = False,
     *,
     empty_result: RunResult | None = None,
+    reference_judged: bool = False,
 ) -> QACheck | None:
     """Run every control in ``folder/controls`` *runs* times, the way the reference runs.
 
@@ -203,13 +207,15 @@ def controls_check(
             state's output varies: fewer replays cannot settle it.
         require_must_zero: Report inconclusive if there is no native shortcut control.
         empty_result: The already measured empty answer, when called from the QA gate.
+        reference_judged: The verifier judged every run of the reference, so the environment
+            works: a control it then breaks on in every run fails.
 
     Returns:
-        A failure for a bad control, a stray file or a folder QA can't list. Missing
-        required shortcut coverage is inconclusive, and marked ``no_shortcut_control``
-        when no must_zero control ran at all. For optional controls, an absent folder
-        returns None and an empty folder gets 'skip'. Successfully checked controls get
-        'pass'.
+        A failure for a bad control, a stray file or a folder QA can't list. A control
+        with a run that got no verdict is inconclusive, unless another run proves it bad.
+        So is missing required shortcut coverage, marked ``no_shortcut_control`` when no
+        must_zero control ran at all. For optional controls, an absent folder returns None
+        and an empty folder gets 'skip'. Successfully checked controls get 'pass'.
     """
     harbor = isinstance(env, HarborEnvironment)
     route = 'controls/must_zero or validation/canaries/*.sh' if harbor else 'controls/must_zero'
@@ -270,6 +276,19 @@ def controls_check(
     settling = max(runs, STARTING_RUNS) if unsettled(starting) else runs
     counts = [settling if needed else runs for needed in compared]
     scores = []
+
+    def judge(
+        control: Control,
+        answer: str | Sequence[Action],
+        replays: Sequence[tuple[Trajectory | None, RunResult]],
+    ) -> None:
+        must_pass = control.kind == 'must_pass'
+        replays = [(taken, as_evidence(run, must_pass=must_pass)) for taken, run in replays]
+        scores.append(_scored(control, replays))
+        broken = _broken(control, replays) if reference_judged else None
+        if problem := broken or _problem(control, answer, replays, starting):
+            problems.append(problem)
+
     if isinstance(env, MultiTurnEnvironment):
         for control, count in zip(controls, counts, strict=True):
             try:
@@ -286,18 +305,13 @@ def controls_check(
                 else:
                     problems.append(QACheck(name=control.label, status='fail', details=str(exc)))
                 continue
-            replays = [replay_episode(env, actions, dg) for _ in range(count)]
-            scores.append(_scored(control, replays))
-            if problem := _problem(control, actions, replays, starting):
-                problems.append(problem)
+            judge(control, actions, [replay_episode(env, actions, dg) for _ in range(count)])
     else:
         answers = [c.answer for c, n in zip(controls, counts, strict=True) for _ in range(n)]
         results = iter(dg.run_batch(env, answers).results)
         for control, count in zip(controls, counts, strict=True):
             replays = [(None, result) for result in islice(results, count)]
-            scores.append(_scored(control, replays))
-            if problem := _problem(control, control.answer, replays, starting):
-                problems.append(problem)
+            judge(control, control.answer, replays)
     if problems:
         return QACheck(
             name=CONTROLS_CHECK,
@@ -331,6 +345,20 @@ def _scored(control: Control, replays: Sequence[tuple[Trajectory | None, RunResu
         return f'{control.label} did not run'
     spread = earned[-1] - earned[0] > SCORE_TOLERANCE
     return f'{control.label} scored {earned[0]:g}' + (f' to {earned[-1]:g}' if spread else '')
+
+
+def _broken(
+    control: Control, replays: Sequence[tuple[Trajectory | None, RunResult]]
+) -> QACheck | None:
+    """Fail a control on which every run ended in the verifier's own error."""
+    results = [result for _, result in replays]
+    if not results or not all(map(verifier_broke, results)):
+        return None
+    details = (
+        f'{control.label}: {len(results)} of {len(results)} runs wrong, the verifier judged the '
+        f'reference and broke on each: {why_unproven(results[0])}: {_summary(results[0])}'
+    )
+    return QACheck(name=control.label, status='fail', details=details)
 
 
 def _episode(control: Control) -> list[Action]:
@@ -431,7 +459,7 @@ def _zero_reward_replay(
                     details=f'step {step} earned reward ({reward:g}) above {SCORE_TOLERANCE:g}',
                 )
     if not result.has_verdict:
-        reason = f'no verdict (error_type={result.error_type}, exit_code={result.exit_code})'
+        reason = _no_verdict(result)
     elif empty:
         reason = 'matches the empty answer'
     elif result.truncated:
@@ -455,6 +483,11 @@ def _zero_reward_replay(
     return QACheck(name=name, status='inconclusive', details=f'no shortcut check: {reason}')
 
 
+def _no_verdict(result: RunResult) -> str:
+    """Name the failure that left *result* without a verdict."""
+    return f'no verdict (error_type={result.error_type}, exit_code={result.exit_code})'
+
+
 def _error_only(case: CaseResult) -> bool:
     """Whether *case* reports an error and nothing the program did: no graded outcome."""
     return not (case.passed or case.actual_summary or not case.error)
@@ -463,13 +496,14 @@ def _error_only(case: CaseResult) -> bool:
 def _inherited(starting: RunResult | None, result: RunResult, new: Sequence[CaseResult]) -> bool:
     """Whether *result* ended with the starting state's own error, not one the answer added.
 
-    Both must end with the same error type, and every case that reports only an error
-    must be one the starting state reports identically (so none is in *new*). One such
-    case must exist: an error that no case accounts for is the answer's.
+    Both must end with the same error type (see :func:`~deepgym.qa.baselines.fault_kind`),
+    and every case that reports only an error must be one the starting state reports
+    identically (so none is in *new*). One such case must exist: an error that no case
+    accounts for is the answer's.
     """
     return (
         starting is not None
-        and starting.error_type == result.error_type
+        and fault_kind(starting) == fault_kind(result)
         and any(map(_error_only, result.cases or ()))
         and not any(map(_error_only, new))
     )
@@ -495,8 +529,12 @@ def _problem(
             check = _shortcut_result(control.label, answer, result, starting, trajectory)
         elif regression:
             check = _zero_reward_replay(control.label, answer, result, trajectory)
-        else:
+        elif result.has_verdict:
             check = case_score_check(control.label, (result,))
+        else:
+            check = QACheck(
+                name=control.label, status='inconclusive', details=f'got {_no_verdict(result)}'
+            )
         if check is not None and not check.passed:
             wrong.append((check, result))
             continue
@@ -512,11 +550,14 @@ def _problem(
     if not wrong:
         return None
     status = overall(check.status for check, _ in wrong)
-    first, result = next(item for item in wrong if item[0].status == status)
-    # An inconclusive run did nothing wrong: it earned zero, but is no evidence.
-    count = f'{len(wrong)} of {runs} runs {"wrong" if status == "fail" else "not counted"}'
+    decisive = [item for item in wrong if item[0].status == status]
+    first, result = decisive[0]
+    # An inconclusive run did nothing wrong, but it is no evidence.
+    count = f'{len(decisive)} of {runs} runs {"wrong" if status == "fail" else "not counted"}'
+    if unproven := len(wrong) - len(decisive):
+        count += f' ({unproven} not counted)'
     details = f'{control.label}: {count}, the first {first.details}: {_summary(result)}'
-    others = dict.fromkeys(c.details for c, _ in wrong if c.status == status and c != first)
+    others = dict.fromkeys(c.details for c, _ in decisive if c != first)
     if others:
         details += '; other reasons: ' + '; '.join(others)
     return QACheck(
@@ -527,9 +568,7 @@ def _problem(
 
 
 def _wrong(control: Control, result: RunResult) -> str | None:
-    """Check ordinary verdicts and any expected diagnostic after shortcut eligibility."""
-    if not result.has_verdict:
-        return 'got no verdict (the verifier errored)'
+    """Check a verdict and any expected diagnostic after shortcut eligibility."""
     if solved(result) != (control.kind == 'must_pass'):
         return 'scored full marks' if solved(result) else 'scored below full marks'
     said = '\n'.join([result.output, *(case.error or '' for case in result.cases or [])])

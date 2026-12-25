@@ -1,0 +1,169 @@
+"""Which runs of a control count: a judged one always, a lost one never, and a run the verifier
+itself broke only against a gym whose reference it judged every time and whose control never."""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from deepgym.core import DeepGym, build_batch_result
+from deepgym.factory.scaffold import scaffold
+from deepgym.models import Action, Environment, MultiTurnEnvironment, RunResult, Trajectory
+from deepgym.qa import QAOptions, run_qa
+from deepgym.qa.controls import controls_check
+from deepgym.registry import load_environment_dir
+from tests.test_qa_no_verdict import _BROKE, _FULL, _LOST, _ZERO, _judged
+
+_CRASH = _judged(0, 'runtime_error', exit_code=2)
+_NO_MODULE = _judged(0, 'import_error', exit_code=2)
+_SCORED_7 = _judged(0, 'invalid_score', exit_code=2)
+_UNREADABLE = _judged(0, 'verifier_error')  # also a killed judge, or one whose output was lost
+_TIMED_OUT = _judged(0, 'timeout')
+_ENV = Environment(task='Add up the ledger.', verifier_code='return 0.0')
+
+
+def _control(gym: Path, kind: str, name: str, text: str) -> Path:
+    """*gym* with this control alone."""
+    shutil.rmtree(gym / 'controls', ignore_errors=True)
+    path = gym / 'controls' / kind / name
+    path.parent.mkdir(parents=True)
+    path.write_text(text, encoding='utf-8')
+    return gym
+
+
+@pytest.mark.parametrize(('kind', 'judged'), [('must_pass', _FULL), ('must_fail', _ZERO)])
+def test_a_lost_episode_of_a_control_is_not_dropped(
+    tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, kind: str, judged: RunResult
+) -> None:
+    gym = scaffold('gym', 'multi-turn', tmp_path)
+    _control(gym, kind, 'episode.json', (gym / 'reference_actions.json').read_text())
+    replays = iter([judged, _LOST])
+    monkeypatch.setattr(local_dg, 'run_episode', lambda *args: (Trajectory(), next(replays)))
+
+    check = controls_check(load_environment_dir(gym), gym, local_dg, runs=2)
+
+    assert check is not None and check.status == 'inconclusive'
+    assert check.details.startswith(f'{kind}/episode.json: 1 of 2 runs not counted')
+
+
+@pytest.mark.parametrize('error', ['sandbox_error', 'timeout', 'incompatible_task'])
+@pytest.mark.parametrize(('kind', 'judged'), [('must_pass', _FULL), ('must_fail', _ZERO)])
+def test_a_score_without_a_verdict_is_never_taken_for_one(
+    tmp_path: Path,
+    local_dg: DeepGym,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    judged: RunResult,
+    error: str,
+) -> None:
+    """A timeout of ours or a failed sandbox leaves whatever score the run had."""
+    unjudged = judged.model_copy(update={'error_type': error})
+    gym = _control(tmp_path, kind, 'answer.py', 'the answer')
+    monkeypatch.setattr(
+        local_dg, 'run_batch', lambda env, answers: build_batch_result([judged, unjudged], 0)
+    )
+
+    check = controls_check(_ENV, gym, local_dg, runs=2)
+
+    assert check is not None and check.status == 'inconclusive'
+    assert '1 of 2 runs not counted' in check.details
+
+
+@pytest.mark.parametrize('kind', ['must_pass', 'must_fail', 'must_zero'])
+@pytest.mark.parametrize(
+    ('references', 'runs', 'status'),
+    [
+        # The verifier judged the reference each time, so the environment works. The gym broke.
+        ([_FULL, _FULL], [_CRASH, _CRASH], 'fail'),
+        ([_ZERO, _FULL], [_NO_MODULE, _BROKE], 'fail'),
+        ([_FULL, _FULL], [_SCORED_7, _SCORED_7], 'fail'),
+        ([_FULL], [_CRASH], 'fail'),  # --reruns 0
+        # One lost reference run is enough to doubt that it works for good.
+        ([_FULL, _LOST], [_CRASH, _CRASH], 'inconclusive'),
+        ([_LOST, _FULL], [_CRASH, _CRASH], 'inconclusive'),
+        ([_FULL, _judged(0, 'solution_timeout')], [_CRASH, _CRASH], 'inconclusive'),
+        # The control was judged once, or the machine may have ended a run.
+        ([_FULL, _FULL], [_CRASH, 'judged'], 'inconclusive'),
+        ([_FULL, _FULL], [_CRASH, _LOST], 'inconclusive'),
+        ([_FULL, _FULL], [_TIMED_OUT, _TIMED_OUT], 'inconclusive'),
+        ([_FULL, _FULL], [_UNREADABLE, _UNREADABLE], 'inconclusive'),
+    ],
+)
+def test_a_control_the_verifier_breaks_on_every_time_fails_a_gym_that_works(
+    tmp_path: Path,
+    local_dg: DeepGym,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    references: list[RunResult],
+    runs: list[RunResult | str],
+    status: str,
+) -> None:
+    gym = _control(scaffold('gym', 'function', tmp_path), kind, 'odd.py', 'the odd answer')
+    judged = _FULL if kind == 'must_pass' else _ZERO
+    replays = iter([judged if run == 'judged' else run for run in runs])
+    reference = iter(references)
+    solution = (gym / 'reference_solution.py').read_text(encoding='utf-8')
+
+    def run_batch(env: Environment, answers: list[str], **kwargs: object) -> object:
+        grades = {'the odd answer': lambda: next(replays), solution: lambda: next(reference)}
+        return build_batch_result([grades.get(a, lambda: _ZERO)() for a in answers], 0)
+
+    monkeypatch.setattr(local_dg, 'run_batch', run_batch)
+
+    report = run_qa(gym, local_dg, QAOptions(reruns=len(runs) - 1))
+
+    (check,) = (check for check in report.checks if check.name == 'controls')
+    assert check.status == status, check.details
+    if status == 'fail':
+        count = f'{len(runs)} of {len(runs)} runs wrong'
+        said = f'{count}, the verifier judged the reference and broke on each: '
+        assert check.details.startswith(f'{kind}/odd.py: {said}')
+
+
+@pytest.mark.parametrize(('second', 'status'), [(_FULL, 'fail'), (_LOST, 'inconclusive')])
+def test_an_episode_the_verifier_breaks_on_every_time_fails_a_gym_that_works(
+    tmp_path: Path,
+    local_dg: DeepGym,
+    monkeypatch: pytest.MonkeyPatch,
+    second: RunResult,
+    status: str,
+) -> None:
+    odd = Action(action_type='bash', content='echo odd')
+    gym = scaffold('gym', 'multi-turn', tmp_path)
+    _control(gym, 'must_fail', 'odd.json', f'[{odd.model_dump_json()}]')
+    references = iter([_FULL, second])
+
+    def run_episode(
+        env: MultiTurnEnvironment, agent: Callable[[object], Action]
+    ) -> tuple[Trajectory, RunResult]:
+        action = agent(None)
+        if action == odd:
+            return Trajectory(), _CRASH
+        return Trajectory(), next(references) if action == env.reference_actions[0] else _ZERO
+
+    monkeypatch.setattr(local_dg, 'run_episode', run_episode)
+
+    report = run_qa(gym, local_dg, QAOptions(reruns=1))
+
+    (check,) = (check for check in report.checks if check.name == 'controls')
+    assert check.status == status, check.details
+
+
+def test_without_a_reference_nothing_shows_that_the_gym_works(
+    tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gym = _control(scaffold('gym', 'function', tmp_path), 'must_fail', 'odd.py', 'the odd answer')
+    (gym / 'reference_solution.py').unlink()
+
+    def run_batch(env: Environment, answers: list[str], **kwargs: object) -> object:
+        return build_batch_result([_CRASH if a == 'the odd answer' else _ZERO for a in answers], 0)
+
+    monkeypatch.setattr(local_dg, 'run_batch', run_batch)
+
+    report = run_qa(gym, local_dg, QAOptions(reruns=1))
+
+    checks = {check.name: check.status for check in report.checks}
+    assert (checks['reference_passes'], checks['controls']) == ('fail', 'inconclusive')

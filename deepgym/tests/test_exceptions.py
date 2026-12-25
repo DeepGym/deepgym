@@ -12,7 +12,13 @@ import builtins
 import httpx
 import pytest
 
-from deepgym.exceptions import SandboxError, VerifierError, is_infrastructure_failure
+from deepgym.exceptions import (
+    InvalidScoreError,
+    SandboxError,
+    VerifierError,
+    error_type_for,
+    is_infrastructure_failure,
+)
 from deepgym.exceptions import TimeoutError as DeepGymTimeout
 from deepgym.sandboxes import SandboxTimeoutError
 
@@ -104,6 +110,25 @@ def test_network_and_provider_failures_are_infrastructure(error: BaseException) 
 )
 def test_failures_that_follow_the_policy_are_not(error: BaseException) -> None:
     assert not is_infrastructure_failure(error)
+
+
+@pytest.mark.parametrize(
+    ('error', 'cause', 'named'),
+    [
+        # A verifier that ran out of time. A slow sandbox can cause it, so it is no error of
+        # the verifier's own.
+        (VerifierError('timed out'), SandboxTimeoutError('command exceeded 30s'), 'timeout'),
+        (VerifierError('did not end'), DeepGymTimeout('command exceeded 60s'), 'timeout'),
+        (VerifierError('no valid JSON'), ValueError('garbage'), 'verifier_error'),
+        (VerifierError('upload failed'), SandboxError('the disk is full'), 'verifier_error'),
+        (InvalidScoreError('nan'), ValueError('garbage'), 'invalid_score'),
+        (SandboxError('click failed'), SandboxTimeoutError('too slow'), 'sandbox_error'),
+    ],
+)
+def test_a_verifier_out_of_time_is_named_a_timeout(
+    error: BaseException, cause: BaseException, named: str
+) -> None:
+    assert error_type_for(_caused_by(error, cause)) == named
 
 
 def test_daytona_errors_are_told_apart() -> None:

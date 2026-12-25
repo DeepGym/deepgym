@@ -23,7 +23,7 @@ import json
 import sys
 
 try:
-    from deepgym_solution import LaunchError, load_solution
+    from deepgym_solution import LaunchError, SolutionTimeoutError, load_solution
 except ImportError as exc:  # a verifier error, never a silent 0
     raise ImportError(
         'deepgym_solution is unavailable: sandbox sessions provide it only on images with '
@@ -69,7 +69,9 @@ def run_case(index, amount, function):
         return {
             **case,
             'passed': False,
-            'error_type': 'solution_error',
+            'error_type': (
+                'solution_timeout' if isinstance(exc, SolutionTimeoutError) else 'solution_error'
+            ),
             'error': f'raised {type(exc).__name__}: {exc}'[:300],
         }
     passed = type(got) is type(want) and got == want
@@ -93,7 +95,9 @@ def result(cases, problem=None):
         'passed': solved,
         'metrics': {'fixed_fraction': 0.0 if broken or not fixes else fixed / len(fixes)},
         'details': problem or f'{fixed}/{len(fixes)} failing cases fixed, {len(broken)} broken',
-        'error_type': 'solution_error' if problem or any('error_type' in c for c in cases) else None,
+        'error_type': 'solution_error'
+        if problem
+        else next((c['error_type'] for c in cases if 'error_type' in c), None),
         'cases': cases,
         'seed': SEED,
     }

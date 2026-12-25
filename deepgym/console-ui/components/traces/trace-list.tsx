@@ -19,11 +19,51 @@ import type { Group, Sort, View } from './trace-list-options';
 import { sections } from './trace-sections';
 import { TracesTable } from './traces-table';
 
-const RECORD_SNIPPET = `from deepgym import DeepGym, load_environment
+/**
+ * Runs as pasted on a machine with nothing but DeepGym installed: its environment and its agent are
+ * in the script. No gym that ships with DeepGym can be traced that way: the multi-turn ones are
+ * desktops, which need a cloud sandbox. `tests/test_console_ui_trace_snippet.py` runs this text,
+ * and its grader on wrong answers, so keep it free of escapes.
+ */
+const RECORD_SNIPPET = `from deepgym import Action, DeepGym, MultiTurnEnvironment
 from deepgym.traces import AgentMeta
 
-dg = DeepGym(mode='daytona')
-with dg.trace(load_environment('todo_list'), AgentMeta(name='my-agent', model='Qwen/Qwen3-8B')) as tr:
+INVOICES = '''id,region,amount
+1001,north,1200.50
+1002,south,349.25
+1003,west,980.00
+'''
+
+env = MultiTurnEnvironment(
+    name='invoice_total',
+    task='Write the sum of the amount column in invoices.csv to total.txt '
+    'with two decimals, then send done.',
+    files={'invoices.csv': INVOICES},
+    final_verifier_code='''
+import json, pathlib
+out = pathlib.Path('total.txt')
+ok = out.is_file() and out.read_text().split() == ['2529.75']
+print(json.dumps({'score': float(ok), 'passed': ok}))
+''',
+)
+script = iter([
+    Action(action_type='bash', content='cat invoices.csv'),
+    Action(
+        action_type='bash',
+        content='''awk -F, 'NR > 1 {s += $3} END {printf "%.2f", s}' invoices.csv > total.txt''',
+    ),
+    Action(action_type='done'),
+])
+
+# Your agent goes here: an observation in, the next action and the model
+# messages behind it out (a scripted agent has none).
+def policy(observation):
+    return next(script), []
+
+# mode='local' runs the actions on this machine with no sandbox.
+# For an agent you do not trust, use a sandbox: mode='docker'.
+dg = DeepGym(mode='local')
+with dg.trace(env, AgentMeta(name='scripted')) as tr:
     obs = tr.start()
     while not tr.done:
         action, messages = policy(obs)

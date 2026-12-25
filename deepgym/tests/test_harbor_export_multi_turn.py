@@ -178,8 +178,8 @@ def _task(**changes: object) -> MultiTurnEnvironment:
         (_task(final_verifier_code=f'home = "DEEPGYM_AGENT_HOME"\n{_FAILS}'), "agent's home"),
         (_task(final_verifier_code=f'reply = "DEEPGYM_FINAL_REPLY"\n{_FAILS}'), 'final reply'),
         (_task(snapshot='tools-v2'), 'snapshot'),
-        (_task(files={'../outside.txt': ''}), 'starting file'),
-        (_task(files={'/etc/motd': ''}), 'starting file'),
+        (_task().model_copy(update={'files': {'../outside.txt': ''}}), 'starting file'),
+        (_task().model_copy(update={'files': {'/etc/motd': ''}}), 'starting file'),
         (_task(reference_actions=[Action(action_type='cli', content='agent')]), 'cli action'),
     ],
 )

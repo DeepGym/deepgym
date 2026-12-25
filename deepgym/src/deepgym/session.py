@@ -1625,11 +1625,15 @@ class Session:
             SandboxError: If setup exits non-zero, or the sandbox's own process limit is under
                 the agent's (see :meth:`SandboxBackend.check_task_limit`).
             TimeoutError: If setup exceeds ``setup_timeout``.
+            ValueError: If the environment changed since it was made and no longer passes
+                :meth:`~deepgym.models.MultiTurnEnvironment.check_files`.
         """
         with self._lock:
             self._check_open()
             if self._obs is not None:
                 raise DeepGymError('Session already started; open a new session per episode')
+            # The files dict can still change, and model_copy(update=) runs no checks.
+            self._env.check_files()
             if isinstance(self._backend, SandboxBackend):
                 self._backend.check_task_limit()
             env = self._env

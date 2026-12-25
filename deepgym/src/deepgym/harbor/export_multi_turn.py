@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 from deepgym.exceptions import DeepGymError
 from deepgym.harbor.export_parts import DOCKERFILE, WORKDIR, task_toml, verifier_folder
 from deepgym.judge import JudgeJob
-from deepgym.models import Action, MultiTurnEnvironment
+from deepgym.models import Action, MultiTurnEnvironment, stays_inside
 from deepgym.sandboxes.cli import DEFAULT_IMAGE
 from deepgym.verifier_template import guard_crashes
 
@@ -155,13 +155,12 @@ def _environment_files(env: MultiTurnEnvironment) -> dict[str, str | bytes]:
     files: dict[str, str | bytes] = {}
     steps: list[str] = []
     for rel, content in env.files.items():
-        path = PurePosixPath(rel)
-        if not path.parts or path.is_absolute() or '..' in path.parts:
+        if not stays_inside(rel):
             raise DeepGymError(
                 f'{env.name} has the starting file {rel!r}, which is not a relative path '
                 'inside the work directory'
             )
-        files[f'environment/files/{path}'] = content
+        files[f'environment/files/{PurePosixPath(rel)}'] = content
     if files:
         steps += [
             f'COPY --chown=agent:agent files/ {WORKDIR}/',

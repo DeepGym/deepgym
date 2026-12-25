@@ -161,9 +161,10 @@ What works:
   setup outlives any one request, and what it starts stays on screen after it ends. An app
   that ends its own session (a trial that closes after 20 minutes, say) can be relaunched
   by a watcher that the setup script starts.
-- `files` go to `C:\deepgym`, which the desktop user may change. At start the desktop
-  user's TEMP is pointed at its own folder: Daytona's image points it at SYSTEM's, which
-  an unelevated app can't write.
+- `files` go to `C:\deepgym`, which the desktop user may change. Their paths are read as
+  Windows paths, so `\` separates folders as `/` does and a drive letter is refused. At
+  start the desktop user's TEMP is pointed at its own folder: Daytona's image points it at
+  SYSTEM's, which an unelevated app can't write.
 - A command, upload or download that Daytona drops (a 502 or 503 from its proxy, or a
   connection that broke) is sent again for up to 5 minutes. Clicks, keys and screenshots
   are sent once, so the desktop starts no sooner than 20 s after the sandbox was made, past

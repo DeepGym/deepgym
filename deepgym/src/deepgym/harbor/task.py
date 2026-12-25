@@ -37,7 +37,7 @@ from pydantic import (
 
 from deepgym.folder_links import refuse_link_outside
 from deepgym.harbor.resources import ResourceTable
-from deepgym.models import fingerprinting
+from deepgym.models import fingerprinting, stays_inside
 from deepgym.sandboxes.protocol import SandboxResources
 from deepgym.session import check_workdir
 
@@ -118,9 +118,7 @@ class HarborArtifact(_Table):
             return None
         path = PurePosixPath(value)
         if (
-            path.is_absolute()
-            or '..' in path.parts
-            or not path.parts
+            not stays_inside(value)
             or '\0' in value
             or '\\' in value
             or path.parts[0] == 'manifest.json'

@@ -7,7 +7,7 @@ from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
 
 from deepgym.exceptions import AgentReachableError, SandboxError
-from deepgym.models import MultiTurnEnvironment
+from deepgym.models import MultiTurnEnvironment, stays_inside
 from deepgym.sandboxes.daytona.sandbox import DaytonaSandbox
 from deepgym.sandboxes.daytona.windows import DownloadLimitError, powershell_string
 from deepgym.session import (
@@ -170,10 +170,9 @@ class WindowsBackend:
         Raises:
             SandboxError: If *path* leaves the work directory, or the write fails.
         """
-        relative = PureWindowsPath(path)
-        if relative.anchor or '..' in relative.parts:
+        if not stays_inside(path, PureWindowsPath):
             raise SandboxError(f'{path!r} is not a path inside {WORKDIR}')
-        target = PureWindowsPath(WORKDIR, relative)
+        target = PureWindowsPath(WORKDIR, path)
         if target.parent != PureWindowsPath(WORKDIR):
             folder = powershell_string(str(target.parent))
             made = self._box.exec(

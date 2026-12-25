@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from enum import Enum
 from functools import cached_property
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any, Literal, get_args
 
 from pydantic import (
@@ -147,6 +147,13 @@ def is_control(rel: str) -> bool:
     return rel.split('/', 1)[0].casefold() == CONTROLS_DIR
 
 
+def stays_inside(path: str, kind: type[PurePath] = PurePosixPath) -> bool:
+    """Whether *path*, read as a *kind* path, names something inside the folder it is
+    relative to: it is not absolute, has no drive or ``..`` part, and is not empty."""
+    rel = kind(path)
+    return bool(rel.parts) and not rel.anchor and '..' not in rel.parts
+
+
 class Environment(BaseModel):
     """Define a task environment for RL evaluation.
 
@@ -182,8 +189,7 @@ class Environment(BaseModel):
         if not self.verifier_code and self.verifier_path is None:
             raise ValueError('Either verifier_code or verifier_path must be provided')
         for name in self.support_files:
-            rel = PurePosixPath(name)
-            if not rel.parts or rel.is_absolute() or '..' in rel.parts:
+            if not stays_inside(name):
                 raise ValueError(f'support file {name!r} must be a relative path without ".."')
             if name in RESERVED_JUDGE_FILES:
                 raise ValueError(f'support file {name!r} would replace a judge file')
@@ -598,10 +604,8 @@ class Action(BaseModel):
             raise ValueError(f'{kind} needs content')
         if kind == 'tool' and not self.tool:
             raise ValueError('tool needs the name of a declared tool')
-        if kind == 'write_file':
-            rel = PurePosixPath(self.path or '')
-            if not rel.parts or rel.is_absolute() or '..' in rel.parts:
-                raise ValueError('write_file needs a relative path without ".."')
+        if kind == 'write_file' and not stays_inside(self.path or ''):
+            raise ValueError('write_file needs a relative path without ".."')
         return self
 
 
@@ -668,8 +672,9 @@ class MultiTurnEnvironment(BaseModel):
     """The task description / prompt presented to the agent."""
 
     files: dict[str, FileContent] = Field(default_factory=dict)
-    """Files written into the work directory before setup (relative path -> content): text,
-    or bytes for a file that is not text (see :data:`~deepgym.file_content.FileContent`)."""
+    """Files written into the work directory before setup (relative path without ``..`` ->
+    content): text, or bytes for a file that is not text (see
+    :data:`~deepgym.file_content.FileContent`)."""
 
     setup_script: str = ''
     """Bash run in the work directory after files are written (start servers, open apps);
@@ -794,6 +799,16 @@ class MultiTurnEnvironment(BaseModel):
             raise ValueError('cli_provider_egress requires bash or cli in allowed_actions')
         if self.cli_web_search and not self.cli_provider_egress:
             raise ValueError('cli_web_search requires cli_provider_egress')
+        return self
+
+    @model_validator(mode='after')
+    def check_files(self) -> MultiTurnEnvironment:
+        """Refuse a starting file outside the work directory, reading its path as the
+        sandbox's system does."""
+        kind = PureWindowsPath if self.os == 'windows' else PurePosixPath
+        for path in self.files:
+            if not stays_inside(path, kind):
+                raise ValueError(f'starting file {path!r} must be a relative path without ".."')
         return self
 
     @model_validator(mode='after')

@@ -124,7 +124,14 @@ class JudgeJob(BaseModel):
 
     @classmethod
     def for_environment(cls, env: Environment, model_output: str) -> JudgeJob:
-        """Build the job for running *model_output* against *env*'s verifier."""
+        """Build the job for running *model_output* against *env*'s verifier.
+
+        Raises:
+            ValueError: If *env* changed since it was made and no longer passes
+                :meth:`~deepgym.models.Environment.check_verifier_source`.
+        """
+        # The support files dict can still change, and model_copy(update=) runs no checks.
+        env.check_verifier_source()
         reference = env.reference_solution_path
         return cls(
             verifier=prepare_verifier(env.verifier_source, env.verifier_mode),

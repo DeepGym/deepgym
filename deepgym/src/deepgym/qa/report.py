@@ -13,6 +13,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from deepgym.traces.redacted import redact_error
+
 QAStatus = Literal['pass', 'fail', 'inconclusive', 'skip']
 """A verdict. 'inconclusive': the check ran but couldn't decide (e.g. an attack crashed).
 'skip': the check doesn't apply; it's neutral, never a pass."""
@@ -132,12 +134,21 @@ class QACheck(BaseModel):
     """True on the controls check that reports missing shortcut coverage: the heuristic attacks
     were skipped and no must_zero control ran in their place. False when one ran, even if it
     could not decide."""
+    reason: str | None = None
+    """Why an inconclusive check could not decide, short enough for a line of a list: *details*
+    without what the runs printed. None where *details* are short themselves, and on a check
+    that decided."""
 
     @computed_field
     @property
     def passed(self) -> bool:
         """True only when the check passed."""
         return self.status == 'pass'
+
+    def redacted(self) -> QACheck:
+        """This check without the credentials that an error it quotes repeats."""
+        reason = self.reason and redact_error(self.reason)
+        return self.model_copy(update={'details': redact_error(self.details), 'reason': reason})
 
 
 class QAReport(BaseModel):
@@ -157,8 +168,13 @@ class QAReport(BaseModel):
 
     @classmethod
     def from_run(cls, environment: str, checks: list[QACheck]) -> QAReport:
-        """Record checks just run under the current QA rules."""
-        return cls(environment=environment, checks=checks, rules_version=QA_RULES_VERSION)
+        """Record checks just run under the current QA rules, :meth:`redacted`."""
+        report = cls(environment=environment, checks=checks, rules_version=QA_RULES_VERSION)
+        return report.redacted()
+
+    def redacted(self) -> QAReport:
+        """This report with each of its checks :meth:`QACheck.redacted`."""
+        return self.model_copy(update={'checks': [check.redacted() for check in self.checks]})
 
     @computed_field
     @property

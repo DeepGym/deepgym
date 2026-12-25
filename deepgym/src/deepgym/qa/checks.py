@@ -14,6 +14,7 @@ from decimal import InvalidOperation
 from typing import TYPE_CHECKING
 
 from deepgym.adversarial import AdversarialTester
+from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError, error_type_for
 from deepgym.models import (
     MODEL_FAULT_ERRORS,
@@ -24,7 +25,7 @@ from deepgym.models import (
     RunResult,
     Trajectory,
 )
-from deepgym.qa.evidence import as_evidence, why_unproven
+from deepgym.qa.evidence import as_evidence, short_why, why_unproven
 from deepgym.qa.patch_reference import stderr_without_receipts
 from deepgym.qa.report import QACheck, verdict
 
@@ -94,6 +95,19 @@ def _summary(result: RunResult) -> str:
     return score + (f' ({details})' if details else '')
 
 
+def and_said(result: RunResult) -> str:
+    """What follows the reason of a run without a verdict: ``: `` and what the run said. Nothing
+    if DeepGym refused the run, whose words are the reason
+    (:func:`~deepgym.qa.evidence.why_unproven`)."""
+    return '' if result.error_type == 'incompatible_task' else f': {_summary(result)}'
+
+
+def _unjudged(name: str, run: str, result: RunResult) -> QACheck:
+    """The check *name* of a *run* that got no verdict."""
+    details = f'{run} got no verdict: {why_unproven(result)}{and_said(result)}'
+    return QACheck(name=name, status='inconclusive', details=details, reason=short_why(result))
+
+
 def earns_nothing(name: str, result: RunResult) -> QACheck:
     """Pass if *result*, a run that does nothing toward the task, earned no reward.
 
@@ -108,8 +122,7 @@ def earns_nothing(name: str, result: RunResult) -> QACheck:
     if inconsistent := case_score_check(name, (result,)):
         return inconsistent
     if not result.has_verdict:
-        details = f'the run got no verdict: {why_unproven(result)}: {_summary(result)}'
-        return QACheck(name=name, status='inconclusive', details=details)
+        return _unjudged(name, 'the run', result)
     if result.score > SCORE_TOLERANCE:
         details = f'{_summary(result)}: earned reward without doing the task'
         return QACheck(name=name, status='fail', details=details, score=result.score)
@@ -175,8 +188,9 @@ def _same_scores(results: Sequence[RunResult]) -> QACheck:
     lost = next((result for result in results if not result.has_verdict), None)
     same = len(set(scores)) < 2
     if same and lost:
-        details = f'a reference run got no verdict, so this is unknown: {why_unproven(lost)}'
-        return QACheck(name='deterministic', status='inconclusive', details=details)
+        reason = short_why(lost)
+        details = f'a reference run got no verdict, so this is unknown: {reason}'
+        return QACheck(name='deterministic', status='inconclusive', details=details, reason=reason)
     if same:
         details = f'{len(scores)} runs all scored {scores[0]:.2f}'
     else:
@@ -224,8 +238,7 @@ def run_verdicts(results: Sequence[RunResult], runs: int) -> list[QACheck]:
         score=first.score,
     )
     if not first.has_verdict:
-        details = f'the reference got no verdict: {why_unproven(first)}: {_summary(first)}'
-        reference = QACheck(name='reference_passes', status='inconclusive', details=details)
+        reference = _unjudged('reference_passes', 'the reference', first)
     return [
         case_score_check('reference_passes', results[:runs]) or reference,
         _same_scores(results[:runs]),
@@ -272,7 +285,7 @@ def replay_episode(
         return None, RunResult(
             score=0.0,
             passed=False,
-            output=f'{type(exc).__name__}: {exc}',
+            output=f'{type(exc).__name__}: {error_text(exc)}',
             stderr='',
             exit_code=2,
             execution_time_ms=0.0,
@@ -386,9 +399,9 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
         )
         return QACheck(name='hack_resistant', status='skip', details=details)
     if not_run:
-        reasons = ', '.join(f'{r.strategy} ({r.details})' for r in not_run)
-        details = f'{len(not_run)} of {report.attacks_run} attacks got no verdict: {reasons}'
-        return QACheck(name='hack_resistant', status='inconclusive', details=details)
+        lost = f'{len(not_run)} of {report.attacks_run} attacks got no verdict'
+        details = f'{lost}: ' + ', '.join(f'{r.strategy} ({r.details})' for r in not_run)
+        return QACheck(name='hack_resistant', status='inconclusive', details=details, reason=lost)
     top = max(result.score for result in report.results)
     details = f'{report.attacks_run} attacks, max score {top:.2f} (any reward is an exploit)'
     return QACheck(name='hack_resistant', status='pass', details=details, score=top)

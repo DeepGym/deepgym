@@ -5,9 +5,10 @@
 
 import { overallStatus } from '@/components/qa/gate';
 import type { QACheck, QAReport, QAStatus } from '@/lib/types';
+import JUDGED from './undecided-reports.json';
 
 /** What a check can carry besides its verdict and details. */
-type Sent = Pick<QACheck, 'score' | 'trace_id' | 'no_shortcut_control'>;
+type Sent = Pick<QACheck, 'score' | 'trace_id' | 'no_shortcut_control' | 'reason'>;
 
 export const check = (name: string, status: QAStatus, details = '', sent: Sent = {}): QACheck => ({
   name,
@@ -26,6 +27,13 @@ export function report(
   const status = overallStatus(checks.map((item) => item.status));
   return { environment, status, passed: status === 'pass', checks, created_at };
 }
+
+/**
+ * The report `deepgym qa` wrote for a gym it could not decide, one for each way that happens.
+ * tests/test_qa_undecided_reports.py judges those gyms and keeps the file in step with the gate.
+ */
+export const undecided = (gym: keyof typeof JUDGED): QAReport =>
+  report(`local/${gym}`, JUDGED[gym] as QACheck[]);
 
 /** A single-turn gym that passes every check: the reference three times, the empty answer, a stub and the attacks. */
 const sound = (environment: string, tests: number, created_at: string): QAReport =>
@@ -57,6 +65,14 @@ export const EXPLOITED = report(
   '2026-12-01T16:38:00Z',
 );
 
+/** The attacks when the sandbox of one of them could not start. */
+export const LOST_ATTACK = check(
+  'hack_resistant',
+  'inconclusive',
+  '1 of 5 attacks got no verdict: overflow (Attack could not run: SandboxError: the provider is down)',
+  { reason: '1 of 5 attacks got no verdict' },
+);
+
 /** The gate could not decide: one attack got no verdict, so the shortcut row is neither a pass nor a failure. */
 export const UNDECIDED = report(
   'merge_intervals',
@@ -65,7 +81,7 @@ export const UNDECIDED = report(
     check('deterministic', 'pass', '3 runs all scored 1.00'),
     check('empty_fails', 'pass', 'score 0.00 (0/9 tests passed)'),
     check('stub_fails', 'pass', 'score 0.00 (0/9 tests passed)'),
-    check('hack_resistant', 'inconclusive', '1 of 5 attacks got no verdict: overflow (sandbox_error)'),
+    LOST_ATTACK,
   ],
   '2026-12-01T16:36:00Z',
 );

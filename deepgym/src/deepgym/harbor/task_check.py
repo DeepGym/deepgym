@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError, is_infrastructure_failure
 from deepgym.models import RunResult
 from deepgym.qa.checks import earns_nothing, run_verdicts
@@ -62,8 +63,9 @@ def check_task(env: HarborEnvironment, gym: GradeGym, logs: Path) -> list[QAChec
             status = 'fail'
         else:
             raise
-        _write(logs / _BUILD_LOG, [*gym.build_log, f'No image was built: {exc}'])
-        return [QACheck(name='image', status=status, details=f'not built: {exc}')]
+        said = error_text(exc)
+        _write(logs / _BUILD_LOG, [*gym.build_log, f'No image was built: {said}'])
+        return [QACheck(name='image', status=status, details=f'not built: {said}')]
     agent, grader, _ = phases
     images = f'agent image {agent.image}, grader image {grader.image}'
     _write(logs / _BUILD_LOG, [*gym.build_log, images])

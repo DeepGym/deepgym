@@ -203,8 +203,15 @@ attacks were skipped and no control that must earn nothing ran in their place (`
 The gate marks that on the report's controls check (`no_shortcut_control`), and the UI reads the
 mark, never the details text, so such a report saved before the gate set the mark names no skipped
 check. Neither does a report that is inconclusive for any other reason, such as a control that ran
-and could not decide. Where the badge ends the row, as on the QA gate card, the reason stands before
-it, so the badges stay in one column.
+and could not decide, or a gym that could not start. Where the badge ends the row, as on the QA gate
+card, the reason stands before it, so the badges stay in one column.
+
+Where checks could not decide, the reason is the first one's: the `reason` the gate wrote on it,
+never what the runs printed, which can be hundreds of lines. It takes one line in the QA list
+(`ReasonLine`) and two at most where a report opens (`Headline`), at any width, cut with an ellipsis.
+All of it is in that check's details, so both lines name the check: a list after the reason, since
+its row opens the report, and a headline before it, where no width cuts the name (`QA inconclusive,
+see reference_passes: ...`).
 
 An environment counts as checked when a check ran for it: one the gate skipped was not, and neither
 was one without a report. The QA page says the skipped ones beside that count, so it adds up with
@@ -288,7 +295,8 @@ used in the app. Hierarchy comes from weight and color before size.
   A table with a Details column of long text takes its name column from `nameWithDetails` and its
   Details cells from `DETAILS_CELL`: with
   room the details have the spare width, and where that column is left out the name takes the
-  room and says the details under it, whole and wrapped.
+  room and says the details under it, whole and wrapped. Where each row's details are one line, as
+  in the QA list, the cells are `LINE_CELL`, and the line is cut under the name too.
   Every line of a name in a table is a `NameLine`: a row's name (`environmentColumn`,
   `nameWithDetails` and every name cell written by hand), who made attempts (`SolverName`, and an
   environment's leaderboard) and the environments under a leaderboard row. It is cut with room,

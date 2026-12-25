@@ -14,10 +14,10 @@ import {
   byAttention,
   decidingCheck,
   gateGroups,
-  gateHeadline,
   gateRank,
   gateReason,
   gateVerdict,
+  headlineParts,
   overallStatus,
   shortcutGapReason,
 } from './gate';
@@ -196,9 +196,11 @@ test('a pass stands only when a shortcut check ran, and the line says how the ch
   // Stored as a pass, with nothing that tried a shortcut: shown as inconclusive, with the counts.
   expect(UNPROBED.status).toBe('pass');
   expect(gateVerdict(UNPROBED)).toBe('inconclusive');
-  expect(gateHeadline(UNPROBED)).toBe(
-    'QA inconclusive: no shortcut check ran (3 of 5 checks passed, 2 skipped)',
-  );
+  expect(headlineParts(UNPROBED)).toEqual({
+    verdict: 'QA inconclusive',
+    text: 'no shortcut check ran',
+    counts: '3 of 5 checks passed, 2 skipped',
+  });
   // The reason every screen gives for it names the skipped checks.
   expect(shortcutGapReason(UNPROBED)).toBe('Skipped: stub_fails, hack_resistant');
   // A report with no check for the row at all is no different, and has none to name.
@@ -208,7 +210,7 @@ test('a pass stands only when a shortcut check ran, and the line says how the ch
   // One shortcut check that ran is enough for the pass to stand; the skipped one is still counted.
   const probed = report('coin_change', [...ran, check('stub_fails', 'pass', 'score 0.00'), skipped[1]]);
   expect(gateVerdict(probed)).toBe('pass');
-  expect(gateHeadline(probed)).toBe('QA passed: 4 of 5 checks passed, 1 skipped');
+  expect(headlineParts(probed)).toEqual({ verdict: 'QA passed', text: '4 of 5 checks passed, 1 skipped' });
   expect(shortcutGapReason(probed)).toBeNull();
 
   // A control that must earn nothing stands in for the skipped attacks.
@@ -218,11 +220,14 @@ test('a pass stands only when a shortcut check ran, and the line says how the ch
   // Any other verdict is the server's own.
   const failed = report('two_sum', [...ran, check('stub_fails', 'fail', 'score 0.50'), skipped[1]]);
   expect(gateVerdict(failed)).toBe('fail');
-  expect(gateHeadline(failed)).toBe('QA failed: 3 of 5 checks passed, 1 failed, 1 skipped');
+  expect(headlineParts(failed)).toEqual({
+    verdict: 'QA failed',
+    text: '3 of 5 checks passed, 1 failed, 1 skipped',
+  });
   expect(shortcutGapReason(failed)).toBeNull();
   const unchecked = report('bench/task_12', [check('skipped', 'skip', 'scores through its own runner')]);
   expect(gateVerdict(unchecked)).toBe('skip');
-  expect(gateHeadline(unchecked)).toBe('QA skipped: no check ran');
+  expect(headlineParts(unchecked)).toEqual({ verdict: 'QA skipped', text: 'no check ran' });
   expect(shortcutGapReason(unchecked)).toBeNull();
 });
 
@@ -230,11 +235,9 @@ test("a verdict's reason is how the checks ended, what the gate is missing, or w
   expect(gateReason(PASSING)).toBe('5 of 5 checks passed');
   expect(gateReason(EXPLOITED)).toBe('4 of 5 checks passed, 1 failed');
   expect(gateReason(UNPROBED)).toBe('no shortcut check ran (3 of 5 checks passed, 2 skipped)');
-  expect(gateReason(UNCOVERED)).toBe(NO_SHORTCUT_CHECK);
-  // The headline is the verdict in words, then that reason.
-  for (const sample of [PASSING, EXPLOITED, UNPROBED, UNCOVERED]) {
-    expect(gateHeadline(sample).endsWith(`: ${gateReason(sample)}`)).toBe(true);
-  }
+  expect(gateReason(UNCOVERED)).toBe(
+    `${NO_SHORTCUT_CHECK} (see controls; 3 of 5 checks passed, 1 inconclusive, 1 skipped)`,
+  );
 
   // No check ran: the reason is the one the gate wrote on its lone check, or that none ran.
   expect(gateReason(SKIPPED)).toBe(SKIPPED.checks[0].details);
@@ -245,15 +248,6 @@ test("a verdict's reason is how the checks ended, what the gate is missing, or w
     check('b', 'skip', 'needs an agent'),
   ]);
   expect(gateReason(twice)).toBe('needs a desktop; needs an agent');
-
-  // Nothing could run: the controls are one of several checks that could not decide, so none of them
-  // is the reason, and the line stays a line however many controls the gym has.
-  const lost = report('lost', [
-    check('reference_passes', 'inconclusive', 'no score (the sandbox failed)'),
-    check('hack_resistant', 'skip', 'the attacks are Python solutions'),
-    check('controls', 'inconclusive', 'must_pass/a.sh: 4 of 4 runs not counted; must_fail/b.sh: 4 of 4'),
-  ]);
-  expect(gateReason(lost)).toBe('0 of 3 checks passed, 2 inconclusive, 1 skipped');
 
   // A failure outranks a control that could not decide: the reason is how the checks ended.
   const failed = report('failed', [

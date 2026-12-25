@@ -20,6 +20,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from deepgym.dataset import LabelMatch
+from deepgym.error_text import error_text
 from deepgym.labels import (
     Label,
     LabelCreate,
@@ -213,7 +214,9 @@ def _scan_one(trace: Trace, scanner: Scanner) -> list[Finding] | ScanError:
             _check_citation(trace, scanner, finding)
     except Exception as exc:  # noqa: BLE001 - a failed scan is an error, never "no findings"
         return ScanError(
-            scanner=scanner.name, trace_id=trace.trace_id, error=f'{type(exc).__name__}: {exc}'
+            scanner=scanner.name,
+            trace_id=trace.trace_id,
+            error=f'{type(exc).__name__}: {error_text(exc)}',
         )
     return found
 

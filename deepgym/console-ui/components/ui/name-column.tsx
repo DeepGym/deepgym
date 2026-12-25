@@ -95,3 +95,12 @@ export const DETAILS_CELL = {
   className: 'w-full min-w-64 wrap-anywhere whitespace-pre-wrap text-text-secondary',
   hideBelow: '40rem',
 } as const;
+
+/**
+ * The same column where the details are one line, cut where the cell ends: the text never widens the
+ * table, and a line needs less room to read than prose that wraps.
+ */
+export const LINE_CELL = {
+  ...DETAILS_CELL,
+  className: 'w-full max-w-0 min-w-40 text-text-secondary',
+} as const;

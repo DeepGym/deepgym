@@ -2,14 +2,14 @@
 
 import type { ColumnDef } from '@tanstack/react-table';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useMemo } from 'react';
+import { useMemo } from 'react';
 import { GateTicks } from '@/components/environments/gate-ticks';
 import { Card } from '@/components/ui/card';
 import { CountFilter } from '@/components/ui/count-filter';
 import { Dash } from '@/components/ui/dash';
 import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
-import { DETAILS_CELL, nameWithDetails } from '@/components/ui/name-column';
+import { LINE_CELL, nameWithDetails } from '@/components/ui/name-column';
 import { QANotChecked, QAStatusBadge } from '@/components/ui/status-badge';
 import { timeAgo } from '@/lib/format';
 import {
@@ -20,20 +20,12 @@ import {
   coverageShown,
   coverageSummary,
 } from './coverage';
-import { gateRank, gateReason, reportHref, shortcutGapReason } from './gate';
-import { ShortcutGap } from './gate-rows';
-
-/**
- * Why a row has its status. A report that is inconclusive for want of a shortcut check names its
- * skipped checks, as every row of such a report does; any other gives its own reason. Nothing for
- * an environment without a report.
- */
-const reason = ({ report }: CoverageRow): ReactNode =>
-  report && (shortcutGapReason(report) === null ? gateReason(report) : <ShortcutGap report={report} />);
+import { gateRank, reportHref } from './gate';
+import { ReasonLine } from './report-line';
 
 /** A phone keeps the environment and its status, with the reason under the name; the columns come back with room. */
 const columns: ColumnDef<CoverageRow>[] = [
-  nameWithDetails<CoverageRow>('Environment', reason),
+  nameWithDetails<CoverageRow>('Environment', ({ report }) => report && <ReasonLine report={report} />),
   {
     id: 'status',
     // By how much a row needs a look: failed, inconclusive, passed, skipped, then not checked.
@@ -59,8 +51,8 @@ const columns: ColumnDef<CoverageRow>[] = [
     id: 'reason',
     header: 'Reason',
     enableSorting: false,
-    cell: ({ row }) => reason(row.original) || <Dash />,
-    meta: DETAILS_CELL,
+    cell: ({ row }) => (row.original.report ? <ReasonLine report={row.original.report} /> : <Dash />),
+    meta: LINE_CELL,
   },
   {
     id: 'checked',

@@ -111,7 +111,7 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
         if env.reference_actions is None:
             return _skipped(label, f'multi-turn env without {REFERENCE_ACTIONS} needs an agent')
         if flags := desktop_requirement(env, dg.backend):
-            return _skipped(label, f'computer-use env needs a desktop: run with {flags}')
+            return _skipped(label, f'computer-use env needs {flags} for its desktop')
         checks, results = _multi_turn_checks(env, dg, options)
         runs = 1 + options.reruns
         checks = _with_controls(checks, target, env, dg, options, results[:runs], results[runs])

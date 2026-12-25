@@ -15,9 +15,11 @@ from pydantic import TypeAdapter, ValidationError
 from deepgym import __version__
 from deepgym.benchmark_envs import _infer_environment_name, build_run_requests, route_single_run
 from deepgym.cli_runtime import CLI_EGRESS_HOSTS
+from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxError
 from deepgym.harbor import HarborEnvironment
 from deepgym.judge import JudgeJob
+from deepgym.key_check import check_key
 from deepgym.models import (
     Action,
     BatchResult,
@@ -36,7 +38,14 @@ from deepgym.sandbox import (
     local_run_result,
     run_judge_in_sandbox,
 )
-from deepgym.sandboxes import PROVIDERS, Provider, Sandbox, check_provider, open_sandbox
+from deepgym.sandboxes import (
+    NO_LOCAL_HARBOR,
+    PROVIDERS,
+    Provider,
+    Sandbox,
+    check_provider,
+    open_sandbox,
+)
 from deepgym.sandboxes.daytona import (
     DaytonaDesktop,
     DaytonaSandbox,
@@ -98,6 +107,8 @@ class DeepGym:
         # Read env vars for configuration.
         daytona_api_key = api_key or os.getenv('DAYTONA_API_KEY')
         daytona_api_url = os.getenv('DAYTONA_API_URL')
+        if mode in ('auto', 'daytona'):  # not in the try below, which would go on locally
+            check_key('api_key' if api_key else 'DAYTONA_API_KEY', daytona_api_key)
 
         if self._provider:
             check_provider(self._provider)
@@ -181,8 +192,11 @@ class DeepGym:
 
         Raises:
             SandboxError: In local mode, which has none, or if the sandbox can't be started.
+            IncompatibleTaskError: For a Harbor task in local mode.
         """
         if self._local_executor is not None:
+            if isinstance(env, HarborEnvironment):
+                raise IncompatibleTaskError(NO_LOCAL_HARBOR)
             raise SandboxError(
                 f'{type(env).__name__} needs a sandbox and local mode has none: '
                 "use DeepGym(mode='docker'), 'apple', 'modal', 'e2b' or 'daytona'."
@@ -442,7 +456,7 @@ class DeepGym:
                 try:
                     results[idx] = future.result()
                 except Exception as exc:
-                    logger.warning('Run %d failed: %s', idx, exc)
+                    logger.warning('Run %d failed: %s', idx, error_text(exc))
                     results[idx] = error_result(exc)
 
         # Every slot must be filled — assert rather than silently drop.
@@ -582,6 +596,6 @@ def _suite_entry(name: str, outcome: RunResult | BaseException | None) -> RunRes
             sandbox_id='skipped',
         )
     if isinstance(outcome, BaseException):
-        logger.warning('Eval run for %r failed: %s', name, outcome)
+        logger.warning('Eval run for %r failed: %s', name, error_text(outcome))
         return error_result(outcome)
     return outcome

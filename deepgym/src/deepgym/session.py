@@ -40,6 +40,7 @@ from deepgym.cli_runtime import (
     execute_cli,
     without_web_search,
 )
+from deepgym.error_text import error_trace
 from deepgym.exceptions import (
     ActionError,
     AgentReachableError,
@@ -2096,7 +2097,9 @@ class Session:
             self.close()
         except SandboxError:
             logger.warning(
-                'Could not delete sandbox %s; it may still exist', self.sandbox_id, exc_info=True
+                'Could not delete sandbox %s; it may still exist\n%s',
+                self.sandbox_id,
+                error_trace(),
             )
 
     def _check_open(self) -> None:

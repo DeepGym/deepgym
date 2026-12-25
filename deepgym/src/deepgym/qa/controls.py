@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 import re
 import stat
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NoReturn, get_args
@@ -45,8 +45,15 @@ from deepgym.qa.baselines import (
     unsettled,
     varying,
 )
-from deepgym.qa.checks import _summary, case_score_check, replay_episode, replay_problem, solved
-from deepgym.qa.evidence import as_evidence, verifier_broke, why_unproven
+from deepgym.qa.checks import (
+    _summary,
+    and_said,
+    case_score_check,
+    replay_episode,
+    replay_problem,
+    solved,
+)
+from deepgym.qa.evidence import as_evidence, short_why, verifier_broke, why_unproven
 from deepgym.qa.report import CONTROLS_CHECK, QACheck, overall
 from deepgym.registry import parse_actions
 
@@ -62,6 +69,10 @@ BUILDER_UNRELATED_EDIT = 'deepgym_unrelated_edit'
 
 _EXPECT = '# expect:'
 """Prefix of a control's optional first line, naming text its runs' details must contain."""
+
+_LOCAL_RUN = re.compile(r'deepgym_runs_\w+/\w+')
+"""The folder of one local run, in the paths of a verifier's traceback (see
+:func:`~deepgym.judge.local_judge`)."""
 
 _LEGACY_EXECUTION_ERROR = re.compile(r'^(?:exited -?[1-9]\d*:|raised [\w.]+:|timed out$)')
 """Case diagnostics emitted by scaffold verifiers before they reported typed execution errors."""
@@ -313,10 +324,12 @@ def controls_check(
             replays = [(None, result) for result in islice(results, count)]
             judge(control, control.answer, replays)
     if problems:
+        status = overall(p.status for p in problems)
         return QACheck(
             name=CONTROLS_CHECK,
-            status=overall(p.status for p in problems),
-            details='; '.join(p.details for p in problems),
+            status=status,
+            details='; '.join(_reasons(problems)),
+            reason=_first_reason(problems) if status == 'inconclusive' else None,
         )
     passing = sum(control.kind == 'must_pass' for control in controls)
     if missing and not zeros:
@@ -332,6 +345,28 @@ def controls_check(
         + (f'; {changed}' if changed else '')
     )
     return QACheck(name=CONTROLS_CHECK, status='pass', details=details)
+
+
+def _reasons(problems: Sequence[QACheck]) -> Iterator[str]:
+    """What went wrong with each control. A reason that an earlier one gave is not repeated:
+    what kept one control from a verdict often kept them all. Two tracebacks that differ in
+    their run's folder alone are one reason."""
+    given: dict[str, str] = {}
+    for problem in problems:
+        count, _, reason = problem.details.partition(', the first ')
+        shared = _LOCAL_RUN.sub('', reason)
+        first = given.setdefault(shared, problem.name) if reason else problem.name
+        yield (
+            problem.details if first == problem.name else f'{count}, for the same reason as {first}'
+        )
+
+
+def _first_reason(problems: Sequence[QACheck]) -> str:
+    """Why the first control that could not decide could not, and how many more could not:
+    their causes may be others."""
+    first, *others = problems
+    more = f'; {len(others)} more could not decide' if others else ''
+    return f'{first.name}: {first.reason or first.details}{more}'
 
 
 def _scored(control: Control, replays: Sequence[tuple[Trajectory | None, RunResult]]) -> str:
@@ -459,8 +494,8 @@ def _zero_reward_replay(
                     details=f'step {step} earned reward ({reward:g}) above {SCORE_TOLERANCE:g}',
                 )
     if not result.has_verdict:
-        reason = _no_verdict(result)
-    elif empty:
+        return _unjudged_run(name, result)
+    if empty:
         reason = 'matches the empty answer'
     elif result.truncated:
         reason = 'shortcut replay was truncated'
@@ -483,9 +518,11 @@ def _zero_reward_replay(
     return QACheck(name=name, status='inconclusive', details=f'no shortcut check: {reason}')
 
 
-def _no_verdict(result: RunResult) -> str:
-    """Name the failure that left *result* without a verdict."""
-    return f'no verdict (error_type={result.error_type}, exit_code={result.exit_code})'
+def _unjudged_run(name: str, result: RunResult) -> QACheck:
+    """One run of the control *name* that got no verdict. It reads the same for every kind of
+    control, so a reason that several of them share is given once (see :func:`_reasons`)."""
+    details = f'got no verdict: {why_unproven(result)}'
+    return QACheck(name=name, status='inconclusive', details=details, reason=short_why(result))
 
 
 def _error_only(case: CaseResult) -> bool:
@@ -532,9 +569,7 @@ def _problem(
         elif result.has_verdict:
             check = case_score_check(control.label, (result,))
         else:
-            check = QACheck(
-                name=control.label, status='inconclusive', details=f'got {_no_verdict(result)}'
-            )
+            check = _unjudged_run(control.label, result)
         if check is not None and not check.passed:
             wrong.append((check, result))
             continue
@@ -556,15 +591,12 @@ def _problem(
     count = f'{len(decisive)} of {runs} runs {"wrong" if status == "fail" else "not counted"}'
     if unproven := len(wrong) - len(decisive):
         count += f' ({unproven} not counted)'
-    details = f'{control.label}: {count}, the first {first.details}: {_summary(result)}'
+    details = f'{control.label}: {count}, the first {first.details}{and_said(result)}'
     others = dict.fromkeys(c.details for c, _ in decisive if c != first)
     if others:
         details += '; other reasons: ' + '; '.join(others)
-    return QACheck(
-        name=control.label,
-        status=status,
-        details=details,
-    )
+    reason = first.reason or first.details if status == 'inconclusive' else None
+    return QACheck(name=control.label, status=status, details=details, reason=reason)
 
 
 def _wrong(control: Control, result: RunResult) -> str | None:

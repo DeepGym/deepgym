@@ -319,6 +319,11 @@ export interface QACheck {
    * saved before the gate marked it; absent reads as false.
    */
   no_shortcut_control?: boolean;
+  /**
+   * Why an inconclusive check could not decide, without what its runs printed, which `details`
+   * hold. Null where the gate wrote none; absent on a report saved before the gate wrote any.
+   */
+  reason?: string | null;
   /** The score the check's control run earned. Not sent yet: absent reads as unknown, never parsed from `details`. */
   score?: number | null;
   /** The trace of the check's control run. Not sent yet. */

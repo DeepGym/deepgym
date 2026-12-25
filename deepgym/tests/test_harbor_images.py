@@ -88,7 +88,7 @@ def test_unsupported_verifier_build_stops_before_agent(tmp_path: Path) -> None:
     # Use a resolved image so the test never needs a registry lookup.
     env = HarborEnvironment.from_dir(_task(tmp_path)).model_copy(update={'image': 'fixture'})
 
-    with pytest.raises(DeepGymError, match='give the task a prebuilt image'):
+    with pytest.raises(DeepGymError, match="mode='e2b', or give the task a prebuilt image"):
         env.run_with_deepgym(boxes, 'true')  # type: ignore[arg-type]
     assert not boxes.boxes
 

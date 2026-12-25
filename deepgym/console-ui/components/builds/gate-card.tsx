@@ -1,5 +1,6 @@
-import { gateHeadline, gateVerdict } from '@/components/qa/gate';
+import { gateVerdict } from '@/components/qa/gate';
 import { GateRows } from '@/components/qa/gate-rows';
+import { Headline } from '@/components/qa/report-line';
 import { Card } from '@/components/ui/card';
 import { CopyButton } from '@/components/ui/copy-button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -68,7 +69,9 @@ export function GateCard({ build }: { build: BuildDetail }) {
   return (
     <Card title="QA gate" actions={<QAStatusBadge status={gateVerdict(report)} />} flush>
       <div className="flex flex-col gap-2 px-4 pb-3">
-        <p className="text-body-2-regular break-words text-text-primary">{gateHeadline(report)}</p>
+        <p className="text-body-2-regular break-words text-text-primary">
+          <Headline report={report} />
+        </p>
         {/* The build command says so after every pass: the gate is not the review. */}
         {gate.status === 'pass' && (
           <p className="text-caption-1-regular text-text-secondary">

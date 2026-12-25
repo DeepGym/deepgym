@@ -14,7 +14,7 @@ from deepgym.benchmark_envs import (
     TerminalBenchEnvironment,
     _split_batch_kwargs,
 )
-from deepgym.exceptions import SandboxError
+from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.harbor import HarborEnvironment
 from deepgym.integrations.trl import make_trl_reward_fn
 from deepgym.models import Environment, RunResult
@@ -290,7 +290,7 @@ class TestTerminalBenchEnvironment:
         terminal_task_root: Path,
     ) -> None:
         env = TerminalBenchEnvironment(task_root=terminal_task_root)
-        with pytest.raises(SandboxError, match="mode='docker'"):
+        with pytest.raises(IncompatibleTaskError, match="^A Harbor task needs mode='e2b'"):
             local_dg.run(env, 'printf done > /app/output.txt\n', task_id='echo-task')
 
 

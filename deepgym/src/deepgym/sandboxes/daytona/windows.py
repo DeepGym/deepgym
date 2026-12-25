@@ -21,6 +21,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeVar
 from uuid import uuid4
 
+from deepgym.error_text import error_text
 from deepgym.exceptions import SandboxError
 from deepgym.sandboxes.daytona.sandbox import _WAIT_GRACE_S, DaytonaSandbox, is_timeout
 from deepgym.sandboxes.protocol import ExecResult, SandboxTimeoutError
@@ -288,5 +289,7 @@ class WindowsSandbox(DaytonaSandbox):
             except Exception as exc:
                 if not _dropped(exc) or time.monotonic() > give_up:
                     raise
-                logger.warning('Sending a request to sandbox %s again: %s', self.id, exc)
+                logger.warning(
+                    'Sending a request to sandbox %s again: %s', self.id, error_text(exc)
+                )
                 time.sleep(_RETRY_EVERY_S)

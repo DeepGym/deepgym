@@ -23,6 +23,7 @@ except ImportError as _exc:
 
 from deepgym import __version__
 from deepgym.api.routes import health_router, sweep_sessions, sweep_sessions_forever, v1_router
+from deepgym.error_text import error_trace
 from deepgym.request_errors import validation_error
 
 logger = logging.getLogger(__name__)
@@ -168,7 +169,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
             logger.error('DAYTONA_API_KEY set but client fell back to local mode')
             sys.exit(1)
     except Exception:
-        logger.error('Failed to initialize DeepGym client', exc_info=True)
+        logger.error('Failed to initialize DeepGym client\n%s', error_trace())
         sys.exit(1)
 
     sweeper = asyncio.create_task(sweep_sessions_forever())

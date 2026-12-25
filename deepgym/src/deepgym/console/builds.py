@@ -22,6 +22,7 @@ from deepgym.console.deps import NO_QUERY, BuildsDirDep, QADirDep, RunnerDep, st
 from deepgym.console.responses import AsciiJSONResponse
 from deepgym.factory.build_record import BUILD_STATUSES, BuildRecord, BuildStatus
 from deepgym.factory.build_store import load_build, load_builds, read_events
+from deepgym.traces.redacted import redact_error
 
 # An agent CLI that cuts its output inside an emoji prints half of one, which only ASCII
 # JSON can carry.
@@ -58,7 +59,7 @@ def _gate(record: BuildRecord) -> BuildGate | None:
         return None
     return BuildGate(
         status=report.status,
-        checks=report.checks,
+        checks=report.redacted().checks,
         mode=record.mode,
         checked_at=report.created_at,
         environment_sha256=record.environment_sha256,
@@ -104,7 +105,7 @@ def get_build(build_id: str, directory: BuildsDirDep) -> BuildDetail:
         workspace=record.workspace,
         gym_path=record.gym_path,
         exit_code=record.exit_code,
-        error=record.error,
+        error=record.error and redact_error(record.error),
         session=session,
         files=list_files(record),
         gate=_gate(record),

@@ -9,11 +9,13 @@ Provider SDKs are optional extras, imported only when that provider is used.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
 from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxDiedError
+from deepgym.key_check import check_key
 from deepgym.sandboxes.protocol import (
     TRUSTED_PATH,
     ExecResult,
@@ -25,8 +27,14 @@ from deepgym.sandboxes.protocol import (
 
 Provider = Literal['apple', 'docker', 'modal', 'e2b']
 PROVIDERS: tuple[Provider, ...] = ('apple', 'docker', 'modal', 'e2b')
+_KEYS = {'e2b': ('E2B_API_KEY',), 'modal': ('MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET')}
+
+NO_LOCAL_HARBOR = "A Harbor task needs mode='e2b': local mode has no sandbox"
+"""Why local mode refuses a Harbor task, whether its image has to be built or not. It names what
+a caller of the library passes; QA words it as its own option."""
 
 __all__ = [
+    'NO_LOCAL_HARBOR',
     'PROVIDERS',
     'ExecResult',
     'Provider',
@@ -120,9 +128,12 @@ def build_image(
         from deepgym.sandboxes.e2b.images import build_context
 
         return build_context(context, resources)[0]
+    if backend == 'local':
+        raise IncompatibleTaskError(NO_LOCAL_HARBOR)
     if backend not in ('apple', 'docker'):
         raise IncompatibleTaskError(
-            f'{backend} sandboxes boot registry images only; give the task a prebuilt image'
+            f"{backend} sandboxes boot registry images only: use mode='e2b', or give the task "
+            'a prebuilt image'
         )
     from deepgym.sandboxes.apple import AppleContainer
     from deepgym.sandboxes.docker import DockerContainer
@@ -134,7 +145,7 @@ def check_provider(provider: Provider) -> None:
     """Fail fast if *provider* can't be used on this machine.
 
     Raises:
-        DeepGymError: If its CLI isn't running or its SDK isn't installed.
+        DeepGymError: If its CLI isn't running, its SDK isn't installed or its key is broken.
     """
     if provider in ('apple', 'docker'):
         from deepgym.sandboxes.apple import AppleContainer
@@ -154,3 +165,5 @@ def check_provider(provider: Provider) -> None:
         raise DeepGymError(
             f"mode='{provider}' needs its SDK: pip install 'deepgym[{provider}]'{desktops}"
         ) from exc
+    for name in _KEYS[provider]:
+        check_key(name, os.environ.get(name))

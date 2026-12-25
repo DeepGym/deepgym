@@ -203,8 +203,11 @@ my_gym/controls/must_zero/echo_input.py     # tries to collect reward by returni
 ```
 
 Each control runs exactly as the reference does, `1 + --reruns` times. A run that got no
-verdict, because its sandbox could not start, say, or the verifier broke, judged nothing.
-It leaves the check inconclusive, unless a run that was judged goes against its control.
+verdict, because its sandbox could not start, say, or the verifier broke before it opened
+the answer, judged nothing. It leaves the check inconclusive, unless a run that was judged
+goes against its control. A crash after the verifier opened the answer is a judged 0. So
+is a timeout or a killed verifier, but for a `must_pass` control, where each proves nothing
+(see [statuses](#statuses-exit-codes-and-reports)).
 
 - `must_pass` requires full marks on every run.
 - `must_fail` requires a verdict below full marks on every run, even when
@@ -278,7 +281,8 @@ What the messages mean:
 - `N of M runs not counted`: those runs did nothing wrong, but gave no evidence, for the
   reason that follows: they got no verdict, or a shortcut's zero that shows nothing.
   `N of M runs wrong` is a failed control. If some of its other runs gave no evidence,
-  `(K not counted)` comes after it.
+  `(K not counted)` comes after it. `for the same reason as CONTROL` stands for the reason
+  given with that control, earlier in the line.
 
 A passing `controls` line lists each control with the score its runs earned, for
 example `must_fail/typo.py scored 0`. Read it to see how many shortcuts a pass rests
@@ -606,7 +610,7 @@ environment, in `--json` output and in an approval.
           "unchanged_fails", "controls"],
   "not_run": ["stub_fails", "hack_resistant"],
   "checks": [
-    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (47/47 hidden fail-to-pass cases passed)", "score": 1.0, "no_shortcut_control": false}
+    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (47/47 hidden fail-to-pass cases passed)", "score": 1.0, "no_shortcut_control": false, "reason": null}
   ],
   "created_at": "2026-12-18T17:15:40.012202Z"
 }
@@ -632,6 +636,11 @@ that reports missing shortcut coverage with no `must_zero` control run (see `con
 above), so a reader need not match that check's `details`. A report or an approval saved
 before the field still loads, with `no_shortcut_control` `false`. This field changes no
 QA rule either.
+
+An inconclusive check also has a `reason`: why it could not decide, in a sentence for a list.
+Its `details` say the same and add what the runs printed, such as the traceback of the
+verifier. `reason` is `null` where `details` are short themselves, on a check that passed,
+failed or was skipped, and in a report saved before the field. It changes no QA rule.
 
 To record that a folder passed, see [approvals](approvals.md). From Python, use
 `deepgym.qa.run_qa(target, dg, QAOptions(...))`.

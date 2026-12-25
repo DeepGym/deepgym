@@ -17,6 +17,7 @@ import shlex
 import subprocess
 from uuid import uuid4
 
+from deepgym.error_text import error_text
 from deepgym.exceptions import (
     InvalidScoreError,
     SandboxError,
@@ -173,7 +174,7 @@ def error_result(exc: BaseException, sandbox_id: str = 'error') -> RunResult:
     return RunResult(
         score=0.0,
         passed=False,
-        output=str(exc),
+        output=error_text(exc),
         stderr='',
         exit_code=1,
         execution_time_ms=0.0,
@@ -292,7 +293,8 @@ def policy_sandbox_failure(exc: BaseException) -> ExecutionResult:
     verifier loading its own fixtures) is a :class:`~deepgym.exceptions.SandboxError`,
     with no verdict.
     """
-    return _judged_zero(f'The sandbox died while the solution ran: {exc}', 'policy_sandbox_failure')
+    details = f'The sandbox died while the solution ran: {error_text(exc)}'
+    return _judged_zero(details, 'policy_sandbox_failure')
 
 
 def solution_timeout(timeout: int) -> ExecutionResult:

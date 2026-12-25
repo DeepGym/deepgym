@@ -24,9 +24,11 @@ def load_reports(qa_dir: Path) -> list[QAReport]:
     reports: list[QAReport] = []
     for path in sorted(qa_dir.glob('*.json')):
         try:
-            reports.append(QAReport.model_validate_json(path.read_text(encoding='utf-8')))
+            report = QAReport.model_validate_json(path.read_text(encoding='utf-8'))
         except (OSError, ValidationError) as exc:
             logger.warning('Skipping QA report %s: %s', path, exc)
+            continue
+        reports.append(report.redacted())  # a saved report is cleaned as a new one is
     # timestamp() also orders hand-written reports whose time has no zone.
     return sorted(reports, key=lambda report: report.created_at.timestamp(), reverse=True)
 

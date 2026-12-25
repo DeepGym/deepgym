@@ -10,7 +10,17 @@ import {
   wideCellTexts,
 } from '@/test/dom';
 import { address, navigation } from '@/test/navigation';
-import { check, EXPLOITED, PASSING, report, SKIPPED, UNCOVERED, UNDECIDED, UNPROBED } from '@/test/qa';
+import {
+  check,
+  EXPLOITED,
+  PASSING,
+  report,
+  SKIPPED,
+  UNCOVERED,
+  UNDECIDED,
+  UNPROBED,
+  undecided,
+} from '@/test/qa';
 import { open, rows, summary } from '@/test/qa-page';
 
 afterEach(cleanup);
@@ -38,7 +48,12 @@ test('every environment has a row, checked or not, the ones that need a look fir
   expect(columnHeaders()).toEqual(['Environment', 'Status', 'Gate', 'Reason', 'Checked']);
   expect(rows()).toEqual([
     ['two_sum', 'fail', 'reference: passedempty: passedshortcut: failed', '4 of 5 checks passed, 1 failed'],
-    ['merge_intervals', 'inconclusive', SHORTCUT_UNDECIDED, '4 of 5 checks passed, 1 inconclusive'],
+    [
+      'merge_intervals',
+      'inconclusive',
+      SHORTCUT_UNDECIDED,
+      '1 of 5 attacks got no verdict (see hack_resistant; 4 of 5 checks passed, 1 inconclusive)',
+    ],
     ['coin_change', 'pass', ALL_PASSED, '5 of 5 checks passed'],
     // No check ran: the reason is the server's own, and there is no mark to draw.
     [
@@ -131,16 +146,19 @@ test('a report the gate withheld the pass from names its skipped checks too', as
   expect(rows()).toEqual([['desktop/notes', 'inconclusive', SHORTCUT_UNDECIDED, 'Skipped: hack_resistant']]);
 });
 
-test('a control that ran and could not decide gives the reason the gate wrote', async () => {
-  const undecided = report('desktop/notes', [
-    check('reference_passes', 'pass', 'score 1.00'),
-    check('hack_resistant', 'skip', 'the attacks are single-turn Python solutions'),
-    check('controls', 'inconclusive', 'must_zero/empty.diff: the sandbox failed'),
-  ]);
-  await open([undecided]);
+test('a gym that could not start gives that reason, not the shortcut checks skipped on the way', async () => {
+  const harbor = undecided('harbor');
+  // The gate did mark that no control that must earn nothing ran, and neither did anything else.
+  expect(harbor.checks.some((item) => item.no_shortcut_control)).toBe(true);
+  await open([harbor]);
 
-  expect(rows().map(([, status, , reason]) => [status, reason])).toEqual([
-    ['inconclusive', 'must_zero/empty.diff: the sandbox failed'],
+  expect(rows()).toEqual([
+    [
+      'local/harbor',
+      'inconclusive',
+      'reference: inconclusiveempty: inconclusiveshortcut: inconclusiveother: inconclusive',
+      'A Harbor task needs --mode e2b: local mode has no sandbox (see reference_passes; 0 of 8 checks passed, 5 inconclusive, 3 skipped)',
+    ],
   ]);
 });
 
@@ -204,15 +222,25 @@ test('a row opens the report of its environment, where one never checked finds i
   ]);
 });
 
-test('a reason is shown whole and wrapped, never cut', async () => {
-  const reason = `computer-use env needs a desktop: ${'run with --mode daytona; '.repeat(40)}end of reason`;
-  await open([report('desktop/notes', [check('skipped', 'skip', reason)])]);
+test.each([
+  ['what a verifier printed', undecided('verifier-prints')],
+  ['a skipped gym, whose reason is every word of its check', SKIPPED],
+  ['the names of skipped checks', UNPROBED],
+])('a reason is one line, cut where it ends and whole on hover: %s', async (_, shown) => {
+  await open([shown]);
 
-  const cell = rowCells(bodyRows()[0])[3];
-  expect(cell.textContent).toBe(reason);
-  expect(cell.className).toContain('whitespace-pre-wrap');
-  expect(cell.className).toContain('wrap-anywhere');
-  expect(cell.className).not.toMatch(/truncate|line-clamp/);
+  // In its column, and under the name in a table too narrow for that column.
+  const [name, , , cell] = rowCells(bodyRows()[0]);
+  const lines = [name, cell].map((place) =>
+    place.querySelector('span[title].truncate:not([data-account-hidden])'),
+  );
+  expect(lines[0]?.textContent).toBe(cell.textContent);
+  for (const line of lines) {
+    expect(line?.textContent).toBe(line?.getAttribute('title') ?? 'no title');
+    expect(line?.className.split(' ')).toContain('block');
+  }
+  // A cell as wide as its text would push the table out of its card.
+  expect(cell.className.split(' ')).toContain('max-w-0');
 });
 
 test('a table short of room keeps the environment and its status, with the reason under the name', async () => {

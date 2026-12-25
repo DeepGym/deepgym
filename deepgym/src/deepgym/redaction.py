@@ -44,7 +44,8 @@ _ESCAPED = {'n': '\n', 'r': '\r', 't': '\t'}
 _TOKEN = re.compile(
     r'(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}'
     r'|github_pat_\w{30,}|glpat-[\w-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[\w-]{35}'
-    r'|(?:e2b|dtn|hf|npm)_[A-Za-z0-9]{20,}|xox[abeoprs]-[A-Za-z0-9-]{10,}'
+    r'|(?:e2b|dtn|hf|npm)_[A-Za-z0-9]{20,}|a[ks]-[A-Za-z0-9]{22}(?![A-Za-z0-9])'
+    r'|xox[abeoprs]-[A-Za-z0-9-]{10,}'
     r'|[rs]k_live_[A-Za-z0-9]{20,}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,})'
     r'|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----',
     re.S,
@@ -57,13 +58,16 @@ _CARRIED = re.compile(
 # A whole `NAME=value` or `"name": "value"` line, after an optional `cat -n` or Read number.
 _ASSIGNMENT = re.compile(
     r'^[ \t]*(?:\d+[\t:\u2192][ \t]*)?(?:export[ \t]+)?["\']?([A-Za-z_][\w.-]*)["\']?'
-    r'[ \t]*[:=][ \t]*["\']?([^\s"\'`]+?)["\']?[ \t]*,?[ \t]*$',
+    r'[ \t]*[:=][ \t]*["\']?([^\s"\'`]+?)["\']?(?:[ \t]*,)?[ \t]*$',
     re.M,
 )
 # A name ending in, or with a part that is, KEY, TOKEN, SECRET, PASS, PASSWD, PWD and so on.
 _SECRET_NAME = re.compile(
     r'(?i)(?:keys?|tokens?|secrets?|pass(?:w(?:or)?d|phrase)?|pwd|credentials?|auth)(?:$|[_.-])'
 )
+# A decimal number under a name that goes on after PASS or KEY, such as `pass_rate`, is a measure.
+_GOES_ON = re.compile(r'(?i)(?:pass|keys?)[_.-](?=.)')
+_DECIMAL = re.compile(r'-?\d+\.\d+(?:[eE][+-]?\d+)?')
 _REFERENCE = re.compile(r'[$<{%]|[A-Za-z_]\w*(?:\.\w+)+$')
 # A number as JSON writes it. A found value that is one, of eight or more digits before any
 # point, hides every such text of its value however either is spelled (4.9217366183e10 and
@@ -131,11 +135,12 @@ def secret_values(texts: Iterable[str]) -> set[str]:
         found |= {match.group() for match in _TOKEN.finditer(text)}
         found |= {value for match in _CARRIED.finditer(text) for value in match.groups() if value}
         for name, value in _ASSIGNMENT.findall(text):
+            named = _GOES_ON.sub('', name) if _DECIMAL.fullmatch(value) else name
             if MARK in value:
                 found.add(value)
             elif _REFERENCE.match(value) or value.lower() == name.lower():
                 continue
-            elif _SECRET_NAME.search(name) or _high_entropy(value):
+            elif _SECRET_NAME.search(named) or _high_entropy(value):
                 found.add(value)
     return {value for value in found if len(value) >= MIN_STREAM and value.replace(MARK, '')}
 

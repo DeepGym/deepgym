@@ -54,6 +54,8 @@ export function ExplainedName({ name, words, cut = false, className }: Explained
         <button
           ref={trigger}
           type="button"
+          // The one tooltip: a line the name stands in may have a title, which would open over it.
+          title=""
           className={cx(shown, TRIGGER)}
           // The tooltip closes on a press; this one opens on it, which is how a touch screen reaches it.
           onClick={(event) => {

@@ -18,7 +18,13 @@ from deepgym import registry as registry_module
 from deepgym.benchmark_envs import TerminalBenchEnvironment
 from deepgym.cli import main
 from deepgym.core import DeepGym
-from deepgym.exceptions import DeepGymError, InvalidScoreError, SandboxError, VerifierError
+from deepgym.exceptions import (
+    DeepGymError,
+    IncompatibleTaskError,
+    InvalidScoreError,
+    SandboxError,
+    VerifierError,
+)
 from deepgym.harbor import (
     HarborEnvironment,
     HarborTask,
@@ -546,8 +552,10 @@ def test_qa_checks_a_harbor_task_against_its_solve_sh(
 
 
 def test_local_mode_refuses_to_run_harbor_tasks(local_dg: DeepGym) -> None:
-    with pytest.raises(SandboxError, match="mode='docker'"):
-        local_dg.run(HarborEnvironment.from_dir(HELLO), 'echo hello > /app/hello.txt')
+    for task in (HELLO, BUILT):
+        # What a caller of the library can pass, not an option of one command.
+        with pytest.raises(IncompatibleTaskError, match="^A Harbor task needs mode='e2b': local"):
+            local_dg.run(HarborEnvironment.from_dir(task), 'echo hello > /app/hello.txt')
 
 
 def test_terminal_bench_loads_tasks_through_the_harbor_parser(tmp_path: Path) -> None:

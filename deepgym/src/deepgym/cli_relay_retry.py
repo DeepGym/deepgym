@@ -19,6 +19,7 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from deepgym._cli_worker import UNPOLLED_S
+from deepgym.error_text import error_text
 from deepgym.exceptions import SandboxError, is_infrastructure_failure
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ _T = TypeVar('_T')
 
 
 def _named(exc: BaseException) -> str:
-    return f'{type(exc).__name__}: {exc}'
+    return f'{type(exc).__name__}: {error_text(exc)}'
 
 
 def again(

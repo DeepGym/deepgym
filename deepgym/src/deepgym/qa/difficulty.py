@@ -16,6 +16,7 @@ import httpx
 from deepgym.exceptions import DeepGymError
 from deepgym.integrations.verl import extract_code
 from deepgym.integrations.zai import Completion, ZaiChatClient
+from deepgym.key_check import check_key
 from deepgym.models import SCORE_TOLERANCE, Environment
 from deepgym.passk import default_ks, pass_at_k, pass_hat_k, task_difficulty
 from deepgym.qa.checks import case_score_check, solved
@@ -44,11 +45,12 @@ def client_from_env(model: str) -> ZaiChatClient:
     For a local server without auth, set ``OPENAI_API_KEY`` to any placeholder.
 
     Raises:
-        DeepGymError: If OPENAI_API_KEY is not set.
+        DeepGymError: If OPENAI_API_KEY is not set, or broken.
     """
     api_key = os.getenv('OPENAI_API_KEY')
     if not api_key:
         raise DeepGymError('--model needs OPENAI_API_KEY (and OPENAI_BASE_URL if not OpenAI)')
+    check_key('OPENAI_API_KEY', api_key)
     base_url = os.getenv('OPENAI_BASE_URL') or _DEFAULT_BASE_URL
     return ZaiChatClient(api_key, base_url=base_url, model=model)
 

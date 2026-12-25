@@ -35,6 +35,7 @@ from deepgym.adversarial import ClaudeRequestError, claude_message
 from deepgym.agents.base import provider_failed
 from deepgym.agents.providers import SDK_RETRIES, anthropic_client
 from deepgym.core import build_batch_result
+from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError
 from deepgym.integrations.reward import Completion, MaskedRate, _answer_text, reward
 from deepgym.integrations.zai import Completion as ChatCompletion
@@ -275,7 +276,7 @@ def _no_verdict(start: float, exc: Exception, note: str = '') -> RunResult:
     provider = any(provider_failed(e) for e in (exc, exc.__cause__) if e is not None)
     return _result(
         start,
-        f'{note}{type(exc).__name__}: {exc}',
+        f'{note}{type(exc).__name__}: {error_text(exc)}',
         score=0.0,
         passed=False,
         exit_code=2,
@@ -364,7 +365,7 @@ class RubricReward:
             return _no_verdict(start, overflow, 'the rubric does not fit without the answer: ')
         return _result(
             start,
-            f'the answer is too long for the judge: {overflow}',
+            f'the answer is too long for the judge: {error_text(overflow)}',
             score=0.0,
             passed=False,
             exit_code=1,

@@ -604,14 +604,14 @@ def mutation_check(
     control, *results = graded
     if not (control.has_verdict and solved(control)):
         error = '' if control.has_verdict else f' ({error_names([control])})'
+        why = f'the reference does not score full marks in a confined run{error}'
         details = (
-            f'the reference does not score full marks in a confined run{error}: '
-            f'{_summary(control)}; '
+            f'{why}: {_summary(control)}; '
             'the verifier may depend on something the run cannot reach (writes outside its '
             'temp directory, the network, new processes on macOS), so mutants of it cannot be '
             'judged'
         )
-        return QACheck(name=MUTANTS_CHECK, status='inconclusive', details=details)
+        return QACheck(name=MUTANTS_CHECK, status='inconclusive', details=details, reason=why)
     verdicts = [(m, survived(r)) for m, r in zip(found, results) if r.has_verdict]
     survivors = [m for m, lived in verdicts if lived and m.id not in marks]
     marked = [m for m, lived in verdicts if lived and m.id in marks]

@@ -197,7 +197,8 @@ class HarborEnvironment(Environment):
 
         Raises:
             DeepGymError: If no image can be booted for the task on this backend.
-            SandboxError: In local mode, or if a sandbox fails.
+            IncompatibleTaskError: In local mode.
+            SandboxError: If a sandbox fails.
             VerifierError: If tests/test.sh's exit code doesn't back its reward (see
                 :func:`~deepgym.sandbox.check_exit`).
         """

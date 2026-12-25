@@ -27,8 +27,9 @@ dg = DeepGym(mode='docker')
 - `auto` also falls back to `local`, with only a warning, if `DAYTONA_API_KEY` is set but
   `deepgym[daytona]` isn't installed. Pass `mode='daytona'` to make that an error.
 - `local` is for development. SWE-bench Pro, image-based repo tasks
-  (`RepoPatchEnvironment`), Harbor (terminal) and CyberGym artifact tasks refuse it and
-  raise `SandboxError`, and a local session runs the agent's actions without isolation.
+  (`RepoPatchEnvironment`) and CyberGym artifact tasks refuse it and raise `SandboxError`.
+  Harbor (terminal) tasks refuse it with `IncompatibleTaskError`. A local session runs the
+  agent's actions without isolation.
 - [Linux desktops](environments/computer-use.md) run on E2B, with
   `pip install "deepgym[e2b-desktop]"`, or on Daytona.
   [Windows desktops](environments/computer-use.md#windows-desktops) need Daytona.

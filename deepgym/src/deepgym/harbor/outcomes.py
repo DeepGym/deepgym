@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from deepgym.error_text import error_text
 from deepgym.exceptions import (
     ActionError,
     SandboxExpiredError,
@@ -40,6 +41,6 @@ def grader_setup(snapshot: bool) -> Iterator[None]:
 
 
 def setup_zero(exc: ActionError, phase: str) -> ExecutionResult:
-    result = _judged_zero(str(exc), 'policy_sandbox_failure')
+    result = _judged_zero(error_text(exc), 'policy_sandbox_failure')
     result.verifier_result.metrics = failure_metrics(phase, exc)
     return result

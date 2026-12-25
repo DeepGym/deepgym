@@ -225,12 +225,15 @@ test.each([false, true])('Harbor keeps the key on the host after key consent %s'
   });
 });
 
-test('mixing Harbor with another single-turn task removes CLI agents', async () => {
+test.each([
+  ['mixing Harbor with another single-turn task', ['imported', 'single-turn-a']],
+  ['a gym about harbors, which only has the tag,', ['berths']],
+])('%s offers no CLI agents', async (_, picked) => {
   serve();
   await render(<JobsPage />);
   await settle();
-  await click(option('imported'));
-  await click(option('single-turn-a'));
+  for (const id of picked) await click(option(id));
+  expect(message('Agent')).not.toContain('Harbor');
   await click(select('Agent'));
   expect(choice('Claude Code CLI')).toBeUndefined();
   expect(choice('Codex CLI')).toBeUndefined();

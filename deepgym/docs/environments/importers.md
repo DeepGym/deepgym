@@ -50,8 +50,9 @@ env = load_environment('humaneval_plus/HumanEval_0')
 
 These tasks apply the model's patch, or run its commands, and then run tests, all outside
 the judge isolation that `deepgym_solution` gives single-file solutions. So they only run
-in a sandbox: with `mode='local'` (or `auto` without Daytona) they raise `SandboxError`.
-Use `docker`, `apple`, `modal`, `e2b` or `daytona`.
+in a sandbox: with `mode='local'` (or `auto` without Daytona) they raise `SandboxError`,
+or `IncompatibleTaskError` for a Harbor task, as Terminal-Bench tasks are. Use `docker`,
+`apple`, `modal`, `e2b` or `daytona`.
 
 The repo tasks are SWE-bench Pro, which clones the repository into the sandbox, and
 image-based repo tasks (`RepoPatchEnvironment`, as the MiMo importer writes), whose

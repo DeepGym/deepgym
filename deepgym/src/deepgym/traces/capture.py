@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic_core import from_json
 
 from deepgym.cli_runtime import CliExecution, CliExecutionError, CliRequest, EventObserver
+from deepgym.error_text import error_trace
 from deepgym.exceptions import DeepGymError, SandboxError, SessionClosedError
 from deepgym.file_listing import ChangedFile, FileStat, changed_files
 from deepgym.json_reading import read_json
@@ -555,9 +556,9 @@ class TracedSession:
             self.close()
         except SandboxError:
             logger.warning(
-                'Could not delete sandbox %s; it may still exist',
+                'Could not delete sandbox %s; it may still exist\n%s',
                 self._session.sandbox_id,
-                exc_info=True,
+                error_trace(),
             )
 
     def _step_score(self, reward: float) -> dict[str, object]:

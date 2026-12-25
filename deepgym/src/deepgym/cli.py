@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from deepgym import __version__, cli_list, cli_register, cli_screen
+from deepgym.error_text import error_text
 from deepgym.factory.scaffold import KINDS
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
 from deepgym.models import DIFFICULTIES
@@ -1613,5 +1614,5 @@ def main() -> None:
         print('\nInterrupted.', file=sys.stderr)
         sys.exit(130)
     except Exception as exc:
-        print(f'Error: {exc}', file=sys.stderr)
+        print(f'Error: {error_text(exc)}', file=sys.stderr)
         sys.exit(1)

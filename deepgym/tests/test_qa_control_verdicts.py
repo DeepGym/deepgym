@@ -14,6 +14,7 @@ from deepgym.factory.scaffold import scaffold
 from deepgym.models import Action, Environment, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.controls import controls_check
+from deepgym.qa.report import QACheck
 from deepgym.registry import load_environment_dir
 from tests.test_qa_no_verdict import _BROKE, _FULL, _LOST, _ZERO, _judged
 
@@ -70,6 +71,43 @@ def test_a_score_without_a_verdict_is_never_taken_for_one(
 
     assert check is not None and check.status == 'inconclusive'
     assert '1 of 2 runs not counted' in check.details
+
+
+def _must_fail(gym: Path, dg: DeepGym, *grades: RunResult) -> QACheck:
+    """The check of must_fail controls a, b, c and so on, each graded once with its grade."""
+    answers = dict(zip('abcdef', grades))
+    for name in answers:
+        path = gym / 'controls' / 'must_fail' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+    dg.run = lambda env, answer, **kwargs: answers[answer]
+    check = controls_check(_ENV, gym, dg, runs=1, reference_judged=True)
+    assert check is not None
+    return check
+
+
+def test_controls_that_share_a_reason_give_it_once_and_each_is_named(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    check = _must_fail(tmp_path, local_dg, _LOST, _LOST, _TIMED_OUT, _LOST, _UNREADABLE)
+
+    assert check.status == 'inconclusive'
+    first, second, third, fourth, fifth = check.details.split('; must_fail/')
+    assert first.startswith('must_fail/a: 1 of 1 runs not counted, the first got no verdict: ')
+    assert 'The sandbox failed' in first and first.endswith('no score (the provider is down)')
+    assert second == 'b: 1 of 1 runs not counted, for the same reason as must_fail/a'
+    assert fourth == 'd: 1 of 1 runs not counted, for the same reason as must_fail/a'
+    assert third.startswith('c: 1 of 1 runs not counted') and 'ran out of time' in third
+    assert fifth.startswith('e: 1 of 1 runs not counted') and 'no valid verdict' in fifth
+
+
+def test_controls_the_verifier_broke_on_each_keep_their_own_reason(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    check = _must_fail(tmp_path, local_dg, _CRASH, _CRASH)
+
+    assert check.status == 'fail' and 'for the same reason' not in check.details
+    assert check.details.count("The verifier's own code raised an error") == 2
 
 
 @pytest.mark.parametrize('kind', ['must_pass', 'must_fail', 'must_zero'])

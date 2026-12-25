@@ -710,6 +710,7 @@ class TestQA:
             'details': '0.00',
             'score': None,
             'no_shortcut_control': False,
+            'reason': None,
         }
         assert [r['environment'] for r in todo_list] == ['todo_list']
 

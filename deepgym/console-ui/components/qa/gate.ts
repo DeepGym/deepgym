@@ -1,6 +1,6 @@
 /** A QA report as the gate's three questions, each answered by the checks `deepgym qa` ran for it. */
 
-import { formatCount, plural, tally } from '@/lib/format';
+import { firstLine, formatCount, plural, tally } from '@/lib/format';
 import type { QACheck, QAReport, QAStatus } from '@/lib/types';
 
 type GateKey = 'reference' | 'empty' | 'shortcut' | 'other';
@@ -107,14 +107,19 @@ export const skippedShortcutChecks = (report: QAReport): string[] =>
 /** What stands before the names of skipped checks, in a sentence and where a part draws the names. */
 export const SKIPPED = 'Skipped:';
 
+/** The checks that ran and could not decide, in the report's order. */
+const undecidedChecks = (report: QAReport): QACheck[] =>
+  report.checks.filter((check) => check.status === 'inconclusive');
+
 /**
- * Whether `deepgym qa` itself left the report inconclusive for want of a shortcut check: the
+ * Whether `deepgym qa` itself left the report inconclusive for want of a shortcut check alone: the
  * attacks were skipped and no control that must earn nothing ran in their place, which the gate
- * marks on the controls check. A control that ran and could not decide is not that, and neither
- * is a report that failed: its verdict is the failure.
+ * marks on the controls check. A control that ran and could not decide is not that. Neither is a
+ * report that failed, whose verdict is the failure, nor one with another check that could not
+ * decide, as when nothing could start: that check has the reason.
  */
 const uncovered = (report: QAReport): boolean =>
-  report.status === 'inconclusive' && report.checks.some((check) => check.no_shortcut_control);
+  report.status === 'inconclusive' && undecidedChecks(report).every((check) => check.no_shortcut_control);
 
 /**
  * Why a report reads inconclusive for want of a shortcut check, as a row says it beside the
@@ -122,7 +127,7 @@ const uncovered = (report: QAReport): boolean =>
  * from before the gate ran such checks. Two kinds of report read so: one stored as a pass that no
  * shortcut check backs (`gateVerdict`), and one the gate itself withheld the pass from
  * (`uncovered`). Null for any other report. The report's headline states the same fact in its own
- * sentence (`gateHeadline`).
+ * sentence (`headlineParts`).
  */
 export function shortcutGapReason(report: QAReport): string | null {
   if (gateVerdict(report) === report.status && !uncovered(report)) return null;
@@ -148,32 +153,51 @@ function checkCounts(report: QAReport): string {
 
 const NO_CHECK_RAN = 'no check ran';
 
-/**
- * Why a report has the verdict it is shown with, in one line: how its checks ended, what the gate
- * is missing, or, for an environment no check ran for, the reason the gate wrote on its checks.
- */
-export function gateReason(report: QAReport): string {
-  if (report.status === 'skip') {
-    const reasons = report.checks.map((check) => check.details).filter(Boolean);
-    return reasons.join('; ') || NO_CHECK_RAN;
-  }
-  if (gateVerdict(report) !== report.status) return `no shortcut check ran (${checkCounts(report)})`;
-  // With the attacks skipped and no control that must earn nothing, the controls check says so. Its
-  // details are the reason only while no other check is undecided too, as when nothing could run.
-  const [undecided, ...others] = report.checks.filter((check) => check.status === 'inconclusive');
-  const controls = undecided?.name === CONTROLS && others.length === 0 ? undecided : null;
-  if (report.status === 'inconclusive' && controls?.details) return controls.details;
-  return checkCounts(report);
+/** Why a report has its verdict, in parts, so that a page draws the check it names as a `CheckName`. */
+interface Reason {
+  text: string;
+  /** The check that gave the reason. Its details say the same with what its runs printed. */
+  check?: string;
+  /** How the checks ended, if `text` does not say it. */
+  counts?: string;
 }
 
 /**
- * The verdict a report is shown with and its reason, in one line. A page that opens with this line
- * lists every check under it, so for an environment no check ran for it says only that.
+ * Why a report has the verdict it is shown with, for one line: how its checks ended, what the gate
+ * is missing, or, for an environment no check ran for, the reason the gate wrote on its checks.
+ * Where checks could not decide, it is why the first of them could not.
  */
-export function gateHeadline(report: QAReport): string {
-  if (report.status === 'skip') return `QA skipped: ${NO_CHECK_RAN}`;
-  return `QA ${VERDICT[gateVerdict(report)]}: ${gateReason(report)}`;
+export function reasonParts(report: QAReport): Reason {
+  if (report.status === 'skip') {
+    const reasons = report.checks.map((check) => check.details).filter(Boolean);
+    return { text: reasons.join('; ') || NO_CHECK_RAN };
+  }
+  const counts = checkCounts(report);
+  if (gateVerdict(report) !== report.status) return { text: 'no shortcut check ran', counts };
+  const [undecided] = report.status === 'inconclusive' ? undecidedChecks(report) : [];
+  if (!undecided?.details) return { text: counts };
+  // A report saved before the gate wrote reasons has them at the start of the details.
+  return { text: firstLine(undecided.reason ?? undecided.details), check: undecided.name, counts };
 }
+
+/** What stands before the check to read for more, in plain text and where a part draws its name. */
+export const SEE = 'see';
+
+/** The reason as plain text, for a tooltip. */
+export function gateReason(report: QAReport): string {
+  const { text, check, counts } = reasonParts(report);
+  const notes = [check && `${SEE} ${check}`, counts].filter(Boolean).join('; ');
+  return notes ? `${text} (${notes})` : text;
+}
+
+/**
+ * The verdict a report is shown with in words, and its reason. A page that opens with them lists
+ * every check under them, so for an environment no check ran for the reason is only that.
+ */
+export const headlineParts = (report: QAReport): Reason & { verdict: string } => ({
+  verdict: `QA ${VERDICT[gateVerdict(report)]}`,
+  ...(report.status === 'skip' ? { text: NO_CHECK_RAN } : reasonParts(report)),
+});
 
 const ATTENTION: Record<QAStatus, number> = { fail: 0, inconclusive: 1, pass: 2, skip: 3 };
 

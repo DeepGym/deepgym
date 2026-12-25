@@ -20,8 +20,10 @@ from deepgym.benchmark_envs import (
     route_single_run,
 )
 from deepgym.core import build_batch_result, build_eval_result
+from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxError
 from deepgym.judge import DEADLINE_GRACE_S, SANDBOX_SETUP, JudgeJob, sandbox_judge, sandbox_uploads
+from deepgym.key_check import check_key
 from deepgym.models import (
     BatchResult,
     Environment,
@@ -29,6 +31,7 @@ from deepgym.models import (
     MultiTurnEnvironment,
     RunResult,
 )
+from deepgym.redaction import redact_text
 from deepgym.sandbox import (
     AsyncLocalExecutor,
     ExecutionResult,
@@ -88,9 +91,13 @@ class AsyncDeepGym:
         # Read env vars for configuration.
         daytona_api_key = api_key or os.getenv('DAYTONA_API_KEY')
         daytona_api_url = os.getenv('DAYTONA_API_URL')
+        if api_url is not None:
+            check_key('api_key', api_key)
+        elif mode in ('auto', 'daytona'):  # not in the try below, which would go on locally
+            check_key('api_key' if api_key else 'DAYTONA_API_KEY', daytona_api_key)
 
         if api_url is not None:
-            logger.info('Initialising AsyncDeepGym in HTTP mode: %s', api_url)
+            logger.info('Initialising AsyncDeepGym in HTTP mode: %s', redact_text(api_url, ()))
         elif mode in PROVIDERS:
             # Provider runs go through the sync client in worker threads; creating it
             # now fails fast if the provider can't be used here.
@@ -247,7 +254,7 @@ class AsyncDeepGym:
         results: list[RunResult] = []
         for i, item in enumerate(settled):
             if isinstance(item, BaseException):
-                logger.warning('Async run %d failed: %s', i, item)
+                logger.warning('Async run %d failed: %s', i, error_text(item))
                 item = error_result(item)
             results.append(item)
         return build_batch_result(results, (time.perf_counter() - start) * 1000.0)

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { QAReport, QAStatus } from '@/lib/types';
 import { cleanup, render } from '@/test/dom';
-import { check, report, SKIPPED, UNCOVERED } from '@/test/qa';
+import { check, report, SKIPPED, UNCOVERED, undecided } from '@/test/qa';
 import { GateTicks } from './gate-ticks';
 
 afterEach(cleanup);
@@ -62,6 +62,19 @@ test('a failed or undecided check outside the controls is a fourth mark; a pass 
     ['mutants_killed', 'skip'],
   ]);
   expect(await ticks(quiet)).not.toContain('other');
+});
+
+test('the fourth mark says why its checks could not decide, never what a verifier printed', async () => {
+  const [, , , other] = await titles(undecided('verifier-prints'));
+
+  const crashed =
+    'The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing';
+  expect(other?.split('\n')).toEqual([
+    `deterministic: inconclusive, ${crashed}`,
+    // The gate wrote no reason on this one: its details are a line.
+    'reference_execution: inconclusive, Unjudged, errored or truncated reference runs: 1, 2',
+    `controls: inconclusive, must_fail/float_math.py: ${crashed}; 1 more could not decide`,
+  ]);
 });
 
 test('a pass that no shortcut check backs reads inconclusive, and says which checks were skipped', async () => {

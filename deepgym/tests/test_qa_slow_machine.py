@@ -74,7 +74,8 @@ def test_a_gym_on_a_sandbox_that_turns_slow_never_fails(
     assert next(runs) > first and report.status == 'inconclusive'
     assert checks['reference_passes'].status == 'pass'
     assert not [check for check in report.checks if check.status == 'fail']
-    assert 'error_type=timeout' in checks['controls'].details
+    late = 'or the verifier did before it was seen to read the answer, so nothing was judged'
+    assert late in checks['empty_fails'].details and late in checks['controls'].details
 
 
 def give_calls_a_second(gym: Path) -> None:
@@ -148,21 +149,22 @@ def test_a_reference_that_a_slow_machine_stopped_proves_nothing(
     assert (passes.status, same.status, empty.status) == (reference, deterministic, 'pass')
 
 
-@pytest.mark.parametrize(
-    ('stopped', 'named'),
-    [
-        (_SLOW, 'solution_timeout, which a slow machine can cause too'),
-        (_KILLED, 'killed (exit 137), which a machine short of memory can cause too'),
-    ],
-    ids=['timeout', 'killed'],
-)
+_REASONS = [
+    pytest.param(_SLOW, 'solution_timeout, which a slow machine can cause too', id='timeout'),
+    pytest.param(
+        _KILLED, 'killed (exit 137), which a machine short of memory can cause too', id='killed'
+    ),
+]
+
+
+@pytest.mark.parametrize(('stopped', 'named'), _REASONS)
 def test_the_reason_names_what_stopped_the_reference(stopped: RunResult, named: str) -> None:
     passes, same, _ = run_verdicts([stopped, _FULL, _ZERO], runs=2)
 
     assert named in passes.details and named in same.details
 
 
-@pytest.mark.parametrize('stopped', [_SLOW, _KILLED], ids=['timeout', 'killed'])
+@pytest.mark.parametrize(('stopped', 'named'), _REASONS)
 @pytest.mark.parametrize(
     ('kind', 'judged', 'status'),
     [('must_pass', _FULL, 'inconclusive'), ('must_fail', _ZERO, 'pass')],
@@ -175,6 +177,7 @@ def test_only_a_control_that_must_fail_may_hang(
     judged: RunResult,
     status: str,
     stopped: RunResult,
+    named: str,
 ) -> None:
     control = tmp_path / 'controls' / kind / 'answer.py'
     control.parent.mkdir(parents=True)
@@ -187,9 +190,8 @@ def test_only_a_control_that_must_fail_may_hang(
 
     assert check is not None and check.status == status, check.details
     if status == 'inconclusive':
-        assert '1 of 2 runs not counted' in check.details
-        assert f'error_type={stopped.error_type}' in check.details
-        assert stopped.output in check.details
+        assert '1 of 2 runs not counted, the first got no verdict: It' in check.details
+        assert named in check.details and stopped.output in check.details
 
 
 def test_a_shortcut_may_keep_the_timeout_of_the_starting_state(

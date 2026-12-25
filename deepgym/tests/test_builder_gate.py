@@ -40,7 +40,7 @@ def test_builder_rejects_agent_approval(tmp_path: Path) -> None:
         ('0.5 if not edited else 0.0', None, 'fail', 'deepgym_baseline', 'score 0.50'),
         ('0.0', 'patch_apply_failed', 'inconclusive', 'deepgym_baseline', 'patch_apply_failed'),
         # The partial-hunk must_fail runs get no verdict either.
-        ('0.0', 'timeout', 'inconclusive', 'deepgym_unrelated_edit', 'timeout'),
+        ('0.0', 'timeout', 'inconclusive', 'deepgym_unrelated_edit', 'ran out of time'),
     ],
     ids=[
         'graded-zero',

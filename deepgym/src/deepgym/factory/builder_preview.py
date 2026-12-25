@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID, uuid4
 
+from deepgym.error_text import error_text
 from deepgym.factory.builder_gate import (
     copy_file,
     copy_tree,
@@ -91,7 +92,7 @@ def _serve(
             report = _grade(workspace, root, envs, name, mode)
             message = {'report': report.model_dump(mode='json', round_trip=True)}
         except (ValueError, OSError) as exc:
-            message = {'error': str(exc)}
+            message = {'error': error_text(exc)}
         except Exception as exc:
             # Provider exceptions can carry request credentials. Keep them in the parent.
             message = {'error': f'Preview QA could not run ({type(exc).__name__})'}

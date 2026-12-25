@@ -10,6 +10,7 @@ import re
 from fastapi import APIRouter, HTTPException, status
 
 from deepgym.console.schemas import LocalProvider, ProviderSandboxes
+from deepgym.error_text import error_text
 from deepgym.exceptions import SandboxError
 from deepgym.sandboxes.apple import AppleContainer
 from deepgym.sandboxes.cli import CliContainer
@@ -36,7 +37,7 @@ def _listing(provider: LocalProvider, cls: type[CliContainer]) -> ProviderSandbo
     try:
         return ProviderSandboxes(provider=provider, available=True, sandboxes=cls.running())
     except SandboxError as exc:
-        return ProviderSandboxes(provider=provider, available=False, error=str(exc))
+        return ProviderSandboxes(provider=provider, available=False, error=error_text(exc))
 
 
 @router.delete('/{provider}/{sandbox_id}', status_code=status.HTTP_204_NO_CONTENT)
@@ -54,4 +55,6 @@ def kill_sandbox(provider: LocalProvider, sandbox_id: str) -> None:
     try:
         _PROVIDERS[provider].remove(sandbox_id)
     except SandboxError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=error_text(exc)
+        ) from exc

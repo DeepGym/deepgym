@@ -59,7 +59,7 @@ const markTitle = ({ group, reason }: ShownGroup, word: string): string =>
   group.key === 'other'
     ? group.checks
         .filter((check) => check.status === 'fail' || check.status === 'inconclusive')
-        .map((check) => `${check.name}: ${check.status}, ${check.details}`)
+        .map((check) => `${check.name}: ${check.status}, ${check.reason ?? check.details}`)
         .join('\n')
     : [`${group.label} ${group.expects}: ${word}.`, reason && `${reason}.`, CONTROL_HINT[group.key]]
         .filter(Boolean)

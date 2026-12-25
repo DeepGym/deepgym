@@ -15,7 +15,7 @@ from deepgym.models import BatchResult, Environment, RunResult
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.controls import controls_check
 from deepgym.sandbox import error_result
-from tests.test_harbor import BUILT
+from tests.test_harbor import BUILT, HELLO
 
 _SAID = 'the total is off by one'
 
@@ -37,6 +37,14 @@ _FULL, _ZERO = _judged(1), _judged(0)
 _CRASHED = _judged(0, 'solution_error')  # the answer's own fault, so a judged 0
 _BROKE = _judged(0, exit_code=2)  # the verifier's own error, so no verdict
 _LOST = error_result(SandboxError('the provider is down'))
+# The glossary's words for the last two.
+_VERIFIER_BROKE = (
+    'The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing'
+)
+_SANDBOX_FAILED = (
+    'The sandbox failed (it died, was evicted or could not run the code), so the verifier could '
+    'not judge the episode'
+)
 
 
 def _down(*args: object, **kwargs: object) -> NoReturn:
@@ -51,13 +59,14 @@ def _add_controls(gym: Path, answer: Path) -> None:
         shutil.copy(answer, folder / answer.name)
 
 
-def test_a_task_whose_image_this_machine_cannot_build_is_inconclusive(
-    tmp_path: Path, local_dg: DeepGym
+@pytest.mark.parametrize('task', [BUILT, HELLO], ids=['image to build', 'prebuilt image'])
+def test_a_harbor_task_in_local_mode_is_inconclusive_and_says_which_mode_it_needs(
+    tmp_path: Path, local_dg: DeepGym, task: Path
 ) -> None:
     gym = tmp_path / 'gym'
-    shutil.copytree(BUILT, gym)
+    shutil.copytree(task, gym)
     solve = gym / 'solution' / 'solve.sh'
-    solve.parent.mkdir()
+    solve.parent.mkdir(exist_ok=True)
     solve.write_text('echo hello > hello.txt\n')
     _add_controls(gym, solve)
 
@@ -65,9 +74,18 @@ def test_a_task_whose_image_this_machine_cannot_build_is_inconclusive(
 
     assert report.status == 'inconclusive'
     assert {check.status for check in report.checks} == {'inconclusive', 'skip'}
-    (controls,) = (check for check in report.checks if check.name == 'controls')
-    assert controls.details.count('solve.sh: 2 of 2 runs not counted, the first') == 3
-    assert controls.details.count('no score (local sandboxes boot registry images only') == 3
+    needs = 'A Harbor task needs --mode e2b: local mode has no sandbox'
+    undecided = {check.name: check for check in report.checks if check.status == 'inconclusive'}
+    controls = undecided.pop('controls')
+    assert {check.reason for check in undecided.values()} == {needs}
+    # It says so once, and nothing ran that could say more.
+    assert all(check.details.endswith(f': {needs}') for check in undecided.values())
+    assert controls.details == (
+        f'must_fail/solve.sh: 2 of 2 runs not counted, the first got no verdict: {needs}; '
+        'must_pass/solve.sh: 2 of 2 runs not counted, for the same reason as must_fail/solve.sh; '
+        'must_zero/solve.sh: 2 of 2 runs not counted, for the same reason as must_fail/solve.sh'
+    )
+    assert controls.reason == f'must_fail/solve.sh: {needs}; 2 more could not decide'
     assert not controls.no_shortcut_control  # there is one, and nothing judged it
 
 
@@ -94,16 +112,15 @@ def test_no_check_passes_or_fails_a_gym_whose_sandbox_never_starts(
             'must_pass',
             [_FULL, _LOST, _FULL],
             'inconclusive',
-            '1 of 3 runs not counted, the first got no verdict '
-            '(error_type=sandbox_error, exit_code=1): no score (the provider is down)',
+            f'1 of 3 runs not counted, the first got no verdict: {_SANDBOX_FAILED}: no score '
+            '(the provider is down)',
         ),
         (
             'must_fail',
             [_CRASHED, _BROKE, _LOST],
             'inconclusive',
-            '2 of 3 runs not counted, the first got no verdict (error_type=None, exit_code=2): '
-            f'no score ({_SAID}); other reasons: got no verdict '
-            '(error_type=sandbox_error, exit_code=1)',
+            f'2 of 3 runs not counted, the first got no verdict: {_VERIFIER_BROKE}: no score '
+            f'({_SAID}); other reasons: got no verdict: {_SANDBOX_FAILED}',
         ),
         # A verdict that goes against the control fails it, whatever became of its other runs.
         (

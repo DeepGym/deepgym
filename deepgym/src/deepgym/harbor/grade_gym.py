@@ -13,6 +13,7 @@ from typing import TypeVar
 from pydantic import BaseModel, ConfigDict
 
 from deepgym.core import DeepGym
+from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError
 from deepgym.harbor.agent import AgentRun
 from deepgym.harbor.environment import HarborEnvironment
@@ -152,7 +153,7 @@ class GradeGym(DeepGym):
             try:
                 delete_template(name)
             except Exception as exc:  # E2B's own errors and its transport's
-                logger.warning('Could not delete E2B template %s: %s', name, exc)
+                logger.warning('Could not delete E2B template %s: %s', name, error_text(exc))
                 left.append(name)
             else:
                 templates.append(name)

@@ -21,6 +21,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from deepgym.error_text import error_text
 from deepgym.exceptions import SandboxDiedError, SandboxError
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.sandboxes.protocol import (
@@ -204,7 +205,8 @@ def _keep_alive(sandbox: Sandbox, closed: threading.Event) -> None:
                 break
             except Exception as exc:
                 if last and not closed.is_set():
-                    logger.warning('Could not report activity for sandbox %s: %s', sandbox.id, exc)
+                    said = error_text(exc)
+                    logger.warning('Could not report activity for sandbox %s: %s', sandbox.id, said)
 
 
 def _clean_up_failed_create(daytona: Daytona, label: dict[str, str]) -> None:

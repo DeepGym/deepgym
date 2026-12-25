@@ -81,6 +81,7 @@ except ImportError as _exc:
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from deepgym.core import DeepGym
+from deepgym.error_text import error_text
 from deepgym.exceptions import error_type_for, is_infrastructure_failure
 from deepgym.integrations.reward import MaskedRate
 from deepgym.integrations.verl import extract_code
@@ -204,7 +205,7 @@ def _grade(dg: DeepGym, env: Environment, code: str, deadline: float) -> RunResu
     # isn't an Exception. Caught here, no error reaches the request or its asyncio futures.
     except (Exception, asyncio.CancelledError) as exc:
         if is_infrastructure_failure(exc):
-            logger.warning('OpenRLHF: the provider or network failed a run: %s', exc)
+            logger.warning('OpenRLHF: the provider or network failed a run: %s', error_text(exc))
             outcome = error_type_for(exc)
         else:
             outcome = error_result(exc)

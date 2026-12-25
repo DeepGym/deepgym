@@ -48,6 +48,7 @@ from deepgym.api.schemas import (
 )
 from deepgym.benchmark_ops import build_benchmark_audit
 from deepgym.core import DeepGym
+from deepgym.error_text import error_text, error_trace
 from deepgym.exceptions import DeepGymError, SandboxError, SessionClosedError, VerifierError
 from deepgym.models import (
     Action,
@@ -138,15 +139,17 @@ def _http_errors(
     except VerifierError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f'Verifier error: {exc}',
+            detail=f'Verifier error: {error_text(exc)}',
         ) from exc
     except SandboxError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f'Sandbox error: {exc}',
+            detail=f'Sandbox error: {error_text(exc)}',
         ) from exc
     except DeepGymError as exc:
-        raise HTTPException(status_code=fallback_status, detail=f'DeepGym error: {exc}') from exc
+        raise HTTPException(
+            status_code=fallback_status, detail=f'DeepGym error: {error_text(exc)}'
+        ) from exc
 
 
 def _run_environment(dg: DeepGym, environment: Environment, model_output: str) -> RunResult:
@@ -221,25 +224,10 @@ def run_batch(
 
     Solutions are executed in parallel up to *max_parallel* concurrency.
     """
-    try:
+    with _http_errors():
         return dg.run_batch(
             body.environment.to_environment(), body.outputs, max_parallel=body.max_parallel
         )
-    except VerifierError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f'Verifier error: {exc}',
-        ) from exc
-    except SandboxError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f'Sandbox error: {exc}',
-        ) from exc
-    except DeepGymError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'DeepGym error: {exc}',
-        ) from exc
 
 
 @v1_router.post('/eval', response_model=EvalResult)
@@ -252,23 +240,8 @@ def run_eval(
     Each task in the suite is scored independently. Results include per-task
     scores and an overall pass rate.
     """
-    try:
+    with _http_errors():
         return dg.eval(body.suite, body.model_outputs, max_parallel=body.max_parallel)
-    except VerifierError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f'Verifier error: {exc}',
-        ) from exc
-    except SandboxError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f'Sandbox error: {exc}',
-        ) from exc
-    except DeepGymError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'DeepGym error: {exc}',
-        ) from exc
 
 
 @v1_router.post(
@@ -425,7 +398,7 @@ def _close_logged(session_id: str) -> None:
     try:
         _close(session_id)
     except Exception:
-        logger.exception('Closing session %s failed', session_id)
+        logger.error('Closing session %s failed\n%s', session_id, error_trace())
 
 
 def sweep_sessions(max_idle_s: float | None = None) -> None:
@@ -453,7 +426,7 @@ async def sweep_sessions_forever() -> None:
         try:
             await asyncio.to_thread(sweep_sessions)
         except Exception:
-            logger.exception('Session sweep failed; retrying next interval')
+            logger.error('Session sweep failed; retrying next interval\n%s', error_trace())
 
 
 @v1_router.post('/sessions', response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
@@ -538,10 +511,10 @@ def close_session(session_id: str) -> None:
     try:
         _close(session_id)
     except Exception as exc:
-        logger.exception('Deleting session %s failed', session_id)
+        logger.error('Deleting session %s failed\n%s', session_id, error_trace())
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Could not delete session '{session_id}': {exc}. Retry the DELETE.",
+            detail=f"Could not delete session '{session_id}': {error_text(exc)}. Retry the DELETE.",
         ) from exc
 
 
@@ -626,7 +599,7 @@ def _finish_job(
         if not cancelled.is_set():
             if (error := future.exception()) is not None:
                 job.status = JobStatus.failed
-                job.error = str(error)
+                job.error = error_text(error)
             else:
                 job.status = JobStatus.completed
                 job.result = future.result()

@@ -10,6 +10,7 @@ import {
   render,
   settle,
 } from '@/test/dom';
+import { environment } from '@/test/environment-detail';
 import { GLOSSARY, glossaryAnswer, tipOnFocus } from '@/test/glossary';
 import { navigation } from '@/test/navigation';
 import { check, EXPLOITED, PASSING, report, reportPath, TRACED } from '@/test/qa';
@@ -171,19 +172,72 @@ test('an environment with no report says so in one line, with the command that m
   const requested: string[] = [];
   fakeFetch((url) => {
     requested.push(url);
-    return Response.json([]);
+    return url.startsWith('/api/qa') ? Response.json([]) : Response.json({}, { status: 404 });
   });
   await render(<QAReportPage />);
   await settle();
 
-  // The name keeps its slash in the request, encoded.
-  expect(requested).toEqual(['/api/qa?environment=cyber%2Fweb_path_traversal_toy']);
+  // The name keeps its slash in the request, encoded. With no report, the page asks what the gym is.
+  expect(requested).toEqual([
+    '/api/qa?environment=cyber%2Fweb_path_traversal_toy',
+    '/api/environments/cyber/web_path_traversal_toy',
+  ]);
   // What is missing, then the next action, with nothing between them.
   expect(document.body.textContent).toContain(
     'No QA report for cyber/web_path_traversal_toy yetRun deepgym qa cyber/web_path_traversal_toy to check it, or name its folder if it is not registered.',
   );
   expect(document.querySelector('[role="grid"]')).toBeNull();
   expect(breadcrumb()?.textContent).toBe('QA/cyber/web_path_traversal_toy');
+});
+
+test.each([
+  ['a code gym', environment('amounts'), 'deepgym qa amounts'],
+  [
+    'a Harbor task',
+    environment('mine/ledger', 'single-turn', { type: 'tool-use', tags: ['harbor'] }),
+    'deepgym qa mine/ledger --mode e2b',
+  ],
+  ['a computer-use gym', environment('expenses', 'computer-use'), 'deepgym qa expenses --mode daytona'],
+])(
+  'a gym never checked gets the command its own page gives, with the mode it needs: %s',
+  async (_, gym, command) => {
+    navigation.reset('/qa/detail/', `env=${encodeURIComponent(gym.id)}`);
+    fakeFetch((url) => Response.json(url === `/api/environments/${gym.id}` ? gym : []));
+    await render(<QAReportPage />);
+    await settle();
+
+    expect(document.querySelector('code')?.textContent).toBe(command);
+    expect(document.body.textContent).toContain(`Not checked yet.Run ${command} to check that its reference`);
+    expect(breadcrumb()?.textContent).toBe(`QA/${gym.id}`);
+  },
+);
+
+test('until the server says what the gym is, the page loads and names no command', async () => {
+  navigation.reset('/qa/detail/', 'env=mine%2Fledger');
+  fakeFetch((url) => (url.startsWith('/api/qa') ? Response.json([]) : undefined));
+  await render(<QAReportPage />);
+  await settle();
+
+  expect(document.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe(
+    'Loading report mine/ledger',
+  );
+  expect(document.querySelector('code')).toBeNull();
+});
+
+test('a gym that could not be looked up gets no command, which might lack the mode it needs', async () => {
+  navigation.reset('/qa/detail/', 'env=mine%2Fledger');
+  fakeFetch((url) =>
+    url.startsWith('/api/qa')
+      ? Response.json([])
+      : Response.json({ detail: 'registry is not readable' }, { status: 500 }),
+  );
+  await render(<QAReportPage />);
+  await settle();
+
+  expect(notices('alert')).toEqual([
+    'Could not load this environment, which has no QA report yet: registry is not readable',
+  ]);
+  expect(document.querySelector('code')).toBeNull();
 });
 
 test('with no environment in the URL, asks for nothing and points back to the list', async () => {

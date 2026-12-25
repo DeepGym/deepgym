@@ -15,6 +15,7 @@ import { LoadError } from '@/components/ui/not-loaded';
 import { Notice } from '@/components/ui/notice';
 import { api, errorText, useApi } from '@/lib/api';
 import { plural } from '@/lib/format';
+import { isHarborTask } from '@/lib/harbor';
 import {
   type AgentKind,
   ENV_KINDS,
@@ -73,7 +74,7 @@ function NewJobForm({ onClose, onCreated }: Omit<NewJobDialogProps, 'open'>) {
   const harbor =
     envKind === 'single-turn' &&
     selected.size > 0 &&
-    envs?.filter((env) => selected.has(env.id) && env.tags.includes('harbor')).length === selected.size;
+    envs?.filter((env) => selected.has(env.id) && isHarborTask(env)).length === selected.size;
   const agents = options?.agents.filter((agent) => agent.env_kind === envKind || (harbor && agent.cli)) ?? [];
   // The chosen agent, else the first that can run here.
   const agent =

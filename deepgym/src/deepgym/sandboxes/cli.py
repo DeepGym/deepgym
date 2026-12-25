@@ -21,6 +21,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from deepgym.error_text import error_text
 from deepgym.exceptions import SandboxDiedError, SandboxError, SandboxUnreachableError
 from deepgym.sandboxes.protocol import (
     TIMEOUT_EXIT_CODES,
@@ -256,7 +257,7 @@ class CliContainer:
             with contextlib.suppress(SandboxError):
                 if all(box.id != self.id for box in self.running()):
                     return True  # Gone already: --rm, or killed from the console.
-            logger.warning('Failed to remove container %s: %s', self.id, exc)
+            logger.warning('Failed to remove container %s: %s', self.id, error_text(exc))
             return False
         return True
 

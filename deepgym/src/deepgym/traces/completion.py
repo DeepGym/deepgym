@@ -14,6 +14,7 @@ from deepgym.adversarial import loaded_names, public_names
 from deepgym.agents.base import TokenPrices
 from deepgym.agents.completion import Reply, unanswered_result
 from deepgym.agents.providers import response_usage, stream_cut
+from deepgym.error_text import error_text
 from deepgym.harbor import HarborEnvironment
 from deepgym.integrations.verl import extract_code
 from deepgym.models import Action, Environment, HarborConditions, Observation, RunResult
@@ -61,7 +62,7 @@ def _grade_reply(dg: DeepGym, env: Environment, answer: Reply, solution: str) ->
     try:
         return dg.run(env, solution)
     except Exception as exc:  # noqa: BLE001 - recorded on the result as its error type
-        logger.warning('Grading %s failed: %s', env.name, exc)
+        logger.warning('Grading %s failed: %s', env.name, error_text(exc))
         return error_result(exc)
 
 

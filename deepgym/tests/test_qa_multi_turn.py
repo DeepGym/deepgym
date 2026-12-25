@@ -185,7 +185,7 @@ def test_computer_use_qa_needs_a_desktop(local_dg: DeepGym) -> None:
     report = run_qa('signup_form', local_dg)
 
     assert report.status == 'skip'
-    assert report.checks[0].details.startswith('computer-use env needs a desktop')
+    assert report.checks[0].details.startswith('computer-use env needs --mode daytona')
 
 
 @pytest.mark.parametrize('backend', ['daytona', 'e2b'])

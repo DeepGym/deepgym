@@ -125,6 +125,7 @@ and the task fingerprint is checked before and after it as for an attempt.
 | The sandbox fails | Stops the task: `the sandbox failed on the untouched start state: <reason>` |
 | It passes | Stops the task: `the task is solved before the agent acts` |
 | It fails, earns partial credit, or rejects the untouched work (`solution_error`, `invalid_patch`) | Runs the attempts |
+| The untouched code hangs in one case and the verifier grades the rest (`solution_timeout`) | Runs the attempts |
 
 A stopped task gets no attempt. Its line reads `stopped:` and the message, its record
 has no attempts, and a gated task is `unresolved`. The other tasks go on.

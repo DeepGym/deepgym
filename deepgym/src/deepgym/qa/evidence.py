@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 
 from pydantic import computed_field
@@ -98,14 +99,40 @@ def verifier_broke(result: RunResult) -> bool:
     return not result.has_verdict and result.error_type in _VERIFIER_ERRORS
 
 
+_OUT_OF_TIME = (
+    'The setup ran out of time, or the verifier did before it was seen to read the answer, so '
+    'nothing was judged'
+)
+"""Why a ``timeout`` has no verdict. The glossary's words for it are mostly about the CLI of an
+agent, which QA does not run."""
+
+
+_MODE = re.compile(r"\bmode='(\w+)'")
+"""The mode an error of the library asks its caller for. The commands take it as an option."""
+
+
 def why_unproven(result: RunResult) -> str:
     """Say why *result* has no verdict, in the glossary's words. They call an error that
     training judges the agent's fault, so for one of those say what else can cause it. Their
-    second sentence, if any, is about an agent, which QA does not run."""
+    second sentence, if any, is about an agent, which QA does not run. A run that DeepGym
+    refused says itself what the gym needs, such as ``--mode e2b``."""
     if isinstance(result, _Unproven):
         return result.cause
+    if result.error_type == 'timeout':
+        return _OUT_OF_TIME
+    if result.error_type == 'incompatible_task' and result.output:
+        return _MODE.sub(r'--mode \1', result.output.removeprefix('IncompatibleTaskError: '))
     reason, _, _ = no_verdict_reason(result.error_type).partition('. ')
     return reason.removesuffix('.')
+
+
+def short_why(result: RunResult) -> str:
+    """:func:`why_unproven` for one line of a list. Of an error DeepGym does not know, such as a
+    provider's that its API key is missing, only its own first line says anything."""
+    said = result.output.strip()
+    if result.error_type != 'unknown_error' or not said:
+        return why_unproven(result)
+    return f'Unexpected error: {said.splitlines()[0]}'
 
 
 def error_names(results: Iterable[RunResult]) -> str:

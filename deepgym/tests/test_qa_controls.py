@@ -322,8 +322,9 @@ def test_a_control_the_verifier_breaks_on_is_inconclusive(
     check = controls_check(_env(_VERIFIER), folder, local_dg, runs=1)
 
     assert check.status == 'inconclusive'  # never a pass, as when it breaks on the reference
-    for label in ('must_fail/long.py', 'must_pass/long.py'):
-        assert f'{label}: 1 of 1 runs not counted, the first got no verdict' in check.details
+    lost = '1 of 1 runs not counted'
+    assert f'must_fail/long.py: {lost}, the first got no verdict' in check.details
+    assert f'must_pass/long.py: {lost}, for the same reason as must_fail/long.py' in check.details
     assert 'must_fail/x.py' not in check.details  # the empty answer was judged: a real 0
 
 

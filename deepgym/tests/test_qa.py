@@ -423,6 +423,7 @@ def test_write_report_uses_the_console_format(
             'details': 'score 0.00',
             'score': 0.0,
             'no_shortcut_control': False,
+            'reason': None,
         }
     ]
     assert datetime.fromisoformat(data['created_at'].replace('Z', '+00:00')).tzinfo is not None

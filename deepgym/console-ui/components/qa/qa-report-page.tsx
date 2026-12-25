@@ -1,6 +1,7 @@
 'use client';
 
 import type { ColumnDef } from '@tanstack/react-table';
+import { QATab } from '@/components/environments/qa-tab';
 import { Card } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -10,12 +11,13 @@ import { LoadError, NotLoaded } from '@/components/ui/not-loaded';
 import { Notice, type NoticeTone } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
 import { QAStatusBadge } from '@/components/ui/status-badge';
-import { useApi } from '@/lib/api';
+import { envPath, useApi } from '@/lib/api';
 import { formatScore, timeAgo } from '@/lib/format';
-import type { QACheck, QAReport, QAStatus } from '@/lib/types';
+import type { EnvironmentDetail, QACheck, QAReport, QAStatus } from '@/lib/types';
 import { useQueryParam } from '@/lib/use-query-param';
-import { gateGroups, gateHeadline, gateVerdict } from './gate';
+import { gateGroups, gateVerdict } from './gate';
 import { GateRows, TraceLink } from './gate-rows';
+import { Headline } from './report-line';
 
 /** A check with the gate row it backs and the id the table keys its rows by. */
 type CheckRow = QACheck & { id: string; gate: string };
@@ -90,7 +92,7 @@ function Report({ report }: { report: QAReport }) {
   return (
     <>
       <Notice tone={TONE[gateVerdict(report)]} className="mb-3">
-        {gateHeadline(report)}
+        <Headline report={report} />
       </Notice>
       <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[22rem_minmax(0,1fr)]">
         <Card title="Gate" flush>
@@ -124,8 +126,16 @@ export function QAReportPage() {
     environment ? `/qa?environment=${encodeURIComponent(environment)}` : null,
     15_000,
   );
+  // The server answers a list: the environment's report, or nothing when it was never checked.
+  const report = data?.at(0);
+  // The mode that can check a gym follows from what it is, so one without a report is looked up. A
+  // name the server does not know is not found. Any other failure leaves the mode unknown, so the
+  // page gives no command then.
+  const gym = useApi<EnvironmentDetail>(
+    environment && data && !report ? `/environments/${envPath(environment)}` : null,
+  );
 
-  if (!environment || !data || notFound) {
+  if (!environment || !data || notFound || gym.loading) {
     return (
       <NotLoaded
         title="Report"
@@ -137,8 +147,6 @@ export function QAReportPage() {
     );
   }
 
-  // The server answers a list: the environment's report, or nothing when it was never checked.
-  const report = data.at(0);
   return (
     <>
       <PageHeader
@@ -149,13 +157,17 @@ export function QAReportPage() {
       <LoadError what="this QA report" error={error} stale className="mb-3" />
       {report ? (
         <Report report={report} />
-      ) : (
+      ) : gym.data ? (
+        <QATab env={gym.data} report={null} error={undefined} />
+      ) : gym.notFound ? (
         <EmptyState title={`No QA report for ${environment} yet`}>
           <span>
             Run <code className="font-mono text-text-primary">deepgym qa {environment}</code> to check it, or
             name its folder if it is not registered.
           </span>
         </EmptyState>
+      ) : (
+        <LoadError what="this environment, which has no QA report yet" error={gym.error} />
       )}
     </>
   );

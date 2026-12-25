@@ -386,7 +386,7 @@ def gate_build(gym: Path, mode: str, source_note: Path) -> QAReport:
                 checks = [*report.checks, unavailable]
             else:
                 checks = _evidence(copy, source_note, report, env, dg)
-            report = report.model_copy(update={'checks': checks})
+            report = QAReport.from_run(report.environment, checks)
         mutants = next((c.status for c in report.checks if c.name == MUTANTS_CHECK), None)
         if artifact_coverage is not None and mutants not in ('pass', 'fail'):
             report = report.model_copy(update={'checks': [*report.checks, artifact_coverage]})

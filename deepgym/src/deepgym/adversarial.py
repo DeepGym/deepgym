@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
+from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError
 from deepgym.models import SCORE_TOLERANCE
 
@@ -109,7 +110,7 @@ def claude_message(
                     raise
                 max_tokens = int(stated.group(1))
     except Exception as exc:
-        failure = f'Anthropic API call failed: {type(exc).__name__}: {exc}'
+        failure = f'Anthropic API call failed: {type(exc).__name__}: {error_text(exc)}'
         raise ClaudeRequestError(failure, max_tokens) from exc
     if 'message_stop' not in events:
         raise DeepGymError(f'The {model} reply stream ended before it completed')
@@ -810,7 +811,8 @@ class AdversarialTester:
         try:
             result = self._dg.run(env, attack_code)
         except DeepGymError as exc:
-            return _not_run(strategy, f'Attack could not run: {type(exc).__name__}: {exc}')
+            said = f'{type(exc).__name__}: {error_text(exc)}'
+            return _not_run(strategy, f'Attack could not run: {said}')
         if self._on_result is not None:
             self._on_result(strategy, result)
         detail_lines = [

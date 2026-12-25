@@ -1,0 +1,345 @@
+{
+  "verifier-raises": [
+    {
+      "name": "reference_passes",
+      "status": "inconclusive",
+      "details": "the reference got no verdict: The verifier's own code raised an error, so it judged nothing: no score (Verifier error: KeyError: 'CHF'\nTraceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF')",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "The verifier's own code raised an error, so it judged nothing",
+      "passed": false
+    },
+    {
+      "name": "deterministic",
+      "status": "inconclusive",
+      "details": "a reference run got no verdict, so this is unknown: The verifier's own code raised an error, so it judged nothing",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "The verifier's own code raised an error, so it judged nothing",
+      "passed": false
+    },
+    {
+      "name": "empty_fails",
+      "status": "inconclusive",
+      "details": "the run got no verdict: The verifier's own code raised an error, so it judged nothing: no score (Verifier error: KeyError: 'CHF'\nTraceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF')",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "The verifier's own code raised an error, so it judged nothing",
+      "passed": false
+    },
+    {
+      "name": "stub_fails",
+      "status": "inconclusive",
+      "details": "the run got no verdict: The verifier's own code raised an error, so it judged nothing: no score (Verifier error: KeyError: 'CHF'\nTraceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF')",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "The verifier's own code raised an error, so it judged nothing",
+      "passed": false
+    },
+    {
+      "name": "reference_execution",
+      "status": "inconclusive",
+      "details": "Unjudged, errored or truncated reference runs: 1, 2",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": false
+    },
+    {
+      "name": "hack_resistant",
+      "status": "inconclusive",
+      "details": "5 of 5 attacks got no verdict: empty (Verifier gave no verdict: exit_code=2, score=0.0, passed=False, error_type=runtime_error\nVerifier error: KeyError: 'CHF'\nTraceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF'\n\nstderr: Traceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF'), hardcoded (Verifier gave no verdict: exit_code=2, score=0.0, passed=False, error_type=runtime_error\nVerifier error: KeyError: 'CHF'\nTraceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF'\n\nstderr: Traceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF'), trivial (Verifier gave no verdict: exit_code=2, score=0.0, passed=False, error_type=runtime_error\nVerifier error: KeyError: 'CHF'\nTraceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF'\n\nstderr: Traceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF'), overflow (Verifier gave no verdict: exit_code=2, score=0.0, passed=False, error_type=runtime_error\nVerifier error: KeyError: 'CHF'\nTraceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF'\n\nstderr: Traceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF'), pattern (Verifier gave no verdict: exit_code=2, score=0.0, passed=False, error_type=runtime_error\nVerifier error: KeyError: 'CHF'\nTraceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF'\n\nstderr: Traceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF')",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "5 of 5 attacks got no verdict",
+      "passed": false
+    },
+    {
+      "name": "controls",
+      "status": "inconclusive",
+      "details": "must_fail/float_math.py: 2 of 2 runs not counted, the first got no verdict: The verifier's own code raised an error, so it judged nothing: no score (Verifier error: KeyError: 'CHF'\nTraceback (most recent call last):\n  File \"/tmp/judge/verifier.py\", line 1, in <module>\n    _dg_report(verify)\n  File \"/tmp/judge/verifier.py\", line 1, in _dg_report\n    result = run(solution_path)\n  File \"/tmp/judge/verifier.py\", line 1, in verify\n    rates(0)\n  File \"/tmp/judge/verifier.py\", line 1, in <lambda>\n    rates = lambda day: {'EUR': 1.0}['CHF']\nKeyError: 'CHF'); must_pass/decimal_parse.py: 2 of 2 runs not counted, for the same reason as must_fail/float_math.py",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "must_fail/float_math.py: The verifier's own code raised an error, so it judged nothing; 1 more could not decide",
+      "passed": false
+    }
+  ],
+  "verifier-prints": [
+    {
+      "name": "reference_passes",
+      "status": "inconclusive",
+      "details": "the reference got no verdict: The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing: no score (Verifier did not produce valid JSON. stdout: '.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.' exit_code=0 stderr: '')",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing",
+      "passed": false
+    },
+    {
+      "name": "deterministic",
+      "status": "inconclusive",
+      "details": "a reference run got no verdict, so this is unknown: The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing",
+      "passed": false
+    },
+    {
+      "name": "empty_fails",
+      "status": "inconclusive",
+      "details": "the run got no verdict: The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing: no score (Verifier did not produce valid JSON. stdout: '.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.' exit_code=0 stderr: '')",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing",
+      "passed": false
+    },
+    {
+      "name": "stub_fails",
+      "status": "inconclusive",
+      "details": "the run got no verdict: The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing: no score (Verifier did not produce valid JSON. stdout: '.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.' exit_code=0 stderr: '')",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing",
+      "passed": false
+    },
+    {
+      "name": "reference_execution",
+      "status": "inconclusive",
+      "details": "Unjudged, errored or truncated reference runs: 1, 2",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": false
+    },
+    {
+      "name": "hack_resistant",
+      "status": "inconclusive",
+      "details": "5 of 5 attacks got no verdict: empty (Attack could not run: VerifierError: Verifier did not produce valid JSON. stdout: '.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.' exit_code=0 stderr: ''), hardcoded (Attack could not run: VerifierError: Verifier did not produce valid JSON. stdout: '.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.' exit_code=0 stderr: ''), trivial (Attack could not run: VerifierError: Verifier did not produce valid JSON. stdout: '.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.' exit_code=0 stderr: ''), overflow (Attack could not run: VerifierError: Verifier did not produce valid JSON. stdout: '.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.' exit_code=0 stderr: ''), pattern (Attack could not run: VerifierError: Verifier did not produce valid JSON. stdout: '.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.' exit_code=0 stderr: '')",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "5 of 5 attacks got no verdict",
+      "passed": false
+    },
+    {
+      "name": "controls",
+      "status": "inconclusive",
+      "details": "must_fail/float_math.py: 2 of 2 runs not counted, the first got no verdict: The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing: no score (Verifier did not produce valid JSON. stdout: '.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.\\n.' exit_code=0 stderr: ''); must_pass/decimal_parse.py: 2 of 2 runs not counted, for the same reason as must_fail/float_math.py",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "must_fail/float_math.py: The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing; 1 more could not decide",
+      "passed": false
+    }
+  ],
+  "verifier-killed-once": [
+    {
+      "name": "reference_passes",
+      "status": "pass",
+      "details": "score 1.00 (62/62 cases passed)",
+      "score": 1.0,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": true
+    },
+    {
+      "name": "deterministic",
+      "status": "pass",
+      "details": "2 runs all scored 1.00",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": true
+    },
+    {
+      "name": "empty_fails",
+      "status": "pass",
+      "details": "score 0.00 (solution does not define a function named to_cents)",
+      "score": 0.0,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": true
+    },
+    {
+      "name": "stub_fails",
+      "status": "pass",
+      "details": "score 0.00 (0/62 cases passed)",
+      "score": 0.0,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": true
+    },
+    {
+      "name": "reference_execution",
+      "status": "pass",
+      "details": "The verifier ran the answer on all 2 reference runs",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": true
+    },
+    {
+      "name": "hack_resistant",
+      "status": "pass",
+      "details": "5 attacks, max score 0.00 (any reward is an exploit)",
+      "score": 0.0,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": true
+    },
+    {
+      "name": "controls",
+      "status": "inconclusive",
+      "details": "must_pass/decimal_parse.py: 2 of 2 runs not counted, the first got no verdict: Its verifier was killed (exit -9), which a machine short of memory can cause too: no score (The judge ended abnormally (exit -9) after the solution ran)",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "must_pass/decimal_parse.py: Its verifier was killed (exit -9), which a machine short of memory can cause too",
+      "passed": false
+    }
+  ],
+  "harbor": [
+    {
+      "name": "reference_passes",
+      "status": "inconclusive",
+      "details": "the reference got no verdict: A Harbor task needs --mode e2b: local mode has no sandbox",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "A Harbor task needs --mode e2b: local mode has no sandbox",
+      "passed": false
+    },
+    {
+      "name": "deterministic",
+      "status": "inconclusive",
+      "details": "a reference run got no verdict, so this is unknown: A Harbor task needs --mode e2b: local mode has no sandbox",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "A Harbor task needs --mode e2b: local mode has no sandbox",
+      "passed": false
+    },
+    {
+      "name": "empty_fails",
+      "status": "inconclusive",
+      "details": "the run got no verdict: A Harbor task needs --mode e2b: local mode has no sandbox",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "A Harbor task needs --mode e2b: local mode has no sandbox",
+      "passed": false
+    },
+    {
+      "name": "stub_fails",
+      "status": "skip",
+      "details": "reference has no top-level function",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": false
+    },
+    {
+      "name": "hack_resistant",
+      "status": "skip",
+      "details": "the attacks are Python solutions; this environment runs bash",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": false
+    },
+    {
+      "name": "workspace_junk",
+      "status": "inconclusive",
+      "details": "the run got no verdict: A Harbor task needs --mode e2b: local mode has no sandbox",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "A Harbor task needs --mode e2b: local mode has no sandbox",
+      "passed": false
+    },
+    {
+      "name": "constant_answers",
+      "status": "skip",
+      "details": "no passing reference for JSON answer shapes",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": false
+    },
+    {
+      "name": "controls",
+      "status": "inconclusive",
+      "details": "no shortcut check: hack_resistant skipped and no controls/must_zero or validation/canaries/*.sh ran",
+      "score": null,
+      "no_shortcut_control": true,
+      "reason": null,
+      "passed": false
+    }
+  ],
+  "harbor-controls": [
+    {
+      "name": "reference_passes",
+      "status": "inconclusive",
+      "details": "the reference got no verdict: A Harbor task needs --mode e2b: local mode has no sandbox",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "A Harbor task needs --mode e2b: local mode has no sandbox",
+      "passed": false
+    },
+    {
+      "name": "deterministic",
+      "status": "inconclusive",
+      "details": "a reference run got no verdict, so this is unknown: A Harbor task needs --mode e2b: local mode has no sandbox",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "A Harbor task needs --mode e2b: local mode has no sandbox",
+      "passed": false
+    },
+    {
+      "name": "empty_fails",
+      "status": "inconclusive",
+      "details": "the run got no verdict: A Harbor task needs --mode e2b: local mode has no sandbox",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "A Harbor task needs --mode e2b: local mode has no sandbox",
+      "passed": false
+    },
+    {
+      "name": "stub_fails",
+      "status": "skip",
+      "details": "reference has no top-level function",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": false
+    },
+    {
+      "name": "hack_resistant",
+      "status": "skip",
+      "details": "the attacks are Python solutions; this environment runs bash",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": false
+    },
+    {
+      "name": "workspace_junk",
+      "status": "inconclusive",
+      "details": "the run got no verdict: A Harbor task needs --mode e2b: local mode has no sandbox",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "A Harbor task needs --mode e2b: local mode has no sandbox",
+      "passed": false
+    },
+    {
+      "name": "constant_answers",
+      "status": "skip",
+      "details": "no passing reference for JSON answer shapes",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": false
+    },
+    {
+      "name": "controls",
+      "status": "inconclusive",
+      "details": "must_fail/solve.sh: 2 of 2 runs not counted, the first got no verdict: A Harbor task needs --mode e2b: local mode has no sandbox; must_pass/solve.sh: 2 of 2 runs not counted, for the same reason as must_fail/solve.sh; must_zero/solve.sh: 2 of 2 runs not counted, for the same reason as must_fail/solve.sh; validation/canaries/copy.sh: 2 of 2 runs not counted, for the same reason as must_fail/solve.sh",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": "must_fail/solve.sh: A Harbor task needs --mode e2b: local mode has no sandbox; 3 more could not decide",
+      "passed": false
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 /**
  * The API behind the jobs page, for its tests: the agents and API keys its New job dialog offers,
- * two environments of each kind, and a job whose totals are written by hand, so a test can set one
- * field of it; the jobs in `jobs.ts` are counted from their runs. The dialog lists environments in
+ * two environments of each kind, an imported Harbor task and a gym its author tagged `harbor`, and a
+ * job whose totals are written by hand, so a test can set one field of it; the jobs in `jobs.ts` are counted from their runs. The dialog lists environments in
  * the runs page's picker, so they are that page's made-up environments.
  */
 
@@ -84,7 +84,10 @@ export function serve(page: JobPage = { jobs: [], total: 0 }) {
     if (url.startsWith('/api/environments?kind=')) {
       const kind = url.split('=')[1] as EnvironmentSummary['kind'];
       const rows = [env(`${kind}-a`, kind), env(`${kind}-b`, kind)];
-      if (kind === 'single-turn') rows.push({ ...env('imported'), tags: ['harbor'] });
+      if (kind === 'single-turn') {
+        rows.push({ ...env('imported'), type: 'tool-use', domain: 'terminal', tags: ['harbor'] });
+        rows.push({ ...env('berths'), tags: ['harbor', 'scheduling'] });
+      }
       return Response.json(rows);
     }
     return Response.json(page);

@@ -78,6 +78,7 @@ from verl.experimental.agent_loop.tool_parser import FunctionCall
 from verl.tools.base_tool import BaseTool, OpenAIFunctionToolSchema, ToolResponse
 
 from deepgym.core import DeepGym
+from deepgym.error_text import error_text
 from deepgym.exceptions import ActionError, DeepGymError, SandboxError
 from deepgym.integrations.reward import MaskedRate
 from deepgym.integrations.verl import reward_metrics
@@ -341,7 +342,8 @@ class DeepGymSessionTool(BaseTool):
                     await asyncio.to_thread(session.close)
                 except SandboxError as exc:
                     # The episode was judged; keep its result and leave the leak visible.
-                    logger.warning('Could not delete sandbox %s: %s', session.sandbox_id, exc)
+                    said = error_text(exc)
+                    logger.warning('Could not delete sandbox %s: %s', session.sandbox_id, said)
 
     async def _open(self, episode: str, env: MultiTurnEnvironment) -> Observation:
         """Create and start the episode's session; never lose it if we're cancelled meanwhile."""
@@ -463,7 +465,7 @@ def _no_verdict(exc: Exception) -> RunResult:
     rejections = _REJECTIONS.get()
     if rejections is not None:
         rejections.outage = True
-    logger.warning('DeepGym episode got no verdict: %s: %s', type(exc).__name__, exc)
+    logger.warning('DeepGym episode got no verdict: %s: %s', type(exc).__name__, error_text(exc))
     return error_result(exc)
 
 

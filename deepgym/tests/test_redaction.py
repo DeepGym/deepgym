@@ -4,6 +4,7 @@ import base64
 import itertools
 import json
 import random
+import time
 
 import pytest
 
@@ -64,8 +65,16 @@ def test_secret_looking_values_from_env_and_credential_files() -> None:
         'RANDOM_SETTING': 'Xk29fJ2LqP0aZ8mN4bV7',
         'GH': 'ghp_' + 'A1b2C3d4' * 5,
         'DAYTONA': 'dtn_' + 'ab12' * 16,
+        'MODAL': 'as-' + 'ab12' * 5 + 'ab',
+        'MODAL_ID': 'ak-' + 'cd34' * 5 + 'cd',
         'AWS': 'AKIA' + 'FAKEFAKEFAKEFAKE',
         'SMTP_PASS': 'hunter2hunter2hunter2',
+        'DB_PASS': '1234.56789',
+        'API_KEY': '9876.54321',
+        'API_KEY_': '4444.33333',
+        'AUTH_CODE': '3333.22222',
+        'PASS_TOKEN': '5555.44444',
+        'PASS_CODE': '87654321',
         'DB_PASSWD': 'lowentropylowentropy',
         'SECRET_KEY_BASE': 'abcdef0123456789abcdef0123456789',
     }
@@ -95,10 +104,22 @@ def test_secret_looking_values_from_env_and_credential_files() -> None:
         'task-force-0123456789abcdefghij and basic functionality',
         'msg_01XFDUDYJgAACzvnptvVoYEL toolu_01A09q90qw90lq917835lq9',
         '/private/var/folders/xy/T/pytest-of-x/TestBuildCodexTrueGood0Workspace1234/pass',
+        'It works as-expected, as-intendedbytheauthors and ak-ordinary.',
+        'reverted as-3a5f086e950453e56389d8c5f673b007f7900e96',
+        'pass_rate: 0.4354838709677419',
+        '  "key_accuracy": 0.98765432,',
+        'keys.recall = 1.2345e-05',
     ],
 )
 def test_ordinary_values_stay_readable(text: str) -> None:
     assert redact_text(text, []) == text
+
+
+@pytest.mark.parametrize('gap', [' ', '\t'])
+def test_a_long_gap_in_a_line_takes_no_time(gap: str) -> None:
+    started = time.perf_counter()
+    redact_text(f'name=x{gap * 100_000}y', [])
+    assert time.perf_counter() - started < 10  # seconds: its square would take twice that
 
 
 def test_raw_output_keeps_json_lines_valid() -> None:

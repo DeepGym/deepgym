@@ -58,8 +58,6 @@ def test_an_error_a_provider_can_cause_too_counts_neither_way(
     # reference_execution only counts the runs that reference_passes gives the error of.
     unnamed = {name for name, check in ran.items() if error not in check.details}
     assert unnamed <= {'reference_execution'}
-    # The exit code is the run's own, not one that marks a run without a verdict.
-    assert f'(error_type={error}, exit_code={broke.exit_code})' in ran['controls'].details
 
 
 @pytest.mark.parametrize('error', _ERRORS)

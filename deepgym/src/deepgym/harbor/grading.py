@@ -26,6 +26,7 @@ from __future__ import annotations
 import math
 import shlex
 
+from deepgym.error_text import error_text
 from deepgym.exceptions import (
     ActionError,
     SandboxDiedError,
@@ -237,7 +238,7 @@ def _run_tests(
     try:
         listing = backend.exec_trusted(read_reward_command(REWARD_DIR), timeout=60)
     except (TimeoutError, SandboxDiedError) as exc:  # what it left there (a huge file, say)
-        return _no_reward(f'{unreadable}: {exc}', tests, exc)
+        return _no_reward(f'{unreadable}: {error_text(exc)}', tests, exc)
     if listing.exit_code != 0 or not listing.output.strip():
         # It prints a file's name or "none", so if nothing came back the output was lost.
         failure = SandboxError(listing.output or 'the command printed nothing')

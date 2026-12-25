@@ -27,7 +27,7 @@ The judge never imports or runs the solution itself. load_solution() starts it i
 isolated process, and every call crosses that boundary as plain data.
 """
 
-from deepgym_solution import LaunchError, load_solution
+from deepgym_solution import LaunchError, SolutionTimeoutError, load_solution
 from variants import generate
 
 ENTRY = 'slugify'
@@ -56,8 +56,9 @@ def run_case(index, title, function):
     except LaunchError:
         raise  # the machine couldn't start it: a verifier error, never the solution's 0
     except Exception as exc:  # the solution raised or timed out on this title
+        kind = 'solution_timeout' if isinstance(exc, SolutionTimeoutError) else 'solution_error'
         error = f'raised {type(exc).__name__}: {exc}'
-        return {**case, 'passed': False, 'error_type': 'solution_error', 'error': error}
+        return {**case, 'passed': False, 'error_type': kind, 'error': error}
     passed = got == want
     reason = {} if passed else {'error': f'expected {want!r}, got {got!r}'}
     return {**case, 'passed': passed, 'actual_summary': repr(got), **reason}
@@ -72,7 +73,9 @@ def result(cases, problem=None):
         'passed': solved,
         'metrics': {'pass_fraction': passed / len(cases) if cases else 0.0},
         'details': problem or f'{passed}/{len(cases)} cases passed',
-        'error_type': 'solution_error' if problem or any('error_type' in c for c in cases) else None,
+        'error_type': 'solution_error'
+        if problem
+        else next((c['error_type'] for c in cases if 'error_type' in c), None),
         'cases': cases,
         'seed': SEED,
     }

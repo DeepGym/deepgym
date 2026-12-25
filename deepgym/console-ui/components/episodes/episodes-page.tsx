@@ -26,24 +26,36 @@ import { EpisodeReplay } from './episode-replay';
  * Runs as pasted on a machine with nothing but DeepGym installed: its environment and its agent are
  * in the script. It records through a trace, so a step that no step verifier graded has no reward
  * in the replay, and the episode is listed under Traces too. `tests/test_console_ui_snippet.py`
- * runs this text, so keep it free of escapes.
+ * runs this text, and its grader on wrong answers, so keep it free of escapes.
  */
 const RECORD_SNIPPET = `from deepgym import Action, DeepGym, MultiTurnEnvironment
 from deepgym.console import record_episode
 from deepgym.traces import AgentMeta
 
+LOG = '''r1 GET /orders 200
+r2 POST /orders 503
+r3 GET /favicon.ico 404
+r4 GET /reports 500
+'''
+
 env = MultiTurnEnvironment(
-    name='hello_notes',
-    task='Write the word hello into notes.txt, then send done.',
+    name='failed_requests',
+    task='Write the ids of the failed requests (status 500 or above) '
+    'in access.log to failed.txt, one per line, then send done.',
+    files={'access.log': LOG},
     final_verifier_code='''
 import json, pathlib
-note = pathlib.Path('notes.txt')
-ok = note.is_file() and note.read_text().strip() == 'hello'
+out = pathlib.Path('failed.txt')
+ok = out.is_file() and sorted(out.read_text().split()) == ['r2', 'r4']
 print(json.dumps({'score': float(ok), 'passed': ok}))
 ''',
 )
 script = iter([
-    Action(action_type='bash', content='echo hello > notes.txt'),
+    Action(action_type='bash', content='cat access.log'),
+    Action(
+        action_type='bash',
+        content="awk '$4 >= 500 {print $1}' access.log > failed.txt",
+    ),
     Action(action_type='done'),
 ])
 

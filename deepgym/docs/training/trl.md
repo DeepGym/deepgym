@@ -54,6 +54,25 @@ In training the completions come from a policy you don't trust, so run them in a
 provider: `docker`, `apple`, `daytona`, `modal` or `e2b`. Not every task runs on every
 provider; see [sandboxes](../sandboxes.md).
 
+## Watch the run
+
+A DeepGym function in the trainer's `reward_funcs` adds these metrics to TRL's logs:
+
+| Metric | Meaning |
+|---|---|
+| `deepgym/pass_rate` | Share of completions the verifier passed. A reward that rises without it is partial credit. |
+| `deepgym/no_verdict` | Share of completions that got no verdict. |
+| `deepgym/no_spread` | Share of prompts whose completions all earned the same reward, so they [taught nothing](reward-contract.md#prompts-that-teach-nothing). Logged in training only, when DeepGym's is the only reward function and every process holds a whole prompt. |
+
+With several DeepGym functions in one trainer, the first two are averages over them. A function
+of your own that calls DeepGym's adds none.
+
+TRL's own `frac_reward_zero_std` is the share of prompts that taught nothing, for the sum of
+all your reward functions. With `scale_rewards='batch'` it only tells whether the whole batch
+earned one reward: 1 if so, else 0. TRL also logs `completions/mean_length` and
+`completions/clipped_ratio`, the share of completions cut off at `max_completion_length`.
+Those are graded as they stand.
+
 ## DAPO
 
 `make_dapo_reward_fn` is the TRL reward function under another name, and

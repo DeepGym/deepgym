@@ -243,6 +243,24 @@ single-turn verl, or input prompt tokens for multi-turn verl. Prompt length is a
 even if an outage cuts the episode short. It measures the input and can miss tasks with
 a short prompt that need many actions.
 
+## Prompts that teach nothing
+
+GRPO, DAPO and RLOO learn from the differences between the rewards of one prompt's answers.
+A prompt whose answers all earn the same reward teaches nothing, and the mean reward doesn't
+show it: it stays steady after the policy has settled on one answer per prompt.
+
+Inside a TRL or Axolotl trainer the reward function counts these prompts. For every 100 it
+logs how many taught nothing and why: one answer was repeated, no answer earned anything, or
+every answer earned full marks. From 80 on the line is a warning that says what to change.
+Enable INFO logging for `deepgym.integrations.spread` to see every line.
+
+- Each trainer has its own count, of training steps only.
+- It needs DeepGym's function to be the trainer's only reward function. The policy learns from
+  the sum of all of them, and a function of your own around DeepGym's may change the reward.
+- An answer without a verdict is not compared.
+- A prompt counts only when one process scores all its answers, since a few of them show less
+  spread than the whole group has.
+
 ## Totals
 
 `BatchResult` (from `run_batch`) and `EvalResult` (from `eval`) keep their headline numbers

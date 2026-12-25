@@ -7,7 +7,9 @@ Axolotl trains GRPO with TRL, so `make_axolotl_reward_fn(env)` is the
 [TRL reward function](trl.md): it runs the
 [code picked from each completion](reward-contract.md#which-code-runs), plain or
 conversational, returns `None` for a completion that got no verdict, and logs a
-warning when more than 5 completions in a block of 100 get `None`.
+warning when more than 5 completions in a block of 100 get `None`. It also adds
+[metrics to TRL's logs](trl.md#watch-the-run), as `row_reward_fn` below does for all
+environments of a batch together.
 
 ## A config with no code
 

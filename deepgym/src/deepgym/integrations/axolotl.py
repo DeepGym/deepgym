@@ -44,10 +44,11 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
-from deepgym.core import DeepGym
-from deepgym.integrations.reward import Completion
-from deepgym.integrations.trl import make_trl_async_reward_fn, make_trl_reward_fn
+from deepgym.core import DeepGym, build_batch_result
+from deepgym.integrations.reward import Completion, reward
+from deepgym.integrations.trl import chart, grade, make_trl_async_reward_fn, make_trl_reward_fn
 from deepgym.integrations.verl import row_environment
+from deepgym.models import RunResult
 
 # ---------------------------------------------------------------------------
 # GRPO / RL reward functions
@@ -82,7 +83,7 @@ def row_reward_fn(
         completions: Decoded strings or conversations, one per sample.
         data_source: Each sample's ``data_source`` column.
         extra_info: Each sample's ``extra_info`` column.
-        **kwargs: The other dataset columns and TRL arguments (unused).
+        **kwargs: The other dataset columns and TRL arguments; only ``log_metric`` is used.
 
     Returns:
         One score per completion, in order; None where there was no verdict.
@@ -96,11 +97,13 @@ def row_reward_fn(
     groups: defaultdict[int, list[int]] = defaultdict(list)
     for i, env in enumerate(envs):
         groups[id(env)].append(i)
-    rewards: list[float | None] = [None] * len(completions)
+    results: dict[int, RunResult] = {}
     for indices in groups.values():
-        score = make_trl_reward_fn(envs[indices[0]], _client())
-        for i, value in zip(indices, score([completions[i] for i in indices]), strict=True):
-            rewards[i] = value
+        graded = grade(envs[indices[0]], _client(), [completions[i] for i in indices])
+        results.update(zip(indices, graded.results, strict=True))
+    batch = build_batch_result([results[i] for i in range(len(completions))], 0.0)
+    rewards = [reward(result) for result in batch.results]
+    chart(row_reward_fn, batch, completions, rewards, kwargs.get('log_metric'))
     return rewards
 
 

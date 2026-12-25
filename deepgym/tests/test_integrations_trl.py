@@ -55,31 +55,43 @@ def _scripted_rollout(prompts: list, trainer: object) -> dict:
     return {'prompt_ids': prompt_ids, 'completion_ids': completion_ids, 'logprobs': logprobs}
 
 
-def test_grpo_trains_on_a_real_zero_and_leaves_a_crash_out(
-    tmp_path: Path, local_dg: DeepGym
-) -> None:
-    reward_fn = make_trl_reward_fn(MIXED, local_dg)
+def _train_one_step(
+    output_dir: Path, dg: DeepGym, questions: list[str], **config: object
+) -> trl.GRPOTrainer:
+    """Return the trainer after one GRPO step on ANSWERS, with *questions* as its dataset."""
+    reward_fn = make_trl_reward_fn(MIXED, dg)
     dataset = datasets.Dataset.from_list(
-        [{'prompt': [{'role': 'user', 'content': 'Say right.'}]}] * len(ANSWERS)
+        [{'prompt': [{'role': 'user', 'content': question}]} for question in questions]
     )
     args = trl.GRPOConfig(
-        output_dir=str(tmp_path),
+        output_dir=str(output_dir),
         per_device_train_batch_size=len(ANSWERS),
-        num_generations=len(ANSWERS),
         max_completion_length=8,
         max_steps=1,
         report_to='none',
         use_cpu=True,
+        **config,
     )
     trainer = trl.GRPOTrainer(
         model=TINY_MODEL,
         reward_funcs=[reward_fn],
         args=args,
         train_dataset=dataset,
+        eval_dataset=dataset,
         rollout_func=_scripted_rollout,
     )
-
     trainer.train()
+    return trainer
+
+
+REPEATED = ['Say right.'] * len(ANSWERS)
+"""The dataset of the docs' quick-start: one task in every row."""
+
+
+def test_grpo_trains_on_a_real_zero_and_leaves_a_crash_out(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    trainer = _train_one_step(tmp_path, local_dg, REPEATED, num_generations=len(ANSWERS))
 
     rewards = list(trainer._logs['rewards']['reward_fn'])
     advantages = list(trainer._logs['advantages'])
@@ -89,3 +101,39 @@ def test_grpo_trains_on_a_real_zero_and_leaves_a_crash_out(
     mean, std = 2 / 3, math.sqrt(1 / 3)
     expected = [(1 - mean) / (std + 1e-4)] * 2 + [(0 - mean) / (std + 1e-4), 0.0]
     assert advantages == pytest.approx(expected, abs=1e-4)
+
+
+@pytest.mark.parametrize(
+    'questions', [REPEATED, [f'Say right, {i}.' for i in range(4)]], ids=['repeated', 'distinct']
+)
+def test_the_trainer_charts_what_its_own_metric_misses(
+    tmp_path: Path, local_dg: DeepGym, questions: list[str]
+) -> None:
+    """One prompt gets two right answers, the other a wrong one and a crash: neither teaches.
+
+    With scale_rewards='batch', TRL's metric only asks whether the whole batch earned one reward.
+    """
+    trainer = _train_one_step(
+        tmp_path, local_dg, questions, num_generations=2, scale_rewards='batch'
+    )
+    trained = trainer.state.log_history[-1]
+    evaluated = trainer.evaluate()
+
+    assert trained['frac_reward_zero_std'] == 0.0
+    assert trained['deepgym/no_spread'] == 1.0
+    assert (trained['deepgym/pass_rate'], trained['deepgym/no_verdict']) == (0.5, 0.25)
+    assert evaluated['eval_deepgym/pass_rate'] == 0.5
+    assert 'eval_deepgym/no_spread' not in evaluated
+
+
+def test_trls_metric_is_one_when_a_whole_batch_earns_the_same(
+    tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the docs say of scale_rewards='batch'."""
+    monkeypatch.setitem(globals(), 'ANSWERS', ['wrong'] * 4)
+
+    trainer = _train_one_step(
+        tmp_path, local_dg, REPEATED, num_generations=2, scale_rewards='batch'
+    )
+
+    assert trainer.state.log_history[-1]['frac_reward_zero_std'] == 1.0

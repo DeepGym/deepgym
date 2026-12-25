@@ -188,7 +188,7 @@ test('inconclusive, skipped and not checked are each said in plain words on the 
     ['Skipped', 'QA could not check this environment, so no check ran. Not a pass. Its row says why.'],
     [
       'Not checked',
-      'No QA report yet. Run deepgym qa <environment> to check one, or deepgym qa --all to check them all.',
+      'No QA report yet. Check one with deepgym qa <name>, or with deepgym qa <folder> if it is not registered.',
     ],
   ]);
 });

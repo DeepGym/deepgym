@@ -152,7 +152,8 @@ export function QAReportPage() {
       ) : (
         <EmptyState title={`No QA report for ${environment} yet`}>
           <span>
-            Run <code className="font-mono text-text-primary">deepgym qa {environment}</code> to check it.
+            Run <code className="font-mono text-text-primary">deepgym qa {environment}</code> to check it, or
+            name its folder if it is not registered.
           </span>
         </EmptyState>
       )}

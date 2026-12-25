@@ -551,6 +551,36 @@ def _env_target(name: str) -> str | Path:
     )
 
 
+def _qa_target(name: str) -> str | Path:
+    """Return *name* as :func:`_env_target` does, if it is a folder or the registry knows it.
+
+    Raises:
+        ValueError: As :func:`_env_target`, or if *name* is neither: a report on it would be
+            taken for one on a gym that ran from a folder of that name.
+    """
+    from deepgym.registry import (
+        UnknownEnvironmentError,
+        entry_label,
+        environment_dir,
+        list_environments,
+    )
+
+    target = _env_target(name)
+    if isinstance(target, str):
+        try:
+            environment_dir(target)
+        except UnknownEnvironmentError as exc:
+            # Registered, but its folder is gone: the report says so.
+            if target not in map(entry_label, list_environments()):
+                raise ValueError(
+                    f'{target} is neither a folder here nor a registered environment. '
+                    'Run deepgym list to see the registered names.'
+                ) from exc
+        except ValueError:  # registered but not loadable, or it fits several: the report says so
+            pass
+    return target
+
+
 def _cmd_run(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
     from deepgym.harbor import HarborEnvironment
@@ -741,7 +771,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         targets: list[str | Path] = [entry_label(entry) for entry in list_environments()]
     else:
         try:
-            targets = [_env_target(name) for name in args.envs]
+            targets = [_qa_target(name) for name in args.envs]
         except ValueError as exc:
             print(f'Error: {exc}', file=sys.stderr)
             sys.exit(1)

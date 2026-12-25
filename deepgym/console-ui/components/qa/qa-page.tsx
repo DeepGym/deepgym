@@ -25,8 +25,8 @@ function Terms() {
       <dd>QA could not check this environment, so no check ran. Not a pass. Its row says why.</dd>
       <dt className="text-text-primary">{COVERAGE_LABEL.unchecked}</dt>
       <dd>
-        No QA report yet. Run <code className={COMMAND}>deepgym qa &lt;environment&gt;</code> to check one, or{' '}
-        <code className={COMMAND}>deepgym qa --all</code> to check them all.
+        No QA report yet. Check one with <code className={COMMAND}>deepgym qa &lt;name&gt;</code>, or with{' '}
+        <code className={COMMAND}>deepgym qa &lt;folder&gt;</code> if it is not registered.
       </dd>
     </dl>
   );

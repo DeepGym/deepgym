@@ -180,7 +180,7 @@ test('an environment with no report says so in one line, with the command that m
   expect(requested).toEqual(['/api/qa?environment=cyber%2Fweb_path_traversal_toy']);
   // What is missing, then the next action, with nothing between them.
   expect(document.body.textContent).toContain(
-    'No QA report for cyber/web_path_traversal_toy yetRun deepgym qa cyber/web_path_traversal_toy to check it.',
+    'No QA report for cyber/web_path_traversal_toy yetRun deepgym qa cyber/web_path_traversal_toy to check it, or name its folder if it is not registered.',
   );
   expect(document.querySelector('[role="grid"]')).toBeNull();
   expect(breadcrumb()?.textContent).toBe('QA/cyber/web_path_traversal_toy');

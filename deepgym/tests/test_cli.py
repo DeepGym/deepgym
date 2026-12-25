@@ -1,6 +1,7 @@
 """Tests for deepgym.cli -- CLI argument parsing and basic execution."""
 
 import argparse
+import contextlib
 import hashlib
 import json
 import re
@@ -646,7 +647,7 @@ class TestCLIQASubcommand:
 
     @pytest.mark.parametrize(
         ('envs', 'status'),
-        [(['signup_form'], 'skip'), (['reverse_string', 'odd'], 'inconclusive')],
+        [(['signup_form'], 'skip'), (['reverse_string', 'fizzbuzz'], 'inconclusive')],
     )
     def test_qa_exits_two_without_a_verdict(
         self,
@@ -661,7 +662,7 @@ class TestCLIQASubcommand:
         run_qa = deepgym.qa.run_qa
 
         def fake_run_qa(name: str, *args: object, **kwargs: object) -> QAReport:
-            if name != 'odd':
+            if name != 'fizzbuzz':
                 return run_qa(name, *args, **kwargs)
             check = QACheck(name='hack_resistant', status='inconclusive', details='crashed')
             return QAReport(environment=name, checks=[check])
@@ -680,17 +681,62 @@ class TestCLIQASubcommand:
     def test_qa_exits_one_when_an_env_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
     ) -> None:
-        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path))
+        saved = tmp_path / 'saved'
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(saved))
+        empty = tmp_path / 'empty_gym'
+        empty.mkdir()
 
         with (
-            patch.object(sys, 'argv', ['deepgym', 'qa', 'no_such_env']),
+            patch.object(sys, 'argv', ['deepgym', 'qa', str(empty)]),
             pytest.raises(SystemExit) as exc_info,
         ):
             main()
 
         assert exc_info.value.code == 1
-        assert 'no_such_env: load:' in capsys.readouterr().out
-        assert (tmp_path / 'no_such_env.json').exists()
+        assert 'empty_gym: load:' in capsys.readouterr().out
+        assert [path.name.split('-')[0] for path in saved.iterdir()] == ['empty_gym']
+
+    def test_qa_stops_at_a_name_nothing_has_and_saves_no_report(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        """A gym that ran from a folder has that name in the UI, where a report would fail it."""
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path))
+
+        with (
+            patch.object(sys, 'argv', ['deepgym', 'qa', 'reverse_string', 'no_such_env', '--json']),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            main()
+
+        out, err = capsys.readouterr()
+        assert (exc_info.value.code, out) == (1, '')
+        assert err.startswith('Error: no_such_env is neither a folder here nor a registered')
+        assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.parametrize('name', ['debug_fix', 'swebench_pro', 'local/moved_gym'])
+    def test_qa_still_checks_a_name_the_registry_knows_but_does_not_load(
+        self, name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry_cache: Path
+    ) -> None:
+        """Its report says why it did not load: a registered gym's folder can be gone."""
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'saved'))
+        folder = scaffold('moved_gym', 'function', tmp_path)
+        with patch.object(sys, 'argv', ['deepgym', 'register', str(folder)]):
+            main()
+        folder.rename(tmp_path / 'elsewhere')
+        checked: list[object] = []
+
+        def fake_run_qa(target: object, *_: object, **__: object) -> QAReport:
+            checked.append(target)
+            return QAReport(environment=str(target), checks=[])
+
+        monkeypatch.setattr('deepgym.qa.run_qa', fake_run_qa)
+        with (
+            patch.object(sys, 'argv', ['deepgym', 'qa', name]),
+            contextlib.suppress(SystemExit),
+        ):
+            main()
+
+        assert checked == [name]
 
     def test_qa_requires_an_env(self) -> None:
         with patch.object(sys, 'argv', ['deepgym', 'qa']), pytest.raises(SystemExit) as exc_info:

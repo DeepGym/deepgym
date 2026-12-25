@@ -6,9 +6,9 @@ from contextlib import ExitStack
 from typing import NamedTuple
 
 from deepgym.exceptions import DeepGymError, SandboxError
-from deepgym.harbor.task import STAGING_DIR, HarborTask
+from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask
 from deepgym.sandboxes import TRUSTED_PATH, Sandbox
-from deepgym.session import SandboxBackend, _take_over
+from deepgym.session import SandboxBackend, _standalone, _take_over
 
 TESTS_DIR = '/tests'
 
@@ -52,16 +52,22 @@ class Snapshot(NamedTuple):
 
 
 def reset(backend: SandboxBackend, image: dict[str, str]) -> None:
-    """Use the sealed system PATH and discard the previous tests and staging files."""
+    """Use the sealed system PATH, discard the previous tests and staging files, and make
+    a new staging folder that only root can enter."""
     image['PATH'] = TRUSTED_PATH
     cleaned = backend.exec_trusted(
-        f'rm -rf {TESTS_DIR} /solution {STAGING_DIR} && mkdir {TESTS_DIR}', 60
+        f'rm -rf {TESTS_DIR} /solution {STAGING_DIR} && mkdir {TESTS_DIR} && '
+        f'mkdir -m 700 {STAGING_DIR}',
+        60,
     )
     if cleaned.exit_code:
         raise SandboxError(f'Could not reset the snapshot grader: {cleaned.output}')
 
 
 def take_over(backend: SandboxBackend) -> None:
-    """Match archive ownership, except for shared /tmp."""
-    if backend.workdir != '/tmp':
-        backend._finish_restore(_take_over(shlex.quote(backend.workdir)), backend.workdir)
+    """Match archive ownership, except for shared /tmp, then refuse a link there that the
+    tests must not follow (see :mod:`deepgym.harbor.workdir_links`)."""
+    workdir = backend.workdir
+    owned = '' if workdir == '/tmp' else f'{_take_over(shlex.quote(workdir))} && '
+    links = _standalone('harbor/workdir_links.py', workdir, *HARNESS_PATHS)
+    backend._finish_restore(owned + links, workdir)

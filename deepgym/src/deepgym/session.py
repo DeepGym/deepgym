@@ -1088,8 +1088,10 @@ class SandboxBackend:
 
         The agent user unpacks it, so a crafted archive can't write where root could.
         For the default whole work directory, root takes the files over after extraction,
-        so tools that check ownership (git) trust them, and strips privileged bits. An
-        explicit manifest overlays only the declared artifacts at their original paths.
+        so tools that check ownership (git) trust them, and strips privileged bits. Then it
+        refuses a link there that the tests must not follow (see
+        :mod:`deepgym.harbor.workdir_links`). An explicit manifest overlays only the
+        declared artifacts at their original paths.
         With *limits* (files, bytes), :mod:`deepgym.workdir_unpack` unpacks it in place of
         GNU tar, one parser for the checks and the unpack: it refuses a link, a device or a
         path out of the work directory, anything after the tar or its one gzip member, and,
@@ -1097,7 +1099,8 @@ class SandboxBackend:
         folders past them.
 
         Raises:
-            ActionError: If the submitted files cannot be extracted or installed.
+            ActionError: If the submitted files cannot be extracted or installed, or hold a
+                link the tests must not follow.
             SandboxError: If the upload or verifier setup fails.
             GraderSetupError: If preparing the empty work directory fails, the grader image
                 lacks a command the restore runs, or its python3 can't check headers.
@@ -1115,11 +1118,12 @@ class SandboxBackend:
             if limits is None
             else _standalone('workdir_unpack.py', *map(str, limits), self._workdir)
         )
+        links = _standalone('harbor/workdir_links.py', self._workdir, *self._reserved)
         self._restore_submission(
             f'rm -rf {quoted} && mkdir -p {quoted} && chown {_AGENT_USER}: {quoted}',
             (archive, staged),
             f'{self._as_agent} {unpack} < {staged} && '
-            f'{_take_over(quoted)}; '
+            f'{_take_over(quoted)} && {links}; '
             f'status=$?; rm -f {staged}; exit $status',
             self._workdir,
         )

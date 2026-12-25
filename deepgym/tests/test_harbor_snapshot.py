@@ -147,7 +147,10 @@ def test_snapshot_reset_and_test_upload_order(
         _inner(shlex.split(c)[-1]) if c.startswith('/usr/bin/timeout ') else c
         for c in grader.commands
     ]
-    reset = commands.index('rm -rf /tests /solution /opt/deepgym-harbor && mkdir /tests')
+    reset = commands.index(  # the staging folder root's alone before anything lands there
+        'rm -rf /tests /solution /opt/deepgym-harbor && mkdir /tests && '
+        'mkdir -m 700 /opt/deepgym-harbor'
+    )
     probe = commands.index('upload /opt/deepgym-harbor/test.sh-first-line')
     own = next(i for i, c in enumerate(commands) if 'chown -hR 0:0 /app' in c)
     staged = commands.index('upload /opt/deepgym-harbor/tests.tgz')
@@ -225,6 +228,7 @@ def test_moved_workdir_is_zero_before_the_snapshot(tmp_path: Path, service: Serv
 @pytest.mark.parametrize(
     'step',
     [
+        'kill -9 -1',  # the stop of what the agent's user left running
         'rm -rf /tests /solution',
         'mktemp /tests/.test.sh-start-check',
         'tar -xzf /opt/deepgym-harbor/tests.tgz',

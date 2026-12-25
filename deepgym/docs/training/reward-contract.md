@@ -66,6 +66,16 @@ probe, staging the tests or clearing the reward folder, the result is a judged 0
 (`policy_sandbox_failure`). This includes a full disk. Provider and transport faults
 still give no verdict. On a fresh archive grader the agent has no control over the
 initial disk, so setup failures before restoration give no verdict.
+Before it resets, the snapshot grader stops every process of the agent's user unless
+that user is root. A process still running after that stop is a judged 0 too: the agent
+can cause one itself, and no verdict would let it skip its score. So is a link the tests
+can reach through the work directory, once root owns it, that leads into `/proc` or
+`/dev`, the grader's folders, `/tmp` or `/var/tmp`, to something missing outside the work
+directory, or to a folder outside it and the system folders, and a link with more than one
+name, a loop or a chain of more than 40 links. A link inside a system folder is part of
+the image, so its own missing target is allowed. The snapshot grader and an archive
+grader that restores the whole work directory both check it. Links to files elsewhere
+stay, and links the tests can't reach through the work directory aren't checked.
 
 ## Infrastructure or policy
 
@@ -130,8 +140,9 @@ An interrupt on the host (Ctrl-C, an exit or a cancelled call) has no
 verdict, and it goes on to the caller. The rule covers stopping a CLI agent's processes
 once it has acted, too: a stop that times out or finds a process still alive is the
 agent's 0, and one the provider or the network failed has no verdict. Sessions, verl's
-multi-turn agent loop and Harbor's agent phase use this rule; the OpenRLHF endpoint
-grades once more what `is_infrastructure_failure` calls infrastructure.
+multi-turn agent loop, Harbor's agent phase and Harbor's snapshot grader use this rule;
+the OpenRLHF endpoint grades once more what `is_infrastructure_failure` calls
+infrastructure.
 
 A CLI run that the host refuses before it starts is no action, so the rule is not asked: no
 step is recorded and the session stays open. Three things are refused there: a request that

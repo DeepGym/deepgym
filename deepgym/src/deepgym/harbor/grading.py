@@ -1,9 +1,9 @@
 """Grade a Harbor submission in a fresh sandbox.
 
-An archive carries the declared artifacts or a legacy work directory. An E2B
-snapshot carries memory and disk, so services outside the stopped agent tree
-can still be running. The grader stages the original tests, clears /logs/verifier,
-runs tests/test.sh as root and reads the reward with a separate command.
+An archive carries the declared artifacts or a legacy work directory. An E2B snapshot
+carries memory and disk, so the grader stops what the agent's user left running unless
+that user is root. The grader stages the original tests for root alone, clears
+/logs/verifier, runs tests/test.sh as root and reads the reward with a separate command.
 
 The harness's own commands here run with an empty environment and only root-owned
 folders on PATH. tests/test.sh gets an allowlisted environment, built once before the
@@ -183,6 +183,8 @@ def _prepare_grader(
     with grader_setup(backend.from_snapshot):
         if backend.from_snapshot:
             backend._check_path()
+            if backend._agent_uid > 0:  # root's kill would end the grader's processes too
+                backend.stop_agent_processes()
             check_snapshot_workdir(backend)
         image_env = sandbox.exec(_IMAGE_ENV, timeout=30)
         if image_env.exit_code:
@@ -275,9 +277,9 @@ def _stage_tests(
         sandbox.upload(archive, _TESTS_ARCHIVE)
         clean = f'test ! -L {TESTS_DIR}' if preserve_baked else f'rm -rf {TESTS_DIR}'
         staged = backend.exec_trusted(
-            f'{clean} && mkdir -p {TESTS_DIR} && '
+            f'{clean} && mkdir -p {TESTS_DIR} && chmod 700 {TESTS_DIR} && '
             f'tar -xzf {_TESTS_ARCHIVE} -C {TESTS_DIR} && rm -f {_TESTS_ARCHIVE} && '
-            f'chmod +x {TESTS_DIR}/test.sh',
+            f'chmod +x {TESTS_DIR}/test.sh && chmod -R go-rwx {TESTS_DIR}',
             timeout=120,
         )
         if staged.exit_code != 0:

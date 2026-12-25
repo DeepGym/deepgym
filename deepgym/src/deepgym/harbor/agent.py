@@ -118,7 +118,8 @@ def run_agent(
     """Run *script* in the agent workdir, then collect the task's declared outputs.
 
     An isolated agent runs offline under an unprivileged account. A VM agent
-    uses the requested account and can leave services running into grading.
+    uses the requested account; a root one can leave services running into grading,
+    while a snapshot grader stops every process of any other account first.
     A timeout ends the script; grading still runs on what the script produced.
 
     Returns:

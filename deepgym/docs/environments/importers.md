@@ -231,24 +231,47 @@ The verifier receives the selected outputs at their original paths.
 On E2B, a task with no artifact paths and no separate verifier environment uses
 a full VM snapshot, including memory and disk. This includes an explicit empty
 artifact list. DeepGym checks the working directory before capture. The fresh
-grader resumes the snapshot with its own network policy. In the default VM
-context, any background process a Bash script leaves running can survive into
-grading, as in Harbor. For a CLI, DeepGym stops the supervised process and its
-descendants. Services started outside that tree can survive.
-[Strict mode](sessions.md#strict-mode) stops the agent's entire process namespace.
-Use it for training on public tasks.
+grader resumes the snapshot with its own network policy.
 The result reports `metrics['snapshot_mode'] = 'full'`.
+
+Before it stages the tests, the grader stops every process of the agent's user, unless
+that user is root. Tests that need a running service start it themselves in `test.sh`.
+A process still running after the stop scores zero with `policy_sandbox_failure`: the
+agent can cause that itself, and a run with no verdict would let it skip its score. A
+root agent's background processes, and for a CLI the services it started outside the
+supervised process tree, can survive into grading, as in Harbor. Default mode is for
+trusted agents. For other agents, declare artifacts or use
+[strict mode](sessions.md#strict-mode), which stops the agent's entire process
+namespace. Use it for training on public tasks.
 
 DeepGym checks the system PATH and work directory again, clears the test and reward
 directories, and stages the original tests. As with an archive, the grader takes
 ownership of the work directory and strips privileged bits. Shared `/tmp` keeps its
-original ownership and permissions. DeepGym deletes the temporary snapshot after
-grading, including on errors. If deletion fails, it logs the ID and retries once.
+original ownership and permissions. Then, in default and strict mode, it checks the
+links the tests can reach through the work directory: every link in it and, where a link
+leads to a folder, every link in that folder. Each link is followed step by step. A link
+scores zero with `policy_sandbox_failure` if a step leads into `/proc` or `/dev`, into
+the grader's folders (`/logs`, `/tests`, `/solution`, `/opt/deepgym-harbor`), into a
+shared temp folder (`/tmp`, `/var/tmp`), or to something that doesn't exist outside the
+work directory. So does a link with more than one name, a loop, and a chain of more than
+40 links. A link to a folder outside the work directory must lead into a system folder
+(`/usr`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/libx32` or `/etc`). A link inside
+a system folder is part of the image, so its own missing target is allowed. Links to files
+may lead elsewhere too, such as a virtual environment's Python in a home folder or a tool
+in `/opt`. Links the tests can't reach through the work directory aren't checked, such as
+the ones CLI agents leave in `/tmp` and their home folder. So the check doesn't cover
+tests that read a file the agent left outside the work directory, or tests that write
+their answer key into the work directory. For such tests and an agent you don't trust,
+declare artifacts: they are graded on a fresh machine. A grader that restores the whole
+work directory from an archive checks the links in it the same way. DeepGym deletes the
+temporary snapshot after grading, including on errors. If deletion fails, it logs the ID
+and retries once.
 
 **Modal can score a correct answer 0.** For a shared task with no output paths,
 including an empty artifact list, the fresh Modal grader receives only the work
-directory. If tests need a file outside it or a running service, use E2B for a
-full snapshot.
+directory. If tests need a file outside it, use E2B for a full snapshot. Tests that
+need a running service start it themselves in `test.sh`: on E2B the grader stops a
+non-root agent's processes first.
 
 For separate verifiers an empty list transfers nothing and an omitted list
 transfers the work directory. E2B and Modal report `metrics['grading_mode']` as `snapshot`,
@@ -260,9 +283,10 @@ the verifier receives a regular file at `out/answer.json` if the target resolves
 to a regular file under `out/` and passes the declaration's exclusions. If the
 declared link cannot be collected, the run records the path and reason in `stderr`.
 
-The grader stages the task's tests in `/tests`, empties `/logs/verifier/` just before
-`test.sh` starts, so only what it writes counts, and reads the reward from there after
-`test.sh` exits. A submission that fails extraction or installation, or a test run that
+The grader stages the task's tests in `/tests`, where only root can read them, empties
+`/logs/verifier/` just before `test.sh` starts, so only what it writes counts, and reads
+the reward from there after `test.sh` exits.
+A submission that fails extraction or installation, or a test run that
 finishes without a reward or with one that can't be read or isn't a valid score (not a
 number, NaN, outside 0 to 1, too large for a float, nested too deep to read), gives a
 judged zero with `error_type='policy_sandbox_failure'`. So does, once `test.sh` has

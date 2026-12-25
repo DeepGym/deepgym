@@ -65,7 +65,8 @@ before opening the sandbox.
 Modal has no offline, unprivileged Bash mode. Use E2B strict mode for training.
 **Modal can score a correct answer 0.** For a shared task with no output
 paths, the fresh Modal grader receives only the work directory. If tests need a
-file outside it or a running service, use E2B for a full snapshot.
+file outside it, use E2B for a full snapshot. Tests that need a running service start
+it themselves in `test.sh`: on E2B the grader stops a non-root agent's processes first.
 
 ### Strict mode
 
@@ -84,8 +85,9 @@ that resource uses its own network settings, which the relay cannot see.
 In default mode, use only trusted tasks and agents. A root agent can change programs
 and libraries the grader runs. DeepGym stops the supervised CLI and its descendants,
 but services started by the VM's service manager can keep running into grading. This
-includes grading in a fresh sandbox restored from an E2B snapshot. Keep provider
-credentials on the host.
+includes grading in a fresh sandbox restored from an E2B snapshot. There the grader
+stops every process of the agent's user before it stages the tests, unless that user is
+root, and only root can read the tests. Keep provider credentials on the host.
 
 Strict mode prevents the agent from replacing root-owned system programs and stops
 its entire process namespace before grading. Strict CLI runs require

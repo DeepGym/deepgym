@@ -13,9 +13,11 @@ import contextlib
 import logging
 import queue
 import socket
+import ssl
 import threading
 import time
 from collections.abc import Iterator, Mapping
+from functools import partial
 
 import httpx
 
@@ -31,6 +33,32 @@ _RESPONSE_HOP = frozenset({'connection', 'keep-alive', 'proxy-connection', 'tran
 
 class BrokeOffError(Exception):
     """The model API's response broke off before its end."""
+
+
+class _OwnConnection(httpx.BaseTransport):
+    """Send each request on a connection of its own. One that requests share is the next one's as
+    soon as a response has arrived, while :func:`shut` may still end it for the one before."""
+
+    def __init__(self, verify: ssl.SSLContext, proxy: httpx.Proxy | None) -> None:
+        # The limit closes each with its response. One pool with it for all requests would not
+        # do: that still passes some connections on, and closes some it has just passed on.
+        limits = httpx.Limits(max_keepalive_connections=0)
+        self._new = partial(httpx.HTTPTransport, verify=verify, proxy=proxy, limits=limits)
+        self._new()  # refuses a proxy it can't use now, as the run starts
+        self._unanswered: set[httpx.HTTPTransport] = set()
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        own = self._new()
+        self._unanswered.add(own)
+        try:
+            return own.handle_request(request)
+        finally:
+            self._unanswered.discard(own)
+
+    def close(self) -> None:
+        """Hang up on the model API for each request it has not begun to answer."""
+        for own in tuple(self._unanswered):
+            own.close()
 
 
 class Upstream:
@@ -49,7 +77,7 @@ class Upstream:
         """The host credentials this relay signed with: the relay's, then each one read again."""
         self._rereading = threading.Lock()
         proxy = httpx.Proxy(relay.proxy) if relay.proxy else None
-        transport = httpx.HTTPTransport(verify=trusted_context(relay.trust), proxy=proxy)
+        transport = _OwnConnection(trusted_context(relay.trust), proxy)
         self.client = httpx.Client(transport=transport, timeout=None, trust_env=False)
 
     def send(self, head: dict, body: bytes) -> httpx.Response:

@@ -100,6 +100,8 @@ class Upstream:
             context.load_cert_chain(*tls)
 
         class Server(socketserver.ThreadingTCPServer):
+            request_queue_size = 64  # a run's requests can all come at once
+
             def get_request(self) -> tuple[socket.socket, object]:
                 sock, address = super().get_request()
                 return (context.wrap_socket(sock, server_side=True) if context else sock), address

@@ -117,6 +117,13 @@ def _proxy_handler(host: str) -> type[socketserver.BaseRequestHandler]:
     return Connect
 
 
+def _take_many(server: socketserver.TCPServer) -> None:
+    """Let as many calls wait at *server* as the system allows, not socketserver's five: the helpers
+    of an agent all call at once. Each is answered in a thread that ends with this process."""
+    server.daemon_threads = True
+    server.socket.listen(socket.SOMAXCONN)
+
+
 def _bridge(directory: Path) -> None:
     class Forward(socketserver.BaseRequestHandler):
         def handle(self) -> None:
@@ -128,7 +135,7 @@ def _bridge(directory: Path) -> None:
                 return
 
     with socketserver.ThreadingTCPServer(('127.0.0.1', 0), Forward) as server:
-        server.daemon_threads = True
+        _take_many(server)
         (directory / 'port.part').write_text(str(server.server_address[1]))
         (directory / 'port.part').replace(directory / 'port')  # whole when it appears
         server.serve_forever()
@@ -194,7 +201,7 @@ def _supervise(directory: Path) -> None:
     process = None
     transport = relay['handler'](directory, config['relay']) if relay else _proxy_handler(host)
     server = socketserver.ThreadingUnixStreamServer(str(directory / 'proxy.sock'), transport)
-    server.daemon_threads = True
+    _take_many(server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     status = {'exit_code': -1, 'stop_reason': None}
     try:

@@ -19,6 +19,7 @@ from deepgym.error_text import error_text
 from deepgym.factory.scaffold import KINDS
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
 from deepgym.models import DIFFICULTIES
+from deepgym.open_files import allow_many_open_files
 from deepgym.sandboxes import PROVIDERS
 
 if TYPE_CHECKING:
@@ -1608,6 +1609,7 @@ def main() -> None:
     if handler is None:
         parser.print_help()
         sys.exit(1)
+    allow_many_open_files()
     try:
         handler(args)
     except KeyboardInterrupt:

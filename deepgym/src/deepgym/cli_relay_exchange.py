@@ -9,6 +9,7 @@ import base64
 import json
 import logging
 import shlex
+import socket
 import threading
 from collections.abc import Callable
 from http import HTTPStatus
@@ -74,8 +75,12 @@ class Exchange:
         self._backend, self._directory, self._relay, self._api = backend, directory, relay, api
         self._ending = ending
         self._frames = 0
-        self._response: httpx.Response | None = None
+        self._connection: socket.socket | None = None
         self._lock = threading.Lock()
+        self.at_rest = threading.Event()
+        """Set while no call for this request is on its way to the sandbox; once the request is
+        stopped, none follows."""
+        self.at_rest.set()
 
     def run(self, read: Callable[[], None]) -> None:
         """Take the request from the sandbox to the model API and its response back, calling
@@ -90,13 +95,36 @@ class Exchange:
             self._relay_one(read)
         except _StoppedError:
             pass
+        finally:
+            self._hang_up()
 
     def stop(self) -> None:
-        """Stop the response on its way: the run is ending, or (with :attr:`gone` set first)
-        its CLI hung up."""
+        """Hang up on the model API, whatever the request is at: the run is ending, or (with
+        :attr:`gone` set first) its CLI hung up. What is still connecting is hung up on as soon
+        as it is through (:meth:`_connected`)."""
         with self._lock:
-            if self._response is not None:
-                shut(self._response)
+            if self._connection is not None:
+                shut(self._connection)
+
+    def _connected(self, sock: socket.socket) -> None:
+        """Keep a handle of our own on a connection to the model API, for :meth:`stop` at any time
+        from here on: the client wraps *sock* in TLS, and closes it, when it likes.
+
+        Raises:
+            _StoppedError: Once the request is stopped, so that nothing is sent.
+        """
+        self._hang_up()  # the one before, if a login was refused there
+        with self._lock:
+            if self._stopped():
+                raise _StoppedError
+            self._connection = sock.dup()
+
+    def _hang_up(self) -> None:
+        with self._lock:
+            connection, self._connection = self._connection, None
+        if connection is not None:
+            shut(connection)
+            connection.close()
 
     def _relay_one(self, read: Callable[[], None]) -> None:
         request = self._read()
@@ -129,34 +157,29 @@ class Exchange:
                 return self._send(FAILED)
             return self._send(END)
         finally:
-            with self._lock:
-                self._response = None
-            shut(response)
             response.close()
 
     def _sent(self, head: dict, body: bytes) -> httpx.Response | None:
         """Send the request upstream and return the response as it begins; None once the CLI
         has been answered here instead."""
         try:
-            response = self._api.send(head, body)
+            response = self._api.send(head, body, self._connected)
         except (httpx.LocalProtocolError, httpx.InvalidURL) as exc:
             # The request itself is at fault. The error can quote a header, so it is logged
             # redacted and never sent back.
             logger.warning('The relay cannot send a request: %s', self._api.redacted(exc))
             self._answer(400, 'The DeepGym relay cannot send this request')
             return None
-        except httpx.TransportError as exc:
+        except Exception as exc:
+            # Whatever it was, no answer came: a SOCKS proxy's library has errors of its own, which
+            # are none of httpx's, and a host can be out of file descriptors.
+            if self._stopped():  # it was the relay that hung up
+                raise _StoppedError from None
             logger.warning(
                 'The relay got no answer from the model API: %s', self._api.redacted(exc)
             )
             self._answer(502, 'The DeepGym relay got no answer from the model API')
             return None
-        with self._lock:
-            stopped = self._stopped()
-            self._response = None if stopped else response
-        if stopped:  # the CLI hung up, or the run ended, while the model API was answering
-            response.close()
-            raise _StoppedError
         return response
 
     def _stopped(self) -> bool:
@@ -180,14 +203,17 @@ class Exchange:
         """
 
         def send() -> _T:
-            if self._stopped():
-                raise _StoppedError
+            self.at_rest.clear()  # before it looks whether to go on: whoever stops it waits then
             try:
+                if self._stopped():
+                    raise _StoppedError
                 return call()
             except Exception:
                 if self._stopped():
                     raise _StoppedError from None
                 raise
+            finally:
+                self.at_rest.set()
 
         return again(f'{what} of request {self.number}', send, self._api.redacted)
 

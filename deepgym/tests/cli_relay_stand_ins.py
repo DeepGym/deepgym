@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from deepgym import cli_runtime
+from deepgym import _cli_worker, cli_runtime
 from deepgym._cli_relay_worker import handler
 from deepgym.cli_host_login import HostRelay
 from deepgym.cli_relay import Forwarder
@@ -165,7 +165,7 @@ def running_relay(
     relay = relay or HostRelay('anthropic', upstream, {'x-api-key': HOST_KEY}, {}, (), None)
     serving = handler(folder, {'paths': relay.paths, 'limit': relay.limit})
     endpoint = socketserver.ThreadingTCPServer(('127.0.0.1', 0), serving)
-    endpoint.daemon_threads = True
+    _cli_worker._take_many(endpoint)
     threading.Thread(target=endpoint.serve_forever, daemon=True).start()
     local = sandbox or Local()
     forwarder = Forwarder(relay, local, str(folder), {'env': {}})

@@ -16,7 +16,7 @@ import socket
 import ssl
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from functools import partial
 
 import httpx
@@ -45,20 +45,9 @@ class _OwnConnection(httpx.BaseTransport):
         limits = httpx.Limits(max_keepalive_connections=0)
         self._new = partial(httpx.HTTPTransport, verify=verify, proxy=proxy, limits=limits)
         self._new()  # refuses a proxy it can't use now, as the run starts
-        self._unanswered: set[httpx.HTTPTransport] = set()
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        own = self._new()
-        self._unanswered.add(own)
-        try:
-            return own.handle_request(request)
-        finally:
-            self._unanswered.discard(own)
-
-    def close(self) -> None:
-        """Hang up on the model API for each request it has not begun to answer."""
-        for own in tuple(self._unanswered):
-            own.close()
+        return self._new().handle_request(request)
 
 
 class Upstream:
@@ -80,19 +69,33 @@ class Upstream:
         transport = _OwnConnection(trusted_context(relay.trust), proxy)
         self.client = httpx.Client(transport=transport, timeout=None, trust_env=False)
 
-    def send(self, head: dict, body: bytes) -> httpx.Response:
+    def send(
+        self, head: dict, body: bytes, connected: Callable[[socket.socket], None] = lambda _: None
+    ) -> httpx.Response:
         """Send the request the CLI made (*head*, *body*) and return the response as it begins.
+        *connected* gets the socket of each connection made for it before anything is sent there;
+        what it raises ends the call.
 
         Raises:
             httpx.LocalProtocolError: If the request cannot be sent as it is; so does
                 httpx.InvalidURL.
             httpx.TransportError: If the model API gave no answer.
         """
+
+        def trace(event: str, info: dict) -> None:
+            if event.endswith('connect_tcp.complete'):
+                connected(info['return_value'].get_extra_info('socket'))
+
+        def sent(signed: Mapping[str, str]) -> httpx.Response:
+            request = self._request(head, body, signed)
+            request.extensions['trace'] = trace
+            return self.client.send(request, stream=True)
+
         signed = self._signed()
-        response = self.client.send(self._request(head, body, signed), stream=True)
+        response = sent(signed)
         if response.status_code == 401 and (again := self._signed(refused=signed)) != signed:
             response.close()  # read again since it was sent: once more, as a CLI retries
-            response = self.client.send(self._request(head, body, again), stream=True)
+            response = sent(again)
         return response
 
     def redacted(self, exc: BaseException) -> str:
@@ -180,10 +183,7 @@ def arrived(response: httpx.Response) -> Iterator[bytes]:
             return
 
 
-def shut(response: httpx.Response) -> None:
-    """Wake a thread reading *response*: closing a socket another thread reads does not."""
-    stream = response.extensions.get('network_stream')
-    sock = stream.get_extra_info('socket') if stream is not None else None
-    if sock is not None:
-        with contextlib.suppress(OSError):
-            sock.shutdown(socket.SHUT_RDWR)
+def shut(sock: socket.socket) -> None:
+    """Hang up *sock* and wake a thread that waits on it, which closing it does not."""
+    with contextlib.suppress(OSError):
+        sock.shutdown(socket.SHUT_RDWR)

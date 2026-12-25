@@ -109,7 +109,10 @@ def test_supervisor_rejects_wrong_version_before_egress_or_inference(monkeypatch
     }
     (tmp_path / 'request.json').write_text(json.dumps(config))
     server = SimpleNamespace(
-        serve_forever=lambda: None, shutdown=lambda: None, server_close=lambda: None
+        serve_forever=lambda: None,
+        shutdown=lambda: None,
+        server_close=lambda: None,
+        socket=SimpleNamespace(listen=lambda queue: None),
     )
     monkeypatch.setattr(_cli_worker.socketserver, 'ThreadingUnixStreamServer', lambda *args: server)
     monkeypatch.setattr(

@@ -1167,7 +1167,10 @@ def test_worker_does_not_launch_cli_after_setup_exhausts_budget(
         return SimpleNamespace(pid=999, poll=lambda: None, wait=lambda **kwargs: -9)
 
     server = SimpleNamespace(
-        serve_forever=lambda: None, shutdown=lambda: None, server_close=lambda: None
+        serve_forever=lambda: None,
+        shutdown=lambda: None,
+        server_close=lambda: None,
+        socket=SimpleNamespace(listen=lambda queue: None),
     )
     monkeypatch.setattr(_cli_worker.socketserver, 'ThreadingUnixStreamServer', lambda *args: server)
     monkeypatch.setattr(
@@ -1216,7 +1219,10 @@ def test_worker_passes_loopback_only_bypass_to_cli_and_child_environment(
         return SimpleNamespace(pid=999, poll=lambda: 0, wait=lambda **kwargs: 0)
 
     server = SimpleNamespace(
-        serve_forever=lambda: None, shutdown=lambda: None, server_close=lambda: None
+        serve_forever=lambda: None,
+        shutdown=lambda: None,
+        server_close=lambda: None,
+        socket=SimpleNamespace(listen=lambda queue: None),
     )
     monkeypatch.setattr(_cli_worker.socketserver, 'ThreadingUnixStreamServer', lambda *args: server)
     monkeypatch.setattr(

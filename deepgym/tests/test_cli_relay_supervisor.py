@@ -3,12 +3,17 @@ hands the CLI the port its bridge bound."""
 
 import json
 import shutil
+import socket
+import socketserver
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 from deepgym import _cli_worker
 from deepgym._cli_relay_worker import RELAY_PORT
 from deepgym.cli_relay import RELAY_WORKER
+from tests.test_cli_runtime import _eventually
 
 ENDPOINT = f'http://127.0.0.1:{RELAY_PORT}'
 
@@ -46,7 +51,10 @@ def _supervise(
     def server(path, handler):
         seen['served'].append(handler)
         return SimpleNamespace(
-            serve_forever=lambda: None, shutdown=lambda: None, server_close=lambda: None
+            serve_forever=lambda: None,
+            shutdown=lambda: None,
+            server_close=lambda: None,
+            socket=SimpleNamespace(listen=lambda queue: seen.update(queue=queue)),
         )
 
     monkeypatch.setattr(_cli_worker.socketserver, 'ThreadingUnixStreamServer', server)
@@ -74,6 +82,7 @@ def test_a_relay_run_hands_the_cli_the_port_its_bridge_bound(monkeypatch, tmp_pa
     seen = _supervise(monkeypatch, tmp_path, RELAYED)
     (handler,) = seen['served']
     assert handler.__name__ == 'Relay'  # the staged relay.py's, not the CONNECT tunnel's
+    assert seen['queue'] == socket.SOMAXCONN  # an agent's helpers all call at once
     bridge, cli = seen['started']
     assert bridge[-2:] == ['bridge', str(tmp_path)]  # any free port: none to take first
     assert seen['env']['ANTHROPIC_BASE_URL'] == 'http://127.0.0.1:24680'
@@ -100,3 +109,31 @@ def test_a_tunnel_run_gives_the_cli_its_proxy_as_before(monkeypatch, tmp_path) -
     seen = _supervise(monkeypatch, tmp_path, {'argv': ['claude'], 'env': {}}, bound='12345')
     assert seen['started'][0][-2:] == ['bridge', str(tmp_path)]
     assert seen['env']['HTTPS_PROXY'] == 'http://127.0.0.1:12345'
+
+
+def test_forty_calls_at_once_all_get_through_to_the_relay(monkeypatch, tmp_path) -> None:
+    # As many helpers of one agent can call in the same moment: through the port the CLI has, and
+    # the socket behind it.
+    class Echo(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            self.wfile.write(self.rfile.readline())
+
+    monkeypatch.chdir(tmp_path)  # a socket's path has to be short
+    relay = socketserver.ThreadingUnixStreamServer('proxy.sock', Echo)
+    _cli_worker._take_many(relay)
+    for serve in (relay.serve_forever, lambda: _cli_worker._bridge(Path('.'))):
+        threading.Thread(target=serve, daemon=True).start()
+    assert _eventually(Path('port').exists)
+    port, together = int(Path('port').read_text()), threading.Barrier(40, timeout=30)
+
+    def call(number: int) -> bytes:
+        together.wait()
+        with socket.create_connection(('127.0.0.1', port), timeout=30) as cli:
+            cli.sendall(b'%d\n' % number)
+            return cli.makefile('rb').readline()
+
+    with ThreadPoolExecutor(40) as helpers:
+        answers = list(helpers.map(call, range(40)))
+    relay.shutdown()
+    relay.server_close()
+    assert answers == [b'%d\n' % number for number in range(40)]

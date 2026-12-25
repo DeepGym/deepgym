@@ -6,10 +6,8 @@ import errno
 import json
 import socket
 import socketserver
-import ssl
 import sys
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -19,8 +17,17 @@ import pytest
 from deepgym._cli_relay_worker import DATA, END
 from deepgym.cli_host_login import HostRelay
 from deepgym.cli_relay_exchange import Exchange
-from deepgym.cli_relay_upstream import BrokeOffError, Upstream, arrived
-from tests.cli_relay_stand_ins import HOST_KEY, Disk, Local, certificates, json_answer
+from deepgym.cli_relay_upstream import Upstream, arrived
+from tests.cli_relay_stand_ins import (
+    HOST_KEY,
+    SENT,
+    Disk,
+    Local,
+    certificates,
+    exchange,
+    json_answer,
+    running_relay,
+)
 from tests.test_cli_runtime import _eventually
 
 HEAD = {'method': 'POST', 'target': '/v1/messages', 'headers': []}
@@ -138,9 +145,9 @@ def test_a_request_stopped_in_the_middle_hangs_up_on_the_model_api_at_once(
     hung_up = threading.Event()
     # Closing the connection wakes the thread that reads it on a Mac, and not on Linux: it has to
     # be shut down.
-    shut, shutdown = [], ssl.SSLSocket.shutdown
+    shut, shutdown = [], socket.socket.shutdown
     monkeypatch.setattr(
-        ssl.SSLSocket, 'shutdown', lambda sock, how: (shutdown(sock, how), shut.append(how))
+        socket.socket, 'shutdown', lambda sock, how: (shutdown(sock, how), shut.append(how))
     )
 
     def respond(handler: socketserver.StreamRequestHandler) -> None:
@@ -171,24 +178,18 @@ def test_a_request_stopped_in_the_middle_hangs_up_on_the_model_api_at_once(
     assert socket.SHUT_RDWR in shut
 
 
-def test_a_request_the_model_api_has_not_answered_ends_with_the_run(serve) -> None:
-    closed = threading.Event()
+def test_a_host_with_no_file_descriptor_left_answers_as_if_it_could_not_connect(
+    tmp_path, serve, monkeypatch
+) -> None:
+    def none_left(sock: socket.socket) -> socket.socket:
+        raise OSError(errno.EMFILE, 'Too many open files')
 
-    def respond(handler: socketserver.StreamRequestHandler) -> None:
-        assert closed.wait(30)
-        with contextlib.suppress(OSError):
-            handler.wfile.write(BEGUN)
-            time.sleep(0.2)  # so the rest is read by itself, and never on a closed connection
-            handler.wfile.write(REST)
-
-    upstream = serve(respond)
-    api = Upstream(_relay(upstream.url))
-    with ThreadPoolExecutor() as pool:
-        answer = pool.submit(lambda: b''.join(arrived(api.send(HEAD, b'{}'))))
-        assert _eventually(lambda: upstream.requests)
-        api.client.close()  # as a run's end does
-        closed.set()
-        assert isinstance(answer.exception(10), httpx.TransportError | BrokeOffError)
+    upstream, sandbox = serve(json_answer()), Local()
+    monkeypatch.setattr(socket.socket, 'dup', none_left)
+    with running_relay(upstream.url, tmp_path, sandbox) as (port, _):
+        answer = exchange(port, SENT)
+    assert answer.startswith(b'HTTP/1.1 502 Bad Gateway\r\n')
+    assert upstream.requests == [] and sandbox.ended is None  # and the run goes on
 
 
 def test_a_proxy_the_relay_cannot_use_is_refused_as_the_run_starts(monkeypatch) -> None:

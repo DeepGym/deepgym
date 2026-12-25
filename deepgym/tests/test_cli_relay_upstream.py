@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from deepgym.cli_host_login import HostRelay
-from deepgym.cli_relay_upstream import Upstream, arrived
+from deepgym.cli_relay_upstream import Upstream, arrived, head_of
 from tests.cli_relay_stand_ins import Respond, certificates, json_answer
 
 HEAD = {
@@ -111,6 +111,20 @@ def test_a_body_goes_back_as_the_model_api_encoded_it(serve) -> None:
 
     response = Upstream(_login(serve(respond).url)).send(HEAD, b'{}')
     assert b''.join(arrived(response)) == body  # its header goes back too: the CLI decodes it
+
+
+def test_a_redirect_goes_back_to_the_cli_and_is_not_followed(serve) -> None:
+    # Followed, it would take the host's key to whatever host it names.
+    elsewhere = serve(json_answer())
+    location = f'{elsewhere.url}/v1/messages'
+
+    def respond(handler: socketserver.StreamRequestHandler) -> None:
+        head = f'HTTP/1.1 307 Temporary Redirect\r\nLocation: {location}\r\nContent-Length: 0'
+        handler.wfile.write(head.encode() + b'\r\n\r\n')
+
+    head = head_of(Upstream(_login(serve(respond).url)).send(HEAD, b'{}'))
+    assert (head['status'], ['Location', location] in head['headers']) == (307, True)
+    assert elsewhere.requests == []
 
 
 def test_a_request_goes_through_the_proxy_the_host_cli_uses(serve) -> None:

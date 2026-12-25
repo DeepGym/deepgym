@@ -113,7 +113,6 @@ class Forwarder:
         self._lock = threading.Lock()
         self._ending = threading.Event()
         self._exchanges: dict[str, Exchange] = {}
-        self._threads: list[threading.Thread] = []
         self._sweep: set[str] = set()
         self._read: set[str] = set()  # requests whose file in the sandbox the next poll deletes
         self._failure: BaseException | None = None
@@ -190,9 +189,7 @@ class Forwarder:
                 )
                 self._exchanges[number] = exchange
                 self._claimed = True
-                thread = threading.Thread(target=self._forward, args=(exchange,), daemon=True)
-                self._threads = [*filter(threading.Thread.is_alive, self._threads), thread]
-                thread.start()
+                threading.Thread(target=self._forward, args=(exchange,), daemon=True).start()
             failure = self._failure
         if failure is not None:
             raise SandboxError(
@@ -200,17 +197,17 @@ class Forwarder:
             ) from failure
 
     def close(self) -> None:
-        """Stop every response on its way, wait for the forwards to finish writing, and log the
-        refusals the run's last moments left. Never raises: the run keeps its own ending."""
+        """Hang up on the model API for every request, wait for what is on its way to the sandbox,
+        and log the refusals the run's last moments left. Never raises: the run keeps its own
+        ending."""
         self._ending.set()
         with self._lock:
-            for exchange in self._exchanges.values():
-                exchange.stop()
-            threads = list(self._threads)
+            exchanges = list(self._exchanges.values())
+        for exchange in exchanges:
+            exchange.stop()
         deadline = time.monotonic() + _CLOSE_WAIT_S
-        for thread in threads:
-            thread.join(max(0, deadline - time.monotonic()))
-            if thread.is_alive():
+        for exchange in exchanges:
+            if not exchange.at_rest.wait(max(0, deadline - time.monotonic())):
                 logger.warning('A relayed response was still being written after the run')
         if self._failure is None:
             with self._lock:  # refusals logged already go first
@@ -222,7 +219,6 @@ class Forwarder:
                     logger.warning('The relay refused a request: %s', record)
             except Exception as exc:  # the run is over; the log lines were all this was for
                 logger.warning('The relay could not read its last refusals: %s', type(exc).__name__)
-        self._api.client.close()
 
     def _forward(self, exchange: Exchange) -> None:
         try:

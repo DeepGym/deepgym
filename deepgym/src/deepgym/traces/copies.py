@@ -42,6 +42,9 @@ def merge_copies(traces: Sequence[Trace]) -> list[Trace]:
     kept: list[Trace] = []
     conflicts: list[str] = []
     for trace_id, group in copies.items():
+        if len(group) == 1:  # nothing to compare it with, so no need to rank it
+            kept += group
+            continue
         furthest = max(group, key=_progress)
         if all(_cut_short(copy, furthest) for copy in group):
             kept.append(furthest)

@@ -426,6 +426,25 @@ class TestSchema:
             with pytest.raises(ValueError, match='trace0001'):
                 merge_copies(copies)
 
+    def test_merge_copies_keeps_a_lone_copy_without_ranking_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        graded = graded_trace()
+        old = graded.model_copy(update={'schema_version': '1.0'})
+        erred = graded.model_copy(
+            update={'result': None, 'finished_at': None, 'error': 'VerifierError: timed out'}
+        )
+        lone = [
+            trace.model_copy(update={'trace_id': f'lone{number}'})
+            for number, trace in enumerate((graded, old, erred))
+        ]
+        ranked = []
+        monkeypatch.setattr(
+            'deepgym.traces.copies._progress', lambda trace: ranked.append(trace) or (0,)
+        )
+
+        assert (merge_copies(lone), ranked) == (lone, [])
+
     def test_merge_copies_names_the_traces_whose_copies_disagree(self) -> None:
         first = graded_trace()
         second = first.model_copy(update={'trace_id': 'trace0002'})

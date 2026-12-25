@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import functools
 import importlib.resources
 import json
 import logging
+import os
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from string import Template
 
 from deepgym.computer_use import ComputerUseEnvironment
+from deepgym.exceptions import DeepGymError
 from deepgym.folder_links import refuse_link_outside
 from deepgym.json_reading import read_json
 from deepgym.models import (
@@ -53,38 +56,59 @@ def _get_builtin_envs_path() -> Path:
 def _get_cache_dir() -> Path:
     """Get cache directory for downloaded benchmarks."""
     cache = Path.home() / '.deepgym' / 'environments'
-    cache.mkdir(parents=True, exist_ok=True)
+    if not cache.is_dir():
+        cache.mkdir(parents=True, exist_ok=True)
     return cache
 
 
-def _iter_registry_json_paths() -> list[Path]:
-    """Locate every known registry.json file.
+def _cached_registries(root: Path) -> dict[Path, list[dict]]:
+    """The entries of each registry.json in the DeepGym folder *root*, by its path: *root*'s
+    own first, then in path order."""
+    found: dict[Path, list[dict]] = {}
+    for folder in _searched_folders(str(root)):
+        path = Path(folder, 'registry.json')
+        if os.path.isfile(path):  # not a folder of that name, nor a link that leads nowhere
+            found[path] = _registry_entries(path)
+    return dict(sorted(found.items(), key=lambda item: (item[0].parent != root, item[0])))
 
-    Returns:
-        Existing registry paths in deterministic order.
+
+def _searched_folders(folder: str) -> Iterator[str]:
+    """*folder* and each folder below it where a registry is looked for. A link, as every
+    registered gym is, and a gym's folder (:func:`_is_gyms_own`) are none of them: in a copied
+    benchmark the gyms hold nearly all the folders there are."""
+    yield folder
+    try:
+        with os.scandir(folder) as entries:
+            below = sorted(entry.path for entry in entries if entry.is_dir(follow_symlinks=False))
+    except OSError:  # the user may not open it, or it is gone by now
+        return
+    for path in below:
+        if not _is_gyms_own(path):
+            yield from _searched_folders(path)
+
+
+def _is_gyms_own(folder: str) -> bool:
+    """Whether *folder* is one gym's: it holds a task, as every gym does, and no registry.json
+    with entries, as the folder of a set does. Any registry.json in it is a file of the gym."""
+    if not any(os.path.isfile(f'{folder}/{task}') for task in ('task.md', 'task.toml')):
+        return False
+    path = f'{folder}/registry.json'
+    try:
+        return not (os.path.isfile(path) and _registry_entries(Path(path)))
+    except (DeepGymError, OSError):
+        return True
+
+
+def _registry_entries(path: Path) -> list[dict]:
+    """The entries of the registry.json at *path*.
+
+    Raises:
+        DeepGymError: If it cannot be parsed.
     """
-    builtin = _get_builtin_envs_path() / 'registry.json'
-    cache_root = _get_cache_dir()
-    candidates = [
-        builtin,
-        *sorted(builtin.parent.glob('*/registry.json')),
-        cache_root / 'registry.json',
-    ]
-    candidates.extend(
-        sorted(
-            path
-            for path in cache_root.rglob('registry.json')
-            if path != cache_root / 'registry.json'
-        )
-    )
-
-    unique: list[Path] = []
-    seen: set[Path] = set()
-    for path in candidates:
-        if path.exists() and path not in seen:
-            seen.add(path)
-            unique.append(path)
-    return unique
+    try:
+        return _normalize_registry_entries(read_json(path.read_text(encoding='utf-8')), path)
+    except (ValueError, KeyError) as exc:
+        raise DeepGymError(f'Failed to parse registry {path}: {exc}') from exc
 
 
 def _normalize_registry_entries(data: object, registry_path: Path) -> list[dict]:
@@ -122,20 +146,13 @@ def _read_registry() -> list[dict]:
     Raises:
         DeepGymError: If registry.json cannot be read or parsed.
     """
-    from deepgym.exceptions import DeepGymError
-
-    registry_paths = _iter_registry_json_paths()
-    if not registry_paths:
+    library = _get_builtin_envs_path()
+    shipped = [library / 'registry.json', *sorted(library.glob('*/registry.json'))]
+    registries = {path: _registry_entries(path) for path in shipped if path.exists()}
+    registries |= _cached_registries(_get_cache_dir())
+    if not registries:
         raise DeepGymError('Registry not found. Checked built-in package and cache dir.')
-
-    entries: list[dict] = []
-    for registry_path in registry_paths:
-        try:
-            data = read_json(registry_path.read_text(encoding='utf-8'))
-            entries.extend(_normalize_registry_entries(data, registry_path))
-        except (ValueError, KeyError) as exc:
-            raise DeepGymError(f'Failed to parse registry {registry_path}: {exc}') from exc
-    return entries
+    return [entry for entries in registries.values() for entry in entries]
 
 
 def list_environments() -> list[dict]:
@@ -190,18 +207,43 @@ def entries_among(targets: Iterable[str]) -> dict[str, dict]:
     example's metadata.json, whose id is the example's, though its folder name and its
     other files may differ. The registry is read once, for every target.
     """
-    registry = _readable_registry()
-    examples = {entry['id']: entry for entry in registry if is_example(entry)}
-    by_folder: dict[Path, dict] = {}
-    for entry in registry:
-        if (found := _find_env_dir(entry['path'])) is not None:
-            by_folder.setdefault(found.resolve(), entry)
-    return {
-        target: entry
+    registry = _Registry(_readable_registry())
+    folders = {
+        target: folder
         for target in set(targets)
         if (folder := _folder_of(target, registry)) is not None
-        and (entry := by_folder.get(folder) or _copied_example(folder, examples)) is not None
     }
+    loaded = _first_entries(registry, set(folders.values()))
+    examples = {entry['id']: entry for entry in registry.entries if is_example(entry)}
+    return {
+        target: entry
+        for target, folder in folders.items()
+        if (entry := loaded.get(folder) or _copied_example(folder, examples)) is not None
+    }
+
+
+def _first_entries(registry: _Registry, folders: set[Path]) -> dict[Path, dict]:
+    """The first entry of *registry* that loads each of *folders*, resolved ones; a folder
+    none loads is left out. Entries are looked up only until each folder has one, and only one
+    whose folder is among them is resolved: that asks the disk about every folder above it."""
+    wanted = {folder: found for folder in folders if (found := _folder_id(folder)) is not None}
+    ids = set(wanted.values())
+    first: dict[Path, dict] = {}
+    for entry in registry.entries:
+        if first.keys() >= wanted.keys():
+            break
+        found = _find_env_dir(entry['path'], registry.places)
+        if found is not None and _folder_id(found) in ids:
+            first.setdefault(found.resolve(), entry)
+    return first
+
+
+def _folder_id(folder: Path) -> tuple[int, int] | None:
+    """*folder* as :func:`_file_id` gives it; None when it is not there."""
+    try:
+        return _file_id(folder)
+    except OSError:
+        return None
 
 
 def _copied_example(folder: Path, examples: Mapping[str, dict]) -> dict | None:
@@ -214,7 +256,7 @@ def _copied_example(folder: Path, examples: Mapping[str, dict]) -> dict | None:
     return examples.get(found) if isinstance(found, str) else None
 
 
-def _folder_of(target: str, registry: list[dict]) -> Path | None:
+def _folder_of(target: str, registry: _Registry) -> Path | None:
     """The folder *target* stands for (see :func:`entries_among`), resolved; None for a name
     that loads no folder: one built in code, or one *registry* does not load."""
     if Path(target).is_absolute():
@@ -234,72 +276,62 @@ _NESTED_SUBDIRS = ('computer_use', 'tool_use', 'multi_turn')
 _BLOCKED_ENVS = frozenset({'debug_fix', 'navigate_and_check'})
 
 
-def _find_env_dir(name: str) -> Path | None:
+class _Places:
+    """The folders environments are looked for in, worked out once for every name."""
+
+    def __init__(self) -> None:
+        self.library = _get_builtin_envs_path()
+        self.cache = _get_cache_dir()
+
+    @functools.cached_property
+    def benchmarks(self) -> list[str]:
+        """The folders in the cache, by name: each a benchmark's."""
+        # os.path.isdir: Path.is_dir raises for a link into a folder the user may not enter.
+        return [str(folder) for folder in sorted(self.cache.glob('*')) if os.path.isdir(folder)]
+
+
+def _find_env_dir(name: str, places: _Places | None = None) -> Path | None:
     """Locate an environment directory by name.
 
     Search order:
-        1. Built-in envs shipped with the package (src/deepgym/envs/)
-        2. Nested subdirectories (computer_use/, tool_use/, multi_turn/)
-        3. Downloaded benchmarks in cache (~/.deepgym/environments/)
+        1. Built-in envs shipped with the package (src/deepgym/envs/), then the cache
+           (~/.deepgym/environments/)
+        2. Nested subdirectories of the built-in envs (computer_use/, tool_use/, multi_turn/)
+        3. Each benchmark's folder in the cache
 
     Args:
         name: Environment directory name (e.g. 'signup_form', 'oss_python_fixes/split_after').
+        places: Where to look, for a caller with many names; worked out here when not given.
 
     Returns:
         Path to the environment directory, or None if not found.
     """
-    builtin_root = _get_builtin_envs_path()
-    cache_root = _get_cache_dir()
-    normalized_name = name.replace('\\', '/')
-    rel_path = Path(normalized_name)
+    spots = _spots(name.replace('\\', '/'), places or _Places())
+    found = next(filter(os.path.isdir, spots), None)
+    return None if found is None else Path(found)
 
-    if normalized_name and not rel_path.is_absolute() and '..' not in rel_path.parts:
-        direct_candidates = [
-            builtin_root / rel_path,
-            cache_root / rel_path,
-        ]
-        if rel_path.parts and rel_path.parts[0] == 'environments':
-            direct_candidates.extend(
-                [
-                    builtin_root.parent / rel_path,
-                    cache_root.parent / rel_path,
-                    cache_root.joinpath(*rel_path.parts[1:]),
-                ]
-            )
-        for candidate in direct_candidates:
-            if candidate.is_dir():
-                return candidate
 
-    # 1. Built-in package envs (top-level).
-    builtin = builtin_root / normalized_name
-    if builtin.is_dir():
-        return builtin
-
-    # 2. Check nested subdirectories within built-in envs.
+def _spots(name: str, places: _Places) -> Iterator[str]:
+    """Where environment *name* may be, in the order to look (see :func:`_find_env_dir`). Text,
+    not paths: a page asks about hundreds of names, and a Path costs more than the disk does."""
+    library, cache = str(places.library), str(places.cache)
+    parts = PurePosixPath(name).parts
+    below = bool(name) and not name.startswith('/') and '..' not in parts
+    yield os.path.join(library, name)
+    if below:
+        yield os.path.join(cache, name)
+        if parts[:1] == ('environments',):
+            yield os.path.join(places.library.parent, name)
+            yield os.path.join(places.cache.parent, name)
+            yield os.path.join(cache, *parts[1:])
     for subdir in _NESTED_SUBDIRS:
-        nested = builtin_root / subdir / normalized_name
-        if nested.is_dir():
-            return nested
-
-    # 3. Cache directory.
-    cached = cache_root / normalized_name
-    if cached.is_dir():
-        return cached
-
-    # 4. Benchmark cache directories one level down.
-    nested_cached = sorted(cache_root.glob(f'*/{normalized_name}'))
-    for candidate in nested_cached:
-        if candidate.is_dir():
-            return candidate
-
-    safe_name = normalized_name.replace('/', '_')
-    if safe_name != normalized_name:
-        safe_cached = sorted(cache_root.glob(f'*/{safe_name}'))
-        for candidate in safe_cached:
-            if candidate.is_dir():
-                return candidate
-
-    return None
+        yield os.path.join(library, subdir, name)
+    if not below:
+        yield os.path.join(cache, name)
+    # One level down in the cache, in each benchmark's folder.
+    for nested in dict.fromkeys((name, name.replace('/', '_'))):
+        for benchmark in places.benchmarks:
+            yield os.path.join(benchmark, nested)
 
 
 def _name_tokens(name: str) -> set[str]:
@@ -343,6 +375,27 @@ def _entry_keys(entry: dict) -> set[str]:
     if entry.get('benchmark') and entry.get('id'):
         names.add(f'{entry["benchmark"]}/{entry["id"]}')
     return {name.replace('/', '_').lower() for name in names if name}
+
+
+class _Registry:
+    """Registry *entries*, with what finds one by name worked out once for every name. One
+    without a path loads nothing, so it is left out."""
+
+    def __init__(self, entries: list[dict]) -> None:
+        self.entries = entries = [entry for entry in entries if entry.get('path')]
+        self.places = _Places()
+        self.benchmark_names = _BENCHMARK_NAMES | {
+            str(entry.get('benchmark', '')).lower() for entry in entries
+        }
+        self._by_token: dict[str, list[int]] = {}
+        for at, entry in enumerate(entries):
+            for token in _entry_tokens(entry):
+                self._by_token.setdefault(token, []).append(at)
+
+    def matches(self, name: str) -> list[dict]:
+        """The entries that share a lookup token with *name*, in registry order."""
+        found = {at for token in _name_tokens(name) for at in self._by_token.get(token, ())}
+        return [self.entries[at] for at in sorted(found)]
 
 
 def _benchmark_entries(registry: list[dict], benchmark_name: str) -> list[dict]:
@@ -913,10 +966,10 @@ def _readable_registry() -> list[dict]:
         return []
 
 
-def _resolve(name: str, registry: list[dict] | None = None) -> tuple[Path, dict | None] | None:
+def _resolve(name: str, registry: _Registry | None = None) -> tuple[Path, dict | None] | None:
     """Find registered environment *name*: its folder and registry entry, or None for one
     built in code (``_SPECIAL_ENV_FACTORIES``). Raises as :func:`environment_dir`. *registry*
-    is the entries to look in, read here when not given."""
+    is the one to look in, read here when not given."""
     normalized_name = name.replace('\\', '/')
 
     # Reject paths that escape the registry namespace.
@@ -942,28 +995,26 @@ def _resolve(name: str, registry: list[dict] | None = None) -> tuple[Path, dict 
 
     # 1. Check registry.json for a matching path.
     if registry is None:
-        registry = _readable_registry()
+        registry = _Registry(_readable_registry())
 
     benchmark_name = normalized_name.lower()
-    known_benchmarks = _BENCHMARK_NAMES | {str(e.get('benchmark', '')).lower() for e in registry}
-    if benchmark_name in known_benchmarks:
-        benchmark_entries = _benchmark_entries(registry, benchmark_name)
+    if benchmark_name in registry.benchmark_names:
+        benchmark_entries = _benchmark_entries(registry.entries, benchmark_name)
         if benchmark_entries:
             entry = benchmark_entries[0]
-            env_dir = _find_env_dir(entry['path'])
+            env_dir = _find_env_dir(entry['path'], registry.places)
             if env_dir is not None:
                 return env_dir, entry
 
     # Benchmarks share task ids (humaneval vs humaneval_plus both have HumanEval_0),
     # so a fully qualified name beats loose token matches, and a name that still
     # fits several environments is an error rather than a silent first pick.
-    lookup_tokens = _name_tokens(normalized_name)
-    matches = [entry for entry in registry if lookup_tokens & _entry_tokens(entry)]
+    matches = registry.matches(normalized_name)
     qualified = normalized_name.replace('/', '_').lower()
     exact = [entry for entry in matches if qualified in _entry_keys(entry)]
     candidates: dict[Path, tuple[Path, dict]] = {}
     for entry in exact or matches:
-        env_dir = _find_env_dir(entry['path'])
+        env_dir = _find_env_dir(entry['path'], registry.places)
         if env_dir is not None:
             candidates.setdefault(env_dir.resolve(), (env_dir, entry))
     if len(candidates) > 1:
@@ -973,7 +1024,7 @@ def _resolve(name: str, registry: list[dict] | None = None) -> tuple[Path, dict 
         return next(iter(candidates.values()))
 
     # 2. Direct directory lookup across all sources.
-    env_dir = _find_env_dir(normalized_name)
+    env_dir = _find_env_dir(normalized_name, registry.places)
     if env_dir is not None:
         return env_dir, None
 

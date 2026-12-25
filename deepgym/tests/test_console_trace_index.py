@@ -89,6 +89,37 @@ def test_unchanged_files_are_not_read_again(traces: Path, reads: list[Path]) -> 
     assert len(scan.traces) == 2
 
 
+def test_a_scan_resolves_no_file_but_a_link(traces: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    trace = _episode('echo hello > out.txt')
+    link = traces / 'link.jsonl'
+    link.symlink_to(trace)
+    index = TraceIndex(traces)
+    index.scan()
+    resolved, resolve = [], Path.resolve
+    monkeypatch.setattr(
+        Path, 'resolve', lambda path, strict=False: resolved.append(path) or resolve(path, strict)
+    )
+
+    index.scan()
+
+    assert resolved == [traces, link]
+
+
+def test_a_change_behind_a_link_is_noticed(traces: Path) -> None:
+    kept = traces / 'older' / 'kept.jsonl'
+    trace = _episode('echo hello > out.txt')
+    kept.parent.mkdir()
+    trace.rename(kept)
+    (traces / 'link.jsonl').symlink_to(kept)
+    index = TraceIndex(traces)
+    (scored,) = index.scan().traces
+    kept.write_text(''.join(kept.read_text().splitlines(keepends=True)[:3]))
+
+    (cut,) = index.scan().traces
+
+    assert (scored.result is None, cut.result) == (False, None)
+
+
 def test_changed_and_deleted_files_are_noticed(traces: Path, reads: list[Path]) -> None:
     kept = _episode('echo hello > out.txt')
     deleted = _episode('echo bye > out.txt')

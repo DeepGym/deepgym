@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
+from stat import S_ISLNK
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -91,12 +92,16 @@ class TraceIndex:
             entries: dict[Path, tuple[tuple[int, int], _Entry]] = {}
             for path in self.directory.glob('*.jsonl'):
                 try:
-                    resolved = path.resolve(strict=True)
-                    stat = resolved.stat()
+                    # Only a link leads elsewhere; resolving asks the disk about every folder
+                    # above the file.
+                    resolved, stat = root / path.name, path.lstat()
+                    if link := S_ISLNK(stat.st_mode):
+                        resolved = path.resolve(strict=True)
+                        stat = resolved.stat()
                 except OSError:
                     continue  # deleted since the listing, or a broken link
                 version = (stat.st_mtime_ns, stat.st_size)
-                inside = resolved.is_relative_to(root)
+                inside = not link or resolved.is_relative_to(root)
                 cached = self._entries.get(path)
                 # Checked every scan: a link can be pointed elsewhere without the stat changing.
                 if cached is None or cached[0] != version or (cached[1] == 'outside') == inside:

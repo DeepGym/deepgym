@@ -11,7 +11,7 @@ from pydantic_core import PydanticSerializationError
 from deepgym.console.deps import RunStoreDep, TraceIndexDep, strict_query
 from deepgym.console.leaderboard import environment_leaderboard, recorded_names
 from deepgym.console.schemas import EnvironmentDetail, EnvironmentSummary, EnvKind, Leaderboard
-from deepgym.console.yours import is_yours, ran
+from deepgym.console.yours import is_yours, one_list, ran
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.registry import (
     ENTRY_FIELDS,
@@ -116,14 +116,15 @@ def list_envs(
 ) -> list[EnvironmentSummary]:
     """List your registry environments (:mod:`deepgym.console.yours`) matching every given
     filter."""
-    entries = list_environments()
-    names = recorded_names([entry_label(entry) for entry in entries])
-    gyms_ran = ran(traces, runs)
-    rows = [
-        summarize(entry, names[entry_label(entry)])
-        for entry in entries
-        if is_yours(entry, names[entry_label(entry)], gyms_ran)
-    ]
+    with one_list:
+        entries = list_environments()
+        names = recorded_names([entry_label(entry) for entry in entries])
+        gyms_ran = ran(traces, runs)
+        rows = [
+            summarize(entry, names[entry_label(entry)])
+            for entry in entries
+            if is_yours(entry, names[entry_label(entry)], gyms_ran)
+        ]
     return [
         row
         for row in rows

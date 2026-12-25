@@ -6,6 +6,7 @@ example never is."""
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Collection, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,11 @@ from deepgym.console.trace_index import TraceIndex
 from deepgym.factory.build_store import load_builds
 from deepgym.qa.report import QAReport
 from deepgym.registry import entries_among, entry_label, is_example, is_linked, list_environments
+
+one_list = threading.Lock()
+"""Held while one of the lists an open page asks for at once is worked out: your gyms, those not
+registered, the QA reports. At each question to the disk a thread hands the interpreter to
+another, so side by side the lists took up to twice the CPU they take one after another."""
 
 
 def ran(traces: TraceIndex, runs: RunStore) -> frozenset[str]:

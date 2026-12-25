@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from deepgym.console.deps import BuildsDirDep, QADirDep, RunStoreDep, TraceIndexDep
 from deepgym.console.schemas import QARules
-from deepgym.console.yours import built, listed_reports, ran
+from deepgym.console.yours import built, listed_reports, one_list, ran
 from deepgym.qa.report import QA_RULES_VERSION, QAReport
 
 logger = logging.getLogger(__name__)
@@ -41,8 +41,9 @@ def list_reports(
 ) -> list[QAReport]:
     """List the QA reports of your gyms (:func:`~deepgym.console.yours.listed_reports`),
     newest first, optionally for one environment."""
-    reports = [r for r in load_reports(qa_dir) if environment in (None, r.environment)]
-    return listed_reports(reports, ran(traces, runs), built(builds))
+    with one_list:
+        reports = [r for r in load_reports(qa_dir) if environment in (None, r.environment)]
+        return listed_reports(reports, ran(traces, runs), built(builds))
 
 
 @router.get('/rules', response_model=QARules)

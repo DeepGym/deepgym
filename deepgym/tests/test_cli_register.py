@@ -200,7 +200,7 @@ def test_remove_leaves_a_benchmark_it_did_not_link_alone(
 def test_a_registry_json_nested_too_deep_cannot_be_listed(registry_cache: Path) -> None:
     (registry_cache / 'registry.json').write_text(TOO_DEEP)
 
-    with pytest.raises(DeepGymError, match='Failed to parse registry .*: nested too deep to read'):
+    with pytest.raises(DeepGymError, match='is not valid JSON: nested too deep to read'):
         registry.list_environments()
 
 

@@ -52,9 +52,10 @@ def test_a_broken_registry_beside_a_gyms_files_is_named(
 ) -> None:
     benchmark(registry_cache, 'bench', 1)
     write_files(registry_cache / 'bench', files)
-    (registry_cache / 'bench' / 'registry.json').write_text('[{"id": "task_0", "path": ')
+    file = registry_cache / 'bench' / 'registry.json'
+    file.write_text('[{"id": "task_0", "path": ')
 
-    with pytest.raises(DeepGymError, match=f'parse registry {registry_cache}/bench/registry.json'):
+    with pytest.raises(DeepGymError, match=f'The registry {file} is not valid JSON: Expecting'):
         registry.list_environments()
 
 
@@ -65,7 +66,16 @@ def test_an_unreadable_registry_beside_a_gyms_files_is_named(registry_cache: Pat
     file = registry_cache / 'bench' / 'registry.json'
     file.chmod(0)
 
-    with pytest.raises(PermissionError, match=str(file)):
+    with pytest.raises(DeepGymError, match=f"The registry {file} can't be read: Permission den"):
+        registry.list_environments()
+
+
+def test_json_that_is_no_registry_is_named_where_no_gyms_files_are(registry_cache: Path) -> None:
+    file = registry_cache / 'bench' / 'registry.json'
+    file.parent.mkdir()
+    file.write_text('{"packages": []}')
+
+    with pytest.raises(DeepGymError, match=f'The registry {file} holds no list of environments.'):
         registry.list_environments()
 
 

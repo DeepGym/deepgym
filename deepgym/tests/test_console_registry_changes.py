@@ -1,12 +1,15 @@
 """The gym lists of a running DeepGym UI. Each answer reads the registry as it is then, so what
-changed on disk is in the next one, and neither an odd folder nor an error stops a list."""
+changed on disk is in the next one, and neither an odd folder nor an error stops a list. While a
+registry.json does not read, each page that needs it is told which file, why and what to do."""
 
 import os
 import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -15,7 +18,6 @@ from fastapi.testclient import TestClient
 from deepgym import registry
 from deepgym.console import yours
 from deepgym.console.run_store import RunStore
-from deepgym.exceptions import DeepGymError
 from deepgym.qa.report import QAReport, write_report
 from tests.conftest import ENVS_DIR
 from tests.console_client import make_client
@@ -26,6 +28,16 @@ from tests.test_registry_lookups import benchmark
 AT_ONCE = ('/api/environments', '/api/unregistered', '/api/qa')
 """The lists an open page asks for at the same moment."""
 RUN_LISTS = ('/api/runs', '/api/runs/stats', '/api/runs/groups', '/api/attempts')
+PAGES = {
+    'overview': ('/api/traces?limit=40', '/api/qa', '/api/environments'),
+    'environments': ('/api/environments', '/api/qa'),
+    'environment': ('/api/environments/todo_list', '/api/environments', '/api/qa'),
+    'qa': ('/api/qa', '/api/environments'),
+    'qa_report': ('/api/qa?environment=todo_list',),
+    'runs': ('/api/attempts',),
+    'traces': ('/api/traces',),
+}
+"""What each page asks for that needs the registry."""
 
 
 @pytest.fixture()
@@ -65,11 +77,11 @@ def _runs_shown(client: TestClient) -> int:
     return client.get('/api/runs/stats').json()['current']['runs']
 
 
-def _fails(client: TestClient, path: str, error: type[Exception], match: str) -> None:
-    """Check that *path* fails with *error* and leaves the lists' lock free. One still held is
-    released, else every later request in this test run would wait for it."""
-    with pytest.raises(error, match=match):
-        client.get(path)
+@contextmanager
+def _leaves_the_lock_free() -> Iterator[None]:
+    """Check that the request made here, which fails, leaves the lists' lock free. One still held
+    is released, else every later request in this test run would wait for it."""
+    yield
     if held := yours.one_list.locked():
         yours.one_list.release()
     assert not held
@@ -175,16 +187,57 @@ def test_an_entry_whose_path_is_no_text_fails_no_list(
     assert answered == dict.fromkeys((*AT_ONCE, *RUN_LISTS), 200)
 
 
-def test_a_broken_registry_is_named_by_each_list_that_shows_gyms(
-    client: TestClient, cache: Path
-) -> None:
-    (cache / 'bench').mkdir()
-    (cache / 'bench' / 'registry.json').write_text('{not json')
+@pytest.fixture(params=['broken', 'unreadable'])
+def unread(request: pytest.FixtureRequest, cache: Path) -> tuple[Path, str]:
+    """A registry.json that does not read, and what the user is told of it."""
+    benchmark(cache, 'bench', 1)
+    file = cache / 'bench' / 'registry.json'
+    if request.param == 'broken':
+        file.write_text('[{"id": "task_0", "path": ')
+        why = 'is not valid JSON: Expecting value: line 1 column 27 (char 26)'
+    elif os.geteuid() == 0:
+        pytest.skip('root reads any file')
+    else:
+        file.chmod(0)
+        why = "can't be read: Permission denied"
+    return file, (
+        f'The registry {file} {why}. This works again once you repair the file, or move it out '
+        'of the DeepGym folder and do without its gyms.'
+    )
 
-    for path in ('/api/environments', '/api/qa', '/api/traces', '/api/attempts'):
-        _fails(client, path, DeepGymError, f'parse registry {cache}/bench/registry.json')
-    # The others only leave out what stands for a gym, and answer without the registry.
+
+@pytest.mark.parametrize('asked', PAGES.values(), ids=PAGES)
+def test_a_page_is_told_which_registry_does_not_read_and_what_to_do(
+    client: TestClient, unread: tuple[Path, str], asked: tuple[str, ...]
+) -> None:
+    for path in asked:
+        with _leaves_the_lock_free():
+            answer = client.get(path)
+        assert (path, answer.status_code, answer.json()) == (path, 500, {'detail': unread[1]})
+
+
+@pytest.mark.parametrize('way', ['repaired', 'moved_away'])
+def test_every_page_works_again_once_the_registry_is(
+    client: TestClient, unread: tuple[Path, str], tmp_path: Path, way: str
+) -> None:
+    file, _ = unread
+    asked = {path for paths in PAGES.values() for path in paths}
+    for path in asked:
+        with _leaves_the_lock_free():
+            assert client.get(path).status_code == 500
+    file.rename(tmp_path / 'kept.json')
+    if way == 'repaired':
+        file.write_text('[{"id": "task_0", "path": "bench/task_0"}]')
+
+    assert {path: client.get(path).status_code for path in asked} == dict.fromkeys(asked, 200)
+
+
+def test_a_list_that_needs_no_registry_answers_without_one(
+    client: TestClient, unread: tuple[Path, str]
+) -> None:
+    # They only leave out what stands for a gym.
     others = ('/api/unregistered', '/api/runs', '/api/runs/stats', '/api/runs/groups')
+
     assert {path: client.get(path).status_code for path in others} == dict.fromkeys(others, 200)
 
 
@@ -216,4 +269,5 @@ def test_a_list_that_fails_does_not_hold_up_the_next(
 
     monkeypatch.setattr(RunStore, 'page', broken)
     for path in AT_ONCE:
-        _fails(client, path, RuntimeError, 'the runs do not read')
+        with _leaves_the_lock_free(), pytest.raises(RuntimeError, match='the runs do not read'):
+            client.get(path)

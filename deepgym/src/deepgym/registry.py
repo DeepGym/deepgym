@@ -118,12 +118,23 @@ def _registry_entries(path: Path) -> list[dict]:
     """The entries of the registry.json at *path*.
 
     Raises:
-        DeepGymError: If it cannot be parsed.
+        DeepGymError: If it does not read. A person sees the text as it is, on a page or in a
+            terminal: it names the file, what is wrong with it and what to do.
     """
     try:
         return _normalize_registry_entries(read_json(path.read_text(encoding='utf-8')), path)
-    except (ValueError, KeyError) as exc:
-        raise DeepGymError(f'Failed to parse registry {path}: {exc}') from exc
+    except (OSError, ValueError, KeyError) as exc:
+        match exc:
+            case OSError():
+                why = f"can't be read: {exc.strerror}"
+            case KeyError():
+                why = 'holds no list of environments'
+            case _:
+                why = f'is not valid JSON: {exc}'
+        raise DeepGymError(
+            f'The registry {path} {why}. This works again once you repair the file, or move it '
+            'out of the DeepGym folder and do without its gyms.'
+        ) from exc
 
 
 def _normalize_registry_entries(data: object, registry_path: Path) -> list[dict]:

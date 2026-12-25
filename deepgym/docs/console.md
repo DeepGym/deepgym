@@ -574,6 +574,12 @@ each with a `type`, a `loc`, a `msg` and the refused `input`. When an input can'
 written as JSON (it holds `NaN` or an infinity, as `1e400` reads, or it is nested too
 deep), every error of that answer comes without `input`.
 
+A request that a DeepGym error ends gets 500 with the error's text as `detail`, its
+credentials redacted. The page shows it, and the server's log gets it in one line. While a
+`registry.json` in the DeepGym folder does not read, so does every route that lists gyms or
+shows their titles: the text names the file and what is wrong with it, and the route works
+again once the file is repaired or moved out of the DeepGym folder.
+
 ## Security
 
 The DeepGym UI has no login, so other websites can't drive it:

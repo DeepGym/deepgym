@@ -1,8 +1,8 @@
-"""Errors the DeepGym UI stores. A job episode's error is stored, and logged, as hidden as
-its trace would hold it: redacted with all the episode showed, whether its agent gave the
-error as it stopped or raised it, or its session's close raised it once the episode was
-done. An empty error type holds nothing, so it is named as 0.8.5 named it. Every value here
-is fake."""
+"""Errors the DeepGym UI stores or answers with. A job episode's error is stored, and logged, as
+hidden as its trace would hold it: redacted with all the episode showed, whether its agent gave
+the error as it stopped or raised it, or its session's close raised it once the episode was done.
+An empty error type holds nothing, so it is named as 0.8.5 named it. A request that a DeepGymError
+ends is answered with the error's text, redacted too. Every value here is fake."""
 
 import json
 import logging
@@ -12,17 +12,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from deepgym.agents.base import AgentResult, Budget, BudgetTracker, TerminationReason
-from deepgym.console import job_runner
+from deepgym.console import app, environments, job_runner
 from deepgym.console.episode_store import EpisodeStore
 from deepgym.console.job_store import EpisodeKey, JobStore
 from deepgym.console.run_store import RunStore
 from deepgym.console.schemas import JobCreate
-from deepgym.exceptions import SandboxError
+from deepgym.exceptions import DeepGymError, SandboxError
 from deepgym.models import Action, Observation, Trajectory
 from deepgym.redaction import MARK
 from deepgym.session import Session
 from deepgym.traces import TracedSession, load_trace, traces_dir
 from tests.console_jobs_support import serve_env, start_job
+from tests.sdk_stubs import FAKE_KEY
 from tests.test_console_compare import _result
 from tests.test_console_jobs import CLI_JOB, _cli_env
 from tests.test_console_store_redaction import _finished, _logged, _queued, _rows, _shown
@@ -128,3 +129,37 @@ def test_an_empty_error_type_is_stored_as_verifier_error(tmp_path: Path) -> None
     assert [(row['score'], row['passed'], row['error_type']) for row in stored] == [
         (None, None, 'verifier_error')
     ] * 3
+
+
+def _failing(monkeypatch: pytest.MonkeyPatch, error: str) -> None:
+    """Make the list of traces, which shows gyms' titles, fail with a DeepGymError that says
+    *error*. Unlike the lists of gyms it takes no lock, so a failure here holds up no test."""
+
+    def fail() -> None:
+        raise DeepGymError(error)
+
+    monkeypatch.setattr(environments, 'list_environments', fail)
+
+
+def test_a_failed_request_is_answered_with_the_errors_text_redacted(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _failing(monkeypatch, f'The provider refused api_key={FAKE_KEY}.')
+
+    answer = client.get('/api/traces')
+
+    shown = f'The provider refused api_key={MARK}.'
+    assert (answer.status_code, answer.json()) == (500, {'detail': shown})
+    assert _logged(caplog, app.__name__) == f'GET /api/traces failed: {shown}'
+
+
+def test_an_error_that_holds_half_a_character_is_answered_too(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A path does where a folder's name is not UTF-8. Compared as bytes, and not logged: a
+    # report that holds one can't be sent by a pytest-xdist worker, which it would end.
+    monkeypatch.setattr(app.logger, 'disabled', True)
+    _failing(monkeypatch, 'a/\udcff/registry.json')
+    safe = TestClient(client.app, headers=client.headers, raise_server_exceptions=False)
+
+    assert safe.get('/api/traces').content == b'{"detail":"a/\\udcff/registry.json"}'

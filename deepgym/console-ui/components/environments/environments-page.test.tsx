@@ -5,6 +5,7 @@ import {
   cleanup,
   click,
   fakeFetch,
+  nameAccount,
   pageText,
   phone,
   render,
@@ -17,6 +18,7 @@ import { navigation } from '@/test/navigation';
 
 // After the navigation mock, so the page reads ?kind=, ?domain=, ?q= and ?env= from it.
 const { EnvironmentsPage } = await import('./environments-page');
+const { Providers } = await import('@/components/shell/providers');
 
 afterEach(cleanup);
 beforeEach(() => navigation.reset('/environments/'));
@@ -126,6 +128,28 @@ test('a registry that did not load says why in the table, announced as an error'
 
   // The table's one line: what is missing, then the reason.
   expect(alerts()).toEqual(['Could not load environmentsregistry unreadable']);
+});
+
+test('a registry file that does not read is named with what to do, the home folder hidden', async () => {
+  nameAccount('/Users/ann', 'ann');
+  const detail =
+    'The registry /Users/ann/.deepgym/environments/bench/registry.json is not valid JSON: Expecting value: ' +
+    'line 1 column 27 (char 26). This works again once you repair the file, or move it out of the DeepGym ' +
+    'folder and do without its gyms.';
+  const failed = () => Response.json({ detail }, { status: 500 });
+  serve({ '/api/environments': failed, '/api/qa': failed });
+  await render(
+    <Providers>
+      <EnvironmentsPage />
+    </Providers>,
+  );
+  await settle();
+
+  const shown = detail.replace('/Users/ann/', '~/');
+  expect(alerts()).toEqual([
+    `Could not load QA reports (${shown}), so the QA gate column is blank.`,
+    `Could not load environments${shown}`,
+  ]);
 });
 
 test('Clear resets the search and every filter in one step', async () => {

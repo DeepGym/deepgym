@@ -176,7 +176,7 @@ def test_of_several_broken_registries_the_first_is_named(registry_cache: Path) -
         (registry_cache / name).mkdir()
         (registry_cache / name / 'registry.json').write_text('{not json')
 
-    with pytest.raises(DeepGymError, match=f'Failed to parse registry {registry_cache}/a/'):
+    with pytest.raises(DeepGymError, match=f'The registry {registry_cache}/a/'):
         registry.list_environments()
 
 

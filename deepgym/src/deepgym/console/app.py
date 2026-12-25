@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 from collections.abc import AsyncIterator, Sequence
@@ -9,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 try:
-    from fastapi import APIRouter, Depends, FastAPI
+    from fastapi import APIRouter, Depends, FastAPI, Request, Response
     from fastapi.exceptions import RequestValidationError
     from fastapi.responses import PlainTextResponse
     from fastapi.staticfiles import StaticFiles
@@ -55,11 +56,15 @@ from deepgym.console.security import TOKEN_HEADER, TokenedStaticFiles, require_c
 from deepgym.console.taskset_store import TaskSetStore
 from deepgym.console.trace_index import TraceIndex
 from deepgym.console.trace_views import TraceFiles
+from deepgym.exceptions import DeepGymError
 from deepgym.factory.build_store import builds_dir as default_builds_dir
 from deepgym.qa.report import report_dir
 from deepgym.registry import examples_among
-from deepgym.request_errors import validation_error
+from deepgym.request_errors import ascii_json, validation_error
 from deepgym.traces import traces_dir
+from deepgym.traces.redacted import redact_error
+
+logger = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / 'static'
 MISSING_UI_MESSAGE = (
@@ -167,6 +172,7 @@ def create_app(
     app.state.datasets_dir = (datasets_dir or DEFAULT_DATASETS_DIR).expanduser().resolve()
     app.state.token = token or os.environ.get('DEEPGYM_CONSOLE_TOKEN') or secrets.token_urlsafe(32)
     app.add_exception_handler(RequestValidationError, validation_error)
+    app.add_exception_handler(DeepGymError, _deepgym_error)
     if allowed_hosts:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
@@ -216,6 +222,14 @@ def _check_ui_dir(static_dir: Path) -> None:
     else:
         return
     raise FileNotFoundError(f'UI folder {static_dir} {problem}')
+
+
+async def _deepgym_error(request: Request, exc: DeepGymError) -> Response:
+    """Answer a request that *exc* ended with its text, redacted, as the ``detail`` a page shows,
+    and log it: such an error is worded for the user, as a registry.json that does not read."""
+    detail = redact_error(str(exc))
+    logger.error('%s %s failed: %s', request.method, request.url.path, detail)
+    return Response(ascii_json({'detail': detail}), status_code=500, media_type='application/json')
 
 
 def _missing_ui() -> PlainTextResponse:

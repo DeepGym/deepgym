@@ -1,0 +1,3 @@
+### Fixed
+
+- One `registry.json` in the DeepGym folder that does not read, because it is no valid JSON or you may not open it, no longer leaves seven pages of the DeepGym UI with a bare "Internal Server Error". Overview, Environments, an environment, QA, a QA report, Runs and Traces now name the file, say what is wrong with it, and that they work again once you repair it or move it out of the DeepGym folder. `deepgym list` says the same. Any other DeepGym error that ends a request shows its text on the page too, with credentials redacted, and takes one line in the server's log instead of a traceback.

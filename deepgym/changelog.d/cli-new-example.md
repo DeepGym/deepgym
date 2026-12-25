@@ -1,4 +1,0 @@
-### Changed
-
-- `deepgym new` writes a new example for every `--kind`: `to_cents`, which turns an amount of money such as `"1,234.50"` into a whole number of cents. In `repo-patch` and `multi-turn` the shipped `amounts.py` reads the amount as a float and loses a cent on `"0.29"`; the reference fix uses `Decimal`. The function example ships `controls/must_fail/float_math.py` and `controls/must_pass/decimal_parse.py`. The generated verifiers run 22 edge cases, then seeded random amounts, half of them amounts that lose a cent when read as a float. The `multi-turn` verifier scores 1.0 only when every failing case is fixed, as the other kinds do, instead of the share fixed, which is now in `metrics['fixed_fraction']`.
-- An environment name given as a path is now pointed to `"oss_python_fixes/split_after"` as an example of a registered name.

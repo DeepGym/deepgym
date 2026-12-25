@@ -1,4 +1,0 @@
-### Fixed
-
-- A web lookup the sandbox blocked is no longer shown as a failed step. When Claude Code's `WebFetch` cannot reach the network to check a host first ("Unable to verify if domain ... is safe to fetch"), its row says "Blocked" in the quiet tone, with no red mark, and its step says "No network in the sandbox" above what the tool answered. It is not counted as failed in the run's header, "Next failed" or the "Failed" filter. A fetch that failed any other way, such as a page that answered 404, is still a failed step. Scores and verdicts are unchanged.
-- On a window 1280 px wide or wider, where the step list and the inspector sit side by side, what came back from the selected step shows only in the inspector while the inspector is on the Step tab. Before, it also opened under the step's row. With any other tab open, such as the Screen tab a desktop trace opens on, and on a narrower window, where the inspector sits under the list, the row still shows it.

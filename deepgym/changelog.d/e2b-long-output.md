@@ -1,5 +1,0 @@
-### Fixed
-
-- On E2B, DeepGym keeps reading a command's output for as long as it is still arriving. Before, it counted the output as lost 5 seconds after the command had ended, however much was still on its way over a slow line. With the host relay, this could end the run of a CLI agent that looks at many screenshots with no verdict: each of its model calls carries every screenshot so far, so the calls grow with the run.
-- On E2B, a command keeps the copy of its output until it ends, even when other commands run beside it. Before, the next command to start deleted the copy, so DeepGym could not read back an output whose stream was lost.
-- On E2B, output that arrives after a command's deadline no longer makes a timeout by itself: E2B has to say that the command ran on, or its exit code has to be 124 or 137, the codes of a command stopped at its deadline. A command that exits with one of these by itself keeps it if E2B reported its end before the deadline, and DeepGym asks every 5 seconds. Before, its output had to arrive before the deadline too.

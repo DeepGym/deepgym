@@ -32,7 +32,7 @@ as an unknown id does. A trace is listed once it is graded. Nothing is deleted:
   the pages show names it, so a run without a verdict lists no gym; `GET /api/environments`
   and every picker list the same gyms. A gym your traces or runs name that the registry
   does not hold, one run from a folder, gets a row too, with
-  its runs and last score, and opens its runs; `GET /api/unregistered` lists their names,
+  its runs and last verdict, and opens its runs; `GET /api/unregistered` lists their names,
   never a starter example's. A folder checked with `deepgym qa FOLDER` that nothing ran gets
   a row with its QA gate, and opens its report. The starter examples the library ships
   (the coding puzzles and small demos its registry marks `"example": true`) are not listed
@@ -356,7 +356,8 @@ Routes:
   its `kind` (`said`, `thought`, `call`, or `reply` for the final reply, which comes last)
   and the `text` the model wrote; a call has its `tool`, its `input` as recorded, its
   whole `output` (null when nothing came back), whether it `returned`, whether the CLI
-  said it `failed`, and a Codex command's `exit_code`. The CLI's own events (session
+  said it `failed`, and a command's `exit_code` where the CLI reported one (Claude Code
+  reports only codes other than 0). The CLI's own events (session
   start, hooks, retries, rate limits) are not turns. `cli_turns` is null for any other
   trace. Screenshots are inline base64;
   `?screenshots=url` puts in their place the URL of

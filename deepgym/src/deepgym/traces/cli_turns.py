@@ -218,6 +218,12 @@ def cli_turns(events: Sequence[dict[str, JsonValue]]) -> list[CliTurn]:
     return reader.finish()
 
 
+def count_turns(events: Sequence[dict[str, JsonValue]]) -> int:
+    """How many turns :func:`cli_turns` gives for *events*, without reading what the calls of
+    a Claude Code run got back, most of its bytes: an answer joins its call and adds no turn."""
+    return len(cli_turns([event for event in events if event.get('type') != 'user']))
+
+
 def trace_turns(actions: Sequence[Action]) -> list[CliTurn] | None:
     """The turns of a trace whose every action is a CLI run, in order: what the console lists
     as its steps. None when there is no action, or one is not a CLI run.

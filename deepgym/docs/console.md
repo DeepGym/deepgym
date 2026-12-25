@@ -324,9 +324,11 @@ Routes:
   of the job whose episode was written to it (null when no job's was; the name is empty
   for a job given none). For the trace of a CLI agent's run (Claude Code, Codex), which
   records the whole session as one step, `steps` counts the run's turns (`cli_turns` on
-  the detail), 0 when the run recorded no events. When a CLI step's record doesn't parse
-  or validate, the trace is listed with its recorded steps instead (1 for one run) and no
-  turns. A trace that one file alone
+  the detail), 0 when the run recorded no events. The list reads a CLI step's record only up
+  to its observation, the CLI's raw output. When the record doesn't parse up to there, or
+  its action doesn't validate, the trace is listed with its recorded steps instead (1 for
+  one run) and no turns. When it is damaged only after that, the trace still lists its
+  turns, though its detail doesn't open. A trace that one file alone
   holds has `usage`, `cost_usd` and `usage_complete` null in the list, since the list never
   parses its steps; its detail has them. A trace with more than one copy, in both places
   or in several files, is read from its files in full, so its row is its detail's, usage

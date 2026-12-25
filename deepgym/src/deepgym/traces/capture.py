@@ -19,13 +19,14 @@ import re
 import shlex
 import threading
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, TextIO, TypeVar
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic_core import from_json
 
 from deepgym.cli_runtime import CliExecution, CliExecutionError, CliRequest, EventObserver
 from deepgym.exceptions import DeepGymError, SandboxError, SessionClosedError
@@ -42,7 +43,7 @@ from deepgym.models import (
 from deepgym.redaction import redactor
 from deepgym.session import Session, StepResult
 from deepgym.tools import HttpTool
-from deepgym.traces.cli_turns import trace_turns
+from deepgym.traces.cli_turns import count_turns
 from deepgym.traces.redacted import redact_error, redact_trajectory, redacted_event
 from deepgym.traces.schema import (
     TRACE_SCHEMA_VERSION,
@@ -74,6 +75,10 @@ _RESET_RECORD = b'{"event":"reset"'
 _CLI_STEP_RECORD = re.compile(
     rb'\{"event":"step","step":\{"index":\d+,"action":\{"action_type":"cli"'
 )
+# What comes after the action and its messages in a step record: what the step produced. For a
+# CLI run that is the output its events were read from, about as long as they are, and it holds
+# no other turn.
+_OBSERVATION = b',"observation":'
 
 
 class _UsageEvent(BaseModel):
@@ -655,8 +660,8 @@ def load_trace(path: Path) -> Trace:
         DeepGymError: If the file isn't a trace or a complete record is corrupt.
         pydantic.ValidationError: If a record doesn't match the trace schema.
     """
-    head, records = _read_records(path)
-    return _trace_from(head, [_parse(path, line) for line in records], str(path))
+    head, data, records = _read_records(path)
+    return _trace_from(head, [_parse(path, data[record]) for record in records], str(path))
 
 
 def redact_trace(trace: Trace, hidden: Collection[str] = ()) -> Trace:
@@ -720,9 +725,10 @@ def read_summary(path: Path) -> TraceSummary:
     Step and reset records hold the screenshots, token ids and logprobs, so they are
     told apart by their first bytes (as :class:`TracedSession` writes them) and only
     counted; every other record is read as :func:`load_trace` reads it. A CLI run's step
-    holds no screenshot: it is read for the turns its events hold
-    (:attr:`TraceSummary.cli_turns`). One whose record does not parse or validate is
-    counted as any step is, and the trace then has no turns.
+    holds no screenshot: while each step is one, its record is parsed up to its observation,
+    for the turns its events hold (:attr:`TraceSummary.cli_turns`). One that does not parse up
+    to there, or whose action does not validate, is counted as any step is, and the trace then
+    has no turns.
 
     Args:
         path: A file written by :class:`TracedSession`.
@@ -734,26 +740,24 @@ def read_summary(path: Path) -> TraceSummary:
         DeepGymError: If the file isn't a trace or a record it parses is corrupt.
         pydantic.ValidationError: If a record doesn't match the trace schema.
     """
-    head, records = _read_records(path)
+    head, data, records = _read_records(path)
     provenance = head['provenance']
-    steps = grades = 0
-    actions: list[Action] | None = []  # every step's, while each is a CLI run
+    grades = 0
+    turns: list[int | None] = []  # how many each step holds, None for one that is no CLI run
     started = False
     result = None
     end = {'error': UNFINISHED, 'finished_at': None}
-    for line in records:
-        if line.startswith(_STEP_RECORD):
-            steps += 1
-            actions = _with_cli_record(actions, line)
+    for record in records:
+        if data.startswith(_STEP_RECORD, record.start):
+            turns.append(None if None in turns else _record_turns(data, record))
             continue
-        if line.startswith(_RESET_RECORD):
+        if data.startswith(_RESET_RECORD, record.start):
             started = True
             continue
-        event = _parse(path, line)
+        event = _parse(path, data[record])
         match event.get('event') if isinstance(event, dict) else None:
             case 'step':
-                steps += 1
-                actions = _with_cli_action(actions, event['step'])
+                turns.append(_step_turns(event['step']))
             case 'reset':
                 started = True
             case (
@@ -778,12 +782,11 @@ def read_summary(path: Path) -> TraceSummary:
                 end = event
             case other:
                 raise DeepGymError(f'{path}: unknown trace event {other!r}')
-    turns = None if actions is None else trace_turns(actions)
     return TraceSummary.model_validate({
         'trace_id': head['trace_id'],
         'provenance': provenance,
-        'steps': steps,
-        'cli_turns': None if turns is None else len(turns),
+        'steps': len(turns),
+        'cli_turns': sum(turns) if turns and None not in turns else None,
         'result': result,
         'regrades': max(grades - 1, 0),
         'started': started,
@@ -792,32 +795,39 @@ def read_summary(path: Path) -> TraceSummary:
     })  # fmt: skip
 
 
-def _with_cli_record(actions: list[Action] | None, line: bytes) -> list[Action] | None:
-    """*actions* and the action of the step record *line*, which is parsed only while every
-    step is a CLI run (:data:`_CLI_STEP_RECORD`); None once one is not or does not parse."""
-    if actions is None or not _CLI_STEP_RECORD.match(line):
+def _record_turns(data: bytes, record: slice) -> int | None:
+    """How many turns the step record at *record* in *data* holds (see :func:`_step_turns`).
+    Only a CLI run's (:data:`_CLI_STEP_RECORD`) is parsed; one that does not parse has none."""
+    if not _CLI_STEP_RECORD.match(data, record.start):
         return None
     try:
-        record = read_json(line)
-    except ValueError:  # corrupt: counted with no turns, as an unparsed step record is
-        return None
-    return _with_cli_action(actions, record.get('step') if isinstance(record, dict) else None)
+        cut = data.index(_OBSERVATION, record.start, record.stop)
+        # This closes the step and the record. Cut at such a key inside an event, more is
+        # still open, so the text does not parse.
+        parsed = from_json(b''.join((memoryview(data)[record.start : cut], b'}}')))
+    except ValueError:  # that, or JSON only the json module reads, such as half a character
+        try:
+            parsed = read_json(data[record])
+        except ValueError:  # corrupt: counted with no turns, as an unparsed step record is
+            return None
+    return _step_turns(parsed['step'])
 
 
-def _with_cli_action(actions: list[Action] | None, step: object) -> list[Action] | None:
-    """*actions* and the action of *step*, a step record's, while every step is a CLI run;
-    None once one is not, or its action does not validate."""
+def _step_turns(step: object) -> int | None:
+    """How many turns *step*, a step record's, holds; None when it is no CLI run, or its action
+    does not validate."""
     action = step.get('action') if isinstance(step, dict) else None
-    if actions is None or not isinstance(action, dict) or action.get('action_type') != 'cli':
+    if not isinstance(action, dict) or action.get('action_type') != 'cli':
         return None
     try:
-        return [*actions, Action.model_validate(action)]
+        return count_turns(Action.model_validate(action).events)
     except ValidationError:  # counted with no turns, as an unparsed step record is
         return None
 
 
-def _read_records(path: Path) -> tuple[dict, list[bytes]]:
-    """Return a trace file's start event and its other complete records, unparsed.
+def _read_records(path: Path) -> tuple[dict, bytes, Iterator[slice]]:
+    """Return a trace file's start event, its bytes, and where its other complete records are
+    in them: one can be nearly the whole file, so none is copied before it is read.
 
     A record cut short by a crash (bytes after the last newline) is dropped.
 
@@ -825,11 +835,21 @@ def _read_records(path: Path) -> tuple[dict, list[bytes]]:
         DeepGymError: If the file isn't a trace or its start record is corrupt.
     """
     # Split bytes, not text: a crash can cut the last record inside a UTF-8 character.
-    *lines, _partial = path.read_bytes().split(b'\n')
-    head = _parse(path, lines[0]) if lines else None
+    data = path.read_bytes()
+    records = _complete_records(data)
+    first = next(records, None)
+    head = None if first is None else _parse(path, data[first])
     if not _is_start(head):
         raise DeepGymError(f'{path} is not a deepgym trace file')
-    return head, lines[1:]
+    return head, data, records
+
+
+def _complete_records(data: bytes) -> Iterator[slice]:
+    """Where each record that ends in a newline is in *data*, without that newline."""
+    start = 0
+    while (end := data.find(b'\n', start)) >= 0:
+        yield slice(start, end)
+        start = end + 1
 
 
 def _parse(path: Path, record: bytes) -> object:

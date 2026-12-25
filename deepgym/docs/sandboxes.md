@@ -72,11 +72,13 @@ or the template an environment's `image` names (below).
   bigger. DeepGym builds one for a Harbor task that declares `cpus` and `memory_mb` (see
   [Harbor images and network](environments/importers.md#harbor-images-and-network)).
 - E2B streams a command's output over one long request, which can be lost while the
-  command runs on, or stay open after it has ended. While a stream brings nothing, DeepGym
-  asks E2B every 5 seconds whether the command still runs. When the stream is lost, or E2B
-  reports the command ended and its stream still brings nothing 5 seconds later, DeepGym
-  asks E2B about the command's process until it ends and takes its exit code from E2B.
-  What the command printed comes from a copy it keeps in the sandbox.
+  command runs on, or stay open after it has ended. While a stream is open, DeepGym asks
+  E2B every 5 seconds whether the command still runs. Output that is still arriving once it
+  has ended, as a long one does over a slow line, is read until the stream ends, at most 15
+  seconds past the command's deadline. When the stream is lost, ends there with output still
+  to come, or brings nothing for 5 seconds after E2B reported the command ended, DeepGym
+  asks E2B about the command's process until it ends and takes its exit code from E2B. What
+  the command printed comes from a copy it keeps in the sandbox.
 - A command is sent again only if E2B never took the connection. If E2B may have started
   it, DeepGym looks for it among the processes E2B reports running, and if it is not
   there, the run ends with no verdict. The exceptions are the polls a
@@ -101,6 +103,12 @@ or the template an environment's `image` names (below).
   verdict, unless the agent's own actions took at least half the session's time: then it
   is a judged 0, marked truncated (see
   [step rewards and verdicts](environments/sessions.md#step-rewards-and-verdicts)).
+- Output that arrives after the deadline does not make a timeout by itself. Either E2B says
+  that the command ran on, or the command's exit code is 124 or 137, the codes of a command
+  stopped at its deadline. A command that exits with one of these by itself counts as a
+  timeout too, unless its end was known before the deadline: from its stream, or from E2B,
+  asked every 5 seconds. While E2B gives no answer, there is no timeout: DeepGym asks again,
+  as above.
 
 ## Isolation
 

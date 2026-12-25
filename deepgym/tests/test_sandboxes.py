@@ -395,7 +395,7 @@ def e2b_commands(run: Callable[..., object]) -> types.SimpleNamespace:
 
     def start(script: str, **options: object) -> types.SimpleNamespace:
         options.pop('background', None)
-        return types.SimpleNamespace(pid=1, wait=lambda: run(script, **options))
+        return types.SimpleNamespace(pid=1, wait=lambda **heard: run(script, **options))
 
     def forgotten(pid: int, **options: object) -> object:
         raise sys.modules['e2b'].NotFoundException(f'process with pid {pid} not found')

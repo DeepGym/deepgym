@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 import types
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -139,14 +139,16 @@ class Handle:
         self._process, self._kind, self._seconds, self._timeout = process, kind, seconds, timeout
         self._client = client
 
-    def wait(self) -> types.SimpleNamespace:
+    def wait(self, **heard: Callable[[str], None]) -> types.SimpleNamespace:
         if self._kind in ('run', 'connect'):  # E2B gives what it printed only to its own stream
             if not self._process.wait(self._timeout):
                 if self._kind == 'run':
                     self._client.deadline(self._process)
                 raise SlowError('context deadline exceeded')
             return self._process.result(printed=self._kind == 'run')
-        if self._kind == 'stall':  # nothing comes until the SDK gives up at the deadline
+        if self._kind == 'stall':  # nothing more comes until the SDK gives up at the deadline
+            for bring in heard.values():
+                bring('part of its output')
             self._client.closed.wait(self._timeout)
             raise SlowError('context deadline exceeded')
         time.sleep(self._seconds)
@@ -171,7 +173,7 @@ class Client:
     ``timeout:S``, ``closed:S``, ``unreachable:S`` and ``killed:S`` start it and, S seconds
     later, drop its stream, give up on it, end the stream without its end, answer 502 on it,
     or kill its script and drop the stream. ``stall`` starts it and leaves its stream open
-    with nothing on it, until the SDK gives up at its deadline or the test ends. When the
+    with nothing after part of its output, until the SDK gives up or the test ends. When the
     SDK gives up on one of the rest at its deadline, E2B's daemon kills its script there:
     before exec's next question, or just after E2B answers it unless ``kills_first``.
     ``answers`` answer E2B's questions about processes and files, in order, before E2B does:
@@ -298,3 +300,10 @@ def fixed_record(box: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 def grace(box: object, monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
     """Make E2B wait *seconds* past a command's deadline before it stops waiting."""
     monkeypatch.setattr(sys.modules[type(box).__module__], '_WAIT_GRACE_S', seconds)
+
+
+def watched(box: object, monkeypatch: pytest.MonkeyPatch, seconds: float = 0.1) -> None:
+    """Make exec ask E2B every *seconds* while a command runs, and the sandbox live 10 s, the
+    longest a stream left open can hold up a command with no deadline."""
+    monkeypatch.setattr(sys.modules[STREAM], 'WATCH_S', seconds)
+    box.lifetime_s, box._expires_at = 10, time.monotonic() + 10

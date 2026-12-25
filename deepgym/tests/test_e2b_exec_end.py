@@ -4,6 +4,7 @@ E2B can't say, the run gets no verdict. A stream left open past the command's en
 too, once E2B reports the end."""
 
 import sys
+import threading
 import time
 import types
 from collections.abc import Iterator
@@ -16,14 +17,15 @@ from deepgym.sandboxes.protocol import ExecResult, SandboxTimeoutError
 from tests.e2b_exec_support import (
     BAD_GATEWAY,
     RECOVERY,
-    STREAM,
     Client,
     ConnectError,
+    Process,
     StoppedError,
     UnreachableError,
     fixed_record,
     grace,
     open_e2b,
+    watched,
 )
 
 
@@ -32,21 +34,14 @@ def e2b(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[tuple[objec
     yield from open_e2b(monkeypatch, tmp_path)
 
 
-def _watched(box: object, monkeypatch: pytest.MonkeyPatch, seconds: float = 0.1) -> None:
-    """Make exec ask E2B every *seconds* while a stream brings nothing, and the sandbox live
-    10 s, the longest a stream left open can hold up a command with no deadline."""
-    monkeypatch.setattr(sys.modules[STREAM], 'WATCH_S', seconds)
-    box.lifetime_s, box._expires_at = 10, time.monotonic() + 10
-
-
 def test_a_stream_left_open_after_its_command_ended_ends_as_e2b_reports(
     e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """E2B is reachable and lists no such process, but the stream brings nothing until the
-    SDK gives up at the sandbox's lifetime: exec returns E2B's exit code and the whole
+    """E2B is reachable and lists no such process, but the stream brings nothing more until
+    the SDK gives up at the sandbox's lifetime: exec returns E2B's exit code and the whole
     output at once, or no verdict once E2B no longer holds the code, never waiting it out."""
     box, client = e2b
-    _watched(box, monkeypatch)
+    watched(box, monkeypatch)
     client.plan = ['stall']
     started = time.monotonic()
     assert box.exec('echo out; echo err >&2; exit 3') == ExecResult(3, 'out\nerr\n')
@@ -62,7 +57,7 @@ def test_a_deadline_passed_behind_a_stream_left_open_is_the_commands_timeout(
 ) -> None:
     """E2B would wait a minute past the deadline; exec asks E2B instead."""
     box, client = e2b
-    _watched(box, monkeypatch)
+    watched(box, monkeypatch)
     grace(box, monkeypatch, 60)
     client.plan = ['stall']
     started = time.monotonic()
@@ -85,7 +80,7 @@ def test_a_question_e2b_leaves_unanswered_past_its_deadline_is_not_the_commands_
     as E2B forgets the exit code, or from E2B once the SDK gives up on the stream early or
     when the request times out before the stream drops. Never the command's timeout."""
     box, client = e2b
-    _watched(box, monkeypatch)
+    watched(box, monkeypatch)
     grace(box, monkeypatch, 0.3)
     client.plan, client.forgets, client.answers = plan, forgets, [1.0]
     started = time.monotonic()
@@ -109,6 +104,30 @@ def test_output_held_until_the_sdk_gives_up_at_its_deadline_is_the_commands_time
     assert time.monotonic() - started < 2
 
 
+def test_a_script_e2b_reports_ended_once_it_killed_it_at_the_deadline_is_the_commands_timeout(
+    e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As above, but E2B answers exec's question just after it killed the script and before the
+    SDK gives up: an end reported that late is E2B's own, and the command's timeout."""
+    box, client = e2b
+    watched(box, monkeypatch, 1.0)
+    grace(box, monkeypatch, 0.3)
+    asked, kill, listed = threading.Event(), client.deadline, client.running
+
+    def killed(process: Process) -> None:
+        kill(process)
+        asked.wait(5)
+        time.sleep(0.2)  # while exec gets its answer
+
+    def answered() -> list[types.SimpleNamespace]:
+        asked.set()
+        return listed()
+
+    client.deadline, client.commands.list = killed, answered
+    with pytest.raises(SandboxTimeoutError):
+        box.exec('sleep 2 &', timeout=0.3)
+
+
 def test_output_held_past_the_sandboxs_lifetime_has_no_verdict(
     e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -128,8 +147,8 @@ def test_a_stream_that_brings_the_end_just_after_e2b_reports_it_gives_the_result
     """E2B reports the command ended a moment before its stream brings the end: the stream
     has that long again to bring it, and its end is the result, the record unread."""
     box, _ = e2b
-    _watched(box, monkeypatch, 1.0)
-    monkeypatch.setattr(sys.modules[RECOVERY], '_alive', lambda *args: False)
+    watched(box, monkeypatch, 1.0)
+    monkeypatch.setattr(sys.modules[RECOVERY], '_state', lambda *args: 3)
     monkeypatch.setattr(sys.modules[RECOVERY], 'read_output', lambda *args: pytest.fail('read'))
     assert box.exec('sleep 1.3; echo out; exit 3') == ExecResult(3, 'out\n')
 
@@ -187,7 +206,7 @@ def test_a_process_id_e2b_reports_for_another_command_has_no_verdict(
     """The command's process id went to another command, so E2B can't say how it ended,
     whether its stream was lost or left open."""
     box, client = e2b
-    _watched(box, monkeypatch)
+    watched(box, monkeypatch)
     client.plan = [kind]
     listed = client.running
     client.commands.list = lambda: [
@@ -211,10 +230,10 @@ def test_a_sandbox_e2b_reports_stopped_ends_as_stopped_when_the_end_is_unknown(
 def test_a_sandbox_e2b_reports_stopped_when_asked_whether_the_command_runs_ends_as_stopped(
     e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The stream brings nothing, and E2B answers exec's question with the sandbox paused:
+    """The stream is left open, and E2B answers exec's question with the sandbox paused:
     the run ends as a sandbox that stopped, not as E2B giving no news."""
     box, client = e2b
-    _watched(box, monkeypatch)
+    watched(box, monkeypatch)
     client.plan, client.info, client.answers = ['stall'], 'paused', [StoppedError('paused')]
     with pytest.raises(SandboxDiedError, match='stopped running'):
         box.exec('echo out', timeout=30)

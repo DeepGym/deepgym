@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, NamedTuple, TypeVar
 
 from e2b import (
     CommandExitException,
@@ -44,6 +44,8 @@ _POLL_S = 1.0
 _BACKOFF_S = 5.0
 # Seconds one request for the exit code of an ended process may take.
 _CONNECT_S = 10
+# E2B's exit code for a script that a signal ended, as its own kill at its deadline does.
+_KILLED = -1
 # The SDK's HTTP client raises a ConnectionError only for a connection it could not make; a
 # connection reset or aborted, or a broken pipe, can end a request E2B already got.
 _MAYBE_SENT = (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)
@@ -53,6 +55,16 @@ _T = TypeVar('_T')
 
 class _UnknownEndError(Exception):
     """Why neither E2B nor the sandbox can say how a lost command ended."""
+
+
+class _End(NamedTuple):
+    """A command's end as E2B reported it, while its output could still be arriving."""
+
+    code: int | None
+    """Its exit code, which E2B holds for 30 seconds only; None if E2B did not have it."""
+
+    at: float
+    """When E2B reported it, on ``time.monotonic()``'s clock."""
 
 
 def run(
@@ -74,7 +86,7 @@ def run(
     *timeout* is its deadline, or None. E2B waits *wait_s* seconds for it once sent, and the
     sandbox's lifetime ends at *last*, on ``time.monotonic()``'s clock. It is sent again
     only while E2B never got it: its connection was never made. If E2B loses the stream, gives
-    no answer, or reports the command ended while the stream brings no end, see :func:`_recover`.
+    no answer, or reports the command ended and the stream goes silent, see :func:`_recover`.
 
     Raises:
         SandboxTimeoutError: If it ran past *timeout*.
@@ -97,16 +109,25 @@ def run(
                 return _recover(client, None, record, exc, sandbox, timeout, wait_s, start, last)
             refused = refused or _Contact(client, sandbox, exc, 'E2B took no connection')
             refused.wait()
+    end: _End | None = None
+
+    def ended() -> bool:
+        nonlocal end
+        end = _reported_end(client, handle.pid, record)
+        return end is not None
+
     try:
-        result = watch(handle, lambda: _alive(client, handle.pid, record))
+        result = watch(handle, ended)
     except CommandExitException as exc:  # E2B raises on any non-zero exit
         result = exc
     except Exception as exc:
         if not _lost_stream(exc):
             raise
-        return _recover(client, handle.pid, record, exc, sandbox, timeout, wait_s, start, last)
+        return _recover(client, handle.pid, record, exc, sandbox, timeout, wait_s, start, last, end)
     printed = result.stdout + result.stderr
-    return _finished(result.exit_code, printed, timeout, time.monotonic() - start)
+    # A slow line can bring the end long after E2B reported it.
+    ended_at = time.monotonic() if end is None else end.at
+    return _finished(result.exit_code, printed, timeout, ended_at - start)
 
 
 def _lost_stream(exc: Exception) -> bool:
@@ -194,18 +215,24 @@ def _recover(
     wait_s: float,
     start: float,
     last: float,
+    end: _End | None = None,
 ) -> ExecResult:
     """Return how the command whose stream E2B lost (*lost*) ended, asking E2B about its
     process *pid*: the one E2B reports running its script if None (E2B lost its start).
 
     E2B is asked every :data:`_POLL_S` seconds while the process runs, and for its exit code
-    once it ends; what it printed is read from *record* then. While E2B gives no news, see
-    :class:`_Contact`. *start* is when it was sent, on ``time.monotonic()``'s clock.
+    once it ends, unless it reported its *end* before the stream was lost; what it printed is
+    read from *record* then. While E2B gives no news, see :class:`_Contact`. *start* is when
+    it was sent, on ``time.monotonic()``'s clock.
+
+    The SDK giving up on the stream at its deadline, *wait_s* seconds after *start*, says
+    nothing of the command: its output may still have been arriving, long after it ended.
 
     Raises:
-        SandboxTimeoutError: If it has a *timeout* and the SDK gave up on the stream E2B
-            started, or E2B reports it running, *wait_s* seconds after *start* and before
-            the lifetime ends (*last*), or coreutils ``timeout`` ended it after its deadline.
+        SandboxTimeoutError: If it has a *timeout* and E2B says it ran on to the stream's
+            deadline, before the lifetime ends (*last*): E2B reports it running then or, where
+            the SDK gave up there, killed. Also if coreutils ``timeout`` ended it after its
+            own deadline.
         SandboxError: Chained to *lost*, so no verdict, if E2B does not find it after losing
             its start, gives no news of it for :data:`UNREACHABLE_S` seconds, no longer holds
             its exit code or reports it running at the lifetime's end, or its record is incomplete.
@@ -219,18 +246,22 @@ def _recover(
     what = _what(gave_up, timeout, waited)
     contact = _Contact(client, sandbox, lost, what)
     timed_out = timeout is not None and start + wait_s < last  # before the lifetime ends
-    if timed_out and pid is not None and gave_up and waited >= wait_s:
-        # The SDK's own deadline: E2B kills the script there and its record may never finish.
-        raise SandboxTimeoutError(f'command exceeded {timeout}s') from lost
     until = start + wait_s if timed_out else last
     try:
-        found = pid if pid is not None else contact.ask(lambda: _find(client, record))
-        while (code := contact.ask(lambda: _state(client, found, record))) is None:
-            if time.monotonic() >= until:
-                if timed_out:
-                    raise SandboxTimeoutError(f'command exceeded {timeout}s') from lost
-                raise _UnknownEndError("it ran on to the end of the sandbox's lifetime")
-            time.sleep(_POLL_S)
+        if end is None or end.code is None:
+            found = pid if pid is not None else contact.ask(lambda: _find(client, record))
+            asked = time.monotonic()
+            while (code := contact.ask(lambda: _state(client, found, record))) is None:
+                if asked >= until:  # a slow line can bring an answer E2B gave before then
+                    if timed_out:
+                        raise SandboxTimeoutError(f'command exceeded {timeout}s') from lost
+                    raise _UnknownEndError("it ran on to the end of the sandbox's lifetime")
+                time.sleep(_POLL_S)
+                asked = time.monotonic()
+            end = _End(code, time.monotonic())
+        if timed_out and gave_up and end.code == _KILLED and end.at >= until:
+            # E2B killed it at the stream's deadline, so its record may never finish.
+            raise SandboxTimeoutError(f'command exceeded {timeout}s') from lost
         output = contact.ask(lambda: read_output(client, record))
         if output is None:
             raise _UnknownEndError('its record is incomplete, so its output is not known')
@@ -239,7 +270,7 @@ def _recover(
         raise SandboxError(
             f'Lost a command in E2B sandbox {sandbox}: {what}, and {why}: {lost}'
         ) from lost
-    return _finished(code, output, timeout, time.monotonic() - start)
+    return _finished(end.code, output, timeout, end.at - start)
 
 
 def _what(gave_up: bool, timeout: float | None, waited: float) -> str:
@@ -263,15 +294,23 @@ def _check_running(client: E2BClient, sandbox: str) -> None:
         raise SandboxNotRunningException(f'E2B reports sandbox {sandbox} {state}')
 
 
-def _alive(client: E2BClient, pid: int, record: str) -> bool:
-    """Return True while E2B reports process *pid* running the script that keeps *record*."""
+def _reported_end(client: E2BClient, pid: int, record: str) -> _End | None:
+    """Return the end E2B reports of the script that keeps *record*, process *pid*, or None
+    while it runs.
+
+    Raises:
+        ConnectionAbortedError: If E2B gives no answer: no news, which :func:`_recover` never
+            reads as the SDK giving up.
+    """
     try:
-        processes = client.commands.list()
+        code = _state(client, pid, record)
+    except _UnknownEndError:  # it ended, and only its stream can still say how
+        return _End(None, time.monotonic())
     except Exception as exc:
-        if _lost_stream(exc):  # no news, which _recover never reads as the SDK giving up
+        if _lost_stream(exc):
             raise ConnectionAbortedError(f'E2B gave no answer on whether it runs: {exc}') from exc
         raise
-    return any(process.pid == pid and runs(process, record) for process in processes)
+    return None if code is None else _End(code, time.monotonic())
 
 
 def _find(client: E2BClient, record: str) -> int:

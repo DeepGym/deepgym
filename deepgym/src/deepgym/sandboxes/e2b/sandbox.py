@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 import shlex
+import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -86,8 +87,9 @@ class E2BSandbox:
         """
         self._template = template
         self.network_blocked = not (internet or egress)
-        # The records of earlier commands, for the next command to delete.
+        # The records of commands that ended, for the next command to delete.
         self._spent: list[str] = []
+        self._spent_lock = threading.Lock()  # commands can run beside each other
         try:
             self._create(LIFETIME_S, egress)
         except SandboxException as exc:
@@ -170,7 +172,8 @@ class E2BSandbox:
             # its errors join the command's output. Root's profile sets this PATH anyway.
             envs['PATH'] = TRUSTED_PATH
         record = new_record()
-        spent, self._spent = self._spent, [record]
+        with self._spent_lock:
+            spent, self._spent = self._spent, []
         try:
             return run(
                 self._sandbox,
@@ -186,6 +189,9 @@ class E2BSandbox:
         # It subclasses TimeoutException, but means the sandbox stopped.
         except SandboxNotRunningException as exc:
             raise self._stopped(exc) from exc
+        finally:
+            with self._spent_lock:
+                self._spent.append(record)
 
     def upload(self, content: bytes, path: str) -> None:
         """Write *content* to *path* as root (E2B creates parent directories).

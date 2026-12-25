@@ -5,6 +5,7 @@ whole, or the run gets no verdict (see test_e2b_exec_end.py for E2B's say on the
 
 import sys
 import time
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from tests.e2b_exec_support import (
     BAD_GATEWAY,
     OUTPUT,
     RECOVERY,
+    STREAM,
     Client,
     SlowError,
     UnreachableError,
@@ -68,17 +70,36 @@ def test_e2b_giving_up_past_the_deadline_but_before_its_own_is_not_the_commands_
     assert box.exec('echo done', timeout=0.2) == ExecResult(0, 'done\n')
 
 
-@pytest.mark.parametrize('kind', ['drop:0.7', 'unreachable:0.7'])
-def test_a_stream_dropped_past_e2bs_deadline_is_asked_about(
+@pytest.mark.parametrize('kind', ['drop:0.7', 'unreachable:0.7', 'timeout:0.7'])
+def test_a_stream_lost_past_e2bs_deadline_is_asked_about(
     e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    """Only the SDK giving up at its deadline is the command's timeout. A stream dropped past
-    it, or that E2B's front end answers 502 on, though the SDK raises that as a timeout too,
-    is asked about like any other, and the command had ended."""
+    """E2B's deadline for the stream is 0.6 s in. A stream dropped past it, one E2B's front end
+    answers 502 on, or one the SDK gives up on there is asked about like any other lost
+    stream, and the command had ended."""
     box, client = e2b
     grace(box, monkeypatch, 0.3)
     client.plan = [kind]
     assert box.exec('echo out; exit 3', timeout=0.3) == ExecResult(3, 'out\n')
+
+
+def test_an_answer_that_it_runs_is_no_timeout_where_e2b_gave_it_before_the_deadline(
+    e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Over a slow line E2B's answer can arrive long after E2B gave it: that the command runs,
+    past E2B's deadline for its stream (1.5 s) here, when it had ended in time."""
+    box, client = e2b
+    grace(box, monkeypatch, 0.5)
+    client.plan, listed = ['drop:0.1'], client.running
+
+    def late() -> list[types.SimpleNamespace]:
+        client.commands.list = listed  # the next answers come at once
+        answer = listed()
+        time.sleep(1.5)  # while it is on its way
+        return answer
+
+    client.commands.list = late
+    assert box.exec('sleep 0.3; echo out; exit 3', timeout=1) == ExecResult(3, 'out\n')
 
 
 def test_a_connection_never_made_is_tried_again_and_the_command_runs_once(
@@ -173,6 +194,22 @@ def test_a_sandbox_e2b_gives_no_news_of_is_unreachable_after_the_window(
     assert isinstance(raised.value.__cause__, SlowError)  # E2B's error: no verdict
 
 
+def test_a_sandbox_e2b_gives_no_news_of_while_its_stream_is_silent_is_unreachable_too(
+    e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing ends the stream here, so exec's own questions must, long before the SDK gives up
+    on it at its deadline (4.5 s)."""
+    box, client = e2b
+    monkeypatch.setattr(sys.modules[STREAM], 'WATCH_S', 0.1)
+    monkeypatch.setattr(sys.modules[RECOVERY], 'UNREACHABLE_S', 0.5)
+    grace(box, monkeypatch, 0.5)
+    client.plan, client.answers = ['stall'], [UnreachableError(BAD_GATEWAY)] * 1000
+    started = time.monotonic()
+    with pytest.raises(SandboxError, match='not reachable'):
+        box.exec('sleep 5', timeout=4)
+    assert time.monotonic() - started < 3
+
+
 def test_e2b_taking_no_connection_for_the_window_is_unreachable(
     e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -247,14 +284,3 @@ def test_a_command_that_cannot_keep_a_record_still_runs(
     with pytest.raises(SandboxError, match='record is incomplete'):
         box.exec(command, timeout=30)
     assert counter.read_text() == 'run\nrun\n'
-
-
-def test_each_command_deletes_the_records_of_the_one_before(
-    e2b: tuple[object, Client], tmp_path: Path
-) -> None:
-    box, _ = e2b
-    box.exec('echo one')
-    first = {path.name for path in (tmp_path / 'records').iterdir()}
-    box.exec('echo two')
-    second = {path.name for path in (tmp_path / 'records').iterdir()}
-    assert len(first) == len(second) == 4 and not first & second

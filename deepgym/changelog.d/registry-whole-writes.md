@@ -1,6 +1,6 @@
 ### Changed
 
-- The scripts that import a benchmark (`scripts/import_*.py`) need DeepGym 0.8.17 or later installed, as `pip install -e .` in their clone does.
+- The scripts that import a benchmark (`scripts/import_*.py`) need DeepGym 0.8.17 or later; `pip install -e .` in the clone installs it.
 
 ### Fixed
 

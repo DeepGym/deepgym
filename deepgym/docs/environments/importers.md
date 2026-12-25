@@ -745,7 +745,7 @@ environments boot the Daytona snapshot `deepgym-osworld-libreoffice`. Create it 
 per Daytona account, then import:
 
 ```bash
-pip install -e .                                    # in the deepgym/ folder of a clone
+pip install -e '.[daytona]'                         # in the deepgym/ folder of a clone
 python scripts/import_osworld.py --build-snapshot   # needs DAYTONA_API_KEY
 python scripts/import_osworld.py                    # writes ~/.deepgym/environments/osworld/
 deepgym qa --mode daytona ~/.deepgym/environments/osworld/<task id>

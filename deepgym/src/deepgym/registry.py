@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
@@ -1140,7 +1141,7 @@ def register_benchmark(
 
     Raises:
         ValueError: If *name* isn't a plain folder name; with *replace* false, if a new folder's
-            name isn't one either (an id :func:`unregister_environment` could not take), or
+            name isn't one either (its id is typed in a shell and stands in an address), or
             differs from one there in letter case alone and the file system ignores that; if
             two folders have one name; or if that folder in the cache holds anything but
             links and a registry.json (another benchmark, say). Nothing is changed then.
@@ -1150,9 +1151,13 @@ def register_benchmark(
     """
     folders = [env_dir.resolve() for env_dir in env_dirs]
     key = _name_key()
-    added = {key(folder.name): folder for folder in folders}
-    if len(added) < len(folders):
-        raise ValueError('Two folders have one name; register them under different names')
+    added: dict[str, Path] = {}
+    for folder in folders:
+        if (first := added.setdefault(key(folder.name), folder)) is not folder:
+            raise ValueError(
+                f'Two folders have one name, {first} and {folder}; register them under '
+                'different names'
+            )
     each = metadata if isinstance(metadata, Sequence) else [metadata] * len(folders)
     with _one_at_a_time():
         root = _benchmark_root(name)
@@ -1191,14 +1196,16 @@ def _check_added(name: str, added: Mapping[str, Path], links: Mapping[str, Path]
         ValueError: As :func:`register_benchmark` does.
     """
     for at, folder in added.items():
-        if at not in links and not _plain(folder.name):  # an added one must be removable by id
+        if at not in links and not _plain(folder.name):
             raise ValueError(
                 f'Folder name {folder.name!r} has more than letters, digits, _ . and -'
             )
         if at in links and links[at].name != folder.name:
+            there = links[at].name
             raise ValueError(
-                f'{name} has {links[at].name}, and {folder.name} is the same name to this file '
-                'system; register it under another benchmark'
+                f'{name} has {there}, and {folder.name} is the same name to this file system. '
+                'Register it under another benchmark with --as NAME, or take the other out first: '
+                f'deepgym register --remove {shlex.quote(f"{name}/{there}")}'
             )
 
 
@@ -1237,8 +1244,9 @@ def unregister_environment(env_id: str) -> None:
     root = _get_cache_dir() / name
     registry = root / 'registry.json'
     with _one_at_a_time():
-        linked = _plain(name) and _plain(folder) and (root / folder).is_symlink()
-        if not linked or not registry.is_file():
+        # By the names the links have: a file system may find `ledger` under `LEDGER` too.
+        links = {link.name for link in root.glob('*') if link.is_symlink()} - {registry.name}
+        if not _plain(name) or folder not in links or not registry.is_file():
             raise ValueError(
                 f'No environment {env_id!r} was registered. deepgym list shows the ids.'
             )

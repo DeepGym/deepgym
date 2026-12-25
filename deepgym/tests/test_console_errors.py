@@ -131,26 +131,42 @@ def test_an_empty_error_type_is_stored_as_verifier_error(tmp_path: Path) -> None
     ] * 3
 
 
-def _failing(monkeypatch: pytest.MonkeyPatch, error: str) -> None:
-    """Make the list of traces, which shows gyms' titles, fail with a DeepGymError that says
-    *error*. Unlike the lists of gyms it takes no lock, so a failure here holds up no test."""
+def _failing(monkeypatch: pytest.MonkeyPatch, error: DeepGymError) -> None:
+    """Make the list of traces, which shows gyms' titles, fail with *error*. Unlike the lists of
+    gyms it takes no lock, so a failure here holds up no test."""
 
     def fail() -> None:
-        raise DeepGymError(error)
+        raise error
 
     monkeypatch.setattr(environments, 'list_environments', fail)
 
 
+@pytest.mark.parametrize('error', [DeepGymError, SandboxError])
 def test_a_failed_request_is_answered_with_the_errors_text_redacted(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: type[DeepGymError],
 ) -> None:
-    _failing(monkeypatch, f'The provider refused api_key={FAKE_KEY}.')
+    _failing(monkeypatch, error(f'The provider refused api_key={FAKE_KEY}.'))
 
     answer = client.get('/api/traces')
 
     shown = f'The provider refused api_key={MARK}.'
     assert (answer.status_code, answer.json()) == (500, {'detail': shown})
-    assert _logged(caplog, app.__name__) == f'GET /api/traces failed: {shown}'
+    assert _logged(caplog, app.__name__) == (f'GET /api/traces failed: {error.__name__}: {shown}')
+
+
+def test_a_registry_that_does_not_read_is_named_in_the_log(
+    client: TestClient, registry_cache: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    file = registry_cache / 'registry.json'
+    file.write_text('')
+
+    told = client.get('/api/traces').json()['detail']
+
+    assert str(file) in told
+    assert _logged(caplog, app.__name__) == f'GET /api/traces failed: DeepGymError: {told}'
 
 
 def test_an_error_that_holds_half_a_character_is_answered_too(
@@ -159,7 +175,7 @@ def test_an_error_that_holds_half_a_character_is_answered_too(
     # A path does where a folder's name is not UTF-8. Compared as bytes, and not logged: a
     # report that holds one can't be sent by a pytest-xdist worker, which it would end.
     monkeypatch.setattr(app.logger, 'disabled', True)
-    _failing(monkeypatch, 'a/\udcff/registry.json')
+    _failing(monkeypatch, DeepGymError('a/\udcff/registry.json'))
     safe = TestClient(client.app, headers=client.headers, raise_server_exceptions=False)
 
     assert safe.get('/api/traces').content == b'{"detail":"a/\\udcff/registry.json"}'

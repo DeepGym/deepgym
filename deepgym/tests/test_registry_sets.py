@@ -70,6 +70,53 @@ def test_an_unreadable_registry_beside_a_gyms_files_is_named(registry_cache: Pat
         registry.list_environments()
 
 
+def test_a_registry_that_is_not_utf_8_is_named_as_no_valid_json(registry_cache: Path) -> None:
+    file = registry_cache / 'registry.json'
+    file.write_bytes('[{"id": "café", "path": "bench/café"}]'.encode('latin-1'))
+
+    with pytest.raises(DeepGymError, match=f"{file} is not valid JSON: 'utf-8' codec can't decode"):
+        registry.list_environments()
+
+
+def test_a_registry_that_vanishes_before_it_is_read_takes_its_gyms_with_it(
+    registry_cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As `deepgym register --remove` in a second process deletes one between the two.
+    library = registry.list_environments()
+    benchmark(registry_cache, 'bench', 1)
+    file, read = registry_cache / 'bench' / 'registry.json', Path.read_text
+
+    def vanishing(path: Path, **kwargs: str) -> str:
+        if path == file:
+            path.unlink()
+        return read(path, **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', vanishing)
+
+    assert registry.list_environments() == library
+
+
+def test_an_entry_is_of_the_benchmark_it_names_or_its_folders(registry_cache: Path) -> None:
+    named = {'id': 'a', 'path': 'Bench/a', 'benchmark': 'Other'}
+    (registry_cache / 'Bench').mkdir()
+    file = registry_cache / 'Bench' / 'registry.json'
+    file.write_text(json.dumps([named, 7, {'id': 'b', 'path': 'Bench/b'}]))  # 7 is no entry
+
+    listed = registry.list_environments()[-2:]
+
+    assert listed == [named, {'id': 'b', 'path': 'Bench/b', 'benchmark': 'bench'}]
+
+
+def test_a_registry_that_does_not_read_hides_no_other(registry_cache: Path) -> None:
+    for name in ('bench', 'zeta'):
+        benchmark(registry_cache, name, 1)
+    (registry_cache / 'bench' / 'registry.json').write_text('')
+    names = ['bench/task_0', 'zeta/task_0', 'coin_change']
+
+    assert registry.entries_among(names).keys() == {'zeta/task_0', 'coin_change'}
+    assert registry.examples_among(names) == {'coin_change'}
+
+
 def test_json_that_is_no_registry_is_named_where_no_gyms_files_are(registry_cache: Path) -> None:
     file = registry_cache / 'bench' / 'registry.json'
     file.parent.mkdir()

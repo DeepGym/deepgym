@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import importlib.resources
 import json
@@ -61,15 +62,18 @@ def _get_cache_dir() -> Path:
     return cache
 
 
-def _cached_registries(root: Path) -> dict[Path, list[dict]]:
-    """The entries of each registry.json in the DeepGym folder *root*, by its path: *root*'s
-    own first, then in path order."""
-    found: dict[Path, list[dict]] = {}
-    for folder in _searched_folders(str(root)):
-        path = Path(folder, 'registry.json')
-        if os.path.isfile(path):  # not a folder of that name, nor a link that leads nowhere
-            found[path] = _registry_entries(path)
-    return dict(sorted(found.items(), key=lambda item: (item[0].parent != root, item[0])))
+def _registry_files() -> list[Path]:
+    """Every registry.json: the library's, then the DeepGym folder's own, then those below it in
+    path order."""
+    library, root = _get_builtin_envs_path(), _get_cache_dir()
+    cached = [Path(folder, 'registry.json') for folder in _searched_folders(str(root))]
+    files = [
+        library / 'registry.json',
+        *sorted(library.glob('*/registry.json')),
+        *sorted(cached, key=lambda path: (path.parent != root, path)),
+    ]
+    # Not a folder of that name, nor a link that leads nowhere.
+    return [path for path in files if os.path.isfile(path)]
 
 
 def _searched_folders(folder: str) -> Iterator[str]:
@@ -114,15 +118,22 @@ def _has_path(entry: dict) -> bool:
     return isinstance(path := entry.get('path'), str) and path != ''
 
 
-def _registry_entries(path: Path) -> list[dict]:
-    """The entries of the registry.json at *path*.
+def _listed(path: Path) -> list[dict]:
+    """The entries of the registry.json at *path*, as written: in a list, or in one under
+    ``environments``. None when there is no such file, or none any more: its gyms went with it.
 
     Raises:
         DeepGymError: If it does not read. A person sees the text as it is, on a page or in a
             terminal: it names the file, what is wrong with it and what to do.
     """
     try:
-        return _normalize_registry_entries(read_json(path.read_text(encoding='utf-8')), path)
+        data = read_json(path.read_text(encoding='utf-8'))
+        listed = data.get('environments') if isinstance(data, dict) else data
+        if not isinstance(listed, list):
+            raise KeyError('environments')
+        return [entry for entry in listed if isinstance(entry, dict)]
+    except FileNotFoundError:
+        return []
     except (OSError, ValueError, KeyError) as exc:
         match exc:
             case OSError():
@@ -132,35 +143,20 @@ def _registry_entries(path: Path) -> list[dict]:
             case _:
                 why = f'is not valid JSON: {exc}'
         raise DeepGymError(
-            f'The registry {path} {why}. This works again once you repair the file, or move it '
-            'out of the DeepGym folder and do without its gyms.'
+            f'The registry {path} {why}. Repair it, or move it out of the DeepGym folder and '
+            'register its gyms again, then reload the page or rerun the command.'
         ) from exc
 
 
-def _normalize_registry_entries(data: object, registry_path: Path) -> list[dict]:
-    """Normalize builtin and imported registry formats to one entry list."""
-    if isinstance(data, dict):
-        entries = data.get('environments')
-    elif isinstance(data, list):
-        entries = data
-    else:
-        entries = None
-
-    if not isinstance(entries, list):
-        raise KeyError('environments')
-
-    normalized: list[dict] = []
-    inferred_benchmark = (
-        registry_path.parent.name if registry_path.parent != _get_cache_dir() else None
-    )
-    for raw_entry in entries:
-        if not isinstance(raw_entry, dict):
-            continue
-        entry = dict(raw_entry)
-        if inferred_benchmark is not None:
-            entry.setdefault('benchmark', inferred_benchmark.lower())
-        normalized.append(entry)
-    return normalized
+def _registry_entries(path: Path) -> list[dict]:
+    """The entries of the registry.json at *path* (see :func:`_listed`). One that names no
+    benchmark is of the one its folder is named after, but in the DeepGym folder's own registry."""
+    entries = _listed(path)
+    if path.parent != _get_cache_dir():
+        benchmark = path.parent.name.lower()
+        for entry in entries:
+            entry.setdefault('benchmark', benchmark)
+    return entries
 
 
 def _read_registry() -> list[dict]:
@@ -172,13 +168,10 @@ def _read_registry() -> list[dict]:
     Raises:
         DeepGymError: If registry.json cannot be read or parsed.
     """
-    library = _get_builtin_envs_path()
-    shipped = [library / 'registry.json', *sorted(library.glob('*/registry.json'))]
-    registries = {path: _registry_entries(path) for path in shipped if path.exists()}
-    registries |= _cached_registries(_get_cache_dir())
-    if not registries:
+    files = _registry_files()
+    if not files:
         raise DeepGymError('Registry not found. Checked built-in package and cache dir.')
-    return [entry for entries in registries.values() for entry in entries]
+    return [entry for path in files for entry in _registry_entries(path)]
 
 
 def list_environments() -> list[dict]:
@@ -984,12 +977,13 @@ def registered_entry(name: str) -> dict | None:
 
 
 def _readable_registry() -> list[dict]:
-    """The registry entries, or none when a registry file can't be read: a name is then found
-    by its folder alone."""
-    try:
-        return _read_registry()
-    except Exception:
-        return []
+    """The registry entries but those of a registry.json that does not read: a gym of that one is
+    found by its folder alone."""
+    entries: list[dict] = []
+    for path in _registry_files():
+        with contextlib.suppress(DeepGymError):
+            entries += _registry_entries(path)
+    return entries
 
 
 def _resolve(name: str, registry: _Registry | None = None) -> tuple[Path, dict | None] | None:
@@ -1146,6 +1140,8 @@ def register_benchmark(
             name isn't one either (an id :func:`unregister_environment` could not take);
             if two folders have one name; or if that folder in the cache holds anything but
             links and a registry.json (another benchmark, say). Nothing is changed then.
+        DeepGymError: With *replace* false, if the registry.json there does not read; it is
+            named, and nothing is changed.
     """
     root = _benchmark_root(name)
     folders = [env_dir.resolve() for env_dir in env_dirs]
@@ -1159,7 +1155,7 @@ def register_benchmark(
     each = metadata if isinstance(metadata, Sequence) else [metadata] * len(folders)
     root.mkdir(exist_ok=True)
     registry = root / 'registry.json'
-    entries = [] if replace else [e for e in _linked_entries(registry) if e['id'] not in added]
+    entries = [] if replace else [e for e in _listed(registry) if e['id'] not in added]
     kept = {entry['id'] for entry in entries}
     for link in root.iterdir():
         if link.is_symlink() and link.name not in kept:
@@ -1178,6 +1174,8 @@ def unregister_environment(env_id: str) -> None:
 
     Raises:
         ValueError: If no benchmark links an environment by that id.
+        DeepGymError: If the benchmark's registry.json does not read; it is named, and nothing
+            is changed.
     """
     name, _, folder = env_id.partition('/')
     root = _get_cache_dir() / name
@@ -1185,8 +1183,8 @@ def unregister_environment(env_id: str) -> None:
     linked = _plain(name) and _plain(folder) and (root / folder).is_symlink()
     if not linked or not registry.is_file():
         raise ValueError(f'No environment {env_id!r} was registered. deepgym list shows the ids.')
+    entries = [entry for entry in _listed(registry) if entry['id'] != folder]
     (root / folder).unlink()
-    entries = [entry for entry in _linked_entries(registry) if entry['id'] != folder]
     if entries:
         _write_benchmark(registry, entries)
     else:
@@ -1213,15 +1211,6 @@ def _benchmark_root(name: str) -> Path:
 def _plain(name: str) -> bool:
     """Whether *name* is a folder name and no more: no separator, not `.` or `..`."""
     return re.fullmatch(r'[\w.-]+', name) is not None and name not in ('.', '..')
-
-
-def _linked_entries(registry: Path) -> list[dict]:
-    """The entries of a benchmark's *registry*; none before it is written."""
-    return (
-        read_json(registry.read_text(encoding='utf-8'))['environments']
-        if registry.is_file()
-        else []
-    )
 
 
 def _write_benchmark(registry: Path, entries: list[dict]) -> None:

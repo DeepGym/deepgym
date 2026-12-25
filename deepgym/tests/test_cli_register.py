@@ -1,5 +1,6 @@
 """``deepgym register``: gym folders listed in DeepGym under a benchmark, and taken out."""
 
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -204,11 +205,36 @@ def test_a_registry_json_nested_too_deep_cannot_be_listed(registry_cache: Path) 
         registry.list_environments()
 
 
-def test_adding_to_a_benchmark_whose_registry_json_is_nested_too_deep_is_refused(
-    tmp_path: Path, registry_cache: Path
+@pytest.mark.parametrize('command', ['add', 'remove'])
+@pytest.mark.parametrize('written', ['', TOO_DEEP, '{}'], ids=['empty', 'too_deep', 'no_list'])
+def test_a_set_whose_registry_does_not_read_is_named_and_left_as_it_is(
+    tmp_path: Path,
+    registry_cache: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    written: str,
 ) -> None:
-    (registry_cache / 'local').mkdir()
-    (registry_cache / 'local' / 'registry.json').write_text(TOO_DEEP)
+    _register(monkeypatch, _gym(tmp_path / 'first'))
+    file = registry_cache / 'local' / 'registry.json'
+    file.write_text(written)
+    args = ['--remove', 'local/first'] if command == 'remove' else [_gym(tmp_path / 'second')]
 
-    with pytest.raises(ValueError, match='nested too deep to read'):
-        registry.register_benchmark('local', [_gym(tmp_path / 'first')], {}, replace=False)
+    with pytest.raises(SystemExit) as exit_info:
+        _register(monkeypatch, *args)
+
+    assert exit_info.value.code == 1
+    assert capsys.readouterr().err.startswith(f'Error: The registry {file} ')
+    assert [link.name for link in file.parent.iterdir() if link.is_symlink()] == ['first']
+    assert file.read_text() == written
+
+
+def test_registering_again_writes_the_entries_there_as_they_were(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry_cache: Path
+) -> None:
+    _register(monkeypatch, _gym(tmp_path / 'first'))
+    file = registry_cache / 'local' / 'registry.json'
+    first = json.loads(file.read_text())['environments']
+    _register(monkeypatch, _gym(tmp_path / 'second'))
+
+    assert json.loads(file.read_text())['environments'][:1] == first

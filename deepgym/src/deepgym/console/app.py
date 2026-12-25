@@ -225,10 +225,11 @@ def _check_ui_dir(static_dir: Path) -> None:
 
 
 async def _deepgym_error(request: Request, exc: DeepGymError) -> Response:
-    """Answer a request that *exc* ended with its text, redacted, as the ``detail`` a page shows,
-    and log it: such an error is worded for the user, as a registry.json that does not read."""
-    detail = redact_error(str(exc))
-    logger.error('%s %s failed: %s', request.method, request.url.path, detail)
+    """Answer a request that *exc* ended with its text, redacted, as the ``detail`` a page shows:
+    such an error is worded for the user, as a registry.json that does not read. The log gets the
+    same line, with the error's class."""
+    detail, kind = redact_error(str(exc)), type(exc).__name__
+    logger.error('%s %s failed: %s: %s', request.method, request.url.path, kind, detail)
     return Response(ascii_json({'detail': detail}), status_code=500, media_type='application/json')
 
 

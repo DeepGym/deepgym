@@ -36,6 +36,7 @@ PAGES = {
     'qa_report': ('/api/qa?environment=todo_list',),
     'runs': ('/api/attempts',),
     'traces': ('/api/traces',),
+    'trace': ('/api/traces/todo_list',),
 }
 """What each page asks for that needs the registry."""
 
@@ -201,15 +202,16 @@ def unread(request: pytest.FixtureRequest, cache: Path) -> tuple[Path, str]:
         file.chmod(0)
         why = "can't be read: Permission denied"
     return file, (
-        f'The registry {file} {why}. This works again once you repair the file, or move it out '
-        'of the DeepGym folder and do without its gyms.'
+        f'The registry {file} {why}. Repair it, or move it out of the DeepGym folder and '
+        'register its gyms again, then reload the page or rerun the command.'
     )
 
 
 @pytest.mark.parametrize('asked', PAGES.values(), ids=PAGES)
 def test_a_page_is_told_which_registry_does_not_read_and_what_to_do(
-    client: TestClient, unread: tuple[Path, str], asked: tuple[str, ...]
+    client: TestClient, unread: tuple[Path, str], tmp_path: Path, asked: tuple[str, ...]
 ) -> None:
+    _traced(tmp_path, 'todo_list')
     for path in asked:
         with _leaves_the_lock_free():
             answer = client.get(path)
@@ -221,6 +223,7 @@ def test_every_page_works_again_once_the_registry_is(
     client: TestClient, unread: tuple[Path, str], tmp_path: Path, way: str
 ) -> None:
     file, _ = unread
+    _traced(tmp_path, 'todo_list')
     asked = {path for paths in PAGES.values() for path in paths}
     for path in asked:
         with _leaves_the_lock_free():
@@ -232,13 +235,19 @@ def test_every_page_works_again_once_the_registry_is(
     assert {path: client.get(path).status_code for path in asked} == dict.fromkeys(asked, 200)
 
 
-def test_a_list_that_needs_no_registry_answers_without_one(
-    client: TestClient, unread: tuple[Path, str]
+def test_the_counts_leave_out_the_examples_while_a_registry_does_not_read(
+    client: TestClient, unread: tuple[Path, str], tmp_path: Path
 ) -> None:
-    # They only leave out what stands for a gym.
-    others = ('/api/unregistered', '/api/runs', '/api/runs/stats', '/api/runs/groups')
+    for name in ('coin_change', 'todo_list', 'bench/task_0'):
+        _judged(tmp_path / 'console.db', name, 1)
 
-    assert {path: client.get(path).status_code for path in others} == dict.fromkeys(others, 200)
+    listed = {run['environment'] for run in client.get('/api/runs').json()['runs']}
+    groups = client.get('/api/runs/groups').json()['groups']
+
+    assert (_runs_shown(client), listed) == (2, {'todo_list', 'bench/task_0'})
+    assert sorted(group['environments'] for group in groups) == [['bench/task_0'], ['todo_list']]
+    # Only a gym of the registry that does not read is unknown.
+    assert client.get('/api/unregistered').json() == ['bench/task_0']
 
 
 def test_the_lists_a_page_asks_for_at_once_are_worked_out_one_at_a_time(

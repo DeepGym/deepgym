@@ -8,6 +8,7 @@ import { coverageRows } from '@/components/qa/coverage';
 import { ErrorTypes, ScoreDistribution } from '@/components/runs/run-stats';
 import { Card } from '@/components/ui/card';
 import { Loading } from '@/components/ui/loading';
+import { LoadError } from '@/components/ui/not-loaded';
 import { Notice } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
 import { RangeControl, type StatsWindow } from '@/components/ui/range-control';
@@ -63,6 +64,9 @@ export function OverviewPage() {
     coverageRows(environments.data, unregistered.data, qa.data);
   const reports = gyms?.flatMap((row) => (row.report ? [row.report] : []));
   const gymsError = qa.error ?? environments.error ?? unregistered.error;
+  // A list that loaded stays when a refresh fails, and one line above the cards says why. A card
+  // says it itself only while it has loaded nothing.
+  const refreshError = (traces.data && traces.error) ?? (gyms && gymsError);
 
   const emptyDefault = chosen === null && recent.data?.current.runs === 0;
   const period: StatsWindow = chosen ?? (emptyDefault && ever.data?.current.runs ? 'all' : DEFAULT_RANGE);
@@ -72,7 +76,12 @@ export function OverviewPage() {
   const failed = Boolean(statsError ?? gymsError ?? traces.error);
   const noRuns = ever.data?.current.runs === 0;
   const isNew = loaded && noRuns && qa.data?.length === 0 && traces.data?.total === 0;
-  const environmentList = <EnvironmentList environments={environments.data} error={environments.error} />;
+  const environmentList = (
+    <EnvironmentList
+      environments={environments.data}
+      error={environments.data ? undefined : environments.error}
+    />
+  );
   // A phone's top bar has room for the one button, so there the period is the first row of the page.
   const phone = usePhone();
   const range = !noRuns && (
@@ -93,6 +102,7 @@ export function OverviewPage() {
           </>
         }
       />
+      <LoadError what="the overview" error={refreshError} stale className="mb-3" />
       {isNew ? (
         <div className="@container flex flex-col gap-3">
           <GymSteps />
@@ -108,8 +118,8 @@ export function OverviewPage() {
           {statsError && <Notice tone="error">Could not load run totals: {statsError}</Notice>}
           <OverviewStats stats={stats} gyms={gyms} />
           <div className="grid grid-cols-1 gap-3 @min-[66rem]:grid-cols-[minmax(0,1fr)_24rem]">
-            <RecentTraces page={traces.data} error={traces.error} />
-            <QAGateCard reports={reports} error={gymsError} />
+            <RecentTraces page={traces.data} error={traces.data ? undefined : traces.error} />
+            <QAGateCard reports={reports} error={gyms ? undefined : gymsError} />
           </div>
           {/* How the period's runs scored and broke, beside each other where both fit. */}
           {stats && !noRuns && (

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
+import { act } from 'react';
 import type { EnvironmentSummary, QAReport, RunStats, TracePage, TraceRow } from '@/lib/types';
 import {
   alerts,
@@ -75,19 +76,20 @@ const unreadable = () => Response.json({ detail: 'registry unreadable' }, { stat
 
 /**
  * An install with no console run: its QA reports, traces and listed gyms, and the gyms its traces
- * name that the registry does not hold; either list may fail, and the second may be held unanswered.
+ * name that the registry does not hold; each list may fail, and the last may be held unanswered.
  */
 function serve(
-  qa: QAReport[],
-  traces: TraceRow[],
+  qa: QAReport[] | 'fails',
+  traces: TraceRow[] | 'fails',
   environments: EnvironmentSummary[] | 'fails',
   unregistered: string[] | 'fails' | 'held' = [],
 ) {
   return fakeFetch((url) => {
     if (url.startsWith('/api/runs/stats')) return Response.json(NOTHING);
     if (url === '/api/runs') return Response.json({ runs: [], total: 0 });
-    if (url === '/api/qa') return Response.json(qa);
-    if (url.startsWith('/api/traces?') || url === '/api/trace-files') return Response.json(page(traces));
+    if (url === '/api/qa') return qa === 'fails' ? unreadable() : Response.json(qa);
+    if (url.startsWith('/api/traces?') || url === '/api/trace-files')
+      return traces === 'fails' ? unreadable() : Response.json(page(traces));
     if (url === '/api/unregistered') {
       if (unregistered === 'held') return undefined;
       return unregistered === 'fails' ? unreadable() : Response.json(unregistered);
@@ -205,5 +207,73 @@ test.each(FAILING)(
 
     expect(loading()).toBe(false);
     expect(alerts()).toContain('Could not load QA reportsregistry unreadable');
+    expect(pageText()).not.toContain('Could not refresh');
+  },
+);
+
+/** Open the Overview of `install`, on timers that `refresh` moves. */
+async function open(install: Parameters<typeof serve>) {
+  jest.useFakeTimers();
+  serve(...install);
+  await render(<OverviewPage />);
+  await settle();
+}
+
+/** Every list is asked for again, and answers as `install` has it now. */
+async function refresh(install: Parameters<typeof serve>) {
+  serve(...install);
+  await act(async () => jest.advanceTimersByTime(15_000));
+  await settle();
+}
+
+const NOT_REFRESHED =
+  'Could not refresh the overview, so the page shows what loaded last: registry unreadable';
+
+test('an open Overview keeps what it shows when a registry file breaks, and says why until it is repaired', async () => {
+  await open(MINE);
+  const before = pageText();
+  expect(alerts()).toEqual([]);
+
+  // The gyms not registered still load, now with the broken file's: local/word_count by its folder.
+  await refresh(['fails', 'fails', 'fails', ['ledger_gym', 'notes_gym', 'word_count']]);
+  expect(alerts()).toEqual([NOT_REFRESHED]);
+  expect(pageText()).toBe(before.replace('New run', `New run${NOT_REFRESHED}`));
+
+  await refresh(MINE);
+  expect(pageText()).toBe(before);
+});
+
+/** The lists of `serve`, each by its place there. */
+const LISTS: [string, number][] = [
+  ['the QA reports', 0],
+  ['the traces', 1],
+  ['the environments', 2],
+  ['the gyms not registered', 3],
+];
+
+test.each(LISTS)('an open Overview says so when %s alone do not load again', async (_, at) => {
+  await open(MINE);
+  await refresh(MINE.with(at, 'fails') as Parameters<typeof serve>);
+
+  expect(alerts()).toEqual([NOT_REFRESHED]);
+});
+
+/** Installs with one list empty, and what the Overview says in its place. */
+const EMPTY: [string, Parameters<typeof serve>][] = [
+  ['No QA reports yet', [[], [row('t1')], []]],
+  ['No traces yet', [REPORTS, [], [env('local/word_count')]]],
+  ['No environments yet', [[], [], []]],
+];
+
+test.each(EMPTY)(
+  'an open Overview that says %s goes on so, and says why it is not refreshed once',
+  async (none, install) => {
+    await open(install);
+    expect(pageText()).toContain(none);
+
+    await refresh(['fails', 'fails', 'fails']);
+    expect(pageText()).toContain(none);
+    expect(alerts()).toEqual([NOT_REFRESHED]);
+    expect(pageText().split('registry unreadable')).toHaveLength(2);
   },
 );

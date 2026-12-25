@@ -16,6 +16,8 @@ import json
 import textwrap
 from pathlib import Path
 
+from deepgym.registry import write_registry
+
 
 # Runs inside the isolated solution process: loads the solution, runs the
 # BigCodeBench unittest code against it, prints one result line signed with the
@@ -528,9 +530,7 @@ def main():
             print(f"  SKIP {task_id}: {e}")
 
     # registry.json
-    (output_dir / "registry.json").write_text(
-        json.dumps(registry, indent=2) + "\n", encoding="utf-8"
-    )
+    write_registry(output_dir / "registry.json", registry)
 
     print(f"\nGenerated {len(registry)} BigCodeBench environments in {output_dir}")
     if skipped:

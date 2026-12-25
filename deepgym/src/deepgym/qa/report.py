@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import os
-import tempfile
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,6 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from deepgym.file_writing import write_atomically
 from deepgym.traces.redacted import redact_error
 
 QAStatus = Literal['pass', 'fail', 'inconclusive', 'skip']
@@ -201,38 +200,6 @@ class QAReport(BaseModel):
         return [check.name for check in self.checks if check.status == 'skip']
 
 
-def write_atomically(path: Path, text: str, *, exclusive: bool = False) -> None:
-    """Write *text* to *path* so readers see the old file or the whole new one, never half.
-
-    The text goes to a temporary file in the same directory, flushed to disk, then
-    takes *path*'s place in one step. With *exclusive*, an existing *path* is never
-    replaced.
-
-    Raises:
-        FileExistsError: If *exclusive* and *path* already exists.
-    """
-    with tempfile.NamedTemporaryFile(
-        'w', dir=path.parent, prefix=f'.{path.name}.', delete=False, encoding='utf-8'
-    ) as handle:
-        temporary = Path(handle.name)
-        try:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        except BaseException:
-            handle.close()
-            temporary.unlink()
-            raise
-    try:
-        if exclusive:
-            os.link(temporary, path)  # fails if path exists, and is atomic when it doesn't
-        else:
-            os.replace(temporary, path)
-    finally:
-        with contextlib.suppress(FileNotFoundError):
-            temporary.unlink()
-
-
 QA_DIR_ENV = 'DEEPGYM_QA_DIR'
 """The environment variable that names the directory QA reports live in."""
 
@@ -248,8 +215,8 @@ def write_report(report: QAReport) -> Path:
     Slashes in the environment name become underscores in the file name. A report with a
     ``folder`` adds the first 12 hex digits of that path's sha256, so a folder's report
     never replaces that of a registered environment, or of another folder, of the same
-    name. The write is atomic (see :func:`write_atomically`): a crash or a concurrent
-    writer never leaves a truncated report.
+    name. The write is atomic (see :func:`~deepgym.file_writing.write_atomically`): a crash
+    or a concurrent writer never leaves a truncated report.
 
     Returns:
         Path of the written file.

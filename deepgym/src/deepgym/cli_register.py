@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 from pathlib import Path
 
 from deepgym.registry import (
     ENTRY_FIELDS,
     load_environment_dir,
     register_benchmark,
+    unlisted_folders,
     unregister_environment,
 )
 
@@ -47,3 +49,6 @@ def run(args: argparse.Namespace) -> None:
     register_benchmark(args.benchmark, folders, fields, replace=False)
     for folder in folders:
         print(f'Registered {args.benchmark}/{folder.name}')
+    if unlisted := unlisted_folders(args.benchmark):
+        print(f'{args.benchmark} also links gyms that are not listed. To list them again:')
+        print(shlex.join(['deepgym', 'register', '--as', args.benchmark, *map(str, unlisted)]))

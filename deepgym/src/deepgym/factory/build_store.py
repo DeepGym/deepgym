@@ -33,8 +33,9 @@ from uuid import uuid4
 from pydantic import ConfigDict, JsonValue, TypeAdapter
 
 from deepgym.factory.build_record import BUILD_ID_PATTERN, BuildRecord
+from deepgym.file_writing import take_lock, write_atomically
 from deepgym.json_reading import read_json
-from deepgym.qa.report import QAReport, write_atomically
+from deepgym.qa.report import QAReport
 from deepgym.redaction import Scrub
 
 logger = logging.getLogger(__name__)
@@ -103,10 +104,7 @@ def _hold(path: Path) -> int:
         FileExistsError: If *path* exists: another build has its id.
     """
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    if os.name == 'posix':  # Elsewhere a build ends at its launch (see run_cli), record written.
-        import fcntl
-
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    take_lock(fd)  # Windows has none: a build ends at its launch there (run_cli), record written.
     return fd
 
 

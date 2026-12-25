@@ -44,6 +44,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
 
+from deepgym.registry import write_registry
+
 _OSWORLD_REPO = 'xlang-ai/OSWorld'
 _TASK_URL = f'https://raw.githubusercontent.com/{_OSWORLD_REPO}/main/evaluation_examples/examples'
 _TASK_API_URL = (
@@ -629,9 +631,7 @@ def main() -> None:
             encoding='utf-8',
         )
 
-    (output_dir / 'registry.json').write_text(
-        json.dumps(entries, indent=2, ensure_ascii=False) + '\n', encoding='utf-8'
-    )
+    write_registry(output_dir / 'registry.json', entries)
     (output_dir / 'LICENSE').write_bytes(
         download_first(_LICENSE_URLS, accept='application/vnd.github.raw')
     )

@@ -203,7 +203,7 @@ def unread(request: pytest.FixtureRequest, cache: Path) -> tuple[Path, str]:
         why = "can't be read: Permission denied"
     return file, (
         f'The registry {file} {why}. Repair it, or move it out of the DeepGym folder and '
-        'register its gyms again, then reload the page or rerun the command.'
+        'register or import its gyms again, then reload the page or rerun the command.'
     )
 
 

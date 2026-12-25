@@ -19,8 +19,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from deepgym import __version__
 from deepgym.exceptions import DeepGymError
 from deepgym.factory.approval import read_approval
+from deepgym.file_writing import write_atomically
 from deepgym.harbor.export import export_environment
-from deepgym.qa.report import QAStatus, write_atomically
+from deepgym.qa.report import QAStatus
 from deepgym.registry import (
     entry_label,
     environment_dir,

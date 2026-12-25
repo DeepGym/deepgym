@@ -33,10 +33,10 @@ from deepgym.console.run_store import RunStore
 from deepgym.console.runner import Runner
 from deepgym.console.schemas import RunDetail, RunSpec, RunSummary, TaskSetCreate
 from deepgym.console.taskset_store import TaskSetStore
+from deepgym.file_writing import write_atomically
 from deepgym.models import Action, Environment, MultiTurnEnvironment
 from deepgym.qa import QAReport, run_qa
 from deepgym.qa.checks import stub_solution
-from deepgym.qa.report import write_atomically
 from deepgym.registry import entry_label, load_environment
 from deepgym.session import LocalBackend, Session
 from deepgym.traces import TRACE_READ_ERRORS, AgentMeta, Trace, TracedSession, load_trace

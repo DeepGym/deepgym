@@ -75,17 +75,21 @@ const loading = () => document.querySelector('[role="status"][aria-label="Loadin
 const unreadable = () => Response.json({ detail: 'registry unreadable' }, { status: 500 });
 
 /**
- * An install with no console run: its QA reports, traces and listed gyms, and the gyms its traces
- * name that the registry does not hold; each list may fail, and the last may be held unanswered.
+ * An install with no console run: its QA reports, traces, listed gyms, gyms its traces name that no
+ * registry holds (these may be held unanswered) and run totals. Each may fail, the totals by address.
  */
 function serve(
   qa: QAReport[] | 'fails',
   traces: TraceRow[] | 'fails',
   environments: EnvironmentSummary[] | 'fails',
   unregistered: string[] | 'fails' | 'held' = [],
+  totals: RunStats | string = NOTHING,
 ) {
   return fakeFetch((url) => {
-    if (url.startsWith('/api/runs/stats')) return Response.json(NOTHING);
+    if (url.startsWith('/api/runs/stats')) {
+      if (totals === 'fails' || totals === url) return unreadable();
+      return Response.json(typeof totals === 'string' ? NOTHING : totals);
+    }
     if (url === '/api/runs') return Response.json({ runs: [], total: 0 });
     if (url === '/api/qa') return qa === 'fails' ? unreadable() : Response.json(qa);
     if (url.startsWith('/api/traces?') || url === '/api/trace-files')
@@ -116,6 +120,7 @@ const MINE: Parameters<typeof serve> = [
   ),
   [env('local/word_count'), env('todo_list')],
   ['ledger_gym', 'notes_gym'],
+  NOTHING,
 ];
 
 /** Your five gyms, by the names the Environments page lists them under. */
@@ -238,24 +243,39 @@ test('an open Overview keeps what it shows when a registry file breaks, and says
   await refresh(['fails', 'fails', 'fails', ['ledger_gym', 'notes_gym', 'word_count']]);
   expect(alerts()).toEqual([NOT_REFRESHED]);
   expect(pageText()).toBe(before.replace('New run', `New run${NOT_REFRESHED}`));
+  // As far above the cards as these are apart.
+  const line = document.querySelector('[role="alert"]');
+  expect(line?.className).toContain('mb-3');
+  expect(line?.nextElementSibling?.className).toContain('gap-3');
 
   await refresh(MINE);
   expect(pageText()).toBe(before);
 });
 
-/** The lists of `serve`, each by its place there. */
-const LISTS: [string, number][] = [
+/** The lists of `serve`, each by its place there and how it fails. */
+const LISTS: [string, number, string?][] = [
   ['the QA reports', 0],
   ['the traces', 1],
   ['the environments', 2],
   ['the gyms not registered', 3],
+  ['the run totals of all time', 4, '/api/runs/stats'],
+  ['the run totals of 7 days', 4, '/api/runs/stats?hours=168'],
 ];
 
-test.each(LISTS)('an open Overview says so when %s alone do not load again', async (_, at) => {
+test.each(LISTS)('an open Overview says so when %s alone do not load again', async (_, at, how = 'fails') => {
   await open(MINE);
-  await refresh(MINE.with(at, 'fails') as Parameters<typeof serve>);
+  await refresh(MINE.with(at, how) as Parameters<typeof serve>);
 
   expect(alerts()).toEqual([NOT_REFRESHED]);
+});
+
+test('run totals that never loaded say so themselves', async () => {
+  serve(...(MINE.with(4, 'fails') as Parameters<typeof serve>));
+  await render(<OverviewPage />);
+  await settle();
+
+  expect(alerts()).toEqual(['Could not load run totals: registry unreadable']);
+  expect(pageText()).toContain('Environment healthCould not load statsregistry unreadable');
 });
 
 /** Installs with one list empty, and what the Overview says in its place. */
@@ -263,15 +283,16 @@ const EMPTY: [string, Parameters<typeof serve>][] = [
   ['No QA reports yet', [[], [row('t1')], []]],
   ['No traces yet', [REPORTS, [], [env('local/word_count')]]],
   ['No environments yet', [[], [], []]],
+  ['No runs in this window', [[], [], [], [], { ...NOTHING, current: { ...NOTHING.current, runs: 3 } }]],
 ];
 
 test.each(EMPTY)(
-  'an open Overview that says %s goes on so, and says why it is not refreshed once',
+  'an open Overview that says %s goes on so when the server stops, and says it is not refreshed once',
   async (none, install) => {
     await open(install);
     expect(pageText()).toContain(none);
 
-    await refresh(['fails', 'fails', 'fails']);
+    await refresh(['fails', 'fails', 'fails', 'fails', 'fails']);
     expect(pageText()).toContain(none);
     expect(alerts()).toEqual([NOT_REFRESHED]);
     expect(pageText().split('registry unreadable')).toHaveLength(2);

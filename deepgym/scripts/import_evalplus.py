@@ -15,6 +15,8 @@ import sys
 import traceback
 from pathlib import Path
 
+from deepgym.registry import write_registry
+
 # Some EvalPlus reference outputs are very large integers (HumanEval/83, /139)
 sys.set_int_max_str_digits(0)
 
@@ -314,9 +316,7 @@ def import_benchmark(name, data, output_dir):
             print(f"  [{name}] {idx + 1}/{len(data)} processed...")
 
     # registry.json
-    (output_dir / "registry.json").write_text(
-        json.dumps(registry, indent=2) + "\n", encoding="utf-8"
-    )
+    write_registry(output_dir / "registry.json", registry)
 
     if errors:
         print(f"  Skipped {len(errors)} tasks with reference errors:")

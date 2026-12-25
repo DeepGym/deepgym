@@ -16,6 +16,8 @@ import json
 import re
 from pathlib import Path
 
+from deepgym.registry import write_registry
+
 # The dataset's revision on HuggingFace, so every import writes the same environments.
 MBPP_REVISION = '4bb6404fdc6cacfda99d4ac4205087b89d32030c'
 
@@ -223,9 +225,7 @@ def main():
         registry.append({**metadata, 'path': f'environments/mbpp/{dir_name}'})
 
     # registry.json
-    (output_dir / 'registry.json').write_text(
-        json.dumps(registry, indent=2) + '\n', encoding='utf-8'
-    )
+    write_registry(output_dir / 'registry.json', registry)
     print(f'Generated {len(registry)} MBPP environments in {output_dir}')
 
 

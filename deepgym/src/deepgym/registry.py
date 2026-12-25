@@ -9,12 +9,14 @@ import json
 import logging
 import os
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+import unicodedata
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from string import Template
 
 from deepgym.computer_use import ComputerUseEnvironment
 from deepgym.exceptions import DeepGymError
+from deepgym.file_writing import take_lock, write_atomically
 from deepgym.folder_links import refuse_link_outside
 from deepgym.json_reading import read_json
 from deepgym.models import (
@@ -144,7 +146,7 @@ def _listed(path: Path) -> list[dict]:
                 why = f'is not valid JSON: {exc}'
         raise DeepGymError(
             f'The registry {path} {why}. Repair it, or move it out of the DeepGym folder and '
-            'register its gyms again, then reload the page or rerun the command.'
+            'register or import its gyms again, then reload the page or rerun the command.'
         ) from exc
 
 
@@ -1130,41 +1132,94 @@ def register_benchmark(
     it is, and then linked, not copied, into ``<cache>/<name>/``, which gets a registry.json
     listing them with *metadata*: one mapping for every folder, or one per folder.
     Registering *name* again replaces its links; with *replace* false these are added to
-    them, each in place of one of the same folder name.
+    them, each in place of one of the same folder name, and no other link goes, listed or
+    not (:func:`unlisted_folders`): it may be all that says where a gym is.
 
     Returns:
         The registry.json path.
 
     Raises:
-        ValueError: If *name* isn't a plain folder name; with *replace* false, if a folder's
-            name isn't one either (an id :func:`unregister_environment` could not take);
-            if two folders have one name; or if that folder in the cache holds anything but
+        ValueError: If *name* isn't a plain folder name; with *replace* false, if a new folder's
+            name isn't one either (an id :func:`unregister_environment` could not take), or
+            differs from one there in letter case alone and the file system ignores that; if
+            two folders have one name; or if that folder in the cache holds anything but
             links and a registry.json (another benchmark, say). Nothing is changed then.
         DeepGymError: With *replace* false, if the registry.json there does not read; it is
             named, and nothing is changed.
+        OSError: If that file can't be written. It stays, and so do the links of all it lists.
     """
-    root = _benchmark_root(name)
     folders = [env_dir.resolve() for env_dir in env_dirs]
-    added = [folder.name for folder in folders]
-    # Only an added folder must be removable by its id; a replaced benchmark (a Harbor
-    # import) is replaced whole, so its task folders keep any name they had.
-    if not replace and (bad := [found for found in added if not _plain(found)]):
-        raise ValueError(f'Folder name {bad[0]!r} has more than letters, digits, _ . and -')
-    if len(set(added)) < len(added):
+    key = _name_key()
+    added = {key(folder.name): folder for folder in folders}
+    if len(added) < len(folders):
         raise ValueError('Two folders have one name; register them under different names')
     each = metadata if isinstance(metadata, Sequence) else [metadata] * len(folders)
-    root.mkdir(exist_ok=True)
-    registry = root / 'registry.json'
-    entries = [] if replace else [e for e in _listed(registry) if e['id'] not in added]
-    kept = {entry['id'] for entry in entries}
-    for link in root.iterdir():
-        if link.is_symlink() and link.name not in kept:
-            link.unlink()
-    for folder, fields in zip(folders, each, strict=True):
-        (root / folder.name).symlink_to(folder, target_is_directory=True)
-        entries.append({'id': folder.name, 'path': f'{name}/{folder.name}', **fields})
-    _write_benchmark(registry, entries)
+    with _one_at_a_time():
+        root = _benchmark_root(name)
+        registry = root / 'registry.json'
+        links = {key(link.name): link for link in root.glob('*') if link.is_symlink()}
+        links.pop(key(registry.name), None)
+        if not replace:
+            _check_added(name, added, links)
+        listed = [] if replace else _listed(registry)
+        entries = [entry for entry in listed if key(str(entry['id'])) not in added]
+        root.mkdir(exist_ok=True)
+        for (at, folder), fields in zip(added.items(), each, strict=True):
+            if at not in links:
+                (root / folder.name).symlink_to(folder, target_is_directory=True)
+            entries.append({'id': folder.name, 'path': f'{name}/{folder.name}', **fields})
+        write_registry(registry, {'environments': entries})
+        # Only now does a link that was there move or go: had the write failed, the old file
+        # would list a gym that has none, or that is another folder's by now.
+        for at, folder in added.items():
+            old = links.pop(at, None)
+            if old and old.readlink() != folder:
+                old.unlink()
+                (root / folder.name).symlink_to(folder, target_is_directory=True)
+        if replace:
+            for old in links.values():
+                old.unlink()
     return registry
+
+
+def _check_added(name: str, added: Mapping[str, Path], links: Mapping[str, Path]) -> None:
+    """Refuse a folder of *added* that benchmark *name*, which has *links*, can't take. Both are
+    by :func:`_name_key`. A replaced benchmark (a Harbor import) is replaced whole, so its task
+    folders keep any name they had, and so does one that is linked already.
+
+    Raises:
+        ValueError: As :func:`register_benchmark` does.
+    """
+    for at, folder in added.items():
+        if at not in links and not _plain(folder.name):  # an added one must be removable by id
+            raise ValueError(
+                f'Folder name {folder.name!r} has more than letters, digits, _ . and -'
+            )
+        if at in links and links[at].name != folder.name:
+            raise ValueError(
+                f'{name} has {links[at].name}, and {folder.name} is the same name to this file '
+                'system; register it under another benchmark'
+            )
+
+
+def _name_key() -> Callable[[str], str]:
+    """What makes two names one in the DeepGym folder: the name itself, or, where the file system
+    ignores letter case and how a letter is composed, as a Mac's mostly does, all but these."""
+    cache = _get_cache_dir()
+    if not cache.with_name(cache.name.upper()).exists():
+        return str
+    return lambda name: unicodedata.normalize('NFD', name).casefold()
+
+
+def unlisted_folders(name: str) -> list[Path]:
+    """The gym folders that benchmark *name* links and its registry.json does not list: their
+    entries went with a file that was moved away, say. Registering them lists them again."""
+    root = _get_cache_dir() / name
+    with _one_at_a_time():
+        listed = {entry['id'] for entry in _listed(root / 'registry.json')}
+        links = [link for link in root.glob('*') if link.name not in listed]  # none if it is gone
+    # os.path's isdir: a gym in a folder the user may not enter is none that can be registered.
+    return sorted(link.resolve() for link in links if os.path.isdir(link))
 
 
 def unregister_environment(env_id: str) -> None:
@@ -1176,24 +1231,44 @@ def unregister_environment(env_id: str) -> None:
         ValueError: If no benchmark links an environment by that id.
         DeepGymError: If the benchmark's registry.json does not read; it is named, and nothing
             is changed.
+        OSError: If that file can't be written; nothing is changed.
     """
     name, _, folder = env_id.partition('/')
     root = _get_cache_dir() / name
     registry = root / 'registry.json'
-    linked = _plain(name) and _plain(folder) and (root / folder).is_symlink()
-    if not linked or not registry.is_file():
-        raise ValueError(f'No environment {env_id!r} was registered. deepgym list shows the ids.')
-    entries = [entry for entry in _listed(registry) if entry['id'] != folder]
-    (root / folder).unlink()
-    if entries:
-        _write_benchmark(registry, entries)
-    else:
-        registry.unlink()
-        root.rmdir()
+    with _one_at_a_time():
+        linked = _plain(name) and _plain(folder) and (root / folder).is_symlink()
+        if not linked or not registry.is_file():
+            raise ValueError(
+                f'No environment {env_id!r} was registered. deepgym list shows the ids.'
+            )
+        entries = [entry for entry in _listed(registry) if entry['id'] != folder]
+        if entries:
+            write_registry(registry, {'environments': entries})
+        else:
+            registry.unlink()
+        (root / folder).unlink()  # only now: a gym the file still lists must keep its link
+        if not any(root.iterdir()):
+            root.rmdir()
+
+
+@contextlib.contextmanager
+def _one_at_a_time() -> Iterator[None]:
+    """Let one command at a time read, change and write a benchmark; another waits here until that
+    one is done, or killed. Nothing slow belongs in here, such as looking at a gym's folder. The
+    lock is on the DeepGym folder: a benchmark's own goes with its last gym, and a command that
+    waited for it would hold a folder that is gone."""
+    with contextlib.ExitStack() as after:
+        with contextlib.suppress(OSError):  # Windows and some network drives can't lock a folder
+            folder = os.open(_get_cache_dir(), os.O_RDONLY)
+            after.callback(os.close, folder)
+            take_lock(folder)
+        yield
 
 
 def _benchmark_root(name: str) -> Path:
-    """Return the cache folder of benchmark *name*, which links and a registry.json alone fill.
+    """Return the cache folder of benchmark *name*, which links and a registry.json alone fill,
+    and what a command killed in :func:`write_registry` left beside it.
 
     Raises:
         ValueError: If *name* isn't a plain folder name, or that folder holds anything else.
@@ -1202,7 +1277,10 @@ def _benchmark_root(name: str) -> Path:
         raise ValueError(f'Benchmark name {name!r} must be a plain folder name')
     root = _get_cache_dir() / name
     if root.is_dir() and any(
-        not path.is_symlink() and path.name != 'registry.json' for path in root.iterdir()
+        not path.is_symlink()
+        and 'registry.json' not in path.name
+        and path.name not in _IGNORED_NAMES
+        for path in root.iterdir()
     ):
         raise ValueError(f'{root} already holds another benchmark; pick another name')
     return root
@@ -1213,8 +1291,21 @@ def _plain(name: str) -> bool:
     return re.fullmatch(r'[\w.-]+', name) is not None and name not in ('.', '..')
 
 
-def _write_benchmark(registry: Path, entries: list[dict]) -> None:
-    registry.write_text(json.dumps({'environments': entries}, indent=2) + '\n', encoding='utf-8')
+def write_registry(path: Path, listed: dict[str, list[dict]] | list[dict]) -> None:
+    """Write *listed* as the registry.json at *path*, in one step: a crash or a full disk leaves
+    the file that was there, and no reader sees half of one. A link stays, and the file it leads
+    to is written. A file keeps its mode, and a new one is as readable as its folder.
+
+    Raises:
+        OSError: If it can't be written, as a read-only one. It is left as it was.
+    """
+    target = Path(os.path.realpath(path))
+    if target.exists():
+        with target.open('r+') as old:  # fails for a read-only file, as replacing it would not
+            mode = os.fstat(old.fileno()).st_mode & 0o7777
+    else:
+        mode = target.parent.stat().st_mode & 0o666
+    write_atomically(target, json.dumps(listed, indent=2) + '\n', mode=mode)
 
 
 def download_benchmark(name: str) -> Path:

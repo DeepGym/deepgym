@@ -14,6 +14,8 @@ Also generates environments/humaneval/registry.json indexing all problems.
 import json
 from pathlib import Path
 
+from deepgym.registry import write_registry
+
 
 def generate_verifier(task_id: str, entry_point: str, prompt: str, test_code: str) -> str:
     """Generate a DeepGym-compatible verifier from HumanEval test code.
@@ -130,9 +132,7 @@ def main():
         registry.append({**metadata, 'path': f'environments/humaneval/{task_id}'})
 
     # registry.json
-    (output_dir / 'registry.json').write_text(
-        json.dumps(registry, indent=2) + '\n', encoding='utf-8'
-    )
+    write_registry(output_dir / 'registry.json', registry)
     print(f'Generated {len(registry)} HumanEval environments in {output_dir}')
 
 

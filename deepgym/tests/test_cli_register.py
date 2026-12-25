@@ -1,6 +1,7 @@
 """``deepgym register``: gym folders listed in DeepGym under a benchmark, and taken out."""
 
 import json
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -29,9 +30,9 @@ def _gym(folder: Path) -> Path:
     return shutil.copytree(ENVS_DIR / 'coin_change', folder)
 
 
-def _ids() -> list[str]:
-    """The ids of the environments registered under the default benchmark."""
-    return [e['path'] for e in registry.list_environments() if e.get('benchmark') == 'local']
+def _ids(benchmark: str = 'local') -> list[str]:
+    """The ids of the environments registered under *benchmark*, or the default one."""
+    return [e['path'] for e in registry.list_environments() if e.get('benchmark') == benchmark]
 
 
 def test_a_gym_folder_is_listed_with_its_own_fields_and_loads_by_its_id(
@@ -227,6 +228,53 @@ def test_a_set_whose_registry_does_not_read_is_named_and_left_as_it_is(
     assert capsys.readouterr().err.startswith(f'Error: The registry {file} ')
     assert [link.name for link in file.parent.iterdir() if link.is_symlink()] == ['first']
     assert file.read_text() == written
+
+
+def _linked(benchmark: Path) -> list[str]:
+    return sorted(path.name for path in benchmark.iterdir() if path.is_symlink())
+
+
+@pytest.mark.parametrize('made_by', ['register', 'harbor import'])
+def test_a_set_without_its_registry_keeps_its_links_and_the_command_that_lists_them_is_printed(
+    tmp_path: Path,
+    registry_cache: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    made_by: str,
+) -> None:
+    folders = ['work/ledger', 'work/orders', 'my gyms/stock', 'work/gone']
+    gyms = [_gym(tmp_path / folder) for folder in folders]
+    if made_by == 'register':
+        _register(monkeypatch, '--as', 'books', *gyms)
+    else:
+        register_tasks('books', gyms)
+    # What the error on a registry.json that does not read says: move it out, register again.
+    (registry_cache / 'books' / 'registry.json').rename(tmp_path / 'damaged.json')
+    shutil.rmtree(tmp_path / 'work' / 'gone')  # there is nothing of it left to register
+    capsys.readouterr()
+
+    _register(monkeypatch, '--as', 'books', gyms[0])
+
+    registered, _, command = capsys.readouterr().out.splitlines()
+    assert (registered, _ids('books')) == ('Registered books/ledger', ['books/ledger'])
+    assert _linked(registry_cache / 'books') == ['gone', 'ledger', 'orders', 'stock']
+    words = shlex.split(command)
+    assert words == ['deepgym', 'register', '--as', 'books', str(gyms[2]), str(gyms[1])]
+    _register(monkeypatch, *words[2:])
+    assert sorted(_ids('books')) == ['books/ledger', 'books/orders', 'books/stock']
+    assert len(capsys.readouterr().out.splitlines()) == 2  # and none is left to list
+
+
+def test_the_last_listed_gym_can_be_removed_beside_links_that_are_not_listed(
+    tmp_path: Path, registry_cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _register(monkeypatch, _gym(tmp_path / 'first'))
+    (registry_cache / 'local' / 'registry.json').unlink()
+    _register(monkeypatch, _gym(tmp_path / 'second'))
+
+    _register(monkeypatch, '--remove', 'local/second')
+
+    assert (_ids(), _linked(registry_cache / 'local')) == ([], ['first'])
 
 
 def test_registering_again_writes_the_entries_there_as_they_were(

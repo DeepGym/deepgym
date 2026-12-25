@@ -8,8 +8,9 @@ Hugging Face Hub.
 
 ## Code benchmarks
 
-The import scripts run from a clone of this repo, in the `deepgym/` folder. They need
-`pip install datasets`, and the EvalPlus one `pip install evalplus`:
+The import scripts run from a clone of this repo, in the `deepgym/` folder, with that
+clone's DeepGym installed (`pip install -e .`). They also need `pip install datasets`, and
+the EvalPlus one `pip install evalplus`:
 
 ```bash
 python scripts/import_humaneval.py      # 164 problems
@@ -131,7 +132,7 @@ that creates a symlink or an unusual file mode, scores 0 with
 each with its own Docker image, hidden test patch and test command.
 
 ```bash
-pip install datasets
+pip install -e . datasets          # in the deepgym/ folder of a clone of this repo
 python scripts/import_mimo_rl.py   # writes ~/.deepgym/environments/mimo_code/
 docker pull docker.io/xiaomimimo/mimo-v2.6-rl-oss:format-code-task-001457
 ```
@@ -744,6 +745,7 @@ environments boot the Daytona snapshot `deepgym-osworld-libreoffice`. Create it 
 per Daytona account, then import:
 
 ```bash
+pip install -e .                                    # in the deepgym/ folder of a clone
 python scripts/import_osworld.py --build-snapshot   # needs DAYTONA_API_KEY
 python scripts/import_osworld.py                    # writes ~/.deepgym/environments/osworld/
 deepgym qa --mode daytona ~/.deepgym/environments/osworld/<task id>

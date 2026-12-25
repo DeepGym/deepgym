@@ -26,6 +26,8 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
+from deepgym.registry import write_registry
+
 DATASET_ID = 'XiaomiMiMo/MiMo-V2.6-RL-oss'
 BENCHMARK = 'mimo_code'
 
@@ -107,9 +109,7 @@ def main() -> None:
         Path(hf_hub_download(DATASET_ID, 'image-mapping.jsonl', repo_type='dataset'))
     )
     registry = [build_code_env(row, images, output_dir) for row in rows]
-    (output_dir / 'registry.json').write_text(
-        json.dumps(registry, indent=2) + '\n', encoding='utf-8'
-    )
+    write_registry(output_dir / 'registry.json', registry)
     print(f'Generated {len(registry)} environments in {output_dir}')
     print('Each needs its own image, e.g. docker pull ' + registry[0]['image'])
 

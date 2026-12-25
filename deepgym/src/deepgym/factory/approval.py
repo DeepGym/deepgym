@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from deepgym import __version__
 from deepgym.exceptions import DeepGymError
+from deepgym.file_writing import write_atomically
 from deepgym.json_reading import read_json
 from deepgym.judge import local_runs_root
 from deepgym.qa.report import (
@@ -34,7 +35,6 @@ from deepgym.qa.report import (
     QA_RULES_VERSION,
     QACheck,
     QAReport,
-    write_atomically,
 )
 from deepgym.registry import support_file_paths
 from deepgym.verifier_lint import ADVISORY_NOTE

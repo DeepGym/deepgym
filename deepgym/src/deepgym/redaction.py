@@ -137,7 +137,9 @@ def secret_values(texts: Iterable[str]) -> set[str]:
         text = _ESCAPE.sub(lambda m: _decoded(m[1]) if m[1] else _ESCAPED.get(m[2], m[2]), text)
         found |= {match.group() for match in _TOKEN.finditer(text)}
         found |= {value for match in _CARRIED.finditer(text) for value in match.groups() if value}
-        for name, value in _ASSIGNMENT.findall(text):
+        # A line can end in `\r\n` (Windows, a terminal) or in `\r` alone (a progress bar) too. The
+        # patterns above read the text as it is: a private key's base64 holds its own line ends.
+        for name, value in _ASSIGNMENT.findall(text.replace('\r', '\n')):
             named = _GOES_ON.sub('', name) if _DECIMAL.fullmatch(value) else name
             if MARK in value:
                 found.add(value)

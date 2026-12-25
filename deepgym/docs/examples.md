@@ -47,7 +47,7 @@ Dockerfile) run as environments whose answer is a bash script. Import a dataset,
 gyms as Harbor tasks:
 
 ```bash
-# Validate the first five tasks of a dataset on the Hub
+# List and parse the first five tasks of a dataset on the Hub
 deepgym harbor import harborframework/terminal-bench-2.0 --limit 5
 
 # Export a gym as a Harbor task, then import it back as mine/split_after

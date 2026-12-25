@@ -68,7 +68,7 @@ What looks different:
 - A registry entry whose path starts with `/` is looked for at that path alone. Before, it was also looked for one level down in the DeepGym folder.
 - On macOS with Python 3.12, a gym's folder or a `registry.json` whose name is in another letter case is now found, as with the other Python versions.
 
-## 0.8.15 (2026-12-24)
+## 0.8.15 (2026-12-25)
 
 **Upgrading from 0.8.14.** Programs that read your traces or `RunResult`s need no upgrade: 0.8.15 still writes trace schema 1.7, with no new field or `error_type`. Beyond that:
 

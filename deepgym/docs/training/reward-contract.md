@@ -281,8 +281,7 @@ Beside them sit the judged-only numbers:
 
 The CLI prints both, for example `Pass Rate: 63.00% (judged 70.00%, 10.00% no verdict)`,
 and shows a run without a verdict as `ERROR (<error_type>)` with its cause. The
-[DeepGym UI](../console.md) keeps no score for such a run and shows a "No verdict" count
-with the judged pass rate and score beside the headline ones.
+[DeepGym UI](../console.md) leaves such a run out of its lists, counts and rates.
 
 ## Your own training loop
 

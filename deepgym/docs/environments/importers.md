@@ -344,7 +344,7 @@ zero-reward shortcut coverage.
 
 ### Harbor task settings
 
-`deepgym harbor import` prints, under each valid task, the network and the timeout its
+`deepgym harbor import` prints, under each task that parses, the network and the timeout its
 agent and its verifier get, each marked `set` when task.toml sets it and `default` when
 Harbor's default applies. Warnings follow, one for each key DeepGym ignores and one when
 the agent's network is Harbor's default:

@@ -110,6 +110,13 @@ test('a trace with no result yet reads running: no verdict, no time, no "incompl
   expect(pageText()).not.toContain('crashed');
 });
 
+test('a trace that ended and is never graded, as the session of a build, reads not graded', async () => {
+  await show(detail('session', { ...UNJUDGED, status: 'incomplete', error_type: null }));
+
+  expect(bar()).toMatch(/·not graded·4 steps·[\d.]+m?s/);
+  expect(pageText()).not.toMatch(/running|no verdict|fail/i);
+});
+
 test('the top bar holds no id: the trace id is on its copy button, and the trail leads back to the list', async () => {
   const writeText = fakeClipboard();
 

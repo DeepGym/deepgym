@@ -4,8 +4,9 @@ A run without a verdict failed in DeepGym's pipeline or at a provider: by the re
 contract a failure that is not the policy's gets no verdict. A judged 0 whose error type a
 provider can cause as much as the agent (``AMBIGUOUS_FAULT_ERRORS``) can't be told from one. Every
 list, count, page and detail of the console's routes leaves both out, and a trace still
-running until it is graded; only the trace of a job episode still running opens, so its job
-can be watched live. Nothing is deleted: the database and the trace files keep them, and
+running until it is graded. Two that are not graded open all the same: the trace of a job
+episode still running, so its job can be watched live, and the session of a build, which its
+build's page links to. Nothing is deleted: the database and the trace files keep them, and
 ``deepgym traces scan`` and export read every one.
 """
 

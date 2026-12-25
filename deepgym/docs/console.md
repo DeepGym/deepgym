@@ -374,7 +374,8 @@ Routes:
   k + 1's action, when no action was rejected. It answers 409 for an id the list reports
   in `conflicts`, 422 when only trace files hold it and none reads in full, and 404 when
   no copy of it parses or the list leaves it out. A trace not graded yet opens while a job
-  episode is still written to it, so the job can be watched live.
+  episode is still written to it, so the job can be watched live, and the session of a
+  headless build, which is never graded, opens from the build's page.
 - `POST /api/traces/{trace_id}/qa` runs the per-trace checks (`deepgym.qa.trace_checks`)
   on the merged trace. It and the screenshot route answer 404, 409 and 422 as the detail
   does.

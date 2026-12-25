@@ -93,4 +93,5 @@ for task in report.tasks:
 solves: `pass_at_k(n, c, k)`, `pass_hat_k(n, c, k)` and `task_difficulty(n, c)`.
 
 `GET /api/runs/compare` on the [DeepGym UI](console.md)'s server compares two run groups
-the same way.
+the same way, except that the UI leaves out runs without a verdict: it never counts one in
+`no_verdict`.

@@ -406,15 +406,16 @@ interactive, requires `--unsafe-local-qa`. This runs the agent-written verifier 
 multi-turn actions as your host user, during authoring and in final QA, with
 access to your files and credentials. Use this option only with trusted code.
 
-In headless mode, DeepGym saves the CLI's stdout events as an ungraded authoring
-trace. Open its printed trace ID in the DeepGym UI. Events can contain source
-data and tool output. DeepGym redacts the supplied key, including its base64, hex
-and percent-encoded forms and copies split over lines or strings, and the source
-URL's query and fragment. It also redacts values that look like credentials:
-known token prefixes, URL passwords, private keys, and `.env` or config entries
-with a secret name or a random-looking value. The CLI manages its own history. Interactive sessions use the CLI's normal terminal and
-history. QA reports are also available in the DeepGym UI. Review the provenance and
-grader before approving a gym. [QA controls](qa-gate.md) · [Approvals](approvals.md)
+In headless mode, DeepGym saves the CLI's stdout events as an ungraded authoring trace.
+Open it with "Open session trace" on the build's page in the DeepGym UI; the list of
+traces leaves it out. Events can contain source data and tool output. DeepGym redacts
+the supplied key, including its base64, hex and percent-encoded forms and copies split
+over lines or strings, and the source URL's query and fragment. It also redacts values
+that look like credentials: known token prefixes, URL passwords, private keys, and
+`.env` or config entries with a secret name or a random-looking value. The CLI manages
+its own history. Interactive sessions use the CLI's normal terminal and history. QA
+reports are also available in the DeepGym UI. Review the provenance and grader before
+approving a gym. [QA controls](qa-gate.md) · [Approvals](approvals.md)
 
 ### Other coding CLIs
 

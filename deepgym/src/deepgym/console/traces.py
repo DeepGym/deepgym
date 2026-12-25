@@ -11,11 +11,13 @@ doesn't parse, a broken file) is left out and reported; it never fails the other
 from __future__ import annotations
 
 import binascii
+from pathlib import Path as FilePath
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 
 from deepgym.console.deps import (
+    BuildsDirDep,
     EpisodeStoreDep,
     JobStoreDep,
     LabelStoreDep,
@@ -53,6 +55,7 @@ from deepgym.console.trace_views import (
     sorted_rows,
     with_screenshot_urls,
 )
+from deepgym.factory.build_store import load_builds
 from deepgym.labels import SQLITE_MAX_INT
 from deepgym.qa.trace_checks import TRACE_CHECKS, check_trace
 from deepgym.traces import Trace, load_trace
@@ -166,6 +169,7 @@ def get_trace(
     jobs: JobStoreDep,
     index: TraceIndexDep,
     files: TraceFilesDep,
+    builds: BuildsDirDep,
     screenshots: Literal['inline', 'url'] = 'inline',
 ) -> TraceDetail:
     """Return a whole trace, with its usage and cost totals, its earlier grades, its current
@@ -176,12 +180,12 @@ def get_trace(
 
     Raises:
         HTTPException: 404 if no copy of it reads as a trace or the UI doesn't show it (one
-            not graded yet opens only while a job episode is written to it), 409 if its copies
-            disagree or another trace's id is the same but for case, 422 if its only copy is a
-            trace file that can't be read in full, or that holds another trace by the time it
-            is read.
+            not graded opens only while a job episode is written to it, or as the session of a
+            build), 409 if its copies disagree or another trace's id is the same but for case,
+            422 if its only copy is a trace file that can't be read in full, or that holds
+            another trace by the time it is read.
     """
-    trace, held, sources = _load(trace_id, episodes, index, files, jobs)
+    trace, held, sources = _load(trace_id, episodes, index, files, jobs, builds)
     if screenshots == 'url':
         trace = with_screenshot_urls(
             trace,
@@ -219,10 +223,11 @@ def get_trace_screenshot(
     traces: TraceIndexDep,
     files: TraceFilesDep,
     jobs: JobStoreDep,
+    builds: BuildsDirDep,
 ) -> Response:
     """Return the PNG at *index*: 0 for the initial observation, else what that step produced.
     A browser may keep it (``SCREENSHOT_HEADERS``): a step's screenshot never changes."""
-    trace, _, _ = _load(trace_id, episodes, traces, files, jobs)
+    trace, _, _ = _load(trace_id, episodes, traces, files, jobs, builds)
     try:
         png = screenshot(trace, index)
     except binascii.Error as exc:
@@ -242,9 +247,10 @@ def run_trace_qa(
     traces: TraceIndexDep,
     files: TraceFilesDep,
     jobs: JobStoreDep,
+    builds: BuildsDirDep,
 ) -> TraceQA:
     """Run every trace check (deepgym.qa.trace_checks) on one trace and return what they found."""
-    trace, _, _ = _load(trace_id, episodes, traces, files, jobs)
+    trace, _, _ = _load(trace_id, episodes, traces, files, jobs, builds)
     return TraceQA(trace_id=trace_id, checks=list(TRACE_CHECKS), findings=check_trace(trace))
 
 
@@ -254,7 +260,12 @@ def _titles(episodes: EpisodeStore, held: HeldTraces) -> Titles:
 
 
 def _load(
-    trace_id: str, episodes: EpisodeStore, index: TraceIndex, files: TraceFiles, jobs: JobStore
+    trace_id: str,
+    episodes: EpisodeStore,
+    index: TraceIndex,
+    files: TraceFiles,
+    jobs: JobStore,
+    builds: FilePath,
 ) -> tuple[Trace, HeldTraces, list[TraceSource]]:
     """Read *trace_id* from the console database and the traces directory, merged into one
     as the list merges them (:func:`~deepgym.console.trace_source.merge_sources`).
@@ -283,8 +294,15 @@ def _load(
             detail=f'Trace {trace_id} not found{unreadable if held.unreadable else ""}',
         )
     result = traces[trace_id].result
-    # Not graded yet, the trace a job episode is written to is watched live from its job.
-    if not ui_shows_result(result) and not (result is None and jobs.writing(trace_id)):
+    # Not graded yet, the trace a job episode is written to is watched live from its job. The
+    # session of a build is never graded: its build's page links to it.
+    if not ui_shows_result(result) and not (
+        result is None
+        and (
+            jobs.writing(trace_id)
+            or any(build.trace_id == trace_id for build in load_builds(builds))
+        )
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f'Trace {trace_id} not found'
         )

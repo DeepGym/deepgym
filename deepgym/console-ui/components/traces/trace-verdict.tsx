@@ -1,3 +1,4 @@
+import { Badge } from '@/components/affect/badge-clean';
 import { JudgedScore, StatusBadge, VerdictBadge } from '@/components/ui/status-badge';
 import type { Grade, TraceDetail } from '@/lib/types';
 
@@ -8,10 +9,13 @@ export function TraceVerdictBadge({ trace }: { trace: Pick<Grade, 'has_verdict' 
 
 /**
  * How a trace's own page says it went: its verdict badge, then its score, as in "pass 1.00". One
- * with no result yet reads running: the API opens such a trace only while its job is running it.
+ * with no result reads running until it ends, as the API opens it while its job is running it, and
+ * then not graded: the session of a build ends without a grade.
  */
 export function TraceOutcome({ detail }: { detail: TraceDetail }) {
-  if (detail.status === 'incomplete') return <StatusBadge status="running" />;
+  if (detail.status === 'incomplete') {
+    return detail.finished_at === null ? <StatusBadge status="running" /> : <Badge>not graded</Badge>;
+  }
   return (
     <>
       <VerdictBadge verdict={detail} />

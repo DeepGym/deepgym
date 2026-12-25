@@ -98,7 +98,7 @@ ok    empty_fails          score 0.00 (solution does not define a function named
 ok    stub_fails           score 0.00 (0/62 cases passed)
 ok    reference_execution  The verifier ran the answer on all 2 reference runs
 ok    protocol             62 cases per run; every failed case says why
-skip  approval             not approved yet: deepgym qa my_gym --approve --by NAME once it passes
+skip  approval             not approved yet: deepgym qa ./my_gym --approve --by NAME once it passes
 
 result: PASS
 ```

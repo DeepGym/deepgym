@@ -60,7 +60,9 @@ export function EnvironmentDetailPage() {
     notFound,
   } = useApi<EnvironmentDetail>(id ? `/environments/${envPath(id)}` : null);
   // Every report: one may name the environment by its folder, which the server's filter would miss.
-  const qa = useApi<QAReport[]>(id ? '/qa' : null);
+  // The lists leave out a library gym you never ran, so its report is asked for by its name.
+  const unlisted = envs?.every((item) => item.id !== id);
+  const qa = useApi<QAReport[]>(id && (unlisted ? `/qa?environment=${encodeURIComponent(id)}` : '/qa'));
   const attempted = useAttempts(envs, id);
   // Without the registry list the attempts never resolve, so its error is theirs too.
   const { attempts, unreadable } = attempted;

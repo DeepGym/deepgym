@@ -120,7 +120,6 @@ def test_the_qa_list_leaves_out_an_examples_reports(
     environments = {env['id'] for env in client.get('/api/environments').json()}
 
     assert sorted(listed) == ['local/reverse_string', 'my_gym', 'todo_list']
-    assert client.get('/api/qa?environment=tool_use/data_pipeline').json() == []
     assert 'local/reverse_string' in environments
 
 

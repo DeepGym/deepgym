@@ -14,6 +14,7 @@ then redacted everywhere.
 from __future__ import annotations
 
 import base64
+import codecs
 import math
 import re
 from bisect import bisect_right
@@ -22,6 +23,8 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from typing import Protocol
 
 from deepgym.literal_spans import LiteralSpans
+
+codecs.lookup('utf-16-le')  # _decoded's, loaded now for the reason literal_spans loads its own
 
 MARK = '[REDACTED]'
 # Shorter values also occur in ordinary text, so they are replaced only as written.

@@ -31,6 +31,7 @@ def desktop_requirement(env: MultiTurnEnvironment, backend: str) -> str | None:
     """Return the required provider flags if this backend cannot run the desktop."""
     if not env.desktop or backend == 'daytona':
         return None
-    if env.os == 'windows':
+    # E2B would boot its standard desktop, without the software in a Daytona snapshot.
+    if env.os == 'windows' or (env.snapshot and not env.image):
         return '--mode daytona'
     return None if backend == 'e2b' else '--mode daytona or --mode e2b'

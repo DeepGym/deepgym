@@ -10,10 +10,11 @@ from pathlib import Path
 
 import pytest
 
+import deepgym
 from deepgym.factory.scaffold import scaffold
 from deepgym.harbor import HarborTask, export_environment
 from deepgym.models import REFERENCE_FILES
-from deepgym.registry import load_environment_dir
+from deepgym.registry import load_environment, load_environment_dir, register_benchmark
 from tests.test_harbor import HELLO
 
 
@@ -98,8 +99,74 @@ def test_a_link_loop_in_a_harbor_task_makes_it_an_invalid_task(tmp_path: Path) -
         HarborTask.from_dir(task)
 
 
+def test_a_registered_desktop_gym_takes_what_is_beside_its_folder_not_beside_its_link(
+    registry_cache: Path, tmp_path: Path
+) -> None:
+    gyms = tmp_path / 'gyms'
+    builtin = Path(deepgym.__file__).parent / 'envs' / 'computer_use'
+    shutil.copytree(builtin / 'signup_form', gyms / 'my_form')
+    shutil.copy(builtin / '_checks.py', gyms)
+    (gyms / '_shared').mkdir()
+    (gyms / '_shared' / 'serve.py').write_text('PORT = 8000\n', encoding='utf-8')
+    register_benchmark('local', [gyms / 'my_form'], {'type': 'computer-use'})
+
+    registered = load_environment('local/my_form')
+
+    assert registered == load_environment_dir(gyms / 'my_form')
+    assert registered.files['_shared/serve.py'] == 'PORT = 8000\n'
+
+
+def _desktop_opened_by_a_link(tmp_path: Path, *places: str) -> Path:
+    """A computer-use gym in ``gyms`` and a link to it in ``links``, which is returned: with what
+    a gym may have beside it in each of *places*."""
+    gym = tmp_path / 'gyms' / 'env'
+    gym.mkdir(parents=True)
+    (gym / 'task.md').write_text('Sign up.', encoding='utf-8')
+    (gym / 'verifier.py').write_text('print(1.0)', encoding='utf-8')
+    (gym / 'metadata.json').write_text(json.dumps({'type': 'computer-use'}), encoding='utf-8')
+    (tmp_path / 'links').mkdir()
+    (tmp_path / 'links' / 'env').symlink_to(gym)
+    for place in places:
+        (tmp_path / place / '_checks.py').write_text(f'PLACE = {place!r}\n', encoding='utf-8')
+        (tmp_path / place / '_shared').mkdir()
+        (tmp_path / place / '_shared' / 'serve.py').write_text(place, encoding='utf-8')
+    return tmp_path / 'links' / 'env'
+
+
+@pytest.mark.parametrize(
+    ('places', 'taken'),
+    [(['links'], 'links'), (['gyms'], 'gyms'), (['links', 'gyms'], 'links')],
+    ids=['beside the link', 'beside the folder', 'beside both'],
+)
+def test_a_desktop_gym_opened_by_a_link_takes_what_is_beside_the_link_first(
+    tmp_path: Path, places: list[str], taken: str
+) -> None:
+    env = load_environment_dir(_desktop_opened_by_a_link(tmp_path, *places))
+
+    assert env.final_verifier_code.startswith(f'PLACE = {taken!r}\n')
+    assert env.files['_shared/serve.py'] == taken
+
+
+@pytest.mark.parametrize(
+    ('name', 'target'),
+    [('_checks.py', 'secret.txt'), ('_checks.py', 'gone.txt'), ('_shared/serve.py', 'secret.txt')],
+    ids=['checks', 'checks, to nothing', 'shared'],
+)
+@pytest.mark.parametrize('place', ['links', 'gyms'], ids=['beside the link', 'beside the folder'])
+def test_what_is_beside_a_desktop_gym_may_not_link_outside_in_either_place(
+    tmp_path: Path, place: str, name: str, target: str
+) -> None:
+    link = _desktop_opened_by_a_link(tmp_path, *{place, 'gyms'})
+    (tmp_path / 'secret.txt').write_text('host credentials\n', encoding='utf-8')
+    (tmp_path / place / name).unlink()
+    (tmp_path / place / name).symlink_to(tmp_path / target)
+
+    with pytest.raises(ValueError, match='links outside'):
+        load_environment_dir(link)
+
+
 def test_computer_use_checks_may_not_link_outside_the_folder_they_are_read_from(
-    tmp_path: Path,
+    registry_cache: Path, tmp_path: Path
 ) -> None:
     """_checks.py, read from the folder that holds the gym, goes in front of its verifier."""
     gym = tmp_path / 'gyms' / 'env'
@@ -114,6 +181,9 @@ def test_computer_use_checks_may_not_link_outside_the_folder_they_are_read_from(
     message = '_checks.py links outside gyms; copy the file in'
     with pytest.raises(ValueError, match=re.escape(message)):
         load_environment_dir(gym)
+    register_benchmark('local', [gym], {'type': 'computer-use'})
+    with pytest.raises(ValueError, match=re.escape(message)):
+        load_environment('local/env')
     checks.unlink()
     (gym.parent / 'lib').mkdir()
     (gym.parent / 'lib' / 'checks.py').write_text('CHECKS = 1\n', encoding='utf-8')

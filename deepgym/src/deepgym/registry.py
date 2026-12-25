@@ -615,13 +615,16 @@ def _load_computer_use_env(env_dir: Path, metadata: dict, variant: int) -> Compu
         raise ValueError(f'{env_dir.name} has {len(variants)} variants, got variant={variant}')
     params = variants[variant]
     kept = _kept_from_agent(env_dir, _COMPUTER_USE_SPEC_FILES)
-    files = _agent_files(env_dir.parent / '_shared', kept, '_shared/') | _agent_files(env_dir, kept)
-    refuse_link_outside(env_dir.parent, '_checks.py')
+    beside = env_dir.parent
+    if not os.path.lexists(beside / '_checks.py'):  # a registered gym's folder is a link
+        beside = env_dir.resolve().parent
+    files = _agent_files(beside / '_shared', kept, '_shared/') | _agent_files(env_dir, kept)
+    refuse_link_outside(beside, '_checks.py')
     setup_path = env_dir / 'setup.sh'
     return ComputerUseEnvironment(
         name=env_dir.name,
         task=Template((env_dir / 'task.md').read_text(encoding='utf-8')).substitute(params),
-        final_verifier_code=(env_dir.parent / '_checks.py').read_text(encoding='utf-8')
+        final_verifier_code=(beside / '_checks.py').read_text(encoding='utf-8')
         + f'\n\nPARAMS = {params!r}\n\n'
         + (env_dir / 'verifier.py').read_text(encoding='utf-8'),
         setup_script=setup_path.read_text(encoding='utf-8') if setup_path.exists() else '',

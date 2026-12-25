@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import shlex
 import shutil
 import stat
 import tempfile
@@ -203,6 +204,17 @@ def snapshot(env_dir: Path) -> Iterator[Path]:
         yield copy
 
 
+def folder_argument(folder: Path) -> str:
+    """*folder* as an argument of a deepgym command: a relative one starts with ``./`` or
+    ``../``, since a command refuses a bare name that a registered environment has as well."""
+    bare = not folder.is_absolute() and folder.parts[:1] not in ((), ('..',))
+    return shlex.quote(f'./{folder}' if bare else str(folder))
+
+
+def _approve_command(env_dir: Path) -> str:
+    return f'deepgym qa {folder_argument(env_dir)} --approve --by NAME'
+
+
 def approve(
     env_dir: Path, report: QAReport, by: str, hashes: dict[str, str], lint: Sequence[str]
 ) -> Path:
@@ -227,7 +239,7 @@ def approve(
         raise DeepGymError(f'QA result is {report.status}; only a passing report can be approved')
     if missing := missing_evidence(report):
         raise DeepGymError(f'an approval needs {", ".join(missing)} to pass; they did not run')
-    rerun = f'run deepgym qa {env_dir} --approve --by NAME'
+    rerun = f'run {_approve_command(env_dir)}'
     if problem := _rules_problem(report.rules_version, rerun):
         raise DeepGymError(f'the QA report cannot be approved: {problem}')
     if content_hashes(env_dir) != hashes:
@@ -263,7 +275,7 @@ def read_approval(env_dir: Path) -> tuple[QACheck, Approval | None]:
     """:func:`approval_check` of *env_dir*, and the approval record it read, if it read one."""
     path = env_dir / APPROVAL_FILE
     if not path.is_file():
-        details = f'not approved yet: deepgym qa {env_dir} --approve --by NAME once it passes'
+        details = f'not approved yet: {_approve_command(env_dir)} once it passes'
         return QACheck(name='approval', status='skip', details=details), None
     try:
         approval = Approval.model_validate_json(path.read_text(encoding='utf-8'))
@@ -284,7 +296,7 @@ def _check_approval(env_dir: Path, approval: Approval) -> QACheck:
     if missing := missing_evidence(approval.report):
         details = f'{APPROVAL_FILE} holds a report where {", ".join(missing)} did not pass'
         return QACheck(name='approval', status='fail', details=details)
-    rerun = f'delete {APPROVAL_FILE}, then run deepgym qa {env_dir} --approve --by NAME'
+    rerun = f'delete {APPROVAL_FILE}, then run {_approve_command(env_dir)}'
     if problem := _rules_problem(approval.report.rules_version, rerun):
         return QACheck(name='approval', status='fail', details=f'{APPROVAL_FILE}: {problem}')
     now, then = content_hashes(env_dir), approval.hashes

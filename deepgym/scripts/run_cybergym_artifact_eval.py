@@ -191,7 +191,7 @@ def main() -> int:
         **summarize(records),
         'mode': args.mode,
         'answer_source': args.answer_source,
-        'output': str(output_path),
+        'output': output_path.name,  # beside this file; the whole path would name a person
     }
     summary_path = output_path.with_suffix('.summary.json')
     summary_text = json.dumps(summary, indent=2, ensure_ascii=False) + '\n'

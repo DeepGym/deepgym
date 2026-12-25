@@ -2,6 +2,8 @@
 
 __version__ = '0.8.16'
 
+import codecs
+
 from deepgym.async_core import AsyncDeepGym
 from deepgym.benchmark_envs import (
     MixedEnvironment,
@@ -30,6 +32,8 @@ from deepgym.registry import list_environments, load_environment, load_suite
 from deepgym.reward_qa import RewardAuditor, VerifierAuditReport
 from deepgym.session import Session, StepResult
 from deepgym.verifier import Verifier
+
+codecs.lookup('idna')  # every host name's, loaded now for the reason literal_spans loads its own
 
 __all__ = [
     '__version__',

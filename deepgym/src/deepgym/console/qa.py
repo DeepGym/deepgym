@@ -42,10 +42,12 @@ def list_reports(
     environment: str | None = None,
 ) -> list[QAReport]:
     """List the QA reports of your gyms (:func:`~deepgym.console.yours.listed_reports`),
-    newest first, optionally for one environment."""
+    newest first, optionally for one *environment*: if none of its reports is listed, as for a
+    library gym you checked but never ran, then all of them."""
     with one_list:
         reports = [r for r in load_reports(qa_dir) if environment in (None, r.environment)]
-        return listed_reports(reports, ran(traces, runs), built(builds))
+        listed = listed_reports(reports, ran(traces, runs), built(builds))
+        return listed or (reports if environment else [])
 
 
 @router.get('/rules', response_model=QARules)

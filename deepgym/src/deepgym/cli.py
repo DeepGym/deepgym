@@ -859,6 +859,7 @@ def _exit_for_build(report: QAReport) -> None:
 
 
 def _cmd_new(args: argparse.Namespace) -> None:
+    from deepgym.factory.approval import folder_argument
     from deepgym.factory.scaffold import scaffold
 
     path = scaffold(args.name, args.kind, Path(args.dir))
@@ -868,8 +869,8 @@ def _cmd_new(args: argparse.Namespace) -> None:
     print(
         '\nIt is a working example. Rewrite task.md, the reference, expected() in '
         f'verifier.py, variants.py and any controls/ for your task, then run:\n'
-        f'  deepgym check {path}\n'
-        f'  deepgym qa {path} --mutants'
+        f'  deepgym check {folder_argument(path)}\n'
+        f'  deepgym qa {folder_argument(path)} --mutants'
     )
 
 

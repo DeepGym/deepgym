@@ -4,9 +4,14 @@ length, however many strings there are and however they overlap."""
 
 from __future__ import annotations
 
+import codecs
 import re
 from array import array
 from collections.abc import Iterable, Iterator
+
+# Python opens a codec's file at its first use. If no file is free then, and several threads ask
+# at once, the codec stays unknown for good, and with it goes all redaction. So it is loaded now.
+codecs.lookup('utf-32-le')
 
 # A character's code point fits in 21 bits, so a state and a character make one dict key.
 _SHIFT = 21

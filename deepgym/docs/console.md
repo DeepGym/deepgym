@@ -250,9 +250,11 @@ as an unknown id does. A trace is listed once it is graded. Nothing is deleted:
   `GET /api/qa` lists the reports of your gyms only: the one `deepgym build` saved of the
   gym it made, a registered gym's when the environment list shows it, and any other's when
   it tested a folder of yours or your traces or runs name the gym. `deepgym build` saves
-  that report by the folder it tested, as `deepgym qa FOLDER` does. The Environments page,
-  the QA page and the Overview count the same gyms, each by its newest report; a gym with
-  none, one you ran but never checked too, is not checked on all three.
+  that report by the folder it tested, as `deepgym qa FOLDER` does.
+  `GET /api/qa?environment=NAME` gives those of one name. If the list has none, it gives the
+  ones the list leaves out, as for a library gym you checked but never ran. The Environments
+  page, the QA page and the Overview count the same gyms, each by its newest report; a gym
+  with none, one you ran but never checked too, is not checked on all three.
 
 Pages explain the names records carry with the words of `GET /api/glossary`, which reads
 the library's own constants, so the UI keeps no copy of them:

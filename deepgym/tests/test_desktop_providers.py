@@ -8,6 +8,7 @@ import pytest
 
 import deepgym
 from deepgym import ComputerUseEnvironment, DeepGym
+from deepgym.computer_use import desktop_requirement
 from deepgym.exceptions import IncompatibleTaskError
 from deepgym.factory import check
 from deepgym.models import MultiTurnEnvironment, RunResult
@@ -43,6 +44,26 @@ def test_check_replays_a_desktop_reference_only_where_a_desktop_runs(
         assert reference['reference_passes'].details.endswith('--mode daytona or --mode e2b')
     else:
         assert (reference['reference_passes'].status, replayed) == ('pass', ['signup_form'])
+
+
+@pytest.mark.parametrize(
+    ('boots', 'flags'),
+    [
+        ({}, '--mode daytona or --mode e2b'),
+        ({'image': 'my-template'}, '--mode daytona or --mode e2b'),
+        ({'snapshot': 'my-desktop', 'image': 'my-template'}, '--mode daytona or --mode e2b'),
+        ({'snapshot': 'my-desktop'}, '--mode daytona'),
+    ],
+    ids=['standard', 'image', 'snapshot and image', 'snapshot'],
+)
+def test_a_desktop_whose_software_is_in_a_daytona_snapshot_is_sent_to_daytona_alone(
+    boots: dict[str, str], flags: str
+) -> None:
+    env = ComputerUseEnvironment(task='t', **boots)
+
+    assert desktop_requirement(env, 'docker') == flags
+    assert desktop_requirement(env, 'e2b') == (None if 'e2b' in flags else flags)
+    assert desktop_requirement(env, 'daytona') is None
 
 
 @pytest.mark.parametrize('mode', ['modal', 'docker'])

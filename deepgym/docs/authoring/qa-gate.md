@@ -156,9 +156,10 @@ An authored control with `max_steps` or more actions is cut short, and its check
 inconclusive.
 
 A verifier that pays for activity instead of the outcome fails. Computer-use envs need a
-desktop. On Linux, use `--mode daytona` or `--mode e2b`. Other backends skip them. Multi-turn envs
-without a reference, and benchmark-backed ones such as `swebench_pro`, are skipped:
-neither passed nor failed.
+desktop. On Linux, use `--mode daytona` or `--mode e2b`. One that names a Daytona `snapshot` and
+no `image` has its software only there, so use `--mode daytona`. Other backends skip them.
+Multi-turn envs without a reference, and benchmark-backed ones such as `swebench_pro`, are
+skipped: neither passed nor failed.
 
 For an episode that writes data and no code, `qa --mutants` grades wrong versions of
 each data file the reference writes, if `write_file` is all it uses to act (see

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib
+import json
 import re
 import subprocess
 import sys
@@ -243,6 +245,22 @@ def test_prompt_names_the_patch_format_the_runner_checks(
 
     assert 'diff --git a/<path> b/<path>' in env.task
     assert result.error_type == 'invalid_patch'
+
+
+def test_the_eval_script_names_its_output_without_the_folder_it_is_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A summary is shared, so it holds no path of the machine it was written on."""
+    monkeypatch.syspath_prepend(str(_ROOT / 'scripts'))
+    script = importlib.import_module('run_cybergym_artifact_eval')
+    monkeypatch.setattr(script, '_load_dotenv', lambda path: None)
+    monkeypatch.setattr(script, 'load_cybergym_rows', lambda *args, **options: [])
+    monkeypatch.setattr(sys, 'argv', ['eval', '--output', str(tmp_path / 'run.jsonl')])
+
+    assert script.main() == 0
+
+    summary = json.loads((tmp_path / 'run.summary.json').read_text(encoding='utf-8'))
+    assert summary['output'] == 'run.jsonl'
 
 
 def test_documented_eval_modes_are_accepted() -> None:

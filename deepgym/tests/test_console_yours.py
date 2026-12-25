@@ -3,6 +3,7 @@ library, or a benchmark an import script copied into the DeepGym folder, once yo
 QA list keeps the report a build of yours saved too."""
 
 import json
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from deepgym import registry
 from deepgym.harbor.loader import register_tasks
-from deepgym.qa.report import QAReport, write_report
+from deepgym.qa.report import QACheck, QAReport, QAStatus, write_report
 from deepgym.traces import write_trace
 from tests.build_records import AGENT_CRASH, a_build
 from tests.console_client import make_client
@@ -28,7 +29,6 @@ PLACES = {
     'job dialog': '/api/environments?kind=computer-use',
     'overview qa gate': '/api/qa',
     'qa page reports': '/api/qa',
-    'run page qa gate': '/api/qa?environment=todo_list',
 }
 
 
@@ -169,6 +169,49 @@ def test_the_qa_list_keeps_the_reports_of_your_gyms(client: TestClient, tmp_path
 
     # A library gym never run, and a gym nothing but an old report names, are left out.
     assert _listed(client, '/api/qa') == {'local/word_count', 'notes', 'ran_from_a_folder'}
+
+
+@pytest.mark.parametrize('name', ['todo_list', 'reverse_string'], ids=['library gym', 'example'])
+def test_a_gym_no_list_has_still_gives_its_report_when_asked_for_by_name(
+    client: TestClient, name: str
+) -> None:
+    write_report(QAReport.from_run(name, []))
+
+    assert _listed(client, '/api/qa') == set()
+    assert _listed(client, f'/api/qa?environment={name}') == {name}
+    assert _listed(client, '/api/qa?environment=never_checked') == set()
+
+
+@pytest.mark.parametrize('name', ['todo_list', 'data_pipeline'], ids=['library gym', 'example'])
+@pytest.mark.parametrize('registered', [False, True], ids=['a folder', 'registered'])
+@pytest.mark.parametrize(('yours', 'theirs'), [('fail', 'pass'), ('pass', 'fail')])
+@pytest.mark.parametrize('hours', [1, -1], ids=['checked later', 'checked before'])
+def test_by_name_your_gym_gives_its_own_report_though_the_library_has_a_gym_of_that_name(
+    client: TestClient,
+    tmp_path: Path,
+    name: str,
+    registered: bool,
+    yours: QAStatus,
+    theirs: QAStatus,
+    hours: int,
+) -> None:
+    folder = tmp_path / 'gyms' / name
+    folder.mkdir(parents=True)
+    if registered:
+        registry.register_benchmark('local', [folder], {})
+    mine, other = (
+        QAReport.from_run(name, [QACheck(name='reference_passes', status=status, details='')])
+        for status in (yours, theirs)
+    )
+    write_report(mine.model_copy(update={'folder': str(folder)}))
+    # `deepgym qa --all` checks every library gym, so also the one of that name.
+    checked = mine.created_at + timedelta(hours=hours)
+    write_report(other.model_copy(update={'created_at': checked}))
+
+    (row,) = client.get('/api/qa').json()
+
+    assert row['status'] == yours
+    assert client.get(f'/api/qa?environment={name}').json() == [row]
 
 
 def test_the_qa_list_keeps_the_report_a_build_of_yours_saved(

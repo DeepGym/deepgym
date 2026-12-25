@@ -27,9 +27,13 @@ export function formatDuration(ms: number | null | undefined): string {
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
-/** Score with two decimals, or a dash when unknown. */
+/** How far below 1 full marks can land when a verifier adds decimal weights: 0.7 + 0.2 + 0.1. */
+const ROUNDING_ERROR = 1e-9;
+
+/** Score with two decimals, or a dash when unknown. One short of full marks never rounds up to "1.00". */
 export function formatScore(score: number | null | undefined): string {
-  return score === null || score === undefined ? '-' : score.toFixed(2);
+  if (score === null || score === undefined) return '-';
+  return (score < 1 - ROUNDING_ERROR ? Math.min(score, 0.99) : score).toFixed(2);
 }
 
 /**

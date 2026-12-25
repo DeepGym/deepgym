@@ -97,7 +97,7 @@ export function QAPage() {
       ) : rows ? (
         <EmptyState title="No QA reports yet">
           <span>
-            Run <code className={COMMAND}>deepgym qa --all</code> to check every environment.
+            Run <code className={COMMAND}>deepgym qa &lt;folder&gt;</code> to check a gym of yours.
           </span>
         </EmptyState>
       ) : (

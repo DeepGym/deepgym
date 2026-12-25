@@ -4,6 +4,7 @@ import {
   formatCost,
   formatDuration,
   formatPercent,
+  formatScore,
   formatTokens,
   plural,
   tally,
@@ -45,6 +46,19 @@ test('a rate that is not quite none or all never rounds to 0% or 100%', () => {
   // 1 of 250 without a verdict: "0%" would say there was none.
   expect(formatPercent(0.004)).toBe('<1%');
   expect(formatPercent(null)).toBe('-');
+});
+
+test('a score short of full marks never rounds up to 1.00', () => {
+  expect(formatScore(1)).toBe('1.00');
+  // A failed run at 0.995465: "fail 1.00" would contradict itself.
+  expect(formatScore(0.995465)).toBe('0.99');
+  expect(formatScore(0.924)).toBe('0.92');
+  expect(formatScore(0)).toBe('0.00');
+  // Weights that add up to 1 can be a rounding error short of it: 0.9999999999999999.
+  expect(formatScore(0.7 + 0.2 + 0.1)).toBe('1.00');
+  // A step's reward can lie outside 0 to 1.
+  expect([1.5, -0.25].map(formatScore)).toEqual(['1.50', '-0.25']);
+  expect(formatScore(null)).toBe('-');
 });
 
 test('a count of one takes the singular, and every other count the plural', () => {

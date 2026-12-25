@@ -43,7 +43,7 @@ test('a poll that fails after the QA gate loaded empty takes the place of its em
 test('loaded empty, each says so with its next step and announces nothing', async () => {
   await cards(<QAGateCard reports={[]} />, <EnvironmentList environments={[]} />);
 
-  expect(pageText()).toContain('No QA reports yetCheck an environment with deepgym qa <environment>');
+  expect(pageText()).toContain('No QA reports yetCheck a gym of yours with deepgym qa <folder>');
   expect(pageText()).toContain('No environments yetThe first gym you build shows up here.');
   expect(alerts()).toEqual([]);
 });

@@ -28,6 +28,27 @@ test('a row shows its QA gate, its newest judged score with who made it, and its
   expect(coin?.querySelector('a')?.getAttribute('href')).toMatch(/^\/traces\/detail\/?\?id=t0$/);
 });
 
+test('the last judged run says pass or fail beside its score, however high a failed score is', async () => {
+  const last = (environment: string, fields: Parameters<typeof trace>[1]) =>
+    trace(environment, { environment, started_at: '2026-12-02T00:00:00Z', ...fields });
+  const traces = [
+    last('todo_list', { score: 0.92, passed: false, error_type: 'timeout' }),
+    last('signup_form', { score: 1, passed: true }),
+    trace('unjudged', {
+      environment: 'signup_form',
+      started_at: '2026-12-03T00:00:00Z',
+      ...{ score: 0, passed: false, has_verdict: false, error_type: 'sandbox_error' },
+    }),
+  ];
+  serve({ '/api/trace-files': () => Response.json({ ...TRACES, traces: [...traces, ...TRACES.traces] }) });
+  await render(<EnvironmentsPage />);
+  await settle();
+
+  // Its reason is on the run's own page; here it would take the room of the environment's name.
+  expect(rowText('todo_list')).toContain('fail0.92');
+  expect(rowText('signup_form')).toContain('pass1.00');
+});
+
 test('a run without a verdict is never shown as a score, and an untried environment says so', async () => {
   serve();
   await render(<EnvironmentsPage />);
@@ -189,7 +210,7 @@ test('Enter on the sample trace link opens the trace only, never the row too', a
   expect(navigation.router.push.mock.calls).toEqual([]);
 });
 
-test('a table short of room keeps the environment, its QA gate and its last score or verdict', async () => {
+test('a table short of room keeps the environment, its QA gate and its last verdict', async () => {
   serve();
   await render(<EnvironmentsPage />);
   await settle();
@@ -218,7 +239,7 @@ test('a table short of room keeps the environment, its QA gate and its last scor
     return kept(cell);
   };
   // The score, the verdict without its reason, or that nothing ran: who, when and the link leave.
-  expect(last('coin_change')).toBe('0.25');
+  expect(last('coin_change')).toBe('fail0.25');
   expect(last('signup_form')).toBe('no verdict');
   expect(last('todo_list')).toBe('not yet run');
 });

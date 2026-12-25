@@ -89,7 +89,7 @@ export function QAGateCard({ reports, error }: QAGateCardProps) {
       ) : rows ? (
         <EmptyState title="No QA reports yet">
           <span>
-            Check an environment with <code className="font-mono">deepgym qa &lt;environment&gt;</code>
+            Check a gym of yours with <code className="font-mono">deepgym qa &lt;folder&gt;</code>
           </span>
         </EmptyState>
       ) : (

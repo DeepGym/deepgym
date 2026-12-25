@@ -23,12 +23,12 @@ const serve = (answer: (url: string) => Response | undefined) =>
 const failing = (path: '/api/qa' | '/api/environments' | '/api/unregistered', detail: string) =>
   serve((url) => (url === path ? Response.json({ detail }, { status: 500 }) : undefined));
 
-test('with no environment and no report, one line names the command that makes reports', async () => {
+test('with no environment and no report, one line names a command whose report is then listed', async () => {
   await open([]);
 
   expect(pageText()).toContain('Whether each environment is fit to train on');
   // What is missing, then the next action, with nothing between them.
-  expect(pageText()).toContain('No QA reports yetRun deepgym qa --all to check every environment.');
+  expect(pageText()).toContain('No QA reports yetRun deepgym qa <folder> to check a gym of yours.');
   // No filter of zeros, no table and no summary of nothing.
   expect(document.querySelector('[role="radiogroup"], table, dl')).toBeNull();
   expect(pageText()).not.toContain('checked');

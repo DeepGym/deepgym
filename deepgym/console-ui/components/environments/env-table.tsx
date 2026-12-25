@@ -11,7 +11,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
 import { NameLine } from '@/components/ui/name-column';
 import { TableLoadError } from '@/components/ui/not-loaded';
-import { ScoreChip, VerdictBadge } from '@/components/ui/status-badge';
+import { JudgedScore, VerdictBadge } from '@/components/ui/status-badge';
 import { TextLink } from '@/components/ui/text-link';
 import { plural, timeAgo } from '@/lib/format';
 import type { EnvironmentSummary, QAReport } from '@/lib/types';
@@ -59,10 +59,10 @@ function SampleLink({ attempts }: { attempts: Attempt[] }) {
 }
 
 /**
- * The newest judged agent run's score and who made it, then when, and the sample trace; never a 0
- * for runs without a verdict. A console run of the reference or a pasted solution is no agent's,
- * so it never counts here. A table short of room keeps the score, or the verdict without its
- * reason, and nothing else.
+ * The newest judged agent run's verdict and score and who made it, then when, and the sample trace;
+ * never a 0 for runs without a verdict. A console run of the reference or a pasted solution is no
+ * agent's, so it never counts here. A table short of room keeps the verdict and its score, or the
+ * verdict without its reason, and nothing else.
  */
 function LastRun({ attempts }: { attempts: Attempt[] }) {
   const runs = agentRuns(attempts);
@@ -73,8 +73,11 @@ function LastRun({ attempts }: { attempts: Attempt[] }) {
   return (
     <span className="flex flex-col items-start whitespace-nowrap">
       <span className="flex items-center gap-1.5">
-        {last?.score != null ? (
-          <ScoreChip score={last.score} />
+        {last ? (
+          <>
+            <VerdictBadge verdict={{ ...last, error_type: null }} />
+            <JudgedScore run={last} className="text-caption-1-medium" />
+          </>
         ) : (
           <>
             <span className={WIDE_ONLY}>

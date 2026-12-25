@@ -5,6 +5,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from 'next/constants';
+import nextConfig from '../next.config';
 
 const ROOT = join(import.meta.dir, '..');
 const SOURCES = ['app', 'components', 'lib'];
@@ -174,6 +176,13 @@ describe('ui rules (DESIGN.md)', () => {
 const UNSAFE_EFFECT = /\buse\w*Effect\(\s*(?:async\b|\(\s*\)\s*=>(?!\s*(?:\{|void\b|\(\s*\)\s*=>)))/g;
 
 describe('code rules', () => {
+  test('AGENTS.md is written by hand: `next dev` adds nothing, and the build still warns', () => {
+    const dev = nextConfig(PHASE_DEVELOPMENT_SERVER);
+    expect([dev.agentRules, dev.experimental?.agentUpgrade]).toEqual([false, false]);
+    expect(nextConfig(PHASE_PRODUCTION_BUILD).experimental).not.toHaveProperty('agentUpgrade');
+    expect(readFileSync(join(ROOT, 'AGENTS.md'), 'utf8')).not.toContain('BEGIN:nextjs-');
+  });
+
   test('the effect rule tells an unsafe callback from a safe one', () => {
     const unsafe = (code: string) => [...code.matchAll(UNSAFE_EFFECT)].length;
     expect(unsafe('useEffect(() => panel.current?.scrollIntoView(), []);')).toBe(1);

@@ -13,6 +13,10 @@ export default function nextConfig(phase: string): NextConfig {
   if (phase === PHASE_DEVELOPMENT_SERVER) {
     const origin = process.env.DEEPGYM_CONSOLE_URL ?? 'http://127.0.0.1:8080';
     return {
+      // `next dev` adds blocks of its own to AGENTS.md, which holds this project's rules, unless
+      // both are off. `next build` still says when this Next.js has a known vulnerability.
+      agentRules: false,
+      experimental: { agentUpgrade: false },
       rewrites: async () => [{ source: '/api/:path*', destination: `${origin}/api/:path*` }],
     };
   }

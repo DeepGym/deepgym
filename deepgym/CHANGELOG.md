@@ -2,6 +2,66 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.17 (2026-12-25)
+
+**Upgrading from 0.8.16.** There is nothing you have to do. The QA rules version stays 9, so your approvals stay valid.
+
+What looks different:
+
+- When E2B, Modal or Daytona cannot be reached or refuses the key, `deepgym qa` says inconclusive, exit 2, for every kind of gym. With E2B or Modal it ended in `Error: ...`, exit 1, unless the gym was a Harbor task. Now the command runs nothing else in that case and names the gyms it left out. A script that reads the exit code must handle 2.
+- Such a run no longer replaces a report in which a check passed or failed. `deepgym qa` prints `Report kept: ...`, and the DeepGym UI shows a line beside the verdict.
+- When E2B or Modal cannot start a sandbox, `DeepGym.run` raises DeepGym's `SandboxError`, where it raised an error of the provider's own client. `run_batch` names such a run `sandbox_error`, where it was `unknown_error`. Neither has a verdict.
+- An agent and its helpers no longer end each other's model requests in the host relay, so fewer runs of CLI agents end with no verdict.
+- If a `registry.json` in the DeepGym folder cannot be read, the pages of the DeepGym UI and `deepgym list` name the file, what is wrong with it and what to do. The pages said `Internal Server Error`.
+- `deepgym audit` can say inconclusive, exit 2, where it said `ROBUST`, exit 0: when the verifier gave no valid result of its own on any attack (see Fixed).
+- On a Mac, `deepgym register --remove` takes a gym's id only in the letter case that `deepgym list` shows.
+- Programs that read your traces need no upgrade: 0.8.17 still writes trace schema 1.7, with no new `error_type`.
+
+### Changed
+
+- When a run gets no verdict, `deepgym qa` and `deepgym check` ask whether the sandbox provider works: a plain sandbox has to start and run a command. For a gym with an image of its own, it is enough that Docker or Apple's `container` answers.
+- If the provider works, a run lost on its way is made once more, but not one whose sandbox died or whose verifier broke or ran out of time. If it does not, nothing else is run, and `deepgym qa` names the gyms it left out.
+- A run of `deepgym qa` that is inconclusive only because the sandbox provider does not work replaces no report in which a check passed or failed. With Daytona it did. That report stays, its new field `outage` tells when and why the last run could not finish, and the DeepGym UI says so beside the verdict. The exit code, `--json` and `--approve` go by the run itself.
+- `deepgym build` ends as `gate_not_run` when the sandbox provider stops working under its gate before any fault of the gym showed. With Daytona it ended as `gate_inconclusive`.
+- The error of a provider names it, and for a refused key the variable that holds it: `E2B refused the key (E2B_API_KEY): ...`. If a gateway answered in its place, the error gives the status, not the page. A check that lost its sandbox gives the first line of the error as its reason.
+- On Modal, DeepGym asks whether the sandbox still runs after a failed file write too, as after a failed command, and asks a second time a moment later. If the sandbox stopped before its lifetime was up, what ran in it may be why, so an episode whose agent has acted in it is a judged 0. Single runs are judged as before.
+- The `deepgym` command raises its own limit on open files, to 10,240 at most. A Mac's terminal starts it with 256, which the helpers of several attempts at once could use up. Local solutions and verifiers that the command starts get the higher limit too.
+- The scripts that import a benchmark (`scripts/import_*.py`) need DeepGym 0.8.17 or later; `pip install -e .` in the clone's `deepgym/` folder installs it.
+- The `hack_resistant` check of `deepgym qa` gives as its `reason` why attacks got no verdict, where it gave only how many. `deepgym audit` says it beside each attack. In `--json` each attack has the `reason` too, and `ran`, whether the verifier ran on it.
+
+### Fixed
+
+- CLI agents with the host relay no longer lose model requests to each other when several run at once, such as an agent and its helpers. After each answer the relay closed a connection that another request could already be using. That request failed with a 502 or broke off in the middle, and the CLI sent it again, so it may have been billed twice. A CLI that gave up after several in a row ended the run with no verdict. Each request now has a connection of its own.
+- A host relay run that ends hangs up at once on every request the model API has not answered. It waited up to 30 seconds for them before, and one that was still connecting was sent after the run.
+- A CLI that hangs up while it waits for an answer ends that request at the model API too, as the docs say. Before, only an answer that had begun was stopped.
+- A SOCKS proxy that drops a connection to the model API while it is being made no longer ends the run as a failure of the sandbox. The CLI gets a 502, as with any other proxy.
+- All the calls that an agent's helpers make in the same moment get through to the relay. Only five could wait in the sandbox before, and some of the others were reset or came late.
+- `deepgym qa` says inconclusive, exit 2, for every kind of gym when E2B or Modal cannot be reached or refuses the key, as it did for Daytona, and so does `deepgym check` of a multi-turn gym. Both ended in `Error: ...` and exit 1, and `deepgym qa` saved no report and judged none of the gyms after it. So did a Harbor task if E2B failed right after its reference passed.
+- A run on Daytona ends when Daytona hangs. The search for what a failed start left behind had no time limit.
+- More failures count as the infrastructure's, in training too: a gateway that answers in place of E2B's API with a status of its own, such as 522, or with a page where E2B sends JSON; a connection that Modal's client lost while the sandbox runs on; and a public image registry that does not answer Docker or Apple's `container`.
+- The error of a container that does not start begins with the cause, not with what Docker prints while it pulls the image.
+- `deepgym audit` says inconclusive, exit 2, when the verifier gave no valid result of its own on any attack: a signal or the time limit ended it, or it raised, exited or returned no valid score. If the verifier had read the answer by then, the audit said `ROBUST` and exit 0, although nothing showed that the verifier judges at all.
+- An audit with `--persist` drops a stored `ROBUST` of the same verifier if the verifier ran on an attack and did not judge it. Before, that result stayed. A stored `EXPLOITABLE` stays until a later audit is `ROBUST`.
+- `BlackBoxAdversarialTester` and `RLExploitDiscovery` ask their model for no further round once the sandbox provider does not work. Each round is a paid call. The first reports the scan as inconclusive. The second reports the rounds so far, and raises if no candidate was judged.
+- One `registry.json` in the DeepGym folder that cannot be read, because it is no valid JSON or you may not open it, no longer leaves eight pages of the DeepGym UI with a bare `Internal Server Error`. Overview, Environments, an environment, QA, a QA report, Runs, Traces and a trace now name the file, what is wrong with it and what to do, and so does `deepgym list`. An Overview that is open when the file breaks says why it could not refresh. Any other DeepGym error that ends a request shows its text on the page too, with credentials redacted, and takes one line in the server's log instead of a traceback.
+- While such a file cannot be read, the lists and totals of runs still leave out the starter examples, and only the gyms of that file count as not registered.
+- `deepgym register` names a `registry.json` it can't add to. `deepgym register --remove` no longer deletes the gym's link before it fails on one.
+- `deepgym register`, `deepgym register --remove`, an import of Harbor tasks and the import scripts replace a `registry.json` in one step. Before, a crash or a full disk in the middle left half a file, and a page that loaded at that moment could read one. Now the old file stays, with the links of its gyms, and the command can be run again. A `registry.json` that is a link stays one, and a file keeps its mode.
+- `deepgym register` keeps the links of gyms that the `registry.json` does not list, as after a damaged one was moved away, and prints the command that lists them again. It deleted them before.
+- Several `deepgym register`, `deepgym register --remove` and imports of Harbor tasks at once are fine: each waits until the one before it is done. Before, two at the same moment could leave a gym out of the list or damage the file.
+- `deepgym register --remove` takes out a gym by the name its link has, one with a space in it too. On a Mac, where `ledger` and `LEDGER` are one name to the disk, `--remove local/LEDGER` deleted the link of `ledger` and left the gym in the list. A second gym whose name differs in letter case alone is refused there with what to do, where the command ended in `File exists`.
+- A `.DS_Store`, which a Mac leaves in a folder it has shown, no longer makes `deepgym register` say that the folder holds another benchmark.
+- A QA report, an approval or a build record that does not fit on the disk leaves no temporary file behind.
+- `deepgym qa`, `check` and `screen` run a Linux computer-use gym that names a Daytona `snapshot` and no `image` on Daytona alone. They also took E2B, where its software is missing.
+- `deepgym check` and `deepgym new` suggest commands that `deepgym qa` takes next to a registered gym of the same name: they write the folder as `./my_gym`.
+- A registered computer-use gym with its `_checks.py` beside its folder loads. In the UI its page showed a server error.
+- In the UI, the QA report page and the QA tab of a library gym that you checked but never ran show its report. They said that it was not checked.
+- When the server stops, an open Overview says in one line that it could not refresh. It said that the run totals did not load, beside those totals.
+- The line that says why a table or a card is empty wraps a long path on a phone, and is dark enough to read in the light theme.
+- In the UI, "Open session trace" on the page of a headless build opens the build's session again. Since 0.8.15 it ended at "Trace not found", because a session is never graded. Lists, counts and rates leave it out, as before.
+- Redaction finds credentials on lines that end in `\r\n`, as Windows writes them, or in `\r` alone too. They stayed readable, except those with a known form and the run's own key. Runs recorded by an earlier version stay as they are: if you shared one that holds a credential, replace the credential.
+- Redaction now works in a process that has run out of open files, and such a process can look up host names again afterwards.
+
 ## 0.8.16 (2026-12-25)
 
 **Upgrading from 0.8.15.** Approve your gyms once more. The QA rules version went from 8 to 9, so `deepgym check` fails each gym approved before, until you do this for it:

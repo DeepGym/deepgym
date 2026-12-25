@@ -856,13 +856,17 @@ JSON objects with unique keys.
   API's size limit between them. Each agent a CLI runs, its subagents included, has one call
   in flight at a time, so a CLI does not come near that; past it, others wait in the sandbox
   until one ends, the host logs it, and the run's step records `relay_full` in its metadata,
-  so the trace shows it. Each open call needs two files on the host: the `deepgym` command
-  raises its own limit for that, and a Python program that runs many attempts at once may need
-  a higher `ulimit -n`. A CLI that hangs up, while its response streams or while it waits for
-  it, stops that response: the host closes its connection to the model API, frees the
+  so the trace shows it. A CLI that hangs up, while its response streams or while it waits
+  for it, stops that response: the host closes its connection to the model API, frees the
   request's place and deletes what it left in the sandbox. A run that ends closes the
   connections of all its requests at once. It was run live on E2B. Daytona, Modal and Apple
   containers use the same calls and have not been run with it.
+
+  Each open call needs two files on the host. The `deepgym` command raises its own limit for
+  that. A Python program that runs many attempts at once should do so itself: run
+  `ulimit -n 4096` in the shell that starts it, or call `allow_many_open_files()` from
+  `deepgym.open_files` first. Otherwise its log says `Too many open files`, calls come back
+  as `502`, and attempts can score 0.
 - **Verdicts.** A relayed request never decides the run's verdict by itself: the agent can
   send requests of its own to the same endpoint. One the host cannot get to the model API
   (no connection, or no answer) is answered `502` and logged, and a response the model API

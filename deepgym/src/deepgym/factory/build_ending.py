@@ -13,7 +13,11 @@ from deepgym.qa.equivalent import EQUIVALENT_FILE
 from deepgym.qa.evidence import first_line
 from deepgym.qa.mutants import judge_stays_offline
 from deepgym.qa.report import CHECK_WORDS, QACheck
+from deepgym.qa.unchanged import UNCHANGED_CHECK
 from deepgym.registry import load_environment_dir
+
+_FIRST = {EVIDENCE_CHECK: 'add that, then run ', UNCHANGED_CHECK: 'change that, then run '}
+"""What comes before the same command again, by the check that could not decide."""
 
 
 class NoGymError(ValueError):
@@ -60,7 +64,7 @@ def ending(record: BuildRecord) -> str:
         why, first = 'A multi-turn gym whose solver writes code needs --mode e2b.', ''
     else:
         why = _why(stopped)
-        first = 'add that, then run ' if stopped.name == EVIDENCE_CHECK else ''
+        first = _FIRST.get(stopped.name, '')
     return f'Gate inconclusive: {report.environment}. {why}\nNext: {first}{again}'
 
 
@@ -75,9 +79,10 @@ def _grades_session_code(gym: str) -> bool:
 
 
 def _why(check: QACheck) -> str:
-    """Why the *check* could not decide, as a sentence. What a gym lacks says it all."""
+    """Why the *check* could not decide, as a sentence, which needs no name of a check if it says
+    what to do."""
     why = f'{(check.reason or first_line(check.details)).rstrip(".")}.'
-    return why if check.name == EVIDENCE_CHECK else f'{check.name}: {why}'
+    return why[0].upper() + why[1:] if check.name in _FIRST else f'{check.name}: {why}'
 
 
 def qa_command(gym: str, mode: str) -> str:

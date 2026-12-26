@@ -102,12 +102,12 @@ def old_code_check(
 
 def _how_to_show_it(run: RunResult) -> str:
     """What the old code ended in, and what to do so that a case shows what it does."""
-    error = next((case.error for case in run.cases or () if case.error), run.output)
+    error = error_line(next((c.error for c in run.cases or () if c.error), run.output))
     return (
-        f'no case shows what the code before the fix does: {error_line(error)}. Make {BEFORE_FIX} '
-        'run by itself: copy into it what it imports, or cut it to what the reference has. If the '
-        'bug breaks every case, add one that worked before. If nothing worked, write only a '
-        'comment there that says so'
+        f'No case shows what the old code in {BEFORE_FIX} does. It ended with "{error}". Make that '
+        'file run by itself: copy into it what it imports, or cut it to the functions that the '
+        'reference has. If the bug breaks every case, add a case to the verifier that worked '
+        'before the fix. If nothing worked before, leave only a comment in the file that says so'
     )
 
 

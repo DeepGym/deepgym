@@ -98,7 +98,7 @@ can give a dataset with its resolutions, an app's recorded workflows or a URL
   ([sandboxes][sandboxes]). The build tries it first, and stops if it does not work.
   `--mode local --unsafe-local-qa` works without either, but it runs the agent's grader as
   your own user.
-- **Time:** we timed five builds with Claude Code and `--mode local`, of two small Python
+- **Time:** we timed five builds with Claude Code and `--mode local`, from two small Python
   repositories and DeepGym's own. The gate passed after 10 to 16 minutes.
 - **`--headless`** leaves the build alone: the agent asks nothing, and the gate starts by
   itself. Without it, Claude Code works in your terminal. First it asks for a color theme,

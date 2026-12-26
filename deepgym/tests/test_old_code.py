@@ -157,8 +157,10 @@ def test_old_code_that_shows_nothing_in_any_case_is_no_evidence(
     """It earns nothing because it does not run."""
     check = _graded(_gym(tmp_path, before)[0], grader)
     assert check.status == 'inconclusive'
-    assert check.reason.startswith('no case shows what the code before the fix does: ')
-    assert f'Make {BEFORE_FIX} run by itself' in check.reason
+    assert check.reason.startswith(
+        f'No case shows what the old code in {BEFORE_FIX} does. It ended with "'
+    )
+    assert '". Make that file run by itself: ' in check.reason
     assert error in check.reason or 'error=None' in grader or 'cases=[]' in grader
 
 

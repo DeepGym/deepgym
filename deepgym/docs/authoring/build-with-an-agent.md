@@ -90,12 +90,14 @@ missing distinction.
 Python function and script answers also undergo mutation testing. Multi-turn
 gyms face busy and random agents.
 Unavailable evidence is inconclusive. An agent-created `approval.json` fails the build.
-Anything that looks like Git metadata also fails it: an entry named `.git`, `HEAD`,
-`commondir` or `config.worktree` in any letter case, or a `gitdir:` pointer file,
-anywhere in the gym or directly in `envs/` or the workspace root. Every Git directory
-holds `HEAD`, so a planted repository cannot avoid the check, and a later Git command or
-Git-aware shell prompt there would run its config. The check runs before QA copies the
-gym or writes to it.
+Anything that looks like Git metadata in the gym also fails it: an entry named `.git`,
+`HEAD`, `commondir` or `config.worktree` in any letter case, or a `gitdir:` pointer file.
+Every Git directory holds `HEAD`, so a planted repository cannot avoid the check, and a
+later Git command or Git-aware shell prompt there would run its config. The check runs
+before QA copies the gym or writes to it.
+During the build, `deepgym qa` also refuses it in `envs/` and the workspace root, except for
+an empty folder, which is no repository. At the end only the delivered copy is checked, so
+run no Git command in the workspace.
 Review the citations to confirm they support the task. QA does not measure difficulty.
 For a multi-turn delivery that writes data and no code, the builder grades wrong
 versions of each data file the reference writes, if `write_file` is all it uses to act.
@@ -416,8 +418,8 @@ credential it can pass.
   outside it.
 - **Git history.** A repository's config can name programs that Git log and show
   run. For a local source inside a Git repository, the builder clones that
-  repository without a checkout or submodules into a temporary folder, which it
-  removes when the CLI exits. The clone writes its own config. The Git commands that the
+  repository without a checkout or submodules into the build's own folder, and
+  removes the clone when the CLI exits. The clone writes its own config. The Git commands that the
   builder names to Claude are pinned to that clone. Headless, they are the only ones, and
   Claude cannot change directory, so Git
   never starts in the source's working tree. In a terminal Claude may run others and start
@@ -516,7 +518,8 @@ choose another folder). The DeepGym UI reads the records through its
 as it goes on: the source, agent and mode, the workspace, the gym the agent left, the copy
 the gate checked and the gate's report. A headless build also keeps the CLI's stdout events
 there as they arrive. The folder `<id>/` beside the record holds the CLI's own home for that
-build (see [Agent home](#agent-home)).
+build (see [Agent home](#agent-home)) and, while the CLI runs, the copy of the source's Git
+history.
 
 | Status | Meaning | Exit code |
 |---|---|---|

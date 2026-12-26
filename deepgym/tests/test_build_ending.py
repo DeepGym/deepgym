@@ -78,6 +78,17 @@ def test_a_failure_says_what_does_not_hold_and_leaves_the_details_to_the_table()
             f'Next: add that, then run {_QA} local',
         ),
         (
+            'local',
+            QACheck(
+                name='unchanged_fails',
+                status='inconclusive',
+                details='case 7 asks for `clean`, a name that only the reference has. Say it',
+                reason='case 7 asks for `clean`, a name that only the reference has. Say it',
+            ),
+            'Case 7 asks for `clean`, a name that only the reference has. Say it.',
+            f'Next: change that, then run {_QA} local',
+        ),
+        (
             'docker',
             QACheck(
                 name='mutants_killed',
@@ -96,7 +107,7 @@ def test_a_failure_says_what_does_not_hold_and_leaves_the_details_to_the_table()
             f'Next: {_QA} docker',
         ),
     ],
-    ids=['something-missing', 'run-it-again', 'another-mode'],
+    ids=['something-missing', 'something-to-change', 'run-it-again', 'another-mode'],
 )
 def test_an_undecided_gate_says_why_and_the_one_thing_to_do(
     mode: str, check: QACheck, why: str, following: str

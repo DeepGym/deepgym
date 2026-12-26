@@ -48,7 +48,7 @@ bwrap --ro-bind / / --unshare-all true
 ```
 
 On Ubuntu 24.04 and later, AppArmor can stop it. The command then ends with `Permission
-denied` or `Operation not permitted`, and DeepGym finds no working `bwrap`. Give `bwrap` an
+denied` or `Operation not permitted`, and DeepGym says that AppArmor stops it. Give `bwrap` an
 AppArmor profile, as [Claude Code's docs](https://code.claude.com/docs/en/sandbox-troubleshooting#add-an-apparmor-profile-for-bubblewrap)
 do for its own sandbox, or run the answers in Docker with `--mode docker`.
 

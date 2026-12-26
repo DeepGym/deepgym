@@ -36,6 +36,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from deepgym.bwrap_help import BWRAP_PROBE, bwrap_help
 from deepgym.exceptions import SandboxError
 from deepgym.models import Environment
 from deepgym.verifier_template import prepare_verifier
@@ -184,8 +185,8 @@ class JudgeJob(BaseModel):
 def local_isolation_kind() -> Literal['macos', 'bwrap', 'none']:
     """Pick the strongest sandbox this machine offers for local runs."""
     probes = {
-        'macos': ['sandbox-exec', '-p', '(version 1)(allow default)', 'true'],
-        'bwrap': ['bwrap', '--ro-bind', '/', '/', '--unshare-all', 'true'],
+        'macos': ('sandbox-exec', '-p', '(version 1)(allow default)', 'true'),
+        'bwrap': BWRAP_PROBE,
     }
     for kind, probe in probes.items():
         if shutil.which(probe[0]) is None:
@@ -371,7 +372,7 @@ def local_isolation(expose: list[str]) -> dict:
             return {'kind': 'none'}
         raise SandboxError(
             'No working sandbox-exec or bwrap on this machine, so a local solution could '
-            'read every file you can, its verifier included. Install bubblewrap (Linux), '
+            f'read every file you can, its verifier included. {bwrap_help()}, '
             f'use a sandbox provider (mode="docker", "daytona", ...), or set '
             f'{ALLOW_UNSANDBOXED_ENV}=1 to run it unsandboxed anyway.'
         )

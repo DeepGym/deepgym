@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from deepgym import __version__, cli_list, cli_register, cli_screen
+from deepgym.bwrap_help import bwrap_help
 from deepgym.error_text import error_text
 from deepgym.factory.scaffold import KINDS
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
@@ -969,7 +970,7 @@ def _guard_local_model_code(mode: str, allowed: bool) -> None:
         if not unsandboxed_allowed():
             print(
                 'Error: no working sandbox-exec or bwrap on this machine, so model-generated '
-                'code would run unsandboxed and could read your files. Install bubblewrap, '
+                f'code would run unsandboxed and could read your files. {bwrap_help()}, '
                 f'use a sandboxed mode, or set {ALLOW_UNSANDBOXED_ENV}=1 to accept the risk.',
                 file=sys.stderr,
             )

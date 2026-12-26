@@ -122,9 +122,11 @@ or the template an environment's `image` names (below).
 - When E2B cannot start the grader of a Harbor run that boots from the agent's snapshot (its
   answer is a 504), DeepGym asks again for up to 10 minutes. Then the run ends with no verdict.
 - When Python ends, DeepGym asks E2B once for the sandboxes with this process's label,
-  `deepgym_process`, and deletes them, such as one whose creation got no answer. One that your
-  own code still holds open stays. A snapshot that could not be deleted gets a last try. This
-  takes 15 seconds at most, and Ctrl-C ends it.
+  `deepgym_process`, and deletes those that the process asked for, such as one whose creation
+  got no answer. One that your own code still holds open stays. A snapshot that could not be
+  deleted gets a last try. This takes 15 seconds at most, and Ctrl-C ends it. A process that
+  is killed deletes nothing, and neither does a child that `multiprocessing` starts by fork
+  or by its fork server, since Python runs no exit handlers there.
 - DeepGym uses the copy whole or not at all. If E2B gives something else in its place, or
   only a part, DeepGym asks again. If it could not be written whole, on a full disk say, the
   run ends with no verdict and an error saying the command's record is incomplete, so a gap

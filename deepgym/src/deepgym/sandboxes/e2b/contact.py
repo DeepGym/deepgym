@@ -118,6 +118,8 @@ class Contact:
     ) -> None:
         self.client, self.sandbox = client, sandbox
         self._works, self._daemon = works, daemon
+        self.named: str | None = None
+        """The daemon that gave the last answer (see :meth:`answers`), if the shell named it."""
         self.on_start: Callable[[], None] = lambda: None
         """Called once E2B reported the command started."""
         self.silent = False
@@ -205,10 +207,10 @@ class Contact:
         that it starts does not name it."""
         return self.ask(self._named)
 
-    def renew(self) -> str | None:
-        """Return the daemon that answers now (see :meth:`daemon`), which is the one to compare
-        with from here on, or the one so far if it is not named."""
-        self._daemon = self.daemon() or self._daemon
+    def renew(self, named: str | None) -> str | None:
+        """Return the daemon that was *named* now, which is the one to compare with from here on, or
+        the one so far if none was."""
+        self._daemon = named or self._daemon
         return self._daemon
 
     def replaced(self) -> bool:
@@ -218,9 +220,9 @@ class Contact:
         return self._daemon is not None and self.daemon() != self._daemon
 
     def answers(self) -> bool:
-        """Whether the sandbox answers now. It is asked once."""
+        """Whether the sandbox answers now. It is asked once, which names its daemon."""
         try:
-            self._named()
+            self.named = self._named()
         except Exception:
             return False
         return True

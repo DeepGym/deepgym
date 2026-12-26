@@ -168,7 +168,7 @@ class E2BSandbox:
         with provider_api('e2b'):
             self._sandbox = E2BClient.create(
                 template=self._template,
-                metadata={'deepgym_sandbox': uuid4().hex, **leftovers.asked()},
+                metadata=leftovers.asked(),
                 timeout=lifetime_s,
                 request_timeout=_CREATE_S,
                 # False denies all egress, which an allowlist states itself.
@@ -276,6 +276,8 @@ class E2BSandbox:
                 if not (isinstance(silent, OverdueError) and contact.answers()):
                     raise type(silent)(str(silent)) from silent.__cause__
                 self._silent = None
+                if not self.policy_ran:  # another daemon by now is not the policy's doing
+                    self._daemon = contact.renew(contact.named)
             yield contact
         # It subclasses TimeoutException, but means the sandbox stopped.
         except SandboxNotRunningException as exc:
@@ -318,7 +320,7 @@ class E2BSandbox:
                 if self._silent or (lost := contact.lost(exc)) is None:
                     raise
             contact.lose(lost, what)
-            self._daemon = contact.renew()
+            self._daemon = contact.renew(contact.daemon())
             try:
                 return call()
             except Exception as exc:

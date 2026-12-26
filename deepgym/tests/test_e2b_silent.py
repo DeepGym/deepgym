@@ -163,19 +163,26 @@ def test_one_that_had_its_time_is_not_waited_for_again(
     assert len(tried) == ran
 
 
+@pytest.mark.parametrize('ran', [False, True], ids=['nothing of it ran', 'something runs'])
 def test_one_that_answers_again_before_the_policy_ran_is_used_again(
-    e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
+    e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch, ran: bool
 ) -> None:
+    """With the daemon that it has then, which is not the policy's doing if nothing of it ran."""
     box, client = e2b
     monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 0.5)
-    box.policy_ran = False
+    box.policy_ran, box._works = False, lambda: True
     client.plan, client.answers = ['drop:0.1'], [_NO_ANSWER] * 100
     lost_in(box, 'sleep 5')
-    client.answers, asked = [], len(client.processes)
+    client.answers, client.daemon, asked = [None, _NO_ANSWER], 401, len(client.processes)
+    box.policy_ran = ran  # a command of the policy's can run beside one of DeepGym's own
 
     for made in (1, 2):
         assert box.exec('echo out') == ExecResult(0, 'out\n')
         assert len(client.processes) == asked + 1 + made  # one question, before the first
+    assert client.answers.pop() is _NO_ANSWER
+
+    box.policy_ran, client.plan = True, ['lost']
+    assert isinstance(lost_in(box, 'true'), SandboxUnresponsiveError) is ran
 
 
 def test_the_time_it_had_before_the_policy_ran_is_no_measurement(

@@ -42,6 +42,9 @@ class Graders:
             return self._create(*args, **options)
         if self._hangs == 'its creation':
             self._hang()
+        if self._hangs == 'its creation, asked again and again':
+            over = self.over.wait(0.3)
+            raise ConnectionError('the test is over' if over else '504: Failed to place sandbox')
         if 'after a slow creation' in self._hangs:
             self.over.wait(1.5)
         if 'for a moment' in self._hangs:
@@ -161,6 +164,28 @@ def test_a_fresh_grader_on_e2b(
     reward, error_type = _graded(DeepGym(mode='e2b'), env, 'touch output')
 
     assert error_type == 'deadline_exceeded' and late.opened == 2 and not late.compared
+    assert reward == 0 if why else math.isnan(reward)
+
+
+@pytest.mark.parametrize(('plain_s', 'why'), [(0, True), (30, False)])
+def test_a_grader_that_e2b_finds_no_place_for(
+    tmp_path: Path,
+    service: Service,
+    monkeypatch: pytest.MonkeyPatch,
+    graders: Callable[..., Graders],
+    plain_s: float,
+    why: bool,
+) -> None:
+    """One plain sandbox shows whose time it is, however often E2B is asked again."""
+    late = graders(service.create, 'its creation, asked again and again', plain_s)
+    monkeypatch.setattr('e2b.Sandbox.create', late.open)
+    monkeypatch.setattr('deepgym.sandboxes.e2b.sandbox._works', late.works)
+    monkeypatch.setattr('deepgym.sandboxes.e2b.sandbox.UNREACHABLE_S', 60)
+    monkeypatch.setattr('deepgym.sandboxes.e2b.sandbox._AGAIN_S', 0)
+
+    reward, error_type = _graded(DeepGym(mode='e2b'), _task(tmp_path), 'touch output')
+
+    assert error_type == 'deadline_exceeded' and late.opened > 3 and late.compared == 1
     assert reward == 0 if why else math.isnan(reward)
 
 

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import builtins
 import importlib
+import pickle
+import subprocess
 import sys
 
 import httpx
@@ -16,6 +18,7 @@ import pytest
 
 from deepgym.exceptions import (
     InvalidScoreError,
+    OverdueError,
     SandboxError,
     VerifierError,
     error_type_for,
@@ -203,6 +206,16 @@ def test_a_page_for_a_command_in_e2b_says_nothing_of_it(
     error = handle_rpc_exception(shared.plain_http_error(status, 'text/html', b'<html></html>'))
 
     assert lost_stream(error) is lost
+
+
+def test_the_error_of_a_silent_sandbox_can_be_read_without_e2bs_client() -> None:
+    """A process that does not have it can get one from one that does."""
+    read = (
+        "import pickle, sys; sys.modules['e2b'] = None; print(repr(pickle.load(sys.stdin.buffer)))"
+    )
+    sent = pickle.dumps(OverdueError('no news'))
+    ran = subprocess.run([sys.executable, '-c', read], input=sent, capture_output=True)
+    assert ran.stdout.decode().strip() == "OverdueError('no news')", ran.stderr.decode()
 
 
 def test_modal_errors_are_told_apart() -> None:

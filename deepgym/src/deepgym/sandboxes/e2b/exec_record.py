@@ -97,7 +97,7 @@ def run(
                 contact.lose(lost, 'the command was never started')
                 refused = True
             contact.wait()
-    contact.start()
+    contact.on_start()
     end: End | None = None
 
     def ended() -> bool:
@@ -191,7 +191,7 @@ def _recover(
     try:
         if end is None or end.code is None:
             found = pid if pid is not None else contact.ask(lambda: find(client, record))
-            contact.start()
+            contact.on_start()
             asked = time.monotonic()
             while (code := contact.ask(lambda: state(client, found, record))) is None:
                 if asked >= until:  # a slow line can bring an answer E2B gave before then

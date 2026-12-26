@@ -121,7 +121,9 @@ def _parameters(function: object) -> set[str]:
         parameters = inspect.signature(function).parameters
     names = set(parameters)
     for parameter in parameters.values():
-        declared = re.search(r'Unpack\[(?:[\w.]+\.)?(\w+)\]', str(parameter.annotation))
+        # Unpack[Options], or *<class 'Options'> as Python 3.11 writes one that it evaluated.
+        written = r"(?:Unpack\[|\*<class ')(?:[\w.]+\.)?(\w+)"
+        declared = re.search(written, str(parameter.annotation))
         if parameter.kind is parameter.VAR_KEYWORD and declared:
             options = getattr(sys.modules[function.__module__], declared[1])
             names |= options.__required_keys__ | options.__optional_keys__
@@ -155,6 +157,8 @@ def test_the_installed_sdk_takes_the_network_options_deepgym_passes(
     monkeypatch.delitem(sys.modules, f'deepgym.sandboxes.{provider}.sandbox', raising=False)
     module = importlib.import_module(f'deepgym.sandboxes.{provider}.sandbox')
     cls = module.E2BSandbox if provider == 'e2b' else module.ModalSandbox
+    if provider == 'e2b':  # or Python's end would ask E2B what this process left there
+        monkeypatch.setattr(module.leftovers, '_asked', {})
 
     cls()
     # modal 1.6, the newest that installs on Python 3.10, has no allowlist to pass.

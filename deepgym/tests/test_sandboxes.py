@@ -371,9 +371,15 @@ def e2b_sandbox_module(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
     E2B itself does not work then, so no silence proves to be the sandbox's own doing (see
     test_e2b_unresponsive.py for what does)."""
     monkeypatch.setitem(sys.modules, 'e2b.exceptions', sys.modules['e2b'])
-    for name in ('sandbox', 'seal', 'exec_record', 'processes', 'contact', 'exec_output'):
+    before = ('sandbox', 'leftovers', 'seal', 'exec_record', 'processes', 'contact', 'exec_output')
+    for name in before:
         monkeypatch.delitem(sys.modules, f'deepgym.sandboxes.e2b.{name}', raising=False)
+    # A package keeps each module it imported as an attribute, which an import would take.
+    monkeypatch.delattr('deepgym.sandboxes.e2b.leftovers', raising=False)
     module = importlib.import_module('deepgym.sandboxes.e2b.sandbox')
+    # What a test asked for is not looked for when Python ends.
+    monkeypatch.setattr(module.leftovers, '_asked', {})
+    monkeypatch.setattr(module, 'UNREACHABLE_S', 0)
     for name in ('UNREACHABLE_S', 'POLL_S', '_BACKOFF_S'):
         monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b.contact'], name, 0)
     monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b.exec_record'], 'POLL_S', 0)
@@ -381,11 +387,13 @@ def e2b_sandbox_module(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
     return module
 
 
-def e2b_missing(base: type[Exception] = Exception) -> dict[str, type[Exception]]:
-    """The stand-in SDK's errors for what E2B does not have, a process, a file or a sandbox,
-    named as the SDK names them. *base* is its SandboxException, which they are too."""
+def e2b_missing(base: type[Exception] = Exception) -> dict[str, type]:
+    """The stand-in SDK's query for sandboxes, and its errors for what E2B does not have, a
+    process, a file or a sandbox, named as the SDK names them. *base* is its SandboxException,
+    which they are too."""
     missing = type('NotFoundError', (base,), {})
     return {
+        'SandboxQuery': types.SimpleNamespace,
         'NotFoundException': missing,
         'FileNotFoundException': type('MissingError', (missing,), {}),
         'SandboxNotFoundException': type('GoneError', (missing,), {}),

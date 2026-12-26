@@ -21,9 +21,15 @@ from e2b import ALL_TRAFFIC, SandboxException, SandboxNotRunningException
 from e2b import Sandbox as E2BClient
 
 from deepgym.answer_clock import making_a_sandbox
-from deepgym.exceptions import SandboxError, SandboxUnresponsiveError
+from deepgym.exceptions import (
+    OverdueError,
+    SandboxError,
+    SandboxUnreachableError,
+    SandboxUnresponsiveError,
+)
 from deepgym.sandboxes.availability import provider_api, try_plain
-from deepgym.sandboxes.e2b.contact import REQUEST_S, Contact, OverdueError, daemon_in
+from deepgym.sandboxes.e2b import leftovers
+from deepgym.sandboxes.e2b.contact import REQUEST_S, UNREACHABLE_S, Contact, daemon_in
 from deepgym.sandboxes.e2b.exec_output import new_record, program_call, wrapped
 from deepgym.sandboxes.e2b.exec_record import run
 from deepgym.sandboxes.e2b.seal import SEAL, SEAL_TIMEOUT_S
@@ -50,6 +56,9 @@ _WAIT_GRACE_S = 15
 # waiting for the daemon of a new one and hands that over all the same. The SDK takes it for the
 # limit of each later request to that sandbox too, so those name their own.
 _CREATE_S = 90
+# E2B's words, after 70 s, for a sandbox that it found no place for. It says to ask again.
+_NO_PLACE = 'Failed to place sandbox'
+_AGAIN_S = 1
 
 # The snapshots of sandboxes that something of the policy has run in, while they are kept.
 _POLICY_SNAPSHOTS: set[str] = set()
@@ -64,17 +73,6 @@ def _works() -> bool:
     except Exception:
         return False
     return True
-
-
-def _delete_snapshot(name: str) -> None:
-    """Delete the snapshot *name*, if there is one; errors are logged. A transient failure gets
-    one more try."""
-    for attempt in (1, 2):
-        try:
-            E2BClient.delete_snapshot(name)
-            break
-        except Exception:
-            logger.warning('Failed to delete E2B snapshot %s, attempt %d', name, attempt)
 
 
 class E2BSandbox:
@@ -144,16 +142,33 @@ class E2BSandbox:
         except BaseException:
             self.delete()
             raise
+        leftovers.held.add(self.id)
 
     def _create(self, lifetime_s: int, egress: Sequence[str]) -> None:
-        """Ask E2B for the sandbox, to be kept for *lifetime_s* seconds."""
+        """Ask E2B for the sandbox, to be kept for *lifetime_s* seconds. For one that boots from the
+        policy's machine, E2B is asked again while it finds no place for it, for
+        :data:`~deepgym.sandboxes.e2b.contact.UNREACHABLE_S` seconds."""
+        begun = time.monotonic()
+        # One from the policy's machine may be late through the policy.
+        with making_a_sandbox(self._works if self.policy_ran else None):
+            while True:
+                try:
+                    return self._ask(lifetime_s, egress)
+                except SandboxUnreachableError as exc:
+                    late = time.monotonic() - begun >= UNREACHABLE_S
+                    if late or not self.policy_ran or _NO_PLACE not in str(exc):
+                        raise
+                    logger.warning('%s. E2B is asked again', exc)
+                time.sleep(_AGAIN_S)
+
+    def _ask(self, lifetime_s: int, egress: Sequence[str]) -> None:
+        """Ask E2B for the sandbox once."""
         self.lifetime_s = lifetime_s
         self._expires_at = time.monotonic() + lifetime_s
-        # One from the policy's machine may be late through the policy.
-        with making_a_sandbox(self._works if self.policy_ran else None), provider_api('e2b'):
+        with provider_api('e2b'):
             self._sandbox = E2BClient.create(
                 template=self._template,
-                metadata={'deepgym_sandbox': uuid4().hex},
+                metadata={'deepgym_sandbox': uuid4().hex, **leftovers.asked()},
                 timeout=lifetime_s,
                 request_timeout=_CREATE_S,
                 # False denies all egress, which an allowlist states itself.
@@ -217,11 +232,17 @@ class E2BSandbox:
             wait_s = min(timeout + _WAIT_GRACE_S, wait_s)
         policys = self.policy_next  # for this one: it can be set while one of ours still runs
         on_start, self.on_start = self.on_start, None
+
+        def started() -> None:
+            self.policy_ran = self.policy_ran or policys
+            if on_start:
+                on_start()
+
         record = new_record()
         with self._spent_lock:
             spent, self._spent = self._spent, []
-        with self._contact(policys) as contact:
-            contact.on_start = on_start
+        with self._contact() as contact:
+            contact.on_start = started
             try:
                 return run(
                     contact,
@@ -234,26 +255,27 @@ class E2BSandbox:
                     last=self._expires_at,
                 )
             finally:
-                self.policy_ran = self.policy_ran or (policys and contact.started)
                 with self._spent_lock:
                     self._spent.append(record)
 
     @contextmanager
-    def _contact(self, policys: bool = False) -> Iterator[Contact]:
-        """E2B's news of a command, which can be the *policys*, a file or a snapshot. What E2B
-        reports gets its meaning here: a sandbox that stopped (see :meth:`_stopped`), or one that is
-        measured to be broken, which is a failure without a verdict until something of the policy
-        has run in it. One that was measured to give no answer at all is not asked again. Before
-        something of the policy has run it is not measured, as that changes no verdict, and it is
-        not asked again once it had its time."""
+    def _contact(self) -> Iterator[Contact]:
+        """E2B's news of a command, a file or a snapshot. What E2B reports gets its meaning here: a
+        sandbox that stopped (see :meth:`_stopped`), or one that is measured to be broken, which is
+        a failure without a verdict until something of the policy has run in it. One that was
+        measured to give no answer at all is not asked again. Before something of the policy has run
+        it is not measured, as that changes no verdict, and once it had its time it has to answer a
+        question first."""
 
         def works() -> bool:
-            return (self.policy_ran or (policys and contact.started)) and self._works()
+            return self.policy_ran and self._works()
 
         contact = Contact(self._sandbox, self.id, works=self._works and works, daemon=self._daemon)
         try:
-            if self._silent:
-                raise type(self._silent)(str(self._silent)) from self._silent.__cause__
+            if silent := self._silent:  # read once, as another thread may change it
+                if not (isinstance(silent, OverdueError) and contact.answers()):
+                    raise type(silent)(str(silent)) from silent.__cause__
+                self._silent = None
             yield contact
         # It subclasses TimeoutException, but means the sandbox stopped.
         except SandboxNotRunningException as exc:
@@ -326,7 +348,7 @@ class E2BSandbox:
         try:
             saved = self._twice(take, 'E2B lost a snapshot')
         except BaseException:
-            _delete_snapshot(name)  # E2B may have made it, and lost only the answer
+            leftovers.delete_snapshot(name)  # E2B may have made it, and lost only the answer
             raise
         if self.policy_ran:
             _POLICY_SNAPSHOTS.add(saved.snapshot_id)
@@ -334,13 +356,16 @@ class E2BSandbox:
             yield saved.snapshot_id
         finally:
             _POLICY_SNAPSHOTS.discard(saved.snapshot_id)
-            _delete_snapshot(saved.snapshot_id)  # and preserve the grade or original exception
+            # and preserve the grade or original exception
+            leftovers.delete_snapshot(saved.snapshot_id)
 
     def delete(self) -> bool:
-        """Kill the sandbox; errors are logged. Return False if E2B reported a failure.
+        """Kill the sandbox; errors are logged. Return False if E2B reported a failure. It is tried
+        again when Python ends then (see :mod:`~deepgym.sandboxes.e2b.leftovers`).
 
         E2B's kill answers False, without raising, for a sandbox that is already gone.
         """
+        leftovers.held.discard(self.id)
         try:
             self._sandbox.kill(request_timeout=REQUEST_S)
         except Exception:

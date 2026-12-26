@@ -27,11 +27,7 @@ from e2b import (
     SandboxNotRunningException,
 )
 
-from deepgym.exceptions import (
-    SandboxError,
-    SandboxUnresponsiveError,
-    is_infrastructure_failure,
-)
+from deepgym.exceptions import OverdueError, SandboxUnresponsiveError, is_infrastructure_failure
 
 if TYPE_CHECKING:
     from e2b import Sandbox as E2BClient
@@ -81,10 +77,6 @@ _NO_NEWS = (
 _T = TypeVar('_T')
 
 
-class OverdueError(SandboxError):
-    """Raise when E2B gave no news of a command for :data:`UNREACHABLE_S` seconds."""
-
-
 def lost_stream(exc: Exception) -> bool:
     """Return True if *exc*, raised by E2B for a command, leaves its end unknown, and E2B did not
     report the sandbox stopped: E2B timed out, the network or E2B failed, or E2B's answer says
@@ -126,18 +118,11 @@ class Contact:
     ) -> None:
         self.client, self.sandbox = client, sandbox
         self._works, self._daemon = works, daemon
-        self.started = False
-        """Whether E2B reported the command started."""
-        self.on_start: Callable[[], None] | None = None
+        self.on_start: Callable[[], None] = lambda: None
+        """Called once E2B reported the command started."""
         self.silent = False
         """Whether the sandbox was measured to give no answer at all."""
         self._gone: float | None = None  # since when it is not found
-
-    def start(self) -> None:
-        """Note that E2B reported the command started."""
-        self.started = True
-        if self.on_start:
-            self.on_start()
 
     def lost(self, exc: Exception) -> Exception | None:
         """Return the error to go on with if E2B raised *exc* for a command or a question that it
@@ -231,6 +216,14 @@ class Contact:
         that was named at boot and is not any more is another too: a shell names its parent
         however busy or full its machine is."""
         return self._daemon is not None and self.daemon() != self._daemon
+
+    def answers(self) -> bool:
+        """Whether the sandbox answers now. It is asked once."""
+        try:
+            self._named()
+        except Exception:
+            return False
+        return True
 
     def _named(self) -> str | None:
         try:

@@ -110,6 +110,12 @@ class SandboxUnresponsiveError(SandboxDiedError):
     provider's under it measures the same."""
 
 
+class OverdueError(SandboxError):
+    """Raise when E2B gave no news of a command for as long as DeepGym waits (see
+    :data:`deepgym.sandboxes.e2b.contact.UNREACHABLE_S`), chained to what it answered at first:
+    no verdict."""
+
+
 class SandboxUnreachableError(SandboxError):
     """Raise when the provider gave no answer about a command, or none to trust: its daemon
     hung or can't be reached, before the command started or while it ran. So is a CLI

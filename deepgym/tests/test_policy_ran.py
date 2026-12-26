@@ -161,3 +161,16 @@ def test_one_of_ours_that_still_runs_is_not_the_policys(
         assert not box.policy_ran
         box.exec('true')
         assert box.policy_ran
+
+
+def test_the_policy_has_run_once_its_command_starts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Not only once it ended: one of DeepGym's own can run beside it."""
+    for box, _ in open_e2b(monkeypatch, tmp_path):
+        box.policy_next = True
+        with ThreadPoolExecutor(1) as pool:
+            policys = pool.submit(box.exec, 'sleep 1')
+            while not (box.policy_ran or policys.done()):
+                time.sleep(0.01)
+            assert not policys.done()

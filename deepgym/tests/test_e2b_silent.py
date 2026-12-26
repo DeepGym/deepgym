@@ -138,27 +138,44 @@ def test_one_that_answers_a_question_at_the_end(
 
 
 @pytest.mark.parametrize('ran', [True, False], ids=['the policy ran', 'it did not'])
-def test_one_that_had_its_time_is_not_asked_again(
+def test_one_that_had_its_time_is_not_waited_for_again(
     e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch, ran: bool
 ) -> None:
-    """A run can still have many calls for it. Each fails as the first did, with a verdict or
-    none."""
+    """A run can still have many calls for it. Each fails as the first did, with a verdict, or with
+    none, after one question."""
     box, client = e2b
     monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 0.5)
     tried: list[None] = []
     box.policy_ran, box._works = ran, lambda: tried.append(None) or True
     client.plan, client.answers = ['drop:0.1'], [_NO_ANSWER] * 100
     first = lost_in(box, 'sleep 5')
-    client.answers, client.files.write = [], lambda *args, **options: None  # it would answer now
+    client.answers, client.files.write = [_NO_ANSWER] * 9, lambda *args, **options: None
 
-    for call in (lambda: box.exec('true'), lambda: box.upload(b'x', '/tmp/x')):
+    calls = (lambda: box.exec('true'), lambda: box.upload(b'x', '/tmp/x'))
+    for made, call in enumerate(calls, 1):
         started = time.monotonic()
         with pytest.raises(SandboxError) as again:
             call()
         assert time.monotonic() - started < 0.4
         assert type(again.value) is type(first) and str(again.value) == str(first)
         assert is_infrastructure_failure(again.value) is not ran
+        assert len(client.answers) == (9 if ran else 9 - made)
     assert len(tried) == ran
+
+
+def test_one_that_answers_again_before_the_policy_ran_is_used_again(
+    e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box, client = e2b
+    monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 0.5)
+    box.policy_ran = False
+    client.plan, client.answers = ['drop:0.1'], [_NO_ANSWER] * 100
+    lost_in(box, 'sleep 5')
+    client.answers, asked = [], len(client.processes)
+
+    for made in (1, 2):
+        assert box.exec('echo out') == ExecResult(0, 'out\n')
+        assert len(client.processes) == asked + 1 + made  # one question, before the first
 
 
 def test_the_time_it_had_before_the_policy_ran_is_no_measurement(
@@ -179,16 +196,16 @@ def test_the_time_it_had_before_the_policy_ran_is_no_measurement(
 def test_once_the_policy_has_run_each_command_is_waited_for_while_e2b_is_down(
     e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """E2B may be back for the next."""
+    """E2B may be back while the next one is waited for."""
     box, client = e2b
     monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 0.5)
     box._works = lambda: False
     client.plan, client.answers = ['drop:0.1'], [_NO_ANSWER] * 100
     assert not isinstance(lost_in(box, 'sleep 5'), SandboxDiedError)
 
-    client.answers = []
+    client.plan, client.answers = ['drop:0.1'], [_NO_ANSWER] * 3
 
-    assert box.exec('echo out') == ExecResult(0, 'out\n')
+    assert box.exec('sleep 0.3; echo out') == ExecResult(0, 'out\n')
 
 
 @pytest.mark.parametrize(

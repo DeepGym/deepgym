@@ -16,7 +16,7 @@ dg = DeepGym(mode='docker')
 
 | `mode` | Runs on | Setup |
 |---|---|---|
-| `local` | A subprocess on this machine, under `sandbox-exec` (macOS) or `bwrap` (Linux) | None on macOS. On Linux, install `bubblewrap` |
+| `local` | A subprocess on this machine, under `sandbox-exec` (macOS) or `bwrap` (Linux) | None on macOS. On Linux, [`bubblewrap`](#local-runs-on-linux) |
 | `docker` | A throwaway container with no network | A running Docker daemon |
 | `apple` | A throwaway Linux VM from Apple's [container](https://github.com/apple/container) CLI (macOS) | `brew install container`, then `container system start` |
 | `daytona` | A Daytona sandbox, cloud or self-hosted | `pip install "deepgym[daytona]"`, then `DAYTONA_API_KEY` (see below) |
@@ -37,6 +37,20 @@ dg = DeepGym(mode='docker')
   see [Harbor image and network settings](environments/importers.md#harbor-images-and-network).
 - A provider that isn't ready fails fast: the Docker or Apple CLI not running, or the
   provider's SDK not installed.
+
+### Local runs on Linux
+
+Install `bubblewrap` with your package manager, such as `sudo apt install bubblewrap`. It
+works when this command prints nothing:
+
+```bash
+bwrap --ro-bind / / --unshare-all true
+```
+
+On Ubuntu 24.04 and later, AppArmor can stop it. The command then ends with `Permission
+denied` or `Operation not permitted`, and DeepGym finds no working `bwrap`. Give `bwrap` an
+AppArmor profile, as [Claude Code's docs](https://code.claude.com/docs/en/sandbox-troubleshooting#add-an-apparmor-profile-for-bubblewrap)
+do for its own sandbox, or run the answers in Docker with `--mode docker`.
 
 ### Daytona
 

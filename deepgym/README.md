@@ -22,7 +22,9 @@ solution that shows the task can be solved.
 ## What it does
 
 - Builds gyms from your own tasks and workflows, graded on a single answer, a multi-turn
-  agent session or a desktop task.
+  agent session or a desktop task. Claude Code or Codex can write the first version from your
+  repository's history, with `deepgym build ./repo --agent claude`
+  ([what it needs](#build-a-gym)).
 - Checks each gym's grader before you train on it. The reference solution must pass, and an
   empty answer, cheat answers and broken versions of the reference must fail.
 - Runs models and agents in isolated sandboxes, on your machine or in the cloud, with the
@@ -43,13 +45,107 @@ The QA report of a gym that a coding agent built from the python-slugify source:
 reference passes all 31 cases, the empty answer and five cheat answers score 0, and all
 eight broken versions of the fix fail.
 
-## Install
+## Quickstart
+
+You need Python 3.10 or later: check with `python3 --version`. A Mac's own is 3.9, and `pip`
+then says only `No matching distribution found`. [python.org](https://www.python.org/downloads/)
+has a newer one. On Linux you also need `bubblewrap` ([how to set it up][local-on-linux]). You
+need no account and no API key.
 
 ```bash
-pip install deepgym
+python3 -m venv .venv
+source .venv/bin/activate
+pip install "deepgym[server]"
+
+deepgym new my_gym --kind function
+deepgym check ./my_gym
+deepgym qa ./my_gym --mutants
+deepgym register ./my_gym
+deepgym console
 ```
 
-Python 3.10 or later. On Linux, local runs need `bubblewrap`. Extras add the DeepGym UI and
+`new` writes a small gym that works, for you to rewrite for your own task. `check` runs its
+reference solution, which must pass, and an empty answer, which must fail. `qa --mutants`
+runs the [QA gate](#the-qa-gate) on its grader, with broken versions of the reference, which
+must fail too. `register` lists the gym in the DeepGym UI, and `console` serves the UI at
+http://127.0.0.1:8080 until you press Ctrl-C (`--port` picks another port). In another
+terminal, run `source .venv/bin/activate` first.
+
+That gym is an example. For one from your own data, go on to [Build a gym](#build-a-gym).
+
+## Build a gym
+
+On disk, a gym is a folder with `task.md` (the prompt the model sees), `verifier.py` (the
+grader), a reference solution that must score 1.0, and `metadata.json`. Have a coding agent
+write it, or write it yourself.
+
+### With Claude Code or Codex
+
+```bash
+deepgym build ./repo --agent claude
+```
+
+Put the path of your own repository in place of `./repo`. Claude Code picks a fix from its
+history and writes a gym from it: the task, the grader, the reference solution and wrong
+answers that must fail. Then DeepGym runs the QA gate on the gym. In place of a repository you
+can give a dataset with its resolutions, an app's recorded workflows or a URL
+([build with an agent][build-with-an-agent]).
+
+- **Claude Code** must be installed and signed in, or have an API key. On Linux its sandbox
+  needs `bubblewrap` and `socat`. For Codex, use `--agent codex --headless`. What the agent
+  reads goes to its model provider, as in any other session.
+- **Docker** must be running before you start, or name a cloud sandbox with `--mode e2b` or
+  `--mode modal` ([sandboxes][sandboxes]). DeepGym does not check this first: without one, the
+  build ends in an error, whatever gym the agent wrote. `--mode local --unsafe-local-qa` works
+  without either, but it runs the agent's grader as your own user, and a gym whose answer is a
+  patch cannot pass there.
+- **Time:** we timed two builds without Docker, on a repository with one module of 448 lines.
+  In the terminal the first version was there after 13 minutes and the gate passed after 31.
+  The first version was a patch gym, which cannot pass without Docker, so the agent had to
+  write the gym again. With `--headless` the build ended after 10 minutes, as inconclusive for
+  the same reason.
+- **`--headless`** leaves the build alone: the agent asks nothing, and the gate starts by
+  itself. Without it, Claude Code works in your terminal and asks before some steps. Choose Yes
+  when it asks whether you trust the folder: No is marked, and ends the build. Type `/exit`
+  when the agent is done, and the gate starts.
+
+### By hand, in Python or from Harbor
+
+- `deepgym new NAME --kind KIND` writes a template gym that passes every check, for you to
+  rewrite. `function` and `script` gyms grade a function or a stdin/stdout program,
+  `repo-patch` gyms grade a diff to the files in the gym's `repo/` folder, and `multi-turn`
+  gyms grade what an agent leaves in its work folder ([new, check, qa][authoring]). With
+  `--mutants`, the `repo-patch` and `multi-turn` ones need `--mode docker`, `e2b` or `modal`.
+- In Python, `Environment`, `MultiTurnEnvironment` and `ComputerUseEnvironment` define a
+  gym in code, desktop tasks included ([concepts][concepts], [computer use][computer-use]).
+- `deepgym harbor import` reads tasks in the Harbor task format ([Harbor tasks](#harbor-tasks)).
+
+### After the gate passes
+
+Read the gym's `verifier.py` yourself. `deepgym build` prints the folder on its `Gym:` line.
+
+1. `deepgym register FOLDER` lists the gym in the DeepGym UI and in `deepgym list`, as
+   `local/<folder name>`. The folder is linked, not copied.
+2. `deepgym console` shows its files, its QA report and each of its runs, step by step.
+3. `deepgym screen FOLDER` measures how hard it is, by the attempts of a model.
+
+The third needs Docker, an API key in `ANTHROPIC_API_KEY` and the SDK for it, and the model's
+provider bills the attempts:
+
+```bash
+pip install "deepgym[anthropic]"
+deepgym screen ./my_gym --agent anthropic-completion --model claude-opus-5-6 --mode docker
+```
+
+This makes 8 graded attempts and records each as a trace. `screen.jsonl` holds the gym's pass
+rate, the spread of its rewards and the trace ID of every attempt. The agent must fit the gym:
+one reply from a model API for a gym that grades a single answer, or a tool-calling,
+computer-use or coding-agent CLI loop for a session ([harnesses][harnesses] lists them and
+what each needs).
+
+## Install
+
+`pip install deepgym` installs the library and the command line. Extras add the DeepGym UI and
 API server (`deepgym[server]`), Parquet export (`deepgym[traces]`), and the SDKs for each
 cloud sandbox and for the model APIs DeepGym calls: [sandboxes][sandboxes] and
 [harnesses][harnesses] name them. `deepgym[all]` installs all of these except the model API
@@ -58,59 +154,6 @@ SDKs, plus the dataset libraries and the test tools.
 The docs in this repository describe the `main` branch. `pip install deepgym` installs the
 latest release, and the files in [`changelog.d/`][changelog-fragments] say what that
 release does not have yet.
-
-## Quickstart
-
-Start from a gym folder of your own, or from the template below. `deepgym build` writes a
-gym from real history ([build a gym](#build-a-gym)).
-
-```bash
-pip install "deepgym[server]"   # plus the extras for your sandbox and model API
-
-# Make a gym folder from a template that passes every check, then rewrite it for your task
-deepgym new my_gym --kind function
-
-# Check the folder: it loads, the reference passes, an empty answer fails
-deepgym check ./my_gym
-
-# Run the QA gate in your sandbox, with broken versions of the reference
-deepgym qa ./my_gym --mutants --mode "$SANDBOX"
-
-# Run 8 graded attempts by a model, each recorded as a trace
-deepgym screen ./my_gym --agent "$AGENT" --model "$MODEL" --mode "$SANDBOX" \
-  --attempts 8 --out screen.jsonl
-
-# Read the traces step by step at http://127.0.0.1:8080
-deepgym console
-```
-
-`$SANDBOX` is where answers run: a container on your machine or a cloud sandbox
-([sandboxes][sandboxes]). `$AGENT` is the harness that calls `$MODEL`, and it must fit the
-gym: one reply from a model API for a gym that grades a single answer, or a tool-calling,
-computer-use or coding-agent CLI loop for a session ([harnesses][harnesses] lists them and
-what each needs). `screen.jsonl` holds each gym's pass rate, the spread of its rewards and
-the trace ID of every attempt.
-
-## Build a gym
-
-On disk, a gym is a folder with `task.md` (the prompt the model sees), `verifier.py` (the
-grader), a reference solution that must score 1.0, and `metadata.json`. There are four ways
-to make one.
-
-- `deepgym new NAME --kind KIND` writes a template gym that passes every check, for you to
-  rewrite. `function` and `script` gyms grade a function or a stdin/stdout program,
-  `repo-patch` gyms grade a diff to the files in the gym's `repo/` folder, and `multi-turn`
-  gyms grade what an agent leaves in its work folder ([new, check, qa][authoring]).
-- `deepgym build SOURCE` starts a coding-agent CLI with DeepGym's authoring guide to write a
-  gym from real history: a repository's issues and merged fixes, a dataset's records and
-  their resolutions, or an app's recorded workflows. Then it runs the QA gate on the gym
-  ([build with an agent][build-with-an-agent]).
-- In Python, `Environment`, `MultiTurnEnvironment` and `ComputerUseEnvironment` define a
-  gym in code, desktop tasks included ([concepts][concepts], [computer use][computer-use]).
-- `deepgym harbor import` reads tasks in the Harbor task format ([Harbor tasks](#harbor-tasks)).
-
-`deepgym register FOLDER` lists a gym folder in `deepgym list` and the DeepGym UI as
-`local/<folder name>`. The folder is linked, not copied.
 
 ## The QA gate
 
@@ -166,16 +209,17 @@ Traces are JSONL files in `~/.deepgym/traces/`, and the DeepGym UI shows them st
 Export them as training data:
 
 ```bash
-deepgym traces export --format jsonl --out traces.jsonl             # whole traces
-deepgym traces export --format parquet --rows rl --out rl.parquet   # one conversation and its reward per row
-deepgym traces export --format atif --out atif/ --only-valid        # Agent Trajectory Interchange Format
+deepgym traces export --format jsonl --out traces.jsonl
+deepgym traces export --format parquet --rows rl --out rl.parquet
+deepgym traces export --format atif --out atif/ --only-valid
 ```
 
-`--only-valid` leaves out the traces without a verdict, and Parquet needs
-`deepgym[traces]`. From the same traces you can [compare two runs][compare] task by task
-with a significance test, [scan them][scan-traces] for what the grader missed, and
-[build a dataset][datasets] with train, validation and test splits that never share a
-prompt.
+The first writes whole traces, the second one conversation and its reward per row, and the
+third the Agent Trajectory Interchange Format. `--only-valid` leaves out the traces without a
+verdict, and Parquet needs `deepgym[traces]`. From the same traces you can
+[compare two runs][compare] task by task with a significance test, [scan them][scan-traces]
+for what the grader missed, and [build a dataset][datasets] with train, validation and test
+splits that never share a prompt.
 
 ## Train and evaluate
 
@@ -197,12 +241,13 @@ measure its agreement with expert labels before you train on it.
 a container image. DeepGym reads them as gyms and writes its gyms as Harbor tasks:
 
 ```bash
-deepgym harbor import ./tasks --register mine          # parse, then load each as mine/<task>
-deepgym harbor export ./my_gym --out ./harbor-tasks    # a task folder per gym, and a manifest.json
+deepgym harbor import ./tasks --register mine
+deepgym harbor export ./my_gym --out ./harbor-tasks
 ```
 
-An imported task is graded by its own tests in a fresh sandbox. An exported gym keeps its
-DeepGym grader, and the manifest says whether its QA approval still holds
+The first loads each task as `mine/<task>`, graded by its own tests in a fresh sandbox. The
+second writes a task folder per gym and a `manifest.json`. An exported gym keeps its DeepGym
+grader, and the manifest says whether its QA approval still holds
 ([import][harbor-import], [export][run-in-harbor]).
 
 ## Documentation
@@ -254,6 +299,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [harbor-import]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md#harbor-tasks
 [run-in-harbor]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/run-in-harbor.md
 [sandboxes]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md
+[local-on-linux]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md#local-runs-on-linux
 [harnesses]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/screen.md#select-tasks-and-a-harness
 [screen]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/screen.md
 [agents]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/agent-harnesses.md

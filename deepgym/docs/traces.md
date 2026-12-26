@@ -250,7 +250,8 @@ settings) is data: its keys are redacted as well as its strings.
   eight or more digits before the decimal point however either is written
   (`4.9217366183e10` and `49217366183` alike), becomes the string `"[REDACTED]"`. A
   smaller found number is only replaced as written, as a value shorter than eight
-  characters is: small numbers fill ordinary output, and a CLI step verifier reads the
+  characters is, its quotes, commas, `+` and backslashes not counted (`aB3,x9Kz`):
+  small numbers fill ordinary output, and a CLI step verifier reads the
   redacted output, so a model that writes `TOKEN=0.00000000` must not blank every `0` in
   it. The payload is written again as compact JSON when that changed it. Otherwise its
   raw text is kept, redacted where only the raw text showed a value, which can leave it

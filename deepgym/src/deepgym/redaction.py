@@ -31,6 +31,10 @@ _URL_SAFE = str.maketrans('+/', '-_')
 # A base64 run shorter than one 4-character group also turns up in unrelated text.
 _MIN_BASE64 = 4
 _DROPPED = frozenset('"\'`,+\\')
+# A value that is too short for the stream is replaced as written if so many characters of it are
+# left there. Eight commas, a letter between them or not, are the empty cells of a table, and eight
+# pluses a bar of `git diff --stat`. Of random passwords one in 14,000 has fewer left.
+_LEFT = 4
 _UNIT = re.compile(
     rf'(?P<run>[^\s"\'`,+\\%\x1b]+)|(?P<colour>{COLOUR.pattern})'
     rf'|\\u(?P<u>{U_HEX})|%(?P<pct>[0-9a-fA-F]{{2}})'
@@ -161,7 +165,15 @@ def _redact(
         for form in _forms(secret)
         if len(normal := _normalized(form)) >= MIN_STREAM
     }
-    short = {secret for secret in alone if 0 < len(secret) < MIN_STREAM}
+    # Replaced as written only. In the stream a value can be shorter than it is: aB3,x9Kz. But a
+    # number is a count there: `input_tokens: 1,234,567`.
+    short = {
+        secret
+        for secret in alone
+        if 0 < len(secret) < MIN_STREAM
+        or _LEFT <= len(left := _normalized(secret)) < MIN_STREAM
+        and not _NUMBER.fullmatch(left)
+    }
     numbers = {
         value
         for secret in alone

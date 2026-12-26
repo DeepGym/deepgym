@@ -1,6 +1,8 @@
 """The git commands a headless Claude build may run cannot start programs a repo config names."""
 
+import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -9,17 +11,20 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.factory.build_store import remove_left_folders
 from deepgym.factory.builder_credentials import authoring_env
 from deepgym.factory.builder_gate import reject_repository_data
 from deepgym.factory.builder_git import (
     COMMANDS,
     DENIED,
+    HISTORY,
     allowed_git,
     git_prefix,
     git_prompt,
     repository,
     source_history,
 )
+from tests.test_builder_commands import _launch
 
 pytestmark = pytest.mark.skipif(
     os.name != 'posix' or shutil.which('git') is None, reason='needs git and sh'
@@ -129,7 +134,9 @@ def test_local_history_is_a_fresh_copy_that_runs_nothing(tmp_path: Path) -> None
     workspace.mkdir()
     (tmp_path / 'home').mkdir()
     env = authoring_env('claude', workspace, tmp_path / 'home', {}, sys.executable)
-    with source_history(repository(str(repo / 'f.txt'))) as history:
+    build = tmp_path / 'build'
+    build.mkdir()
+    with source_history(repository(str(repo / 'f.txt')), build) as history:
         assert history is not None and sorted(p.name for p in history.iterdir()) == ['.git']
         config = (history / '.git' / 'config').read_text().lower()
         assert not [key for key in _HOSTILE_KEYS if key in config]
@@ -190,6 +197,53 @@ def test_git_rejects_abbreviated_denied_options(tmp_path: Path) -> None:
             assert done.returncode != 0 and not written.exists(), option[:end]
 
 
+@pytest.mark.parametrize('agent', ['claude', 'codex'])
+def test_the_copy_of_the_history_lies_in_the_builds_own_folder(
+    agent: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bare_host: Path, builds_dir: Path
+) -> None:
+    """The commands of a Codex build read nothing in /tmp, where temporary files go on Linux."""
+    source = tmp_path / 'source'
+    source.mkdir()
+    _git(source, 'init', '-q')
+    (source / 'f.txt').write_text('a\n')
+    _git(source, 'add', '.')
+    _git(source, 'commit', '-qm', 'one')
+
+    killed = builds_dir / ('a' * 32) / 'deepgym-history-x'
+    killed.mkdir(parents=True)
+
+    argv = _launch(agent, str(source), tmp_path, monkeypatch, headless=True)
+
+    (record,) = builds_dir.glob('*.json')
+    found = re.search(r'--git-dir=(\S+)/\.git', argv[-1])
+    assert found is not None
+    copy = Path(found[1])
+    assert copy.parent.resolve() == record.with_suffix('').resolve()
+    assert str(copy) in json.dumps(argv[:-1])  # What the sandbox lets a command read.
+    assert not copy.exists() and not killed.exists()
+
+
+def test_a_build_removes_the_copy_that_a_killed_one_left(tmp_path: Path) -> None:
+    """Not the copy of one that still runs, which holds its lock, nor what a link names."""
+    import fcntl
+
+    ended, running, linked = (tmp_path / 'builds' / (letter * 32) for letter in 'abc')
+    elsewhere = tmp_path / 'elsewhere'
+    for folder in (ended, running, elsewhere):
+        (folder / 'deepgym-history-x' / '.git').mkdir(parents=True)
+    linked.symlink_to(elsewhere)
+    for folder in (ended, running, linked):
+        folder.with_name(f'{folder.name}.lock').touch()
+
+    with open(running.with_name(f'{running.name}.lock')) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        remove_left_folders(tmp_path / 'builds', f'{HISTORY}*')
+
+    assert list(ended.iterdir()) == []
+    assert (running / 'deepgym-history-x' / '.git').is_dir()
+    assert (elsewhere / 'deepgym-history-x' / '.git').is_dir()
+
+
 @pytest.mark.parametrize(
     'planted',
     [
@@ -216,6 +270,35 @@ def test_gate_rejects_git_metadata_around_the_gym(tmp_path: Path, planted: str) 
     with pytest.raises(ValueError, match='looks like Git metadata') as error:
         reject_repository_data(gym)
     assert str(path.parent if path.name == 'config' else path) in str(error.value)
+
+
+@pytest.mark.parametrize('name', ['.git', 'envs/.git'])
+def test_an_empty_git_folder_beside_the_gym_is_no_repository(tmp_path: Path, name: str) -> None:
+    """On Linux Codex puts one into the workspace while a command runs, `deepgym qa` too. One
+    with a file in it, one that nobody may list and a link are refused, and so is an empty one
+    in the gym."""
+    gym = tmp_path / 'envs' / 'gym'
+    gym.mkdir(parents=True)
+    beside = tmp_path / name
+    beside.mkdir()
+    reject_repository_data(gym)
+
+    (beside / 'config').touch()
+    for mode in (0o700, 0):
+        beside.chmod(mode)
+        with pytest.raises(ValueError, match='looks like Git metadata'):
+            reject_repository_data(gym)
+    beside.chmod(0o700)
+    (beside / 'config').unlink()
+    beside.rmdir()
+    (tmp_path / 'elsewhere').mkdir()
+    beside.symlink_to(tmp_path / 'elsewhere')
+    with pytest.raises(ValueError, match='looks like Git metadata'):
+        reject_repository_data(gym)
+    beside.unlink()
+    (gym / '.git').mkdir()
+    with pytest.raises(ValueError, match='looks like Git metadata'):
+        reject_repository_data(gym)
 
 
 def test_gate_rejects_a_split_git_directory_that_git_status_runs(tmp_path: Path) -> None:

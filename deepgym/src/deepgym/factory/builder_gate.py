@@ -190,16 +190,29 @@ def deliver(workspace: Path, name: str) -> Path:
     return gym
 
 
+def _empty(path: Path) -> bool:
+    """Whether *path* is an empty folder, which is no repository, or gone since it was listed. On
+    Linux Codex puts such a .git into the workspace while a command of its runs, so that none
+    makes one there (0.177.4)."""
+    try:
+        return not path.is_symlink() and not os.listdir(path)
+    except FileNotFoundError:
+        return True
+    except OSError:  # No folder, or one that nobody may list.
+        return False
+
+
 def reject_repository_data(gym: Path) -> None:
     """Refuse a gym where git could find a repository: in it, or in envs/ or the workspace.
 
     Any entry named .git, HEAD, commondir or config.worktree (any case, any type), or a
     gitdir: pointer file, would let a later git command or a git-aware shell prompt run
-    the config next to it.
+    the config next to it. Beside the gym an empty folder with such a name passes.
     """
     found = []
     for folder in (gym.parent.parent, gym.parent):
-        found += _git_entries(folder, os.listdir(folder))
+        listed = _git_entries(folder, os.listdir(folder))
+        found += [path for path in listed if not _empty(path)]
     for folder, dirs, files in os.walk(gym):
         here = Path(folder)
         found += _git_entries(here, dirs + files)

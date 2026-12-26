@@ -18,6 +18,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
+HISTORY = 'deepgym-history-'
+"""How the name of the folder with the copy of the source's history starts."""
 # Git reads config only from the repository and never fetches a missing object.
 ENV = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_NO_LAZY_FETCH': '1'}
 # A build agent's commits name the builder, never the host user (whose account name git
@@ -76,16 +78,21 @@ def repository(source: str) -> Path | None:
 
 
 @contextmanager
-def source_history(repo: Path | None) -> Iterator[Path | None]:
-    """Clone the source's Git repository *repo*; None without one.
+def source_history(repo: Path | None, folder: Path) -> Iterator[Path | None]:
+    """Clone the source's Git repository *repo* into *folder*, the build's own; None without one.
 
-    The clone has no checkout, so no filter runs and no submodule repository exists.
+    The clone has no checkout, so no filter runs and no submodule repository exists. It is not in
+    the system's temporary folder: on Linux that is /tmp, which Codex keeps from its commands with
+    all it holds (0.177.4). A home folder on a network disk may hold on to a file of the copy: that
+    stops no build, and a later one removes what is left.
     """
     if repo is None:
         yield None
         return
     env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
-    with tempfile.TemporaryDirectory(prefix='deepgym-history-') as copy:
+    with tempfile.TemporaryDirectory(
+        prefix=HISTORY, dir=folder, ignore_cleanup_errors=True
+    ) as copy:
         clone = ['clone', '--quiet', '--no-local', '--no-hardlinks', '--no-recurse-submodules']
         try:
             done = subprocess.run(

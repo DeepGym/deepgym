@@ -81,8 +81,8 @@ _UNPASSED_PROVIDERS = (
     'CLAUDE_CODE_USE_GATEWAY',
 )
 # The certificate files the host's Claude Code trusts besides the public ones, as for a gateway
-# a private CA signed: passed with either endpoint, as paths. Its proxy settings are not: a
-# proxy URL can hold a password.
+# a private CA signed: passed with either endpoint, as real paths, which the sandbox of its
+# commands has. Its proxy settings are not: a proxy URL can hold a password.
 TRUST = ('NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE')
 # How the host's Claude Code reaches Vertex: passed as the host sets them, with each
 # VERTEX_REGION_<model> it sets.
@@ -149,7 +149,7 @@ def _claude_variables() -> dict[str, str]:
                 'does not set up, so the build would send them on your Anthropic login or key '
                 f'instead. Unset {name} to build on that login or key'
             )
-    trust = {name: env[name] for name in TRUST if env.get(name)}
+    trust = {name: os.path.realpath(env[name]) for name in TRUST if env.get(name)}
     if _on(env, 'CLAUDE_CODE_USE_VERTEX'):
         return _vertex(env) | trust
     passed = ('ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS')

@@ -148,7 +148,8 @@ In both CLIs, the commands the agent runs, and every process they start, can rea
 at first. The sandbox then allows back only these paths:
 
 - The workspace, a local source, and the copy of its Git history that a build reads for a
-  source in a Git repository.
+  source in a Git repository. The copy lies in the build's [record](#the-build-record) folder,
+  `<id>`, until the CLI exits. If a build is killed (SIGKILL), the next one removes it.
 - The build's own files in its [record](#the-build-record) folder: the launchers in
   `<id>/bin` and the Git config in `<id>/home`.
 - For Claude Code, its temporary folder: a new one in `/tmp` with a name like `dgb-XXXXXXXX`,

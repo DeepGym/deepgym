@@ -15,7 +15,12 @@ from urllib.parse import urlsplit
 from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.factory.build_ending import NoGymError, ending, qa_command
 from deepgym.factory.build_record import EXIT_INTERRUPTED, BuildRecord
-from deepgym.factory.build_store import BuildLog, new_build_id
+from deepgym.factory.build_store import (
+    BuildLog,
+    builds_dir,
+    new_build_id,
+    remove_left_folders,
+)
 from deepgym.factory.builder_credentials import (
     authoring_env,
     host_credential,
@@ -24,7 +29,7 @@ from deepgym.factory.builder_credentials import (
     trace_scrubber,
 )
 from deepgym.factory.builder_gate import GateNotRunError, deliver, gate_build
-from deepgym.factory.builder_git import repository, source_history
+from deepgym.factory.builder_git import HISTORY, repository, source_history
 from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_process import run_cli
@@ -154,6 +159,7 @@ def build(
     if not headless:
         wait_for_enter()
     remove_left_logins()
+    remove_left_folders(builds_dir(), f'{HISTORY}*')
     build_id = new_build_id()
     workspace = new_workspace(source, out)
     print(f'Workspace: {workspace}', flush=True)
@@ -185,7 +191,7 @@ def build(
         # The history copy lives only while the CLI runs. The sandboxed CLI cannot reach a QA
         # backend, so in both modes its QA requests go to this process through the channel.
         with (
-            source_history(repo) as history,
+            source_history(repo, home.parent) as history,
             preview_channel(workspace, mode, unsafe_local_qa=unsafe_local_qa, fix=fix) as channel,
             claude_temp() if agent == 'claude' else nullcontext() as temp,
         ):

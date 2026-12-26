@@ -10,7 +10,8 @@ A build keeps up to three files in :func:`builds_dir`, each named by the build's
   the lock when that process ends, however it ends, so a record that still says running
   while nobody holds the lock was left by a build that was stopped.
 
-Beside them, the folder ``<id>/`` holds ``home/``, the agent CLI's own home for that build.
+Beside them, the folder ``<id>/`` holds ``home/``, the agent CLI's own home for that build, and
+while that CLI runs the copy of the source's Git history.
 
 The record and the session are ASCII JSON: text an agent printed that is not valid Unicode
 (half of an emoji) is kept as its escape, where UTF-8 could not hold it.
@@ -22,6 +23,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 import threading
 from collections.abc import Callable, Sequence
@@ -48,8 +50,13 @@ _ID = re.compile(BUILD_ID_PATTERN)
 
 
 def builds_dir() -> Path:
-    """Directory build records live in: ``$DEEPGYM_BUILDS_DIR``, default ``~/.deepgym/builds``."""
-    return Path(os.environ.get(BUILDS_DIR_ENV) or Path.home() / '.deepgym' / 'builds')
+    """Directory build records live in: ``$DEEPGYM_BUILDS_DIR``, default ``~/.deepgym/builds``.
+
+    By its real path, also where the home folder is a link: a build names files in it to its
+    agent, and the agent's sandbox has them at that path alone.
+    """
+    chosen = os.environ.get(BUILDS_DIR_ENV) or Path.home() / '.deepgym' / 'builds'
+    return Path(os.path.realpath(chosen))
 
 
 def new_build_id() -> str:
@@ -297,6 +304,16 @@ def left_in_homes(directory: Path, name: str) -> list[Path]:
         elif not _held(build_file(directory, build_id, '.lock')):
             left.append(path)
     return left
+
+
+def remove_left_folders(directory: Path, name: str) -> None:
+    """Remove each folder *name*, a glob, that a build in *directory* left in its own folder: one
+    that was killed (SIGKILL) could not. A build that still runs keeps its own."""
+    for path in directory.glob(f'*/{name}'):
+        build_id = path.parent.name
+        ended = _ID.fullmatch(build_id) and not _held(build_file(directory, build_id, '.lock'))
+        if ended and not path.parent.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def read_events(directory: Path, build_id: str) -> list[dict[str, JsonValue]]:

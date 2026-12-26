@@ -446,9 +446,11 @@ credential it can pass.
   it would list from the account at start. Its commands read only the paths in
   [What commands can read](#what-commands-can-read). It uses a permission profile that makes
   the workspace its only writable root; its temporary directory is the workspace's
-  `.tmp`. Its shell has no network for a local source. For an HTTP(S) source, Codex's
-  network proxy allows only the source host. Of the builder's variables, its shell gets
-  only `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `TMPPREFIX`, `GIT_CEILING_DIRECTORIES`,
+  `.tmp`. If the profile refuses something, it fails: Codex asks neither you nor a model
+  to allow it (seen with Codex 0.177.4 and 0.180.0 on macOS). Only an organization's own
+  rules for Codex stand above that. Its shell has no network for a local source. For an
+  HTTP(S) source, Codex's network proxy allows only the source host. Of the builder's
+  variables, its shell gets only `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `TMPPREFIX`, `GIT_CEILING_DIRECTORIES`,
   the Git settings and identity above, `GIT_NO_LAZY_FETCH`, `DEEPGYM_BUILD_CHANNEL` and
   `DEEPGYM_QA_DIR`. Codex and its shell add `CODEX_*` variables, pager, color, terminal
   and locale settings, `LOGNAME`, the shell's `PWD`, `SHLVL` and `_`, and on macOS

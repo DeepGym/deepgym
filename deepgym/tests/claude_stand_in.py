@@ -35,7 +35,21 @@ Order = tuple[str, dict[str, object]]
 """A tool the model asks for, by name, and its input."""
 
 
-class _Model(BaseHTTPRequestHandler):
+class Answering(BaseHTTPRequestHandler):
+    """Answers a request with one body, and logs nothing."""
+
+    def send(self, kind: str, data: bytes, status: int = 200) -> None:
+        self.send_response(status)
+        self.send_header('content-type', kind)
+        self.send_header('content-length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        return
+
+
+class _Model(Answering):
     """Asks for each of *orders*, one per turn, then ends the turn once a request carries the
     result of the last."""
 
@@ -44,7 +58,7 @@ class _Model(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         body = json.loads(self.rfile.read(int(self.headers.get('content-length') or 0)) or b'{}')
         if 'count_tokens' in self.path:
-            return self._send('application/json', json.dumps({'input_tokens': 1}).encode())
+            return self.send('application/json', json.dumps({'input_tokens': 1}).encode())
         answered = sum(
             isinstance(block, dict) and block.get('type') == 'tool_result'
             for turn in body.get('messages') or []
@@ -63,19 +77,9 @@ class _Model(BaseHTTPRequestHandler):
             'usage': {'input_tokens': 1, 'output_tokens': 1},
         }
         if not body.get('stream'):
-            return self._send('application/json', json.dumps(reply).encode())
+            return self.send('application/json', json.dumps(reply).encode())
         stream = ''.join(f'event: {e["type"]}\ndata: {json.dumps(e)}\n\n' for e in _events(reply))
-        self._send('text/event-stream', stream.encode())
-
-    def _send(self, kind: str, data: bytes) -> None:
-        self.send_response(200)
-        self.send_header('content-type', kind)
-        self.send_header('content-length', str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
-        return
+        self.send('text/event-stream', stream.encode())
 
 
 class _Closed(socketserver.StreamRequestHandler):
@@ -111,17 +115,27 @@ def run_claude(
 def stand_in(*orders: Order) -> Iterator[dict[str, str]]:
     """Serve a model that asks for each of *orders* once, and yield the variables that point
     Claude Code at it and every other request at a closed proxy."""
-    model = ThreadingHTTPServer(('127.0.0.1', 0), type('Model', (_Model,), {'orders': orders}))
+    with served(type('Model', (_Model,), {'orders': orders})) as (url, proxies):
+        yield {'ANTHROPIC_BASE_URL': url, **proxies}
+
+
+@contextmanager
+def served(handler: type[Answering]) -> Iterator[tuple[str, dict[str, str]]]:
+    """Serve *handler* on 127.0.0.1, and yield its address and the variables that point every
+    other request at a closed proxy."""
+    model = ThreadingHTTPServer(('127.0.0.1', 0), handler)
     proxy = socketserver.ThreadingTCPServer(('127.0.0.1', 0), _Closed)
     for server in (model, proxy):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     closed = f'http://127.0.0.1:{proxy.server_address[1]}'
     try:
-        yield {
-            'ANTHROPIC_BASE_URL': f'http://127.0.0.1:{model.server_address[1]}',
-            **dict.fromkeys(('HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy'), closed),
-            **dict.fromkeys(('NO_PROXY', 'no_proxy'), '127.0.0.1,localhost'),
-        }
+        yield (
+            f'http://127.0.0.1:{model.server_address[1]}',
+            {
+                **dict.fromkeys(('HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy'), closed),
+                **dict.fromkeys(('NO_PROXY', 'no_proxy'), '127.0.0.1,localhost'),
+            },
+        )
     finally:
         for server in (model, proxy):
             server.shutdown()

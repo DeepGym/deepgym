@@ -12,6 +12,7 @@ import pytest
 
 from deepgym.factory.builder import build
 from deepgym.factory.builder_git import git_prefix
+from deepgym.factory.builder_prompt import CODEX_NOTE
 from deepgym.factory.builder_sandbox import CURL, AgentName, sandbox_args
 
 pytestmark = pytest.mark.usefixtures('bare_host')
@@ -95,7 +96,8 @@ _COPY = (
         # In a terminal every command may run, and what a rule does not allow asks.
         ('claude', True, False, _COPY + _PAGES + _LAST_WORDS),
         ('claude', False, True, _NOTE),
-        ('codex', True, True, _COPY),  # Its sandbox lets its commands write in the workspace.
+        # Its sandbox lets its commands write in the workspace.
+        ('codex', True, True, _COPY + CODEX_NOTE),
     ],
 )
 def test_a_claude_build_is_told_what_no_rule_allows(
@@ -109,7 +111,7 @@ def test_a_claude_build_is_told_what_no_rule_allows(
 ) -> None:
     """A real headless build had 8 of its 17 Bash commands refused before they ran: mkdir,
     $TMPDIR, an ls outside the workspace, and curl with a quoted URL or its own -o. A Codex
-    build is told the same origin and fetch, and gets no note."""
+    build is told the same origin and fetch, and how to delete a file."""
     local = tmp_path / 'source.py'
     local.write_text('VALUE = 1\n')
     source = _ORIGIN + _PATH if remote else str(local)

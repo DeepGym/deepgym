@@ -57,6 +57,13 @@ def codex_args(
         # The user's own config and command rules could each widen the profile below.
         '--ignore-user-config',
         '--ignore-rules',
+        # What the profile below refuses fails: Codex asks no person and no model to allow it. An
+        # organization's rules for Codex can forbid that policy. Then Codex asks a person, and a
+        # headless build has none.
+        '-c',
+        'approval_policy="never"',
+        '-c',
+        'approvals_reviewer="user"',
         # With a ChatGPT login, Codex's apps add an MCP server, codex_apps, that the profile
         # below does not cover, and Codex lists the account's installed plugins at start.
         '-c',

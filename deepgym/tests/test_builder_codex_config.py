@@ -163,6 +163,12 @@ def test_every_codex_config_option_is_toml_for_a_path_outside_the_basic_plane(
         tomllib.loads(value)  # Codex reads each -c value as TOML and exits 1 on an error.
 
 
+def test_a_codex_build_never_asks_to_leave_its_sandbox(tmp_path: Path) -> None:
+    """Checked with the real Codex: test_builder_codex_cli.py."""
+    options = _options(tmp_path / 'home', tmp_path)
+    assert {'approval_policy="never"', 'approvals_reviewer="user"'} <= set(options)
+
+
 def test_a_codex_build_lists_no_plugins_of_the_account(tmp_path: Path) -> None:
     """With a ChatGPT login, Codex would list the account's installed plugins at start."""
     assert 'features.plugins=false' in _options(tmp_path / 'home', tmp_path)

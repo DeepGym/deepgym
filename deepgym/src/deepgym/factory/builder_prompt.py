@@ -9,6 +9,7 @@ from deepgym.factory.builder_git import git_prompt
 from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_sandbox import CURL, AgentName, source_origin
 
+CODEX_NOTE = ' Delete with rm or rm -r: Codex runs no rm with -f.'
 _LAST_WORDS = (
     ' Once the gym passes, or if you cannot finish, end your last message by asking the person to '
     'type /exit: the build checks the gym only after this session.'
@@ -43,6 +44,8 @@ def launch_prompt(
         )
     if agent == 'claude':
         prompt += _claude_notes(source, headless)
+    else:
+        prompt += CODEX_NOTE
     if limits:
         prompt += f' {limits}'
     return prompt if headless else prompt + _LAST_WORDS

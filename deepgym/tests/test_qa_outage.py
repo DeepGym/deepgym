@@ -14,6 +14,7 @@ from deepgym.exceptions import PolicyProviderError, SandboxError, VerifierError
 from deepgym.factory.scaffold import KINDS, scaffold
 from deepgym.models import Action, Environment, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.qa import QAOptions, replay_episode, run_qa
+from deepgym.qa.old_code import BEFORE_FIX
 from deepgym.qa.outage import QAClient
 from deepgym.qa.report import QAReport
 from tests.e2b_image_support import Registry, stub_registry  # noqa: F401
@@ -67,8 +68,11 @@ def test_a_gym_stops_at_its_first_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     provider = no_sandbox(monkeypatch, client(monkeypatch))
+    gym = scaffold('gym', kind, tmp_path)
+    if kind == 'function':  # graded on its own, once the controls are through
+        (gym / BEFORE_FIX).write_text('def to_cents(amount):\n    return 0\n')
 
-    assert _cli('qa', str(scaffold('gym', kind, tmp_path)), '--mode', 'e2b') == 2
+    assert _cli('qa', str(gym), '--mode', 'e2b') == 2
 
     assert provider.asked == _FIRST[kind] + 1  # the last one a plain sandbox
     (report,) = saved()

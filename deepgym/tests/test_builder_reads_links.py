@@ -28,6 +28,26 @@ def _reads(program: Path) -> list[Path]:
     return list(dict.fromkeys(builder_reads._installed([program])))
 
 
+def test_on_linux_a_build_mounts_a_link_only_where_nothing_else_shows_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As uv lays Python out: the environment's folder shows its links, and only the link of the
+    minor version is in no folder of the build's. A link to all of uv's data, which holds its
+    logins, is no part of a Python. macOS names each link."""
+    data, real = tmp_path / 'disk/uv', tmp_path / 'disk/uv/python/cpython-3.12.1'
+    python, minor = real / 'bin/python3.12', data / 'python/cpython-3.12'
+    _file(python)
+    _link(minor, 'cpython-3.12.1')
+    _link(tmp_path / 'share/uv', data)
+    venv = tmp_path / 'venv'
+    _link(venv / 'bin/python', minor / 'bin/python3.12')
+    paths = [venv, tmp_path / 'share/uv', real, venv / 'bin/python', minor, python]
+
+    assert builder_reads.mounted(paths) == (venv, real, minor, python)
+    monkeypatch.setattr('sys.platform', 'darwin')
+    assert builder_reads.mounted(paths) == tuple(paths)
+
+
 def _brew(prefix: Path, receipt: str | None) -> Path:
     """A Homebrew *prefix* with git, whose receipt is *receipt* (None: no receipt), the kegs
     _RECEIPT names, a keg git does not use and the prefix's etc and var: return git's link."""

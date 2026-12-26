@@ -52,6 +52,14 @@ jobs:
         # daytona: its stand-in tests (the Windows desktop, test_sandboxes) skip without the SDK.
         run: pip install -e ".[dev,anthropic,openai,daytona]"
 
+      - name: Install Claude Code for the tests of a build's sandbox
+        # The release DeepGym supports. No test signs in or calls a model: a stand-in answers.
+        run: |
+          sudo apt-get install -y -q socat
+          version=$(python -c 'from deepgym.agents import SUPPORTED_CLIS as c; print(c["anthropic"].version)')
+          sudo npm install -g --prefix /usr/local "@anthropic-ai/claude-code@$version"
+          claude --version
+
       - name: Lint (ruff)
         run: ruff check src/ tests/
 
@@ -64,6 +72,8 @@ jobs:
           DEEPGYM_NO_AUTH: 'true'
           # A test starts a real sandbox only on a provider the run names. This runner has Docker.
           DEEPGYM_LIVE_PROVIDERS: docker
+          # Its tests skip where it is missing. Here that fails.
+          DEEPGYM_REQUIRE_CLIS: claude
 
   integrations:
     name: Framework integrations (TRL, lm-eval, datasets on CPU)

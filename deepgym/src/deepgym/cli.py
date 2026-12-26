@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from deepgym import __version__, cli_list, cli_register, cli_screen
+from deepgym import __version__, cli_build, cli_list, cli_register, cli_screen
 from deepgym.bwrap_help import bwrap_help
 from deepgym.error_text import error_text
 from deepgym.factory.scaffold import KINDS
@@ -191,26 +191,7 @@ def _build_parser() -> argparse.ArgumentParser:
     build_p = sub.add_parser(
         'build', help='Build a gym from real history with a coding agent', allow_abbrev=False
     )
-    build_p.add_argument('source', help='Local source file or directory, or an HTTP(S) source URL')
-    build_p.add_argument(
-        '--agent',
-        metavar='{claude,codex}',  # The builder checks the name, to say why it refuses one.
-        required=True,
-        help='Installed coding CLI to launch: Claude Code, or Codex with --headless',
-    )
-    build_p.add_argument('--headless', action='store_true', help='Record a noninteractive session')
-    build_p.add_argument(
-        '--unsafe-local-qa',
-        action='store_true',
-        help='Allow a --mode local build to execute agent-authored code as your host user',
-    )
-    build_p.add_argument('--out', type=Path, help='New workspace outside the source directory')
-    build_p.add_argument(
-        '--mode',
-        choices=['local', 'daytona', *PROVIDERS],
-        default='docker',
-        help='QA backend (default: docker). local runs the authored verifier on this machine.',
-    )
+    cli_build.add_arguments(build_p)
 
     # ── new ───────────────────────────────────────────────────────────
     new_p = sub.add_parser(
@@ -740,6 +721,10 @@ def _cmd_audit(args: argparse.Namespace) -> None:
     _exit_for(qa_status[report.status])
 
 
+_IN_A_BUILD = 'During authoring, use deepgym qa envs/NAME --mode MODE. It runs every check.'
+"""What a build's agent is told: only the builder outside its sandbox can grade a gym."""
+
+
 def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
     from deepgym.exceptions import DeepGymError
@@ -763,7 +748,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             or args.samples != 8
             or args.allow_local_exec
         ):
-            raise ValueError('During authoring, use deepgym qa envs/NAME --mode MODE.')
+            raise ValueError(_IN_A_BUILD)
         report = request_preview(Path(channel), Path(args.envs[0]), args.mode)
         # Saved by the folder it tested, as a folder's report is below; printed without it.
         write_report(report.model_copy(update={'folder': str(Path(args.envs[0]).resolve())}))
@@ -904,38 +889,14 @@ def _cmd_new(args: argparse.Namespace) -> None:
     )
 
 
-def _cmd_build(args: argparse.Namespace) -> None:
-    from deepgym.factory.builder import build
-    from deepgym.factory.builder_sandbox import AgentRefusedError
-
-    try:
-        report = build(
-            args.source,
-            args.agent,
-            args.out,
-            headless=args.headless,
-            mode=args.mode,
-            unsafe_local_qa=args.unsafe_local_qa,
-        )
-    except AgentRefusedError as exc:
-        print(f'Error: {exc}', file=sys.stderr)
-        sys.exit(64)  # EX_USAGE: no build starts this CLI, or this mode of it.
-    print(
-        'A passing gate means the automated checks passed. The builder never approves a gym.\n'
-        'Mutants are a finite set. A verifier that checks only a sum, a count, or a key set '
-        'can still pass.\n'
-        'To judge whether the verifier is sound, review verifier.py, and the reasons in any '
-        'equivalent_mutants.json, before approving with deepgym qa --approve.'
-    )
-    _exit_for_build(report)
-
-
 def _cmd_check(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
     from deepgym.factory.check import check_env, lint_env
     from deepgym.qa.report import format_checks, overall
     from deepgym.verifier_lint import ADVISORY_NOTE
 
+    if os.environ.get('DEEPGYM_BUILD_CHANNEL'):
+        raise ValueError(_IN_A_BUILD)
     path = Path(args.path)
     if not path.is_dir():
         print(f'Error: {path} is not a directory', file=sys.stderr)
@@ -1609,7 +1570,7 @@ def _parse_split_overrides(values: list[str]) -> dict[str, str]:
 _COMMANDS = {
     'audit': _cmd_audit,
     'benchmark-audit': _cmd_benchmark_audit,
-    'build': _cmd_build,
+    'build': cli_build.run,
     'check': _cmd_check,
     'harbor': _cmd_harbor,
     'list': cli_list.run,

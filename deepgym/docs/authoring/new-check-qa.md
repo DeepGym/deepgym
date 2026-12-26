@@ -12,8 +12,8 @@ deepgym check ./my_gym
 The new folder passes as generated. The other kinds are `script`, `repo-patch` and
 `multi-turn`. Now edit `my_gym/`: `task.md`, the reference, `expected()` in `verifier.py`,
 `variants.py` and `controls/`. Then check it again, run the QA gate, approve it (without
-Docker, leave out `--mode docker`; that works for the `function` and `script` kinds), and list
-it in the DeepGym UI as `local/my_gym`:
+Docker, leave out `--mode docker`; that works for every kind but `multi-turn`, which needs
+`--mode e2b`), and list it in the DeepGym UI as `local/my_gym`:
 
 ```bash
 deepgym check ./my_gym

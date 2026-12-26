@@ -38,9 +38,13 @@ HOST_VARIABLES = (
 @pytest.fixture
 def bare_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """A host with no model credential of its own and a home with no CLI settings. Its stored
-    Claude Code login is a file in that home, as on Linux: no test reaches a keychain."""
+    Claude Code login is a file in that home, as on Linux: no test reaches a keychain. All that
+    a build checks for before it starts works there: no test starts a container
+    (test_builder_start.py checks that check)."""
     for name in HOST_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.setattr('sys.platform', 'linux')
+    monkeypatch.setattr('deepgym.factory.builder.check_ready', lambda agent, mode: '')
+    monkeypatch.setattr('deepgym.factory.builder.check_claude', lambda binary: None)
     return tmp_path

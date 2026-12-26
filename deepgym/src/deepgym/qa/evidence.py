@@ -195,6 +195,12 @@ def why_unproven(result: RunResult) -> str:
     return reason.removesuffix('.')
 
 
+def printable(text: str) -> str:
+    """*text* that a gym or its agent wrote, line by line as it is, but without the characters
+    that would move a terminal's cursor."""
+    return ''.join(c for c in text if c == '\n' or c.isprintable())
+
+
 def first_line(said: str) -> str:
     """The first line of what an error *said*."""
     return next(iter(said.strip().splitlines()), '')

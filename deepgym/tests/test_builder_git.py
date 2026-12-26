@@ -17,6 +17,7 @@ from deepgym.factory.builder_git import (
     allowed_git,
     git_prefix,
     git_prompt,
+    repository,
     source_history,
 )
 
@@ -128,7 +129,7 @@ def test_local_history_is_a_fresh_copy_that_runs_nothing(tmp_path: Path) -> None
     workspace.mkdir()
     (tmp_path / 'home').mkdir()
     env = authoring_env('claude', workspace, tmp_path / 'home', {}, sys.executable)
-    with source_history(str(repo / 'f.txt'), remote=False) as history:
+    with source_history(repository(str(repo / 'f.txt'))) as history:
         assert history is not None and sorted(p.name for p in history.iterdir()) == ['.git']
         config = (history / '.git' / 'config').read_text().lower()
         assert not [key for key in _HOSTILE_KEYS if key in config]

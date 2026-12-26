@@ -29,6 +29,7 @@ from deepgym.qa.difficulty import difficulty_check
 from deepgym.qa.episode_mutants import coding_episode, episode_code_checks
 from deepgym.qa.evidence import reference_judged
 from deepgym.qa.mutants import mutation_check
+from deepgym.qa.old_code import old_code_check
 from deepgym.qa.outage import QAClient
 from deepgym.qa.patch_mutants import patch_mutation_check
 from deepgym.qa.report import DIFFICULTY_CHECK, SKIPPED, QACheck, QAReport
@@ -228,6 +229,7 @@ def _with_controls(
     empty_result: RunResult | None = None,
 ) -> list[QACheck]:
     """Run native controls and require a negative example when heuristic attacks were skipped.
+    The code before a fix is one too, if the environment ships it.
 
     *references* are the results of the reference's runs, if it has any.
     """
@@ -254,7 +256,13 @@ def _with_controls(
         empty_result=empty_result,
         reference_judged=reference_judged(references),
     )
-    return [*checks, check] if check else checks
+    witnessed = any(c.name == 'reference_execution' and c.passed for c in checks)
+    reference = references[0] if references else None
+    old_code = None
+    if folder is not None:
+        runs = 1 + options.reruns
+        old_code = old_code_check(env, folder, dg, runs, reference, empty_result, witnessed)
+    return [*checks, *filter(None, (check, old_code))]
 
 
 def _skipped(name: str, reason: str) -> QAReport:

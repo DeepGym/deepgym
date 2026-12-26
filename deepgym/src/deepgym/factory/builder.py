@@ -6,12 +6,14 @@ import ipaddress
 import re
 import shutil
 import signal
-import tempfile
+import sys
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from deepgym.agents.versions import SUPPORTED_CLIS
+from deepgym.factory.build_ending import NoGymError, ending, qa_command
 from deepgym.factory.build_record import EXIT_INTERRUPTED, BuildRecord
 from deepgym.factory.build_store import BuildLog, new_build_id
 from deepgym.factory.builder_credentials import (
@@ -21,22 +23,36 @@ from deepgym.factory.builder_credentials import (
     signed_in,
     trace_scrubber,
 )
-from deepgym.factory.builder_gate import deliver, gate_build
-from deepgym.factory.builder_git import git_prompt, source_history
+from deepgym.factory.builder_gate import GateNotRunError, deliver, gate_build
+from deepgym.factory.builder_git import repository, source_history
+from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_process import run_cli
-from deepgym.factory.builder_reads import python_folders, readable_paths, unreadable_paths
-from deepgym.factory.builder_sandbox import (
-    CURL,
-    AgentName,
-    check_agent,
-    check_source,
-    claude_command_notes,
-    sandbox_args,
-    source_origin,
+from deepgym.factory.builder_prompt import launch_prompt
+from deepgym.factory.builder_reads import (
+    mounted,
+    python_folders,
+    readable_paths,
+    unreadable_paths,
 )
+from deepgym.factory.builder_sandbox import AgentName, check_agent, check_source, sandbox_args
 from deepgym.factory.builder_session import Session
-from deepgym.qa import QAReport, format_table, write_report
+from deepgym.factory.builder_start import (
+    UNSAFE_LOCAL_QA,
+    NotReadyError,
+    check_claude,
+    check_ready,
+    start_note,
+    wait_for_enter,
+)
+from deepgym.factory.builder_temp import claude_temp
+from deepgym.factory.builder_workspace import (
+    SeveralGymsError,
+    check_out,
+    new_workspace,
+    only_gym,
+)
+from deepgym.qa import format_table, write_report
 from deepgym.registry import load_environment_dir
 from deepgym.traces.schema import environment_sha256
 
@@ -86,47 +102,6 @@ def _source(source: str) -> str:
     )
 
 
-def _workspace(source: str, out: Path | None) -> Path:
-    """Create an empty workspace outside the source, including when the source is cwd."""
-    local = None if urlsplit(source).scheme in {'http', 'https'} else Path(source)
-    parent = Path.cwd()
-    if out is None:
-        if local and parent.is_relative_to(local):
-            parent = local.parent
-            if parent == local:
-                raise ValueError('Choose a source below the filesystem root or on another volume.')
-        return Path(tempfile.mkdtemp(prefix='deepgym-build-', dir=parent))
-    workspace = out.expanduser().absolute()
-    if local and workspace.resolve().is_relative_to(local):
-        raise ValueError('--out must be outside the source. Choose a new sibling directory.')
-    try:
-        workspace.mkdir(parents=True, mode=0o700)
-    except OSError as exc:
-        raise ValueError(
-            f'Cannot create --out {workspace}. Choose a new, writable directory.'
-        ) from exc
-    return workspace.resolve()
-
-
-def _only_gym(envs: Path) -> Path:
-    """Return the one gym folder the agent left under *envs*.
-
-    Raises:
-        ValueError: If there is not exactly one, or it is a symlink.
-    """
-    if envs.is_symlink() or not envs.is_dir():
-        raise ValueError(f'Expected a directory at {envs}. QA did not run.')
-    gyms = [p for p in envs.iterdir() if p.is_dir()]
-    if len(gyms) != 1:
-        raise ValueError(
-            f'Expected one gym directory under {envs}, found {len(gyms)}. QA did not run.'
-        )
-    gym = gyms[0]
-    if gym.is_symlink():
-        raise ValueError(f'The gym at {gym} is a symlink. QA needs a self-contained folder.')
-    return gym
-
-
 def _environment_hash(gym: Path) -> str | None:
     """Return the hash a run or a trace of the gym at *gym* carries, or None if it cannot load."""
     try:
@@ -143,13 +118,18 @@ def build(
     headless: bool,
     mode: str,
     unsafe_local_qa: bool = False,
-) -> QAReport:
+) -> BuildRecord:
     """Create a fresh workspace, run the selected CLI and print the gym path and QA verdict.
 
-    The build keeps a record of itself as it runs, for the DeepGym UI to show.
+    The build keeps a record of itself as it runs, for the DeepGym UI to show, and returns it
+    once the gate has reported.
 
     Raises:
-        KeyboardInterrupt: If the CLI ended on an interrupt, as when Ctrl-C stops the build.
+        NotReadyError: If the gate or the CLI's sandbox cannot run here, or the CLI is missing,
+            signed out or too old. Nothing was started.
+        NoGymError: If the CLI failed or did not leave one gym that the gate can take.
+        GateNotRunError: If the QA backend stopped working after the session.
+        KeyboardInterrupt: If Ctrl-C stopped the build, before the CLI started or while it ran.
     """
     check_agent(agent, headless)
     validate_preview_mode(mode, unsafe_local_qa)  # Before the workspace exists.
@@ -158,18 +138,32 @@ def build(
     executable = SUPPORTED_CLIS['anthropic' if agent == 'claude' else 'openai'].command
     binary = shutil.which(executable)
     if not binary:
-        raise ValueError(f'{executable} is not on PATH. Install and sign in to the CLI first.')
-    credential = host_credential(agent)
+        raise NotReadyError(f'{executable} is not on PATH. Install and sign in to the CLI first.')
+    try:
+        credential = host_credential(agent)
+    except ValueError as exc:
+        raise NotReadyError(str(exc)) from exc
+    if agent == 'claude':
+        check_claude(binary)
+    if out is not None:
+        check_out(source, out)
+    limits = check_ready(agent, mode)
+    if mode == 'local':
+        print(UNSAFE_LOCAL_QA, file=sys.stderr, flush=True)
+    print(start_note(agent, source, headless, limits), flush=True)
+    if not headless:
+        wait_for_enter()
     remove_left_logins()
     build_id = new_build_id()
-    workspace = _workspace(source, out)
+    workspace = new_workspace(source, out)
     print(f'Workspace: {workspace}', flush=True)
     envs = workspace / 'envs'
     envs.mkdir()
     guide_name = 'CLAUDE.md' if agent == 'claude' else 'AGENTS.md'
     guide = _GUIDE.read_text(encoding='utf-8')
     (workspace / guide_name).write_text(guide, encoding='utf-8')
-    remote = urlsplit(source).scheme in {'http', 'https'}
+    repo = repository(source)
+    fix = repo is not None or github_repository(source) is not None
     scrub = trace_scrubber(source, credential)
     shown_source = scrub([source])[0]
     record = BuildRecord(
@@ -191,25 +185,17 @@ def build(
         # The history copy lives only while the CLI runs. The sandboxed CLI cannot reach a QA
         # backend, so in both modes its QA requests go to this process through the channel.
         with (
-            source_history(source, remote) as history,
-            preview_channel(workspace, mode, unsafe_local_qa=unsafe_local_qa) as channel,
+            source_history(repo) as history,
+            preview_channel(workspace, mode, unsafe_local_qa=unsafe_local_qa, fix=fix) as channel,
+            claude_temp() if agent == 'claude' else nullcontext() as temp,
         ):
-            prompt = (
-                f'Read {guide_name}. Build one gym under envs/ from this source: {source!r}. '
-                f'Run deepgym qa envs/<name> --mode {mode} for every QA check.'
-                + git_prompt(history, remote)
-            )
-            if remote:
-                origin = source_origin(source)
-                prompt += (
-                    f' You can reach only {origin}/: to copy from it, use git clone -- URL '
-                    f'or {CURL} -- URL with a URL that starts there.'
-                )
-            if agent == 'claude':
-                prompt += claude_command_notes(source)
+            prompt = launch_prompt(guide_name, agent, source, mode, history, headless, limits)
             readable = readable_paths(workspace, home, source, history, binary, child_env)
             if agent == 'codex':  # Claude Code follows a link's own entry, Codex does not.
                 readable += python_folders()
+            else:
+                readable = (*mounted(readable), temp)
+                child_env['CLAUDE_CODE_TMPDIR'] = str(temp)
             argv = [
                 str(Path(binary).absolute()),
                 *sandbox_args(
@@ -240,17 +226,34 @@ def build(
             # so its ending on an interrupt is the build being stopped.
             raise KeyboardInterrupt
         if result.returncode:
-            ending = f'{agent} exited with code {result.returncode}. QA did not run.'
-            raise ValueError(' '.join(filter(None, (ending, credential.renew))))
-        gym = _only_gym(envs)
+            exited = f'{agent} exited with code {result.returncode}. QA did not run.'
+            raise NoGymError(' '.join(filter(None, (exited, credential.renew))), ending(log.record))
+        try:
+            gym, aside = only_gym(envs)
+        except SeveralGymsError as exc:
+            chosen = qa_command(f'{envs}/NAME', mode)
+            raise NoGymError(str(exc), f'Next: choose one of them and run {chosen}') from exc
+        except ValueError as exc:
+            last = session.last_words if session else ''
+            said = f' The agent said last: {last}' if last else ''
+            raise NoGymError(f'{exc}{said}', ending(log.record)) from exc
+        for name, why in aside.items():
+            print(f'Set aside: {name}: {why}')
         log.update(gym=gym.name)
-        delivered = deliver(workspace, gym.name)
-        print(f'Gym: {delivered}', flush=True)
-        log.update(gym_path=str(delivered))
-        report = gate_build(delivered, mode, delivered.parent.parent / 'SOURCE.md')
+        try:
+            delivered = deliver(workspace, gym.name)
+            print(f'Gym: {delivered}', flush=True)
+            log.update(gym_path=str(delivered))
+            report = gate_build(delivered, mode, delivered.parent.parent / 'SOURCE.md', fix=fix)
+        except GateNotRunError as exc:
+            exc.following = ending(log.record)
+            raise
+        except ValueError as exc:  # It holds what no gym may, such as a link or an approval.
+            again = qa_command(log.record.gym_path or str(gym), mode)
+            raise NoGymError(str(exc), f'Next: correct the gym, then run {again}') from exc
         # Recorded first, so an error saving the report leaves the gate's own status.
         log.gated(report, _environment_hash(delivered))
         # Saved as `deepgym qa FOLDER` saves a folder's report: by the folder that was tested.
         write_report(report.model_copy(update={'folder': str(delivered.resolve())}))
         print(format_table([report]))
-    return report
+    return log.record

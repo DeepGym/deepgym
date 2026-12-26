@@ -2,9 +2,10 @@
 test_builder_reads_cli.py. No command reads a folder on the way to that Python that holds
 anything else, and the Python starts in each layout, in its environment. In a Codex build it
 starts itself again unless a link on the way is in a folder its commands may not read: then
-that fails with Operation not permitted. Claude Code follows each link's own entry. A test is
-skipped without its CLI; run with Codex 0.177.1 and Claude Code 2.1.346 on macOS. The rule
-itself: test_builder_reads_python.py.
+that fails with Operation not permitted, on Linux with No such file or directory. Claude Code
+follows each link's own entry, on Linux only as test_builder_reads_links.py says. A test is
+skipped without its CLI; run with Codex 0.177.1 and Claude Code 2.1.346 on macOS, and with Codex
+0.177.4 and Claude Code 2.1.352 on Debian 12. The rule itself: test_builder_reads_python.py.
 """
 
 import json
@@ -19,7 +20,15 @@ import pytest
 
 from deepgym.judge import sandbox_python
 from tests import test_builder
-from tests.test_builder_reads_cli import _claude, _cli, _codex, _probe, _record
+from tests.test_builder_reads_cli import (
+    _PLATFORM,
+    _claude,
+    _cli,
+    _codex,
+    _probe,
+    _record,
+    got_at,
+)
 
 source = test_builder.source  # The same fixture, bound here so pytest finds it by name.
 pytestmark = test_builder.pytestmark  # The host's home is the test's folder, as there.
@@ -118,16 +127,35 @@ def _uv_moved(home: Path) -> Layout:
 def _pythons(folder: Path) -> Path:
     """A copy of this Python's installation in *folder*, as uv installs one there for
     UV_PYTHON_INSTALL_DIR, with the link of its minor version and uv's own files and folders:
-    return its python by that link. The copy is an APFS clone, which takes no room."""
+    return its python by that link. On macOS the copy is an APFS clone, which takes no room."""
     base = Path(os.path.realpath(sys.base_prefix))
     folder.mkdir(parents=True)
-    subprocess.run(['cp', '-cR', str(base), str(folder / base.name)], check=True)
+    copy = ['cp', '-cR' if _PLATFORM == 'darwin' else '-R']  # bare_host says linux everywhere.
+    subprocess.run([*copy, str(base), str(folder / base.name)], check=True)
+    _stands_alone(folder / base.name)
     (folder / 'cpython-3.x').symlink_to(base.name)
     for name in ('.cache', '.temp'):
         (folder / name).mkdir()
     for name in ('.gitignore', '.lock'):
         (folder / name).write_text('')
     return folder / 'cpython-3.x' / Path(os.path.realpath(sys.executable)).relative_to(base)
+
+
+def _stands_alone(copy: Path) -> None:
+    """Skip the test if the Python in *copy* loads its library from the folder it was copied from,
+    where no command may read. GitHub's Pythons for Linux do: they name that folder by its whole
+    path, where uv's name their own."""
+    if _PLATFORM != 'linux':
+        return
+    program = copy / Path(os.path.realpath(sys.executable)).relative_to(
+        os.path.realpath(sys.base_prefix)
+    )
+    # A build's commands get no LD_LIBRARY_PATH, which would name a folder first.
+    env = {name: value for name, value in os.environ.items() if name != 'LD_LIBRARY_PATH'}
+    linked = subprocess.run(['ldd', program], env=env, capture_output=True, text=True).stdout
+    for line in linked.splitlines():
+        if 'libpython' in line and str(copy) not in line:
+            pytest.skip(f'a copy of this Python needs the original: {line.strip()}')
 
 
 def _uv_own(home: Path) -> Layout:
@@ -167,7 +195,7 @@ def _homebrew_venv(home: Path) -> Layout:
 
 
 # Each layout, and whether its Python starts itself again in a Codex build. In a Claude Code
-# build it always does: Claude Code follows each link's own entry.
+# build: _starts_again.
 _LAYOUTS: dict[str, tuple[Callable[[Path], Layout], bool]] = {
     'nosync': (_nosync, True),
     '~/.local/bin': (_local_bin, False),
@@ -180,13 +208,24 @@ _LAYOUTS: dict[str, tuple[Callable[[Path], Layout], bool]] = {
 }
 
 
+def _starts_again(agent: str, layout: str) -> bool:
+    """Whether the Python of *layout* starts itself again in a build. In one of Claude Code it
+    always does on macOS. On Linux not where a link leads to more than the build reads, which
+    the builder leaves out, nor where one is to a single file: Claude Code puts that file in the
+    link's place, without the Python around it, or nothing, if it is below another folder at
+    the top (2.1.352)."""
+    if agent == 'codex':
+        return _LAYOUTS[layout][1]
+    return sys.platform == 'darwin' or layout not in ('uv moved', '~/.local/bin')
+
+
 @pytest.mark.parametrize('agent', ['claude', 'codex'])
 @pytest.mark.parametrize('layout', _LAYOUTS)
 def test_commands_read_no_other_folder_on_the_way_to_python(
     agent: str, layout: str, source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _cli(agent)
-    lay_out, again = _LAYOUTS[layout]
+    lay_out, _ = _LAYOUTS[layout]
     python, refused = lay_out(tmp_path)
     _runs_on(python, monkeypatch)
     disks, ismount = tmp_path.resolve() / 'Volumes', os.path.ismount
@@ -194,7 +233,7 @@ def test_commands_read_no_other_folder_on_the_way_to_python(
         os.path, 'ismount', lambda path: Path(path).parent == disks or ismount(path)
     )
     workspace, argv, env = _record(agent, source, tmp_path, monkeypatch)
-    works = again or agent == 'claude'
+    works = _starts_again(agent, layout)
     # Where a link on the way stays closed, uv's Python 3.12 (3.12.13) starts with "Could not
     # find platform dependent libraries <exec_prefix>" on stderr; 3.14.4 with nothing. There a
     # spawn Pool of multiprocessing can hang, so the spawn runs only where it works.
@@ -207,11 +246,12 @@ def test_commands_read_no_other_folder_on_the_way_to_python(
     (_codex if agent == 'codex' else _claude)(workspace, argv, env)
 
     results = json.loads((workspace / 'probe.json').read_text())
-    assert {name: results[name] for name in refused} == dict.fromkeys(refused, 'denied')
+    assert got_at(refused, results, argv) == {}
     assert results['python'] == f'ran 0: {os.path.realpath(sys.prefix)}'
     if works:
         assert (results['again'], results['spawn']) == ('ran 0: 1', 'ran 0: 1\n0')
     else:
-        refusal = f"PermissionError: [Errno 1] Operation not permitted: '{sandbox_python()}'"
         assert results['again'].startswith('ran 1: ')
-        assert results['again'].endswith(refusal)
+        if sys.platform == 'darwin':
+            refusal = f"[Errno 1] Operation not permitted: '{sandbox_python()}'"
+            assert results['again'].endswith(refusal)

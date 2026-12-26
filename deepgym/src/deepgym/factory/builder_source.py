@@ -31,7 +31,8 @@ _ESCAPED_PAREN_SOURCE = (
 
 
 class AgentRefusedError(ValueError):
-    """The builder cannot keep this CLI, or this build mode of it, inside its sandbox."""
+    """The builder starts no such build: it cannot keep this CLI, or this build mode of it, inside
+    its sandbox, or nobody agreed to run the agent's grader without one."""
 
 
 def check_source(agent: str, source: str) -> None:

@@ -15,7 +15,7 @@ from deepgym.solution_runtime import apply_patch
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
 
-_NAME = 'unchanged_fails'
+UNCHANGED_CHECK = 'unchanged_fails'
 
 
 def unchanged_fails(env: Environment, reference: str, dg: DeepGym) -> QACheck:
@@ -30,7 +30,7 @@ def unchanged_fails(env: Environment, reference: str, dg: DeepGym) -> QACheck:
     try:
         diffs = {'a diff that changes no bytes': unchanged_patch(reference)}
     except ValueError as exc:
-        return QACheck(name=_NAME, status='skip', details=str(exc))
+        return QACheck(name=UNCHANGED_CHECK, status='skip', details=str(exc))
     # ponytail: the second diff adds a comment or a blank line. A verifier that pays nothing
     # for such a patch, and the unfixed code for any other, still passes. A diff that changes
     # code and not behavior would catch it, and needs a writer for each language.
@@ -48,17 +48,17 @@ def unchanged_fails(env: Environment, reference: str, dg: DeepGym) -> QACheck:
     status = overall(check.status for check in checks)
     details = '; '.join(check.details for check in checks) + ungraded
     if status == 'skip':
-        return QACheck(name=_NAME, status='inconclusive', details=details)
+        return QACheck(name=UNCHANGED_CHECK, status='inconclusive', details=details)
     decided = next(check for check in checks if check.status == status)
     return decided.model_copy(update={'details': details})
 
 
 def _verdict(label: str, result: RunResult) -> QACheck:
     """Judge the run of one diff. A diff the verifier refused got no grade: 'skip'."""
-    check = earns_nothing(_NAME, result)
+    check = earns_nothing(UNCHANGED_CHECK, result)
     if check.passed and result.error_type in ('patch_apply_failed', 'invalid_patch'):
         details = f'the verifier refused {label} ({result.error_type})'
-        return QACheck(name=_NAME, status='skip', details=details)
+        return QACheck(name=UNCHANGED_CHECK, status='skip', details=details)
     return check.model_copy(update={'details': f'{label}: {check.details}'})
 
 

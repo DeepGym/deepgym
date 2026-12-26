@@ -14,14 +14,14 @@ import json
 import os
 import sys
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from deepgym.cli_codex_login import codex_home
 from deepgym.factory.builder_credentials import TRUST
 from deepgym.factory.builder_path import programs
-from deepgym.factory.builder_system import selected_tools
+from deepgym.factory.builder_system import selected_tools, system_paths
 from deepgym.folder_links import links_to
 from deepgym.judge import sandbox_python
 
@@ -94,7 +94,7 @@ def readable_paths(
     owned = [
         workspace,
         home.parent / 'bin',
-        # Claude Code drops GIT_CONFIG_GLOBAL from its commands, so their git reads these.
+        # The commands of Claude Code get no GIT_CONFIG_GLOBAL, so their git reads these.
         home / '.gitconfig',
         home / '.config' / 'git',
         Path(__file__).parents[2],
@@ -110,6 +110,28 @@ def readable_paths(
     cli = _package(_real(Path(binary)))
     paths = [*map(_real, owned), *_installed(found), cli, *selected_tools()]
     return tuple(dict.fromkeys(paths))
+
+
+def mounted(paths: Sequence[Path]) -> tuple[Path, ...]:
+    """The *paths* that a Claude Code build names to its sandbox: all of them on macOS.
+
+    On Linux each is a mount, and a link's holds all that the link leads to, in the link's
+    place. A link in a folder that is mounted anyway is left out: the folder shows it, and bwrap
+    mounts on no link, so no command would start (bubblewrap 0.12.0). So is a link that leads to
+    more than the *paths*, as ~/.local/share/uv does once uv's data is kept elsewhere, its
+    stored logins included: Python starts there, but not itself again.
+    """
+    if sys.platform != 'linux':
+        return tuple(paths)
+    links = {path for path in paths if path.is_symlink()}
+    whole = [*map(Path, system_paths()), *(path for path in paths if path not in links)]
+    kept = {link for link in links if not _in(link, whole) and _in(_real(link), whole)}
+    return tuple(path for path in paths if path not in links or path in kept)
+
+
+def _in(path: Path, folders: Iterable[Path]) -> bool:
+    """Whether *path* is one of *folders* or in one."""
+    return any(path.is_relative_to(folder) for folder in folders)
 
 
 def python_folders() -> tuple[Path, ...]:

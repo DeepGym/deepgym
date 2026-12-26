@@ -11,9 +11,18 @@
    only the inputs and tools available at the time. Keep later records, the
    reference and hidden checks out of the solver's files.
 3. Run `deepgym new NAME --kind KIND --dir envs`. Choose function, script,
-   repo-patch or multi-turn. Replace the example task, data, variants, controls
+   repo-patch or multi-turn. A multi-turn gym whose solver writes code gets a
+   verdict only with `--mode e2b`. With `docker`, `modal` or `local` in your launch
+   prompt, ask for code in a function, script or repo-patch gym. With `daytona` or
+   `apple`, only a multi-turn gym that writes data files gets a verdict: build one of
+   those. If the source allows none of that, stop and ask for a new build with
+   `--mode e2b`.
+   Replace the example task, data, variants, controls
    and metadata. Keep everything the gym needs inside `envs/NAME/`. Use
    `task.md` for the request and list verifier support files in `metadata.json`.
+   The build takes one gym. To give one up, write the reason in the first line of
+   `envs/NAME/SET_ASIDE.md` and leave its folder there. The build then checks the
+   other gym.
 4. Write the historical solution as `reference_solution.py`, a unified diff in
    `reference_solution.diff`, or an episode in `reference_actions.json`. In
    `verifier.py`, check the resulting values, files or app state independently.
@@ -26,6 +35,14 @@
    fix or that `task.md` says in backticks: a right answer may call a helper something else.
    If a driver of yours calls a new function that the task names, import it inside the
    function that calls it. An import at the top fails in every case with the unfixed code.
+   If the source is in a Git repository, GitHub included, a function or script gym
+   also needs `controls/must_fail/before_fix.py`: the code as it was before the fix,
+   copied, with the names the reference uses. It has to run by itself: copy into it what
+   it imports from its own package, or cut it to what the reference has. It must earn
+   zero. If it earns more, correct `verifier.py`, not this file. If there is no such code,
+   because the fix only added something, nothing worked before it or the source is data,
+   write only a comment there that says so. Never make up an old version. A repo patch
+   needs no such file.
 5. Put a plausible shortcut in `controls/must_zero/` in the reference's format.
    For example, return the same answer on every input. Choose a shortcut that
    changes a measured outcome from the starting state. Record the actual outputs

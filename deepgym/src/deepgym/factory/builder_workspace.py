@@ -1,0 +1,99 @@
+"""The folder a build works in: made empty outside the source, and left with one gym."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from deepgym.factory.builder_gate import open_directory, open_regular_file
+from deepgym.qa.evidence import printable
+
+SET_ASIDE = 'SET_ASIDE.md'
+"""The file by which the agent gives up a gym under ``envs/``, with the reason in its first line.
+It needs no command to delete or move the folder, which a headless agent may not run."""
+_NO_WORKSPACE = 'Cannot create --out {}. Choose a new, writable directory.'
+
+
+class SeveralGymsError(ValueError):
+    """The agent left more than one gym and did not say which one to check."""
+
+
+def check_out(source: str, out: Path) -> Path:
+    """Return the whole path of *out*, where a build from *source* can make its workspace.
+
+    Raises:
+        ValueError: If it is in the source, or something is there already.
+    """
+    workspace = out.expanduser().absolute()
+    if (local := _local(source)) and workspace.resolve().is_relative_to(local):
+        raise ValueError('--out must be outside the source. Choose a new sibling directory.')
+    if os.path.lexists(workspace):
+        raise ValueError(_NO_WORKSPACE.format(workspace))
+    return workspace
+
+
+def _local(source: str) -> Path | None:
+    """The path of a *source* on this machine, or None for a URL."""
+    return None if urlsplit(source).scheme in {'http', 'https'} else Path(source)
+
+
+def new_workspace(source: str, out: Path | None) -> Path:
+    """Create an empty workspace outside the source, including when the source is cwd."""
+    parent = Path.cwd()
+    if out is None:
+        if (local := _local(source)) and parent.is_relative_to(local):
+            parent = local.parent
+            if parent == local:
+                raise ValueError('Choose a source below the filesystem root or on another volume.')
+        return Path(tempfile.mkdtemp(prefix='deepgym-build-', dir=parent))
+    workspace = check_out(source, out)
+    try:
+        workspace.mkdir(parents=True, mode=0o700)
+    except OSError as exc:
+        raise ValueError(_NO_WORKSPACE.format(workspace)) from exc
+    return workspace.resolve()
+
+
+def only_gym(envs: Path) -> tuple[Path, dict[str, str]]:
+    """Return the one gym folder the agent left under *envs*, and why it set aside each other
+    one, by name.
+
+    Raises:
+        SeveralGymsError: If more than one is not set aside.
+        ValueError: If each one is, or none is there, or the one is a symlink.
+    """
+    if envs.is_symlink() or not envs.is_dir():
+        raise ValueError(f'Expected a directory at {envs}. QA did not run.')
+    folders = sorted(path for path in envs.iterdir() if path.is_dir())
+    aside = {path.name: why for path in folders if (why := _set_aside(path)) is not None}
+    gyms = [path for path in folders if path.name not in aside]
+    if len(gyms) > 1:
+        names = ', '.join(path.name for path in gyms)
+        raise SeveralGymsError(
+            f'The agent left {len(gyms)} gyms under {envs}: {names}. A build checks one, so QA '
+            'did not run.'
+        )
+    if not gyms and aside:
+        why = '; '.join(f'{name}: {reason}' for name, reason in aside.items())
+        raise ValueError(
+            f'The agent set aside every gym it wrote, so there is nothing to check. '
+            f'{why.rstrip(".")}.'
+        )
+    if not gyms:
+        raise ValueError(f'The agent left no gym in {envs}, so there is nothing to check.')
+    gym = gyms[0]
+    if gym.is_symlink():
+        raise ValueError(f'The gym at {gym} is a symlink. QA needs a self-contained folder.')
+    return gym, aside
+
+
+def _set_aside(gym: Path) -> str | None:
+    """Why the agent set *gym* aside, or None if it did not. A link is no such file."""
+    try:
+        with open_directory(gym) as folder, open_regular_file(SET_ASIDE, folder) as file:
+            line = file.readline().decode('utf-8', errors='replace')
+    except (OSError, ValueError):
+        return None
+    return printable(line.strip()) or 'no reason given'

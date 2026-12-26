@@ -91,23 +91,21 @@ answers that must fail. Then DeepGym runs the QA gate on the gym. In place of a 
 can give a dataset with its resolutions, an app's recorded workflows or a URL
 ([build with an agent][build-with-an-agent]).
 
-- **Claude Code** must be installed and signed in, or have an API key. On Linux its sandbox
-  needs `bubblewrap` and `socat`. For Codex, use `--agent codex --headless`. What the agent
-  reads goes to its model provider, as in any other session.
-- **Docker** must be running before you start, or name a cloud sandbox with `--mode e2b` or
-  `--mode modal` ([sandboxes][sandboxes]). DeepGym does not check this first: without one, the
-  build ends in an error, whatever gym the agent wrote. `--mode local --unsafe-local-qa` works
-  without either, but it runs the agent's grader as your own user, and a gym graded on a
-  session that writes code cannot pass there.
-- **Time:** we timed two builds with 0.8.18, without Docker, on a repository with one module of
-  448 lines. In the terminal the first version was there after 13 minutes and the gate passed
-  after 31. The first version was a patch gym, which could not pass without Docker then, so the
-  agent had to write the gym again. With `--headless` the build ended after 10 minutes, as
-  inconclusive for the same reason.
+- **Claude Code** 2.1.352 or later must be installed and signed in, or have an API key. On
+  Linux its sandbox needs `bubblewrap` and `socat`. For Codex, use `--agent codex --headless`.
+  What the agent reads goes to its model provider, as in any other session.
+- **Docker** must be running, or name a cloud sandbox with `--mode e2b` or `--mode modal`
+  ([sandboxes][sandboxes]). The build tries it first, and stops if it does not work.
+  `--mode local --unsafe-local-qa` works without either, but it runs the agent's grader as
+  your own user.
+- **Time:** we timed five builds with Claude Code and `--mode local`, of two small Python
+  repositories and DeepGym's own. The gate passed after 10 to 16 minutes.
 - **`--headless`** leaves the build alone: the agent asks nothing, and the gate starts by
-  itself. Without it, Claude Code works in your terminal and asks before some steps. Choose Yes
-  when it asks whether you trust the folder: No is marked, and ends the build. Type `/exit`
-  when the agent is done, and the gate starts.
+  itself. Without it, Claude Code works in your terminal. First it asks for a color theme,
+  whether to use your API key if you have set one, and whether you trust the folder. Choose
+  Yes for the key and the folder: No is marked both times. Its security notes in between wait
+  for Enter. After that its commands run in a sandbox and do not ask you. Type `/exit` when the
+  agent is done, and the gate starts.
 
 ### By hand, in Python or from Harbor
 

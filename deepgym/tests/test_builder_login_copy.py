@@ -116,6 +116,15 @@ def test_the_copy_is_gone_before_a_stop_can_end_the_builder_where_it_stands(
     assert copies_then == [[]]
 
 
+# The build command on a machine where the gate can run, for a process a test starts.
+_READY = """
+from deepgym import cli
+from deepgym.factory import builder
+builder.check_ready = lambda agent, mode: ''
+cli.main()
+"""
+
+
 @pytest.mark.usefixtures('chatgpt_host')
 def test_a_stop_while_the_history_is_copied_leaves_no_copy(
     tmp_path: Path, source: Path, builds_dir: Path
@@ -128,7 +137,7 @@ def test_a_stop_while_the_history_is_copied_leaves_no_copy(
     (tools / 'git').write_text(f'#!{sys.executable}\n{slow_git}')
     (tools / 'git').chmod(0o755)
     env = {**_builder_env(), 'PATH': f'{tools}{os.pathsep}{os.environ["PATH"]}'}
-    argv = [sys.executable, '-m', 'deepgym', 'build', str(source), '--agent', 'codex']
+    argv = [sys.executable, '-c', _READY, 'build', str(source), '--agent', 'codex']
     argv += ['--headless', '--mode', 'docker', '--out', str(tmp_path / 'output')]
     builder = subprocess.Popen(
         argv, cwd=tools, env=env, stdout=subprocess.DEVNULL, start_new_session=True

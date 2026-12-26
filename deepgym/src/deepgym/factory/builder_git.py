@@ -16,6 +16,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # Git reads config only from the repository and never fetches a missing object.
 ENV = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_NO_LAZY_FETCH': '1'}
@@ -48,7 +49,7 @@ DENIED = ('--ext-diff', '--textconv', '--show-signature', '--submodule', '--outp
 def write_config(home: Path) -> None:
     """Give git in the agent's *home* the builder's identity and no credential helper.
 
-    Claude Code drops ``GIT_CONFIG_GLOBAL`` from the commands it runs, so their git reads this
+    The commands of Claude Code get no ``GIT_CONFIG_GLOBAL``, so their git reads this
     file. Its empty helper clears any helper the system config names (the macOS keychain, say),
     and git never takes an identity from the account.
     """
@@ -67,15 +68,19 @@ def git_prefix(history: Path | None) -> str:
     return shlex.join(['git', '--no-pager', *where, *(arg for pin in _PINS for arg in ('-c', pin))])
 
 
+def repository(source: str) -> Path | None:
+    """The Git repository around a local *source*; None for a web source or an untracked one."""
+    path = Path(source)
+    folders = () if urlsplit(source).scheme in {'http', 'https'} else (path, *path.parents)
+    return next((folder for folder in folders if (folder / '.git').exists()), None)
+
+
 @contextmanager
-def source_history(source: str, remote: bool) -> Iterator[Path | None]:
-    """Clone the Git repository around a local source; None for a remote or untracked one.
+def source_history(repo: Path | None) -> Iterator[Path | None]:
+    """Clone the source's Git repository *repo*; None without one.
 
     The clone has no checkout, so no filter runs and no submodule repository exists.
     """
-    path = Path(source)
-    folders = () if remote else (path, *path.parents)
-    repo = next((folder for folder in folders if (folder / '.git').exists()), None)
     if repo is None:
         yield None
         return

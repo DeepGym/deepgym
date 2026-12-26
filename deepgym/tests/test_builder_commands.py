@@ -21,7 +21,12 @@ _PATH = '/un33k/python-slugify/v8.0.4/slugify/slugify.py'
 
 
 def _launch(
-    agent: AgentName, source: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, headless: bool
+    agent: AgentName,
+    source: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    headless: bool,
+    mode: str = 'docker',
 ) -> list[str]:
     """Build from *source* with a stand-in *agent* CLI, and return the arguments it got."""
     fake = tmp_path / 'bin' / agent
@@ -37,7 +42,14 @@ def _launch(
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
     workspace = tmp_path / 'output'
     with pytest.raises(ValueError, match='exited with code 17'):
-        build(source, agent, workspace, headless=headless, mode='docker')
+        build(
+            source,
+            agent,
+            workspace,
+            headless=headless,
+            mode=mode,
+            unsafe_local_qa=mode == 'local',
+        )
     return json.loads((workspace / 'argv.json').read_text())
 
 
@@ -66,6 +78,10 @@ _PAGES = (
     ' For the request and its fix, WebFetch can also read the pages under'
     ' https://github.com/un33k/python-slugify/: its issues, pull requests and commits.'
 )
+_LAST_WORDS = (
+    ' Once the gym passes, or if you cannot finish, end your last message by asking the person to'
+    ' type /exit: the build checks the gym only after this session.'
+)
 _COPY = (
     f' You can reach only {_ORIGIN}/: to copy from it, use git clone -- URL or {CURL} -- URL'
     ' with a URL that starts there.'
@@ -76,7 +92,8 @@ _COPY = (
     ('agent', 'remote', 'headless', 'ending'),
     [
         ('claude', True, True, _COPY + _NOTE + _DOWNLOAD + _PAGES),
-        ('claude', True, False, _COPY + _NOTE + _DOWNLOAD + _PAGES),
+        # In a terminal every command may run, and what a rule does not allow asks.
+        ('claude', True, False, _COPY + _PAGES + _LAST_WORDS),
         ('claude', False, True, _NOTE),
         ('codex', True, True, _COPY),  # Its sandbox lets its commands write in the workspace.
     ],
@@ -98,7 +115,7 @@ def test_a_claude_build_is_told_what_no_rule_allows(
     source = _ORIGIN + _PATH if remote else str(local)
     prompt = _launch(agent, source, tmp_path, monkeypatch, headless)[-1]
     assert prompt.endswith(ending)
-    assert ('No rule lets' in prompt) == (agent == 'claude')
+    assert ('No rule lets' in prompt) == (agent == 'claude' and headless)
 
 
 @pytest.mark.skipif(shutil.which('curl') is None, reason='needs curl')

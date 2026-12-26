@@ -9,36 +9,45 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, get_args
 from urllib.parse import urlsplit
 
-from deepgym.cli_codex_login import toml_value
-from deepgym.factory.builder_git import DENIED, ENV, IDENTITY, allowed_git
-from deepgym.factory.builder_github import github_repository, pages_only
+from deepgym.factory.builder_codex import codex_args
+from deepgym.factory.builder_git import DENIED, allowed_git
+from deepgym.factory.builder_github import pages_only
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_source import check_source as check_source
 from deepgym.factory.builder_system import system_paths
-from deepgym.factory.builder_temp import claude_temp
+from deepgym.factory.builder_temp import shared_claude_temp
 
 AgentName = Literal['claude', 'codex']
 # The fetch the builder names and allows: http and https only. Claude Code refuses a word that
 # starts with =, as in --proto =http,https, as zsh equals expansion in any shell (seen with
 # Claude Code 2.1.346).
 CURL = 'curl -fsSL --proto -all,http,https'
-_CODEX_PROFILE = 'deepgym_build'
-# In a Codex glob * ? [ ] { } and a backslash are special (Codex 0.177.1).
-_GLOB_CHARACTER = re.compile(r'([\\\[\]{}*?])')
-# The variables Codex passes its shell commands: authoring_env sets each one.
-_CODEX_SHELL = [
-    *('PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'TMPPREFIX', 'GIT_CEILING_DIRECTORIES'),
-    *('DEEPGYM_BUILD_CHANNEL', 'DEEPGYM_QA_DIR', *ENV, *IDENTITY),
-]
-# A folder Codex lets commands read and write on macOS unless it is denied (Codex 0.177.1).
-_VAR_TMP = '/private/var/tmp'
+KEYS = (
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_CUSTOM_HEADERS',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+)
+"""The variables that can hold Claude Code's login."""
+HIDDEN = (
+    *KEYS,
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    # A gateway's address can hold a password.
+    'ANTHROPIC_BASE_URL',
+    'ANTHROPIC_VERTEX_BASE_URL',
+    # The token of the session's own message socket, which Claude Code adds itself.
+    'CLAUDE_CODE_MESSAGING_TOKEN',
+    # The CLI's own folder, and the Git config of its own calls (see builder_git.write_config).
+    'CLAUDE_CONFIG_DIR',
+    'GIT_CONFIG_GLOBAL',
+)
+"""The variables of Claude Code's own environment that no command of a build starts with."""
 # CLIs the builder never starts, each with the reason.
 _REFUSED: Mapping[str, str] = MappingProxyType(
     {
@@ -91,15 +100,15 @@ def sandbox_args(
 ) -> list[str]:
     """Allow workspace edits, source inspection and workspace-scoped QA requests.
 
-    Claude Code gets the same sandbox in both build modes. Headless, it refuses a command
-    these arguments do not allow. In a terminal it asks the person there, and a command they
-    approve still runs in the sandbox. In both CLIs a command reads only the system's folders
-    and the *readable* paths, and in those no *unreadable* path nor the login copy of any build
-    in its builds folder. *home* is the CLI's own home.
+    Claude Code gets the same sandbox in both build modes. In a terminal it runs any command
+    there without asking. Headless, it refuses one that :func:`_listed_commands` does not name.
+    In both CLIs a command reads only the system's folders and the *readable* paths, and in
+    those no *unreadable* path nor the login copy of any build in its builds folder. *home* is
+    the CLI's own home.
     """
     host = urlsplit(source).hostname  # None for a local source.
     if agent == 'codex':
-        return _codex_args(host, home, readable, unreadable)
+        return codex_args(host, home, readable, unreadable)
     return _claude_args(source, host, mode, history, headless, home, readable, unreadable)
 
 
@@ -110,101 +119,43 @@ def source_origin(source: str) -> str:
     return f'{url.scheme}://{url.netloc}'
 
 
-def claude_command_notes(source: str) -> str:
-    """What the launch prompt tells Claude Code no rule allows, for an HTTP(S) source how to
-    save a download, and for a source in a GitHub repository where its request and fix are.
-    The rules match a command's text, so a quoted URL or a curl option of the agent's own
-    needs an approval, which a headless build refuses (seen with Claude Code 2.1.346)."""
-    notes = (
-        ' No rule lets a command run mkdir, rm, mv or cp: make and change files with the file '
-        'tools, and keep them in the workspace, not in $TMPDIR.'
-    )
-    if urlsplit(source).scheme in {'http', 'https'}:
-        notes += ' Write a URL unquoted, and save a download in the workspace with > FILE.'
-    if repository := github_repository(source):
-        notes += (
-            ' For the request and its fix, WebFetch can also read the pages under '
-            f'{repository}/: its issues, pull requests and commits.'
-        )
-    return notes
+def _read_rule(path: str) -> str:
+    """The rule that lets the file tools read the file or folder *path* unasked. Two leading
+    slashes mark an absolute path."""
+    named = _PATTERN.sub(r'\\\1', path.replace('\\', '\\' * 4))
+    return f'Read(/{named}/**)' if Path(path).is_dir() else f'Read(/{named})'
 
 
-def _codex_args(
-    host: str | None, home: Path, readable: Sequence[Path], unreadable: Sequence[Path]
-) -> list[str]:
-    """A permission profile: the workspace is the only writable root, *host* the only peer,
-    and a command reads only the system's folders and the *readable* paths, and in those no
-    *unreadable* path nor the login copy of any build in its builds folder."""
-    # Codex's own model traffic is not sandboxed; its shell reaches only the source host.
-    network: dict[str, object] = (
-        {'enabled': True, 'mode': 'full', 'allow_local_binding': False, 'domains': {host: 'allow'}}
-        if host
-        else {'enabled': False}
-    )
-    # The CLI reads its login itself, outside the sandbox. Its commands read nothing at first,
-    # then Codex's own list of the system's folders and each *readable* path. Codex reads a
-    # link there as where it leads, which can hold more than the link, so it gets none. In a
-    # path's table form, * ? [ ] are themselves, where an entry would read them as a glob. On
-    # macOS Codex also lets commands read and write /tmp and /var/tmp, unless they are denied.
-    # authoring_env points TMPDIR into the workspace, which leaves it the only writable root.
-    others = f'{_in_glob(home.resolve().parent.parent)}/*/home/auth.json'
-    filesystem: dict[str, object] = {
-        ':root': 'deny',
-        ':minimal': 'read',
-        ':slash_tmp': 'deny',
-        **({_VAR_TMP: 'deny'} if sys.platform == 'darwin' else {}),
-        **{str(path): {'.': 'read'} for path in readable if not path.is_symlink()},
-        others: 'deny',
-        **{str(path): {'.': 'deny'} for path in unreadable},
-    }
+def _package_rule() -> list[str]:
+    """Let the file tools read the folder that holds the ``deepgym`` package, which every command
+    reads already (see :func:`~deepgym.factory.builder_reads.readable_paths`): an agent searches
+    there for a module by its name. None for a folder no rule can name alone."""
+    folder = str(Path(__file__).resolve().parents[2])
+    try:
+        check_source('claude', folder)
+    except AgentRefusedError:
+        return []
+    return [_read_rule(folder)]
+
+
+def _listed_commands(mode: str) -> list[str]:
+    """The commands of DeepGym's own a headless Claude Code runs. None for mkdir, rm, mv or cp:
+    with a rule, Claude Code let them write outside the workspace, in a temporary folder every
+    session shares (seen with Claude Code 2.1.346)."""
     return [
-        'exec',
-        '--json',
-        '--skip-git-repo-check',
-        # The user's own config and command rules could each widen the profile below.
-        '--ignore-user-config',
-        '--ignore-rules',
-        # With a ChatGPT login, Codex's apps add an MCP server, codex_apps, that the profile
-        # below does not cover, and Codex lists the account's installed plugins at start.
-        '-c',
-        'features.apps=false',
-        '-c',
-        'features.plugins=false',
-        '-c',
-        f'default_permissions="{_CODEX_PROFILE}"',
-        '-c',
-        f'permissions.{_CODEX_PROFILE}.extends=":workspace"',
-        '-c',
-        f'permissions.{_CODEX_PROFILE}.filesystem={toml_value(filesystem)}',
-        '-c',
-        f'permissions.{_CODEX_PROFILE}.network={toml_value(network)}',
-        '-c',
-        'features.network_proxy=true',
-        '-c',
-        f'shell_environment_policy.include_only={toml_value(_CODEX_SHELL)}',
-        # A login shell would put the system's /etc/paths, such as /usr/local/bin, ahead of
-        # the build's launchers on the agent's PATH (seen with Codex 0.177.1 on macOS).
-        '-c',
-        'allow_login_shell=false',
-        # The workspace is the project root, so no AGENTS.md of a repository around it loads.
-        '-c',
-        'project_root_markers=[]',
+        'Bash(deepgym --help)',
+        'Bash(deepgym qa --help)',
+        'Bash(deepgym new *)',
+        f'Bash(deepgym qa envs/* --mode {mode})',
+        f'Bash(deepgym qa envs/* --mode {mode} --mutants)',
     ]
-
-
-def _in_glob(path: Path) -> str:
-    """*path* as part of a Codex glob: each character a glob reads in a special way becomes a
-    class of that one character."""
-    return _GLOB_CHARACTER.sub(r'[\1]', str(path))
 
 
 def _source_rules(source: str, host: str | None) -> list[str]:
     """What Claude Code may do with the source unasked: read a local one, fetch a remote one."""
     if host is None:
         # The file tools ask before a read outside the workspace. Headless, that is a refusal.
-        # Two leading slashes mark an absolute path in a rule.
-        path = _PATTERN.sub(r'\\\1', source.replace('\\', '\\' * 4))
-        return [f'Read(/{path}/**)' if Path(source).is_dir() else f'Read(/{path})']
+        return [_read_rule(source)]
     # Options end at `--`, so no --upload-pack, -c, --config or --output can follow.
     origin = source_origin(source)
     return [
@@ -224,19 +175,14 @@ def _claude_args(
     readable: Sequence[Path],
     unreadable: Sequence[Path],
 ) -> list[str]:
-    """The shell sandbox with no unsandboxed fallback, and the tool uses that need no prompt."""
+    """The shell sandbox with no way out of it, and the tool uses that need no prompt."""
     allow = [
-        # authoring_env's scrub variable makes Claude Code ignore --permission-mode, so a
-        # rule is what lets the file tools edit the workspace with nobody there to ask.
+        # The file tools edit the workspace with nobody there to ask.
         'Edit(./**)',
-        # No rule for mkdir, rm, mv or cp: Claude Code lets them write outside the workspace,
-        # in its own temp folder (seen with Claude Code 2.1.346).
-        'Bash(deepgym --help)',
-        'Bash(deepgym qa --help)',
-        'Bash(deepgym new *)',
-        f'Bash(deepgym qa envs/* --mode {mode})',
-        f'Bash(deepgym qa envs/* --mode {mode} --mutants)',
-        *allowed_git(history, remote=bool(host)),
+        # The sandbox below holds every command. In a terminal a person sees each one, so none
+        # asks. Headless nobody does, and a list of commands is a second lock.
+        *(_listed_commands(mode) if headless else ['Bash', *_package_rule()]),
+        *(allowed_git(history, remote=bool(host)) if headless else []),
         *_source_rules(source, host),
     ]
     # Strict: any other host is refused, and a person in a terminal is not asked.
@@ -249,30 +195,39 @@ def _claude_args(
         'sandbox': {
             'enabled': True,
             'failIfUnavailable': True,
+            # The model can ask to run a command outside the sandbox. Claude Code then runs it
+            # inside all the same, and asks nobody (seen with Claude Code 2.1.358).
             'allowUnsandboxedCommands': False,
+            # The rules above say which command runs unasked, and nothing else.
             'autoAllowBashIfSandboxed': False,
+            # The CLI's environment holds its login. No command starts with it.
+            'credentials': {'envVars': [{'name': name, 'mode': 'deny'} for name in HIDDEN]},
             'network': network,
-            # A command a person approves in a terminal runs here too. It reads nothing at
-            # first, then the system's folders, the *readable* paths and Claude Code's own
-            # temporary folder, and in those none of the paths denied after /. An allowed
-            # entry wins over a denied folder that holds it, and a denied entry inside an
-            # allowed folder stays denied. Claude Code reads [ ] * ? in an entry as a pattern,
-            # which still denies the path; escaped, an entry no longer denied it (seen with
-            # Claude Code 2.1.346).
+            # A command reads nothing at first, then the system's folders and the *readable*
+            # paths, and in those none of the paths denied after /. An allowed entry wins over
+            # a denied folder that holds it, and a denied entry inside an allowed folder stays
+            # denied. Claude Code reads [ ] * ? in an entry as a pattern, which still denies
+            # the path; escaped, an entry no longer denied it (seen with Claude Code 2.1.346).
+            # It writes in the workspace and in the temporary folder of its own.
             'filesystem': {
                 'denyRead': [
                     '/',
                     f'{home.resolve().parent.parent}/*/home/auth.json',
                     *(str(path) for path in unreadable),
                 ],
-                'allowRead': [
-                    *system_paths(),
-                    *(str(path) for path in readable),
-                    str(claude_temp(home)),
-                ],
+                'allowRead': [*system_paths(), *(str(path) for path in readable)],
+                'denyWrite': shared_claude_temp(),
             },
         },
+        # No handler for claude-cli:// links that leads into the build's folder.
+        'disableDeepLinkRegistration': 'disable',
         'permissions': {
+            # The rules below decide, and what they leave open a person does. In a terminal Claude
+            # Code starts in auto mode since 2.1.283, unless a setting says otherwise: a model then
+            # judges each command in place of the rule Bash and may refuse it, and the file tools
+            # read outside the workspace unasked. The second key keeps Shift+Tab from it too.
+            'defaultMode': 'default',
+            'disableAutoMode': 'disable',
             # Each rule is one string here. Claude Code cut an --allowedTools value at a space or
             # comma after a ): the rule for a source `a (1) b` let the file tools read `a (1`,
             # not the source (seen with Claude Code 2.1.346).
@@ -294,6 +249,5 @@ def _claude_args(
     ]
     if not headless:
         return sandbox
-    # Printing events is the only difference: with nobody there, Claude Code refuses
-    # whatever these arguments do not allow.
+    # With nobody there, Claude Code refuses whatever these arguments do not allow.
     return ['--print', '--verbose', '--output-format', 'stream-json', *sandbox]

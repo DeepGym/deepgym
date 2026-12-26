@@ -3,7 +3,9 @@
 import subprocess
 from pathlib import Path
 
-from deepgym.factory.builder_temp import claude_temp, temp_env
+import pytest
+
+from deepgym.factory.builder_temp import claude_temp, shared_claude_temp, temp_env
 
 
 def test_codex_commands_get_the_workspace_temp_folder(tmp_path: Path) -> None:
@@ -18,9 +20,8 @@ def test_codex_commands_get_the_workspace_temp_folder(tmp_path: Path) -> None:
 
 
 def test_claude_code_runs_a_file_outside_the_workspace_that_sets_them(tmp_path: Path) -> None:
-    """Claude Code gives each command a TMPDIR that every session of the user shares, whatever
-    its own variables say, and runs the file CLAUDE_ENV_FILE names before each command. Its
-    own temporary files go in the build's folder too."""
+    """Claude Code gives each command a TMPDIR of its own choice, whatever its variables say, and
+    runs the file CLAUDE_ENV_FILE names before each command."""
     workspace, home = tmp_path / "the user's ws", tmp_path / 'b' / 'home'
     workspace.mkdir()
     home.mkdir(parents=True)
@@ -28,8 +29,7 @@ def test_claude_code_runs_a_file_outside_the_workspace_that_sets_them(tmp_path: 
     env = temp_env('claude', workspace, home)
 
     script = tmp_path / 'b' / 'claude-env.sh'
-    assert env == {'CLAUDE_CODE_TMPDIR': str(claude_temp(home)), 'CLAUDE_ENV_FILE': str(script)}
-    assert claude_temp(home) == tmp_path / 'b' / 'tmp' and claude_temp(home).is_dir()
+    assert env == {'CLAUDE_ENV_FILE': str(script)}
     shown = subprocess.run(
         ['sh', '-c', '. "$0" && printf %s "$TMPDIR|$TMP|$TEMP|$TMPPREFIX"', str(script)],
         capture_output=True,
@@ -38,3 +38,23 @@ def test_claude_code_runs_a_file_outside_the_workspace_that_sets_them(tmp_path: 
     ).stdout
     tmp = workspace / '.tmp'
     assert shown == f'{tmp}|{tmp}|{tmp}|{tmp}/zsh' and tmp.is_dir()
+
+
+def test_claude_code_gets_a_short_temp_folder_that_goes_with_the_build() -> None:
+    """Up to 30 characters, Claude Code 2.1.358 gives its commands this folder. With a longer path
+    they share one with every other session of the user."""
+    with claude_temp() as folder:
+        assert len(str(folder)) <= 30 and folder == folder.resolve()
+        assert folder.stat().st_mode & 0o777 == 0o700
+        (folder / 'left').mkdir()
+    assert not folder.exists()
+
+
+def test_the_folder_that_sessions_share_is_named_by_both_its_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr('sys.platform', 'darwin')
+    monkeypatch.setattr('os.getuid', lambda: 501)
+    assert shared_claude_temp() == ['/tmp/claude-501', '/private/tmp/claude-501']
+    monkeypatch.setattr('sys.platform', 'linux')
+    assert shared_claude_temp() == []  # The denial was not tried there.

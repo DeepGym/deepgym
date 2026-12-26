@@ -1,0 +1,71 @@
+"""``deepgym build``: let a coding agent write a gym from real history, and check it."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from deepgym.sandboxes import PROVIDERS
+
+
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument('source', help='Local source file or directory, or an HTTP(S) source URL')
+    parser.add_argument(
+        '--agent',
+        metavar='{claude,codex}',  # The builder checks the name, to say why it refuses one.
+        required=True,
+        help='Installed coding CLI to launch: Claude Code, or Codex with --headless',
+    )
+    parser.add_argument(
+        '--headless',
+        action='store_true',
+        help='Leave the build alone: the agent asks nothing and the gate starts by itself',
+    )
+    parser.add_argument(
+        '--unsafe-local-qa',
+        action='store_true',
+        help='Allow a --mode local build to execute agent-authored code as your host user',
+    )
+    parser.add_argument('--out', type=Path, help='New workspace outside the source directory')
+    parser.add_argument(
+        '--mode',
+        choices=['local', 'daytona', *PROVIDERS],
+        default='docker',
+        help='QA backend (default: docker). local runs the authored verifier on this machine.',
+    )
+
+
+def run(args: argparse.Namespace) -> None:
+    """Run the build, then say its verdict, why, and what to do next.
+
+    Exits with the build's code: 0 when the gate passed, 64 for a CLI, or a mode of one, that no
+    build starts and for --mode local without --unsafe-local-qa, and 2 when something it needs is
+    missing here, before anything started.
+    """
+    from deepgym.error_text import error_text
+    from deepgym.factory.build_ending import NoGymError, ending
+    from deepgym.factory.build_record import EXIT_ERROR
+    from deepgym.factory.builder import build
+    from deepgym.factory.builder_gate import GateNotRunError
+    from deepgym.factory.builder_sandbox import AgentRefusedError
+    from deepgym.factory.builder_start import NotReadyError
+
+    try:
+        record = build(
+            args.source,
+            args.agent,
+            args.out,
+            headless=args.headless,
+            mode=args.mode,
+            unsafe_local_qa=args.unsafe_local_qa,
+        )
+    except (AgentRefusedError, NotReadyError) as exc:
+        print(f'Error: {exc}', file=sys.stderr)
+        sys.exit(64 if isinstance(exc, AgentRefusedError) else 2)  # 64 is EX_USAGE.
+    except (NoGymError, GateNotRunError) as exc:
+        print(f'Error: {error_text(exc)}\n{exc.following}', file=sys.stderr)
+        sys.exit(EXIT_ERROR)
+    print(f'\n{ending(record)}')
+    if record.exit_code:
+        sys.exit(record.exit_code)

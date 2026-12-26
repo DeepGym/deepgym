@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import sys
 from difflib import unified_diff
 from itertools import pairwise
@@ -56,6 +57,8 @@ def verify(solution_path, test_cases_path=None):
 
 _AGENT = """import json, os, shutil, signal, subprocess, sys
 from pathlib import Path
+if sys.argv[1:] == ['--version']:
+    sys.exit(print('2.1.352 (Claude Code)'))
 config = json.loads(Path(__file__).with_suffix('.json').read_text())
 source = Path(config['source'])
 assert repr(str(source)) in sys.argv[-1]
@@ -82,6 +85,15 @@ if config['kind'] != 'empty':
         preview = json.loads(saved.read_text())
         assert preview['status'] == 'pass'
         assert preview['folder'] == str(Path('envs/pass_at_k').resolve())
+        # Only the builder can grade: its sandbox keeps the agent from running the gym itself.
+        checked = subprocess.run(['deepgym', 'check', 'envs/pass_at_k'], capture_output=True,
+                                 text=True)
+        assert checked.returncode == 1 and 'use deepgym qa envs/NAME' in checked.stderr
+    if config['kind'] == 'set_aside':  # A first try the agent gave up. It may not delete it.
+        Path('envs/first_try').mkdir()
+        Path('envs/first_try/SET_ASIDE.md').write_text('Its cases need a network.\\n')
+    if config['kind'] == 'two_gyms':
+        Path('envs/first_try').mkdir()
     if config['kind'] in ('survivor', 'escaped'):  # Left running after the CLI exits.
         escaped = config['kind'] == 'escaped'
         child = subprocess.Popen([sys.executable, config['survivor'], config['kind']],
@@ -172,6 +184,8 @@ def _install(
     [
         ('codex', True, 'good', 0),
         ('claude', False, 'good', 0),  # The interactive CLI asks the builder for QA too.
+        ('claude', True, 'set_aside', 0),
+        ('claude', False, 'two_gyms', 1),
         ('claude', True, 'bad', 1),
         ('claude', False, 'crash', 1),
         ('codex', True, 'empty', 1),
@@ -226,7 +240,7 @@ def test_build(
     else:
         main()
     out, err = capfd.readouterr()
-    assert err.count('WARNING: --unsafe-local-qa') == 1
+    assert err.count('WARNING: with --unsafe-local-qa, what the agent writes') == 1
     assert str(workspace) in out
     argv = json.loads((workspace / 'argv.json').read_text())
     launch.assert_called_once()
@@ -240,7 +254,7 @@ def test_build(
     if agent == 'claude':
         settings = json.loads(argv[argv.index('--settings') + 1])
         allow = settings['permissions']['allow']
-        assert 'Bash(deepgym qa envs/* --mode local)' in allow
+        assert ('Bash(deepgym qa envs/* --mode local)' if headless else 'Bash') in allow
         # The source folder is not in a Git repository, so there is no history to read.
         assert not any(rule.startswith(('Bash(git', 'Bash(cd')) for rule in allow)
         assert settings['sandbox']['enabled'] and settings['sandbox']['failIfUnavailable']
@@ -276,11 +290,18 @@ def test_build(
     session = read_events(builds_dir, record.id)
     assert session == (list(trace.steps[0].action.events) if headless else [])
     assert record.trace_id == (trace.trace_id if headless else None)
-    if kind in ('crash', 'empty'):
-        assert ('exited with code 17' if kind == 'crash' else 'found 0') in err
-        assert 'QA did not run' in err and not (tmp_path / 'qa').exists()
+    if kind in ('crash', 'empty', 'two_gyms'):
+        said = {
+            'crash': 'exited with code 17. QA did not run.',
+            'empty': f'The agent left no gym in {workspace}/envs, so there is nothing to check.',
+            'two_gyms': 'left 2 gyms',
+        }
+        assert said[kind] in err and not (tmp_path / 'qa').exists()
         assert record.status == 'agent_crashed' and f'Error: {record.error}' in err
         assert record.gym is None and record.report is None
+        again = shlex.join(['deepgym', 'build', str(source), '--agent', agent])
+        check = f'choose one of them and run deepgym qa {workspace}/envs/NAME --mutants'
+        assert err.splitlines()[-1].startswith(f'Next: {check if kind == "two_gyms" else again} ')
         return
     (delivered,) = tmp_path.glob('output-gym-*')  # QA ran on the copy beside the workspace.
     gym = delivered / 'envs' / 'pass_at_k'
@@ -293,11 +314,13 @@ def test_build(
     tested = record.report.model_copy(update={'folder': str(gym.resolve())})
     assert tested.model_dump(mode='json') == report
     assert f'Gym: {delivered / "envs" / "pass_at_k"}' in out
-    assert 'Mutants are a finite set.' in out and 'sum, a count, or a key set' in out
-    assert 'the reasons in any equivalent_mutants.json, before approving with deepgym qa' in out
+    verdict, following = out.splitlines()[-2:]
+    assert verdict.startswith(f'Gate {["passed", "failed", "inconclusive"][code]}: pass_at_k')
+    assert following.startswith('Next: ') and str(gym) in following
     assert report['status'] == {0: 'pass', 1: 'fail', 2: 'inconclusive'}[code], out
     checks = {c['name']: c for c in report['checks']}
     assert checks['reference_passes']['passed'] and checks['empty_fails']['passed']
+    assert ('Set aside: first_try: Its cases need a network.' in out) == (kind == 'set_aside')
     if kind == 'good':
         assert checks['controls']['passed'] and '1 must_zero' in checks['controls']['details']
     if kind == 'bad':
@@ -311,16 +334,17 @@ def test_build(
 
 
 def test_build_dot_creates_a_sibling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from deepgym.factory.builder import _source, _workspace
+    from deepgym.factory.builder import _source
+    from deepgym.factory.builder_workspace import new_workspace
 
     source = tmp_path / 'repo'
     source.mkdir()
     monkeypatch.chdir(source)
-    assert _workspace(_source('.'), None).parent == source.parent
+    assert new_workspace(_source('.'), None).parent == source.parent
     with pytest.raises(ValueError, match='--out must be outside'):
-        _workspace(str(source), source / 'child')
+        new_workspace(str(source), source / 'child')
     with pytest.raises(ValueError, match='--out.*new, writable directory'):
-        _workspace(str(source), tmp_path)
+        new_workspace(str(source), tmp_path)
     with pytest.raises(ValueError, match='source.*existing file'):
         _source('missing')
 
@@ -411,6 +435,7 @@ def test_an_error_after_the_agent_left_its_gym_keeps_what_the_gate_said(
     tmp_path: Path,
     source: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     builds_dir: Path,
 ) -> None:
     _install('claude', source, 'left_a_gym', tmp_path, monkeypatch)
@@ -426,6 +451,9 @@ def test_an_error_after_the_agent_left_its_gym_keeps_what_the_gate_said(
     assert (exit_info.value.code, record.exit_code, record.error) == (1, 1, error)
     # A QA backend that never started is no verdict; a gate that reported keeps its verdict.
     assert (record.status, record.gym) == (status, 'pass_at_k')
+    if status == 'gate_not_run':
+        again = f'deepgym qa {record.gym_path} --mutants --mode local'
+        assert capsys.readouterr().err.splitlines()[-1] == f'Next, once that works: {again}'
 
 
 @pytest.mark.parametrize('kind', ['killed_by_sigint', 'exits_130'])

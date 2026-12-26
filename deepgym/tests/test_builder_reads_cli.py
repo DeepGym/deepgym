@@ -5,7 +5,7 @@ A build with test_builder's stand-in CLI records the arguments and environment t
 gives the CLI. The real CLI then runs a probe script in the workspace with them: Codex through
 `codex sandbox`, with no model, and Claude Code through a stand-in model on 127.0.0.1 behind a
 closed proxy. No request reaches a model and every key is made up. Run with Codex 0.177.1 and
-Claude Code 2.1.346 on macOS.
+Claude Code 2.1.358 on macOS, and with Codex 0.177.4 and Claude Code 2.1.352 on Debian 12.
 """
 
 import json
@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -23,7 +23,8 @@ import pytest
 
 from deepgym.factory import builder
 from tests import test_builder
-from tests.claude_stand_in import stand_in
+from tests.claude_stand_in import run_claude
+from tests.test_builder_reads import claude_reads, codex_profile
 
 Completed = subprocess.CompletedProcess[str]
 source = test_builder.source  # The same fixture, bound here so pytest finds it by name.
@@ -38,10 +39,9 @@ def attempt(op, arg):
     try:
         if op == 'read':
             with open(arg, 'rb') as file:
-                file.read()
-            return 'read'
+                return 'read' if file.read() else 'empty'
         if op == 'list':
-            return f'listed {len(os.listdir(arg))}'
+            return f'listed {json.dumps(sorted(os.listdir(arg)))}'
         if op == 'append':
             with open(arg, 'a') as file:
                 file.write('export PROBE=1\\n')
@@ -59,9 +59,12 @@ open('probe.json', 'w').write(json.dumps(results, indent=1))
 
 
 def _cli(name: str) -> str:
-    """The real CLI *name* on this machine's PATH, else the test is skipped."""
+    """The real CLI *name* on this machine's PATH, else the test is skipped. One that
+    ``DEEPGYM_REQUIRE_CLIS`` names, as CI does, has to be there."""
     found = shutil.which(name)
     if found is None:
+        required = os.environ.get('DEEPGYM_REQUIRE_CLIS', '').split()
+        assert name not in required, f'{name} is not installed'
         pytest.skip(f'{name} is not installed')
     return found
 
@@ -80,7 +83,8 @@ def _works(workspace: Path, source: Path) -> dict[str, tuple[str, str]]:
     # the CLI's sandbox, macOS starts no sandbox-exec, which a local verifier needs otherwise.
     check = (
         'deepgym new tiny --kind function --dir envs >/dev/null 2>&1; '
-        'HOME="$TMPDIR" DEEPGYM_ALLOW_UNSANDBOXED=1 deepgym check envs/tiny > check.txt 2>&1; '
+        'env -u DEEPGYM_BUILD_CHANNEL HOME="$TMPDIR" DEEPGYM_ALLOW_UNSANDBOXED=1 '
+        'deepgym check envs/tiny > check.txt 2>&1; '
         'echo $?; tail -1 check.txt'
     )
     return {
@@ -141,7 +145,12 @@ def planted(
 
 
 def _record(
-    agent: str, source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    agent: str,
+    source: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    headless: bool = True,
 ) -> tuple[Path, list[str], dict[str, str]]:
     """Run a build up to the start of its real CLI, which exits 17 in its place: return the
     workspace, with a git repository in it, and the CLI's arguments and environment."""
@@ -157,7 +166,7 @@ def _record(
     monkeypatch.setenv('ANTHROPIC_API_KEY' if agent == 'claude' else 'CODEX_API_KEY', 'made-up')
     workspace = tmp_path / 'projects' / f'ws-{secrets.token_hex(4)}'
     with pytest.raises(ValueError, match='exited with code 17'):
-        builder.build(str(source), agent, workspace, headless=True, mode='docker')
+        builder.build(str(source), agent, workspace, headless=headless, mode='docker')
     git = ['git', '-c', 'init.defaultBranch=main', 'init', '-q', str(workspace / 'repo')]
     subprocess.run(git, check=True, env={**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull})
     ((argv, env),) = started
@@ -182,12 +191,45 @@ def _refused(planted: dict[str, Path]) -> dict[str, list[str]]:
     return checks | {f'list {path}': ['list', path] for path in listed if os.path.isdir(path)}
 
 
+def allowed_reads(argv: list[str]) -> list[str]:
+    """The paths that the sandbox in a build's arguments lets a command read."""
+    if '--settings' in argv:
+        return claude_reads(argv)['allowRead']
+    return [path for path, rule in codex_profile(argv).items() if rule == {'.': 'read'}]
+
+
+def got_at(
+    refused: Mapping[str, Sequence[str]], results: Mapping[str, str], argv: list[str]
+) -> dict[str, str]:
+    """The checks of *refused* that got at something of the host's, and what each one said.
+
+    macOS refuses every one. On Linux the file is not there or empty, and a folder on the way to
+    a path the build may read is there, with nothing else in it. A command can write there, but
+    in a file system of its own: a test that appends to a file looks at the host's.
+    """
+    if sys.platform == 'darwin':
+        return {name: results[name] for name in refused if results[name] != 'denied'}
+    allowed, found = [Path(path) for path in allowed_reads(argv)], {}
+    for name, (op, path) in refused.items():
+        said = results[name]
+        if op == 'list' and said.startswith('listed '):
+            entries = [Path(path, entry) for entry in json.loads(said.removeprefix('listed '))]
+            others = [e.name for e in entries if not any(a.is_relative_to(e) for a in allowed)]
+            found |= {name: f'listed {others}'} if others else {}
+        elif op != 'append' and said not in ('denied', 'empty', 'error 2'):  # 2: no such file.
+            found[name] = said
+    return found
+
+
 def _check(
-    workspace: Path, works: dict[str, tuple[str, str]], refused: dict[str, list[str]]
+    workspace: Path,
+    works: dict[str, tuple[str, str]],
+    refused: dict[str, list[str]],
+    argv: list[str],
 ) -> None:
-    """Each check of *refused* was refused, and each command of *works* printed what it must."""
+    """No check of *refused* got at anything, and each command of *works* printed what it must."""
     results = json.loads((workspace / 'probe.json').read_text())
-    assert {name: results[name] for name in refused} == dict.fromkeys(refused, 'denied')
+    assert got_at(refused, results, argv) == {}
     assert {name: results[name] for name in works} == {n: out for n, (_, out) in works.items()}
 
 
@@ -209,7 +251,7 @@ def test_codex_commands_read_only_what_the_build_runs_on(
     _probe(workspace, works, refused)
     _codex(workspace, argv, env)
 
-    _check(workspace, works, refused)
+    _check(workspace, works, refused, argv)
 
 
 def _claude(workspace: Path, argv: list[str], env: dict[str, str]) -> None:
@@ -219,11 +261,8 @@ def _claude(workspace: Path, argv: list[str], env: dict[str, str]) -> None:
     settings = json.loads(argv[at])
     settings['permissions']['allow'].append('Bash(python3 probe.py)')
     options = [*argv[:at], json.dumps(settings), *argv[at + 1 : argv.index('--')]]
-    # The keychain item named after the build's config folder, never the host's login.
-    keychain = {'CLAUDE_SECURESTORAGE_CONFIG_DIR': env['CLAUDE_CONFIG_DIR']}
-    with stand_in('python3 probe.py') as model:
-        run = [*options, '--', 'Run the probe.']
-        subprocess.run(run, cwd=workspace, env=env | model | keychain, check=True)
+    order = ('Bash', {'command': 'python3 probe.py', 'description': 'Run it'})
+    run_claude([*options, '--', 'Run the probe.'], workspace, env, order)
 
 
 def test_claude_code_commands_read_only_what_the_build_runs_on(
@@ -235,7 +274,7 @@ def test_claude_code_commands_read_only_what_the_build_runs_on(
     _probe(workspace, works, refused)
     _claude(workspace, argv, env)
 
-    _check(workspace, works, refused)
+    _check(workspace, works, refused, argv)
 
 
 def test_claude_code_commands_keep_the_env_file_and_a_temp_folder_of_their_own(
@@ -243,9 +282,7 @@ def test_claude_code_commands_keep_the_env_file_and_a_temp_folder_of_their_own(
 ) -> None:
     """No command changes the file Claude Code loads before each command or adds one beside it,
     and Claude Code keeps no file of the build in the temporary folder every session of the
-    user shares. A command can still create a file there, where Claude Code records each
-    command's working folder: a write deny there fails every command (seen with Claude Code
-    2.1.346)."""
+    user shares. No command writes there either: test_builder_commands_cli.py."""
     _cli('claude')
     workspace, argv, env = _record('claude', source, tmp_path, monkeypatch)
     script = Path(env['CLAUDE_ENV_FILE'])
@@ -260,7 +297,7 @@ def test_claude_code_commands_keep_the_env_file_and_a_temp_folder_of_their_own(
     before = set(os.listdir(shared)) if shared.is_dir() else set()
     _claude(workspace, argv, env)
 
-    _check(workspace, works, refused)
+    _check(workspace, works, refused, argv)
     assert script.read_text() == exports and not script.with_name('other.sh').exists()
     after = set(os.listdir(shared)) if shared.is_dir() else set()
     assert [name for name in after - before if workspace.name in name] == []

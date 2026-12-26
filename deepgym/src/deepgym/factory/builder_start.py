@@ -1,0 +1,164 @@
+"""What a build checks and says before it starts the agent's CLI.
+
+The session that follows takes long, and the gate runs at its end. So a build that could not
+end in a verdict on this machine says so first, with what to do about it.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+from deepgym._cli_worker import cli_version_supported, parse_cli_version
+from deepgym.agents.versions import SUPPORTED_CLIS
+from deepgym.bwrap_help import bwrap_help
+from deepgym.factory.builder_gate import qa_client
+from deepgym.factory.builder_path import SYSTEM
+from deepgym.factory.builder_sandbox import AgentName
+from deepgym.judge import local_isolation_kind
+from deepgym.models import MultiTurnEnvironment
+from deepgym.qa.mutants import judge_stays_offline
+from deepgym.sandboxes import sandbox_class
+
+_PLAIN = MultiTurnEnvironment(task='')
+"""An environment that asks nothing of a sandbox of its own."""
+_PLACES = (
+    '--mode docker',
+    '--mode e2b or --mode modal (cloud sandboxes, each with its SDK and a key)',
+    '--mode local --unsafe-local-qa (this machine, as your user)',
+)
+"""Where the gate can run and try broken versions of any answer."""
+UNSAFE_LOCAL_QA = (
+    'WARNING: with --unsafe-local-qa, what the agent writes (the grader, and the actions of a '
+    "multi-turn gym) runs on this machine as your user, outside the agent's sandbox. It can read "
+    'and change your files, your logins included.'
+)
+_LABELS: dict[AgentName, str] = {'claude': 'Claude Code', 'codex': 'Codex'}
+
+
+class NotReadyError(ValueError):
+    """Something the build needs does not work on this machine, so it started no CLI."""
+
+
+def check_ready(agent: AgentName, mode: str) -> str:
+    """Make sure that the *agent*'s sandbox can start here and that the gate can run with *mode*,
+    in a sandbox that really starts.
+
+    Returns:
+        What the gate cannot decide with *mode*, for the person and the agent, or ''.
+
+    Raises:
+        NotReadyError: With what is missing and the ways out.
+    """
+    if agent == 'claude' and sys.platform == 'linux':
+        _claude_sandbox()
+    if mode == 'local' and local_isolation_kind() == 'none':
+        raise NotReadyError(
+            f'--mode local needs a sandbox for the answers it grades, and none works here. '
+            f'{bwrap_help()}, or {_elsewhere(mode)}'
+        )
+    if mode == 'docker' and not sandbox_class('docker').available():
+        raise NotReadyError(
+            'Docker is not running, and this build checks its gym there. Start Docker, or '
+            f'{_elsewhere(mode)}'
+        )
+    try:
+        client = qa_client(mode)
+        if mode != 'local':
+            image = ' The first time it loads an image.' if mode in ('docker', 'apple') else ''
+            print(f'Trying {mode}, where the gym will be checked.{image}', flush=True)
+            client.try_provider(_PLAIN)
+    except Exception as exc:
+        why = str(exc).rstrip('.') or type(exc).__name__
+        raise NotReadyError(
+            f'This build checks its gym with --mode {mode}, which does not work here: {why}. '
+            f'Fix that, or {_elsewhere(mode)}'
+        ) from exc
+    if not judge_stays_offline(mode):
+        return (
+            f'With --mode {mode} only a multi-turn gym that writes data files gets a verdict: '
+            'the gate cannot try broken versions of any other answer there.'
+        )
+    return ''
+
+
+def check_claude(binary: str) -> None:
+    """Refuse a Claude Code older than the one DeepGym supports. An older release may not know the
+    settings that keep every command in the sandbox, and the login out of it. *binary* is the CLI.
+
+    Raises:
+        NotReadyError: With the version it needs.
+    """
+    oldest = SUPPORTED_CLIS['anthropic'].version
+    done = subprocess.run([binary, '--version'], capture_output=True, text=True, check=False)
+    version = parse_cli_version(done.stdout)
+    if version is None or not cli_version_supported(version, oldest):
+        raise NotReadyError(
+            f'A build needs Claude Code {oldest} or a later 2.x, which keeps every command in its '
+            f'sandbox. This one says {done.stdout.strip()!r}. Update it with claude update.'
+        )
+
+
+def _elsewhere(mode: str) -> str:
+    """The other places to check the gym, as the end of a sentence."""
+    return f'check it elsewhere: {", or ".join(w for w in _PLACES if f"--mode {mode}" not in w)}.'
+
+
+def _claude_sandbox() -> None:
+    """Refuse a Linux host where Claude Code's own sandbox cannot start: with the build's
+    settings, Claude Code would end there. It finds both programs on the PATH a build gives it.
+
+    Raises:
+        NotReadyError: With the packages to install, or that ``bwrap`` is not let run.
+    """
+    packages = {'bwrap': 'bubblewrap', 'socat': 'socat'}
+    folders = os.pathsep.join(SYSTEM)
+    missing = [
+        name for program, name in packages.items() if not shutil.which(program, path=folders)
+    ]
+    if missing:
+        raise NotReadyError(
+            f"Claude Code's sandbox needs {' and '.join(missing)} on Linux. Install "
+            f'{"it" if len(missing) == 1 else "them"} first, with sudo apt-get install '
+            f'{" ".join(missing)} on Debian or Ubuntu.'
+        )
+    if local_isolation_kind() != 'bwrap':
+        raise NotReadyError(f'Claude Code cannot confine its commands here. {bwrap_help()}.')
+
+
+def start_note(agent: AgentName, source: str, headless: bool, limits: str) -> str:
+    """What the person should know before the CLI starts: how long that takes, what it asks and
+    does without asking, when the gate starts, and how to leave a build alone or watch one.
+    *limits* is what :func:`check_ready` returned."""
+    label = _LABELS[agent]
+    took = 'Five builds with Claude Code took us 10 to 16 minutes.'
+    if limits:
+        limits += ' For any other gym, stop here and use --mode docker, e2b or modal.\n'
+    if headless:
+        return (
+            f'{limits}{label} writes the gym now, on its own. {took} To watch it, run deepgym '
+            'console in another terminal.'
+        )
+    host = urlsplit(source).hostname
+    network = f'reach only {host}' if host else 'reach no network'
+    return (
+        f'{limits}{label} opens now and writes the gym. {took}\n'
+        'First it asks for a color theme, whether to use your API key if you have set one, and '
+        'whether you trust the folder. Choose Yes for the key and the folder: No is marked both '
+        'times. Its security notes in between wait for Enter.\n'
+        "After that it runs commands without asking. They can read only the build's workspace, "
+        'your source and the programs they run on, write only in the workspace and '
+        f'{network}.\n'
+        'When it says that it is done, type /exit. The gym is checked after that, not before.\n'
+        'Press Enter to start it. Ctrl-C stops the build; with --headless it needs nobody.'
+    )
+
+
+def wait_for_enter() -> None:
+    """Give the person at a terminal the time to read :func:`start_note`: the CLI's first screen
+    pushes it away."""
+    if sys.stdin.isatty():
+        sys.stdin.readline()

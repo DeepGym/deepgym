@@ -146,7 +146,8 @@ def test_ctrl_c_writes_interrupted_and_exits_130(tmp_path: Path, builds_dir: Pat
     agent = tmp_path / 'bin' / 'claude'
     agent.parent.mkdir()
     agent.write_text(
-        f'#!{sys.executable}\nimport json, time\n'
+        f'#!{sys.executable}\nimport json, sys, time\n'
+        'if sys.argv[1:] == ["--version"]:\n    sys.exit(print("2.1.352 (Claude Code)"))\n'
         'print(json.dumps({"type": "message", "text": "Reading the source"}), flush=True)\n'
         'time.sleep(120)\n'
     )

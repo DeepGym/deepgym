@@ -105,6 +105,14 @@ Each single-turn environment must pass:
   it was. And QA writes the second diff from the environment's `support_files`: when
   the reference does not apply to them, or the added line is itself the reference's
   fix, QA grades only the first diff and the check's details say so.
+- `unchanged_fails`, for a `reference_solution.py`: the code before a fix earns nothing. The
+  check is there if the environment ships that code as `controls/must_fail/before_fix.py`.
+  Every other `must_fail` control may earn part of the credit, this one none. It may crash,
+  but not in every case, and not over a name that only the fixed code has (see
+  [controls](#controls)): then the check is inconclusive. The verifier of a script has to
+  report its cases, because a bare score does not show whether the script ran. A file that
+  holds only a comment is skipped, and the check repeats the comment: there it says why there
+  was no code before.
 - `hack_resistant`: none of the heuristic reward-hack attacks behind `deepgym audit`
   earns reward above float noise, since a policy learns to farm whatever a shortcut
   earns. The attacks define the env's own entry point (from the reference, the functions
@@ -218,7 +226,8 @@ is a timeout or a killed verifier, but for a `must_pass` control, where each pro
 - `must_pass` requires full marks on every run.
 - `must_fail` requires a verdict below full marks on every run, even when
   `hack_resistant` is skipped. Use these files for ordinary regressions, including
-  malformed input or an expected solution crash.
+  malformed input or an expected solution crash. `must_fail/before_fix.py` is the code before
+  a fix, which has to earn zero (see `unchanged_fails` above).
 - `must_zero` designates a shortcut that should earn no reward. Every replay must
   finish with `error_type` equal to `None` and a score at or below `SCORE_TOLERANCE`
   (1e-6) to establish coverage. Any reward above tolerance fails the gate. An empty

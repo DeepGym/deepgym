@@ -26,22 +26,24 @@ def _ignoring_ttou(action: Callable[[], None]) -> None:
         signal.signal(signal.SIGTTOU, previous)
 
 
-def _stop_signals() -> list[signal.Signals]:
-    """Return the signals to turn into KeyboardInterrupt while a headless CLI runs.
+def _stop_signals(headless: bool) -> list[signal.Signals]:
+    """Return the signals to turn into KeyboardInterrupt while the CLI runs.
 
-    Ctrl-C's SIGINT, which raises it already, and SIGTERM, SIGHUP and SIGQUIT, which end a
-    process at once by default, so that no ``finally`` runs. One that is ignored, as a
-    hangup is under nohup, or that the caller handles is left as it is. Only the main thread
-    may set a handler, so off it there are none.
+    SIGHUP, which a closed terminal sends, and for a *headless* CLI also Ctrl-C's SIGINT, which
+    raises it already, SIGTERM and SIGQUIT. All but SIGINT end a process at once by default, so
+    that no ``finally`` runs. One that is ignored, as a hangup is under nohup, or that the
+    caller handles is left as it is. Only the main thread may set a handler, so off it there
+    are none.
     """
     if threading.current_thread() is not threading.main_thread():
         return []
-    defaults = {
-        signal.SIGINT: signal.default_int_handler,
-        signal.SIGTERM: signal.SIG_DFL,
-        signal.SIGHUP: signal.SIG_DFL,
-        signal.SIGQUIT: signal.SIG_DFL,
-    }
+    defaults = {signal.SIGHUP: signal.SIG_DFL}
+    if headless:
+        defaults |= {
+            signal.SIGINT: signal.default_int_handler,
+            signal.SIGTERM: signal.SIG_DFL,
+            signal.SIGQUIT: signal.SIG_DFL,
+        }
     return [stop for stop, default in defaults.items() if signal.getsignal(stop) is default]
 
 
@@ -82,8 +84,9 @@ def run_cli(
     # while it runs, Ctrl-C and the signals that would end the builder at once raise
     # KeyboardInterrupt, which reaches the kill below. One that comes while the CLI starts is
     # held until there is a group to kill. An interactive CLI holds the terminal, and killing
-    # it there would leave the terminal in its modes: that builder takes no signal.
-    stops = _stop_signals() if headless else []
+    # it there would leave the terminal in its modes: that builder takes only the hangup that
+    # says the terminal is gone.
+    stops = _stop_signals(headless)
     previous = {stop: signal.getsignal(stop) for stop in stops}
     held: list[int] = []
     for stop in stops:
@@ -124,7 +127,8 @@ def run_cli(
                     os.killpg(process.pid, signal.SIGKILL)
                 code = process.wait()  # Reaps the CLI if an interrupt cut the first wait short.
                 if terminal is not None:
-                    _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
+                    with contextlib.suppress(OSError):  # It was closed.
+                        _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
     finally:
         for stop, handler in previous.items():
             signal.signal(stop, handler)

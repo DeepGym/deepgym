@@ -539,6 +539,12 @@ def _survived(result: RunResult) -> bool:
     return result.passed or solved(result)
 
 
+def judge_stays_offline(backend: str) -> bool:
+    """Whether *backend* keeps the network from the judge itself too, as a mutant needs that a
+    verifier may run in-process. Locally the confined judge has none."""
+    return backend == 'local' or (backend in PROVIDERS and sandbox_class(backend).network_blocked)
+
+
 def mutation_runner(dg: DeepGym, name: str) -> DeepGym | QACheck:
     """Use an offline, disposable sandbox, for a local client one with a confined judge, or
     return why no mutants could run."""
@@ -553,7 +559,7 @@ def mutation_runner(dg: DeepGym, name: str) -> DeepGym | QACheck:
         if dg._local_executor is not None and dg._local_executor.confined:
             return dg
         return DeepGym(mode='local', confine_local_judge=True)
-    if dg.backend not in PROVIDERS or not sandbox_class(dg.backend).network_blocked:
+    if not judge_stays_offline(dg.backend):
         details = (
             f'{dg.backend} sandboxes keep the judge itself online, so a mutant the verifier '
             'runs in-process could reach the network; no mutant ran. Use local mode '

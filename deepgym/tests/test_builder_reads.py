@@ -15,6 +15,7 @@ from deepgym.factory.builder_reads import readable_paths, unreadable_paths
 from deepgym.factory.builder_system import system_paths
 from tests import test_builder
 from tests.test_builder import _install
+from tests.test_builder_commands import _launch
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -107,7 +108,11 @@ def test_a_build_denies_every_read_then_allows_its_own_files(
         assert rules['denyRead'] == ['/', *denied]
         count = len(system_paths())
         system, allowed = rules['allowRead'][:count], rules['allowRead'][count:]
-        assert system == list(system_paths()) and allowed[-1] == str(folder / 'tmp')
+        assert system == list(system_paths())
+        temp = Path(allowed[-1])  # Claude Code's own: see test_builder_temp.py.
+        assert temp.parent == Path('/tmp').resolve() and temp.name.startswith('dgb-')
+        env = json.loads((workspace / 'env.json').read_text())
+        assert env['CLAUDE_CODE_TMPDIR'] == str(temp)
     else:
         table = codex_profile(argv)
         assert list(table)[:3] == [':root', ':minimal', ':slash_tmp']
@@ -121,6 +126,21 @@ def test_a_build_denies_every_read_then_allows_its_own_files(
     own = [workspace, folder / 'bin', folder / 'home/.gitconfig', folder / 'home/.config/git']
     assert allowed[:4] == list(map(str, own))
     assert not [path for path in allowed if workspace.parent.is_relative_to(path)]
+
+
+def test_a_claude_code_build_on_linux_names_no_link_that_a_folder_shows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bare_host: Path, builds_dir: Path
+) -> None:
+    """bwrap mounts on no link, so no command would start (test_builder_reads_links.py)."""
+    venv = tmp_path / 'venv'
+    (venv / 'bin').mkdir(parents=True)
+    link = venv / 'bin' / 'python'
+    link.symlink_to('/usr/bin/env')
+    monkeypatch.setattr('deepgym.factory.builder.readable_paths', lambda *_: (venv, link))
+    (tmp_path / 'source.py').touch()
+    argv = _launch('claude', str(tmp_path / 'source.py'), tmp_path, monkeypatch, headless=True)
+    allowed = claude_reads(argv)['allowRead']
+    assert str(venv) in allowed and str(link) not in allowed
 
 
 def test_a_build_reads_its_own_files_and_what_it_runs_on(

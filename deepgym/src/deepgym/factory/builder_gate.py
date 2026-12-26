@@ -23,15 +23,21 @@ from deepgym.qa.controls import BUILDER_BASELINE, BUILDER_UNRELATED_EDIT
 from deepgym.qa.episode_mutants import coding_episode
 from deepgym.qa.file_changes import file_changes
 from deepgym.qa.gate import reference_mutation_check
+from deepgym.qa.old_code import BEFORE_FIX, takes_old_code
 from deepgym.qa.outage import QAClient
 from deepgym.qa.report import MUTANTS_CHECK
-from deepgym.qa.unchanged import cosmetic_patch, fixed_file
+from deepgym.qa.unchanged import UNCHANGED_CHECK, cosmetic_patch, fixed_file
 from deepgym.registry import load_environment_dir
 from deepgym.solution_runtime import apply_patch
 
 _BASELINE = Path('controls', 'must_fail', BUILDER_BASELINE)
 _UNRELATED_EDIT = _BASELINE.with_name(BUILDER_UNRELATED_EDIT)
 ARTIFACT_COVERAGE = 'wrong_artifact_coverage'
+EVIDENCE_CHECK = 'build_evidence'
+"""Name of the check that lists what a built gym lacks."""
+MISSING_OLD_CODE = (
+    f'{BEFORE_FIX}, with the code before the fix, or with a comment that says why there is none'
+)
 
 
 class GateNotRunError(Exception):
@@ -40,8 +46,11 @@ class GateNotRunError(Exception):
     with no verdict. Every other error after the agent left its gym is the gym's, and the
     build fails."""
 
+    following = ''
+    """The last line of the build it ended, which the builder adds."""
 
-def _qa_client(mode: str) -> DeepGym:
+
+def qa_client(mode: str) -> DeepGym:
     """Return the QA client of *mode*; it reads nothing of the gym, so any error is the
     backend's (a missing SDK or key, say).
 
@@ -281,9 +290,14 @@ def _evidence(
     report: QAReport,
     env: Environment | MultiTurnEnvironment,
     dg: DeepGym,
+    fix: bool,
 ) -> list[QACheck]:
     """Require both the authored shortcut and independent checks for the actual answer format."""
     missing = missing_evidence(report)
+    checks = list(report.checks)
+    # What it earns, QA has checked already.
+    if fix and takes_old_code(env, copy) and UNCHANGED_CHECK not in {c.name for c in checks}:
+        missing.append(MISSING_OLD_CODE)
     if (
         source_note.is_symlink()
         or not source_note.is_file()
@@ -297,7 +311,6 @@ def _evidence(
         missing.append('a shortcut in controls/must_zero/')
 
     required = {'controls', 'empty_fails'}
-    checks = list(report.checks)
     if isinstance(env, MultiTurnEnvironment):
         required.update(('busy_fails', 'random_fails'))
         if coding_episode(env, require_known_output=True):
@@ -317,16 +330,17 @@ def _evidence(
     if missing:
         checks.append(
             QACheck(
-                name='build_evidence',
+                name=EVIDENCE_CHECK,
                 status='inconclusive',
-                details='Missing: ' + ', '.join(missing),
+                details='Missing: ' + '; '.join(missing),
             )
         )
     return checks
 
 
-def gate_build(gym: Path, mode: str, source_note: Path) -> QAReport:
-    """Run native QA against a self-contained copy and require all authoring evidence."""
+def gate_build(gym: Path, mode: str, source_note: Path, *, fix: bool = False) -> QAReport:
+    """Run native QA against a self-contained copy and require all authoring evidence. A gym
+    built from a *fix* has to ship the code before it."""
     if os.name != 'posix':
         raise ValueError('Builder QA needs POSIX directory file descriptors to install its control')
     gym = gym.absolute()
@@ -378,7 +392,7 @@ def gate_build(gym: Path, mode: str, source_note: Path) -> QAReport:
                     _persist(private, answer, path)
                     _persist(output, answer, path)
         tested = content_hashes(copy)
-        dg = QAClient(_qa_client(mode))
+        dg = QAClient(qa_client(mode))
         with _qa_backend():
             # An episode that writes code has its code mutated, one that writes data its data.
             report = run_qa(copy, dg, QAOptions(mutants=episode))
@@ -386,7 +400,7 @@ def gate_build(gym: Path, mode: str, source_note: Path) -> QAReport:
             if not shortcuts:
                 checks = [*report.checks, unavailable]
             else:
-                checks = _evidence(copy, source_note, report, env, dg)
+                checks = _evidence(copy, source_note, report, env, dg, fix)
             report = dg.noted(QAReport.from_run(report.environment, checks))
         if report.outage:
             raise GateNotRunError(report.outage.why)

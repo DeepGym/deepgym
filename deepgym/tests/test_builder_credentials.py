@@ -48,11 +48,13 @@ def test_private_authoring_inputs(
     if selected == 'OPENAI_API_KEY':
         monkeypatch.delenv('CODEX_API_KEY')
     monkeypatch.setenv('GITHUB_TOKEN', 'unrelated-private-value')
+    monkeypatch.setenv('CLAUDE_CODE_SUBPROCESS_ENV_SCRUB', '1')  # The host's own.
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'parent-qa'))
     db = tmp_path / 'console.db'
     child_key = selected if agent == 'claude' else 'CODEX_API_KEY'
     isolation = (
-        'assert os.environ["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"\n'
+        # It conflicts with the build's sandbox settings on Linux.
+        'assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" not in os.environ\n'
         'assert os.environ["GIT_CONFIG_GLOBAL"] == os.devnull\n'
         'assert os.environ["GIT_CONFIG_NOSYSTEM"] == os.environ["GIT_NO_LAZY_FETCH"] == "1"\n'
         if agent == 'claude'

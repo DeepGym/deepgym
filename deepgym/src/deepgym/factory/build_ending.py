@@ -1,0 +1,92 @@
+"""The last lines of a build: its verdict, why, and the one command that comes next."""
+
+from __future__ import annotations
+
+import shlex
+from pathlib import Path
+
+from deepgym.factory.build_record import BuildRecord
+from deepgym.factory.builder_gate import EVIDENCE_CHECK
+from deepgym.models import MultiTurnEnvironment
+from deepgym.qa.episode_mutants import coding_episode
+from deepgym.qa.equivalent import EQUIVALENT_FILE
+from deepgym.qa.evidence import first_line
+from deepgym.qa.mutants import judge_stays_offline
+from deepgym.qa.report import CHECK_WORDS, QACheck
+from deepgym.registry import load_environment_dir
+
+
+class NoGymError(ValueError):
+    """The agent's CLI ended without one gym that the gate can take. *following* is the build's last
+    line."""
+
+    def __init__(self, message: str, following: str) -> None:
+        super().__init__(message)
+        self.following = following
+
+
+def ending(record: BuildRecord) -> str:
+    """The last lines of the build *record*: its verdict and why, if the gate gave one, and the
+    command that comes next."""
+    report, gym = record.report, record.gym_path or ''
+    if report is None:
+        if gym:
+            return f'Next, once that works: {qa_command(gym, record.mode)}'
+        return _run_again(record)
+    if report.passed:
+        ran, reasons = len(report.ran), Path(gym, EQUIVALENT_FILE)
+        excused = f', and the reasons in {shlex.quote(str(reasons))}' if reasons.is_file() else ''
+        return (
+            f'Gate passed: {report.environment}, {ran} checks passed. That is no approval yet: '
+            'a grader that checks only a sum, a count or a set of keys can still pass.\n'
+            f'Next: read {shlex.quote(f"{gym}/verifier.py")}{excused}, then approve the gym: '
+            f'{qa_command(gym, record.mode)} --approve --by "YOUR NAME"'
+        )
+    # The table above holds every check, and its details name each wrong answer.
+    stopped = next(check for check in report.checks if check.status == report.status)
+    session_code = _grades_session_code(gym)
+    if session_code:
+        mode = 'e2b'
+    else:
+        mode = record.mode if judge_stays_offline(record.mode) else 'docker'
+    again = qa_command(gym, mode)
+    if report.status == 'fail':
+        held = CHECK_WORDS.get(stopped.name, stopped.details)
+        return (
+            f'Gate failed: {report.environment}. This does not hold: {held} ({stopped.name}, '
+            f'details above).\nNext: correct the gym, then run {again}'
+        )
+    if session_code and record.mode != mode:
+        why, first = 'A multi-turn gym whose solver writes code needs --mode e2b.', ''
+    else:
+        why = _why(stopped)
+        first = 'add that, then run ' if stopped.name == EVIDENCE_CHECK else ''
+    return f'Gate inconclusive: {report.environment}. {why}\nNext: {first}{again}'
+
+
+def _grades_session_code(gym: str) -> bool:
+    """Whether the solver of the multi-turn gym in *gym* writes code. Only E2B has what grading
+    it takes: a judge that stays offline, and a user of its own for the code."""
+    try:
+        env = load_environment_dir(Path(gym))
+    except (OSError, ValueError):  # The gate's table says what is wrong with it.
+        return False
+    return isinstance(env, MultiTurnEnvironment) and coding_episode(env)
+
+
+def _why(check: QACheck) -> str:
+    """Why the *check* could not decide, as a sentence. What a gym lacks says it all."""
+    why = f'{(check.reason or first_line(check.details)).rstrip(".")}.'
+    return why if check.name == EVIDENCE_CHECK else f'{check.name}: {why}'
+
+
+def qa_command(gym: str, mode: str) -> str:
+    """The command that runs on the gym folder *gym* what the gate of a build ran."""
+    return shlex.join(['deepgym', 'qa', gym, '--mutants', '--mode', mode])
+
+
+def _run_again(record: BuildRecord) -> str:
+    """The last line of a build that ended before its gate: how to start it again."""
+    if record.source_redacted:  # The record does not hold the source as it was typed.
+        return 'Next: run the same command again'
+    return f'Next: {shlex.join(["deepgym", *record.arguments(headless=record.headless)])}'

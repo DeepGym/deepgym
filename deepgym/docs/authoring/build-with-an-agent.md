@@ -10,8 +10,18 @@ deepgym build ./repo --agent claude
 deepgym build ./workflow-export --agent codex --headless --out ./workflow-build
 ```
 
+Before the CLI starts, the builder makes sure that the gate can run at the end. It starts
+one sandbox with `--mode`, Docker by default. If that fails, the build ends with exit code 2.
+It says what is missing and which other modes there are, and it leaves no workspace. On Linux
+it also looks for `bubblewrap` and `socat`, which the sandbox of Claude Code needs. Claude Code
+has to be release 2.1.352 or a later 2.x.
+The builder then says how long builds took us, what the agent asks and may do without asking,
+and when the gate starts. In a terminal it waits for Enter before it makes the workspace and
+starts the CLI.
+
 The default opens Claude Code in your terminal. Codex builds only with `--headless`
-(see [Agent sandbox](#agent-sandbox)). The builder creates a new workspace outside
+(see [Agent sandbox](#agent-sandbox)). In a terminal the gate starts once you type `/exit`,
+and not before. The builder creates a new workspace outside
 the source. From inside the source directory, the default is a new sibling.
 The agent receives the source path or HTTP(S) URL and a packaged authoring guide.
 Builds request `max` effort from Claude Code and `ultra`
@@ -30,6 +40,19 @@ of a command that kept running. DeepGym prints the gym path there and runs QA on
 Review and approve that copy, not the gym in the workspace.
 QA uses Docker by default. `--mode local` runs the authored verifier and any
 multi-turn actions as your user. Use that mode only with inputs and code you trust.
+
+A build takes one gym. To give one up, the agent writes the reason into the first line of
+`SET_ASIDE.md` in that gym's folder. The builder names that gym and the reason, and the gate
+checks the other one. If the agent leaves several and sets none aside, the build ends without
+QA and says how to check the one you choose.
+If the agent leaves no gym, the build says so. A `--headless` one repeats what the agent said
+last.
+A multi-turn gym whose solver writes code gets a verdict only with `--mode e2b`.
+Its grader needs a judge that stays offline and a separate user for that code. Of the
+sandboxes DeepGym starts by default, only E2B's has both. With `docker`, `modal` or `local`,
+the agent asks for code in a function, script or repo-patch gym. With `daytona` or `apple`, only
+a multi-turn gym that writes data files gets a verdict.
+
 For coding deliveries, the builder exits 0 when QA passes with a deterministic reference,
 a zero-reward empty answer, a zero-reward shortcut in `controls/must_zero/` and a nonempty
 `SOURCE.md`. Core QA requires the authored `must_zero` shortcut to change a
@@ -50,6 +73,14 @@ it still tries `return len(amount)` on the stock repo-patch task if the
 workspace's copy has been replaced. The author must supply a qualifying shortcut
 of their own or retain the matching scaffold control. A package-generated fallback
 alone cannot satisfy that requirement.
+The answer of a function or script gym is the fixed code alone, so nothing in it shows what
+the code did before. If the source is a Git repository, the agent has to ship the old version
+as `controls/must_fail/before_fix.py`, or only a comment that says why there is none, as for a
+fix that only added something, or for a dataset in the repository. The gate and `deepgym qa`
+grade it under the name `unchanged_fails`, and any reward fails the gym. A file with only a
+comment is not graded, and the report repeats the comment. The gate is inconclusive without the
+file, and when the old code ends in an error in every case, as one does that imports a module of
+its own package.
 For native repo patches, each reference replay must execute fixed code and
 provide graded cases or a real test-driver exit status. The builder also grades
 behavioral mutants of the fixed Python files as native diffs. For example, if the
@@ -79,16 +110,20 @@ authored controls pass, the builder reports `INCONCLUSIVE`. For a multi-turn del
 lists the uncovered output and exits **3**. Review `verifier.py` and add discriminating
 `must_zero` controls before approving. For a single-turn answer it reports
 `Missing: mutants_killed` and exits 2.
+The last two lines of a build give the verdict with its reason, and the command that comes
+next.
 The command exits 1 for a failed gate or agent error, 2 for other skipped or inconclusive
-evidence, and 64 for invalid command-line usage, which includes an agent or build mode the
+evidence or when something is missing before the CLI starts, such as a sandbox, the CLI or its
+login, and 64 for invalid command-line usage, which includes an agent or build mode the
 builder refuses. The workspace remains available after failure.
 
 Stopping a `--headless` build stops its agent. Ctrl-C, SIGTERM, SIGHUP (a closed terminal) and
 SIGQUIT each kill the CLI's process group and end the command with exit code 130. A signal
 the command was started to ignore stays ignored: a build under `nohup` goes on when its
 terminal closes. SIGKILL gives the command no chance to stop its CLI, which then keeps
-running until you stop it. An interactive CLI holds the terminal, so Ctrl-C, a quit and a
-closed terminal reach it directly. SIGTERM to the command of an interactive build still ends
+running until you stop it. An interactive CLI holds the terminal, so Ctrl-C and a quit reach
+it directly. When you close its terminal, the build stops the CLI and removes its temporary
+folders, as a headless one does. SIGTERM to the command of an interactive build still ends
 the command and leaves its CLI running.
 
 A passing gate means the automated checks passed. A verifier can recognize near-reference
@@ -115,8 +150,9 @@ at first. The sandbox then allows back only these paths:
 - The workspace, a local source, and the copy of its Git history that a build reads for a
   source in a Git repository.
 - The build's own files in its [record](#the-build-record) folder: the launchers in
-  `<id>/bin`, the Git config in `<id>/home` and, for Claude Code, its temporary folder
-  `<id>/tmp`.
+  `<id>/bin` and the Git config in `<id>/home`.
+- For Claude Code, its temporary folder: a new one in `/tmp` with a name like `dgb-XXXXXXXX`,
+  which goes when the CLI exits.
 - The programs the build runs, each where its links lead: the agent's CLI, all of its package
   for a CLI that npm installed, such as Codex with the `rg` it puts on its commands' `PATH`,
   the Python that runs DeepGym with its virtual environment and the installation it was made
@@ -174,9 +210,9 @@ Each build's commands keep their temporary files in the workspace's `.tmp`: `TMP
 `TMP`, `TEMP` and zsh's `TMPPREFIX` point there. Claude Code gives each command a temporary
 folder in `/tmp/claude-<uid>`, which every Claude Code session of your user shares, whatever
 its own variables say. So a Claude Code build sets them in `<id>/claude-env.sh`, a file
-Claude Code loads before each command (`CLAUDE_ENV_FILE`), and keeps Claude Code's own
-temporary files in `<id>/tmp` (`CLAUDE_CODE_TMPDIR`). No command can change that file or
-add one beside it.
+Claude Code loads before each command (`CLAUDE_ENV_FILE`), and gives Claude Code the short
+temporary folder of its own named above (`CLAUDE_CODE_TMPDIR`). No command can change that
+file or add one beside it.
 
 Other failures, and what to do:
 
@@ -204,10 +240,14 @@ Other failures, and what to do:
   again fails with `Operation not permitted`, a `multiprocessing` spawn `Pool` can hang
   instead of failing, and uv's Python 3.12 prints `Could not find platform dependent
   libraries` each time it starts there. A Claude Code build follows each link's own entry
-  and works. For Codex, make the environment again: with `uv venv`, or with the real
-  Python's path, when you made it with `python3.14 -m venv` and `python3.14` is uv's link in
-  `~/.local/bin`; with `UV_PYTHON_INSTALL_DIR` set to the real folder of uv's Pythons when
-  you moved uv's data folder and left a link at `~/.local/share/uv`; with the full version,
+  and works on macOS. On Linux its Python cannot start itself again when a link on the way is
+  to a single file, as uv's `~/.local/bin/python3.14` is, leads to another folder at the top,
+  as from `~/python` to `/opt/python3.14`, or leads to more than a Python, as a link left at
+  `~/.local/share/uv` does (seen with Claude Code 2.1.352 and 2.1.358). `deepgym` and
+  `python3` work there all the same. Then make the environment again: with `uv venv`, or with
+  the real Python's path, when you made it with `python3.14 -m venv` and `python3.14` is uv's
+  link in `~/.local/bin`; with `UV_PYTHON_INSTALL_DIR` set to the real folder of uv's Pythons
+  when you moved uv's data folder and left a link at `~/.local/share/uv`; with the full version,
   such as `uv venv --python 3.14.4`, which links to that release's own folder, when uv's
   Pythons are in a folder that stays closed: at the top of your home folder, such as
   `UV_PYTHON_INSTALL_DIR=~/.pythons`, at the top of a disk, such as `/Volumes/X`, or beside
@@ -228,15 +268,22 @@ Not covered:
   `SystemConfiguration/preferences.plist` were read, `/private/var/db`, `/opt/homebrew/lib`,
   which holds the packages npm installed globally, and `/usr/local/lib`. Claude Code opens
   none of them.
-- On Linux, Claude Code's `allowRead` holds `/proc`. Whether a command can read another
-  process's `/proc/<pid>/environ` there was not checked.
-- The commands of a Claude Code build can still create a file in `/tmp/claude-<uid>`,
-  though not read or list one there: Claude Code records each command's working folder in
-  a file there, and with writes there refused every command fails (seen with Claude Code
-  2.1.346).
-- On Linux these rules were checked with tests of the settings and profile the builder
-  writes, not with the real CLIs, and the isolation is weaker: build a source you don't
-  trust on a machine or account that holds no keys.
+- On macOS the commands of a Claude Code build cannot write in `/tmp/claude-<uid>`, the
+  folder that every Claude Code session of a user shares. Claude Code keeps there the
+  working folder of each command unless it gets a temporary folder with a short path, as a
+  build's is (seen with Claude Code 2.1.358).
+- On Linux a command of a Claude Code build does not fail when it writes outside the
+  workspace. The write lands in a file system of its own, which goes with the command. The
+  rules were checked there with the real CLI, 2.1.352 and 2.1.358 on Debian 12.
+- From 0.8.7 to 0.8.18, the commands of a `deepgym build` with Claude Code were not confined on
+  Linux: in a terminal, a command that you approved could read and change the files of your
+  user, all but the logins that this page names, such as `~/.ssh` and `~/.aws`. A headless
+  build ran only a short list of commands, which in a terminal ran without a question too. The
+  [release notes](https://github.com/DeepGym/deepgym/releases/tag/v0.8.19) say what to look at.
+- On Linux the rules for Codex were checked with the real CLI too, 0.177.4 on Debian 12, for
+  what its commands read, with DeepGym's Python installed in six ways. The isolation is weaker
+  there: build a source you don't trust on a machine or account that holds no keys. A source in
+  `/tmp` does not work with Codex on Linux, for Codex denies all of `/tmp` to its commands.
 - With `--unsafe-local-qa`, the agent's verifiers and actions run as you.
 
 #### Agent home
@@ -256,7 +303,8 @@ your Git settings.
 Claude Code in a build keeps no auto memory, puts no branch, status, commits or Git user of a
 repository around the workspace into its prompt, has no `/login` or `/logout`, which could
 sign out the login the build shares with your own Claude Code, and does not clone its plugin
-marketplace from GitHub. In a Git repository around the workspace it still
+marketplace from GitHub. It does not update itself and registers no handler for links to
+Claude Code with your system. In a Git repository around the workspace it still
 creates `.claude/` and `.claude/.cc-writes/` at the top, and five empty folders in `.git`:
 `branches`, `glab-cli`, `objects/info/commit-graphs`, `remotes` and `worktrees`.
 
@@ -308,8 +356,9 @@ A stored login is passed
 as its current access token, which the build's Claude Code cannot renew: a build that runs
 past its expiry stops with an authentication error. For a long build, set
 `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or an API key. In a terminal, Claude Code
-starts as on a first run, so it may ask you to choose a theme and to approve an
-`ANTHROPIC_API_KEY`. For Codex it is an OpenAI API key, as `CODEX_API_KEY`: your
+starts as on a first run, so it asks you to choose a theme and, if `ANTHROPIC_API_KEY` is set,
+whether to use it. Choose Yes: No is marked. Its security notes then wait for Enter.
+For Codex it is an OpenAI API key, as `CODEX_API_KEY`: your
 `CODEX_API_KEY` or `OPENAI_API_KEY`, else the key your Codex signed in with. Else it is your
 Codex's ChatGPT login: the build's Codex gets a copy of its mode, tokens, account id and last
 renewal time as `auth.json` in its home, readable by you only. Nothing else in your
@@ -331,7 +380,10 @@ credential it can pass.
 
 - **Claude Code** gets the same sandbox in a terminal and headless. It starts without
   your user, project and local settings, so their hooks, permission rules and MCP
-  servers do not apply, and neither does a model or login helper set there. Its shell
+  servers do not apply, and neither does a model or login helper set there. Nor does a
+  permission mode: a build runs in manual mode and turns auto mode off, so the rules here decide
+  and no model judges the commands. Only managed settings of an organization stand above that.
+  Its shell
   sandbox is required, with no unsandboxed fallback. Shell writes are limited to the
   workspace and Claude's temporary folders, the shell reads only the paths in
   [What commands can read](#what-commands-can-read), and a host other than the source
@@ -339,30 +391,38 @@ credential it can pass.
   without asking, and refuse to write anywhere else. A local source with `?`, `\(` or `\)`
   in its path, or with a folder or file name in its path that ends in whitespace, a dot or
   U+FEFF, is refused before the build starts: move or rename it first.
-  The builder allows scaffolding and QA commands, `deepgym --help` and
+  Headless, the builder allows scaffolding and QA commands, `deepgym --help` and
   `deepgym qa --help`, and Git log, show, ls-tree and rev-parse. Claude Code keeps the
-  provider key for its own requests and removes it from its shell, hook and MCP
-  processes. Its commands get the builder's other variables except `CLAUDE_CONFIG_DIR`,
-  `GIT_CONFIG_GLOBAL`, your custom headers and `GOOGLE_APPLICATION_CREDENTIALS`, and
+  provider key for its own requests, and its sandbox starts no command with it. Its
+  commands get the builder's other variables except `CLAUDE_CONFIG_DIR`,
+  `GIT_CONFIG_GLOBAL`, your custom headers, a gateway's address and
+  `GOOGLE_APPLICATION_CREDENTIALS`, and
   Claude Code's own session, sandbox, proxy and Git settings, with the workspace's `.tmp`
-  as `TMPDIR`. Tested with Claude Code 2.1.346. An older release
-  may ignore the two settings that refuse other hosts and outside edits, and ask you instead.
-- **In a terminal**, Claude Code first asks whether you trust the workspace folder,
-  and its default answer is no. Inside a Git repository that question covers the whole
-  repository. Claude Code then asks you before any command the builder did not allow,
-  before a file tool reads outside the workspace and the source, and before an edit to
+  as `TMPDIR`. Tested with Claude Code 2.1.346, and the rules for a terminal with 2.1.352 and
+  2.1.358 on macOS and Debian 12. An older release may not know the settings that hold the
+  commands and keep the key from them, so a build refuses it.
+- **In a terminal**, Claude Code asks whether you trust the workspace folder before it starts
+  to work. Choose Yes: No is marked. Inside a Git repository that question covers the whole
+  repository. Claude Code then runs any command without asking you, because the sandbox holds
+  every one: it reads, writes and reaches only what is listed above. If the agent asks to run a
+  command outside the sandbox, the command runs inside it all the same.
+  Claude Code still asks before a file tool reads outside the workspace, the source and the
+  folder that holds the DeepGym package, and before an edit to
   a file that Git or Claude Code would later run or load from the workspace, such as a
-  Git hook or `.mcp.json`. A command you approve still runs in the sandbox. Headless,
-  all three are refused. The agent cannot write Claude Code settings files in either
+  Git hook or `.mcp.json`. Headless, both are refused, and so is any command the builder did
+  not allow. The agent cannot write Claude Code settings files in either
   mode. The sandbox holds the agent, not you: a command you type after `!` runs
   outside it.
 - **Git history.** A repository's config can name programs that Git log and show
   run. For a local source inside a Git repository, the builder clones that
   repository without a checkout or submodules into a temporary folder, which it
-  removes when the CLI exits. The clone writes its own config. Claude's Git
-  commands are pinned to that clone, and Claude cannot change directory, so Git
-  never starts in the source's working tree. For an HTTP(S) source, Claude may
-  `git clone -- URL` and change directory into the clone. In every case the Git
+  removes when the CLI exits. The clone writes its own config. The Git commands that the
+  builder names to Claude are pinned to that clone. Headless, they are the only ones, and
+  Claude cannot change directory, so Git
+  never starts in the source's working tree. In a terminal Claude may run others and start
+  Git there too. A program that the source's config names then runs in the sandbox, as every
+  command does. For an HTTP(S) source, Claude may
+  `git clone -- URL` and change directory into the clone. In every case the named Git
   commands turn off fsmonitor, external and submodule diffs, textconv and
   signature programs, ignore system and global Git config and never fetch missing
   objects. Git diff is not allowed, because comparing a working tree runs a

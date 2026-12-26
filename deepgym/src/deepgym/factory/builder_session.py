@@ -20,9 +20,11 @@ from deepgym.console import record_episode
 from deepgym.factory.build_store import BuildLog, session_events
 from deepgym.json_redaction import redact_json
 from deepgym.models import Action, MultiTurnEnvironment, Observation
+from deepgym.qa.evidence import printable
 from deepgym.redaction import Scrub
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, Trace, TraceStep
 from deepgym.traces.checkout import deepgym_checkout
+from deepgym.traces.cli_turns import cli_turns
 
 
 class Session:
@@ -31,6 +33,9 @@ class Session:
     def __init__(self, log: BuildLog, scrub: Scrub) -> None:
         self._log = log
         self._scrub = scrub
+        self.last_words = ''
+        """The agent's last message, redacted and :func:`printable`, once :meth:`store` has it:
+        '' before, and if it wrote none."""
 
     def line(self, line: str) -> None:
         """Append one stdout line's event to the build record as it arrives.
@@ -70,6 +75,8 @@ class Session:
         )
         try:
             events = redact_json(session_events(result.stdout), self._scrub)
+            said = [turn.text for turn in cli_turns(events) if turn.kind in ('said', 'reply')]
+            self.last_words = printable(''.join(said[-1:]))
             self._log.session(events)
             trace = self._trace(env, initial, result, events, started)
             record_episode(trace)

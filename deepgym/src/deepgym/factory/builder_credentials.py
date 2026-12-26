@@ -16,6 +16,7 @@ from deepgym.factory.builder_git import ENV as GIT_ENV
 from deepgym.factory.builder_git import IDENTITY as GIT_IDENTITY
 from deepgym.factory.builder_git import write_config
 from deepgym.factory.builder_path import search_path
+from deepgym.factory.builder_sandbox import KEYS
 from deepgym.factory.builder_temp import temp_env
 from deepgym.qa.report import QA_DIR_ENV
 from deepgym.redaction import MIN_STREAM, Scrub, redactor
@@ -41,10 +42,9 @@ _RUNTIME = (
 )
 _HOMES = {'claude': 'CLAUDE_CONFIG_DIR', 'codex': 'CODEX_HOME'}
 """The variable naming the folder each CLI keeps its settings, login and transcripts in."""
+# CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is not among them: it conflicts with the build's sandbox settings
+# on Linux. Those keep the login from the commands instead: see builder_sandbox.HIDDEN.
 _CLAUDE = {
-    # Claude Code keeps the credential for its own calls and strips it from its Bash, hook
-    # and MCP subprocesses.
-    'CLAUDE_CODE_SUBPROCESS_ENV_SCRUB': '1',
     # A second guard: --setting-sources '' already keeps the user's CLAUDE.md out (seen with
     # Claude Code 2.1.346).
     'CLAUDE_CODE_DISABLE_CLAUDE_MDS': '1',
@@ -59,6 +59,9 @@ _CLAUDE = {
     # In a new config folder, a terminal Claude Code clones its plugin marketplace from GitHub,
     # over ssh with the account's keys when HTTPS fails (seen with Claude Code 2.1.346).
     'CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL': '1',
+    # In a new home, a terminal Claude Code installs itself there again, 340 MB, a minute after
+    # its start (seen with Claude Code 2.1.358). The host's own copy keeps updating itself.
+    'DISABLE_AUTOUPDATER': '1',
 }
 # The values Claude Code reads a switch as on for, in any case and with spaces around (seen
 # with Claude Code 2.1.346); any other value is off.
@@ -90,13 +93,6 @@ _VERTEX = (
     'CLAUDE_CODE_SKIP_VERTEX_AUTH',
     'CLOUD_ML_REGION',
     'GOOGLE_APPLICATION_CREDENTIALS',
-)
-# The Claude Code variables whose values a trace hides.
-_KEYS = (
-    'ANTHROPIC_API_KEY',
-    'ANTHROPIC_AUTH_TOKEN',
-    'ANTHROPIC_CUSTOM_HEADERS',
-    'CLAUDE_CODE_OAUTH_TOKEN',
 )
 _RENEW = (
     "It signed in with a copy of Codex's saved ChatGPT login on this machine, which it cannot "
@@ -286,5 +282,5 @@ def _secrets(credential: Mapping[str, str]) -> set[str]:
     every word."""
     headers = credential.get('ANTHROPIC_CUSTOM_HEADERS', '').splitlines()
     values = {line.partition(':')[2].strip().removeprefix('Bearer ') for line in headers}
-    keys = {credential[key] for key in _KEYS if key in credential}
+    keys = {credential[key] for key in KEYS if key in credential}
     return keys | {value for value in values if len(value) >= MIN_STREAM}

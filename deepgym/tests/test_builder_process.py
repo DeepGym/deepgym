@@ -1,10 +1,13 @@
 """run_cli ends every process the CLI leaves in its group, on any POSIX Python."""
 
 import contextlib
+import fcntl
 import os
+import pty
 import signal
 import subprocess
 import sys
+import termios
 import threading
 import time
 from collections.abc import Iterator
@@ -142,6 +145,40 @@ def test_a_builder_started_to_ignore_a_hangup_builds_on_after_one(tmp_path: Path
     assert code == 130
 
 
+def test_a_closed_terminal_ends_an_interactive_build_in_order(tmp_path: Path) -> None:
+    """Its hangup would end the builder at once, with its temporary folders left behind: a copy
+    of the source's whole Git history is one."""
+    ticks = tmp_path / 'ticks'
+    terminal, held = pty.openpty()
+    interactive = _BUILDER.replace('headless=True', 'headless=False')
+    builder = subprocess.Popen(
+        [sys.executable, '-c', interactive, _CLI_THAT_STAYS, str(ticks), ''],
+        cwd=tmp_path,
+        env=_builder_env(),
+        stdin=held,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),  # Its terminal, as a shell's.
+    )
+    os.close(held)
+    try:
+        started = time.monotonic()
+        while not _size(ticks):
+            assert time.monotonic() < started + 20, 'the CLI never started'
+            time.sleep(0.02)
+        os.close(terminal)
+        code = builder.wait(timeout=10)
+    finally:
+        builder.kill()
+        builder.wait()
+
+    written = _size(ticks)
+    time.sleep(0.5)
+    assert _size(ticks) == written  # The CLI's group is dead.
+    assert code == 130  # KeyboardInterrupt, which each finally of the build sees.
+
+
 @pytest.fixture
 def default_stops() -> Iterator[list[signal.Signals]]:
     """Put the stop signals at their default for one test, whatever pytest was started with."""
@@ -187,9 +224,10 @@ def test_a_builder_off_the_main_thread_still_runs_its_cli(tmp_path: Path) -> Non
     assert [result.stdout for result in results] == ['event\n']
 
 
+@pytest.mark.parametrize('headless', [True, False])
 def test_stop_signals_are_at_their_default_again_once_the_cli_has_exited(
-    tmp_path: Path, default_stops: list[signal.Signals]
+    tmp_path: Path, default_stops: list[signal.Signals], headless: bool
 ) -> None:
-    run_cli([sys.executable, '-c', 'pass'], tmp_path, dict(os.environ), headless=True)
+    run_cli([sys.executable, '-c', 'pass'], tmp_path, dict(os.environ), headless=headless)
 
     assert [signal.getsignal(stop) for stop in default_stops] == [signal.SIG_DFL] * 3

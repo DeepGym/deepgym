@@ -182,7 +182,7 @@ def test_a_claude_build_signs_in_with_the_host_login(
     env = _build_env('claude', source, tmp_path, headless)
 
     assert env['CLAUDE_CODE_OAUTH_TOKEN'] == login and 'ANTHROPIC_API_KEY' not in env
-    assert env['CLAUDE_CODE_SUBPROCESS_ENV_SCRUB'] == '1'  # Its commands never see the login.
+    # Its commands never see the login: test_builder_commands_cli.py.
     (record,) = load_builds(builds_dir)
     assert login not in (builds_dir / f'{record.id}.json').read_text()
     workspace = tmp_path / 'output'

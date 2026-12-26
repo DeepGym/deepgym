@@ -2,11 +2,14 @@
 model call, no key and no network leave the machine."""
 
 import json
+import shutil
 import socketserver
+import subprocess
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 
 def _events(reply: dict) -> list[dict]:
@@ -28,17 +31,21 @@ def _events(reply: dict) -> list[dict]:
     ]
 
 
-class _Model(BaseHTTPRequestHandler):
-    """Asks once for the Bash command *bash*, then ends the turn once a request carries its
-    result. (*command* is the request's method, set by the base class.)"""
+Order = tuple[str, dict[str, object]]
+"""A tool the model asks for, by name, and its input."""
 
-    bash = ''
+
+class _Model(BaseHTTPRequestHandler):
+    """Asks for each of *orders*, one per turn, then ends the turn once a request carries the
+    result of the last."""
+
+    orders: Sequence[Order] = ()
 
     def do_POST(self) -> None:  # noqa: N802
         body = json.loads(self.rfile.read(int(self.headers.get('content-length') or 0)) or b'{}')
         if 'count_tokens' in self.path:
             return self._send('application/json', json.dumps({'input_tokens': 1}).encode())
-        answered = any(
+        answered = sum(
             isinstance(block, dict) and block.get('type') == 'tool_result'
             for turn in body.get('messages') or []
             if isinstance(turn.get('content'), list)
@@ -46,9 +53,9 @@ class _Model(BaseHTTPRequestHandler):
         )
         offered = {tool.get('name') for tool in body.get('tools') or []}
         block: dict = {'type': 'text', 'text': 'Done.'}
-        if 'Bash' in offered and not answered:
-            order = {'command': self.bash, 'description': 'Run the probe'}
-            block = {'type': 'tool_use', 'id': 'toolu_probe', 'name': 'Bash', 'input': order}
+        if 'Bash' in offered and answered < len(self.orders):
+            tool, given = self.orders[answered]
+            block = {'type': 'tool_use', 'id': f'toolu_{answered}', 'name': tool, 'input': given}
         reply = {
             **{'id': 'msg_probe', 'type': 'message', 'role': 'assistant'},
             **{'model': body.get('model'), 'content': [block], 'stop_sequence': None},
@@ -79,11 +86,32 @@ class _Closed(socketserver.StreamRequestHandler):
         self.wfile.write(b'HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n')
 
 
+def run_claude(
+    argv: Sequence[str], workspace: Path, env: dict[str, str], *orders: Order
+) -> subprocess.CompletedProcess[str]:
+    """Run the real Claude Code in *argv* with the environment *env* of a build that has ended,
+    and a model that asks for each of *orders*."""
+    # The keychain item named after the build's config folder, never the host's login.
+    keychain = {'CLAUDE_SECURESTORAGE_CONFIG_DIR': env['CLAUDE_CONFIG_DIR']}
+    with stand_in(*orders) as model:
+        try:
+            return subprocess.run(
+                argv,
+                cwd=workspace,
+                env=env | model | keychain,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        finally:  # The build removed this folder when it ended, and Claude Code made it again.
+            shutil.rmtree(env['CLAUDE_CODE_TMPDIR'], ignore_errors=True)
+
+
 @contextmanager
-def stand_in(command: str) -> Iterator[dict[str, str]]:
-    """Serve a model that runs *command* once, and yield the variables that point Claude Code
-    at it and every other request at a closed proxy."""
-    model = ThreadingHTTPServer(('127.0.0.1', 0), type('Model', (_Model,), {'bash': command}))
+def stand_in(*orders: Order) -> Iterator[dict[str, str]]:
+    """Serve a model that asks for each of *orders* once, and yield the variables that point
+    Claude Code at it and every other request at a closed proxy."""
+    model = ThreadingHTTPServer(('127.0.0.1', 0), type('Model', (_Model,), {'orders': orders}))
     proxy = socketserver.ThreadingTCPServer(('127.0.0.1', 0), _Closed)
     for server in (model, proxy):
         threading.Thread(target=server.serve_forever, daemon=True).start()

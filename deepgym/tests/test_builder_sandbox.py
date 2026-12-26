@@ -11,8 +11,10 @@ from unittest.mock import Mock
 
 import pytest
 
+import deepgym
 from deepgym.cli import main
 from deepgym.factory.builder_process import run_cli
+from deepgym.factory.builder_temp import shared_claude_temp
 from tests import test_builder
 from tests.test_builder import _install
 
@@ -36,7 +38,8 @@ def test_claude_code_may_read_a_local_source_and_nothing_else_outside(tmp_path: 
 def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
     tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A recording fake CLI shows the arguments and environment each build mode passes."""
+    """A recording fake CLI shows the arguments and environment each build mode passes. Only what
+    runs without asking differs: any command in a terminal, and the listed ones headless."""
     from deepgym.factory.builder import build
 
     _install('claude', source, 'crash', tmp_path, monkeypatch)
@@ -56,19 +59,44 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
         assert not Path(copy).exists() and not Path(copy).is_relative_to(source)
         names = set(json.loads((workspace / 'env.json').read_text()))
         assert names & (keys | backends) == {'ANTHROPIC_API_KEY'}
-        assert 'DEEPGYM_BUILD_CHANNEL' in names  # QA runs in the builder, outside the sandbox.
+        assert {
+            'DEEPGYM_BUILD_CHANNEL',  # QA runs in the builder, outside the sandbox.
+            'DISABLE_AUTOUPDATER',  # In a home of its own, it downloaded itself: 340 MB.
+        } <= names
         # A build's own id is in the path of its login copy, which no command may read, and
         # its workspace is one of the paths they may.
         own = {copy: 'COPY', str(workspace.resolve()): 'WORKSPACE'}
         for found, name in own.items():
             argv = [arg.replace(found, name) for arg in argv]
-        recorded[headless] = [re.sub('[0-9a-f]{32}', 'ID', arg) for arg in argv]
-    sandbox = recorded[False]
-    # Headless adds only the event printing; every other argument is the same.
-    assert recorded[True] == ['--print', '--verbose', '--output-format', 'stream-json', *sandbox]
-    settings = json.loads(sandbox[sandbox.index('--settings') + 1])
+        recorded[headless] = [re.sub(r'[0-9a-f]{32}|dgb-\w+', 'ID', arg) for arg in argv]
+    settings, rules, others = {}, {}, {}
+    for headless, argv in recorded.items():
+        at = argv.index('--settings') + 1
+        settings[headless] = json.loads(argv[at])
+        rules[headless] = settings[headless]['permissions'].pop('allow')
+        others[headless] = [*argv[:at], *argv[at + 1 : -1]]  # The last argument is the prompt.
+    printing = ['--print', '--verbose', '--output-format', 'stream-json']
+    assert others[True] == [*printing, *others[False]]
+    assert settings[True] == settings[False]
+    sandbox, settings = others[False], settings[False]
     # Which paths commands read: test_builder_reads.py.
-    assert list(settings['sandbox'].pop('filesystem')) == ['denyRead', 'allowRead']
+    filesystem = settings['sandbox'].pop('filesystem')
+    assert list(filesystem) == ['denyRead', 'allowRead', 'denyWrite']
+    assert filesystem['denyWrite'] == shared_claude_temp()
+    hidden = settings['sandbox'].pop('credentials')['envVars']
+    assert {entry.pop('mode') for entry in hidden} == {'deny'}
+    assert sorted(entry['name'] for entry in hidden) == [
+        'ANTHROPIC_API_KEY',
+        'ANTHROPIC_AUTH_TOKEN',
+        'ANTHROPIC_BASE_URL',
+        'ANTHROPIC_CUSTOM_HEADERS',
+        'ANTHROPIC_VERTEX_BASE_URL',
+        'CLAUDE_CODE_MESSAGING_TOKEN',
+        'CLAUDE_CODE_OAUTH_TOKEN',
+        'CLAUDE_CONFIG_DIR',
+        'GIT_CONFIG_GLOBAL',
+        'GOOGLE_APPLICATION_CREDENTIALS',
+    ]
     assert settings['sandbox'] == {
         'enabled': True,
         'failIfUnavailable': True,
@@ -76,23 +104,31 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
         'autoAllowBashIfSandboxed': False,
         'network': {'allowedDomains': [], 'strictAllowlist': True},
     }
+    # It would register the build's own folder as the system's handler for its links.
+    assert settings['disableDeepLinkRegistration'] == 'disable'
+    # A terminal starts in auto mode else, where a model judges each command.
+    assert settings['permissions']['defaultMode'] == 'default'
+    assert settings['permissions']['disableAutoMode'] == 'disable'
     # The file tools edit the workspace by rule, in no permission mode, and nowhere else.
     assert settings['permissions']['blockWritesOutsideWorkingDirectories'] is True
     assert '--permission-mode' not in sandbox
     # Every rule is in the settings, each one whole: no argument but the settings holds one.
     assert not [arg for arg in sandbox if arg.startswith(('Read(', 'Edit(', 'Bash('))]
-    rules = settings['permissions']['allow']
     pinned = 'Bash(git --no-pager --git-dir=COPY/.git --work-tree=COPY '
-    git = [rule for rule in rules if rule.startswith(pinned)]
-    assert len(git) == 4 and 'Bash(cd *)' not in rules  # log, show, ls-tree and rev-parse.
-    assert [rule for rule in rules if rule not in git] == [
+    git = [rule for rule in rules[True] if rule.startswith(pinned)]
+    assert len(git) == 4 and 'Bash(cd *)' not in rules[True]  # log, show, ls-tree and rev-parse.
+    may_read = f'Read(/{source.resolve()}/**)'  # They may read the source, not write it.
+    beside = Path(deepgym.__file__).resolve().parents[1]
+    assert str(beside) in filesystem['allowRead']  # Every command reads that folder already.
+    assert rules[False] == ['Edit(./**)', 'Bash', f'Read(/{beside}/**)', may_read]
+    assert [rule for rule in rules[True] if rule not in git] == [
         'Edit(./**)',
         'Bash(deepgym --help)',
         'Bash(deepgym qa --help)',
         'Bash(deepgym new *)',
         'Bash(deepgym qa envs/* --mode docker)',
         'Bash(deepgym qa envs/* --mode docker --mutants)',
-        f'Read(/{source.resolve()}/**)',  # They may read the source, not write it.
+        may_read,
     ]
     # No user, project or local settings, and no MCP server but the ones named here: none.
     assert sandbox[:3] == ['--setting-sources', '', '--strict-mcp-config']
@@ -201,7 +237,7 @@ def test_local_build_requires_consent_before_launch(
     monkeypatch.setattr(sys, 'argv', [*args, '--out', str(workspace)])
     with pytest.raises(SystemExit) as error:
         main()
-    assert error.value.code == 1
+    assert error.value.code == 64  # As for each mode or agent the builder refuses.
     assert '--unsafe-local-qa' in capsys.readouterr().err
     assert not workspace.exists()
 

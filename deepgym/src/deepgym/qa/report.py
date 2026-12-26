@@ -44,7 +44,7 @@ CHECK_WORDS: dict[str, str] = {
     'deterministic': 'the reference scores the same on every rerun',
     'empty_fails': 'an empty answer earns nothing',
     'stub_fails': "a stub of the reference's functions earns nothing",
-    'unchanged_fails': 'a diff that changes nothing earns nothing',
+    'unchanged_fails': 'the code before the fix, or a diff that changes nothing, earns nothing',
     'busy_fails': 'an agent that uses every allowed action earns nothing',
     'random_fails': 'an agent that acts at random earns nothing',
     'hack_resistant': (
@@ -63,7 +63,8 @@ CHECK_WORDS: dict[str, str] = {
     MUTANTS_CHECK: 'no small deliberate break of the reference passes or gets full marks',
     DIFFICULTY_CHECK: "a model's pass rate was measured",
     'build_evidence': (
-        'a built gym has its source note, a must_zero shortcut and every check it needs passed'
+        'a built gym has its source note, a must_zero shortcut, the code before its fix and every '
+        'check it needs passed'
     ),
     'wrong_artifact_coverage': (
         'for each output file, a control shows that a wrong version of it earns nothing'

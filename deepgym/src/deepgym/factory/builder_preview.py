@@ -3,7 +3,6 @@
 import contextlib
 import json
 import os
-import sys
 import tempfile
 import threading
 import time
@@ -20,6 +19,7 @@ from deepgym.factory.builder_gate import (
     open_directory,
     reject_repository_data,
 )
+from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.judge import local_runs_root
 from deepgym.qa import QAReport
 from deepgym.sandboxes import PROVIDERS
@@ -28,7 +28,7 @@ PREVIEW_DIR = '.deepgym-preview'
 """The folder at the top of a headless build's workspace that carries QA preview requests."""
 
 
-def _grade(workspace: Path, root: int, envs: int, name: str, mode: str) -> QAReport:
+def _grade(workspace: Path, root: int, envs: int, name: str, mode: str, fix: bool) -> QAReport:
     if name in {'', '.', '..'} or Path(name).name != name:
         raise ValueError('Preview needs a direct child of envs/')
 
@@ -51,7 +51,7 @@ def _grade(workspace: Path, root: int, envs: int, name: str, mode: str) -> QARep
         note = Path(temp, 'SOURCE.md')
         with contextlib.suppress(FileNotFoundError):
             copy_file(root, note.name, note)
-        report = gate_build(dest, mode, note)
+        report = gate_build(dest, mode, note, fix=fix)
         check_directories(gym)
         return report
 
@@ -59,6 +59,7 @@ def _grade(workspace: Path, root: int, envs: int, name: str, mode: str) -> QARep
 def _serve(
     workspace: Path,
     mode: str,
+    fix: bool,
     root: int,
     envs: int,
     channel: int,
@@ -89,7 +90,7 @@ def _serve(
             requested, _, name = payload.partition('/')
             if requested != mode:
                 raise ValueError(f'Preview requires the build backend {mode!r}')
-            report = _grade(workspace, root, envs, name, mode)
+            report = _grade(workspace, root, envs, name, mode, fix)
             message = {'report': report.model_dump(mode='json', round_trip=True)}
         except (ValueError, OSError) as exc:
             message = {'error': error_text(exc)}
@@ -107,7 +108,7 @@ def validate_preview_mode(mode: str, unsafe_local_qa: bool) -> None:
     """Require a pinned backend and explicit consent before offering host execution."""
     if mode == 'local':
         if unsafe_local_qa is not True:
-            raise ValueError(
+            raise AgentRefusedError(
                 '--mode local runs agent-authored code on your host. '
                 'Use a sandbox backend or pass --unsafe-local-qa for a trusted build.'
             )
@@ -116,19 +117,14 @@ def validate_preview_mode(mode: str, unsafe_local_qa: bool) -> None:
 
 
 @contextlib.contextmanager
-def preview_channel(workspace: Path, mode: str, *, unsafe_local_qa: bool = False) -> Iterator[str]:
-    """Serve only the selected backend and the fresh workspace's original envs directory."""
+def preview_channel(
+    workspace: Path, mode: str, *, unsafe_local_qa: bool = False, fix: bool = False
+) -> Iterator[str]:
+    """Serve only the selected backend and the fresh workspace's original envs directory. *fix*
+    is :func:`~deepgym.factory.builder_gate.gate_build`'s."""
     validate_preview_mode(mode, unsafe_local_qa)
     if os.name != 'posix':
         raise ValueError('QA preview requires POSIX file descriptors and file locks')
-    if mode == 'local':
-        print(
-            'WARNING: --unsafe-local-qa allows agent-authored verifiers and actions to run '
-            'as your user outside the coding agent sandbox during preview and final QA. '
-            'They can access your host files and credentials.',
-            file=sys.stderr,
-            flush=True,
-        )
     import fcntl
 
     workspace = workspace.resolve(strict=True)
@@ -146,7 +142,7 @@ def preview_channel(workspace: Path, mode: str, *, unsafe_local_qa: bool = False
 
         def serve() -> None:
             try:
-                _serve(workspace, mode, root, envs, directory, reply, stop)
+                _serve(workspace, mode, fix, root, envs, directory, reply, stop)
             finally:
                 fcntl.flock(live, fcntl.LOCK_UN)
 

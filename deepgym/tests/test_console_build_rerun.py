@@ -11,6 +11,7 @@ from deepgym.console.builds import LOCAL_BUILD_DISABLED, SOURCE_NOT_KEPT
 from deepgym.factory.build_store import build_file
 from tests.build_records import AGENT_CRASH, a_build, until
 from tests.console_client import make_client
+from tests.test_qa_mutants import needs_sandbox
 
 
 @pytest.mark.parametrize(
@@ -37,7 +38,8 @@ def _first_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """Record a local Codex build to run again, with only a stand-in for the CLI in reach."""
     (tmp_path / 'repo').mkdir()
     (tmp_path / 'bin').mkdir()
-    monkeypatch.setenv('PATH', str(tmp_path / 'bin'))  # No real agent CLI can start.
+    # No real agent CLI can start. The build looks for the system's sandbox before it does.
+    monkeypatch.setenv('PATH', f'{tmp_path / "bin"}:/usr/bin:/bin')
     monkeypatch.setenv('HOME', str(tmp_path / 'home'))  # Nor can its trace reach a real home.
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
     monkeypatch.setenv('CODEX_API_KEY', 'not-a-real-key')  # The host login the build passes on.
@@ -54,6 +56,7 @@ def _first_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     return first.id
 
 
+@needs_sandbox
 def test_run_again_starts_the_same_build_headless_in_its_own_process(
     tmp_path: Path, builds_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

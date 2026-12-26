@@ -1,0 +1,222 @@
+"""Which values of a text are taken for credentials. Most ordinary code and words are not, so that a
+recorded run reads as it was written; what may be a credential is, however much it looks like code
+or words. A `|` stands before and after the value in question. Every value here is made up."""
+
+import subprocess
+import sys
+
+import pytest
+
+from deepgym import redaction, secret_finding
+from deepgym.secret_finding import secret_values
+
+RECOVERY_PHRASE = 'maple-cedar-orchid-falcon-garden-sea-sun-day-oak-ivy-fig-ash'
+CODE = [
+    'd = |pathlib.Path(sys.argv[1])|',
+    'key = |key.strip()|',
+    'token = |jwt.encode(|',
+    'token = |client.tokens.create(name=user.name)|',
+    'exit_limiter = |CapacityLimiter(1)|',
+    'self.repository_v2 = |BillingRepositoryV2(session)|',
+    'address = |str(IPv4Address(hostname))|',
+    'digest = |Sha256Sum([]byte(text))|',
+    'auth_flow: |OAuthFlow(client_name)|',
+    'password = |getpass.getpass()|',
+    'password = |c->argv[1]|;',
+    '     7\tpassword = |unquote(user_password)|',
+    'self.password = |self.vault.read(ROW)[0]|',
+    '    api_key=|settings.get_api_key()|,',
+    '    pass_fds=|(fileno,)|,',
+    'cache_key = |_get_cache_key(|',
+    'cache_key = |lookup(table)|',
+    '_KEY_NAMES = |frozenset({|',
+    'key = |registry_key.format(name=name|,',
+    'authkey=|process.current_process().authkey)|',
+    'telemetry: |Annotated[|',
+    'token_lifetime: |Optional[int]|',
+    'password: |SecretStr|',
+    'auth: |AuthConfig|',
+    '  key: |GateKey|;',
+    'this.password = |userInput|;',
+    'this.password = |form.password|;',
+    '    wifi_passphrase=|user_passphrase|,',
+    '    password=|user_input|,',
+    '  token: |authToken|,',
+    '  apiKey: |process.env.API_KEY!|,',
+]
+WORDS = [
+    "token_type = '|content-type|'",
+    'token_endpoint: |/oauth/token|',
+    "token_endpoint_auth_method: '|client_secret_basic|',",
+    "accessorKey: '|created_at|',",
+    'ROOT_KEY = "|__root_validator_config__|"',
+    "key: '|X-Accel-Buffering|',",
+    'key: |/api/activity/unread|',
+    'secret_name: |my-app-config|',
+    "'max_tokens': '|token_limit|',",
+    'TOKEN_URL = "|https://auth.example.org/oauth/token|"',
+    'tokens_key = "|https://example.org/pages|"',
+    'api_key_env = "|OPENAI_API_KEY|"',
+    'pixels: |Uint8ClampedArray|;',
+    "model='|Qwen/Qwen2.5-0.5B-Instruct|',",
+    'self._sort_keys = |sort_keys|',
+    'GoTypes: |file_acme_iam_v3_admin_operation_metadata_message_proto_goTypes|,',
+    'self.aws_secret_access_key = |aws_secret_access_key|',
+    'api-key: |api-key|',
+    'pw: |Playwright|,',
+    'pw = |pairwise|',
+    '"password": "|required|",',
+    'token: |incorrect|',
+    'DATABASE_URL=postgres://postgres:|postgres|@db:5432/app',
+    'Bearer |authentication| is used here.',
+    'After each bearer |request.| Then',
+]
+# The same shapes, and still a credential.
+CREDENTIALS = [
+    'DB_PASSWORD=|open(door).now|',
+    'export db_password=|open(door).now|',
+    'password: |ab(c)d2024|',
+    'password: |Winter(2024)|',
+    'password = |welcome[1]|',
+    'password: |maple(battery)|',
+    'password: |lantern(maple)orchid|',
+    'password = |lantern(maple](door)|',
+    'token: |orchid((lantern|',
+    'token = |xq7(zkvbq)|',
+    'password = |kXwPzqLm(|',
+    'stripe_key: |w7Kq[tR2x]|',
+    'DB_PASSWORD=|ab12.cd34ef;|',
+    'Password=|sunshinecake;|',
+    '  password: |sunshinecake|,',
+    'password = |sunshinecake|',
+    'password: |MySunshine|',
+    'password: |rootpassword|',
+    'password: |dev-secret|',
+    'password = "|golden_secret|"',
+    'password: |cedar_maple_orchid_token|',
+    'password: |SecretGarden|',
+    'password: |SecretMonkey|',
+    'auth_password: |PassTheSalt|',
+    'DB_PASSWORD="|SECRET_GARDEN|"',
+    'client_secret: "|SECRET_GARDEN|"',
+    'client_secret: |supersecret|',
+    'passwort: |SunshineValley176|',
+    'contraseña: "|SunshineValley176|"',
+    'password: |correct-horse-battery-staple|',
+    'password: |timestamp|',
+    "API_KEY = '|correct_horse_battery|'",
+    "password = '|ORCHID_LANTERN_MAPLE|'",
+    "password = '|LANTERN_KEY|'",
+    'client_secret=|GoldenLantern|',
+    'token_2 = "|sunshine-cake|"',
+    'value: |OrchidLantern77Maple|',
+    'postgres://app:|password1|@localhost/db',
+    "cache_key = '|xK9mQ2vLp7RtZ8wq|'",
+    'stripe_key: |sKdWxoTbqRnZ|',
+    'stripe_key: |OAKUEBOlimeta|',
+    'stripe_key: |tKqgJdhciRho|',
+    'stripe_key: |qzvwplmnbtrd|',
+    'stripe_key: |qzvwplmnbtrdxkwq|',
+    'stripe_key: |qzv!wplm@nbt|',
+    'dsn: |OrchidLantern48151623|',
+    'dsn: |kX7q[wT2]mB9zRx4Q|',
+    'cache_key: |orchid48151623|',
+    'session_key_name: |prod/worker/aB3xK9mQ2vLp7RtZ|',
+    'repository: |Xk29fJ2LqP0aZ8mN|',
+    'wifi_key: |miGieph8|',
+    'totp_key: |QMHV-CBEQ-KSUO-G3IY|',
+    'gmail_key: |pybh-nlsc-gsly-amfa|',
+    'gmail_key: |zowekurmabytelin|',
+    'product_key: |SULC-MBLW-SNFH-CBDE-M|',
+    'device_key: |RK-SULC-MBLW-SNFH|',
+    f'wallet_key: |{RECOVERY_PHRASE}|',
+    'Authorization: Bearer |request-4f9a8b7c21|',
+    'Authorization:\n    "Basic |YXBwOmxhbnRlcm4tb3JjaGlk|"',
+]
+
+
+def _found(line: str) -> bool:
+    before, value, after = line.split('|')
+    return any(value in found for found in secret_values([before + value + after]))
+
+
+@pytest.mark.parametrize('line', [*CODE, *WORDS])
+def test_ordinary_code_and_words_are_no_credential(line: str) -> None:
+    assert not _found(line)
+
+
+@pytest.mark.parametrize('line', CREDENTIALS)
+def test_what_may_be_a_credential_is_found_though_it_looks_like_code_or_words(line: str) -> None:
+    assert _found(line)
+
+
+@pytest.mark.parametrize(
+    'line',
+    [
+        # A password that is itself the word or the name for a secret is a placeholder.
+        'DB_PASSWORD=|password|',
+        'password: "|MY_SECRET_PASSWORD|"',
+        'password: |dev_secret|',
+        'client_secret: |SecretKey|',
+        # Words under a name that says nothing of a secret, or only key: keys are not made of words.
+        'STRIPE_KEY: |cedar-maple-staple-orchid|',
+        'dsn: |OrchidLanternMaple63|',
+        # Letters of one case, up to 15, under such a name: no service is known to give out these.
+        # Five consonants in a row show most that are random.
+        'stripe_key: |zowekurmabyt|',
+        # Without quotes, what is written like code is code, under any name.
+        'password: |open(door).now|',
+        'db_password=|open(door).now|',
+        'password = |sunshinecake|;',
+        '    password=|sunshinecake|,',
+    ],
+)
+def test_a_value_that_could_be_a_weak_credential_stays_readable_by_decision(line: str) -> None:
+    assert not _found(line)
+
+
+@pytest.mark.parametrize(
+    'name',
+    'db_pw PW dbPw DB_PW_PROD app.pw passcode doorPasscode PASS_PHRASE pass_admin client_secret_web'
+    ' WEBHOOK_SECRET_V2 secrets auth_token_prod recovery_key preSharedKey API_KEYS passwort'
+    ' kennwort clave contraseña mot-de-passe motDePasse miClave parola senha wachtwoord hasło heslo'
+    ' passord lösenord adgangskode salasana'.split(),
+)
+def test_under_a_name_for_a_secret_words_are_a_credential(name: str) -> None:
+    assert _found(f'{name}: |orchid-lantern|') and _found(f'{name}: |orchid-lantern-77|')
+
+
+@pytest.mark.parametrize(
+    'name', 'pw sort_key max_tokens token_type secret_name auth_header api_key_id'.split()
+)
+def test_under_a_name_that_only_has_a_word_for_one_they_are_words(name: str) -> None:
+    assert not _found(f'{name}: |orchid-lantern|') and _found(f'{name}: |orchid-lantern-77|')
+
+
+@pytest.mark.parametrize(
+    'name', 'pwa pwm pwa_mode gpw pwned passcodes author enclave EXCLAVE resenha mdp hasGo'.split()
+)
+def test_a_name_that_only_looks_like_one_says_nothing(name: str) -> None:
+    assert not _found(f'{name}: |orchid-lantern|') and not _found(f'{name}: |orchid-lantern-77|')
+
+
+LONG_LINES = """
+from deepgym.secret_finding import secret_values
+many = 3 * 10**5
+for value in ('a' * many, 'ab-' * many, 'KeyAuth' * many, 'f' + '(' * many + ')' * many):
+    secret_values([f'cache_key: {value}!', f'token = {value}', f'auth: {value}', f'x: A1{value}'])
+for name in ('token_' * many, 'KeyAuth' * many):
+    secret_values([f'{name}type: orchidlantern'])
+print('read')
+"""
+
+
+def test_a_long_line_is_read_at_once() -> None:
+    # A pattern that can split a run of letters in many ways would try them all, and never end.
+    command = [sys.executable, '-c', LONG_LINES]
+    run = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    assert run.stdout == 'read\n', run.stderr
+
+
+def test_it_is_still_imported_from_where_it_was() -> None:
+    assert redaction.secret_values is secret_finding.secret_values

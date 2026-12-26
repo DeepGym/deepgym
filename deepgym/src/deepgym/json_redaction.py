@@ -11,7 +11,8 @@ from pydantic import JsonValue
 
 from deepgym.json_reading import json_container
 from deepgym.json_walk import KeyPath, map_json
-from deepgym.redaction import MARK, GluedHider, Scrub, found_in, redactor, secret_values
+from deepgym.redaction import GluedHider, Scrub, redactor
+from deepgym.secret_finding import MARK, found_in, secret_values
 
 
 def redact_json(

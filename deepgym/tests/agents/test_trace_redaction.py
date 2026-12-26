@@ -169,7 +169,7 @@ def test_a_reply_the_caller_grades_after_the_run_is_read_whole(
         ('Noted.\n', False),
         ('Noted.\nPASSWORD=role\n', False),  # shorter than any value redaction looks for
         ('Noted.\nPASSWORD=rolesystem\n', True),  # a message's role key and its value
-        ('Noted.\nsort_key = "timestamp"\n', True),  # a step's field name
+        ('Noted.\npassword = "timestamp"\n', True),  # a step's field name
         ('PASSWORD=abcdtype\nI checked abcd', True),  # the reply's end and the key after it
     ],
 )

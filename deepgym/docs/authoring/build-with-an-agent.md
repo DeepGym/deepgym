@@ -417,6 +417,9 @@ its own history. Interactive sessions use the CLI's normal terminal and history.
 reports are also available in the DeepGym UI. Review the provenance and grader before
 approving a gym. [QA controls](qa-gate.md) · [Approvals](approvals.md)
 
+Most code and ordinary words stay readable in such a record, and so does a placeholder
+such as `DB_PASSWORD=password`.
+
 ### Other coding CLIs
 
 `--agent` knows two more names, only to say why the builder refuses them. It starts

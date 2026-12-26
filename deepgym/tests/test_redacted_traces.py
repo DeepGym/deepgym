@@ -49,6 +49,17 @@ def test_the_task_and_the_first_observation_are_redacted(tmp_path):
     )
 
 
+def test_a_recorded_run_keeps_the_code_it_shows_and_hides_the_key_beside_it(tmp_path):
+    code = 'd = pathlib.Path(sys.argv[1])\nkey = key.strip()\ntoken_type = "content-type"\n'
+    trace, _ = _single_turn(_Grader(), 'fine', 'completed', tmp_path / 'first.jsonl')
+    shown = Observation(content=f'{code}DB_PASSWORD={KEY}\n', step=0)
+    raw = trace.model_copy(update={'initial_observation': shown})
+
+    written = load_trace(write_trace(raw, tmp_path / 't.jsonl'))
+
+    assert written.initial_observation.content == f'{code}DB_PASSWORD={MARK}\n'
+
+
 # What the framework sets, found as a value: a model-fault error type, a sandbox id, the
 # agent's name and part of the task's hash, each on the trace below.
 FIXED = ['solution_error', 'sandbox-0042', 'anthropic-completion', sha256_text('Answer')[:16]]
@@ -59,7 +70,7 @@ FIXED = ['solution_error', 'sandbox-0042', 'anthropic-completion', sha256_text('
     ['timestamp', 'observation', 'assistant', 'eventstep', 'error_type', 'final_reply', *FIXED],
 )
 def test_a_found_value_that_names_a_field_or_a_fixed_value_changes_only_data(tmp_path, value):
-    config = f'sort_key: {value}\n'  # found by its name, as a config file or an issue shows it
+    config = f'password: {value}\n'  # found by its name, as a config file or an issue shows it
     trace, _ = _single_turn(_Grader(), 'fine', 'completed', tmp_path / 'first.jsonl')
     ids = {'error_type': 'solution_error', 'sandbox_id': 'sandbox-0042'}
     issue = f'Exports come back unsorted although the config says:\n  {config}'
@@ -71,7 +82,7 @@ def test_a_found_value_that_names_a_field_or_a_fixed_value_changes_only_data(tmp
     written = load_trace(write_trace(raw, tmp_path / 't.jsonl'))
 
     assert written.task == issue.replace(value, MARK)
-    assert written.initial_observation.content == f'sort_key: {MARK}\n'
+    assert written.initial_observation.content == f'password: {MARK}\n'
     kept = {'task', 'initial_observation'}
     assert written.model_dump(exclude=kept) == raw.model_dump(exclude=kept)
     assert written.has_verdict == raw.has_verdict
@@ -85,7 +96,7 @@ def test_an_error_type_reads_back_with_the_verdict_it_was_graded_with(tmp_path, 
     trace, _ = _single_turn(_Grader(score=0.0), 'fine', 'completed', tmp_path / 'first.jsonl')
     graded = trace.result.model_copy(update={'error_type': error_type})
     # The task reveals it as a value, so redaction would find a known one in the grade too.
-    raw = trace.model_copy(update={'task': f'sort_key: {error_type}\n', 'result': graded})
+    raw = trace.model_copy(update={'task': f'password: {error_type}\n', 'result': graded})
 
     written = load_trace(write_trace(raw, tmp_path / 't.jsonl'))
 

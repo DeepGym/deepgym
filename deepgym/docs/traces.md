@@ -208,18 +208,19 @@ settings) is data: its keys are redacted as well as its strings.
 - **What is found:** a value written whole in one text, read after its JSON escapes: a
   known token prefix (`sk-`, `ghp_`, `AKIA` and others), a URL password, a Bearer or
   Authorization token, a private key, or a `.env` or config line whose name says secret
-  or whose value looks random. A found value has at least 8 characters. A key written
-  only in hex or base64, percent-escaped, or split over lines is not found, unless it is
-  the value of such a config line. Once the values found are hidden, the text is read
-  again: a token right after a hidden value (`[REDACTED]ghp_...`) is found then, and so
-  is the whole value of a config line that holds `[REDACTED]` beside other text, whatever
-  its name. It is read again once, so a value glued three deep (a token glued to an AWS
-  key that is glued to a password found by its name) is hidden only when the trace is
-  redacted again, as an export or a dataset build does.
+  or whose value looks random, unless the value reads as ordinary code or words. A found
+  value has at least 8 characters. A key written only in hex or base64, percent-escaped,
+  or split over lines is not found, unless it is the value of such a config line. Once
+  the values found are hidden, the text is read again: a token right after a hidden value
+  (`[REDACTED]ghp_...`) is found then, and so is the whole value of a config line that
+  holds `[REDACTED]` beside other text, whatever its name. It is read again once, so a
+  value glued three deep (a token glued to an AWS key that is glued to a password found
+  by its name) is hidden only when the trace is redacted again, as an export or a dataset
+  build does.
 - **Once a value is found:** it is replaced wherever it appears in the keys and strings
   of that event and of every event written after it, the schema's own aside: bare, inside
   a longer word, percent-escaped, in its hex and base64 forms, and split over lines. A
-  common word found as a value goes too: after a config line `sort_key: timestamp`, each
+  common word found as a value goes too: after a config line `password: timestamp`, each
   later `timestamp` in a text is `[REDACTED]`, while the field named `timestamp` stays.
   Values that overlap where they appear (one starts inside the other) are hidden whole.
   Events already written are not redacted again, so a value written bare before the line

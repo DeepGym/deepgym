@@ -1,4 +1,5 @@
-"""The README's commands run as a reader pastes them into a terminal."""
+"""The README's commands run as a reader pastes them into a terminal, and a shell takes those of
+the docs and of CONTRIBUTING.md as they are meant."""
 
 import os
 import re
@@ -21,17 +22,29 @@ from deepgym.factory.builder import check_agent
 from tests.cli_relay_stand_ins import unreachable_url
 from tests.test_qa_mutants import needs_sandbox
 
-README = (Path(__file__).resolve().parents[1] / 'README.md').read_text(encoding='utf-8')
+ROOT = Path(__file__).resolve().parents[1]
+README = (ROOT / 'README.md').read_text(encoding='utf-8')
+SHELL_BLOCK = re.compile(r'^ *```(?:bash|sh)\n(.*?)^ *```$', re.MULTILINE | re.DOTALL)
 
-BLOCKS = re.findall(r'^```(?:bash|sh)\n(.*?)^```$', README, re.MULTILINE | re.DOTALL)
+BLOCKS = SHELL_BLOCK.findall(README)
 """What each shell block of the README holds. The first is the Quickstart's."""
 
-COMMANDS = [line for block in BLOCKS for line in block.replace('\\\n', ' ').splitlines() if line]
 
-AS_IT_STANDS = re.compile(r"""(?:[\w ./:=,@+-]|"[^"$`\\!]*"|'[^']*')+""")
+def _commands(blocks: list[str]) -> list[str]:
+    """The commands of *blocks*, each on one line."""
+    return [line for block in blocks for line in block.replace('\\\n', ' ').splitlines() if line]
+
+
+COMMANDS = _commands(BLOCKS)
+
+AS_IT_STANDS = re.compile(r"""(?:[\w ./:=,@+-]| && |"[^"$`\\!]*"|'[^']*')+""")
 """A line that bash and a Mac's zsh take alike. Everything else needs quotes or has no place there:
 a comment, which zsh hands to the command as more arguments, a variable that nobody has set, a
 ``<placeholder>``, and ``deepgym[server]``, for which zsh looks among the files."""
+
+TO_FILL_IN = re.compile(r'"\$\w+"|<\w[\w ]*>|(?<!\S)~(?=/)')
+"""What another page, but never the README, may leave to the reader or the shell: a variable in
+quotes, a ``<placeholder>`` and the home folder."""
 
 STAND_INS = """
 set -e
@@ -52,10 +65,21 @@ def test_a_command_block_holds_nothing_but_commands() -> None:
     assert {line.split()[0] for line in COMMANDS} <= {'deepgym', 'pip', 'python3', 'source'}
 
 
+def test_a_shell_takes_the_commands_of_the_other_pages_once_they_are_filled_in() -> None:
+    mistaken = [
+        f'{page.relative_to(ROOT.parent)}: {command}'
+        for page in [ROOT.parent / '.github/CONTRIBUTING.md', *(ROOT / 'docs').rglob('*.md')]
+        for command in _commands(SHELL_BLOCK.findall(page.read_text(encoding='utf-8')))
+        if not AS_IT_STANDS.fullmatch(TO_FILL_IN.sub('filled in', command))
+    ]
+
+    assert mistaken == []
+
+
 def test_every_block_is_one_that_these_tests_read() -> None:
     fences = re.findall(r'^\s*(?:```|~~~)', README, re.MULTILINE)
 
-    assert len(fences) == 2 * len(BLOCKS), 'start each block with ```bash, not indented'
+    assert len(fences) == 2 * len(BLOCKS), 'start each block with ```bash'
 
 
 @needs_sandbox

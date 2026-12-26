@@ -43,18 +43,19 @@ infrastructure scores 0 with `error_type='test_infra_tampering'`. More in
 ## Import Harbor tasks
 
 Harbor task folders (`instruction.md`, `task.toml`, `tests/test.sh`, an image or
-Dockerfile) run as environments whose answer is a bash script. Import a dataset, or export
-gyms as Harbor tasks:
+Dockerfile) run as environments whose answer is a bash script. List and parse the first five
+tasks of a dataset on the Hub:
 
 ```bash
-# List and parse the first five tasks of a dataset on the Hub
 deepgym harbor import harborframework/terminal-bench-2.0 --limit 5
+```
 
-# Export a gym as a Harbor task, then import it back as mine/split_after
+Export a gym as a Harbor task, import it back as `mine/split_after`, and run the QA gate on
+it, where the reference `solve.sh` passes and a no-op fails:
+
+```bash
 deepgym harbor export oss_python_fixes/split_after --out ./harbor-tasks
 deepgym harbor import ./harbor-tasks --register mine
-
-# Run the QA gate on it: the reference solve.sh passes, a no-op fails
 deepgym qa mine/split_after --mode docker
 ```
 
@@ -163,11 +164,12 @@ with dg.trace(env, agent) as tr:
 ```
 
 ```bash
-deepgym traces export --format jsonl --out traces.jsonl             # whole traces
-deepgym traces export --format parquet --rows rl --out rl.parquet   # verl / TRL rows
-deepgym traces export --format atif --out atif/ --only-valid        # ATIF documents
+deepgym traces export --format jsonl --out traces.jsonl
+deepgym traces export --format parquet --rows rl --out rl.parquet
+deepgym traces export --format atif --out atif/ --only-valid
 ```
 
+The first writes whole traces, the second rows for verl and TRL, and the third ATIF documents.
 Each event is written to `~/.deepgym/traces/` as it happens, so a crash keeps the steps
 taken so far. A trace without a verdict is flagged, or left out with `--only-valid`.
 Parquet needs `deepgym[traces]`. More in [traces][traces].
@@ -175,17 +177,23 @@ Parquet needs `deepgym[traces]`. More in [traces][traces].
 ## Write an environment
 
 ```bash
-deepgym new my_gym --kind function   # or script, repo-patch, multi-turn
-deepgym check ./my_gym               # passes as generated
-# edit task.md, the reference, expected() in verifier.py and variants.py, then:
+deepgym new my_gym --kind function
 deepgym check ./my_gym
-deepgym qa ./my_gym                  # reference, determinism, empty, stub, reward hacks
+```
+
+The other kinds are `script`, `repo-patch` and `multi-turn`. Edit `task.md`, the reference,
+`expected()` in `verifier.py` and `variants.py`, then:
+
+```bash
+deepgym check ./my_gym
+deepgym qa ./my_gym
 deepgym qa ./my_gym --mutants --mode docker --approve --by "Jane Doe"
-deepgym register ./my_gym            # load it by name as local/my_gym
+deepgym register ./my_gym
 ```
 
 `deepgym new` writes a working example that passes every check, so you start green and
-change one thing at a time. `--mutants` fails a verifier that passes any small mutation
+change one thing at a time. `deepgym qa` tries the reference several times, an empty answer, a
+stub and reward hacks. `--mutants` fails a verifier that passes any small mutation
 of the reference (locally a code mutant runs under `sandbox-exec` on macOS or `bwrap` on Linux;
 elsewhere use `docker`, `modal` or `e2b`). `--approve` writes a read-only `approval.json` with the QA report and a hash of
 every file, and `deepgym check` fails once the folder changes. `deepgym register` links

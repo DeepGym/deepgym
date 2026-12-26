@@ -9,10 +9,10 @@ episodes and traces and review queues for experts have their own pages:
 
 ```bash
 pip install "deepgym[server]"
-deepgym console --port 8080 --allow-local-exec   # http://127.0.0.1:8080
+deepgym console --port 8080 --allow-local-exec
 ```
 
-`deepgym web` is an alias.
+The UI is then at http://127.0.0.1:8080. `deepgym web` is an alias.
 
 ## Pages
 
@@ -638,10 +638,11 @@ not install), then build the UI once with `cd console-ui && bun install && bun r
 
 ## Serving your own UI build
 
-To run a different static export against the same API, pass its folder:
+To run a different static export against the same API, pass its folder, or set
+`DEEPGYM_CONSOLE_UI_DIR` to it:
 
 ```bash
-deepgym console --ui-dir ./my-ui/out   # or DEEPGYM_CONSOLE_UI_DIR=./my-ui/out
+deepgym console --ui-dir ./my-ui/out
 ```
 
 The folder must hold an `index.html`; if it doesn't exist or has none, `deepgym console`

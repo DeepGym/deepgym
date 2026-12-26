@@ -6,12 +6,16 @@ the difficulty probe, statuses and exit codes, and the report it writes. It ends
 `deepgym audit`, which runs only the reward-hack attacks against one verifier.
 
 ```bash
-deepgym qa oss_python_fixes/split_after oss_python_fixes/zip_broadcast   # or --all
-deepgym qa ./my_gym --mutants           # an environment folder
-deepgym qa --all --mode daytona --reruns 5   # computer-use envs too: they need a desktop
+deepgym qa oss_python_fixes/split_after oss_python_fixes/zip_broadcast
+deepgym qa ./my_gym --mutants
+deepgym qa --all --mode daytona --reruns 5
 OPENAI_BASE_URL=http://localhost:8000/v1 OPENAI_API_KEY=EMPTY \
   deepgym qa ./my_gym --mode docker --model Qwen/Qwen3-8B --samples 8
 ```
+
+Name registered environments or environment folders, or pass `--all` for every registered
+environment. That includes the computer-use ones, which need a desktop (`--mode daytona` or
+`--mode e2b`) and are skipped without one.
 
 ## Single-turn checks
 

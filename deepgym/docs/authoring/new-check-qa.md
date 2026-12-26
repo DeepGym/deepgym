@@ -5,14 +5,24 @@ with `deepgym new`, the files it contains, the four kinds, validating it with
 `deepgym check`, and gating it with `deepgym qa`.
 
 ```bash
-deepgym new my_gym --kind function   # or script, repo-patch, multi-turn
-deepgym check ./my_gym               # passes as generated
-# edit my_gym/: task.md, the reference, expected() in verifier.py, variants.py, controls/
+deepgym new my_gym --kind function
 deepgym check ./my_gym
-deepgym qa ./my_gym --mutants        # adds reward-hack attacks and mutation testing
-deepgym qa ./my_gym --mutants --mode docker --approve --by "Jane Doe"
-deepgym register ./my_gym            # list it in the DeepGym UI as local/my_gym
 ```
+
+The new folder passes as generated. The other kinds are `script`, `repo-patch` and
+`multi-turn`. Now edit `my_gym/`: `task.md`, the reference, `expected()` in `verifier.py`,
+`variants.py` and `controls/`. Then check it again, run the QA gate, approve it (without
+Docker, leave out `--mode docker`; that works for the `function` and `script` kinds), and list
+it in the DeepGym UI as `local/my_gym`:
+
+```bash
+deepgym check ./my_gym
+deepgym qa ./my_gym --mutants
+deepgym qa ./my_gym --mutants --mode docker --approve --by "Jane Doe"
+deepgym register ./my_gym
+```
+
+`qa` adds reward-hack attacks to what `check` runs, and `--mutants` adds mutation testing.
 
 `deepgym new` writes a working example that passes every check, so you start green and
 change one thing at a time. The example is `to_cents`: turn an amount of money such as

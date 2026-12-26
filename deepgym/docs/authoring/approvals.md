@@ -6,8 +6,10 @@ changed since.
 
 ```bash
 deepgym qa ./my_gym --mutants --mode docker --approve --by "Jane Doe"
-deepgym check ./my_gym   # fails once the files no longer match the approval
+deepgym check ./my_gym
 ```
+
+`deepgym check` fails once the files no longer match the approval.
 
 ## What an approval is
 

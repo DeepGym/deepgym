@@ -16,11 +16,14 @@ are closed as spam.
 
 ```bash
 git clone https://github.com/DeepGym/deepgym.git
-cd deepgym/deepgym          # the Python package lives in deepgym/
+cd deepgym/deepgym
 pip install -e ".[dev]"
-pytest                      # no Daytona or API keys needed
+pytest
 ruff check src/ tests/ && ruff format --check src/ tests/
 ```
+
+The Python package lives in `deepgym/deepgym`. The tests need no Daytona account and no API
+keys.
 
 The live sandbox tests run only on a provider you name, for example
 `DEEPGYM_LIVE_PROVIDERS=docker pytest tests/test_sandboxes_live.py`. `docker` and `apple`

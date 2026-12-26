@@ -44,7 +44,11 @@ Create a local untracked `.env` from `.env.example` and add rotated keys:
 
 ```bash
 cp .env.example .env
-# edit .env locally; never commit it
+```
+
+Set the variables listed below in `.env`, and never commit it. Then run:
+
+```bash
 python scripts/smoke_zai_deepgym.py --env cyber/cve_2021_44228_log_triage
 ```
 

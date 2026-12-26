@@ -18,7 +18,7 @@ a file path or the text itself. `run`, `run-batch` and `eval` use the default cl
 | [`deepgym screen`](screen.md) | Measure full-credit rate and reward variance over repeated attempts | Task names, folders, `FILE.py:NAME`, `--suite` or `--harbor`, plus `--model`, `--agent`, `--mode`, `--attempts`, `--min-valid`, `--out`, `--keep`, `--gate`, `--concurrency`, `--prices`, `--max-spend` |
 
 ```bash
-deepgym run ./my_gym --solution solution.py   # a folder from deepgym new, or a registered name
+deepgym run ./my_gym --solution solution.py
 deepgym run --task task.md --verifier verifier.py --solution solution.py
 deepgym eval --suite oss_python_fixes --solutions-dir solutions/
 ```

@@ -7,11 +7,18 @@ authentication, the endpoints, and the limits it enforces.
 
 ```bash
 pip install "deepgym[server]"
+```
 
-# Dev server
+A development server:
+
+```bash
 DEEPGYM_NO_AUTH=true deepgym serve --host 127.0.0.1 --port 8000 --allow-local-exec
+```
 
-# Production server
+A production server. With `DAYTONA_API_KEY` set it runs answers on Daytona, which needs
+`pip install "deepgym[server,daytona]"`:
+
+```bash
 DEEPGYM_API_KEY=your-key DAYTONA_API_KEY=your-key deepgym serve --host 0.0.0.0 --port 8000
 ```
 

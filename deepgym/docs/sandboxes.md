@@ -62,8 +62,9 @@ Self-hosted:
 git clone https://github.com/daytonaio/daytona
 cd daytona
 docker compose -f docker/docker-compose.yaml up -d
-# Set DAYTONA_API_URL and DAYTONA_API_KEY for this instance
 ```
+
+Then set `DAYTONA_API_URL` and `DAYTONA_API_KEY` for this instance.
 
 ### Docker and Apple container
 

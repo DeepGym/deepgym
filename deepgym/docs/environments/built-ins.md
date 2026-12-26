@@ -70,8 +70,10 @@ for r in batch.results:
 cyber tasks. Computer-use environments need an agent, so they only appear in
 the `computer-use` suite, which `deepgym eval` can't run.
 
+`--solutions-dir` holds one answer file per environment, named after it: here
+`solutions/split_after.py` holds the diff for `split_after`.
+
 ```bash
-# one answer file per environment, named after it: solutions/split_after.py holds its diff
 deepgym eval --suite oss_python_fixes --solutions-dir solutions/
 ```
 

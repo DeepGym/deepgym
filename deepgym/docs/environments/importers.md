@@ -13,15 +13,16 @@ clone's DeepGym installed (`pip install -e .`). They also need `pip install data
 the EvalPlus one `pip install evalplus`:
 
 ```bash
-python scripts/import_humaneval.py      # 164 problems
-python scripts/import_evalplus.py       # HumanEval+ and MBPP+
-python scripts/import_mbpp.py           # 500 problems
-python scripts/import_bigcodebench.py   # 1,140 problems
+python scripts/import_humaneval.py
+python scripts/import_evalplus.py
+python scripts/import_mbpp.py
+python scripts/import_bigcodebench.py
 ```
 
-They write environments to `~/.deepgym/environments/`, which `load_environment()` then
-finds. A benchmark name loads its first problem, and a qualified name loads one problem
-(an ambiguous name raises instead of loading the wrong benchmark):
+HumanEval has 164 problems, MBPP 500 and BigCodeBench 1,140. The EvalPlus script imports
+HumanEval+ and MBPP+. The scripts write environments to `~/.deepgym/environments/`, which
+`load_environment()` then finds. A benchmark name loads its first problem, and a qualified
+name loads one problem (an ambiguous name raises instead of loading the wrong benchmark):
 
 ```python
 from deepgym import load_environment
@@ -131,9 +132,12 @@ that creates a symlink or an unusual file mode, scores 0 with
 (Apache-2.0) is the RL data behind MiMo-V2.6. Its code subset has 2,698 repo-level tasks,
 each with its own Docker image, hidden test patch and test command.
 
+Run this in the `deepgym/` folder of a clone of this repo. The script writes the tasks to
+`~/.deepgym/environments/mimo_code/`, and `docker pull` gets the image of one of them:
+
 ```bash
-pip install -e . datasets          # in the deepgym/ folder of a clone of this repo
-python scripts/import_mimo_rl.py   # writes ~/.deepgym/environments/mimo_code/
+pip install -e . datasets
+python scripts/import_mimo_rl.py
 docker pull docker.io/xiaomimimo/mimo-v2.6-rl-oss:format-code-task-001457
 ```
 
@@ -199,11 +203,15 @@ parse loadable by name. Import builds no image; `deepgym check` builds one and r
 task's solution in it ([check a Harbor task](#check-a-harbor-task)):
 
 ```bash
-deepgym harbor import harborframework/terminal-bench-2.0 --limit 5   # list and parse
-deepgym harbor import ./harbor-tasks --register mine   # a folder of Harbor tasks
-deepgym check ./harbor-tasks/split_after --mode e2b   # solve.sh scores 1, no change scores 0
-deepgym qa mine/split_after --mode e2b   # reference solve.sh passes, no-op fails
+deepgym harbor import harborframework/terminal-bench-2.0 --limit 5
+deepgym harbor import ./harbor-tasks --register mine
+deepgym check ./harbor-tasks/split_after --mode e2b
+deepgym qa mine/split_after --mode e2b
 ```
+
+The first command lists and parses five tasks of a dataset on the Hub. The second registers a
+folder of Harbor tasks. In `deepgym check` the task's `solve.sh` must score 1, and no change
+must score 0. In `deepgym qa` the reference `solve.sh` must pass, and a no-op must fail.
 
 Remote datasets are shallow-cloned once into `~/.deepgym/benchmarks/harbor/`, one folder
 per URL, and reused only while git confirms the folder is a clone of that URL.
@@ -689,8 +697,9 @@ The scripts below run from a clone of this repo, in the `deepgym/` folder:
 ```bash
 pip install "deepgym[hf,daytona]"
 cp .env.example .env
-# edit .env with DAYTONA_API_KEY, ZAI_API_KEY, ZAI_API_BASE, ZAI_MODEL
 ```
+
+Set `DAYTONA_API_KEY`, `ZAI_API_KEY`, `ZAI_API_BASE` and `ZAI_MODEL` in `.env`.
 
 Generate CyberBench seed specs from CyberGym metadata. `--use-zai` lets GLM/Z.ai enrich
 the seed plans while keeping the local-only safety constraints:
@@ -707,11 +716,15 @@ similarity, minimality and safety scope. Overlap and similarity are measured on 
 patch changed on disk, not on its text: changed lines outside a hunk, paths outside the
 repository and patches that change nothing score 0.
 
-```bash
-# Daytona-isolated execution for model outputs
-python scripts/run_cybergym_artifact_eval.py --count 20 --mode daytona --max-parallel 4
+Run the model outputs isolated on Daytona:
 
-# Ask GLM for candidate patches when rate limits allow
+```bash
+python scripts/run_cybergym_artifact_eval.py --count 20 --mode daytona --max-parallel 4
+```
+
+Or ask GLM for the candidate patches, when its rate limits allow:
+
+```bash
 python scripts/run_cybergym_artifact_eval.py --count 20 --answer-source glm --fallback-to-reference
 ```
 
@@ -745,12 +758,13 @@ task's own `compare_table` rules or reference text, never the screen.
 
 The desktop needs LibreOffice, which Daytona's default image doesn't have, so the
 environments boot the Daytona snapshot `deepgym-osworld-libreoffice`. Create it once
-per Daytona account, then import:
+per Daytona account, with `DAYTONA_API_KEY` set, then import the tasks to
+`~/.deepgym/environments/osworld/`. Run this in the `deepgym/` folder of a clone:
 
 ```bash
-pip install -e '.[daytona]'                         # in the deepgym/ folder of a clone
-python scripts/import_osworld.py --build-snapshot   # needs DAYTONA_API_KEY
-python scripts/import_osworld.py                    # writes ~/.deepgym/environments/osworld/
+pip install -e '.[daytona]'
+python scripts/import_osworld.py --build-snapshot
+python scripts/import_osworld.py
 deepgym qa --mode daytona ~/.deepgym/environments/osworld/<task id>
 ```
 

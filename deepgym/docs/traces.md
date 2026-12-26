@@ -340,10 +340,12 @@ marks on a trace or one of its steps are stored as [labels](labels.md).
 ## Export
 
 ```bash
-deepgym traces export --format jsonl --out traces.jsonl             # whole traces
-deepgym traces export --format parquet --rows rl --out rl.parquet   # verl / TRL rows
-deepgym traces export --format atif --out atif/ --only-valid        # ATIF documents
+deepgym traces export --format jsonl --out traces.jsonl
+deepgym traces export --format parquet --rows rl --out rl.parquet
+deepgym traces export --format atif --out atif/ --only-valid
 ```
+
+The first writes whole traces, the second rows for verl and TRL, and the third ATIF documents.
 
 - Export reads the DeepGym UI's database and the traces directory, or the sources named with
   `--db` and `--traces`. A trace stored in both is exported once, and refused if the

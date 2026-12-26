@@ -217,11 +217,20 @@ class QAReport(BaseModel):
         """Checks that ran: each passed, failed or couldn't decide."""
         return [check.name for check in self.checks if check.status != 'skip']
 
+    @property
+    def without_mutants(self) -> bool:
+        """Whether this is a report on a reference without the mutation check: nobody asked for it,
+        or QA ended before it. A pass lacks it only if nobody asked."""
+        held = {check.name for check in self.checks}
+        return 'reference_passes' in held and MUTANTS_CHECK not in held
+
     @computed_field
     @property
     def not_run(self) -> list[str]:
-        """Checks that were skipped: they count neither way, so a pass never rests on them."""
-        return [check.name for check in self.checks if check.status == 'skip']
+        """Checks that did not run, so a pass never rests on them: the skipped ones, which count
+        neither way, and the mutation check if the report is :attr:`without_mutants`."""
+        skipped = [check.name for check in self.checks if check.status == 'skip']
+        return [*skipped, MUTANTS_CHECK] if self.without_mutants else skipped
 
 
 QA_DIR_ENV = 'DEEPGYM_QA_DIR'
@@ -271,7 +280,7 @@ def read_report(path: Path) -> QAReport | None:
 
 def format_table(reports: Sequence[QAReport]) -> str:
     """Render one row per environment, a legend, details of undecided, failed and scored
-    checks, then how many environments got each result."""
+    checks, then how many environments got each result, and what a pass leaves out."""
     width = max(len('environment'), *(len(report.environment) for report in reports))
     rows = [['environment'.ljust(width), *_HEADERS.values(), 'result']]
     notes: list[str] = []
@@ -305,6 +314,11 @@ def format_table(reports: Sequence[QAReport]) -> str:
         f'Environments: {statuses.count("pass")} passed, {statuses.count("fail")} failed, '
         f'{statuses.count("inconclusive")} inconclusive, {statuses.count("skip")} skipped'
     )
+    if any(report.passed and report.without_mutants for report in reports):
+        summary += (
+            f'\nNot asked for: {MUTANTS_CHECK}. With --mutants, QA breaks the reference in small '
+            'ways, where it can, and each broken version must fail.'
+        )
     sections = (table, _LEGEND, '\n'.join(notes), summary)
     return '\n\n'.join(section for section in sections if section)
 

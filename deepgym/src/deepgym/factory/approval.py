@@ -275,7 +275,10 @@ def read_approval(env_dir: Path) -> tuple[QACheck, Approval | None]:
     """:func:`approval_check` of *env_dir*, and the approval record it read, if it read one."""
     path = env_dir / APPROVAL_FILE
     if not path.is_file():
-        details = f'not approved yet: {_approve_command(env_dir)} once it passes'
+        details = (
+            f'not approved yet: {_approve_command(env_dir)} once it passes; for a reference in '
+            'Python or JSON add --mutants, which also tries broken versions of it'
+        )
         return QACheck(name='approval', status='skip', details=details), None
     try:
         approval = Approval.model_validate_json(path.read_text(encoding='utf-8'))

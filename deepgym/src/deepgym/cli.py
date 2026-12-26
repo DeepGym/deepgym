@@ -851,6 +851,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         print(f'Not run, {why}: {", ".join(unrun)} ({len(unrun)})', file=notices)
     if approval is not None:
         print(f'Approved: {approval}', file=sys.stderr)
+        if not_run := reports[0].not_run:
+            print(f'Checks that did not run: {", ".join(not_run)}', file=sys.stderr)
     elif args.approve and reports[0].passed:
         print(f'Not approved: needed checks did not run: {", ".join(unproven)}', file=sys.stderr)
         sys.exit(1)

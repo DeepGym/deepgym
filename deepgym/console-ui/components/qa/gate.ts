@@ -44,6 +44,23 @@ const SEVERITY = ['fail', 'inconclusive', 'pass'] as const;
 export const overallStatus = (statuses: QAStatus[]): QAStatus =>
   SEVERITY.find((status) => statuses.includes(status)) ?? 'skip';
 
+/**
+ * The only check that a report names in `not_run` without holding it is the mutation check. The report
+ * does not say whether anybody asked for it: `deepgym qa --mutants` ends before it if the sandbox
+ * provider fails or a check of the reference is open, and a Harbor task's bash or a desktop gym's clicks
+ * have nothing to break.
+ */
+const WHAT_IT_NEEDS =
+  'Did not run: it needs --mutants, and a reference in Python or data whose own checks passed.';
+
+/** The report's checks, and as skipped each that it names in `not_run` alone, with how to run it. */
+const everyCheck = ({ checks, not_run = [] }: QAReport): QACheck[] => [
+  ...checks,
+  ...not_run
+    .filter((name) => !checks.some((check) => check.name === name))
+    .map((name): QACheck => ({ name, status: 'skip', passed: false, details: WHAT_IT_NEEDS })),
+];
+
 const gateGroup = (key: GateKey, label: string, expects: string | null, checks: QACheck[]): GateGroup => ({
   key,
   label,
@@ -59,9 +76,8 @@ const gateGroup = (key: GateKey, label: string, expects: string | null, checks: 
  * earn nothing, so the controls check is part of the shortcut row: with none, that row cannot pass.
  */
 export function gateGroups(report: QAReport): GateGroup[] {
-  const attacksSkipped = report.checks.some(
-    (check) => check.name === 'hack_resistant' && check.status === 'skip',
-  );
+  const checks = everyCheck(report);
+  const attacksSkipped = checks.some((check) => check.name === 'hack_resistant' && check.status === 'skip');
   const names = (gate: (typeof GATES)[number]) =>
     gate.key === 'shortcut' && attacksSkipped ? [...gate.names, CONTROLS] : gate.names;
   const gated = new Set(GATES.flatMap(names));
@@ -70,10 +86,10 @@ export function gateGroups(report: QAReport): GateGroup[] {
       gate.key,
       gate.label,
       gate.expects,
-      report.checks.filter((check) => names(gate).includes(check.name)),
+      checks.filter((check) => names(gate).includes(check.name)),
     ),
   );
-  const other = report.checks.filter((check) => !gated.has(check.name));
+  const other = checks.filter((check) => !gated.has(check.name));
   return other.length ? [...groups, gateGroup('other', 'Other checks', null, other)] : groups;
 }
 
@@ -143,12 +159,13 @@ const VERDICT = { pass: 'passed', ...NOT_PASSED } as const;
  * was skipped or could not decide is never read as a pass. "3 of 5 checks passed, 2 skipped".
  */
 function checkCounts(report: QAReport): string {
-  const passed = report.checks.filter((check) => check.status === 'pass').length;
+  const checks = everyCheck(report);
+  const passed = checks.filter((check) => check.status === 'pass').length;
   const rest = tally(
-    report.checks.flatMap((check) => (check.status === 'pass' ? [] : [check.status])),
+    checks.flatMap((check) => (check.status === 'pass' ? [] : [check.status])),
     NOT_PASSED,
   );
-  return `${formatCount(passed)} of ${plural(report.checks.length, 'check')} passed${rest && `, ${rest}`}`;
+  return `${formatCount(passed)} of ${plural(checks.length, 'check')} passed${rest && `, ${rest}`}`;
 }
 
 const NO_CHECK_RAN = 'no check ran';

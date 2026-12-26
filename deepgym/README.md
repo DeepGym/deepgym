@@ -115,7 +115,9 @@ can give a dataset with its resolutions, an app's recorded workflows or a URL
   rewrite. `function` and `script` gyms grade a function or a stdin/stdout program,
   `repo-patch` gyms grade a diff to the files in the gym's `repo/` folder, and `multi-turn`
   gyms grade what an agent leaves in its work folder ([new, check, qa][authoring]). With
-  `--mutants`, the `repo-patch` and `multi-turn` ones need `--mode docker`, `e2b` or `modal`.
+  `--mutants`, the `repo-patch` ones need `--mode docker`, `e2b` or `modal`, and the
+  `multi-turn` ones `--mode e2b`: in Docker, DeepGym cannot grade code that an agent wrote in
+  a session.
 - In Python, `Environment`, `MultiTurnEnvironment` and `ComputerUseEnvironment` define a
   gym in code, desktop tasks included ([concepts][concepts], [computer use][computer-use]).
 - `deepgym harbor import` reads tasks in the Harbor task format ([Harbor tasks](#harbor-tasks)).

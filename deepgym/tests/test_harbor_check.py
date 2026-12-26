@@ -29,7 +29,10 @@ _LOG_NAMES = [
     'reference-grade.log',
     'reference-solve.log',
 ]
-_UNAPPROVED = '  approval: not approved yet: deepgym qa ./task --approve --by NAME once it passes'
+_UNAPPROVED = (
+    '  approval: not approved yet: deepgym qa ./task --approve --by NAME once it passes; for a '
+    'reference in Python or JSON add --mutants, which also tries broken versions of it'
+)
 _BROKEN = '  reference_passes: score 0.00 (reward.txt: 0 (tests/test.sh exit 0))'
 _EARNS = (
     '  empty_fails: score 0.50 (reward.txt: 0.5 (tests/test.sh exit 0)): earned reward '

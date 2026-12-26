@@ -27,7 +27,8 @@ tool.
 
 `--approve --by NAME` writes `approval.json` once QA passes with at least one rerun and
 every check you asked for (`--mutants`, `--model`) passed. Checks that didn't run are
-listed with it, never counted as passed.
+listed with it, never counted as passed, and `deepgym check` names them. If you approve
+without `--mutants`, the mutation check is one of them.
 
 QA runs on a private copy of the folder, so the hashes describe exactly the files it
 tested. The folder must be self-contained: no symlinks, and no support files outside it.

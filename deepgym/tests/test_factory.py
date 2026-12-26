@@ -1109,7 +1109,7 @@ def test_a_python_graded_env_that_looks_like_a_diff_is_still_attacked(
     hack = {check.name: check for check in report.checks}['hack_resistant']
     assert (hack.status, report.status) == ('pass', 'pass')
     assert hack.details.startswith('5 attacks, max score')
-    assert report.not_run == []
+    assert report.not_run == ['mutants_killed']  # not asked for
 
 
 def test_a_skipped_attack_check_is_never_reported_as_a_pass(
@@ -1121,7 +1121,8 @@ def test_a_skipped_attack_check_is_never_reported_as_a_pass(
     report = run_qa(path, local_dg, QAOptions(reruns=1))
     assert report.status == 'pass'
     approve(path, report, 'Jane', content_hashes(path), [])
-    assert 'checks that did not run: stub_fails, hack_resistant' in approval_check(path).details
+    unrun = 'checks that did not run: stub_fails, hack_resistant, mutants_killed'
+    assert unrun in approval_check(path).details
 
     control.unlink()
     report = run_qa(path, local_dg, QAOptions(reruns=1))
@@ -1129,7 +1130,7 @@ def test_a_skipped_attack_check_is_never_reported_as_a_pass(
     hack = {check.name: check for check in report.checks}['hack_resistant']
     assert hack.status == 'skip' and not hack.passed
     assert hack.details.startswith('the verifier rejected every attack as a malformed answer')
-    assert report.not_run == ['stub_fails', 'hack_resistant']
+    assert report.not_run == ['stub_fails', 'hack_resistant', 'mutants_killed']
     assert 'env: hack_resistant: not run: the verifier rejected' in format_table([report])
     assert report.status == 'inconclusive'
     with pytest.raises(DeepGymError, match='QA result is inconclusive'):

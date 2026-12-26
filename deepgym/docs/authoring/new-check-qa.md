@@ -108,7 +108,7 @@ ok    empty_fails          score 0.00 (solution does not define a function named
 ok    stub_fails           score 0.00 (0/62 cases passed)
 ok    reference_execution  The verifier ran the answer on all 2 reference runs
 ok    protocol             62 cases per run; every failed case says why
-skip  approval             not approved yet: deepgym qa ./my_gym --approve --by NAME once it passes
+skip  approval             not approved yet: deepgym qa ./my_gym --approve --by NAME once it passes; for a reference in Python or JSON add --mutants, which also tries broken versions of it
 
 result: PASS
 ```
@@ -154,9 +154,11 @@ to test the folder.
 
 **Note:** locally, `--mutants` runs each mutant inside `sandbox-exec` (macOS) or `bwrap`
 (Linux). Where neither works, the mutation check is inconclusive and no mutant runs: use
-`--mode docker`, `modal` or `e2b`. The wrong versions of a data file that a multi-turn
-reference writes are the exception: they replay where the reference ran (see
-[mutation testing](qa-gate.md#mutation-testing)).
+`--mode docker`, `modal` or `e2b`. A multi-turn gym is different. The wrong versions of a data
+file that its reference writes replay where the reference ran, and those of its code need
+`--mode e2b`: a local session has no sandbox around the whole run, a session in Docker cannot
+start the agent's code as a user of its own, and Modal's default image has no `sudo` to do it
+(see [mutation testing](qa-gate.md#mutation-testing)).
 
 `--approve --by NAME` writes `approval.json` once everything passes; see
 [approvals](approvals.md).

@@ -22,6 +22,9 @@ pytestmark = pytest.mark.usefixtures('registry_cache')
 _CHECKS = ('reference_passes', 'deterministic', 'empty_fails')
 """The checks of the passing QA report :func:`_approved` records."""
 
+_LISTED = dict.fromkeys(_CHECKS, 'pass') | {'mutants_killed': 'skip'}
+"""What the manifest lists of that report, which nobody asked for the mutation check."""
+
 
 def _approved(gym: Path) -> Path:
     """*gym*, approved by a QA report that passed :data:`_CHECKS`."""
@@ -140,7 +143,7 @@ def test_the_manifest_holds_the_qa_checks_of_an_approval_that_still_matches(
 
     assert not failed
     assert [(task.environment, task.qa.model_dump()) for task in exported] == [
-        ('ledger', {'approval': 'pass', 'checks': dict.fromkeys(_CHECKS, 'pass')}),
+        ('ledger', {'approval': 'pass', 'checks': _LISTED}),
         ('changed', {'approval': 'fail', 'checks': {}}),
     ]
 
@@ -155,7 +158,7 @@ def test_a_registered_gym_keeps_the_qa_checks_of_its_approval(
 
     assert not failed
     assert [(task.environment, task.qa.model_dump()) for task in exported] == [
-        ('Team/ledger', {'approval': 'pass', 'checks': dict.fromkeys(_CHECKS, 'pass')})
+        ('Team/ledger', {'approval': 'pass', 'checks': _LISTED})
     ]
 
 

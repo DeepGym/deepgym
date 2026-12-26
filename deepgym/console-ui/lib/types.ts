@@ -337,6 +337,11 @@ export interface QAReport {
   /** True only when status is "pass". */
   passed: boolean;
   checks: QACheck[];
+  /**
+   * Names of the checks that did not run: the skipped ones of `checks`, and the mutation check if
+   * nobody asked for it or QA ended before it, which `checks` then does not hold. Absent on a build's gate.
+   */
+  not_run?: string[];
   created_at: string;
   /**
    * The last run of QA, if only the sandbox provider kept it from deciding. It is the report's own

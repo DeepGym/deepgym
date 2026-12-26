@@ -92,6 +92,18 @@ test('a report page asks for its environment alone and lists every check, the on
   ]);
 });
 
+test('a report without the mutation check names it among those that did not run', async () => {
+  await open({ ...PASSING, not_run: ['mutants_killed'] });
+
+  expect(notices('status')).toEqual(['QA passed: 5 of 6 checks passed, 1 skipped']);
+  expect(rows().at(-1)?.slice(0, 4)).toEqual([
+    'mutants_killed',
+    'Other checks',
+    'skipped',
+    'Did not run: it needs --mutants, and a reference in Python or data whose own checks passed.',
+  ]);
+});
+
 test("a check's name in the table says in its tooltip what it checks, and one the glossary does not list stands alone", async () => {
   navigation.reset('/qa/detail/', 'env=file_manager');
   fakeFetch(

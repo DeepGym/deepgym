@@ -155,6 +155,26 @@ test('checks outside the three rows, known or new, are kept under other checks',
   expect(other.status).toBe('fail');
 });
 
+test('a check that only not_run names reads as skipped, with how to run it, and is never counted as passed', () => {
+  const unasked = { ...PASSING, not_run: ['mutants_killed'] };
+
+  expect(group(unasked, 'other').checks.map((item) => [item.name, item.status, item.details])).toEqual([
+    ['deterministic', 'pass', '3 runs all scored 1.00'],
+    [
+      'mutants_killed',
+      'skip',
+      'Did not run: it needs --mutants, and a reference in Python or data whose own checks passed.',
+    ],
+  ]);
+  expect(gateVerdict(unasked)).toBe('pass');
+  expect(gateReason(unasked)).toBe('5 of 6 checks passed, 1 skipped');
+
+  // One that the report holds as skipped is named once, with the server's own reason.
+  const held = report('coin_change', [...PASSING.checks, check('mutants_killed', 'skip', 'runs bash')]);
+  expect(group({ ...held, not_run: ['mutants_killed'] }, 'other').checks.at(-1)?.details).toBe('runs bash');
+  expect(gateReason({ ...held, not_run: ['mutants_killed'] })).toBe('5 of 6 checks passed, 1 skipped');
+});
+
 test("a row's score and trace are the deciding check's own, and absent when the server sent none", () => {
   const told = report('coin_change', [
     check('reference_passes', 'pass', 'score 1.00', { score: 1, trace_id: 'tr_ref' }),

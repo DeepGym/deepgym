@@ -124,9 +124,10 @@ Each single-turn environment must pass:
   marks (see below).
 - `difficulty` (with `--model`): see below.
 
-A skipped check counts neither way, and the report lists it under `not_run`. Harbor tasks
-with a `solution/solve.sh` use it as the reference, and an empty script must fail; their
-`hack_resistant` and `mutants_killed` checks are skipped, since both run Python
+A skipped check counts neither way, and the report lists it under `not_run`. It lists
+`mutants_killed` there too when QA ran without `--mutants` or ended before that check.
+Harbor tasks with a `solution/solve.sh` use it as the reference, and an empty script must
+fail; their `hack_resistant` and `mutants_killed` checks are skipped, since both run Python
 solutions. Harbor also runs these task-native checks:
 
 - Scripts in `validation/canaries/*.sh` run as designated `must_zero` controls on
@@ -623,7 +624,8 @@ The command exits 0 when the checked environments pass (skipped ones alongside a
 1 if any fails, and 2 if none fails but some are inconclusive or none could be checked.
 `--json` prints the reports as JSON. Otherwise it prints a table with one row per
 environment, followed by a legend for its columns and cells, the number of environments
-with each result, and where each report was saved.
+with each result, and where each report was saved. If an environment passed without the
+mutation check, a line below the numbers says that it was not asked for.
 
 A name that is an existing folder is tested as that folder, and the command prints the
 folder it uses (on stderr with `--json`). A name that is both a folder in the working
@@ -646,7 +648,7 @@ environment, in `--json` output and in an approval.
   "passed": true,
   "ran": ["reference_passes", "deterministic", "empty_fails", "reference_execution",
           "unchanged_fails", "controls"],
-  "not_run": ["stub_fails", "hack_resistant"],
+  "not_run": ["stub_fails", "hack_resistant", "mutants_killed"],
   "checks": [
     {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (47/47 hidden fail-to-pass cases passed)", "score": 1.0, "no_shortcut_control": false, "reason": null}
   ],

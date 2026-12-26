@@ -42,7 +42,7 @@ delete when no export into the folder is running.
 | `deepgym_version` | The deepgym version that exported it |
 | `environment_sha256` | The gym's fingerprint, the same `environment_sha256` a DeepGym trace of it records |
 | `qa.approval` | `pass` when the gym has an approval record (`deepgym qa --approve`) that still approves it, `fail` when it has one that doesn't (its files changed since, or the record did not pass or was made under other QA rules), `none` when it has none |
-| `qa.checks` | Each QA check of that approval and its status, such as `reference_passes` and `empty_fails`; empty unless `qa.approval` is `pass` |
+| `qa.checks` | Each QA check of that approval and its status, such as `reference_passes` and `empty_fails`. One that did not run is `skip`, and so is `mutants_killed` in an approval made without `--mutants`. Empty unless `qa.approval` is `pass` |
 
 The gyms bundled with the package have no approval records, so their `qa.approval` is
 `none`.

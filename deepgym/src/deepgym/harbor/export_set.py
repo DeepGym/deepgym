@@ -44,7 +44,8 @@ class TaskQA(BaseModel):
     exported; 'fail': it has one that doesn't; 'none': it has none."""
 
     checks: dict[str, QAStatus] = Field(default_factory=dict)
-    """Each check of the approved QA report and its status; empty unless approval passed."""
+    """Each check of the approved QA report and its status, 'skip' for one that did not run;
+    empty unless approval passed."""
 
 
 class ExportedTask(BaseModel):
@@ -162,6 +163,6 @@ def _qa(env_dir: Path | None) -> TaskQA:
     check, approval = read_approval(env_dir)
     if check.status != 'pass' or approval is None:
         return TaskQA(approval='none' if check.status == 'skip' else 'fail')
-    return TaskQA(
-        approval='pass', checks={each.name: each.status for each in approval.report.checks}
-    )
+    report = approval.report
+    ran = {each.name: each.status for each in report.checks}
+    return TaskQA(approval='pass', checks=ran | dict.fromkeys(report.not_run, 'skip'))

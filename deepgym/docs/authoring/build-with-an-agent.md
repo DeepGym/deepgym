@@ -411,14 +411,15 @@ Open it with "Open session trace" on the build's page in the DeepGym UI; the lis
 traces leaves it out. Events can contain source data and tool output. DeepGym redacts
 the supplied key, including its base64, hex and percent-encoded forms and copies split
 over lines or strings, and the source URL's query and fragment. It also redacts values
-that look like credentials: known token prefixes, URL passwords, private keys, and
-`.env` or config entries with a secret name or a random-looking value. The CLI manages
-its own history. Interactive sessions use the CLI's normal terminal and history. QA
-reports are also available in the DeepGym UI. Review the provenance and grader before
-approving a gym. [QA controls](qa-gate.md) · [Approvals](approvals.md)
+that look like credentials: known token prefixes, URL passwords, private keys, values
+with a secret name in config files, code and commands, and values with a random look on
+a config line of their own. The CLI manages its own history. Interactive sessions use
+the CLI's normal terminal and history. QA reports are also available in the DeepGym UI.
+Review the provenance and grader before approving a gym. [QA controls](qa-gate.md) ·
+[Approvals](approvals.md)
 
 Most code and ordinary words stay readable in such a record, and so does a placeholder
-such as `DB_PASSWORD=password`.
+such as `DB_PASSWORD=password` or `your-api-key-here`.
 
 ### Other coding CLIs
 

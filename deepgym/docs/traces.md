@@ -207,24 +207,40 @@ settings) is data: its keys are redacted as well as its strings.
   constraint (a pattern or a length) is written as a placeholder that meets it.
 - **What is found:** a value written whole in one text, read after its JSON escapes: a
   known token prefix (`sk-`, `ghp_`, `AKIA` and others), a URL password, a Bearer or
-  Authorization token, a private key, or a `.env` or config line whose name says secret
-  or whose value looks random, unless the value reads as ordinary code or words. A found
-  value has at least 8 characters. A key written only in hex or base64, percent-escaped,
-  or split over lines is not found, unless it is the value of such a config line. Once
-  the values found are hidden, the text is read again: a token right after a hidden value
-  (`[REDACTED]ghp_...`) is found then, and so is the whole value of a config line that
-  holds `[REDACTED]` beside other text, whatever its name. It is read again once, so a
-  value glued three deep (a token glued to an AWS key that is glued to a password found
-  by its name) is hidden only when the trace is redacted again, as an export or a dataset
-  build does.
+  Authorization token, a private key, or a value that stands with a name, when the name
+  says secret or, on a line of its own, the value looks random, unless it reads as
+  ordinary code or words. Name and value are read on a `.env` or config line (in a diff,
+  in what `grep` prints, as a comment and before one as well), in JSON and in code,
+  after other words at the end of a line (`API key: ...`), and in a command: a variable,
+  an option, a header, a cookie, a part of an address. Not every form is read, and in
+  the others a credential stays readable. Examples are a value that a command puts in
+  (`sed -i 's/DB_PASSWORD=.*/DB_PASSWORD=.../' .env`), words after the value
+  (`API key: ..., expires tomorrow`), YAML on one line without quotes
+  (`db: {password: ..., user: app}`), a table or columns (`| password | ... |`,
+  `vault kv get`), a list or a call in code (`("password", "...")`, `[]byte("...")`), a
+  value on the line after its name, a default in `${NAME:-...}`, a sentence
+  (`the password is ...`), and a value with no name beside it, as after `curl -u app:`
+  or `mysql -p`. A found value has at least 8 characters. A key written only in hex or
+  base64, percent-escaped, or split over lines is not found, unless it stands with such
+  a name. Once the values found are hidden, the text is read again: a token right after
+  a hidden value (`[REDACTED]ghp_...`) is found then, and so is the whole value of a
+  config line that holds `[REDACTED]` beside other text, whatever its name. It is read
+  again once, so a value glued three deep (a token glued to an AWS key that is glued to
+  a password found by its name) is hidden only when the trace is redacted again, as an
+  export or a dataset build does.
 - **Once a value is found:** it is replaced wherever it appears in the keys and strings
-  of that event and of every event written after it, the schema's own aside: bare, inside
-  a longer word, percent-escaped, in its hex and base64 forms, and split over lines. A
-  common word found as a value goes too: after a config line `password: timestamp`, each
-  later `timestamp` in a text is `[REDACTED]`, while the field named `timestamp` stays.
-  Values that overlap where they appear (one starts inside the other) are hidden whole.
-  Events already written are not redacted again, so a value written bare before the line
-  that reveals it stays in the file and in `tr.trace`.
+  of that event and of every event written after it, the schema's own aside: bare,
+  inside a longer word, percent-escaped, in its hex and base64 forms, and split over
+  lines. A common word found as a value goes too: after a config line
+  `password: timestamp`, each later `timestamp` in a text is `[REDACTED]`, while the
+  field named `timestamp` stays. There is one exception: a value of plain words
+  (`petclinic`, `correct-horse-battery`) that stood in another form than such a plain
+  line, as in `docker run -e DB_PASSWORD=petclinic`, a diff or a compose file's list, is
+  hidden only beside its name. So a weak password stays readable where it stands without
+  its name, and so do paths such as `samples/petclinic`. One digit makes a value more
+  than words. Values that overlap where they appear (one starts inside the other) are
+  hidden whole. Events already written are not redacted again, so a value written bare
+  before the line that reveals it stays in the file and in `tr.trace`.
 - **Provider payloads:** a message whose content is a JSON object, such as a model's full
   response, is redacted as a free-form field, keys and strings, together with its raw
   text, as a CLI's JSON output is: a value only the raw text shows (a `"name": "value"`

@@ -45,6 +45,7 @@ from deepgym.json_redaction import overwrite, redact_json, redact_run
 from deepgym.json_walk import nesting
 from deepgym.redaction import MARK, redact_text, redactor
 from deepgym.sandboxes import ExecResult, SandboxTimeoutError, sealed_path
+from deepgym.secret_finding import Found
 
 if TYPE_CHECKING:
     from deepgym.session import SandboxBackend
@@ -355,7 +356,7 @@ def execute_cli(
     cleanup_deadline = deadline + 20
     ended: BaseException | None = None
     forwarder = None
-    hid: set[str] = set()  # what the run's copies hide, however it ends (see hand_over)
+    hid: set[Found] = set()  # what the run's copies hide, however it ends (see hand_over)
 
     def secrets() -> tuple[str, ...]:  # as they are now: the relay can read its own again
         return (*request.secrets, *(forwarder.secrets if forwarder else ()))
@@ -565,7 +566,7 @@ def _stored(
     secrets: Callable[[], tuple[str, ...]],
     chunks: list[str],
     status: object,
-) -> frozenset[str]:
+) -> frozenset[Found]:
     """Redact a failed run's events in place, as a run that ends well has them, with what the
     supervisor reported read too, and return every value hidden. It fails closed: if anything
     here fails, every text of the events is hidden instead, so none is stored half redacted."""

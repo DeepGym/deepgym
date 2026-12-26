@@ -6,7 +6,7 @@ quotes, commas, ``+`` and backslashes are dropped, across all the strings of one
 order and across each JSON field's values in consecutive events. A key wrapped over lines,
 split into adjacent JSON strings or printed over two stdout lines still matches.
 Values that look like credentials (see :mod:`deepgym.secret_finding`) are found as well. Each
-found value is then redacted everywhere.
+found value is then redacted everywhere, or beside its name only when it came with it.
 """
 
 from __future__ import annotations
@@ -18,11 +18,13 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from typing import Protocol
 
 from deepgym.literal_spans import LiteralSpans
-from deepgym.secret_finding import MARK, MIN_STREAM, U_HEX, decoded, found_in
+from deepgym.secret_finding import MARK, MIN_STREAM, U_HEX, Beside, Found, decoded, found_in
 from deepgym.secret_finding import secret_values as secret_values  # for old imports
 
 # How many automata a redactor keeps for reuse (see _automaton).
 _AUTOMATA = 8
+# An automaton of more forms than this takes longer to build than a look for their starts.
+_MANY_FORMS = 1000
 _URL_SAFE = str.maketrans('+/', '-_')
 # A base64 run shorter than one 4-character group also turns up in unrelated text.
 _MIN_BASE64 = 4
@@ -121,33 +123,65 @@ def _automaton(built: dict[frozenset[str], LiteralSpans], values: frozenset[str]
     return built[values]
 
 
+def _starting(forms: set[str], streams: Iterable[str]) -> set[str]:
+    """Those of *forms* whose first characters stand in one of the *streams*. No other is in one,
+    and of a value's ten forms nearly always only the value itself is."""
+    starts = {form[:MIN_STREAM] for form in forms}
+    shown = {
+        start
+        for stream in streams
+        for at in range(len(stream) - MIN_STREAM + 1)
+        if (start := stream[at : at + MIN_STREAM]) in starts
+    }
+    return {form for form in forms if form[:MIN_STREAM] in shown}
+
+
 def _redact(
     texts: Sequence[str],
-    secrets: Collection[str],
+    secrets: Collection[Found],
     groups: Iterable[Sequence[int]],
     built: dict[frozenset[str], LiteralSpans],
 ) -> list[str]:
+    beside: dict[str, int] = {}  # a name with its value: how much of it is the name, which stays
+    alone: list[str] = []
+    for secret in secrets:
+        if isinstance(secret, Beside):
+            before, word = map(_normalized, secret)
+            beside[before + word] = len(before)
+        else:
+            alone.append(secret)
     forms = {
         normal
-        for secret in secrets
+        for secret in alone
         if len(secret) >= MIN_STREAM
         for form in _forms(secret)
         if len(normal := _normalized(form)) >= MIN_STREAM
     }
-    short = {secret for secret in secrets if 0 < len(secret) < MIN_STREAM}
+    short = {secret for secret in alone if 0 < len(secret) < MIN_STREAM}
     numbers = {
         value
-        for secret in secrets
+        for secret in alone
         if _NUMBER.fullmatch(secret) and abs(value := float(secret)) >= 10 ** (MIN_STREAM - 1)
     }
     spans: list[list[tuple[int, int]]] = [[] for _ in texts]
-    if forms:
+    if forms or beside:
         units = [list(_units(text)) for text in texts]
         # A form longer than all the texts read as one is in none of their streams.
         stream = sum(len(piece) for pieces in units for piece, _, _ in pieces)
-        find = _automaton(built, frozenset(form for form in forms if len(form) <= stream)).find
-        for order in (range(len(texts)), *groups):
-            _match(find, order, units, texts, spans)
+        forms = {form for form in forms if len(form) <= stream}
+        orders = [range(len(texts)), *groups]
+        if len(forms) > _MANY_FORMS:
+            read = (''.join(piece for at in order for piece, _, _ in units[at]) for order in orders)
+            forms = _starting(forms, read)
+        finds = [_automaton(built, frozenset(forms)).find]
+        if beside:
+            pairs = _automaton(built, frozenset(beside)).find
+            finds.append(
+                lambda text: ((at + beside.get(text[at:end], 0), end) for at, end in pairs(text))
+            )
+        for order in orders:
+            for find in finds:
+                _match(find, order, units, texts, spans)
     written = _automaton(built, frozenset(short)).find if short else None
     clean = []
     for text, cuts in zip(texts, spans, strict=True):
@@ -162,9 +196,10 @@ def _redact(
                 merged[-1] = (merged[-1][0], max(merged[-1][1], end))
             else:
                 merged.append((start, end))
-        for start, end in reversed(merged):
-            text = text[:start] + MARK + text[end:]
-        clean.append(text)
+        # Joined once: a copy of the text for each mark would take minutes for a long log.
+        ends = [0, *(end for _, end in merged)]
+        starts = [*(start for start, _ in merged), len(text)]
+        clean.append(MARK.join(text[end:start] for end, start in zip(ends, starts, strict=True)))
     return clean
 
 
@@ -175,12 +210,12 @@ class Scrub(Protocol):
 
 
 def redactor(
-    secrets: Collection[str], *, detect: bool = True, carry: bool = False, again: bool = True
+    secrets: Collection[Found], *, detect: bool = True, carry: bool = False, again: bool = True
 ) -> Scrub:
     """Return a function that redacts *secrets* (read at each call: what a caller adds to a set
     it passed counts) and with *detect* any secret-looking value, across strings read as one
     stream, then again unless *again* is false (:class:`GluedHider`); *carry* keeps finds."""
-    carried: set[str] = set()
+    carried: set[Found] = set()
     built: dict[frozenset[str], LiteralSpans] = {}
 
     def scrub(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:
@@ -202,7 +237,7 @@ class GluedHider:
     :func:`secret_values`); *hide* or its caller read the rest. *carry* keeps it in `glued`."""
 
     def __init__(self, hide: Scrub, *, carry: bool = False) -> None:
-        self.hide, self.carry, self.glued = hide, carry, set[str]()
+        self.hide, self.carry, self.glued = hide, carry, set[Found]()
         self._built: dict[frozenset[str], LiteralSpans] = {}
 
     def __call__(self, texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:

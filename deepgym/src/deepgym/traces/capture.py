@@ -42,6 +42,7 @@ from deepgym.models import (
     is_verdict,
 )
 from deepgym.redaction import redactor
+from deepgym.secret_finding import Found
 from deepgym.session import Session, StepResult
 from deepgym.tools import HttpTool
 from deepgym.traces.cli_turns import count_turns
@@ -665,7 +666,7 @@ def load_trace(path: Path) -> Trace:
     return _trace_from(head, [_parse(path, data[record]) for record in records], str(path))
 
 
-def redact_trace(trace: Trace, hidden: Collection[str] = ()) -> Trace:
+def redact_trace(trace: Trace, hidden: Collection[Found] = ()) -> Trace:
     """Return *trace* as :func:`write_trace` writes it: redacted (see
     :func:`~deepgym.traces.redacted.redacted_event`), event by event in that order, so a
     value found in one is hidden in every later one, as *hidden* (what the episode's CLI
@@ -887,7 +888,7 @@ def write_trace(trace: Trace, path: Path | None = None) -> Path:
     return path
 
 
-def _redacted_events(trace: Trace, hidden: Collection[str] = ()) -> list[dict]:
+def _redacted_events(trace: Trace, hidden: Collection[Found] = ()) -> list[dict]:
     """*trace*'s events in the order :func:`write_trace` writes them, each redacted (see
     :func:`~deepgym.traces.redacted.redacted_event`) with *hidden* and the values found
     before it."""

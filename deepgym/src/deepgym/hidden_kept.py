@@ -9,11 +9,13 @@ from typing import Any
 
 from pydantic import BaseModel, PrivateAttr
 
-_INTO: ContextVar[set[str] | None] = ContextVar('hidden_into', default=None)
+from deepgym.secret_finding import Found
+
+_INTO: ContextVar[set[Found] | None] = ContextVar('hidden_into', default=None)
 
 
 @contextmanager
-def hidden_into(kept: set[str]) -> Iterator[None]:
+def hidden_into(kept: set[Found]) -> Iterator[None]:
     """Add to *kept* what each CLI run started inside hides (see :func:`hand_over`), however
     it ends: well, failed, or failed in its cleanup after it ended well."""
     token = _INTO.set(kept)
@@ -23,7 +25,7 @@ def hidden_into(kept: set[str]) -> Iterator[None]:
         _INTO.reset(token)
 
 
-def hand_over(values: Iterable[str]) -> None:
+def hand_over(values: Iterable[Found]) -> None:
     """Add *values*, which a CLI run hides in its copies, to the set :func:`hidden_into` names."""
     if (kept := _INTO.get()) is not None:
         kept.update(values)
@@ -34,10 +36,10 @@ class HiddenKept(BaseModel):
     :attr:`hidden`: no dump, repr, ``vars()``, ``dict()`` or iteration shows it. A copy in
     the process keeps it; a pickle leaves it out, so none of it reaches another process."""
 
-    _hidden: set[str] = PrivateAttr(default_factory=set)
+    _hidden: set[Found] = PrivateAttr(default_factory=set)
 
     @property
-    def hidden(self) -> set[str]:
+    def hidden(self) -> set[Found]:
         """What the run hid (its secrets, what detection found and what was glued to those);
         on a session's trajectory, every CLI run's so far, which every redaction of the
         episode's records starts from. Live: a value added is hidden from then on."""

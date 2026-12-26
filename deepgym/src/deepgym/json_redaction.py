@@ -12,7 +12,7 @@ from pydantic import JsonValue
 from deepgym.json_reading import json_container
 from deepgym.json_walk import KeyPath, map_json
 from deepgym.redaction import GluedHider, Scrub, redactor
-from deepgym.secret_finding import MARK, found_in, secret_values
+from deepgym.secret_finding import MARK, Found, found_in, secret_values
 
 
 def redact_json(
@@ -84,7 +84,7 @@ def hide_found(
     kept: Collection[int],
     secrets: Collection[str],
     printed: str,
-) -> tuple[GluedHider, frozenset[str]]:
+) -> tuple[GluedHider, frozenset[Found]]:
     """Redact *values* again from *raw*, the JSON they were read from, in one pass: *secrets*
     and every value detection finds in what the run printed, hidden wherever each shows, so
     values that overlap are hidden whole. In place: whoever holds these dicts (a CLI run's
@@ -144,7 +144,7 @@ def redact_run(
     kept: Collection[int],
     secrets: Collection[str],
     printed: str,
-) -> tuple[str, frozenset[str]]:
+) -> tuple[str, frozenset[Found]]:
     """Redact a CLI run's events (see :func:`hide_found`) and what it *printed* (see
     :func:`redact_output`). Return that output, and every value hidden in them: the secrets,
     what detection found and what was glued to those. A run that ends well uses it, and so

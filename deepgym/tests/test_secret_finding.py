@@ -40,15 +40,24 @@ CODE = [
     'this.password = |userInput|;',
     'this.password = |form.password|;',
     '    wifi_passphrase=|user_passphrase|,',
+    'public_key = |nullptr|;',
     '    password=|user_input|,',
     '  token: |authToken|,',
     '  apiKey: |process.env.API_KEY!|,',
+    'hasDoorKey: |!!doorKey|,',
+    'hasToken: |!!house.door.token|,',
+    'orchidKey = |getGarden().getPlaceOfOrchids()|',
+    'orderTokenSecret = |isOpenOrGone(orderTokenSecret)|',
 ]
 WORDS = [
     "token_type = '|content-type|'",
     'token_endpoint: |/oauth/token|',
     "token_endpoint_auth_method: '|client_secret_basic|',",
     "accessorKey: '|created_at|',",
+    "accessorKey: '|createdAt|',",
+    'apiKey: |process.env.API_KEY|',
+    "keyboardMode: '|arrow-keys-only|',",
+    'foreignKey: "|customerId|"',
     'ROOT_KEY = "|__root_validator_config__|"',
     "key: '|X-Accel-Buffering|',",
     'key: |/api/activity/unread|',
@@ -67,9 +76,28 @@ WORDS = [
     'pw = |pairwise|',
     '"password": "|required|",',
     'token: |incorrect|',
+    '"api_key": "|[redacted]|",',
+    'password: |**********|',
+    "credentials: '|same-origin|',",
+    'https://example.org/issues?q=|is%3Aopen+label%3A%22good+first+issue%22|',
     'DATABASE_URL=postgres://postgres:|postgres|@db:5432/app',
+    'http://minioadmin:|minioadmin|@s3:9000',
     'Bearer |authentication| is used here.',
     'After each bearer |request.| Then',
+    # The first word of the next line.
+    'scheme: bearer\n|bearerFormat|: JWT',
+    'token_type: bearer\n|expires_in|: 3600',
+    'scheme: bearer\n|internationalization|: true',
+    'auth = Bearer\n|response| = requests.get(url)',
+    "KeyError: '|revenue_2024|'",
+    'raise TokenError("|invalid_request_2|")',
+    'TokenExpiredError: |orchid-lantern-77|',
+    'tokenCount: |orchidsInAll|,',
+    'secretName: |web-tls-01|',
+    'user.passwordField.text = |password|',
+    'sh -c "echo \'passphrase: |passphrase|\\n\'"',
+    'jq --sort-keys |data/2024.json|',
+    'sort_key = "|customer-%s|"',
 ]
 # The same shapes, and still a credential.
 CREDENTIALS = [
@@ -109,13 +137,14 @@ CREDENTIALS = [
     "password = '|LANTERN_KEY|'",
     'client_secret=|GoldenLantern|',
     'token_2 = "|sunshine-cake|"',
-    'value: |OrchidLantern77Maple|',
+    '- name: DB_PASSWORD\n  value: |OrchidLantern77Maple|',
     'postgres://app:|password1|@localhost/db',
     "cache_key = '|xK9mQ2vLp7RtZ8wq|'",
     'stripe_key: |sKdWxoTbqRnZ|',
     'stripe_key: |OAKUEBOlimeta|',
     'stripe_key: |tKqgJdhciRho|',
     'stripe_key: |qzvwplmnbtrd|',
+    'stripe_key: |zowerkmbtula|',
     'stripe_key: |qzvwplmnbtrdxkwq|',
     'stripe_key: |qzv!wplm@nbt|',
     'dsn: |OrchidLantern48151623|',
@@ -125,13 +154,37 @@ CREDENTIALS = [
     'repository: |Xk29fJ2LqP0aZ8mN|',
     'wifi_key: |miGieph8|',
     'totp_key: |QMHV-CBEQ-KSUO-G3IY|',
+    '"2fa_secret": "|QMHVCBEQKSUOG3IY|"',
+    'AZURE_DEVOPS_PAT: |q7kz3mvn2xw8trp4lbd6|',
+    'airtable_token: |patQ7kz3mVn2xW8t.0f3a9c1e7b5d2f8a|',
+    f'wallet_key: |{RECOVERY_PHRASE.replace("-", ".")}|',
     'gmail_key: |pybh-nlsc-gsly-amfa|',
     'gmail_key: |zowekurmabytelin|',
     'product_key: |SULC-MBLW-SNFH-CBDE-M|',
     'device_key: |RK-SULC-MBLW-SNFH|',
     f'wallet_key: |{RECOVERY_PHRASE}|',
     'Authorization: Bearer |request-4f9a8b7c21|',
+    'curl -H "Authorization: |q7kz3mvn2xw8trp4lbd6|" https://example.org',
     'Authorization:\n    "Basic |YXBwOmxhbnRlcm4tb3JjaGlk|"',
+    'Authorization: Bearer\n  |q7kz3mvn2xw8trp4lbd6|',  # a terminal has put it on the next line
+    'REDIS_URL=redis://:|q7kz3mvn2xw8trp4lbd6|@redis:6379/0',
+    'DB_PASSWORD=|**a(b12cd|',
+    'password: |(orchid[lantern(|',
+    'password: |!!{orchid-lantern|',
+    'token = |orchid.lantern\\|',
+    'auth_01: |orchid-lantern|',
+    'auth01: |orchid-lantern|',
+    "curl -b 'session=|q7kz3mvn2xw8trp4lbd6|' https://example.org",
+    'Cookie: user_info=|q7kz3mvn2xw8trp4lbd6|',
+    '{"stripe_key":"|7f3a9b1c-11ef-4a2b-9c3d-0f1e2d3c4b5a|","n":1}',
+    'cache_key: |7f3a9b1c-11ef-4a2b-9c3d-0f1e2d3c4b5a|',
+    'auth_0: |orchid-lantern-77|',
+    'mail_password: |your-lantern|',
+    'mail_password: |yourcompass|',
+    'PETCLINIC_PASSWORD=|petclinic|',
+    'api_key_error: |orchid-lantern-77|',
+    'run --token |orchid_2024/01/aB3xK9mQ|',
+    '--disk-key |471108-151234-567890-112358|',
 ]
 
 
@@ -158,6 +211,12 @@ def test_what_may_be_a_credential_is_found_though_it_looks_like_code_or_words(li
         'password: "|MY_SECRET_PASSWORD|"',
         'password: |dev_secret|',
         'client_secret: |SecretKey|',
+        # The published password of an image.
+        'POSTGRES_PASSWORD: |postgres|',
+        'MINIO_ROOT_PASSWORD=|minioadmin|',
+        'ORCHID_API_KEY=|your_orchid_api_key_here|',
+        'JWT_SECRET: "|your-super-secret-jwt-key|"',
+        '- **Password:** `|your-password-here|`',
         # Words under a name that says nothing of a secret, or only key: keys are not made of words.
         'STRIPE_KEY: |cedar-maple-staple-orchid|',
         'dsn: |OrchidLanternMaple63|',
@@ -178,9 +237,9 @@ def test_a_value_that_could_be_a_weak_credential_stays_readable_by_decision(line
 @pytest.mark.parametrize(
     'name',
     'db_pw PW dbPw DB_PW_PROD app.pw passcode doorPasscode PASS_PHRASE pass_admin client_secret_web'
-    ' WEBHOOK_SECRET_V2 secrets auth_token_prod recovery_key preSharedKey API_KEYS passwort'
-    ' kennwort clave contraseña mot-de-passe motDePasse miClave parola senha wachtwoord hasło heslo'
-    ' passord lösenord adgangskode salasana'.split(),
+    ' clientSecretWeb secretKeyBase WEBHOOK_SECRET_V2 secrets auth_token_prod recovery_key'
+    ' preSharedKey API_KEYS passwort kennwort clave contraseña mot-de-passe motDePasse miClave'
+    ' parola senha wachtwoord hasło heslo passord lösenord adgangskode salasana'.split(),
 )
 def test_under_a_name_for_a_secret_words_are_a_credential(name: str) -> None:
     assert _found(f'{name}: |orchid-lantern|') and _found(f'{name}: |orchid-lantern-77|')
@@ -194,10 +253,58 @@ def test_under_a_name_that_only_has_a_word_for_one_they_are_words(name: str) -> 
 
 
 @pytest.mark.parametrize(
-    'name', 'pwa pwm pwa_mode gpw pwned passcodes author enclave EXCLAVE resenha mdp hasGo'.split()
+    'name',
+    'pwa pwm pwa_mode gpw pwned passcodes author enclave EXCLAVE resenha mdp hasGo auth0 AUTH0_ID'
+    ' KeyError'.split(),
 )
 def test_a_name_that_only_looks_like_one_says_nothing(name: str) -> None:
     assert not _found(f'{name}: |orchid-lantern|') and not _found(f'{name}: |orchid-lantern-77|')
+
+
+@pytest.mark.parametrize('name', 'token_type_hint oauth_token_setter auth_host tokens key'.split())
+def test_in_the_middle_of_a_line_the_word_for_a_secret_is_the_last_in_its_name(name: str) -> None:
+    for (
+        words
+    ) in 'orchid-lantern orchid-lantern-77 orchid2-lantern user:42:profile 104857600'.split():
+        assert not _found(f'open({name}="|{words}|")')
+    assert _found(f'open({name}="|q7kz3mvn2xw8trp4lbd6|")')
+
+
+@pytest.mark.parametrize(
+    'name', 'token AuthToken_2 SecretString secret_value db_password_prod'.split()
+)
+def test_there_too_words_are_a_credential_under_a_name_for_one(name: str) -> None:
+    assert secret_values([f'open({name}="orchid-lantern")'])
+
+
+@pytest.mark.parametrize('name', ['AZURE_STORAGE_KEY', 'samlTestPrimaryKey', 'COOKIE_HASH_KEY'])
+@pytest.mark.parametrize(
+    'form',
+    [
+        'environment:\n  - {}=|{}|',
+        '+{}=|{}|',
+        'docker run -e {}=|{}| app',
+        'const {} = "|{}|";',
+        '.env:7:{}=|{}|',
+    ],
+)
+def test_under_a_key_of_data_only_an_id_is_none(name: str, form: str) -> None:
+    for strong in (
+        'Xk9mQ2vLp7RtZ8wqB4nTs6Yc1==',
+        'MIIEowIBAAKCAQEAq7kz3mvn2xw8trp4',
+        '9f2c4e7a1b3d5f60',
+    ):
+        assert _found(form.format(name, strong))
+    assert not _found(form.format(name, 'user:7f3a9b1c-11ef-4a2b-9c3d-0f1e2d3c4b5a'))
+
+
+def test_a_private_key_ends_at_the_first_end_after_it() -> None:
+    begin, end = '-----BEGIN RSA PRIVATE KEY-----', '-----END RSA PRIVATE KEY-----'
+    cut, whole = 'MIIEowIBAAKCAQEAorchid\nlantern', 'MIIEowIBAAKCAQEAmaple\ncedar'
+    text = f'$ head -3 old.pem\n{begin}\n{cut}\n$ cat new.pem\n{begin}\n{whole}\n{end}\n$ ls'
+    (found,) = secret_values([text])
+    assert found.startswith(f'{begin}\n{cut}') and found.endswith(f'{whole}\n{end}')
+    assert secret_values([text.replace(end, '')]) == set()
 
 
 LONG_LINES = """
@@ -207,6 +314,11 @@ for value in ('a' * many, 'ab-' * many, 'KeyAuth' * many, 'f' + '(' * many + ')'
     secret_values([f'cache_key: {value}!', f'token = {value}', f'auth: {value}', f'x: A1{value}'])
 for name in ('token_' * many, 'KeyAuth' * many):
     secret_values([f'{name}type: orchidlantern'])
+secret_values(['eyJaaaaaaaaaaaa-' * many, '\u00f1eyJaaaaaaaaaaaa' * many])
+secret_values([ '-----BEGIN PRIVATE KEY-----\\n' * many])
+secret_values(['token: ' + '\\\\' * many + '!', 'token: ' + '\\\\n' * many + '!', 'bearer ' * many])
+secret_values(['token: your' + 'key' * many + '!', 'token: your' + '-key' * many + '!'])
+secret_values(['authorization: ' + 'a' * many, 'bearer' + '\\n' * many, 'a://' * many])
 print('read')
 """
 

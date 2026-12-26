@@ -620,7 +620,12 @@ def _preflight() -> None:
         start_new_session=True,
     )
     if probe.returncode != 0:
-        error = probe.stderr.decode('utf-8', 'replace')
+        error = probe.stderr.decode('utf-8', 'replace').rstrip()
+        if probe.returncode == 127 and _isolation()['kind'] == 'bwrap':
+            error += (
+                '. The local sandbox does not have the Python that runs DeepGym at that path. '
+                'Install DeepGym in an environment that `/usr/bin/python3 -m venv` makes'
+            )
         raise OSError(f'the isolation launcher exited {probe.returncode}: {error}')
     _preflight_passed = True
 

@@ -29,7 +29,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -38,6 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from deepgym.bwrap_help import BWRAP_PROBE, bwrap_help
 from deepgym.exceptions import SandboxError
+from deepgym.folder_links import links_to
 from deepgym.models import Environment
 from deepgym.verifier_template import prepare_verifier
 
@@ -354,6 +355,21 @@ def _warn_secrets_readable_on_macos() -> None:
         )
 
 
+def _python_links(shown: Sequence[str]) -> list[str]:
+    """The links on the way to this Python that lie in none of the *shown* paths, such as uv's
+    link of a minor version, which the python of an environment from uv leads through. bwrap
+    makes each one again as a link alone, so what lies beside it stays hidden. Each is named
+    once, as bwrap before 0.9 refuses a link that is there: the way passes one twice where the
+    home folder is a link, as uv's own links hold whole paths. A link that a shown path goes
+    through, such as a /nix above /nix/store, is left out: bwrap makes a folder there."""
+    way = dict.fromkeys(links_to(Path(sandbox_python())))
+    return [
+        str(link)
+        for link in way
+        if not any(link.is_relative_to(path) or Path(path).is_relative_to(link) for path in shown)
+    ]
+
+
 def local_isolation(expose: list[str]) -> dict:
     """Isolation spec for a local run: what its solution may read.
 
@@ -381,10 +397,13 @@ def local_isolation(expose: list[str]) -> dict:
     system = _SYSTEM_READ['darwin' if kind == 'macos' else 'linux']
     pythons = {os.path.realpath(p) for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)}
     hidden = [path for path in _SYSTEM_HIDE if os.path.exists(path)]
+    # Unresolved: bwrap recreates a symlinked tree (/bin -> usr/bin) as the link.
+    read = [path for path in system if os.path.lexists(path)] + sorted(pythons)
+    if kind == 'bwrap':
+        read += _python_links(read)
     return {
         'kind': kind,
-        # Unresolved: bwrap recreates a symlinked tree (/bin -> usr/bin) as the link.
-        'read': [path for path in system if os.path.lexists(path)] + sorted(pythons) + expose,
+        'read': read + expose,
         'hide': [*_deepgym_packages(), *hidden],
     }
 

@@ -22,6 +22,7 @@ from deepgym.cli_codex_login import codex_home
 from deepgym.factory.builder_credentials import TRUST
 from deepgym.factory.builder_path import programs
 from deepgym.factory.builder_system import selected_tools
+from deepgym.folder_links import links_to
 from deepgym.judge import sandbox_python
 
 # Where a home folder keeps logins and keys. Each stays denied inside a readable path too, as
@@ -64,8 +65,6 @@ SECRETS = (
     '.boto',
     '.s3cfg',
 )
-# The most links Linux follows in one path (macOS follows 32): a link loop stops there.
-_MAX_LINKS = 40
 # The folder on macOS that every user may write in.
 _SHARED = Path('/Users/Shared')
 # What uv keeps in its folder of Pythons besides the Pythons (uv 0.11.9).
@@ -211,23 +210,9 @@ def _installed(paths: Iterable[Path]) -> Iterator[Path]:
 
 
 def _links(path: Path) -> Iterator[Path]:
-    """Each link met on the way to *path*, an absolute path, where it is met: in a folder whose
-    own links are followed. A link at the top, as /tmp is, is the system's and left out."""
-    folder, parts, hops = Path(path.anchor), list(path.parts[1:]), 0
-    while parts and hops < _MAX_LINKS:
-        name = parts.pop(0)
-        entry = folder / name
-        if name == '..':
-            folder = folder.parent
-        elif entry.is_symlink():
-            hops += 1
-            if folder != folder.parent:
-                yield entry
-            target = Path(os.readlink(entry))
-            folder = Path(target.anchor) if target.is_absolute() else folder
-            parts[:0] = target.parts[1:] if target.is_absolute() else target.parts
-        elif name != '.':
-            folder = entry
+    """Each link on the way to *path*, an absolute path. A link at the top, as /tmp is, is the
+    system's and left out."""
+    return (link for link in links_to(path) if link.parent != link.parent.parent)
 
 
 def _keg(path: Path) -> Path | None:

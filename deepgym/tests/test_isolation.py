@@ -21,6 +21,7 @@ import pytest
 
 from deepgym import DeepGym, load_environment
 from deepgym.exceptions import SandboxError
+from deepgym.folder_links import links_to
 from deepgym.judge import local_isolation_kind, sandbox_isolation
 from deepgym.models import Environment
 from deepgym.verifier_template import guard_crashes
@@ -1573,6 +1574,165 @@ def test_a_python_alias_outside_the_installation_goes_by_its_target(
     monkeypatch.setattr(sys, 'executable', str(alias))
 
     assert deepgym.judge.sandbox_python() == os.path.realpath(sys.executable)
+
+
+def _run_from(venv: Path, base: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Show this process as one in the environment *venv*, made with the installation *base*."""
+    monkeypatch.setattr(sys, 'executable', str(venv / 'bin/python3'))
+    for name, folder in (('prefix', venv), ('exec_prefix', venv), ('base_prefix', base)):
+        monkeypatch.setattr(sys, name, str(folder))
+
+
+def _uv_environment(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Show this process as one in an environment that uv made: its python leads through uv's
+    link of the minor version to the installation, here the one that runs the tests. Return the
+    folder of that link, which holds other things too."""
+    pythons = root / 'uv' / 'python'
+    (pythons / 'cpython-3.9').mkdir(parents=True)
+    (pythons / 'notes.txt').write_text('CANARY')
+    minor, base = pythons / 'cpython-3', Path(os.path.realpath(sys.base_prefix))
+    minor.symlink_to(base)
+    venv, installed = root / 'venv', Path(os.path.realpath(sys.executable))
+    (venv / 'bin').mkdir(parents=True)
+    (venv / 'pyvenv.cfg').write_text(f'home = {minor}/bin\n')
+    (venv / 'bin/python3').symlink_to(minor / installed.relative_to(base))
+    _run_from(venv, minor, monkeypatch)
+    return pythons
+
+
+def test_a_local_sandbox_gets_the_link_of_uvs_python_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The python of an environment from uv leads nowhere without that link. It comes as a
+    link: no folder is mounted for it. macOS hides what files hold, never where a link leads."""
+    import deepgym.judge
+    from deepgym import solution_runtime
+
+    pythons = _uv_environment(tmp_path.resolve(), monkeypatch)
+    read = {}
+    for kind in ('bwrap', 'macos'):
+        monkeypatch.setattr(deepgym.judge, 'local_isolation_kind', lambda kind=kind: kind)
+        spec = deepgym.judge.local_isolation([]) | {'hide': []}  # Else it writes a module here.
+        monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps(spec))
+        read[kind] = [path for path in spec['read'] if Path(path).is_relative_to(pythons)]
+        if kind == 'bwrap':
+            argv = solution_runtime._launch_argv(['true'], str(tmp_path / 'work'))
+
+    link = str(pythons / 'cpython-3')
+    assert read == {'bwrap': [link], 'macos': []}
+    assert [argv[i - 2 : i] for i, arg in enumerate(argv) if arg == link] == [
+        ['--symlink', os.readlink(link)]
+    ]
+
+
+def test_a_link_that_the_way_to_python_passes_twice_is_made_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A home folder that is a link: the environment's python leads through it to uv's link of
+    the minor version, and that one, with a whole path, through it again."""
+    import deepgym.judge
+
+    root = tmp_path.resolve()
+    real, home, version = root / 'data', root / 'home', 'python/cpython-3.12.1'
+    (real / version / 'bin').mkdir(parents=True)
+    (real / version / 'bin/python3').touch()
+    home.symlink_to(real)
+    (real / 'python/cpython-3.12').symlink_to(home / version)
+    (real / 'venv/bin').mkdir(parents=True)
+    (real / 'venv/bin/python3').symlink_to(home / 'python/cpython-3.12/bin/python3')
+    monkeypatch.setattr(deepgym.judge, 'local_isolation_kind', lambda: 'bwrap')
+    _run_from(home / 'venv', home / 'python/cpython-3.12', monkeypatch)
+
+    read = deepgym.judge.local_isolation([])['read']
+
+    ours = [path for path in read if Path(path).is_relative_to(root)]
+    folders = [str(real / version), str(real / 'venv')]
+    assert ours == [*folders, str(home), str(real / 'python/cpython-3.12')]
+
+
+def test_a_link_that_a_shown_folder_goes_through_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Python of Nix where /nix is a link. To show /nix/store, bwrap makes the folder /nix,
+    and it then refuses to make a link there."""
+    import deepgym.judge
+
+    root = tmp_path.resolve()
+    installed, venv = root / 'data/store/python', root / 'venv'
+    (installed / 'bin').mkdir(parents=True)
+    (installed / 'bin/python3').touch()
+    (root / 'nix').symlink_to('data')
+    store = root / 'nix/store'
+    (venv / 'bin').mkdir(parents=True)
+    (venv / 'bin/python3').symlink_to(store / 'python/bin/python3')
+    monkeypatch.setattr(deepgym.judge, 'local_isolation_kind', lambda: 'bwrap')
+    monkeypatch.setitem(deepgym.judge._SYSTEM_READ, 'linux', (str(store),))
+    _run_from(venv, store / 'python', monkeypatch)
+
+    read = deepgym.judge.local_isolation([])['read']
+
+    assert read == [str(store), str(installed), str(venv)]
+
+
+def test_a_link_that_climbs_out_of_its_folder_leads_to_the_next(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    (root / 'venv/bin').mkdir(parents=True)
+    (root / 'venv/bin/python3').symlink_to('../current')
+    (root / 'venv/current').symlink_to('bin/python3.12')
+
+    assert list(links_to(root / 'venv/bin/python3')) == [
+        root / 'venv/bin/python3',
+        root / 'venv/current',
+    ]
+
+
+@pytest.mark.skipif(local_isolation_kind() != 'bwrap', reason='no bwrap on this machine')
+def test_a_python_from_uv_starts_in_bwrap_and_sees_nothing_beside_its_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import deepgym.judge
+    from deepgym import solution_runtime
+
+    pythons = _uv_environment(tmp_path.resolve(), monkeypatch)
+    work = tmp_path / 'work'
+    work.mkdir()
+    spec = deepgym.judge.local_isolation([]) | {'hide': []}
+    monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps(spec))
+    look = (
+        'import json, os, sys\n'
+        f'print(json.dumps([sys.prefix, os.listdir({str(pythons)!r})]))\n'
+        f'open({str(pythons / "notes.txt")!r})\n'
+    )
+    command = [deepgym.judge.sandbox_python(), '-I', '-c', look]
+
+    done = subprocess.run(
+        solution_runtime._launch_argv(command, str(work)), capture_output=True, text=True
+    )
+
+    assert done.stdout, done.stderr
+    assert json.loads(done.stdout) == [str(tmp_path.resolve() / 'venv'), ['cpython-3']]
+    assert done.stderr.splitlines()[-1].startswith('FileNotFoundError')
+
+
+def test_a_local_sandbox_without_its_python_says_what_to_do(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deepgym import solution_runtime
+
+    missing = subprocess.CompletedProcess([], 127, b'', b"env: '/x/python': No such file\n")
+    monkeypatch.setattr(subprocess, 'run', lambda *args, **kwargs: missing)
+    said = {}
+    for kind in ('bwrap', 'user'):
+        spec = {'kind': kind, 'read': [], 'hide': [], 'prefix': []}
+        monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps(spec))
+        with pytest.raises(OSError) as raised:
+            solution_runtime._preflight()
+        said[kind] = str(raised.value)
+
+    launcher = "the isolation launcher exited 127: env: '/x/python': No such file"
+    assert said['user'] == launcher  # A provider's sandbox has a Python of its own.
+    assert said['bwrap'].startswith(f'{launcher}. The local sandbox does not have the Python')
+    assert said['bwrap'].endswith('in an environment that `/usr/bin/python3 -m venv` makes')
 
 
 @needs_sandbox

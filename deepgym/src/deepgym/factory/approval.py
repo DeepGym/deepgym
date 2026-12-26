@@ -20,6 +20,7 @@ import stat
 import tempfile
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -29,7 +30,9 @@ from deepgym import __version__
 from deepgym.exceptions import DeepGymError
 from deepgym.file_writing import write_atomically
 from deepgym.json_reading import read_json
+from deepgym.json_walk import map_json
 from deepgym.judge import local_runs_root
+from deepgym.qa.local_paths import folders_of_this_run, without_local_paths
 from deepgym.qa.report import (
     DIFFICULTY_CHECK,
     MUTANTS_CHECK,
@@ -245,15 +248,18 @@ def approve(
     if content_hashes(env_dir) != hashes:
         raise DeepGymError(f'files in {env_dir} differ from what QA tested; run QA again')
     path = env_dir / APPROVAL_FILE
+    # An approval is shared, so the folders of this computer are taken out of its texts. The report
+    # saved under ~/.deepgym/qa keeps them.
+    hide = partial(without_local_paths, folders=folders_of_this_run(env_dir))
+    shared = report.model_copy(update={'folder': None}).model_dump(mode='json')
     approval = Approval(
         environment=report.environment,
         approved_by=by,
         approved_at=datetime.now(timezone.utc),
         deepgym_version=__version__,
         hashes=hashes,
-        # An approval is shared, so it never holds the local path a saved report carries.
-        report=report.model_copy(update={'folder': None}),
-        lint=LintRecord(warnings=list(lint)),
+        report=QAReport.model_validate(map_json(shared, lambda text, _: hide(text))),
+        lint=LintRecord(warnings=[hide(warning) for warning in lint]),
     )
     try:
         write_atomically(path, approval.model_dump_json(indent=2) + '\n', exclusive=True)

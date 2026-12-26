@@ -200,16 +200,9 @@ def first_line(said: str) -> str:
     return next(iter(said.strip().splitlines()), '')
 
 
-_QUOTED_PATH = re.compile(r"""(['"])~?/[^'"]*\1""")
-_PATH = re.compile(r"""(?<![\w.~/])~?/[\w.][^\s'"`,;:()<>\[\]]*""")
-
-
 def error_line(said: str) -> str:
-    """What an error *said* in its last line, as a traceback ends with the error itself. Each path
-    in it becomes ``...``: a passing report goes into an approval, which people share, and a path
-    names their folders."""
-    last = next(reversed(said.strip().splitlines()), '')
-    return _PATH.sub('...', _QUOTED_PATH.sub(r'\1...\1', last))
+    """What an error *said* in its last line, as a traceback ends with the error itself."""
+    return next(reversed(said.strip().splitlines()), '')
 
 
 def short_why(result: RunResult) -> str:

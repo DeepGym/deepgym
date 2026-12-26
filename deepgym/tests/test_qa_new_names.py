@@ -2,6 +2,7 @@
 the fix is written, and the task does not say so. Any other crash is the code's own."""
 
 import json
+import re
 import time
 import traceback
 from collections.abc import Callable
@@ -13,6 +14,7 @@ import pytest
 from deepgym.factory.scaffold import KINDS, scaffold
 from deepgym.models import CaseResult, RunResult
 from deepgym.qa.evidence import error_line
+from deepgym.qa.local_paths import without_local_paths
 from deepgym.qa.new_names import asks_for, names_of_the_fix, unnamed_names
 from deepgym.registry import load_environment_dir
 from tests.test_qa_unfixed_crashes import _CONTROLS, _controls, _gate_controls, _gym
@@ -396,11 +398,14 @@ def verify(solution_path, test_cases_path=None):
 """
 
 
-def test_no_path_of_a_traceback_reaches_a_passing_line(tmp_path: Path) -> None:
-    """The line goes into approval.json, which people share."""
+def test_a_passing_line_has_the_error_of_a_traceback_and_an_approval_not_its_path(
+    tmp_path: Path,
+) -> None:
     controls = _controls(tmp_path, 'round(float(amount) * 100)', _REPORTS_THE_TRACEBACK)
-    assert controls.passed and 'verifier.py' not in controls.details, controls.details
-    assert "first 'case_2' (OSError: cannot read ...)" in controls.details
+    assert controls.passed and 'Traceback' not in controls.details, controls.details
+    assert re.search(r"first 'case_2' \(OSError: cannot read /\S+/verifier\.py\)", controls.details)
+    shared = without_local_paths(controls.details)
+    assert "first 'case_2' (OSError: cannot read ...)" in shared
 
 
 def test_a_pass_shows_the_error_it_rests_on(tmp_path: Path) -> None:
@@ -414,18 +419,12 @@ def test_a_pass_shows_the_error_it_rests_on(tmp_path: Path) -> None:
         ) in controls.details
 
 
-def test_the_error_in_a_report_is_its_last_line_without_paths(tmp_path: Path) -> None:
-    """A passing report goes into approval.json, which people share."""
+def test_the_error_in_a_report_is_its_last_line(tmp_path: Path) -> None:
     missing = tmp_path / 'a folder' / 'rates.json'
     try:
         missing.read_text()
     except OSError:
         whole = traceback.format_exc()
-    assert str(tmp_path) in whole and str(Path(__file__).parent) in whole
-    said = "FileNotFoundError: [Errno 2] No such file or directory: '...'"
+    assert str(Path(__file__).parent) in whole
+    said = f"FileNotFoundError: [Errno 2] No such file or directory: '{missing}'"
     assert error_line(whole) == said
-    assert error_line('cannot open ~/rates.json, nor /home/jane/rates.json: gone') == (
-        'cannot open ..., nor ...: gone'
-    )
-    for no_path in ("no / for 'str' and 'int'", "no //: for 'str'", '1/2 of the rows and/or none'):
-        assert error_line(no_path) == no_path

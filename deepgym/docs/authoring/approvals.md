@@ -35,8 +35,12 @@ tested. The folder must be self-contained: no symlinks, and no support files out
 
 ## What it holds
 
-- The full QA report, including the QA rules version that produced it. It never names
-  the folder on your machine: only the report saved under `~/.deepgym/qa/` does.
+- The full QA report, including the QA rules version that produced it. Where a check quotes
+  a folder of your computer, such as a grader that prints its own path, the approval has
+  `...` in its place, and files of the gym, such as `repo/x.py`, stay. Only the report saved
+  under `~/.deepgym/qa/` keeps the paths. That works for the common spellings: a path in
+  another place than your gym, written without quotes and with a blank in a folder's name,
+  loses only its start. Look at the file before you share it.
 - A sha256 and the permission bits of every file in the folder, and the permission bits
   of every directory, hidden ones too, so even a `.DS_Store` Finder adds makes it stale.
   `approval.json` itself and the folder's top-level `.git` are left out.

@@ -15,6 +15,7 @@ import importlib
 import importlib.util
 import inspect
 import os
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -108,14 +109,23 @@ def test_the_installed_sdk_has_what_deepgym_imports(module: str) -> None:
 
 
 def _parameters(function: object) -> set[str]:
-    """Return *function*'s parameter names without evaluating its annotations: Python 3.14
-    evaluates them for a signature, and modal 1.7.0's raise a TypeError there."""
+    """Return *function*'s parameter names, with the keys of the TypedDict that its ``**opts`` are
+    declared as, without evaluating its annotations: Python 3.14 evaluates them for a signature,
+    and modal 1.7.0's raise a TypeError there."""
     if sys.version_info >= (3, 14):
         import annotationlib
 
         unevaluated = annotationlib.Format.STRING
-        return set(inspect.signature(function, annotation_format=unevaluated).parameters)
-    return set(inspect.signature(function).parameters)
+        parameters = inspect.signature(function, annotation_format=unevaluated).parameters
+    else:
+        parameters = inspect.signature(function).parameters
+    names = set(parameters)
+    for parameter in parameters.values():
+        declared = re.search(r'Unpack\[(?:[\w.]+\.)?(\w+)\]', str(parameter.annotation))
+        if parameter.kind is parameter.VAR_KEYWORD and declared:
+            options = getattr(sys.modules[function.__module__], declared[1])
+            names |= options.__required_keys__ | options.__optional_keys__
+    return names
 
 
 @pytest.mark.parametrize('provider', ['e2b', 'modal'])

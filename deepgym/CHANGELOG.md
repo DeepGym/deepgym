@@ -2,6 +2,104 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.19 (2026-12-26)
+
+- A gym made from a bug fix can pass `deepgym build` and `deepgym qa --mutants` on macOS and Linux without Docker, also when the bug is a crash.
+- `deepgym build` works almost without asking you, and says before it starts what it lacks.
+- Right answers no longer count as wrong on Linux when the folder for temporary files leads through a link, behind the OpenRLHF endpoint when E2B is slow, or in two of the bundled gyms, which asked for more than their tasks say.
+
+**Upgrading from 0.8.18.** Your approvals stay valid: the QA rules version stays 9. What you may have to do:
+
+1. **Look at your files,** if you ran `deepgym build` on a source that you do not trust, in one of these two ways:
+   - **With Claude Code on Linux, in a version from 0.8.7 to 0.8.18.** Look for folders that you do not know in your home folder, also in `~/.config` and `~/.local`. If you approved commands in a terminal, check the start files of your shell too, such as `~/.bashrc`, and replace keys that lay in ordinary files such as `.env`.
+     - The commands of such a build were not confined as the guide says. In a terminal, a command that you approved could read and change the files of your user, all but the logins that [the guide names](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/build-with-an-agent.md#what-commands-can-read), such as `~/.ssh` and `~/.aws`.
+     - A headless build ran only a short list of commands. In our tests they read none of your files, but they could make new folders anywhere in your home folder, with DeepGym's own example in them or, if the source was a URL, a copy of any repository on that host.
+     - The key of the build stayed hidden, and no host but the source's could be reached. macOS is not affected.
+   - **With `--agent codex` on macOS or Linux, in a version up to 0.8.18, with Codex 0.180.0,** which came out on December 23. Codex's own record of a build names every edit. This command lists the edits of all your builds, and says nothing if there are none:
+
+     ```sh
+     grep -rhs '"type":"FileChange"' ~/.deepgym/builds/ --include='rollout-*.jsonl' | grep '"status":"completed"' | grep -oE '"/[^"]+":\{"type":"(add|update|delete)"|"move_path":"[^"]+"' | sort -u
+     ```
+
+     Every path should lie in the workspace of a build, which `~/.deepgym/builds/<id>.json` names as `workspace`. Look at each file that lies elsewhere. If you set `DEEPGYM_BUILDS_DIR`, name that folder in place of `~/.deepgym/builds/`, also with the slash at its end. DeepGym before 0.8.7 left the record in `~/.codex/sessions`.
+     - An edit of the agent outside the workspace could go through without asking you: a new file, one in place of yours, or one moved out of the workspace.
+     - It could not read your files, and its commands stayed in the sandbox. Codex 0.177.4 to 0.179.0 did not do that.
+2. **Score again,** where a right answer got a 0:
+   - On Linux, multi-turn gyms in local mode, with a version up to 0.8.18, if the folder for temporary files leads through a link: a `/tmp` that is one, or a `TMPDIR` on a cluster's disk. macOS, sandbox providers and gyms with one answer are not affected.
+   - On Linux, local runs with 0.4.1 or 0.4.2 in an environment that `uv` made.
+   - Behind the OpenRLHF endpoint, with 0.8.18 and E2B, when a sandbox came late. For each run that was not graded in time the log of your server has the line `OpenRLHF: no verdict (deadline_exceeded); rewarded 0.0`.
+   - In the bundled gyms `range_equality` and `distinct_permutations`, where some right answers got 0.96 or 0 (see Fixed).
+3. **Replace a credential,** if you shared a recorded run that shows it. Versions up to 0.8.18 left some readable: a password of 8 characters with a comma, a plus, a quote or a backslash in it, and a token or an address with a password right after the sign of a diff, as in `+postgres://app:...@db`, or right after a colour code. Runs recorded before stay as they are. A password with a quote in it, or in JSON one with a backslash, can stay readable in 0.8.19 too, so look at a run before you share it.
+4. **Look at an `approval.json` that you shared.** If it names a folder of your computer, delete it and approve the gym again. Look at the new file, too, before you share it.
+5. **Rename a control,** if a gym of yours already has one named `controls/must_fail/before_fix.py` and pays it part of the credit. `deepgym qa` asks for zero under that name now, and fails the gym.
+
+Good to know:
+
+- On Linux, local runs give a verdict now with DeepGym from `uv venv` or `uv tool install`. They ended without one ("the isolation launcher exited 127"), unless uv had downloaded the Python for that very environment.
+- If a script of yours starts `deepgym build`: without Docker running and without `--mode`, it now ends at once with exit code 2 and names the other modes. It also exits with 2 when the agent's CLI is missing or signed out, where it was 1. `--mode local` without `--unsafe-local-qa` exits with 64, where it was 1.
+- A build with Claude Code, in a terminal or headless, needs release 2.1.352 or a later 2.x. With an older one it ends at once and says how to update.
+
+What looks different:
+
+- `deepgym build` says before it starts what it lacks, asks you almost nothing on the way, and ends with the verdict and the command that comes next.
+- A gym whose reference is a patch passes or fails `deepgym qa --mutants` on macOS and Linux without Docker. It was always inconclusive there. For a gym that others will train on or buy, take `--mode docker`, `modal` or `e2b`: a pass in local mode proves less.
+- An approval made without `--mutants` says that the mutation check did not run. That holds for the approvals you have, too.
+- Where no local sandbox works, as on Linux without `bwrap`, `deepgym qa` and `deepgym check` say so once, with the way out, and run nothing. An earlier report in which a check passed or failed stays. `deepgym build --mode local` does not start there, and exits with 2.
+- Programs that read your traces need no upgrade: 0.8.19 still writes trace schema 1.7, with no new `error_type`.
+
+### Added
+
+- A gym whose reference is a patch can mark a broken version that behaves like the reference, in `equivalent_mutants.json` beside its verifier, as other gyms can. `deepgym qa --mutants` names each version that got through with its id, counts a marked one neither way, and lists it with its reason. A mark does not hold there if a case shows another result for the version than for the reference, or if its cases cannot be compared, as when it crashes in one. Before, one version that behaves like the reference kept such a gym from passing.
+- For every gym, `deepgym qa --mutants` says in which file to mark such a version, and names the marked versions for which a case shows another result than for the reference.
+
+### Changed
+
+- In a terminal, Claude Code runs the commands of `deepgym build` without asking. They run in the build's sandbox: they read only the workspace, the source and the programs they run on, write only in the workspace, and reach no host but the source's. A command that asks to leave the sandbox runs inside it. Headless builds keep their list of commands.
+- In a terminal, `deepgym build` waits for Enter before it starts Claude Code, so that you can read what comes. Ctrl-C there leaves no folder behind.
+- A function or script gym that is built from a Git repository has to ship the code before the fix, as `controls/must_fail/before_fix.py`, or a comment there that says why there is none. Without the file the gate is inconclusive.
+- `deepgym qa` grades that file too, in every gym with a `reference_solution.py`. The code before a fix has to earn zero, where other `must_fail` controls may earn part of the credit. If it ends in an error in every case, the gym is inconclusive.
+- `deepgym build` ends with two lines: the verdict with its reason, and the command that comes next. If the agent left no gym, it says so, and a headless build repeats what the agent said last. When it ends, and on the page of a build in the DeepGym UI, it asks you to read the reasons in `equivalent_mutants.json` too before you approve a gym. It named only `verifier.py`.
+- `deepgym check` in a build points the agent to `deepgym qa`, which runs every check there.
+- A build with Claude Code needs release 2.1.352 or a later 2.x. An older one is refused with the way to update it.
+- The mutation check says in which mode its broken versions ran, in the QA report and in `approval.json`. It lists each marked version on a line of its own, after "4 more are marked as behaving like the reference, so they don't count". An id that is given twice in `equivalent_mutants.json` fails the check. Before, the last reason counted.
+- Where `deepgym check` suggests the command that approves a gym, it says when to add `--mutants`.
+- On a Linux machine where no local sandbox works, DeepGym says why: `bwrap` is not installed, or it is installed and AppArmor stops it, as on Ubuntu 24.04. It names the way out for each. Before, it said to install `bubblewrap` in both cases.
+- When E2B cannot start the grader of a Harbor run that boots from the agent's snapshot (`504: Failed to place sandbox`), DeepGym asks again for up to 10 minutes. Before, the run ended with no verdict at once.
+
+### Fixed
+
+- The README's Quickstart runs as pasted, and no command in the README or the docs has a comment behind it any more. In zsh, the shell of a Mac, the Quickstart failed at its first command, because zsh takes a comment behind a pasted command as part of it. The README shows `deepgym build` with what it needs and how long five builds took, and what comes after a passed gate. `docs/sandboxes.md` says how to set up `bubblewrap` on Linux, also where AppArmor stops it.
+- `deepgym build` makes sure that the gate can run before it starts the agent. When Docker is not running, a cloud sandbox does not start, or Claude Code's sandbox lacks a program on Linux, it says so with the other modes to choose from. Before, this showed only after the session.
+- A build in the terminal says how long builds took us, what Claude Code asks first and what to choose, what runs without asking, and that the gate starts once you type `/exit`.
+- When you close the terminal of a build, it stops Claude Code and removes its temporary folders. Before, a copy of the source's Git history stayed behind.
+- On Linux, a multi-turn gym in local mode scores an episode right when the folder for temporary files leads through a link. The check did not find the agent's files there and gave a right answer 0.
+- On Linux, local runs work with DeepGym in an environment from `uv venv` or `uv tool install`, and with a Python that `pyenv` built in a home folder that is a link. The local sandbox lacked the link on the way to that Python. Environments from the system's `python3 -m venv` were not affected. Where the sandbox lacks the Python that runs DeepGym for another reason, the error says so, with what to do.
+- A Codex build never asks to leave its sandbox. If the sandbox refuses something, it fails. Codex 0.180.0 can ask a model to allow it instead, and a build now turns that off.
+- On Linux, a Codex build reads the copy of the source's Git history that its prompt names. From 0.8.9 to 0.8.18 Git answered "not a git repository" there, so the agent found no history.
+- On Linux, `deepgym qa` works during a build. DeepGym refused the gym for an empty `.git` that the agent's CLI put into the workspace while a command ran ("holds what looks like Git metadata"), so the agent could not check its gym before the end.
+- `deepgym build` works when your home folder, or the folder of its records, is a link. Up to 0.8.18 the agent found no `deepgym` command then, on macOS, and on Linux with Codex. The certificate file that you name in `NODE_EXTRA_CA_CERTS` or `SSL_CERT_FILE` reaches the commands of Claude Code by its real path too.
+- An approval made without `--mutants` says that the mutation check did not run. `deepgym qa` says so under the result and when it approves, and `deepgym check`, the DeepGym UI and the `manifest.json` of `deepgym harbor export` name `mutants_killed` among the checks that did not run.
+- A gym whose bug is a crash, a hang or an exit can pass the build's gate. It stayed inconclusive in every mode, because the zero of the unfixed code did not count when that code ended with an error. Now the code's own crash counts, and the `controls` line shows the first error, for you to see whose it is. It does not count if every case crashes, or if the error is about something that only the fixed code defines and `task.md` does not name in backticks. The message says what to change.
+- A broken version of a repo patch or of a session's code that crashes or hangs in some cases counts as caught, as it does for a function gym. It was inconclusive, so a gym whose fix adds a guard could not pass. The line says how many were caught by an error, and shows the first.
+- Right answers to two of the six bundled `oss_python_fixes` gyms failed:
+  - `range_equality`: three hidden cases wanted two unequal ranges to have the same hash, because in the upstream repair they do by chance. A right answer with other hashes got 0.96 and failed. Only equal ranges must have equal hashes now.
+  - `distinct_permutations`: 73 cases have items that can be neither compared nor hashed, such as a list beside a number, and the task did not say so. A right answer that needed hashable items got 0. The task says it now.
+- `range_equality` checks that a range equals itself, as a later upstream test does. An answer for which no range equals itself got full marks.
+- `deepgym qa NAME --mutants` passes for all six `oss_python_fixes` gyms, in local mode each within about a minute and on E2B in 2 to 8 minutes. In 0.8.18 the check was inconclusive for them in local mode. 17 of the 210 broken versions behave like the reference, two of them except for an overflow within two steps of the first or last day of the calendar, which no case asks about. Each is marked with its reason. Each gym has a right answer of another kind as a `must_pass` control.
+- `distinct_permutations` stops reading an answer that yields permutations without end. Such an answer could fill 5 GB of memory and took the run's full 90 seconds.
+- An answer to an `oss_python_fixes` gym that hangs in a required case ends its run there, because its score is 0 by then. The result says so in one sentence, where it listed hundreds of failed cases.
+- `approval.json` no longer holds the folders of your computer that a grader prints, in the common spellings of a path. A grader's own path, for example, went into it whole. It is written as `...` now, and files of the gym, such as `repo/x.py`, stay. Of a path outside your gym that stands without quotes and has a blank in a folder's name, only the start goes. The report under `~/.deepgym/qa/` keeps the paths.
+- An agent that starts a second gym in a build can set the first one aside with a `SET_ASIDE.md` in its folder. The build then checks the other one and names the reason. Before, two gyms ended the build.
+- On Linux, the commands of a `deepgym build` with Claude Code are confined as on macOS and as the guide says. From 0.8.7 to 0.8.18 they were not: see the first point of Upgrading.
+- Claude Code no longer updates itself during a build, and it registers no handler for its links with your system. On macOS the commands of a build no longer write in the temporary folder that all Claude Code sessions share.
+- A crash that a `must_zero` control leaves as it was is recognized in every run, also when its message names a temporary folder, a line of a traceback, the address of an object or the seconds a hang was given.
+- Through the OpenRLHF endpoint, a run that is not graded after the 150 s of a request scores 0 only if the model's code had at least 130 s of them to itself. If more than 20 s went to waiting for a slot or to making fresh sandboxes, the sample gets `infra_failure_score`. In 0.8.18 a run could wait longer than 150 s for E2B, so a right answer could get a 0.
+- A run that is graded within those 150 s gets its score, also if its clean-up takes longer. It got a 0. A client or gym class of your own may change a grade, so its run still has to end in time.
+- Finding the patch in a model's answer takes no longer than the answer is long. For some answers it took minutes, and nothing else was graded on that machine meanwhile.
+- What a process left at E2B is deleted when Python ends: a sandbox whose creation or deletion got no answer, which ran on for up to 24 hours, and a snapshot that could not be deleted, which stayed. A sandbox that your own code still holds open is kept. This takes 15 seconds at most, and Ctrl-C ends it.
+- Looking for credentials takes about half the time it took in 0.8.18, where it had become three to four times slower than in 0.8.17. You notice it when a long agent run ends: a run of 4 MB took 13 seconds and takes 7 again.
+- More credentials are hidden in recorded runs: a token or an address with a password right after the sign of a diff or right after a colour code, a password of 8 characters with a comma or a plus in it, such as `aB3,x9Kz`, and a credential with colour codes in the middle, as `grep --color` marks a match.
+
 ## 0.8.18 (2026-12-26)
 
 **Upgrading from 0.8.17.** Two things may concern you:

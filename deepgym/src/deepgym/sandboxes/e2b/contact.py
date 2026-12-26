@@ -81,6 +81,10 @@ _NO_NEWS = (
 _T = TypeVar('_T')
 
 
+class OverdueError(SandboxError):
+    """Raise when E2B gave no news of a command for :data:`UNREACHABLE_S` seconds."""
+
+
 def lost_stream(exc: Exception) -> bool:
     """Return True if *exc*, raised by E2B for a command, leaves its end unknown, and E2B did not
     report the sandbox stopped: E2B timed out, the network or E2B failed, or E2B's answer says
@@ -130,8 +134,9 @@ class Contact:
 
     def lost(self, exc: Exception) -> Exception | None:
         """Return the error to go on with if E2B raised *exc* for a command or a question that it
-        lost (see :func:`lost_stream`), else None. It reads as E2B's failure, and so it is if E2B's
-        front end did not find a sandbox that E2B's API calls running.
+        lost (see :func:`lost_stream`), else None, also if it had its time (:class:`OverdueError`).
+        It reads as E2B's failure, and so it is if E2B's front end did not find a sandbox that E2B's
+        API calls running.
 
         Raises:
             SandboxNotRunningException: E2B's own, if its API reports the sandbox stopped, or once
@@ -143,6 +148,8 @@ class Contact:
             if time.monotonic() - self._gone >= _GONE_S:
                 raise exc
             said = f"E2B's API calls the sandbox running, but: {exc}"
+        elif isinstance(exc, OverdueError):
+            return None
         elif is_infrastructure_failure(exc):
             return exc
         elif lost_stream(exc):
@@ -182,7 +189,7 @@ class Contact:
 
         Raises:
             SandboxNotRunningException: E2B's own, if E2B's API reports the sandbox stopped.
-            SandboxError: Chained to the lost stream, so no verdict, once E2B has given no
+            OverdueError: Chained to the lost stream, so no verdict, once E2B has given no
                 news of the command for :data:`UNREACHABLE_S` seconds.
             SandboxUnresponsiveError: In its place, if a fresh sandbox works then and this one
                 still answers nothing.
@@ -197,7 +204,7 @@ class Contact:
                 self.silent = True
                 said = f'{said}, though a fresh sandbox works'
                 raise SandboxUnresponsiveError(f'{said}: {self._lost}') from self._lost
-            raise SandboxError(f'{said}: {self._lost}') from self._lost
+            raise OverdueError(f'{said}: {self._lost}') from self._lost
         time.sleep(self._delay)
         self._delay = min(self._delay * 2, _BACKOFF_S)
 

@@ -22,7 +22,7 @@ from e2b import Sandbox as E2BClient
 
 from deepgym.exceptions import SandboxError, SandboxUnresponsiveError
 from deepgym.sandboxes.availability import provider_api, try_plain
-from deepgym.sandboxes.e2b.contact import REQUEST_S, Contact, daemon_in
+from deepgym.sandboxes.e2b.contact import REQUEST_S, Contact, OverdueError, daemon_in
 from deepgym.sandboxes.e2b.exec_output import new_record, program_call, wrapped
 from deepgym.sandboxes.e2b.exec_record import run
 from deepgym.sandboxes.e2b.seal import SEAL, SEAL_TIMEOUT_S
@@ -113,7 +113,7 @@ class E2BSandbox:
         # One with a short life is there to show whether E2B works, and tries no other for that.
         self._works = None if lifetime_s else _works
         self._daemon: str | None = None
-        self._silent: tuple[str, BaseException | None] | None = None  # measured to be, and why
+        self._silent: SandboxError | None = None  # why it is not asked again
         self.policy_next, self.policy_ran = False, template in _POLICY_SNAPSHOTS
         try:
             self._create(lifetime_s or LIFETIME_S, egress)
@@ -215,7 +215,7 @@ class E2BSandbox:
         record = new_record()
         with self._spent_lock:
             spent, self._spent = self._spent, []
-        with self._contact() as contact:
+        with self._contact(policys) as contact:
             try:
                 return run(
                     contact,
@@ -233,23 +233,32 @@ class E2BSandbox:
                     self._spent.append(record)
 
     @contextmanager
-    def _contact(self) -> Iterator[Contact]:
-        """E2B's news of a command, a file or a snapshot. What E2B reports gets its meaning here: a
-        sandbox that stopped (see :meth:`_stopped`), or one that is measured to be broken, which is
-        a failure without a verdict until something of the policy has run in it. One that was
-        measured to give no answer at all is not asked again."""
-        contact = Contact(self._sandbox, self.id, works=self._works, daemon=self._daemon)
+    def _contact(self, policys: bool = False) -> Iterator[Contact]:
+        """E2B's news of a command, which can be the *policys*, a file or a snapshot. What E2B
+        reports gets its meaning here: a sandbox that stopped (see :meth:`_stopped`), or one that is
+        measured to be broken, which is a failure without a verdict until something of the policy
+        has run in it. One that was measured to give no answer at all is not asked again. Before
+        something of the policy has run it is not measured, as that changes no verdict, and it is
+        not asked again once it had its time."""
+
+        def works() -> bool:
+            return (self.policy_ran or (policys and contact.started)) and self._works()
+
+        contact = Contact(self._sandbox, self.id, works=self._works and works, daemon=self._daemon)
         try:
             if self._silent:
-                said, lost = self._silent
-                raise SandboxUnresponsiveError(said) from lost
+                raise type(self._silent)(str(self._silent)) from self._silent.__cause__
             yield contact
         # It subclasses TimeoutException, but means the sandbox stopped.
         except SandboxNotRunningException as exc:
             raise self._stopped(exc) from exc
+        except OverdueError as exc:
+            if not self.policy_ran:
+                self._silent = exc
+            raise
         except SandboxUnresponsiveError as exc:
             if contact.silent:
-                self._silent = str(exc), exc.__cause__
+                self._silent = exc
             if self.policy_ran:
                 raise
             raise SandboxError(str(exc)) from exc.__cause__

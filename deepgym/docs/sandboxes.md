@@ -99,8 +99,9 @@ or the template an environment's `image` names (below).
   when DeepGym asks, the run ends with no verdict.
 - In each of these cases the sandbox itself can be broken, though E2B calls it running.
   DeepGym measures that, and then it can count as one that stopped, see the
-  [reward contract](training/reward-contract.md). Once the 10 minutes are over, it starts a
-  plain sandbox of its own to compare with, which lives two minutes at most.
+  [reward contract](training/reward-contract.md). Once the 10 minutes are over, and if
+  something of the policy has run in the sandbox, DeepGym starts a plain one of its own to
+  compare with, which lives two minutes at most.
 - A file or a snapshot that E2B lost is sent once more when the sandbox answers again. If
   the snapshot fails then too, DeepGym deletes what E2B may have made of it.
 - DeepGym uses the copy whole or not at all. If E2B gives something else in its place, or

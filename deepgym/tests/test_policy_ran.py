@@ -76,13 +76,13 @@ def test_so_is_the_code_of_a_code_action_and_not_the_write_before_it() -> None:
 
 
 def test_a_file_of_the_policys_runs_under_the_verifier_at_the_earliest() -> None:
-    write = Action(action_type='write_file', path='a.py', content='print(3)')
+    write = Action(action_type='write_file', path='mine.py', content='print(3)')
 
     box = _played(write, write)
 
     first = box.first()
     assert first and 'DEEPGYM_DEADLINE' in first
-    assert not any(told for call, told in box.calls if 'a.py' in call)
+    assert not any(told for call, told in box.calls if 'mine.py' in call)
 
 
 def test_an_answer_that_reaches_no_sandbox_is_not() -> None:

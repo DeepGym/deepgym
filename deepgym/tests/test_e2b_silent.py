@@ -101,8 +101,8 @@ def test_a_sandbox_that_never_answers_again(
     plan: list[str],
     answers: list[None],
 ) -> None:
-    """A fresh one is tried once, when the wait is over. A plain one, which shows that E2B works,
-    tries none."""
+    """A fresh one is tried once, when the wait is over, if something of the policy has run: else it
+    changes no verdict. A plain one, which shows that E2B works, tries none."""
     box, client = e2b
     monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 0.8)
     tried: list[bool | None] = []
@@ -114,7 +114,7 @@ def test_a_sandbox_that_never_answers_again(
 
     assert 'is not reachable' in str(lost)
     assert isinstance(lost, SandboxUnresponsiveError) is (bool(works) and ran)
-    assert len(tried) == (works is not None)
+    assert len(tried) == (works is not None and ran)
 
 
 @pytest.mark.parametrize(
@@ -138,7 +138,7 @@ def test_one_that_answers_a_question_at_the_end(
 
 
 @pytest.mark.parametrize('ran', [True, False], ids=['the policy ran', 'it did not'])
-def test_one_that_was_measured_to_be_silent_is_not_asked_again(
+def test_one_that_had_its_time_is_not_asked_again(
     e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch, ran: bool
 ) -> None:
     """A run can still have many calls for it. Each fails as the first did, with a verdict or
@@ -158,7 +158,37 @@ def test_one_that_was_measured_to_be_silent_is_not_asked_again(
         assert time.monotonic() - started < 0.4
         assert type(again.value) is type(first) and str(again.value) == str(first)
         assert is_infrastructure_failure(again.value) is not ran
-    assert len(tried) == 1
+    assert len(tried) == ran
+
+
+def test_the_time_it_had_before_the_policy_ran_is_no_measurement(
+    e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command of the policy's can run beside one of DeepGym's own."""
+    box, client = e2b
+    monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 0.5)
+    box.policy_ran = False
+    client.plan, client.answers = ['drop:0.1'], [_NO_ANSWER] * 100
+    lost_in(box, 'sleep 5')
+
+    box.policy_ran = True
+
+    assert not isinstance(lost_in(box, 'true'), SandboxDiedError)
+
+
+def test_once_the_policy_has_run_each_command_is_waited_for_while_e2b_is_down(
+    e2b: tuple[object, Client], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E2B may be back for the next."""
+    box, client = e2b
+    monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 0.5)
+    box._works = lambda: False
+    client.plan, client.answers = ['drop:0.1'], [_NO_ANSWER] * 100
+    assert not isinstance(lost_in(box, 'sleep 5'), SandboxDiedError)
+
+    client.answers = []
+
+    assert box.exec('echo out') == ExecResult(0, 'out\n')
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- An HTTP error or a web page from E2B's front end, such as a 403, 500 or 520, no longer counts as the policy's doing. In place of an answer about a command it was a judged 0 in a session or a Harbor run. DeepGym asks again now, and if the command stays lost, the run has no verdict.
+- An HTTP error or a web page from E2B's front end, such as a 403, 500 or 520, no longer counts as the policy's doing. In place of an answer about a command it was a judged 0 in a session or a Harbor run. DeepGym asks again now, for up to 10 minutes, and if the command stays lost, the run has no verdict.
 - An agent may remove the folder that its sandbox starts commands in while it works in another. Some of DeepGym's own commands started there and then failed, so such a Harbor run was a judged 0, whatever the agent did. They start in `/` now.
 - What a command on E2B printed is checked for its length when DeepGym has to read it back. A web page in its place, or a part of it, counted as the output, and an honest run could get a 0. DeepGym asks for it again now.
 - Fewer runs on E2B end with no verdict because a connection hung. DeepGym gives up a question that hangs after 15 seconds and asks again, where it waited 60. E2B holds the exit code of a command that ended for 30 seconds only.

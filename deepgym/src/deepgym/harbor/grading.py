@@ -26,6 +26,7 @@ from __future__ import annotations
 import math
 import shlex
 
+from deepgym.answer_clock import answer_graded
 from deepgym.error_text import error_text
 from deepgym.exceptions import (
     ActionError,
@@ -165,9 +166,9 @@ def grade(
             backend.restore_workdir(workspace, artifacts=artifacts, artifact_workdir=workdir)
         if not dedicated:
             _stage_tests(sandbox, backend, task, preserve_baked=False)
-        return _run_tests(backend, task, env, offline=offline)
+        return answer_graded(_run_tests(backend, task, env, offline=offline))
     except ActionError as exc:
-        return setup_zero(exc, 'grader_setup')
+        return answer_graded(setup_zero(exc, 'grader_setup'))
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the grade.
 

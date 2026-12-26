@@ -128,9 +128,16 @@ class Contact:
         self._works, self._daemon = works, daemon
         self.started = False
         """Whether E2B reported the command started."""
+        self.on_start: Callable[[], None] | None = None
         self.silent = False
         """Whether the sandbox was measured to give no answer at all."""
         self._gone: float | None = None  # since when it is not found
+
+    def start(self) -> None:
+        """Note that E2B reported the command started."""
+        self.started = True
+        if self.on_start:
+            self.on_start()
 
     def lost(self, exc: Exception) -> Exception | None:
         """Return the error to go on with if E2B raised *exc* for a command or a question that it

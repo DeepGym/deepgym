@@ -1,0 +1,271 @@
+"""What OpenRLHF's endpoint makes of a run that still goes at its request's deadline: a 0 only if
+the answer may be why. E2B can take minutes before its code starts."""
+
+from __future__ import annotations
+
+import contextlib
+import math
+import sys
+import threading
+import types
+from collections.abc import Callable, Iterator
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from deepgym import DeepGym, answer_clock
+from deepgym.answer_clock import AnswerClock, answer_next, clocked
+from deepgym.benchmark_envs import _run_sandbox_runner
+from deepgym.harbor import HarborTask
+from deepgym.harbor.agent import run_agent
+from deepgym.integrations import openrlhf
+from deepgym.judge import JudgeJob
+from deepgym.models import Environment, RunResult
+from deepgym.sandbox import LocalExecutor, error_result, run_judge_in_sandbox
+from tests.test_harbor import HELLO
+from tests.test_harbor_isolation import _ENCODED, _IDS, _PROBE
+from tests.test_sandboxes import FakeSandbox, provider_box
+
+_ENV = Environment(task='t', verifier_code='return 1.0\n')
+_JUDGE_USERS = ('useradd', '0 999 987 /usr/bin/python3 0')
+
+
+class E2B:
+    """E2B for one run, on a stand-in SDK. It gives no answer to the step named *silent*, until the
+    test ends: the ``creation``, the start of the ``boot`` command, of the ``setup`` command or of
+    the ``answer``, an ``upload``, or the ``end`` of the answer's command, which it reported to have
+    started. If it ``lost`` the answer's start, it lists that command as running."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, silent: str) -> None:
+        box, fake, _ = provider_box(monkeypatch, 'e2b')
+        fake.answers.insert(0, _JUDGE_USERS)
+        monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b'], 'E2BSandbox', type(box))
+        self._sdk, self._silent = sys.modules['e2b'], silent
+        self._client = client = self._sdk.Sandbox.create()
+        self._answer, self.over = client.commands.run, threading.Event()
+        self._commands = iter(('boot', 'setup', 'answer'))
+        self._running: list[types.SimpleNamespace] = []
+        client.commands.run, client.commands.connect = self._run, self._connect
+        client.commands.list = lambda **options: self._running
+        client.files.write = lambda *args, **options: self._step('upload')
+        monkeypatch.setattr(self._sdk.Sandbox, 'create', self._create)
+
+    def _step(self, step: str) -> None:
+        if step == self._silent:
+            self.over.wait(30)
+            raise ConnectionResetError('the test is over')
+
+    def _create(self, **options: object) -> object:
+        self._step('creation')
+        if self._silent == 'a 504':
+            raise ConnectionError('504: Failed to place sandbox')
+        return self._client
+
+    def _run(self, script: str, **options: object) -> object:
+        if not options.get('background'):
+            return self._answer(script, **options)
+        step = next(self._commands)
+        self._step(step)
+        if step == 'answer' and self._silent == 'lost':
+            self._running = [types.SimpleNamespace(pid=1, args=['-l', '-c', script])]
+            raise self._sdk.SandboxUnreachableException('502 Bad Gateway')
+        if step == 'answer':
+            return types.SimpleNamespace(pid=1, wait=lambda **heard: self._step('end'))
+        return self._answer(script, **options)
+
+    def _connect(self, pid: int, **options: object) -> object:
+        self.over.wait(30)
+        raise ConnectionResetError('the test is over')
+
+
+@pytest.fixture
+def ended() -> Iterator[list[E2B]]:
+    """The stand-ins of a test, whose runs end with it."""
+    made: list[E2B] = []
+    yield made
+    for e2b in made:
+        e2b.over.set()
+
+
+def _graded(dg: DeepGym, env: Environment = _ENV, output: str = 'x = 1') -> tuple[float, str]:
+    """The reward and the error type of one *output* in ``nan`` mode."""
+    app = FastAPI()
+    app.include_router(openrlhf.create_openrlhf_router(env, dg, infra_failure_score='nan'))
+    reply = TestClient(app).post('/reward/score', json={'prompts': ['p'], 'outputs': [output]})
+    (reward,), (error_type,) = reply.json()['rewards'], reply.json()['error_types']
+    return reward, error_type
+
+
+@pytest.mark.parametrize('silent', ['creation', 'boot', 'setup', 'upload', 'answer'])
+def test_a_run_that_waits_for_e2b_before_its_answer_starts_has_no_verdict(
+    monkeypatch: pytest.MonkeyPatch, ended: list[E2B], silent: str
+) -> None:
+    """The answer may be right: nothing of it can be why the run still goes."""
+    monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 1.0)
+    ended.append(E2B(monkeypatch, silent))
+
+    reward, error_type = _graded(DeepGym(mode='e2b'))
+
+    assert math.isnan(reward) and error_type == 'deadline_exceeded'
+
+
+def test_a_sandbox_that_e2b_cannot_start_has_no_verdict(
+    monkeypatch: pytest.MonkeyPatch, ended: list[E2B]
+) -> None:
+    monkeypatch.setattr(openrlhf, '_RETRY_DELAY_S', 0.0)
+    ended.append(E2B(monkeypatch, 'a 504'))
+
+    reward, error_type = _graded(DeepGym(mode='e2b'))
+
+    assert math.isnan(reward) and error_type == 'sandbox_error'
+
+
+@pytest.mark.parametrize('silent', ['end', 'lost'], ids=['it started', 'E2B found it running'])
+def test_an_answer_that_hangs_scores_zero(
+    monkeypatch: pytest.MonkeyPatch, ended: list[E2B], silent: str
+) -> None:
+    monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 1.0)
+    ended.append(E2B(monkeypatch, silent))
+
+    assert _graded(DeepGym(mode='e2b')) == (0.0, 'deadline_exceeded')
+
+
+def test_an_answer_that_hangs_on_this_machine_scores_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 3.0)
+    runs_it = 'from deepgym_solution import run_solution\nrun_solution(solution_path)\nreturn 1.0\n'
+    env = Environment(task='t', verifier_code=runs_it, timeout=6)
+
+    graded = _graded(DeepGym(mode='local'), env, 'import time\ntime.sleep(60)\n')
+
+    assert graded == (0.0, 'deadline_exceeded')
+
+
+class Timed(DeepGym):
+    """Grades an answer such as ``0.5, 1``: it starts 0.5 s after its run did, takes 1 s and is
+    right."""
+
+    over: threading.Event
+
+    def run(self, env: Environment, model_output: str, **options: object) -> RunResult:
+        starts, takes = (float(part) for part in model_output.split(','))
+        self.over.wait(starts)
+        answer_next()
+        self.over.wait(takes)
+        right = {'score': 1.0, 'error_type': None}
+        return error_result(Exception('x')).model_copy(update=right)
+
+
+@pytest.mark.parametrize(
+    ('slots', 'outputs', 'said'),
+    [
+        (9, ['9, 0', '0, 0', '0, 9', '0, 0', '9, 0', '0, 9'], ['none', 1, 0, 1, 'none', 0]),
+        (9, ['0.2, 9', '1.4, 9', '1.4, 0.2'], [0, 'none', 1]),
+        (16, ['0, 0.65'] * 80, [1] * 64 + ['none'] * 16),
+    ],
+    ids=['each has a clock of its own', 'one that started late', 'right ones that queue'],
+)
+def test_an_answer_scores_zero_only_for_time_it_had_to_itself(
+    monkeypatch: pytest.MonkeyPatch, slots: int, outputs: list[str], said: list[float | str]
+) -> None:
+    """In 3 s, of which it may lose 1 s. Without a verdict nobody knows how good it is."""
+    monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 3.0)
+    monkeypatch.setattr(answer_clock, 'SLOW_S', 1.0)
+    dg, app = Timed(mode='local'), FastAPI()
+    dg.over = threading.Event()
+    router = openrlhf.create_openrlhf_router(
+        _ENV, dg, infra_failure_score='nan', max_parallel=slots
+    )
+    app.include_router(router)
+    reply = TestClient(app).post('/reward/score', json={'prompts': outputs, 'outputs': outputs})
+    dg.over.set()
+
+    rewards = reply.json()['rewards']
+    assert ['none' if math.isnan(reward) else reward for reward in rewards] == said
+
+
+@pytest.mark.parametrize('whose', ['gym', 'client'])
+def test_a_grade_that_is_not_the_last_is_no_score(
+    monkeypatch: pytest.MonkeyPatch, whose: str
+) -> None:
+    """A class of the caller's own may go on after a grade, or change it."""
+    monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 3.0)
+    over = threading.Event()
+
+    class Gym(Environment):
+        def run_with_deepgym(self, dg: DeepGym, model_output: str) -> RunResult:
+            dg.run(_ENV, model_output)
+            over.wait(30)
+            return dg.run(_ENV, model_output)
+
+    class Client(DeepGym):
+        def run(self, env: Environment, model_output: str, **options: object) -> RunResult:
+            super().run(env, model_output)
+            over.wait(30)
+            return super().run(env, model_output)
+
+    if whose == 'gym':
+        graded = _graded(DeepGym(mode='local'), Gym(task='t', verifier_code='return 1.0'))
+    else:
+        graded = _graded(Client(mode='local'))
+    over.set()
+
+    assert graded == (0.0, 'deadline_exceeded')
+
+
+class _Noted(AnswerClock):
+    """Notes what *box* had done by each start of an answer."""
+
+    def __init__(self, box: FakeSandbox) -> None:
+        super().__init__()
+        self._box, self.before = box, []
+
+    def start(self) -> None:
+        super().start()
+        self.before.append((len(self._box.commands), len(self._box.uploads)))
+
+
+def _judge(box: FakeSandbox) -> None:
+    run_judge_in_sandbox(box, JudgeJob.for_environment(_ENV, 'x = 1'))
+
+
+def _script(box: FakeSandbox) -> None:
+    run_agent(box, HarborTask.from_dir(HELLO), 'echo hello')
+
+
+def _patch(box: FakeSandbox) -> None:
+    client = types.SimpleNamespace(open_sandbox=lambda env: box)
+    _run_sandbox_runner(_ENV, client, 'runner', {}, patch_text='patch', timeout=1)
+
+
+@pytest.mark.parametrize(
+    ('graded', 'users', 'command'),
+    [
+        (_judge, _JUDGE_USERS, '/judge/verifier.py'),
+        (_script, ('useradd', f'{_IDS}\n/app'), '/agent.sh'),
+        (_patch, _JUDGE_USERS, 'deepgym_runner.py'),
+    ],
+    ids=['by the judge', 'as a Harbor script', 'as a patch'],
+)
+def test_the_answer_starts_with_the_command_that_runs_it(
+    graded: Callable[[FakeSandbox], None], users: tuple[str, str], command: str
+) -> None:
+    """After everything that DeepGym does itself in the sandbox before."""
+    box = FakeSandbox(True, [users, _PROBE, _ENCODED])
+    clock = _Noted(box)
+
+    with clocked(clock), contextlib.suppress(Exception):  # it prints nothing that can be judged
+        graded(box)
+
+    commands, uploads = clock.before[0]
+    assert command in box.commands[commands] and uploads
+    assert not any(command in earlier for earlier in box.commands[:commands])
+
+
+def test_the_answer_starts_with_the_local_judge() -> None:
+    """And nobody is told outside the block."""
+    clock = _Noted(FakeSandbox(True, []))
+    with clocked(clock):
+        LocalExecutor().run(JudgeJob.for_environment(_ENV, 'x = 1'))
+    LocalExecutor().run(JudgeJob.for_environment(_ENV, 'x = 1'))
+    assert len(clock.before) == 1

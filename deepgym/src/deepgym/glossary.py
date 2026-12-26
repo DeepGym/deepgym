@@ -131,8 +131,8 @@ NO_VERDICT_REASONS: dict[str, str] = {
     ),
     'deadline_exceeded': (
         'The OpenRLHF reward request ran out of time before this sample was graded, so it has '
-        "no verdict. If its run had started it gets a reward of 0, since the model's code may "
-        'have slowed it.'
+        "no verdict. If the model's code had at least 130 of the 150 seconds to itself, it gets "
+        'a reward of 0.'
     ),
     'prompt_mismatch': (
         "The prompt was not found in the text OpenRLHF sent, so the model's answer could not "

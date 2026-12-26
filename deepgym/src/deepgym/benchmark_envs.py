@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import Field, PrivateAttr
 
+from deepgym.answer_clock import answer_graded, answer_next
 from deepgym.exceptions import DeepGymError, VerifierError
 from deepgym.harbor import HarborEnvironment, HarborTask, load_tasks
 from deepgym.integrations.hf import _require_datasets
@@ -40,7 +41,8 @@ _ARCHIVE_PATH = '/home/user/deepgym_task.tar.gz'
 # anything the patch wrote executes, as root, so it can stop the runner itself.
 _TESTS_STARTED = 'deepgym-runner: running the tests'
 
-_PATCH_BLOCK_RE = re.compile(r'```(?:diff|patch)?\s*\n(.*?)```', re.DOTALL | re.IGNORECASE)
+# It runs on the host, over whatever a model wrote: only one way to read the rest of the line.
+PATCH_BLOCK = re.compile(r'```(?:diff|patch)?[^\S\n]*\n(.*?)```', re.DOTALL | re.IGNORECASE)
 _JSON_LIST_RE = re.compile(r'^\s*\[', re.DOTALL)
 _TASK_ROUTE_KEYS = (
     'task',
@@ -165,7 +167,7 @@ def _environment_aliases(env: Environment) -> set[str]:
 
 
 def _parse_patch_from_model_output(model_output: str) -> str:
-    match = _PATCH_BLOCK_RE.search(model_output)
+    match = PATCH_BLOCK.search(model_output)
     # Trim only blank lines at the end: a diff's last line may be a context line that
     # is a single space, and stripping it corrupts the hunk.
     patch = (match.group(1) if match else model_output).lstrip().rstrip('\n')
@@ -246,8 +248,10 @@ def _run_sandbox_runner(
             command += f' {_ARCHIVE_PATH}'
 
         command, marker = wrap_stderr(command)
+        answer_next(sandbox)
         response = sandbox.exec(command, timeout=timeout + DEADLINE_GRACE_S)
-        return _parse_runner_output(response.output, marker, response.exit_code), sandbox.id
+        executed = _parse_runner_output(response.output, marker, response.exit_code)
+        return answer_graded(executed), sandbox.id
     finally:
         sandbox.delete()
 

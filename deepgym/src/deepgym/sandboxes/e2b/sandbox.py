@@ -20,6 +20,7 @@ from uuid import uuid4
 from e2b import ALL_TRAFFIC, SandboxException, SandboxNotRunningException
 from e2b import Sandbox as E2BClient
 
+from deepgym.answer_clock import making_a_sandbox
 from deepgym.exceptions import SandboxError, SandboxUnresponsiveError
 from deepgym.sandboxes.availability import provider_api, try_plain
 from deepgym.sandboxes.e2b.contact import REQUEST_S, Contact, OverdueError, daemon_in
@@ -84,6 +85,8 @@ class E2BSandbox:
     """
 
     network_blocked = True
+    on_start: Callable[[], None] | None = None
+    """Called once E2B reported the start of the next command, if set for that one."""
 
     def __init__(
         self,
@@ -146,7 +149,8 @@ class E2BSandbox:
         """Ask E2B for the sandbox, to be kept for *lifetime_s* seconds."""
         self.lifetime_s = lifetime_s
         self._expires_at = time.monotonic() + lifetime_s
-        with provider_api('e2b'):
+        # One from the policy's machine may be late through the policy.
+        with making_a_sandbox(self._works if self.policy_ran else None), provider_api('e2b'):
             self._sandbox = E2BClient.create(
                 template=self._template,
                 metadata={'deepgym_sandbox': uuid4().hex},
@@ -212,10 +216,12 @@ class E2BSandbox:
         if timeout:
             wait_s = min(timeout + _WAIT_GRACE_S, wait_s)
         policys = self.policy_next  # for this one: it can be set while one of ours still runs
+        on_start, self.on_start = self.on_start, None
         record = new_record()
         with self._spent_lock:
             spent, self._spent = self._spent, []
         with self._contact(policys) as contact:
+            contact.on_start = on_start
             try:
                 return run(
                     contact,

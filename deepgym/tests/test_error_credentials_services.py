@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from deepgym import cli_relay_retry
+from deepgym.answer_clock import AnswerClock
 from deepgym.console import sandboxes as console_sandboxes
 from deepgym.console.qa import load_reports
 from deepgym.core import DeepGym
@@ -212,6 +213,6 @@ def test_what_openrlhf_logs(
 ) -> None:
     monkeypatch.setattr(local_dg, 'run', _raises(httpx.ConnectError(repeated.said)))
 
-    outcome = openrlhf._grade(local_dg, sorting_env, 'x', time.monotonic() + 60)
+    outcome = openrlhf._grade(local_dg, sorting_env, 'x', time.monotonic() + 60, AnswerClock())
 
     assert outcome == 'unknown_error' and repeated.hidden_in(caplog.text)

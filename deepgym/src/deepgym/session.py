@@ -32,6 +32,7 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
+from deepgym.answer_clock import answer_next
 from deepgym.cli_runtime import (
     VERSION_SOURCE,
     CliExecution,
@@ -951,6 +952,7 @@ class SandboxBackend:
         # A backend class of the caller's own may have no sandbox here.
         if sandbox := getattr(self, '_sandbox', None):
             sandbox.policy_next = True
+            answer_next(sandbox)
 
     def exec_input(self, command: str, data: str, timeout: float) -> ExecResult:
         """Run *command* as the session user, offline, with *data* on its stdin.

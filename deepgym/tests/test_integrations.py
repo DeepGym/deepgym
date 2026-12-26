@@ -15,6 +15,7 @@ from anyio import to_thread
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from deepgym.answer_clock import answer_next
 from deepgym.async_core import AsyncDeepGym
 from deepgym.core import DeepGym, build_batch_result
 from deepgym.exceptions import InvalidScoreError, NoVerdictError, SandboxError, VerifierError
@@ -676,9 +677,9 @@ class _ScriptedDeepGym(DeepGym):
 
     A step that is an exception is raised, a RunResult returned; a number is seconds to
     wait before judging, and an event is waited for (10 s at most) before judging.
-    Every run first waits *seconds*. A judged output scores 1.0 if it says 'right', else
-    0.0. The client records each run's output, the most runs going at once, and when the
-    first run started.
+    The code of every run starts at once, then waits *seconds*. A judged output scores 1.0
+    if it says 'right', else 0.0. The client records each run's output, the most runs going
+    at once, and when the first run started.
     """
 
     def __init__(
@@ -702,6 +703,7 @@ class _ScriptedDeepGym(DeepGym):
             self.running += 1
             self.most_running = max(self.most_running, self.running)
         self.started.set()
+        answer_next()
         try:
             time.sleep(self.seconds)
             if isinstance(step, BaseException):

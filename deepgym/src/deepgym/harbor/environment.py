@@ -5,10 +5,11 @@ from __future__ import annotations
 import base64
 import math
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from deepgym.answer_clock import making_a_sandbox
 from deepgym.exceptions import ActionError, IncompatibleTaskError
 from deepgym.harbor.agent import ISOLATED, AgentRun, run_agent
 from deepgym.harbor.grading import grade
@@ -224,8 +225,11 @@ class HarborEnvironment(Environment):
             method = 'snapshot'
         else:
             method = 'artifacts' if task.artifacts is not None else 'workdir'
+        # Opening a fresh sandbox is not the answer's time. One from the agent's snapshot is the
+        # agent's own machine: there, E2B's sandbox says itself which part is E2B's.
+        opening = nullcontext() if agent.snapshot else making_a_sandbox()
         try:
-            with grader_setup(agent.snapshot is not None):
+            with grader_setup(agent.snapshot is not None), opening:
                 grader = verifier_env._open(dg, online, task.verifier_resources)
         except ActionError as exc:
             assert agent.snapshot is not None

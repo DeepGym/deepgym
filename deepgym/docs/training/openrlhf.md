@@ -42,14 +42,21 @@ client sends `outputs`.
   pause. Any other run without a verdict (a verifier that failed before judging, say) is
   never run again.
 - Every run, first or second, takes one of the router's `max_parallel` slots (32 by
-  default), and no request waits past 150 s (OpenRLHF gives up at 180 s). A first run
-  still going then scores 0, since the model's code may be what slows it.
+  default), and no request waits past 150 s (OpenRLHF gives up at 180 s). If a run is graded
+  by then, and only cleans up, it gets its score. If it is not graded, it scores 0 when the
+  model's code had at least 130 s of the 150 to itself, since that is then what took so
+  long. When more than 20 s went to waiting for a slot or to making fresh sandboxes, for the
+  answer or for its grader, there is no verdict (below): nobody can say what the answer
+  would have scored in time. A grader on E2B that boots from the agent's snapshot is not a
+  fresh one and can be late through the agent. Making it counts as the agent's time if a
+  plain sandbox, asked for beside it, comes in time.
 
 ## Samples DeepGym can't grade
 
 A sample left without a verdict (its grading failed, a second grading failed too or
-didn't finish in time, it never got a slot in time, or its query doesn't contain its
-prompt) gets the router's `infra_failure_score`, never a score from a run that didn't finish. It has no default:
+didn't finish in time, it waited too long for a slot or a sandbox, or its query doesn't
+contain its prompt) gets the router's `infra_failure_score`, never a score from a run that
+wasn't graded. It has no default:
 creating the router without it raises an error, so the choice is made at setup, where no
 policy can reach it.
 

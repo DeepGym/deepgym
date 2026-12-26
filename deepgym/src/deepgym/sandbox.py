@@ -17,6 +17,7 @@ import shlex
 import subprocess
 from uuid import uuid4
 
+from deepgym.answer_clock import answer_graded, answer_next
 from deepgym.error_text import error_text
 from deepgym.exceptions import (
     InvalidScoreError,
@@ -367,6 +368,7 @@ def run_judge_in_sandbox(sandbox: Sandbox, job: JudgeJob) -> ExecutionResult:
         raise SandboxError(f'Failed to set up the judge: {exc}') from exc
     command, env = sandbox_judge(job, setup.output, require_offline=not sandbox.network_blocked)
     command, marker = wrap_stderr(command)
+    answer_next(sandbox)
     try:
         response = sandbox.exec(command, env=env, timeout=job.timeout + DEADLINE_GRACE_S)
     except SandboxTimeoutError as exc:
@@ -458,6 +460,7 @@ class LocalExecutor:
         """
         _validate_env_vars(job.env_vars)
         with local_judge(job, confined=self.confined) as (argv, env, cwd), Held(argv) as held:
+            answer_next()
             proc = subprocess.Popen(
                 held.argv,
                 stdout=subprocess.PIPE,
@@ -478,10 +481,12 @@ class LocalExecutor:
                 if not isinstance(exc, subprocess.TimeoutExpired):
                     raise
                 if job.consulted_mark in _printed(exc.stdout):
-                    return solution_timeout(job.timeout)
+                    return answer_graded(solution_timeout(job.timeout))
                 raise TimeoutError(f'Local verifier exceeded {job.timeout}s') from exc
             kill_group(proc.pid)
-        return judge_verdict(stdout, stderr.strip(), proc.returncode, job.consulted_mark)
+            return answer_graded(
+                judge_verdict(stdout, stderr.strip(), proc.returncode, job.consulted_mark)
+            )
 
 
 class AsyncLocalExecutor:

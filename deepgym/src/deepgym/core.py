@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Literal, overload
 from pydantic import TypeAdapter, ValidationError
 
 from deepgym import __version__
+from deepgym.answer_clock import answer_graded
 from deepgym.benchmark_envs import _infer_environment_name, build_run_requests, route_single_run
 from deepgym.cli_runtime import CLI_EGRESS_HOSTS
 from deepgym.error_text import error_text
@@ -253,6 +254,7 @@ class DeepGym:
         start = time.perf_counter()
         try:
             exec_result = run_judge_in_sandbox(sandbox, JudgeJob.for_environment(env, model_output))
+            answer_graded(exec_result)
             return build_run_result(
                 exec_result.verifier_result,
                 (time.perf_counter() - start) * 1000,

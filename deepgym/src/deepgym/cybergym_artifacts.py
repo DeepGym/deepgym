@@ -17,7 +17,7 @@ from typing import Any
 
 from pydantic import Field
 
-from deepgym.benchmark_envs import _execute_runner
+from deepgym.benchmark_envs import PATCH_BLOCK, _execute_runner
 from deepgym.cyberbench import classify_vulnerability_family
 from deepgym.models import Environment, RunResult
 
@@ -210,7 +210,7 @@ def build_payload(
 
 def extract_patch(model_output: str) -> str:
     """Extract a unified diff from raw/fenced model output."""
-    match = re.search(r'```(?:diff|patch)?\s*\n(.*?)```', model_output, re.DOTALL | re.IGNORECASE)
+    match = PATCH_BLOCK.search(model_output)
     if match:
         text = match.group(1)
         if text.startswith('\n'):

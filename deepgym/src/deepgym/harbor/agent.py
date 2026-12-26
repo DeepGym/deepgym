@@ -163,6 +163,7 @@ def run_agent(
         started = time.monotonic()
         acting_s = None
         phase = 'agent'
+        backend.policy_next()
         try:
             try:
                 ran = backend.exec(f'bash {_SCRIPT}', timeout, offline=not conditions.agent_network)

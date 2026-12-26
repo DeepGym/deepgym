@@ -3,7 +3,7 @@ each stays while its command runs, whatever runs beside it, and the next command
 once it ended, however it ended (see test_e2b_exec_recovery.py for what they give back)."""
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -62,6 +62,61 @@ def test_a_command_run_beside_another_leaves_that_ones_record(
         box.exec('echo poll')
         polled.touch()
         assert result.result() == ExecResult(0, 'out\n')
+
+
+_PAGE = '<!DOCTYPE html><html><body>One moment, please</body></html>'
+
+
+def _gives(client: Client, part: str, instead: Callable[[bytes], str | bytes], times: int) -> None:
+    """The next *times* that the *part* of a record is read, E2B gives *instead* of what it is."""
+    read, left = client.files.read, [None] * times
+
+    def given(path: str, format: str = 'text', **options: object) -> str | bytes:
+        whole = read(path, format, **options)
+        if not path.endswith(part) or not left:
+            return whole
+        left.pop()
+        return instead(whole)
+
+    client.files.read = given
+
+
+@pytest.mark.parametrize(
+    ('part', 'instead'),
+    [
+        ('.out.done', lambda _: _PAGE),
+        ('.err.done', lambda _: _PAGE),
+        ('.out', lambda _: _PAGE.encode()),
+        ('.err', lambda _: _PAGE.encode()),
+        ('.out', lambda whole: whole[:-1]),
+        ('.err', lambda _: b''),
+    ],
+    ids=['a page as its mark', 'the other', 'a page', 'the other copy', 'a part', 'nothing'],
+)
+def test_what_is_not_the_record_is_asked_for_again(
+    e2b: tuple[object, Client], part: str, instead: Callable[[bytes], str | bytes]
+) -> None:
+    """E2B's front end can answer 200 with a page, and a download can be cut. Neither is what the
+    command printed."""
+    box, client = e2b
+    _gives(client, part, instead, times=3)
+    client.plan = ['drop:0.1']
+    printed = box.exec('sleep 0.2; echo out; echo err >&2; exit 3', timeout=30)
+    assert printed == ExecResult(3, 'out\nerr\n')
+
+
+@pytest.mark.parametrize(
+    'mark', ['', '1 4\n', '0\n'], ids=['a full disk', 'its tee failed', 'no size']
+)
+def test_a_copy_that_was_not_written_whole_stays_incomplete(
+    e2b: tuple[object, Client], mark: str
+) -> None:
+    """It is not asked for again."""
+    box, client = e2b
+    _gives(client, '.out.done', lambda _: mark, times=1)
+    client.plan = ['drop:0.1']
+    with pytest.raises(SandboxError, match='its record is incomplete'):
+        box.exec('sleep 0.2; echo out', timeout=30)
 
 
 def test_reading_the_record_back_does_not_count_against_the_commands_deadline(

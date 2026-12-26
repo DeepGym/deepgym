@@ -259,7 +259,7 @@ class CliContainer:
         script = f'PATH={TRUSTED_PATH}; mkdir -p "$(dirname "$1")" && {write}'
         try:
             done = self._cli(
-                'exec', *stdin, self.id, '/bin/sh', '-c', script, 'upload', path,
+                'exec', *stdin, '--workdir', '/', self.id, '/bin/sh', '-c', script, 'upload', path,
                 input=content, timeout=120,
             )  # fmt: skip
         except subprocess.TimeoutExpired as exc:

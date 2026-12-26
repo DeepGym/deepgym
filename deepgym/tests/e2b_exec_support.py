@@ -20,15 +20,27 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.exceptions import (
+    SandboxError,
+    SandboxUnresponsiveError,
+    is_infrastructure_failure,
+)
 from tests.test_sandboxes import _install, e2b_missing, e2b_sandbox_module
 
 BAD_GATEWAY = '502 Server Error: Bad Gateway. Please try again in 30 seconds.'
+NOT_FOUND = 'The sandbox was not found'
+CONTACT = 'deepgym.sandboxes.e2b.contact'
 OUTPUT = 'deepgym.sandboxes.e2b.exec_output'
+PROCESSES = 'deepgym.sandboxes.e2b.processes'
 RECOVERY = 'deepgym.sandboxes.e2b.exec_record'
 STREAM = 'deepgym.sandboxes.e2b.exec_stream'
 
 
-class SlowError(Exception):
+class SandboxException(Exception):  # noqa: N818
+    """E2B's, which its other errors are too."""
+
+
+class SlowError(SandboxException):
     """E2B's TimeoutException."""
 
 
@@ -44,7 +56,7 @@ class ConnectError(Exception):
     """connectrpc's error, which the SDK raises with the connection's error as its cause."""
 
 
-class ExitError(Exception):
+class ExitError(SandboxException):
     """E2B's CommandExitException."""
 
     def __init__(self, stdout: str, stderr: str, exit_code: int) -> None:
@@ -62,6 +74,12 @@ def connect_error(cause: OSError) -> ConnectError:
 def dropped() -> ConnectError:
     """The error of a stream a proxy ended."""
     return connect_error(ConnectionResetError('peer closed connection without TLS close_notify'))
+
+
+def page() -> Exception:
+    """The SDK's error for an HTTP status that it has no error of its own for, as a 500 of E2B's
+    front end."""
+    return sys.modules['e2b'].SandboxException('Code.INTERNAL: <html><h1>Server Error</h1></html>')
 
 
 class Process:
@@ -160,6 +178,10 @@ class Handle:
             raise Exception('Command ended without an end event')  # the SDK's own error
         if self._kind == 'unreachable':
             raise UnreachableError(BAD_GATEWAY)
+        if self._kind == 'unfound':
+            raise StoppedError(NOT_FOUND)
+        if self._kind == 'paged':
+            raise page()
         raise dropped()
 
 
@@ -167,19 +189,27 @@ class Client:
     """E2B's client for one sandbox.
 
     ``plan`` says what E2B does with each command sent, in order, then runs the rest:
-    ``refuse`` refuses the connection, ``lost`` answers 502 without starting it, ``hung``
-    gives no answer until the SDK gives up at its deadline, starting nothing, ``late`` and
-    ``reset`` start it but answer 502 or reset the connection, and ``drop:S``,
-    ``timeout:S``, ``closed:S``, ``unreachable:S`` and ``killed:S`` start it and, S seconds
-    later, drop its stream, give up on it, end the stream without its end, answer 502 on it,
-    or kill its script and drop the stream. ``stall`` starts it and leaves its stream open
-    with nothing after part of its output, until the SDK gives up or the test ends. When the
-    SDK gives up on one of the rest at its deadline, E2B's daemon kills its script there:
+
+    * It starts nothing: ``refuse`` refuses the connection, ``full`` and ``handles`` have no room
+      for another process or no file handle for it, ``lost`` answers 502, ``page`` a page,
+      ``missing`` does not find the sandbox, and ``hung`` gives no answer until the SDK gives up
+      at the command's deadline.
+    * It starts it, but ``late`` answers 502, ``reset`` resets the connection, and ``mute`` says
+      nothing until the SDK gives up.
+    * It starts it and, S seconds later, ``drop:S`` drops its stream, ``timeout:S`` gives up on
+      it, ``closed:S`` ends it without its end, ``unreachable:S``, ``paged:S`` and ``unfound:S``
+      answer 502 or a page on it or do not find the sandbox, and ``killed:S`` kills its script
+      and drops the stream. ``stall`` leaves it open with nothing after part of its output, until
+      the SDK gives up or the test ends.
+
+    When the SDK gives up on one of the rest at its deadline, E2B's daemon kills its script there:
     before exec's next question, or just after E2B answers it unless ``kills_first``.
-    ``answers`` answer E2B's questions about processes and files, in order, before E2B does:
-    an error is raised, a number is how many seconds E2B gives no answer before the SDK
-    times the request out, None is E2B's own answer. ``info`` is what E2B's API says of the
-    sandbox, and ``forgets`` makes E2B hold no exit code of a process that ended.
+    ``answers`` answer E2B's questions about processes and files, in order, before E2B does: an
+    error is raised, a number is how many seconds E2B gives no answer before the SDK times the
+    request out, at the request's own limit at the latest, None is E2B's own answer. A command in
+    the foreground is such a question. ``info`` is what E2B's API says of the sandbox,
+    ``forgets`` makes E2B hold no exit code of a process that ended, and ``daemon`` is the process
+    id of E2B's daemon. Each request but the one for the sandbox has to name its limit.
     """
 
     sandbox_id = 'e2b-local'
@@ -189,25 +219,50 @@ class Client:
         self.answers: list[Exception | float | None] = []
         self.info: str | Exception = 'running'
         self.forgets = False
+        self.daemon = 326
         self.kills_first = True
         self._killing: list[Process] = []  # scripts to kill once E2B answers the next question
         self.processes: dict[int, Process] = {}
+        self.deleted: list[str] = []  # for the snapshots that a test has it delete
         self.closed = threading.Event()
         self.commands = types.SimpleNamespace(run=self.run, list=self.running, connect=self.connect)
         self.files = types.SimpleNamespace(read=self.read)
 
-    def run(self, script: str, *, background: bool, timeout: float, **options: object) -> Handle:
-        assert background
+    def run(
+        self, script: str, *, background: bool = False, timeout: float, **options: object
+    ) -> Handle | types.SimpleNamespace:
+        # The parent of these is the test's own process, which can't restart.
+        script = script.replace('$PPID', str(self.daemon))
+        if not background:
+            self._answer(timeout)
+            process = Process(script)
+            self.processes[process.pid] = process
+            process.wait(timeout)
+            return process.result(printed=True)
         kind, _, seconds = (self.plan.pop(0) if self.plan else 'run').partition(':')
         if kind == 'refuse':
             raise connect_error(ConnectionRefusedError('connection refused'))
+        if kind == 'full':
+            said = f"error starting process '{script}': resource temporarily unavailable"
+            raise sys.modules['e2b'].RateLimitException(f'{said}: Rate limit exceeded')
+        if kind == 'handles':
+            pipes = seconds or 'stdio pipes'  # as E2B's daemons word it, the newer and the older
+            said = f"error creating {pipes} for command '{script}': too many open files"
+            raise sys.modules['e2b'].SandboxException(f'Code.INTERNAL: {said}')
         if kind == 'lost':
             raise UnreachableError(BAD_GATEWAY)
+        if kind == 'page':
+            raise page()
+        if kind == 'missing':
+            raise StoppedError(NOT_FOUND)
         if kind == 'hung':
             self.closed.wait(timeout)
             raise SlowError('context deadline exceeded')
         process = Process(script)
         self.processes[process.pid] = process
+        if kind == 'mute':
+            self.closed.wait(timeout)
+            raise SlowError('context deadline exceeded')
         if kind == 'late':
             raise UnreachableError(BAD_GATEWAY)
         if kind == 'reset':
@@ -221,16 +276,16 @@ class Client:
         else:
             self._killing.append(process)
 
-    def _answer(self) -> None:
+    def _answer(self, limit: float) -> None:
         answer = self.answers.pop(0) if self.answers else None
         if isinstance(answer, float):
-            time.sleep(answer)
+            time.sleep(min(answer, limit))
             answer = SlowError('Request timed out: request_timeout')
         if answer is not None:
             raise answer
 
-    def running(self) -> list[types.SimpleNamespace]:
-        self._answer()
+    def running(self, *, request_timeout: float) -> list[types.SimpleNamespace]:
+        self._answer(request_timeout)
         listed = [
             types.SimpleNamespace(pid=pid, args=process.args)
             for pid, process in self.processes.items()
@@ -241,21 +296,23 @@ class Client:
         return listed
 
     def connect(self, pid: int, *, timeout: float) -> Handle:
-        self._answer()
+        self._answer(timeout)
         process = self.processes.get(pid)
         if process is None or (self.forgets and process.ended()):
             raise sys.modules['e2b'].NotFoundException(f'process with pid {pid} not found')
         return Handle(process, 'connect', 0, timeout, self)
 
-    def read(self, path: str, format: str = 'text', **options: object) -> str | bytes:
-        self._answer()
+    def read(
+        self, path: str, format: str = 'text', *, user: str, request_timeout: float
+    ) -> str | bytes:
+        self._answer(request_timeout)
         try:
             data = Path(path).read_bytes()
         except FileNotFoundError:
             raise sys.modules['e2b'].FileNotFoundException(path) from None
         return data if format == 'bytes' else data.decode()
 
-    def get_info(self) -> types.SimpleNamespace:
+    def get_info(self, *, request_timeout: float) -> types.SimpleNamespace:
         if isinstance(self.info, Exception):
             raise self.info
         return types.SimpleNamespace(state=self.info)
@@ -273,21 +330,43 @@ def open_e2b(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[tuple[
         'ALL_TRAFFIC': '0.0.0.0/0',
         'Sandbox': types.SimpleNamespace(create=lambda **kwargs: client),
         'CommandExitException': ExitError,
-        'SandboxException': type('SandboxException', (Exception,), {}),
+        'SandboxException': SandboxException,
         'TimeoutException': SlowError,
+        'RateLimitException': type('RateLimitException', (SandboxException,), {}),
         'SandboxNotRunningException': StoppedError,
         'SandboxUnreachableException': UnreachableError,
-        **e2b_missing(),
+        **e2b_missing(SandboxException),
     })  # fmt: skip
     module = e2b_sandbox_module(monkeypatch)
     # These commands run on this machine: the boot command must not change its folders, and
     # their records go in a folder of the test's.
-    monkeypatch.setattr(module, '_SEAL_ROOT_PATH', 'true')
+    monkeypatch.setattr(module, 'SEAL', 'echo "daemon $PPID"')
     monkeypatch.setattr(sys.modules[OUTPUT], 'RECORDS', str(tmp_path / 'records'))
-    for name, value in [('_POLL_S', 0.05), ('_BACKOFF_S', 0.1), ('UNREACHABLE_S', 30)]:
-        monkeypatch.setattr(sys.modules[RECOVERY], name, value)
+    for name, value in [('POLL_S', 0.05), ('_BACKOFF_S', 0.1), ('UNREACHABLE_S', 30)]:
+        monkeypatch.setattr(sys.modules[CONTACT], name, value)
+    monkeypatch.setattr(sys.modules[RECOVERY], 'POLL_S', 0.05)
     yield module.E2BSandbox(), client
     client.stop()
+
+
+def open_touched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[tuple[object, Client]]:
+    """As :func:`open_e2b`, but something of the policy has run in the sandbox, and E2B works for
+    any other."""
+    for box, client in open_e2b(monkeypatch, tmp_path):
+        box.policy_ran, box._works = True, lambda: True
+        yield box, client
+
+
+def lost_in(box: object, command: str, timeout: float = 30) -> SandboxError:
+    """The error of *command* in *box*, which has no result: the policy's doing if the sandbox is
+    measured to be broken, and else none of it."""
+    with pytest.raises(SandboxError) as lost:
+        box.exec(command, timeout=timeout)
+    broke = isinstance(lost.value, SandboxUnresponsiveError)
+    assert is_infrastructure_failure(lost.value) is not broke
+    return lost.value
 
 
 def fixed_record(box: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:

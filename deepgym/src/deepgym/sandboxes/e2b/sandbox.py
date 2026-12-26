@@ -10,20 +10,22 @@ from __future__ import annotations
 
 import logging
 import re
-import shlex
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from typing import TYPE_CHECKING, TypeVar
 from uuid import uuid4
 
 from e2b import ALL_TRAFFIC, SandboxException, SandboxNotRunningException
 from e2b import Sandbox as E2BClient
 
-from deepgym.exceptions import SandboxError
-from deepgym.sandboxes.availability import provider_api
-from deepgym.sandboxes.e2b.exec_output import new_record, wrapped
+from deepgym.exceptions import SandboxError, SandboxUnresponsiveError
+from deepgym.sandboxes.availability import provider_api, try_plain
+from deepgym.sandboxes.e2b.contact import REQUEST_S, Contact, daemon_in
+from deepgym.sandboxes.e2b.exec_output import new_record, program_call, wrapped
 from deepgym.sandboxes.e2b.exec_record import run
+from deepgym.sandboxes.e2b.seal import SEAL, SEAL_TIMEOUT_S
 from deepgym.sandboxes.protocol import E2B_LIFETIME_S as LIFETIME_S
 from deepgym.sandboxes.protocol import (
     E2B_SNAPSHOT_MODE,
@@ -33,6 +35,9 @@ from deepgym.sandboxes.protocol import (
     stopped_error,
 )
 
+if TYPE_CHECKING:
+    from e2b import SnapshotInfo
+
 logger = logging.getLogger(__name__)
 
 # E2B refuses a lifetime the account's plan does not allow, and its message names the plan's
@@ -40,27 +45,35 @@ logger = logging.getLogger(__name__)
 _PLAN_LIMIT = re.compile(r'Timeout cannot be greater than (\d+) hours')
 # How much longer than the command's own deadline the SDK waits for it to end.
 _WAIT_GRACE_S = 15
-# E2B ends every template build by making /usr/local writable by every user, and puts its
-# own daemon in /usr/bin the same way. Root runs programs from both, so each sandbox takes
-# group and other write access off /usr/local and every folder on root's PATH as it boots,
-# before anything else runs in it. A sandbox that can't be sealed is deleted, not used.
-# Recursive chmod skips links. The desktop template links /usr/bin/code to a group-writable
-# program under /usr/share. Seal linked regular files owned by root too, without following
-# links to directories. Session setup still checks every owner and path component.
-_SEAL_ROOT_PATH = f"""set -eu
-for folder in /usr/local {TRUSTED_PATH.replace(':', ' ')}; do
-  [ -e "$folder" ] || continue
-  chmod -R go-w "$folder" || exit 1
-  set --
-  for program in "$folder"/*; do
-    if [ -L "$program" ] && [ -f "$program" ] && [ -O "$program" ]; then
-      set -- "$@" "$program"
-    fi
-  done
-  if [ "$#" -gt 0 ]; then chmod go-w "$@"; fi
-done"""
-# Sealing the default template takes under a second; this only ends a boot that hangs.
-_SEAL_TIMEOUT_S = 600
+# How long E2B may take to hand over a sandbox. The SDK allows 60 s, just when E2B's API stops
+# waiting for the daemon of a new one and hands that over all the same. The SDK takes it for the
+# limit of each later request to that sandbox too, so those name their own.
+_CREATE_S = 90
+
+# The snapshots of sandboxes that something of the policy has run in, while they are kept.
+_POLICY_SNAPSHOTS: set[str] = set()
+
+_T = TypeVar('_T')
+
+
+def _works() -> bool:
+    """Whether a fresh sandbox of E2B's starts and runs a command."""
+    try:
+        try_plain(lambda: E2BSandbox(lifetime_s=120))
+    except Exception:
+        return False
+    return True
+
+
+def _delete_snapshot(name: str) -> None:
+    """Delete the snapshot *name*, if there is one; errors are logged. A transient failure gets
+    one more try."""
+    for attempt in (1, 2):
+        try:
+            E2BClient.delete_snapshot(name)
+            break
+        except Exception:
+            logger.warning('Failed to delete E2B snapshot %s, attempt %d', name, attempt)
 
 
 class E2BSandbox:
@@ -97,6 +110,11 @@ class E2BSandbox:
         # The records of commands that ended, for the next command to delete.
         self._spent: list[str] = []
         self._spent_lock = threading.Lock()  # commands can run beside each other
+        # One with a short life is there to show whether E2B works, and tries no other for that.
+        self._works = None if lifetime_s else _works
+        self._daemon: str | None = None
+        self._silent: tuple[str, BaseException | None] | None = None  # measured to be, and why
+        self.policy_next, self.policy_ran = False, template in _POLICY_SNAPSHOTS
         try:
             self._create(lifetime_s or LIFETIME_S, egress)
         except SandboxException as exc:
@@ -113,9 +131,13 @@ class E2BSandbox:
             self._create(hours * 3600, egress)
         self.id = self._sandbox.sandbox_id
         try:
-            sealed = self.exec(_SEAL_ROOT_PATH, timeout=_SEAL_TIMEOUT_S)
+            # From /: the agent whose snapshot this is may have removed the image's own folder.
+            sealed = self._twice(
+                lambda: self._run(SEAL, SEAL_TIMEOUT_S, cwd='/'), 'E2B lost its boot'
+            )
             if sealed.exit_code != 0:
                 raise SandboxError(f'Could not seal E2B sandbox {self.id}: {sealed.output}')
+            self._daemon = daemon_in(sealed.output)
         except BaseException:
             self.delete()
             raise
@@ -129,6 +151,7 @@ class E2BSandbox:
                 template=self._template,
                 metadata={'deepgym_sandbox': uuid4().hex},
                 timeout=lifetime_s,
+                request_timeout=_CREATE_S,
                 # False denies all egress, which an allowlist states itself.
                 allow_internet_access=None if egress else not self.network_blocked,
                 network={'allow_out': list(egress), 'deny_out': [ALL_TRAFFIC]} if egress else None,
@@ -160,58 +183,115 @@ class E2BSandbox:
 
         Raises:
             SandboxTimeoutError: If the command outruns *timeout* seconds.
-            SandboxDiedError: If the sandbox stopped running during the command.
+            SandboxDiedError: If the sandbox stopped running during the command, or is measured
+                to be broken (:class:`~deepgym.exceptions.SandboxUnresponsiveError`).
             SandboxExpiredError: If E2B retired it at the end of its lifetime (see
                 :func:`~deepgym.sandboxes.protocol.stopped_error`).
             SandboxError: If E2B lost the command and can't say how it ended, gave no news
-                of it for :data:`~deepgym.sandboxes.e2b.exec_record.UNREACHABLE_S` seconds,
+                of it for :data:`~deepgym.sandboxes.e2b.contact.UNREACHABLE_S` seconds,
                 or its copies are incomplete; chained to E2B's error, so no verdict.
         """
-        quoted = shlex.quote(command)
-        program = (
-            f'/usr/bin/timeout --kill-after=2 {timeout} /bin/sh -c {quoted}'
-            if timeout
-            else f'/bin/sh -c {quoted}'
-        )
         envs = dict(env) if env else None
         if envs and envs.get('PATH') == '':
             # E2B starts each command from a login shell, whose /etc/profile runs id(1).
             # With the empty PATH a session passes to clear the image's, that fails and
             # its errors join the command's output. Root's profile sets this PATH anyway.
             envs['PATH'] = TRUSTED_PATH
+        return self._run(program_call(command, timeout), timeout, cwd=cwd, envs=envs)
+
+    def _run(
+        self,
+        program: str,
+        timeout: float | None,
+        *,
+        cwd: str | None = None,
+        envs: dict[str, str] | None = None,
+    ) -> ExecResult:
+        """Run *program*, one program call, as :meth:`exec` runs a command's."""
+        wait_s = self.lifetime_s  # no command runs longer
+        if timeout:
+            wait_s = min(timeout + _WAIT_GRACE_S, wait_s)
+        policys = self.policy_next  # for this one: it can be set while one of ours still runs
         record = new_record()
         with self._spent_lock:
             spent, self._spent = self._spent, []
+        with self._contact() as contact:
+            try:
+                return run(
+                    contact,
+                    wrapped(program, record, spent),
+                    record,
+                    cwd=cwd,
+                    envs=envs,
+                    timeout=timeout or None,
+                    wait_s=wait_s,
+                    last=self._expires_at,
+                )
+            finally:
+                self.policy_ran = self.policy_ran or (policys and contact.started)
+                with self._spent_lock:
+                    self._spent.append(record)
+
+    @contextmanager
+    def _contact(self) -> Iterator[Contact]:
+        """E2B's news of a command, a file or a snapshot. What E2B reports gets its meaning here: a
+        sandbox that stopped (see :meth:`_stopped`), or one that is measured to be broken, which is
+        a failure without a verdict until something of the policy has run in it. One that was
+        measured to give no answer at all is not asked again."""
+        contact = Contact(self._sandbox, self.id, works=self._works, daemon=self._daemon)
         try:
-            return run(
-                self._sandbox,
-                wrapped(program, record, spent),
-                record,
-                sandbox=self.id,
-                cwd=cwd,
-                envs=envs,
-                timeout=timeout or None,
-                wait_s=timeout + _WAIT_GRACE_S if timeout else self.lifetime_s,
-                last=self._expires_at,
-            )
+            if self._silent:
+                said, lost = self._silent
+                raise SandboxUnresponsiveError(said) from lost
+            yield contact
         # It subclasses TimeoutException, but means the sandbox stopped.
         except SandboxNotRunningException as exc:
             raise self._stopped(exc) from exc
-        finally:
-            with self._spent_lock:
-                self._spent.append(record)
+        except SandboxUnresponsiveError as exc:
+            if contact.silent:
+                self._silent = str(exc), exc.__cause__
+            if self.policy_ran:
+                raise
+            raise SandboxError(str(exc)) from exc.__cause__
 
     def upload(self, content: bytes, path: str) -> None:
         """Write *content* to *path* as root (E2B creates parent directories).
 
         Raises:
-            SandboxDiedError: If the sandbox has stopped running.
+            SandboxDiedError: If the sandbox has stopped running, or is measured to be broken
+                (:class:`~deepgym.exceptions.SandboxUnresponsiveError`).
             SandboxExpiredError: If E2B retired it at the end of its lifetime.
         """
-        try:
-            self._sandbox.files.write(path, content, user='root')
-        except SandboxNotRunningException as exc:
-            raise self._stopped(exc) from exc
+        write = self._sandbox.files.write
+        self._twice(
+            lambda: write(path, content, user='root', request_timeout=REQUEST_S), 'E2B lost a file'
+        )
+
+    def _twice(self, call: Callable[[], _T], what: str) -> _T:
+        """What *call* gives, which the sandbox may get twice. If E2B loses it, it is made once
+        more when the sandbox answers again (see :class:`~deepgym.sandboxes.e2b.contact.Contact`).
+
+        Raises:
+            SandboxUnresponsiveError: If E2B loses that too and another daemon answers then.
+        """
+        with self._contact() as contact:
+            try:
+                return call()
+            except Exception as exc:
+                if self._silent or (lost := contact.lost(exc)) is None:
+                    raise
+            contact.lose(lost, what)
+            self._daemon = contact.renew()
+            try:
+                return call()
+            except Exception as exc:
+                if self._silent or (lost := contact.lost(exc)) is None:
+                    raise
+            contact.lose(lost, what)
+            if contact.replaced():
+                said = f'{what} twice, and its daemon in sandbox {self.id} is another now'
+                raise SandboxUnresponsiveError(f'{said}: {lost}') from lost
+            raise lost
 
     def _stopped(self, exc: SandboxNotRunningException) -> SandboxError:
         """Return what E2B reporting the sandbox stopped (*exc*) means."""
@@ -221,23 +301,25 @@ class E2BSandbox:
     def snapshot(self) -> Iterator[str]:
         """Keep the stopped agent's state only until its fresh grader finishes."""
         name = f'deepgym-{uuid4().hex}'
-        with provider_api('e2b'):
-            saved = self._sandbox.create_snapshot(name=name, mode=E2B_SNAPSHOT_MODE)
+
+        def take() -> SnapshotInfo:
+            with provider_api('e2b'):
+                return self._sandbox.create_snapshot(
+                    name=name, mode=E2B_SNAPSHOT_MODE, request_timeout=REQUEST_S
+                )
+
+        try:
+            saved = self._twice(take, 'E2B lost a snapshot')
+        except BaseException:
+            _delete_snapshot(name)  # E2B may have made it, and lost only the answer
+            raise
+        if self.policy_ran:
+            _POLICY_SNAPSHOTS.add(saved.snapshot_id)
         try:
             yield saved.snapshot_id
         finally:
-            # Retry a transient failure once. Preserve the grade or original exception.
-            for attempt in (1, 2):
-                try:
-                    E2BClient.delete_snapshot(saved.snapshot_id)
-                    break
-                except Exception:
-                    logger.warning(
-                        'Failed to delete E2B snapshot %s (%s), attempt %d',
-                        saved.snapshot_id,
-                        name,
-                        attempt,
-                    )
+            _POLICY_SNAPSHOTS.discard(saved.snapshot_id)
+            _delete_snapshot(saved.snapshot_id)  # and preserve the grade or original exception
 
     def delete(self) -> bool:
         """Kill the sandbox; errors are logged. Return False if E2B reported a failure.
@@ -245,7 +327,7 @@ class E2BSandbox:
         E2B's kill answers False, without raising, for a sandbox that is already gone.
         """
         try:
-            self._sandbox.kill()
+            self._sandbox.kill(request_timeout=REQUEST_S)
         except Exception:
             logger.warning('Failed to delete e2b sandbox %s', self.id)
             return False

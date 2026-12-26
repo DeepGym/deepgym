@@ -29,7 +29,7 @@ class Service:
         self.teardown_dirs: list[object] = []
         self.grader = _box(_PASS, ('realpath -- /app', '/app'))
 
-    def snapshot(self, name: str = '', *, mode: str | None = None) -> SimpleNamespace:
+    def snapshot(self, name: str, *, mode: str, request_timeout: float) -> SimpleNamespace:
         self.snapshot_name = name
         self.snapshot_mode = mode
         assert any('control.py stop' in command for command in self.agent.commands)
@@ -64,8 +64,10 @@ class Service:
             sandbox_id=template,
             create_snapshot=self.snapshot,
             commands=e2b_commands(run),
-            files=SimpleNamespace(write=lambda path, content, user: fake.upload(content, path)),
-            kill=lambda: self.events.append(f'kill {template}'),
+            files=SimpleNamespace(
+                write=lambda path, content, **options: fake.upload(content, path)
+            ),
+            kill=lambda **options: self.events.append(f'kill {template}'),
         )
 
 

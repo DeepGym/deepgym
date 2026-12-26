@@ -399,6 +399,8 @@ def execute_cli(
                     raise CliExecutionError(_MALFORMED, None) from exc
                 raise SandboxUnreachableError('The CLI supervisor poll could not be read') from exc
             started = started or packet['started'] or bool(packet['data'])  # output: it started
+            if started:
+                backend._sandbox.policy_ran = True
             if not _well_formed(packet['status']):
                 # Read in the sandbox. A supervision failure none of _SETUP_FAILURES names is
                 # one the policy may be why, so it is scored (see Raises).

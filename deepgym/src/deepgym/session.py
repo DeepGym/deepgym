@@ -84,6 +84,7 @@ from deepgym.sandbox import (
     ExecutionResult,
     _extract_json_line,
     _judged_zero,
+    broken_sandbox,
     build_run_result,
     check_exit,
     error_result,
@@ -774,6 +775,7 @@ class SandboxBackend:
                 f'{self.python} -I -c {shlex.quote(_SEALED_PATH_CHECK)} '
                 f'{shlex.join(TRUSTED_PATH.split(":"))}'
             ),
+            cwd='/',
             timeout=60,
         )
         if sealed.exit_code != 0 or sealed.output.strip() != sealed_path.SEALED:
@@ -943,6 +945,13 @@ class SandboxBackend:
             timeout=timeout,
         )
 
+    def policy_next(self) -> None:
+        """Tell the sandbox that the next command is the policy's, or may run what it left there
+        (see :attr:`~deepgym.sandboxes.protocol.Sandbox.policy_next`)."""
+        # A backend class of the caller's own may have no sandbox here.
+        if sandbox := getattr(self, '_sandbox', None):
+            sandbox.policy_next = True
+
     def exec_input(self, command: str, data: str, timeout: float) -> ExecResult:
         """Run *command* as the session user, offline, with *data* on its stdin.
 
@@ -956,6 +965,7 @@ class SandboxBackend:
         """
         staged = f'{_STAGING_DIR}/{uuid4().hex}'
         self._sandbox.upload(data.encode('utf-8'), staged)
+        self.policy_next()
         return self._sandbox.exec(
             trusted(
                 f'{self._offline}{self._as_agent_in_workdir} {command} < {staged}; '
@@ -1049,26 +1059,21 @@ class SandboxBackend:
 
         # ponytail: the archive comes back through exec output, so it is held in memory
         # here; a provider download() would stream it if work directories outgrow the cap.
-        packed = self._sandbox.exec(
-            trusted(
-                f'{stop}[ "$(realpath {quoted})" = {quoted} ] || '
-                f'{{ echo "the work directory was moved or replaced by a link"; exit 1; }}; '
-                f'{pack} && '
-                f'size=$(wc -c < {staged}) && if [ "$size" -gt {_MAX_ARCHIVE_BYTES} ]; then '
-                f'echo "the archive is $size bytes, over {_MAX_ARCHIVE_BYTES}"; '
-                f'rm -f {staged}; exit 1; fi'
-            ),
-            env=self._clear,
-            timeout=_TRANSFER_TIMEOUT_S,
+        packed = self.exec_trusted(
+            f'{stop}[ "$(realpath {quoted})" = {quoted} ] || '
+            f'{{ echo "the work directory was moved or replaced by a link"; exit 1; }}; '
+            f'{pack} && '
+            f'size=$(wc -c < {staged}) && if [ "$size" -gt {_MAX_ARCHIVE_BYTES} ]; then '
+            f'echo "the archive is $size bytes, over {_MAX_ARCHIVE_BYTES}"; '
+            f'rm -f {staged}; exit 1; fi',
+            _TRANSFER_TIMEOUT_S,
         )
         if packed.exit_code != 0:
             raise ActionError(f'Failed to archive {self._workdir}: {packed.output}')
         if diagnostics is not None and artifacts is not None and packed.output.strip():
             diagnostics.append(packed.output.rstrip())
-        encoded = self._sandbox.exec(
-            trusted(f'base64 {staged}; status=$?; rm -f {staged}; exit $status'),
-            env=self._clear,
-            timeout=_TRANSFER_TIMEOUT_S,
+        encoded = self.exec_trusted(
+            f'base64 {staged}; status=$?; rm -f {staged}; exit $status', _TRANSFER_TIMEOUT_S
         )
         try:
             if encoded.exit_code != 0:
@@ -1209,12 +1214,8 @@ class SandboxBackend:
         self._sandbox.upload(content, staged)
         target = shlex.quote(f'{self._workdir}/{path}')
         write = f'{self.python} -I -c {shlex.quote(_WRITE_AS_AGENT)} {target}'
-        done = self._sandbox.exec(
-            trusted(
-                f'{self._as_agent} {write} < {staged}; status=$?; rm -f {staged}; exit $status'
-            ),
-            env=self._clear,
-            timeout=60,
+        done = self.exec_trusted(
+            f'{self._as_agent} {write} < {staged}; status=$?; rm -f {staged}; exit $status', 60
         )
         if done.exit_code == 3:
             raise ActionError(f'Failed to write {path}: {done.output}')
@@ -1237,10 +1238,8 @@ class SandboxBackend:
             TimeoutError: If it takes more than ``_TRANSFER_TIMEOUT_S`` seconds.
         """
         folders = shlex.join((self._workdir, _AGENT_HOME))
-        listed = self._sandbox.exec(
-            trusted(f'{self.python} -I -S -c {shlex.quote(LISTING_SCRIPT)} {folders}'),
-            env=self._clear,
-            timeout=_TRANSFER_TIMEOUT_S,
+        listed = self.exec_trusted(
+            f'{self.python} -I -S -c {shlex.quote(LISTING_SCRIPT)} {folders}', _TRANSFER_TIMEOUT_S
         )
         try:
             return parse_listing(_checked('The file listing', listed))
@@ -1352,6 +1351,7 @@ class SandboxBackend:
         Raises:
             IncompatibleTaskError: If this provider has no desktop.
         """
+        self.policy_next()
         if timeout is None:
             self._need_desktop('GUI actions').act(action)
         else:
@@ -1521,6 +1521,7 @@ class Session:
         self._trajectory = Trajectory(step_verified=bool(env.step_verifier_code))
         self._obs: Observation | None = None
         self._step = 0
+        self._reached = False  # whether an action of the agent's was applied in the sandbox
         self._done = False
         self._cli_finalized = False
         self._step_verdict: dict[str, object] | None = None
@@ -2138,13 +2139,17 @@ class Session:
             else self._env.timeout_per_step
         )
         started = time.monotonic()
+        self._reached = self._reached or action.action_type not in NON_ACTING
         try:
             try:
                 match action.action_type:
                     case 'code':
-                        exit_code, output = self._run_python('_step.py', action.content, timeout)
+                        exit_code, output = self._run_python(
+                            '_step.py', action.content, timeout, by_agent=True
+                        )
                         return output, exit_code
                     case 'bash':
+                        self._policy_next()
                         exit_code, output = self._backend.exec(action.content, timeout)
                         return output, exit_code
                     case 'write_file':
@@ -2237,8 +2242,19 @@ class Session:
         self._unsettled.clear()
         return None
 
-    def _run_python(self, filename: str, code: str, timeout: float | None = None) -> ExecResult:
+    def _policy_next(self) -> None:
+        """Tell the sandbox, if there is one, that the next command is the agent's, or may run what
+        it left there."""
+        if isinstance(self._backend, SandboxBackend):
+            self._backend.policy_next()
+
+    def _run_python(
+        self, filename: str, code: str, timeout: float | None = None, *, by_agent: bool = False
+    ) -> ExecResult:
+        """Run *code*, the agent's or the environment's, from *filename* in the work directory."""
         self._backend.write_file(filename, code.encode('utf-8'))
+        if by_agent:
+            self._policy_next()
         return self._backend.exec(
             f'{self._backend.python} {filename}', timeout or self._env.timeout_per_step
         )
@@ -2389,6 +2405,8 @@ class Session:
         """
         consulted, started = f'\n{mark}\n', f'\n{mark}:start\n'
         timeout = self._env.timeout_per_step
+        if self._reached:
+            self._policy_next()
         try:
             exit_code, stdout, stderr = self._backend.verify(_guarded(code, mark), timeout, env)
         except SandboxTimeoutError as exc:
@@ -2542,7 +2560,7 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
     if ours:
         return result
     kind = result.error_type if result.has_verdict else 'policy_sandbox_failure'
-    judged = {'error_type': kind, 'truncated': exhausted}
+    judged = {'error_type': kind, 'truncated': exhausted, 'metrics': broken_sandbox(exc)}
     return result.model_copy(update=judged)
 
 

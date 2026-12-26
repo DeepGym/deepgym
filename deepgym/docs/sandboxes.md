@@ -80,22 +80,33 @@ or the template an environment's `image` names (below).
   to come, or brings nothing for 5 seconds after E2B reported the command ended, DeepGym
   asks E2B about the command's process until it ends and takes its exit code from E2B. What
   the command printed comes from a copy it keeps in the sandbox.
-- A command is sent again only if E2B never took the connection. If E2B may have started
-  it, DeepGym looks for it among the processes E2B reports running, and if it is not
+- A command is sent again only if it has not run: E2B never took the connection, or says
+  that it could not start it. If E2B may have started it, or has not said so after 10
+  minutes, DeepGym looks for it among the processes E2B reports running, and if it is not
   there, the run ends with no verdict. The exceptions are the polls a
   [CLI agent](agent-harnesses.md)'s host sends while the CLI runs and the commands of the
   [host relay](agent-harnesses.md#with-the-host-relay), which do the same when they run
   twice: one that E2B lost is sent again for up to 60 seconds, a poll only until the run
   is due to stop.
-- DeepGym keeps trying for up to 10 minutes while E2B gives no news of the command. After
-  that the run ends with no verdict and a "not reachable" error that names the 10
-  minutes. If E2B's API reports the sandbox gone or paused first, the run ends as a
-  sandbox that stopped.
+- DeepGym keeps trying for up to 10 minutes while E2B gives no news of the command. A
+  question that hangs is given up after 15 seconds and asked again, and an HTTP error or a
+  web page from E2B's front end is no answer. After that the run ends with no verdict and a
+  "not reachable" error that names the 10 minutes. If E2B's API reports the sandbox gone or
+  paused first, the run ends as a sandbox that stopped. An answer that the sandbox was not
+  found counts as that only if the API agrees, or if the sandbox then gives no answer for 2
+  minutes: E2B says so for a moment while a snapshot of a running sandbox is taken.
 - E2B keeps the exit code of a process that ended for 30 seconds. If it no longer has it
   when DeepGym asks, the run ends with no verdict.
-- DeepGym uses the copy whole or not at all. If it could not be written whole, on a full
-  disk say, the run ends with no verdict and an error saying the command's record is
-  incomplete, so a gap in the output never becomes a score.
+- In each of these cases the sandbox itself can be broken, though E2B calls it running.
+  DeepGym measures that, and then it can count as one that stopped, see the
+  [reward contract](training/reward-contract.md). Once the 10 minutes are over, it starts a
+  plain sandbox of its own to compare with, which lives two minutes at most.
+- A file or a snapshot that E2B lost is sent once more when the sandbox answers again. If
+  the snapshot fails then too, DeepGym deletes what E2B may have made of it.
+- DeepGym uses the copy whole or not at all. If E2B gives something else in its place, or
+  only a part, DeepGym asks again. If it could not be written whole, on a full disk say, the
+  run ends with no verdict and an error saying the command's record is incomplete, so a gap
+  in the output never becomes a score.
 - A command still running past its deadline is still a timeout. That includes one whose
   output a process it started still holds when E2B stops waiting, 15 seconds after the
   deadline, and stops the command's script. If E2B lost contact with it before then (its

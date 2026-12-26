@@ -16,6 +16,7 @@ from deepgym.exceptions import SandboxDiedError, SandboxError, is_infrastructure
 from deepgym.sandboxes.protocol import ExecResult, SandboxTimeoutError
 from tests.e2b_exec_support import (
     BAD_GATEWAY,
+    PROCESSES,
     RECOVERY,
     Client,
     ConnectError,
@@ -119,9 +120,9 @@ def test_a_script_e2b_reports_ended_once_it_killed_it_at_the_deadline_is_the_com
         asked.wait(5)
         time.sleep(0.2)  # while exec gets its answer
 
-    def answered() -> list[types.SimpleNamespace]:
+    def answered(**limit: float) -> list[types.SimpleNamespace]:
         asked.set()
-        return listed()
+        return listed(**limit)
 
     client.deadline, client.commands.list = killed, answered
     with pytest.raises(SandboxTimeoutError):
@@ -148,7 +149,7 @@ def test_a_stream_that_brings_the_end_just_after_e2b_reports_it_gives_the_result
     has that long again to bring it, and its end is the result, the record unread."""
     box, _ = e2b
     watched(box, monkeypatch, 1.0)
-    monkeypatch.setattr(sys.modules[RECOVERY], '_state', lambda *args: 3)
+    monkeypatch.setattr(sys.modules[PROCESSES], 'state', lambda *args: 3)
     monkeypatch.setattr(sys.modules[RECOVERY], 'read_output', lambda *args: pytest.fail('read'))
     assert box.exec('sleep 1.3; echo out; exit 3') == ExecResult(3, 'out\n')
 
@@ -196,7 +197,8 @@ def test_an_exit_code_e2b_no_longer_holds_has_no_verdict(
     with pytest.raises(SandboxError, match='no longer holds its exit code') as raised:
         box.exec('sleep 0.3; echo out; exit 3', timeout=1)
     assert isinstance(raised.value.__cause__, ConnectError)  # E2B's error: no verdict
-    assert [Path(f'{record}.{s}.done').read_text() for s in ('out', 'err')] == ['0\n'] * 2
+    done = [Path(f'{record}.{stream}.done').read_text() for stream in ('out', 'err')]
+    assert done == ['0 4\n', '0 0\n']
 
 
 @pytest.mark.parametrize('kind', ['drop:0.1', 'stall'])
@@ -209,8 +211,9 @@ def test_a_process_id_e2b_reports_for_another_command_has_no_verdict(
     watched(box, monkeypatch)
     client.plan = [kind]
     listed = client.running
-    client.commands.list = lambda: [
-        types.SimpleNamespace(pid=process.pid, args=['-l', '-c', 'sleep 9']) for process in listed()
+    client.commands.list = lambda **limit: [
+        types.SimpleNamespace(pid=process.pid, args=['-l', '-c', 'sleep 9'])
+        for process in listed(**limit)
     ]
     with pytest.raises(SandboxError, match='belongs to another command now'):
         box.exec('sleep 0.3', timeout=30)

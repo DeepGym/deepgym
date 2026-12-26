@@ -176,8 +176,9 @@ With no budget, these still end or hold a run:
   60 seconds. A run due to stop, at its deadline or a budget, sends each poll once: its
   supervisor then has 20 seconds to stop the CLI, and one that does not is a judged 0. The
   host cannot tell a lost poll from a supervisor that hangs, so a poll lost then ends the
-  run with no verdict. The cleanup of a run that did not finish (one stopped with Ctrl-C,
-  say) sends each call once.
+  run with no verdict. Either is a judged 0 instead if an E2B sandbox is measured to be broken
+  (see the [reward contract](training/reward-contract.md)). The cleanup of a run that did not
+  finish (one stopped with Ctrl-C, say) sends each call once.
 - A CLI run with no deadline stops as `provider_error` once the host has not polled the
   sandbox for two minutes. It has no verdict only if the host's own clocks show it slept at
   least 115 s between one poll and the next (a laptop that went to sleep, say), its wall

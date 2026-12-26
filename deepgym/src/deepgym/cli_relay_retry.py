@@ -20,7 +20,11 @@ from typing import TypeVar
 
 from deepgym._cli_worker import UNPOLLED_S
 from deepgym.error_text import error_text
-from deepgym.exceptions import SandboxError, is_infrastructure_failure
+from deepgym.exceptions import (
+    SandboxError,
+    SandboxUnresponsiveError,
+    is_infrastructure_failure,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,14 +51,17 @@ def again(
     until: float = math.inf,
 ) -> _T:
     """Return what *call* returns, sending it again while the sandbox provider fails it in
-    transport (see :func:`~deepgym.exceptions.is_infrastructure_failure`), waiting longer
-    before each resend, none of which starts later than :data:`RETRY_S` seconds after the
+    transport (see :func:`~deepgym.exceptions.is_infrastructure_failure`) or lost it in a
+    sandbox that is broken but may answer the next one
+    (:class:`~deepgym.exceptions.SandboxUnresponsiveError`), waiting longer before each
+    resend, none of which starts later than :data:`RETRY_S` seconds after the
     first send, or later than *until* on the :func:`time.monotonic` clock. The first resend
     logs a warning, naming *what* the call is, with the failure as *shown* gives it, and the
     later ones log at debug level.
 
     Raises:
-        SandboxError: Chained to the last failure, so no verdict, once the window runs out.
+        SandboxError: Chained to the last failure, which decides on a verdict as it would
+            have alone, once the window runs out.
         Exception: Whatever else *call* raised, at once, and the provider's failure itself
             once no resend may start before *until*, as from a call sent once.
     """
@@ -64,7 +71,8 @@ def again(
             sent += 1
             return call()
         except Exception as exc:
-            if not is_infrastructure_failure(exc) or time.monotonic() + wait > until:
+            lost = is_infrastructure_failure(exc) or isinstance(exc, SandboxUnresponsiveError)
+            if not lost or time.monotonic() + wait > until:
                 raise
             if time.monotonic() + wait - first > RETRY_S:
                 raise SandboxError(

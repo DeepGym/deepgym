@@ -33,7 +33,7 @@ def desktop(monkeypatch: pytest.MonkeyPatch) -> Desktop:
     """Use the provider stand-in for VM creation and commands, with no SDK installed."""
     box, fake, created = provider_box(monkeypatch, 'e2b')
     monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b'], 'E2BSandbox', type(box))
-    monkeypatch.setattr(box._sandbox, 'kill', fake.delete)
+    monkeypatch.setattr(box._sandbox, 'kill', lambda **options: fake.delete())
     _install(monkeypatch, 'e2b_desktop.main', {
         'Sandbox': SimpleNamespace(default_template='test-desktop'),
         'KEYS': {'ctrl': 'Control_L', 'enter': 'Return'},
@@ -277,7 +277,7 @@ def test_boot_seals_programs_linked_from_the_desktop_path(
 ) -> None:
     """Run the provider's boot script on a PATH inside this test's directory."""
     _, fake, _ = provider_box(monkeypatch, 'e2b')
-    script = shlex.split(fake.commands[0])[-1]
+    script = next(word for word in shlex.split(fake.commands[0]) if 'chmod' in word)
     folder = tmp_path / 'bin'
     folder.mkdir()
     target = tmp_path / 'code'

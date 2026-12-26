@@ -44,11 +44,11 @@ def watch(handle: CommandHandle, ended: Callable[[], bool]) -> CommandResult:
     def heard(_: str) -> None:
         output.set()
 
-    stream = _later(lambda: handle.wait(on_stdout=heard, on_stderr=heard))
+    stream = later(lambda: handle.wait(on_stdout=heard, on_stderr=heard))
     over = False
     while not wait((stream,), WATCH_S).done:
         if not over:
-            question = _later(ended)
+            question = later(ended)
             wait((stream, question), return_when=FIRST_COMPLETED)
             if stream.done():  # the stream's outcome, and when it came, stand
                 break
@@ -63,7 +63,7 @@ def watch(handle: CommandHandle, ended: Callable[[], bool]) -> CommandResult:
     return stream.result()
 
 
-def _later(call: Callable[[], _T]) -> Future[_T]:
+def later(call: Callable[[], _T]) -> Future[_T]:
     """Return a future of what *call* returns or raises, called in a daemon thread."""
     outcome: Future[_T] = Future()
 

@@ -7,6 +7,7 @@ verdict."""
 
 import json
 import logging
+import re
 import shlex
 import socket
 import threading
@@ -43,11 +44,19 @@ Lose = Callable[[], Exception]
 Picks = Callable[[str, set[str], set[str]], bool]
 
 
+_IN_A = pytest.mark.parametrize('lost', ['a sound sandbox', 'a broken one'], indirect=True)
+
+
 @pytest.fixture
-def lost(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Lose]:
-    """Return a new error, each call, as E2B's layer raises it for a command it lost."""
+def lost(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[Lose]:
+    """Return a new error, each call, as E2B's layer raises it for a command it lost, in a sandbox
+    that is broken if asked for: the policy ran in it, and another daemon answers now."""
     opened = open_e2b(monkeypatch, tmp_path / 'e2b')
     box, client = next(opened)
+    box.policy_ran = getattr(request, 'param', '') == 'a broken one'
+    client.daemon += box.policy_ran
     lock = threading.Lock()
 
     def lose() -> Exception:
@@ -135,6 +144,7 @@ _LOSSES = {
 }
 
 
+@_IN_A
 @pytest.mark.parametrize('loss', _LOSSES.values(), ids=_LOSSES)
 def test_a_relay_command_e2b_lost_is_sent_again_and_the_cli_gets_one_answer(
     tmp_path, serve, caplog, lost, loss
@@ -147,7 +157,8 @@ def test_a_relay_command_e2b_lost_is_sent_again_and_the_cli_gets_one_answer(
         answer = exchange(port, SENT)
         assert _eventually(lambda: sandbox.losses == 1)
     assert _one_answer(answer, upstream) and sandbox.ended is None
-    assert 'again: the sandbox provider lost it (SandboxError: Lost a command' in caplog.text
+    said = 'again: the sandbox provider lost it (Sandbox(Unresponsive)?Error: Lost a command'
+    assert re.search(said.replace('(', r'\(', 1), caplog.text)
 
 
 class _Drops(Disk):
@@ -179,9 +190,12 @@ def test_a_frame_lost_after_it_landed_is_sent_again_and_the_cli_gets_one_answer(
     assert 'Sending frame 0 of request 0 again' in caplog.text
 
 
+@pytest.mark.parametrize(
+    ('lost', 'verdict'), [('a sound sandbox', False), ('a broken one', True)], indirect=['lost']
+)
 @pytest.mark.parametrize('picks', [_reads, _polls], ids=['read', 'poll'])
-def test_a_relay_command_e2b_keeps_losing_ends_the_run_with_no_verdict_naming_the_window(
-    tmp_path, serve, monkeypatch, lost, picks
+def test_a_relay_command_e2b_keeps_losing_ends_the_run_naming_the_window(
+    tmp_path, serve, monkeypatch, lost, verdict, picks
 ) -> None:
     monkeypatch.setattr('deepgym.cli_relay_retry.RETRY_S', 1)
     sandbox = _Lossy(tmp_path, lost, picks, False)
@@ -191,9 +205,11 @@ def test_a_relay_command_e2b_keeps_losing_ends_the_run_with_no_verdict_naming_th
             assert _eventually(lambda: sandbox.ended is not None)
     assert 'a call it lost is sent again for up to 1 s' in str(sandbox.ended)
     assert sandbox.losses > 1  # sent again before the window ran out
-    assert is_infrastructure_failure(sandbox.ended)  # the provider's transport: no verdict
+    # Without a verdict where it is the provider's transport.
+    assert is_infrastructure_failure(sandbox.ended) is not verdict
 
 
+@_IN_A
 def test_a_run_sends_a_poll_e2b_lost_again_without_the_relay(monkeypatch, lost) -> None:
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
     run, polls = backend.exec_trusted, []
@@ -213,9 +229,18 @@ def test_a_run_sends_a_poll_e2b_lost_again_without_the_relay(monkeypatch, lost) 
     assert polls == [polls[0]] * 2  # the poll E2B lost, and the same poll again
 
 
+@pytest.mark.parametrize(
+    ('lost', 'metrics'),
+    [
+        ('a sound sandbox', None),
+        ('a broken one', {'failure_kind': 'SandboxUnresponsiveError'}),
+    ],
+    indirect=['lost'],
+)
 def test_a_poll_e2b_keeps_losing_keeps_its_error_when_the_cleanup_fails_too(
-    monkeypatch, tmp_path, lost
+    monkeypatch, tmp_path, lost, metrics
 ) -> None:
+    """That error decides on the verdict, and on the kind that its metrics name."""
     monkeypatch.setattr(cli_relay_retry, 'RETRY_S', 1)
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
     run = backend.exec_trusted
@@ -233,10 +258,11 @@ def test_a_poll_e2b_keeps_losing_keeps_its_error_when_the_cleanup_fails_too(
         result = traced.score()
     ended, cleanup = str(raised.value).splitlines()
     assert 'sent again for up to 1 s' in ended and 'may have run already' in ended  # E2B's text
-    assert cleanup == 'CLI transport cleanup failed: SandboxError'
+    assert re.fullmatch('CLI transport cleanup failed: Sandbox(Unresponsive)?Error', cleanup)
     trace = load_trace(traced.path)
     assert str(raised.value) in trace.error and trace.error == trace.steps[0].error
-    assert str(raised.value) in result.output and not result.has_verdict
+    assert str(raised.value) in result.output
+    assert result.has_verdict is bool(metrics) and result.metrics == metrics
 
 
 _ENV = as_session_env(Environment(task='t', verifier_code='return True\n'))

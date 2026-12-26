@@ -367,20 +367,24 @@ def _install(monkeypatch: pytest.MonkeyPatch, name: str, attrs: dict) -> None:
 def e2b_sandbox_module(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
     """Import the E2B sandbox module afresh, on the stand-in SDK installed as ``e2b``, which
     answers at once: E2B gives no news of a command whose stream it lost, with no wait. Its
-    errors are E2B's own where DeepGym's failure rules look for them, in ``e2b.exceptions``."""
+    errors are E2B's own where DeepGym's failure rules look for them, in ``e2b.exceptions``.
+    E2B itself does not work then, so no silence proves to be the sandbox's own doing (see
+    test_e2b_unresponsive.py for what does)."""
     monkeypatch.setitem(sys.modules, 'e2b.exceptions', sys.modules['e2b'])
-    for name in ('sandbox', 'exec_record', 'exec_output'):
+    for name in ('sandbox', 'seal', 'exec_record', 'processes', 'contact', 'exec_output'):
         monkeypatch.delitem(sys.modules, f'deepgym.sandboxes.e2b.{name}', raising=False)
     module = importlib.import_module('deepgym.sandboxes.e2b.sandbox')
-    for name in ('UNREACHABLE_S', '_POLL_S', '_BACKOFF_S'):
-        monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b.exec_record'], name, 0)
+    for name in ('UNREACHABLE_S', 'POLL_S', '_BACKOFF_S'):
+        monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b.contact'], name, 0)
+    monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b.exec_record'], 'POLL_S', 0)
+    monkeypatch.setattr(module, '_works', lambda: False)
     return module
 
 
-def e2b_missing() -> dict[str, type[Exception]]:
+def e2b_missing(base: type[Exception] = Exception) -> dict[str, type[Exception]]:
     """The stand-in SDK's errors for what E2B does not have, a process, a file or a sandbox,
-    named as the SDK names them."""
-    missing = type('NotFoundError', (Exception,), {})
+    named as the SDK names them. *base* is its SandboxException, which they are too."""
+    missing = type('NotFoundError', (base,), {})
     return {
         'NotFoundException': missing,
         'FileNotFoundException': type('MissingError', (missing,), {}),
@@ -391,21 +395,24 @@ def e2b_missing() -> dict[str, type[Exception]]:
 def e2b_commands(run: Callable[..., object]) -> types.SimpleNamespace:
     """E2B's commands, for a stand-in whose *run* answers each command as it ends: exec
     starts it in the background, *run* answers once exec waits for its end, and E2B holds
-    no exit code for exec to ask for after a stream it lost."""
+    no exit code for exec to ask for after a stream it lost. The one command in the foreground
+    names E2B's daemon."""
 
-    def start(script: str, **options: object) -> types.SimpleNamespace:
-        options.pop('background', None)
+    def start(script: str, **options: object) -> object:
+        if not options.pop('background', False):
+            return types.SimpleNamespace(stdout='daemon 326\n')
         return types.SimpleNamespace(pid=1, wait=lambda **heard: run(script, **options))
 
     def forgotten(pid: int, **options: object) -> object:
         raise sys.modules['e2b'].NotFoundException(f'process with pid {pid} not found')
 
-    return types.SimpleNamespace(run=start, list=lambda: [], connect=forgotten)
+    return types.SimpleNamespace(run=start, list=lambda **options: [], connect=forgotten)
 
 
 # How an E2B exec script pipes its program's stdout into the copy it keeps.
 _E2B_COPY = re.escape(
-    """ | /bin/sh -c 'exec 2>/dev/null; /usr/bin/tee -- "$0"; echo $? >"$0.done"' """
+    """ | /bin/sh -c 'exec 2>/dev/null; /usr/bin/tee -- "$0"; """
+    """echo $? $(/usr/bin/wc -c <"$0") >"$0.done"' """
 )
 
 
@@ -513,10 +520,13 @@ def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatc
             seen['create'] = kwargs
             return Client()
 
-        def kill(self) -> bool:
+        def kill(self, **options: object) -> bool:
             if seen.get('kill_fails'):
                 raise ConnectionError('E2B API unreachable')
             return False  # E2B's answer for a sandbox that is already gone
+
+        def get_info(self, **options: object) -> types.SimpleNamespace:
+            return types.SimpleNamespace(state='paused' if 'gone' in seen['cmd'] else 'running')
 
     _install(monkeypatch, 'e2b', {
         'ALL_TRAFFIC': '0.0.0.0/0',
@@ -587,7 +597,7 @@ def test_e2b_takes_write_access_off_roots_path_as_it_boots(
         def create(**kwargs: object) -> 'Client':
             return Client()
 
-        def kill(self) -> bool:
+        def kill(self, **options: object) -> bool:
             state['killed'] += 1
             return True
 
@@ -668,7 +678,7 @@ def test_e2b_timeout_kills_the_command_and_its_children(
     module = e2b_sandbox_module(monkeypatch)
     # These commands run on this machine: the boot command must not change its folders, and
     # their records go in a folder of the test's.
-    monkeypatch.setattr(module, '_SEAL_ROOT_PATH', 'true')
+    monkeypatch.setattr(module, 'SEAL', 'true')
     records = str(tmp_path / 'records')
     monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b.exec_output'], 'RECORDS', records)
     marker = shlex.quote(str(tmp_path / 'still-running'))
@@ -739,10 +749,10 @@ def provider_box(
     if provider == 'e2b':
         client = types.SimpleNamespace(
             sandbox_id='e2b-1',
-            kill=lambda: True,
+            kill=lambda **options: True,
             commands=e2b_commands(lambda script, **kwargs: ran(e2b_program(script))),
             files=types.SimpleNamespace(
-                write=lambda path, content, user: fake.upload(content, path)
+                write=lambda path, content, **options: fake.upload(content, path)
             ),
         )
         errors = (
@@ -1613,7 +1623,7 @@ def test_e2b_sandbox_that_dies(monkeypatch: pytest.MonkeyPatch, phase: str) -> N
     class Client:
         sandbox_id = 'e2b-dies'
         commands = e2b_commands(Commands().run)
-        files = types.SimpleNamespace(write=lambda path, content, user: None)
+        files = types.SimpleNamespace(write=lambda path, content, **options: None)
 
         @staticmethod
         def create(**kwargs: object) -> 'Client':
@@ -1699,6 +1709,10 @@ def test_e2b_sandbox_stopped_past_its_lifetime_expired_rather_than_died(
         @staticmethod
         def create(**kwargs: object) -> 'Client':
             return Client()
+
+        @staticmethod
+        def get_info(**options: object) -> None:
+            raise sys.modules['e2b'].SandboxNotFoundException('no such sandbox')
 
     _install(monkeypatch, 'e2b', {
         'ALL_TRAFFIC': '0.0.0.0/0',

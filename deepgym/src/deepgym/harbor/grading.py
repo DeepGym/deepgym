@@ -187,7 +187,7 @@ def _prepare_grader(
             if backend._agent_uid > 0:  # root's kill would end the grader's processes too
                 backend.stop_agent_processes()
             check_snapshot_workdir(backend)
-        image_env = sandbox.exec(_IMAGE_ENV, timeout=30)
+        image_env = sandbox.exec(_IMAGE_ENV, cwd='/', timeout=30)
         if image_env.exit_code:
             raise SandboxError(f'Could not read the grader environment: {image_env.output}')
         image = dict(zip(_PASSED_ON, image_env.output.split('\0'), strict=False))
@@ -224,6 +224,7 @@ def _run_tests(
         if cleared.exit_code != 0:
             raise SandboxError(f'Could not empty {REWARD_DIR}: {cleared.output}')
     timeout = math.ceil(task.verifier_timeout_sec)
+    backend.policy_next()
     try:
         tests = backend.exec_root(f'{TESTS_DIR}/test.sh', timeout, offline=offline, env=env)
     except TimeoutError:

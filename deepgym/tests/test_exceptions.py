@@ -8,6 +8,8 @@ breaking its sandbox.
 from __future__ import annotations
 
 import builtins
+import importlib
+import sys
 
 import httpx
 import pytest
@@ -181,6 +183,26 @@ def test_e2b_dropped_connections_turn_on_whether_the_sandbox_still_runs() -> Non
     assert is_infrastructure_failure(still_running)
     assert not is_infrastructure_failure(_caused_by(SandboxError('gone'), command_stopped))
     assert not is_infrastructure_failure(_caused_by(SandboxError('gone'), file_stopped))
+
+
+@pytest.mark.parametrize(
+    ('status', 'lost'),
+    [(400, False), *((status, True) for status in (401, 403, 404, 409, 429, 500, 502, 520, 530))],
+)
+def test_a_page_for_a_command_in_e2b_says_nothing_of_it(
+    monkeypatch: pytest.MonkeyPatch, status: int, lost: bool
+) -> None:
+    """Built with e2b's own handlers. E2B's daemon answers a 400 itself, with a reason."""
+    shared = pytest.importorskip('e2b.envd.client_shared')
+    from e2b.envd.rpc import handle_rpc_exception
+
+    contact = 'deepgym.sandboxes.e2b.contact'
+    monkeypatch.delitem(sys.modules, contact, raising=False)  # another test's, on a stand-in SDK
+    lost_stream = importlib.import_module(contact).lost_stream
+
+    error = handle_rpc_exception(shared.plain_http_error(status, 'text/html', b'<html></html>'))
+
+    assert lost_stream(error) is lost
 
 
 def test_modal_errors_are_told_apart() -> None:

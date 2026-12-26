@@ -22,7 +22,9 @@ def with_conditions(result: RunResult, conditions: HarborConditions) -> RunResul
 
 def failure_metrics(phase: str, exc: Exception) -> dict[str, str]:
     """Record the underlying cause without copying error messages into metrics."""
-    cause = exc.__cause__ if isinstance(exc, ActionError) and exc.__cause__ else exc
+    cause: BaseException = exc
+    while isinstance(cause, ActionError) and cause.__cause__:
+        cause = cause.__cause__
     return {
         'failure_phase': phase,
         'failure_kind': infrastructure_failure_kind(cause) or type(cause).__name__,

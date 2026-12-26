@@ -120,6 +120,15 @@ class Sandbox(Protocol):
     in it; None if the provider sets no such lifetime or it is not known. A session reads a
     sandbox class that leaves the attribute out as None."""
 
+    policy_next: bool
+    """Set to True by whoever sends the next command, if it is the policy's or may run what the
+    policy left there. Once a command has started after that, :attr:`policy_ran` is True."""
+
+    policy_ran: bool
+    """Whether something of the policy has run in it. Until then a sandbox that is measured to be
+    broken is no doing of the policy's (see
+    :class:`~deepgym.exceptions.SandboxUnresponsiveError`). E2B's alone reads the two."""
+
     def booted_image(self) -> SandboxImage:
         """Return the image the sandbox booted and its digest; never raises.
 

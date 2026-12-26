@@ -509,7 +509,7 @@ class DaytonaSandbox:
             raise
         if not self._stage:
             return
-        moved = self.exec(_move_staged(staged, path), timeout=60)
+        moved = self.exec(_move_staged(staged, path), cwd='/', timeout=60)
         if moved.exit_code != 0:
             raise SandboxError(f'Failed to upload {path}: {moved.output}')
 

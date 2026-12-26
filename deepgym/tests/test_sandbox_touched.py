@@ -48,7 +48,7 @@ def test_a_grader_on_the_agents_disk_that_runs_no_command_is_a_judged_zero(
         commands=SimpleNamespace(
             run=lambda script, **options: SimpleNamespace(pid=1, wait=lambda: fail(sdk))
         ),
-        kill=lambda: deleted.append('e2b-2') or True,
+        kill=lambda **options: deleted.append('e2b-2') or True,
     )
     monkeypatch.setattr(sdk.Sandbox, 'create', lambda **options: machine)
 

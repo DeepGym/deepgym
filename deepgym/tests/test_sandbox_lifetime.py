@@ -109,7 +109,7 @@ def test_e2b_waits_for_a_command_as_long_as_its_sandbox_lives(
 
     def timed(command: str, **options: object) -> object:
         waits.append(options['timeout'])
-        return run(command)
+        return run(command, **options)
 
     monkeypatch.setattr(box._sandbox.commands, 'run', timed)
 
@@ -128,6 +128,11 @@ def test_a_sandbox_e2b_retired_at_its_plan_lifetime_expired_rather_than_died(
         raise sys.modules['e2b'].SandboxNotRunningException('the sandbox was not found')
 
     monkeypatch.setattr(box._sandbox.commands, 'run', gone)
+
+    def deleted(**options: object) -> None:
+        raise sys.modules['e2b'].SandboxNotFoundException('no such sandbox')
+
+    monkeypatch.setattr(box._sandbox, 'get_info', deleted, raising=False)
 
     with pytest.raises(SandboxDiedError):
         box.exec('ls', timeout=5)

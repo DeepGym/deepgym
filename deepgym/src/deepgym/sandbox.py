@@ -22,6 +22,7 @@ from deepgym.exceptions import (
     InvalidScoreError,
     ProviderUnavailableError,
     SandboxError,
+    SandboxUnresponsiveError,
     TimeoutError,
     VerifierError,
     error_type_for,
@@ -278,7 +279,7 @@ def judge_verdict(
 
 
 def _judged_zero(
-    details: str, error_type: str, metrics: dict[str, int] | None = None
+    details: str, error_type: str, metrics: dict[str, int | str] | None = None
 ) -> ExecutionResult:
     """Return a judged 0 with the model fault *error_type* (see ``MODEL_FAULT_ERRORS``). Its
     exit code is the protocol's 1, so *metrics* holds the code a killed verifier ended with."""
@@ -298,7 +299,18 @@ def policy_sandbox_failure(exc: BaseException) -> ExecutionResult:
     with no verdict.
     """
     details = f'The sandbox died while the solution ran: {error_text(exc)}'
-    return _judged_zero(details, 'policy_sandbox_failure')
+    return _judged_zero(details, 'policy_sandbox_failure', broken_sandbox(exc))
+
+
+def broken_sandbox(exc: BaseException | None) -> dict[str, int | str] | None:
+    """The metrics that tell the judged 0 of a sandbox that broke, but that its provider still
+    calls running, from any other: ``failure_kind``. None if neither *exc* nor a cause of it says
+    so."""
+    while exc is not None:
+        if isinstance(exc, SandboxUnresponsiveError):
+            return {'failure_kind': SandboxUnresponsiveError.__name__}
+        exc = exc.__cause__
+    return None
 
 
 def solution_timeout(timeout: int) -> ExecutionResult:

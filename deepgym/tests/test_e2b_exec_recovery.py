@@ -15,8 +15,8 @@ from deepgym.exceptions import SandboxDiedError, SandboxError
 from deepgym.sandboxes.protocol import ExecResult, SandboxTimeoutError
 from tests.e2b_exec_support import (
     BAD_GATEWAY,
+    CONTACT,
     OUTPUT,
-    RECOVERY,
     STREAM,
     Client,
     SlowError,
@@ -92,9 +92,9 @@ def test_an_answer_that_it_runs_is_no_timeout_where_e2b_gave_it_before_the_deadl
     grace(box, monkeypatch, 0.5)
     client.plan, listed = ['drop:0.1'], client.running
 
-    def late() -> list[types.SimpleNamespace]:
+    def late(**limit: float) -> list[types.SimpleNamespace]:
         client.commands.list = listed  # the next answers come at once
-        answer = listed()
+        answer = listed(**limit)
         time.sleep(1.5)  # while it is on its way
         return answer
 
@@ -102,12 +102,16 @@ def test_an_answer_that_it_runs_is_no_timeout_where_e2b_gave_it_before_the_deadl
     assert box.exec('sleep 0.3; echo out; exit 3', timeout=1) == ExecResult(3, 'out\n')
 
 
-def test_a_connection_never_made_is_tried_again_and_the_command_runs_once(
-    e2b: tuple[object, Client], tmp_path: Path
+@pytest.mark.parametrize(
+    'kind', ['refuse', 'full', 'handles', 'handles:stdout pipe', 'handles:stderr pipe']
+)
+def test_a_command_that_was_never_started_is_sent_again_and_runs_once(
+    e2b: tuple[object, Client], tmp_path: Path, kind: str
 ) -> None:
+    """Its connection was never made, or E2B's daemon says that it could not start it."""
     box, client = e2b
     command, counter = _counted(tmp_path)
-    client.plan = ['refuse', 'refuse']
+    client.plan = [kind, kind]
     assert box.exec(command, timeout=30) == ExecResult(3, 'out\nerr\n')
     assert counter.read_text() == 'run\n'
 
@@ -182,7 +186,7 @@ def test_a_sandbox_e2b_gives_no_news_of_is_unreachable_after_the_window(
 ) -> None:
     """E2B's API gives no answer either; the message names the window."""
     box, client = e2b
-    monkeypatch.setattr(sys.modules[RECOVERY], 'UNREACHABLE_S', 0.5)
+    monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 0.5)
     client.plan, client.answers = ['timeout:0.1'], [UnreachableError(BAD_GATEWAY)] * 100
     client.info = ConnectionError('E2B API unreachable')
     started = time.monotonic()
@@ -201,7 +205,7 @@ def test_a_sandbox_e2b_gives_no_news_of_while_its_stream_is_silent_is_unreachabl
     on it at its deadline (4.5 s)."""
     box, client = e2b
     monkeypatch.setattr(sys.modules[STREAM], 'WATCH_S', 0.1)
-    monkeypatch.setattr(sys.modules[RECOVERY], 'UNREACHABLE_S', 0.5)
+    monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 0.5)
     grace(box, monkeypatch, 0.5)
     client.plan, client.answers = ['stall'], [UnreachableError(BAD_GATEWAY)] * 1000
     started = time.monotonic()
@@ -215,9 +219,9 @@ def test_e2b_taking_no_connection_for_the_window_is_unreachable(
 ) -> None:
     """The window counts from the first refusal, not each one."""
     box, client = e2b
-    monkeypatch.setattr(sys.modules[RECOVERY], 'UNREACHABLE_S', 0.5)
+    monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 0.5)
     client.plan = ['refuse'] * 100
-    with pytest.raises(SandboxError, match='took no connection, and E2B gave no news of the'):
+    with pytest.raises(SandboxError, match='was never started, and E2B gave no news of the'):
         box.exec('echo out', timeout=30)
 
 
@@ -239,7 +243,7 @@ def test_502s_shorter_than_the_window_are_waited_out_while_e2b_reports_it_runnin
     """Each stretch with no news is shorter than the window, the whole wait longer: the
     window counts from E2B's last news, and E2B's API says the sandbox runs throughout."""
     box, client = e2b
-    monkeypatch.setattr(sys.modules[RECOVERY], 'UNREACHABLE_S', 1.0)
+    monkeypatch.setattr(sys.modules[CONTACT], 'UNREACHABLE_S', 1.0)
     client.plan = ['drop:0.1']
     client.answers = [None] * 30 + [UnreachableError(BAD_GATEWAY)] * 4  # 1.5 s of news first
     assert box.exec('sleep 2.5; echo out; exit 3', timeout=30) == ExecResult(3, 'out\n')

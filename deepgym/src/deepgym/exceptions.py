@@ -102,6 +102,14 @@ class SandboxDiedError(SandboxError):
         self.output = output
 
 
+class SandboxUnresponsiveError(SandboxDiedError):
+    """Raise when a sandbox that its provider calls running is measured to be broken, after
+    something of the policy has run in it. Either it lost a command, and the provider's daemon in
+    it is not the one it booted with. Or it gave no answer for a long time, and still gives none
+    once a fresh sandbox works. It counts as one that died. A fault of the one machine of the
+    provider's under it measures the same."""
+
+
 class SandboxUnreachableError(SandboxError):
     """Raise when the provider gave no answer about a command, or none to trust: its daemon
     hung or can't be reached, before the command started or while it ran. So is a CLI
@@ -220,7 +228,9 @@ def is_infrastructure_failure(exc: BaseException) -> bool:
     walk, whatever their causes.
 
     ponytail: a provider 5xx caused by a policy that exhausted its sandbox still reads as
-    infrastructure; the masked-rate warning in :mod:`deepgym.integrations.reward` shows it.
+    infrastructure, but on E2B where the sandbox is measured to be broken
+    (:class:`SandboxUnresponsiveError`); the masked-rate warning in
+    :mod:`deepgym.integrations.reward` shows it.
     """
     return infrastructure_failure_kind(exc) is not None
 

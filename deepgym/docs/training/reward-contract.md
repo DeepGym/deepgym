@@ -97,6 +97,12 @@ agent's work directory.
   garbled once the CLI started or after an earlier step. In a single run, so does a
   sandbox that dies on Daytona, or in an E2B or Modal call that raises, since those return
   nothing the judge printed.
+- An E2B sandbox that E2B calls running can be measured to be broken: E2B's daemon in it was
+  replaced while a command was lost, or it gave no answer for 10 minutes and still gives none
+  once a fresh sandbox works. In a session or a Harbor run it then counts as one that died,
+  once something of the policy has run in it, and `metrics['failure_kind']` is
+  `SandboxUnresponsiveError`. Before that, and in a single run, there is no verdict. A fault
+  of the one E2B machine under it measures the same.
 - A reply the provider ended at a token limit (the output maximum, or the model's context
   window) is the policy's output, so the run is graded, never masked. An API tool or
   computer [agent](../agent-harnesses.md) that cannot go on from such a reply stops as

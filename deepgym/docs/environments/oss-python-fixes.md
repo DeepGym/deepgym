@@ -64,16 +64,32 @@ code, which supplies the expected value. The task shows none of these inputs, an
 report text is unchanged. Each task's provenance records the seed, how many calls were
 tried and how many were kept.
 
+A hidden case asks only for what the task says, or for what the old code did and the
+upstream repair still does. A case that fails a right repair is a bug of the pack, however
+upstream's own repair answers it. So equal ranges must have equal hashes, and unequal ranges
+may share one. Where upstream's own repair fails for inputs close by, as at the ends of the
+calendar, no case asks: it would tell good repairs apart by chance. Each task's `controls/must_pass/` holds a right repair that is written another
+way than upstream's and must get full marks.
+
+One case comes from a later upstream commit. The upstream `test_eq` at the fix revision means
+to compare a range with itself but only asserts that the range is true, and a
+[later commit](https://github.com/more-itertools/more-itertools/commit/5c715d813a048e55676b819bd6ace4f8957cd958)
+put the comparison in. `range_equality` takes it from there.
+
 The endless counter raises an error after 100,000 items, so an answer that tries to
-read all of it fails that case quickly; a correct answer reads a few dozen. Each call
+read all of it fails that case quickly; a correct answer reads a few dozen. In the same
+way the judge stops reading a `distinct_permutations` answer after 10,000 permutations; a
+correct answer yields at most 4,340 in any case. Each call
 also runs with a 10 second limit, and a whole run with 90 seconds; both are in
 `metadata.json`. A correct answer finishes almost every case in milliseconds. Two
 upstream tests are slow on any answer and carry a longer limit in the fixture:
 `DiscreteFourierTransformTests.test_roundtrip` 30 seconds (a pure-Python sumprod on
 Python 3.10 and 3.11) and `TestConcurrentTee.test_concurrent_consumers` 20 seconds (100
 threads). Both at their limit plus two hung calls take 70 of the 90 seconds, so an
-answer that hangs on a couple of inputs keeps its credit for the rest. Each task's
-`provenance.json` lists them under `case_timeouts`.
+answer that hangs on a couple of hidden inputs keeps its credit for the rest. A required
+case that hangs settles the score at 0, so the run ends there. The result names the case
+and says how many after it were not run. Each task's `provenance.json` lists the longer
+limits under `case_timeouts`.
 
 The build runs every case on the pre-fix and fixed sources. A fail-to-pass case fails
 before the fix and passes after it; every other case is pass-to-pass, including the
@@ -109,6 +125,12 @@ end marker, `strict_boolean_predicate.diff` splits only when the predicate retur
 ignoring the step, and `missing_type_guard.diff` is the upstream repair without its
 check that the other operand is a range.
 
+`deepgym qa oss_python_fixes/NAME --mutants` breaks the upstream repair in one small way
+at a time, 5 to 68 versions for each task, and all six tasks pass it in local mode. 17 of
+the 210 versions behave like the repair, two of them except for an overflow within two steps
+of the first or last day of the calendar, which no case asks about. The task's
+`equivalent_mutants.json` gives the reason for each.
+
 Each task folder holds a `provenance.json` with the issue dates and URLs, base and
 fix revisions, upstream test paths and Git blob IDs. The reference diff contains
 the upstream changes to the editable source.
@@ -117,8 +139,9 @@ From the repository's `deepgym/` directory, run
 `python scripts/build_oss_python_fixes.py --check` to rebuild from the pinned
 history and compare the generated files byte for byte. The build uses frozen
 copies of the issue reports so later edits on GitHub cannot change a prompt.
-The [build log](../../scripts/oss_python_fixes_build_log.json) records the
-fixture hashes and the measured reference, empty and shortcut scores for every task.
+The [build log](../../scripts/oss_python_fixes_build_log.json) records the fixture hashes
+and the measured scores of the reference, the other right repair, the empty answer and the
+shortcuts for every task.
 
 Use L1 and L2 to check that your runner submits patches and receives the expected
 rewards. L3 and L4 describe the proposed task complexity. The registry lists

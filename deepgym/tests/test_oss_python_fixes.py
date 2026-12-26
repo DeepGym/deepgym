@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -46,16 +47,113 @@ def test_a_repair_that_breaks_passing_cases_scores_zero() -> None:
     assert result.score == 0.0
 
 
-def test_score_is_the_hidden_share_unless_a_required_case_fails(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize('env', load_suite('oss_python_fixes'), ids=lambda env: env.name)
+def test_a_right_repair_unlike_upstreams_gets_full_marks(
+    env: Environment, local_dg: DeepGym
 ) -> None:
+    folder = environment_dir(f'oss_python_fixes/{env.name}')
+    assert folder is not None
+    (repair,) = (folder / 'controls/must_pass').iterdir()
+
+    result = local_dg.run(env, repair.read_text(encoding='utf-8'))
+
+    assert [case.id for case in result.cases or () if not case.passed] == []
+    assert result.passed and result.score == 1.0
+
+
+def test_a_range_that_does_not_equal_itself_scores_zero(local_dg: DeepGym) -> None:
+    env = load_environment('oss_python_fixes/range_equality')
+    right = 'if self is other:\n+            return True'
+    assert env.reference_solution is not None and env.reference_solution.count(right) == 1
+
+    result = local_dg.run(
+        env, env.reference_solution.replace(right, right.replace('True', 'False'))
+    )
+
+    # Every other case passes, so without this one the answer would score 1.
+    assert [case.id for case in result.cases or () if not case.passed] == ['test_eq-itself-989']
+    assert result.score == 0.0
+
+
+def test_permutations_without_end_fail_long_before_the_time_limit(local_dg: DeepGym) -> None:
+    env = load_environment('oss_python_fixes/distinct_permutations')
+    right, endless = 'return algorithm(items)', 'return cycle(algorithm(items))'
+    assert env.reference_solution is not None and env.reference_solution.count(right) == 1
+
+    result = local_dg.run(env, env.reference_solution.replace(right, endless))
+
+    # No case waits out its limit, and none after it is left unrun.
+    errors = {case.error for case in result.cases or () if not case.passed}
+    assert errors == {'RuntimeError: yielded more than 10000 items'}
+    assert result.score == 0.0
+
+
+def test_a_len_that_never_ends_costs_one_time_limit(local_dg: DeepGym) -> None:
+    env = load_environment('oss_python_fixes/inexact_range').model_copy(update={'case_timeout': 3})
+    right, endless = 'value = self._start + i', 'value = self._start - i'
+    assert env.reference_solution is not None and env.reference_solution.count(right) == 1
+
+    result = local_dg.run(env, env.reference_solution.replace(right, endless))
+
+    first, hung, *rest = result.cases or ()
+    assert first.passed  # QA needs one call that returns to see that the patched file ran.
+    assert hung.error == 'TimeoutError: solution call exceeded 3.0s'
+    assert {case.error for case in rest} == {f'not run after {hung.id}'}
+    assert result.score == 0.0
+
+
+@pytest.fixture
+def grading(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """The pack's grading module, as a verifier imports it."""
     monkeypatch.setitem(sys.modules, 'deepgym_solution', solution_runtime)
     folder = environment_dir('oss_python_fixes/split_after')
     assert folder is not None
     spec = importlib.util.spec_from_file_location('grading', folder.parent / 'grading.py')
     assert spec is not None and spec.loader is not None
-    grading = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(grading)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ('hangs', 'asked', 'score'),
+    [
+        ('kept', ['shown', 'hidden', 'kept'], 0.0),  # The score is settled.
+        ('hidden', ['shown', 'hidden', 'kept', 'other', 'last'], 0.5),
+        (None, ['shown', 'hidden', 'kept', 'other', 'last'], 1.0),
+    ],
+)
+def test_only_a_required_case_that_hangs_ends_the_run(
+    grading: ModuleType, hangs: str | None, asked: list[str], score: float
+) -> None:
+    cases = [
+        {'id': 'shown', 'fail_to_pass': True, 'required': True},
+        {'id': 'hidden', 'fail_to_pass': True},
+        {'id': 'kept'},
+        {'id': 'other', 'fail_to_pass': True},
+        {'id': 'last'},
+    ]
+    cases = [{**case, 'input': case['id'], 'expected': case['id']} for case in cases]
+    seen = []
+
+    def observe(name: str) -> str:
+        seen.append(name)
+        if name == hangs:
+            raise TimeoutError('solution call exceeded 10.0s')
+        return name
+
+    result = grading.grade_observations(cases, observe)
+
+    assert (seen, result['score']) == (asked, score)
+    assert [row['id'] for row in result['cases']] == [case['id'] for case in cases]
+    not_run = [row for row in result['cases'] if row['id'] not in asked]
+    assert {row['error'] for row in not_run} <= {'not run after kept'}
+    assert not any(row['passed'] for row in not_run)
+    late = 'kept ran out of time, so the score is 0. The 2 cases after it were not run.'
+    assert (result['details'] == late) == bool(not_run)
+
+
+def test_score_is_the_hidden_share_unless_a_required_case_fails(grading: ModuleType) -> None:
     rows = [{'id': 'a', 'passed': True}, {'id': 'b', 'passed': False}, {'id': 'c', 'passed': True}]
     assert grading.score_cases(rows, {'a', 'b'})['score'] == 0.5
     rows[2]['passed'] = False
@@ -150,6 +248,8 @@ def test_build_log_describes_the_shipped_fixtures() -> None:
         assert folder is not None
         fixture = (folder / 'fixture.json').read_bytes()
         assert hashlib.sha256(fixture).hexdigest() == row['fixture_sha256'], row['task']
+        task = (folder / 'task.md').read_bytes()
+        assert hashlib.sha256(task).hexdigest() == row['task_sha256'], row['task']
         assert len(json.loads(fixture)['cases']) == row['cases'], row['task']
 
 

@@ -9,7 +9,7 @@ import random
 import subprocess
 import sys
 import unittest
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -125,6 +125,18 @@ def _endless_count() -> Iterator[int]:
     raise RuntimeError('read 100000 items of an endless input')
 
 
+def _stopped(function: Callable[..., Iterable], most: int) -> Callable[..., Iterator]:
+    # A wrong answer may yield the same items for ever. Reading it stops here with an error,
+    # before it fills memory or the time limit.
+    def read(*args: object, **kwargs: object) -> Iterator:
+        for count, item in enumerate(function(*args, **kwargs)):
+            if count == most:
+                raise RuntimeError(f'yielded more than {most} items')
+            yield item
+
+    return read
+
+
 def _upstream_test(case: type, name: str) -> str:
     # Statistical upstream tests (SampleTests.test_invariance_*) fail for some draws of the
     # global random module. Seeding it per test gives every run, process and case order the
@@ -169,7 +181,18 @@ class _LegacySequence:
         return f'_LegacySequence({self._items!r})'
 
 
-def adapter_for(programs: list[str], tests: str = '') -> str:
+# What a task's adapter does before its first case. No case reads more than 4,340 permutations
+# from a right answer.
+ADAPTER_SETUP = {
+    832: (
+        '\n\n'
+        + inspect.getsource(_stopped)
+        + '\n\nmi.distinct_permutations = _stopped(mi.distinct_permutations, 10_000)\n'
+    ),
+}
+
+
+def adapter_for(programs: list[str], tests: str = '', setup: str = '') -> str:
     """Observe a case by evaluating its program, without any expected value in the adapter."""
     # The upstream test module relies on postponed annotations.
     return (
@@ -196,6 +219,7 @@ def adapter_for(programs: list[str], tests: str = '') -> str:
         + inspect.getsource(_Sized)
         + '\n'
         + inspect.getsource(_LegacySequence)
+        + setup
         + '\n\ndef observe(case):\n    try:\n        return (\n'
         + ''.join(f'            lambda: {expr},\n' for expr in programs)
         + "        )[case]()\n    except ValueError:\n        return {'raises': 'ValueError'}\n"
@@ -430,7 +454,8 @@ def _equality_call(rng: random.Random) -> str | None:
     if set(pair) <= {(2, 3, 1), (2, 3, 5)}:
         return None
     left, right = (f'mi.numeric_range(*{_spell(args)})' for args in pair)
-    return f'(lambda a,b: [a == b, hash(a) == hash(b)])({left}, {right})'
+    # Unequal ranges may share a hash, and upstream's do by chance: hash(-1) == hash(-2).
+    return f'(lambda a,b: [a == b, a != b or hash(a) == hash(b)])({left}, {right})'
 
 
 def _permutations_call(rng: random.Random) -> str | None:
@@ -818,6 +843,40 @@ def upstream_tests(tree: Path) -> tuple[str, list[list[str]]]:
     return code, json.loads(listed)
 
 
+def _later_test(spec: dict, tree: Path) -> ast.FunctionDef:
+    """The test of a later maintainer commit, which the recipe pins by revision and blob."""
+    (compat,) = spec['compatibility_tests']
+    ref = f'{compat["revision"]}:{compat["path"]}'
+    blob = subprocess.check_output(['git', 'rev-parse', ref], cwd=tree, text=True).strip()
+    if blob != compat['blob']:
+        raise ValueError(f'Unexpected compatibility test blob at {ref}')
+    source = subprocess.check_output(['git', 'cat-file', 'blob', blob], cwd=tree).decode()
+    _, _, cls, method = compat['selector'].split('.')
+    return _methods(source, cls)[method]
+
+
+def add_later_cases(spec: dict, tree: Path, programs: list[str], cases: list[dict]) -> None:
+    """Add the cases that joined the pack after it shipped. They come last, so that no other
+    case changes its ID."""
+    if spec['issues'] != [1214]:
+        return
+    # The test at the fix revision means to compare a range with itself but asserts only that
+    # it is true, so a repair for which no range equals itself passes. A later maintainer
+    # commit put the comparison in.
+    made, compared, *_ = _later_test(spec, tree).body
+    if ast.unparse(compared) != 'self.assertEqual(range_1, range_1)':
+        raise ValueError('The later test_eq does not compare a range with itself')
+    index = len(programs)
+    programs.append(f'(lambda r: [r == r, r != r])({ast.unparse(made.value)})')
+    cases.append({'id': f'test_eq-itself-{index}', 'input': index, 'expected': [True, False]})
+
+
+# The upstream test a task starts with. An inexact_range answer whose len() never ends would
+# hang on every selected row until the run is over, and no call would have returned to show
+# that the patched file ran.
+FIRST_CASE = {1247: 'AdjacentTests.test_call_once-'}
+
+
 def cases_for(spec: dict, tree: Path) -> tuple[list[str], list[dict], str, dict[str, str]]:
     """Return the upstream test programs, their cases, the test code the programs use and
     the upstream tests left out, with the reason for each.
@@ -854,20 +913,12 @@ def cases_for(spec: dict, tree: Path) -> tuple[list[str], list[dict], str, dict[
             )
     elif issue == 561:
         # A later maintainer test records successful strict calls as well as exceptions.
-        (compat,) = spec['compatibility_tests']
-        ref = f'{compat["revision"]}:{compat["path"]}'
-        blob = subprocess.check_output(['git', 'rev-parse', ref], cwd=tree, text=True).strip()
-        if blob != compat['blob']:
-            raise ValueError(f'Unexpected compatibility test blob at {ref}')
-        source = subprocess.check_output(['git', 'cat-file', 'blob', blob], cwd=tree).decode()
-        _, _, cls, method = compat['selector'].split('.')
-        (rows,) = [
-            node.iter for node in _methods(source, cls)[method].body if isinstance(node, ast.For)
-        ]
+        later = _later_test(spec, tree)
+        (rows,) = [node.iter for node in later.body if isinstance(node, ast.For)]
         for args, expected, strict_ok in (row.elts for row in rows.elts):
             if ast.literal_eval(strict_ok):
                 add(
-                    f'{method}-strict',
+                    f'{later.name}-strict',
                     f'_wire(list(mi.zip_broadcast(*{ast.unparse(args)}, strict=True)))',
                     _wire(ast.literal_eval(expected)),
                 )

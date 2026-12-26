@@ -1,0 +1,18 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -2402,11 +2402,11 @@
+         )
+ 
+     def __reversed__(self):
+-        return iter(
+-            numeric_range(
+-                self._get_by_index(-1), self._start - self._step, -self._step
++        if self:
++            last = self._get_by_index(-1)
++            yield from numeric_range(
++                last, self._start - self._step, -self._step
+             )
+-        )
+ 
+     def count(self, value):
+         return int(value in self)

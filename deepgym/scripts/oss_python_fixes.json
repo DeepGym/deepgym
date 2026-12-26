@@ -123,6 +123,14 @@
       "test_selectors": [
         "tests.test_more.NumericRangeTests.test_eq"
       ],
+      "compatibility_tests": [
+        {
+          "revision": "5c715d813a048e55676b819bd6ace4f8957cd958",
+          "path": "tests/test_more.py",
+          "blob": "8303601e0794eb222220f0cc7a2b221ffa237da7",
+          "selector": "tests.test_more.NumericRangeTests.test_eq"
+        }
+      ],
       "report_examples": [
         "test_eq-7"
       ]
@@ -158,7 +166,8 @@
       ],
       "report_examples": [
         "report_example-11"
-      ]
+      ],
+      "task_note": "Incomparable items may also be unhashable, such as a list beside a number."
     },
     {
       "slug": "inexact_range",

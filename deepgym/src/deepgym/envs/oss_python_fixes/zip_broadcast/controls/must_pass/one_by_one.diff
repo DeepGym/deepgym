@@ -1,0 +1,35 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -4135,14 +4135,24 @@
+     if all_scalar:
+         yield tuple(objects)
+     else:
+-        yield from zip(*(it for it, is_it in iterables))
+-
+-        # For strict mode, we ensure that all the iterable objects have been
+-        # exhausted.
+-        if strict:
+-            for it, is_it in filter(itemgetter(1), iterables):
+-                if next(it, _marker) is not _marker:
+-                    raise UnequalIterablesError
++        if not strict:
++            yield from zip(*(it for it, is_it in iterables))
++            return
++
++        while True:
++            row = []
++            ended = going_on = False
++            for it, is_it in iterables:
++                item = next(it, _marker)
++                row.append(item)
++                if is_it:
++                    ended = ended or item is _marker
++                    going_on = going_on or item is not _marker
++            if ended and going_on:
++                raise UnequalIterablesError
++            if ended:
++                return
++            yield tuple(row)
+ 
+ 
+ def unique_in_window(iterable, n, key=None):

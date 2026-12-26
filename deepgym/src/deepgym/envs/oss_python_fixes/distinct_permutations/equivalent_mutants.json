@@ -1,0 +1,4 @@
+{
+  "992f8f0aaf4a": "r=0 now takes the general path, which yields the one empty permutation too, also when there are no items or they cannot be sorted",
+  "15ce390b872f": "-1 < r lets in r=0, and the general path yields the one empty permutation too, also when there are no items or they cannot be sorted"
+}

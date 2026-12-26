@@ -1,0 +1,25 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1384,17 +1384,15 @@
+         yield list(iterable)
+         return
+ 
++    splits = 0
+     buf = []
+-    it = iter(iterable)
+-    for item in it:
++    for item in iterable:
+         buf.append(item)
+-        if pred(item) and buf:
++        # Once the last allowed split is done, the rest goes into one list, untested.
++        if splits != maxsplit and pred(item):
+             yield buf
+-            if maxsplit == 1:
+-                yield list(it)
+-                return
+             buf = []
+-            maxsplit -= 1
++            splits += 1
+     if buf:
+         yield buf
+ 

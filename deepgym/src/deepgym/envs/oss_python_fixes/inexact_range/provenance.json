@@ -48,6 +48,7 @@
     "tests/test_more.py": "945e2d02cb07d186ec1a4fdb1c7560abf3861c72"
   },
   "case_ids": [
+    "AdjacentTests.test_call_once-14",
     "test_len_matches_iteration-0",
     "test_len_matches_iteration-1",
     "test_len_matches_iteration-2",
@@ -62,7 +63,6 @@
     "test_contains_items_with_inexact_step-11",
     "test_contains_items_with_inexact_step-12",
     "test_contains_non_items_with_inexact_step-13",
-    "AdjacentTests.test_call_once-14",
     "AdjacentTests.test_consecutive_true-15",
     "AdjacentTests.test_distance-16",
     "AdjacentTests.test_empty_iterable-17",

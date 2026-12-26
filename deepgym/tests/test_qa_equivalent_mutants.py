@@ -10,7 +10,8 @@ from deepgym.core import DeepGym
 from deepgym.models import Environment
 from deepgym.qa.artifact_mutants import json_mutants
 from deepgym.qa.mutants import Mutant, mutants, mutation_check
-from deepgym.registry import environment_dir, load_environment
+from deepgym.qa.patch_mutants import patch_mutants
+from deepgym.registry import environment_dir, load_environment, load_environment_dir
 from tests.conftest import ENVS_DIR
 from tests.test_qa_mutants import needs_sandbox
 
@@ -104,8 +105,11 @@ def _marked(folder: Path) -> dict[str, str | None]:
     """Each mark in *folder*, in its order, with the description of the mutant of the
     reference beside it that it names: None for a mark that names none."""
     marks = json.loads((folder / 'equivalent_mutants.json').read_text(encoding='utf-8'))
-    reference = (folder / 'reference_solution.py').read_text(encoding='utf-8')
-    named = {mutant.id: mutant.description for mutant in mutants(reference)}
+    env = load_environment_dir(folder)
+    patched = env.reference_solution_path.suffix == '.diff'
+    reference = env.reference_solution or ''
+    found = patch_mutants(reference, env.patch_files).mutants if patched else mutants(reference)
+    named = {mutant.id: mutant.description for mutant in found}
     return {key: named.get(key) for key in marks}
 
 

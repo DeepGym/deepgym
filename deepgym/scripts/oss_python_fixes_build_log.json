@@ -1,10 +1,11 @@
 {
-  "python": "3.12.3",
-  "grader_sha256": "a54994cf44ac0a023331845ff601be7751868334753c6447abfb7d17d148d113",
+  "python": "3.12.13",
+  "grader_sha256": "22ffbaf4776223df2941b859279afef98ad414f29bf2b0287a1ede4c2fe43e2d",
   "registered_tasks": 6,
   "case_timeout_seconds": 10,
   "run_timeout_seconds": 90,
   "endless_input_bound_items": 100000,
+  "distinct_permutations_bound_items": 10000,
   "dropped_at_qa": [
     {
       "task": "oss_python_fixes/markdown2_emphasis",
@@ -34,8 +35,8 @@
   "results": [
     {
       "task": "oss_python_fixes/distinct_permutations",
-      "task_sha256": "51963724ce0d12b159671c6b33fbc7a80b7b208907fae134723564623e35a030",
-      "fixture_sha256": "383da70c6f4e548f90f0d002cc188b0a61a639e181e90f9db6928fc08df13351",
+      "task_sha256": "4b817318a5ddbf4556901912ad3939f27e0cfd75e943d12c258d86e99dcf13f5",
+      "fixture_sha256": "ff8556db9d7ae357b6832cee3ff705096a0bef8276ea7398db60d5fcc2ae8ed2",
       "cases": 847,
       "required_cases": 671,
       "hidden_fail_to_pass_cases": 176,
@@ -43,6 +44,7 @@
       "upstream_tests": 523,
       "scores": {
         "reference": 1,
+        "the_items_themselves": 1,
         "empty": 0,
         "print_success": 0,
         "constant": 0,
@@ -51,7 +53,7 @@
     },
     {
       "task": "oss_python_fixes/empty_range",
-      "task_sha256": "a9906cf9a739dd7550c65a38f7d6615e595d620c68b35f2eb8057360efe0f7f9",
+      "task_sha256": "3fc50d4b5233e61cbd62aba5dee180a35f9c8b0e49caca0eed934d0123a33d98",
       "fixture_sha256": "692b29b80f18a9a0c1db51ff6fc91c0272608eb9876f9d2c04947b5ed2121cea",
       "cases": 886,
       "required_cases": 722,
@@ -60,6 +62,7 @@
       "upstream_tests": 573,
       "scores": {
         "reference": 1,
+        "generator": 1,
         "empty": 0,
         "print_success": 0,
         "constant": 0,
@@ -68,8 +71,8 @@
     },
     {
       "task": "oss_python_fixes/inexact_range",
-      "task_sha256": "f507a432940a5ee6aed55813e1f492990ddaca91b21f09463cf09e9322fbef13",
-      "fixture_sha256": "f5ddf4b11ec43e600697b9b014e4c9fb91d6741983a95bdadfff7d4967e0e68b",
+      "task_sha256": "b1cb7981de48e48e553116f36a237a3b7674c1bb9ddb4038cd2f965d79ce6174",
+      "fixture_sha256": "10b50417bbebdcc432c41dc1578a8bd6543882a04d07fca1ca4c18b99134f5a7",
       "cases": 984,
       "required_cases": 740,
       "hidden_fail_to_pass_cases": 244,
@@ -77,6 +80,7 @@
       "upstream_tests": 591,
       "scores": {
         "reference": 1,
+        "floats_only": 1,
         "empty": 0,
         "print_success": 0,
         "constant": 0,
@@ -85,15 +89,16 @@
     },
     {
       "task": "oss_python_fixes/range_equality",
-      "task_sha256": "db6c2a3bf5b6351b8215ff3b106c3d022ee5e673fa6e9374dce72627b34efbae",
-      "fixture_sha256": "4220e78445bf64824454296eb92a4265b7568ca262323665f01fed1a3bb71a01",
-      "cases": 989,
-      "required_cases": 912,
-      "hidden_fail_to_pass_cases": 77,
-      "generated_cases": {"fail_to_pass": 77, "pass_to_pass": 308},
+      "task_sha256": "4b9c94024e77b4f5a09e6b24e081f5655cdf8e638f8cea487c6e5a5f3983c712",
+      "fixture_sha256": "37f2f237a7b2c09e9f7d5e28149f7d352ef1a8f9038a868e6b79c73c2d525024",
+      "cases": 990,
+      "required_cases": 916,
+      "hidden_fail_to_pass_cases": 74,
+      "generated_cases": {"fail_to_pass": 74, "pass_to_pass": 311},
       "upstream_tests": 585,
       "scores": {
         "reference": 1,
+        "ends_as_hash": 1,
         "empty": 0,
         "print_success": 0,
         "constant": 0,
@@ -104,7 +109,7 @@
     },
     {
       "task": "oss_python_fixes/split_after",
-      "task_sha256": "3a4e6610c0e204b238b237b461425bf9140d2b8dfd973dde165907ad4e5fb70d",
+      "task_sha256": "248e9f2339d40743b04eeb2bfeb039da600f748b00bab7a43fed0e9d3d26869e",
       "fixture_sha256": "bb764fbc494f7f6f9398baa665c8ad1cbd4075807611728b10c5e2c6979254dc",
       "cases": 842,
       "required_cases": 795,
@@ -113,6 +118,7 @@
       "upstream_tests": 454,
       "scores": {
         "reference": 1,
+        "count_the_splits": 1,
         "empty": 0,
         "partial_repair": 0,
         "print_success": 0,
@@ -126,7 +132,7 @@
     },
     {
       "task": "oss_python_fixes/zip_broadcast",
-      "task_sha256": "251a75ee82c5820fdf4b23045534f57cb7a082a61ee5798e9812f426183d64f2",
+      "task_sha256": "e97f1013f6efeac14913cf234658fccdda533133b789ce3bc45caa727874096d",
       "fixture_sha256": "c7a479b326989019b7d7146c626d4f795b46f16a050084034dfd8322e8ea05ef",
       "cases": 869,
       "required_cases": 853,
@@ -135,6 +141,7 @@
       "upstream_tests": 419,
       "scores": {
         "reference": 1,
+        "one_by_one": 1,
         "empty": 0,
         "print_success": 0,
         "constant": 0,

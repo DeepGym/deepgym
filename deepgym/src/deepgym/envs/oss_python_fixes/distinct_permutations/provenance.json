@@ -30,6 +30,7 @@
   "report_examples": [
     "report_example-11"
   ],
+  "task_note": "Incomparable items may also be unhashable, such as a list beside a number.",
   "as_of": "2024-06-16T13:17:12-05:00",
   "base_date": "2024-06-16T13:17:12-05:00",
   "fix_dates": [

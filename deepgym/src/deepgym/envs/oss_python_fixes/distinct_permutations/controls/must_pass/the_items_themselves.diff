@@ -1,0 +1,39 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -749,16 +749,28 @@
+             i += 1
+             head[i:], tail[:] = tail[: r - i], tail[r - i :]
+ 
+-    items = sorted(iterable)
+-
+-    size = len(items)
++    def _chosen(pool, length):
++        # Put each item that is left first, but of equal ones only the first.
++        if not length:
++            yield ()
++            return
++        for n, item in enumerate(pool):
++            if item not in pool[:n]:
++                for rest in _chosen(pool[:n] + pool[n + 1 :], length - 1):
++                    yield (item, *rest)
++
++    pool = list(iterable)
++    size = len(pool)
+     if r is None:
+         r = size
+-
+-    if 0 < r <= size:
+-        return _full(items) if (r == size) else _partial(items, r)
+-
+-    return iter(() if r else ((),))
++    if not 0 < r <= size:
++        return iter(() if r else ((),))
++
++    try:
++        items = sorted(pool)
++    except TypeError:
++        return _chosen(pool, r)
++    return _full(items) if (r == size) else _partial(items, r)
+ 
+ 
+ def intersperse(e, iterable, n=1):

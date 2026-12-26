@@ -1,0 +1,40 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -2338,19 +2338,14 @@
+         return False
+ 
+     def __eq__(self, other):
+-        if isinstance(other, numeric_range):
+-            empty_self = not bool(self)
+-            empty_other = not bool(other)
+-            if empty_self or empty_other:
+-                return empty_self and empty_other  # True if both empty
+-            else:
+-                return (
+-                    self._start == other._start
+-                    and self._step == other._step
+-                    and self._get_by_index(-1) == other._get_by_index(-1)
+-                )
+-        else:
++        if not isinstance(other, numeric_range) or self._len != other._len:
+             return False
++        if self._len == 0:
++            return True
++        # One value has no distance to a next one, as in range().
++        return self._start == other._start and (
++            self._len == 1 or self._step == other._step
++        )
+ 
+     def __getitem__(self, key):
+         if isinstance(key, int):
+@@ -2369,8 +2364,9 @@
+             )
+ 
+     def __hash__(self):
++        # Equal ranges have equal ends. Unequal ones may share them, and this hash.
+         if self:
+-            return hash((self._start, self._get_by_index(-1), self._step))
++            return hash((self._start, self._get_by_index(-1)))
+         else:
+             return self._EMPTY_HASH
+ 

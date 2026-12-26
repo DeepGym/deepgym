@@ -1,0 +1,3 @@
+{
+  "08c8d2e793ac": "without the shortcut the rest compares the range with itself and gives True as well, for every range that has a len()"
+}

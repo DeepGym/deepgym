@@ -1,8 +1,9 @@
 """Every shipped single-turn environment fails the mutants of its own reference: the check
 `deepgym qa ENV --mutants` adds passes, with equivalent mutants marked beside the verifier.
 
-Four environments are slow: their mutants that loop wait out the run's 30 s timeout, about
-8 CPU minutes in all. They run when asked:
+Eight environments are slow. The mutants of four loop and wait out the run's 30 s timeout,
+about 8 CPU minutes in all. Four bug-fix tasks run about 190 mutants, each on up to 990 cases.
+They run when asked:
 DEEPGYM_ENV_MUTANTS=1 pytest tests/test_envs_mutants.py -n 2
 """
 
@@ -16,9 +17,8 @@ from deepgym.registry import load_environment_dir
 from tests.conftest import ENVS_DIR
 from tests.test_qa_mutants import needs_sandbox
 
-# Every built-in single-turn environment with a Python reference: the kind a local run
-# mutates. Not here: the patch references of oss_python_fixes (some mutants of most survive) and
-# jq_repair's jq. cli_task and api_request are left out too: on
+# Every built-in single-turn environment with a Python reference, a patch included: the kind a
+# local run mutates. Not here: jq_repair's jq. cli_task and api_request are left out too: on
 # macOS their confined runs cannot judge the reference (cli_task's verifier starts
 # processes, api_request's gets PermissionError).
 _ENVS = [
@@ -38,6 +38,12 @@ _ENVS = [
     'matrix_spiral',
     'max_subarray',
     'merge_intervals',
+    'oss_python_fixes/distinct_permutations',
+    'oss_python_fixes/empty_range',
+    'oss_python_fixes/inexact_range',
+    'oss_python_fixes/range_equality',
+    'oss_python_fixes/split_after',
+    'oss_python_fixes/zip_broadcast',
     'palindrome_check',
     'python_sorting',
     'remove_duplicates',
@@ -51,14 +57,24 @@ _ENVS = [
     'valid_parentheses',
 ]
 _UNJUDGED = {'cli_task', 'tool_use/api_request'}
-_SLOW = {'binary_search', 'level_order_traversal', 'longest_consecutive', 'python_sorting'}
+_SLOW = {
+    'binary_search',
+    'level_order_traversal',
+    'longest_consecutive',
+    'oss_python_fixes/distinct_permutations',
+    'oss_python_fixes/inexact_range',
+    'oss_python_fixes/range_equality',
+    'oss_python_fixes/zip_broadcast',
+    'python_sorting',
+}
 _RUN_SLOW = os.environ.get('DEEPGYM_ENV_MUTANTS') == '1'
 
 
 def test_the_list_holds_every_env_a_local_run_mutates() -> None:
     references = {
         path.parent.relative_to(ENVS_DIR).as_posix()
-        for path in ENVS_DIR.rglob('reference_solution.py')
+        for path in ENVS_DIR.rglob('reference_solution.*')
+        if path.suffix in ('.py', '.diff')
     }
     single_turn = {name for name in references if not name.startswith('multi_turn/')}
 

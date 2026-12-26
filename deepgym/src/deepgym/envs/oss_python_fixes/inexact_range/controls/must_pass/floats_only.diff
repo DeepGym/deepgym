@@ -1,0 +1,79 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -2331,14 +2331,11 @@
+             return self._start > self._stop
+ 
+     def __contains__(self, elem):
+-        if self._growing:
+-            if self._start <= elem < self._stop:
+-                return (elem - self._start) % self._step == self._zero
+-        else:
+-            if self._start >= elem > self._stop:
+-                return (self._start - elem) % (-self._step) == self._zero
+-
+-        return False
++        try:
++            self.index(elem)
++        except ValueError:
++            return False
++        return True
+ 
+     def __eq__(self, other):
+         # numeric_range object equality is intended to mirror the built-in range
+@@ -2404,20 +2401,20 @@
+ 
+     @cached_property
+     def _len(self):
+-        if self._growing:
+-            start = self._start
+-            stop = self._stop
+-            step = self._step
+-        else:
+-            start = self._stop
+-            stop = self._start
+-            step = -self._step
+-        distance = stop - start
+-        if distance <= self._zero:
++        if not self:
+             return 0
+-        else:  # distance > 0 and step > 0: regular euclidean division
+-            q, r = divmod(distance, step)
+-            return int(q) + int(r != self._zero)
++        q, r = divmod(self._stop - self._start, self._step)
++        n = int(q) + int(r != self._zero)
++        if isinstance(r, float):
++            while n and not self._inside(n - 1):
++                n -= 1
++            while self._inside(n):
++                n += 1
++        return n
++
++    def _inside(self, n):
++        value = self._start + n * self._step
++        return value < self._stop if self._growing else value > self._stop
+ 
+     def __reduce__(self):
+         return numeric_range, (self._start, self._stop, self._step)
+@@ -2445,15 +2442,14 @@
+ 
+     def index(self, value):
+         if self._growing:
+-            if self._start <= value < self._stop:
+-                q, r = divmod(value - self._start, self._step)
+-                if r == self._zero:
+-                    return int(q)
++            inside = self._start <= value < self._stop
+         else:
+-            if self._start >= value > self._stop:
+-                q, r = divmod(self._start - value, -self._step)
+-                if r == self._zero:
+-                    return int(q)
++            inside = self._start >= value > self._stop
++        if inside:
++            guess = int((value - self._start) // self._step)
++            for n in range(max(guess - 1, 0), min(guess + 2, self._len)):
++                if self._start + n * self._step == value:
++                    return n
+ 
+         raise ValueError(f"{value} is not in numeric range")
+ 

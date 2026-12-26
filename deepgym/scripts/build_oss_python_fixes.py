@@ -218,7 +218,10 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
         programs, cases, tests, excluded = extract.cases_for(spec, tree)
         (issue,) = spec['issues']
         hidden = add_hidden_cases(issue, programs, cases, tree)
-        adapter = extract.adapter_for(programs, tests)
+        extract.add_later_cases(spec, tree, programs, cases)
+        adapter = extract.adapter_for(programs, tests, extract.ADAPTER_SETUP.get(issue, ''))
+        if first := extract.FIRST_CASE.get(issue):
+            cases.sort(key=lambda case: not case['id'].startswith(first))
     paths = git(tree, 'ls-tree', '-r', '--name-only', base, '--', *spec['repo_paths']).splitlines()
     files = {path: git(tree, 'show', f'{base}:{path}') for path in paths if path.endswith('.py')}
     with tempfile.TemporaryDirectory() as scratch:
@@ -271,10 +274,12 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
     reports = '\n\n'.join(f'## {issue["title"]}\n\n{issue["body"].strip()}' for issue in snapshots)
     source_files = {path: f'repo/{path}.txt' for path in files}
     links = '\n'.join(f'- [{path}]({source_files[path]})' for path in editable)
+    # What the cases ask for and the reports leave out.
+    note = f' {spec["task_note"]}' if 'task_note' in spec else ''
     task = (
         f'{reports}\n\n## Checkout\n\nThe reports above apply to `{repo}` at `{base}`. '
         'Return a unified diff against the following files. Preserve existing behavior '
-        'outside the reported bugs.\n\n' + links + '\n'
+        'outside the reported bugs.' + note + '\n\n' + links + '\n'
     )
     level = spec['level']
     metadata = {

@@ -1,0 +1,12 @@
+{
+  "ec177e5b4149": "a start equal to the stop now reaches the division, which gives 0 items too, for every step that can divide the distance",
+  "a38f6aadcd08": "the count starts too low, and the second loop below counts up to the right number; only a date range within two steps of the first or last day of the calendar can tell, by an overflow",
+  "8855f14722fc": "the count starts one too low or one too high, and the two loops below settle it either way",
+  "3903c58fa2bf": "the first loop ends two too low, and the second counts up again; only a date range within two steps of the first or last day of the calendar can tell, by an overflow",
+  "603ebdc61251": "takes one off the right count, and the next loop adds it again",
+  "0556c663139e": "a count that is too high can end one too low, and the next loop adds it again",
+  "b43221f5d73a": "a value equal to the stop gets past this test, but no item equals the stop, so _index_near raises the same ValueError, for every range that has a len() and every value whose distance from the start the step can divide",
+  "b9e5608d1083": "a value equal to the stop gets past this test, but no item equals the stop, so _index_near raises the same ValueError, for every range that has a len() and every value whose distance from the start the step can divide",
+  "6c6f32a71827": "the extra candidate is the item after the last one: it is not before the stop, and the value is, so the two are never equal",
+  "1a39783f5fb0": "candidate is never negative: it is a distance of 0 or more divided by a step above 0"
+}

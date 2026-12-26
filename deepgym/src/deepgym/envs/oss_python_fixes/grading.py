@@ -93,8 +93,9 @@ def grade(solution_path: str) -> dict:
 def grade_observations(cases: list[dict], observe: Callable) -> dict:
     hidden = {c['id'] for c in cases if c.get('fail_to_pass') and not c.get('required')}
     results = []
-    for case in cases:
+    for index, case in enumerate(cases):
         result = {'id': case['id']}
+        results.append(result)
         # A case that is slow even on a correct answer carries its own, longer limit.
         limit = case_timeout(case['timeout']) if 'timeout' in case else nullcontext()
         try:
@@ -102,6 +103,8 @@ def grade_observations(cases: list[dict], observe: Callable) -> dict:
                 actual = observe(case['input'])
         except Exception as exc:
             result.update(passed=False, error=f'{type(exc).__name__}: {exc}')
+            if isinstance(exc, TimeoutError) and case['id'] not in hidden:
+                return ended_by(case['id'], results, cases[index + 1 :], hidden)
         else:
             # A digest identifies the observed output exactly without copying it into results.
             observed = json.dumps(actual, sort_keys=True, default=repr).encode()
@@ -109,5 +112,16 @@ def grade_observations(cases: list[dict], observe: Callable) -> dict:
             result['passed'] = type(actual) is type(case['expected']) and actual == case['expected']
             if not result['passed']:
                 result['error'] = 'output differs from upstream'
-        results.append(result)
     return score_cases(results, hidden)
+
+
+def ended_by(late: str, results: list[dict], rest: list[dict], hidden: set[str]) -> dict:
+    """End the run at the required case *late*, which ran out of time: the score is 0, whatever
+    the *rest* would give. An answer that hangs there often hangs in many more cases, and each
+    would wait out its limit."""
+    not_run = [{'id': c['id'], 'passed': False, 'error': f'not run after {late}'} for c in rest]
+    outcome = score_cases(results + not_run, hidden)
+    outcome['details'] = (
+        f'{late} ran out of time, so the score is 0. The {len(rest)} cases after it were not run.'
+    )
+    return outcome

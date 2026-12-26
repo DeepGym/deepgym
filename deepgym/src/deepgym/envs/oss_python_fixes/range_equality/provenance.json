@@ -23,6 +23,14 @@
   "test_selectors": [
     "tests.test_more.NumericRangeTests.test_eq"
   ],
+  "compatibility_tests": [
+    {
+      "revision": "5c715d813a048e55676b819bd6ace4f8957cd958",
+      "path": "tests/test_more.py",
+      "blob": "8303601e0794eb222220f0cc7a2b221ffa237da7",
+      "selector": "tests.test_more.NumericRangeTests.test_eq"
+    }
+  ],
   "report_examples": [
     "test_eq-7"
   ],
@@ -1032,7 +1040,8 @@
     "generated-985",
     "generated-986",
     "generated-987",
-    "generated-988"
+    "generated-988",
+    "test_eq-itself-989"
   ],
   "fail_to_pass": [
     "test_eq-7",
@@ -1051,8 +1060,6 @@
     "generated-668",
     "generated-670",
     "generated-671",
-    "generated-676",
-    "generated-683",
     "generated-684",
     "generated-702",
     "generated-708",
@@ -1064,7 +1071,6 @@
     "generated-735",
     "generated-736",
     "generated-737",
-    "generated-738",
     "generated-741",
     "generated-752",
     "generated-758",

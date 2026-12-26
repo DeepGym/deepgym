@@ -17,7 +17,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from typing import NamedTuple
 
-from deepgym.named_values import NamedValue, named_values
+from deepgym.named_values import COLOUR, FORM_WORDS, NamedValue, lines_with, named_values
 
 codecs.lookup('utf-16-le')  # decoded's, loaded now for the reason literal_spans loads its own
 
@@ -43,11 +43,14 @@ _PRIVATE_KEY = re.compile(
 # scheme, but not the next word of a sentence about a bearer, and from the next line only what is
 # long and has a digit: `scheme: bearer` stands above `bearerFormat: JWT`.
 _CARRIED = re.compile(
-    r'(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:(?!(?:minioadmin|password|postgres)@)([^\s/@]+)@'
+    r'(?:(?<![A-Za-z0-9+.-])|(?<=[+-])(?<![A-Za-z0-9+.-].))'  # or after the sign of a diff
+    r'[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:(?!(?:minioadmin|password|postgres)@)([^\s/@]+)@'
     r'|(?i:\bbearer|authorization["\']?\s*[:=]\s*["\']?\w+)'
     r'(?:[ \t]+(?!(?i:authentication|authorization|credentials?|exchanges?|requests?)\.?'
     r'(?![\w.~+/=-]))|\s+(?=[\w.~+/-]{16})(?=[A-Za-z_.~+/-]*[0-9]))([\w.~+/-]+=*)'
 )
+# It starts on a line with one of these and goes on over three lines at most.
+_CARRIERS = re.compile('://|bearer|author')  # authorızatıon, in Turkish
 # Where a word starts in a name: db_pw, dbPw, but not in enclave.
 _START = r'(?-i:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))'
 # The words for a password, in other languages too, and with `_` for the letter that is not in a-z
@@ -62,6 +65,11 @@ _SECRET = rf'{_PASSWORD}|secrets?|token|credentials?|auth(?:orization)?|(?-i:_PA
 # A name, its words joined with `_`, with one that ends in KEY, TOKEN, SECRET, PASS, PASSWD, PWD and
 # so on, or that is PW.
 _SECRET_NAME = re.compile(rf'(?i)(?:keys?|tokens|{_SECRET}|{_START}pw)(?:$|_)')
+# Every such name has one of these in it (see lines_with).
+_WORDS = re.compile(
+    'adgangskode|auth|clave|contrase|credential|heslo|kennwort|key|parola|pass|pw|salasana|secret'
+    rf'|senha|senord|token|wachtwoord|has[^a-z0-9\s]*o|haslo|\0|{FORM_WORDS}'
+)
 _ERROR = re.compile(r'[a-z](?:Error|Exception)$')  # KeyError: 'orders'
 # A key of data, in a table, a store or a cache. An id or an address under it is no secret, but any
 # other value can be one: AZURE_STORAGE_KEY.
@@ -299,12 +307,16 @@ def secret_values(texts: Iterable[str]) -> set[Found]:
     found: set[Found] = set()
     for text in texts:
         text = _ESCAPE.sub(lambda m: decoded(m[1]) if m[1] else _ESCAPED.get(m[2], m[2]), text)
-        found |= {match.group() for match in _TOKEN.finditer(text)}
-        found |= {match.group() for match in _PRIVATE_KEY.finditer(text) if match['end']}
-        # NUL ends a variable in the environment of a process, and an address with it.
-        carried = _CARRIED.finditer(text.replace('\0', '\n'))
-        found |= {value for match in carried for value in match.groups() if value}
-        for given in named_values(text):
+        # Read as it stands and without its colours: a code ends in a letter, so a token after it
+        # looks like a part of a word. Without the code one before it can go on into the next word.
+        for shown in {text, COLOUR.sub('', text)}:
+            found |= {match.group() for match in _TOKEN.finditer(shown)}
+            found |= {match.group() for match in _PRIVATE_KEY.finditer(shown) if match['end']}
+            # NUL ends a variable in the environment of a process, and an address with it.
+            lines = lines_with(_CARRIERS, shown.replace('\0', '\n'), after=3)
+            carried = _CARRIED.finditer(lines)
+            found |= {value for match in carried for value in match.groups() if value}
+        for given in named_values(text, _WORDS):
             if len(given.value) < MIN_STREAM:
                 continue
             if MARK in given.value and given.whole_line:
@@ -319,9 +331,18 @@ def secret_values(texts: Iterable[str]) -> set[Found]:
 
 
 def found_in(
-    texts: Sequence[str], groups: Iterable[Sequence[int]] = (), *, marked: bool = False
+    texts: Sequence[str],
+    groups: Iterable[Sequence[int]] = (),
+    *,
+    marked: bool = False,
+    read: set[str] | None = None,
 ) -> set[Found]:
     """Return the credential-looking values in *texts*, and in each group of their indices
-    joined, where a token split over them is whole; with *marked*, only where :data:`MARK` is."""
+    joined, where a token split over them is whole; with *marked*, only where :data:`MARK` is.
+    With *read*, only in those that are not in it yet, and these are added to it."""
     joined = (''.join(texts[index] for index in group) for group in groups)
-    return secret_values(text for text in (*texts, *joined) if not marked or MARK in text)
+    new = {text for text in (*texts, *joined) if not marked or MARK in text}
+    if read is not None:
+        new -= read
+        read |= new
+    return secret_values(new)

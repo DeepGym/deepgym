@@ -30,6 +30,11 @@ def test_words_are_hidden_beside_their_name_only(form: str) -> None:
     assert said == f'{form.format("[REDACTED]")}\nsee samples/petclinic/pom.xml'
 
 
+def test_a_type_after_other_words_is_hidden_beside_its_name_only() -> None:
+    said = redact_text('    private token: Promise<Door>\nopen(): Promise<Door>', ())
+    assert said == '    private token: [REDACTED]\nopen(): Promise<Door>'
+
+
 @pytest.mark.parametrize('form', FORMS)
 def test_a_strong_value_is_hidden_everywhere_in_every_spelling_and_later(form: str) -> None:
     redact = redactor((), carry=True)

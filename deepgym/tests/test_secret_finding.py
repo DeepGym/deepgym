@@ -139,6 +139,9 @@ CREDENTIALS = [
     'token_2 = "|sunshine-cake|"',
     '- name: DB_PASSWORD\n  value: |OrchidLantern77Maple|',
     'postgres://app:|password1|@localhost/db',
+    '+postgres://app:|orchid_2024|@db/app',
+    '     7\t-https://door:|orchid_2024|@example.org/doors.git',
+    'doors.patch:7:+https://door:|orchid_2024|@example.org/doors.git',
     "cache_key = '|xK9mQ2vLp7RtZ8wq|'",
     'stripe_key: |sKdWxoTbqRnZ|',
     'stripe_key: |OAKUEBOlimeta|',
@@ -319,6 +322,7 @@ secret_values([ '-----BEGIN PRIVATE KEY-----\\n' * many])
 secret_values(['token: ' + '\\\\' * many + '!', 'token: ' + '\\\\n' * many + '!', 'bearer ' * many])
 secret_values(['token: your' + 'key' * many + '!', 'token: your' + '-key' * many + '!'])
 secret_values(['authorization: ' + 'a' * many, 'bearer' + '\\n' * many, 'a://' * many])
+secret_values(['a-' * many + '://', '-+' * many + 'a://', 'bearer\\n' * many])
 print('read')
 """
 

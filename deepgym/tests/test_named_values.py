@@ -1,6 +1,7 @@
 """In which forms a name and its value are read. Whether the value is a credential is not asked
 here."""
 
+import re
 import subprocess
 import sys
 
@@ -11,10 +12,11 @@ from deepgym.secret_finding import secret_values
 from tests.made_up_credentials import FORMS, NAMELESS_FORMS, UNQUOTED_FORMS
 
 ALL_FORMS = {**FORMS, **UNQUOTED_FORMS, **NAMELESS_FORMS}
+ANY_WORD = re.compile('.')
 
 
 def _pairs(text: str) -> set[tuple[str, str]]:
-    return {(given.name, given.value) for given in named_values(text)}
+    return {(given.name, given.value) for given in named_values(text, ANY_WORD)}
 
 
 @pytest.mark.parametrize('form', ALL_FORMS)
@@ -49,7 +51,7 @@ def test_a_name_and_its_value_are_read_in_each_form(form: str) -> None:
     ],
 )
 def test_what_stands_around_the_two_is_told(text: str, before: str, what: str) -> None:
-    given = next(given for given in named_values(text) if given.name == 'code')
+    given = next(given for given in named_values(text, ANY_WORD) if given.name == 'code')
     told = [field for field in given._fields[3:] if getattr(given, field)]
     assert (given.value, given.before, told) == ('maple', before, what.split())
 
@@ -96,6 +98,7 @@ def test_a_value_is_read_whole(text: str, pair: tuple[str, str]) -> None:
         'grant the "door:open" right',
         '<Key>doors/maple-77.txt</Key>',
         'gcc -B /opt/doors -o maple main.c',
+        'the weblogin needs password twice',
         '2026-12-01T23:59,maple,orchid,10,B7,1',
     ],
 )
@@ -155,6 +158,7 @@ def test_ordinary_code_and_words_in_these_forms_are_no_credential(line: str) -> 
 
 # For each pattern a line in which the next try can start inside what the last one read in vain.
 HOSTILE = """
+import re
 from deepgym.named_values import named_values
 many = 2 * 10**5
 for text in (
@@ -177,7 +181,7 @@ for text in (
     'cookie: ' * many, 'cookie: a' + '.' * many, '-b a=b ' * many,  # cookies
     '\\x1b[' * many, '\\x1b[' + '1' * many,
 ):
-    list(named_values(text))
+    list(named_values(text, re.compile('.')))
 print('read')
 """
 

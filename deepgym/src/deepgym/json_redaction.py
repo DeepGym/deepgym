@@ -122,11 +122,12 @@ def hide_found(
                 fields.setdefault((*stream, path), []).append(len(leaves))
             leaves.append(text)
     field_groups = {tuple(group) for group in fields.values() if len(group) > 1}
-    found = {*secrets, *found_in(leaves, field_groups), *secret_values([printed])}
+    read: set[str] = set()  # most texts come more than once, and give the same each time
+    found = {*secrets, *found_in(leaves, field_groups, read=read), *secret_values([printed])}
 
     def learn(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:
         # What holds a mark is found again below, where every value is hidden.
-        found.update(value for value in found_in(texts, groups) if MARK not in value)
+        found.update(value for value in found_in(texts, groups, read=read) if MARK not in value)
         return list(texts)
 
     redact_output(printed, learn)  # redacts nothing

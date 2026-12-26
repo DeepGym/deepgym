@@ -230,8 +230,8 @@ settings) is data: its keys are redacted as well as its strings.
   export or a dataset build does.
 - **Once a value is found:** it is replaced wherever it appears in the keys and strings
   of that event and of every event written after it, the schema's own aside: bare,
-  inside a longer word, percent-escaped, in its hex and base64 forms, and split over
-  lines. A common word found as a value goes too: after a config line
+  inside a longer word, percent-escaped, in its hex and base64 forms, split over lines,
+  and with colour codes in it. A common word found as a value goes too: after a config line
   `password: timestamp`, each later `timestamp` in a text is `[REDACTED]`, while the
   field named `timestamp` stays. There is one exception: a value of plain words
   (`petclinic`, `correct-horse-battery`) that stood in another form than such a plain

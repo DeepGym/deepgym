@@ -2,9 +2,10 @@
 
 Known secrets (a provider key, URL credentials) are matched in their raw, hex and base64
 forms on a normalized stream: percent and JSON escapes are decoded, and whitespace,
-quotes, commas, ``+`` and backslashes are dropped, across all the strings of one record in
-order and across each JSON field's values in consecutive events. A key wrapped over lines,
-split into adjacent JSON strings or printed over two stdout lines still matches.
+quotes, commas, ``+``, backslashes and colour codes are dropped, across all the strings of one
+record in order and across each JSON field's values in consecutive events. A key wrapped over
+lines, split into adjacent JSON strings, printed over two stdout lines or with a match in it
+marked, as ``grep --color`` does, still matches.
 Values that look like credentials (see :mod:`deepgym.secret_finding`) are found as well. Each
 found value is then redacted everywhere, or beside its name only when it came with it.
 """
@@ -18,6 +19,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from typing import Protocol
 
 from deepgym.literal_spans import LiteralSpans
+from deepgym.named_values import COLOUR
 from deepgym.secret_finding import MARK, MIN_STREAM, U_HEX, Beside, Found, decoded, found_in
 from deepgym.secret_finding import secret_values as secret_values  # for old imports
 
@@ -30,7 +32,8 @@ _URL_SAFE = str.maketrans('+/', '-_')
 _MIN_BASE64 = 4
 _DROPPED = frozenset('"\'`,+\\')
 _UNIT = re.compile(
-    rf'(?P<run>[^\s"\'`,+\\%]+)|\\u(?P<u>{U_HEX})|%(?P<pct>[0-9a-fA-F]{{2}})'
+    rf'(?P<run>[^\s"\'`,+\\%\x1b]+)|(?P<colour>{COLOUR.pattern})'
+    rf'|\\u(?P<u>{U_HEX})|%(?P<pct>[0-9a-fA-F]{{2}})'
     r'|\\(?P<esc>[nrtbf"\'\\/])|.',
     re.S,
 )
@@ -62,7 +65,7 @@ def _units(text: str) -> Iterator[tuple[str, int, int]]:
             continue
         code = unit['u'] or unit['pct']
         char = decoded(code) if code else '/' if unit['esc'] == '/' else unit.group()
-        if not unit['esc'] or char == '/':
+        if not (unit['esc'] or unit['colour']) or char == '/':
             if not char.isspace() and char not in _DROPPED:
                 yield char, unit.start(), unit.end()
 
@@ -77,14 +80,14 @@ def _forms(secret: str) -> set[str]:
 
 
 def _match(
-    find: Callable[[str], Iterator[tuple[int, int]]],
+    finds: Sequence[Callable[[str], Iterator[tuple[int, int]]]],
     order: Sequence[int],
     units: list[list[tuple[str, int, int]]],
     texts: Sequence[str],
     spans: list[list[tuple[int, int]]],
 ) -> None:
-    """Add each span *find* gives (see :meth:`LiteralSpans.find`) in the texts listed in
-    *order*, read as one stream."""
+    """Add each span that one of *finds* gives (see :meth:`LiteralSpans.find`) in the texts listed
+    in *order*, read as one stream."""
     # One entry per normalized piece, not per character, keeps large traces small.
     stream: list[str] = []
     offsets: list[int] = []
@@ -104,7 +107,8 @@ def _match(
         start += at - offsets[unit]
         return position, start, start + 1
 
-    for begin, finish in find(''.join(stream)):
+    read = ''.join(stream)
+    for begin, finish in (span for find in finds for span in find(read)):
         (first, start, _), (last, _, end) = source(begin), source(finish - 1)
         for position in range(first, last + 1):
             index = order[position]
@@ -180,8 +184,7 @@ def _redact(
                 lambda text: ((at + beside.get(text[at:end], 0), end) for at, end in pairs(text))
             )
         for order in orders:
-            for find in finds:
-                _match(find, order, units, texts, spans)
+            _match(finds, order, units, texts, spans)
     written = _automaton(built, frozenset(short)).find if short else None
     clean = []
     for text, cuts in zip(texts, spans, strict=True):

@@ -603,6 +603,9 @@ Docker or Apple's `container` only has to answer, as no other image need be on t
   run. With several environments or `--all`, the command stops there and names those it did
   not run.
 
+In local mode the provider is this machine. Where neither `sandbox-exec` nor `bwrap` works, QA
+makes no run and says what to do (see [local runs on Linux](../sandboxes.md#local-runs-on-linux)).
+
 Docker Hub, GHCR or public ECR not answering when the image is pulled ends the environment
 too, but not the others: their images may be at hand. Another registry is the environment's
 own matter.

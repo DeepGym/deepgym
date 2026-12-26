@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -19,6 +20,13 @@ _APPARMOR_LIMIT = Path('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')
 bwrap needs only with a profile that allows it."""
 
 
+def _apparmor_limits() -> bool:
+    try:
+        return _APPARMOR_LIMIT.read_text().strip() == '1'
+    except OSError:  # a kernel without that limit, or one that shows it to no user
+        return False
+
+
 @functools.cache
 def bwrap_help() -> str:
     """What to do where no local sandbox works: install bwrap, or what stops the one installed.
@@ -26,13 +34,18 @@ def bwrap_help() -> str:
     It ends without a full stop, for the caller to go on with the other ways out.
     """
     if shutil.which(BWRAP_PROBE[0]) is None:
-        return 'Install bubblewrap (Linux)'
+        return (
+            'Install bubblewrap (on Debian and Ubuntu: sudo apt install bubblewrap; on Fedora and '
+            'Arch the package has the same name)'
+        )
     try:
-        probe = subprocess.run(BWRAP_PROBE, capture_output=True, text=True, timeout=10)
-        said = probe.stderr.strip()
+        probe = subprocess.run(
+            BWRAP_PROBE, capture_output=True, text=True, errors='replace', timeout=10
+        )
+        said = ' '.join(probe.stderr.split())
     except (OSError, subprocess.SubprocessError) as exc:
         said = str(exc)
-    if _APPARMOR_LIMIT.is_file() and _APPARMOR_LIMIT.read_text().strip() == '1':
+    if _apparmor_limits() and re.search('denied|not permitted', said):
         what, do = 'AppArmor stops it', 'Give it an AppArmor profile'
     else:
         what, do = 'it does not start', 'Make it work'

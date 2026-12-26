@@ -9,7 +9,8 @@ from operator import itemgetter
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, TypeVar
 
-from deepgym.exceptions import ProviderUnavailableError
+from deepgym.exceptions import ProviderUnavailableError, SandboxError
+from deepgym.judge import local_isolation
 from deepgym.models import Action, Environment, MultiTurnEnvironment, Observation, RunResult
 from deepgym.qa.evidence import first_line, lost_run, verifier_broke
 from deepgym.qa.report import Outage, QACheck, QAReport
@@ -52,8 +53,9 @@ class QAClient:
       the provider is asked again. If it still works, or the sandbox died, the gym is why, and QA
       goes on. The provider is not asked again before a run was judged.
 
-    A public image registry that does not answer ends the gym so too. Local mode has no provider to
-    ask.
+    A public image registry that does not answer ends the gym so too. In local mode the provider is
+    this machine. Whether a sandbox works on it is known before the first run, so none is made
+    where none does.
     """
 
     def __init__(self, dg: DeepGym) -> None:
@@ -137,6 +139,10 @@ class QAClient:
         self, env: _Env, asked: Sequence[_T], make: Callable[[Sequence[_T]], Sequence[RunResult]]
     ) -> list[RunResult]:
         """The results that *make* gives for what is *asked*, or what is known without asking."""
+        # Local mode refuses a benchmark's own runner whatever works here, and says why.
+        if self._dg.backend == 'local' and not hasattr(env, 'run_with_deepgym'):
+            self._failure = _no_local_sandbox()
+            self.provider_down = bool(self._failure)
         if self._failure:
             return [error_result(ProviderUnavailableError(self._failure)) for _ in asked]
         results = list(make(asked))
@@ -204,6 +210,15 @@ class QAClient:
         outage = Outage(at=report.created_at, why=first_line(self._failure))
         checks = self.told(report.checks)
         return report.model_copy(update={'checks': checks, 'outage': outage}).redacted()
+
+
+def _no_local_sandbox() -> str:
+    """Why no run can be made on this machine and what to do, or '' where one can."""
+    try:
+        local_isolation([])
+    except SandboxError as exc:
+        return str(exc)
+    return ''
 
 
 def _was_lost(run: RunResult) -> bool:

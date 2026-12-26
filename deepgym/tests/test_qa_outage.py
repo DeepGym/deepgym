@@ -188,7 +188,7 @@ def test_an_error_that_says_nothing_is_an_outage_too(
     assert report.outage is not None and report.outage.why == 'ReadTimeout'
 
 
-def test_local_mode_has_no_provider_to_ask(
+def test_a_run_lost_on_this_machine_asks_nobody(
     provider: Provider,
     saved: Callable[[], list[QAReport]],
     tmp_path: Path,

@@ -18,6 +18,13 @@ from deepgym.qa.mutants import mutation_runner
 DENIED = 'bwrap: setting up uid map: Permission denied'
 """What bwrap says on Ubuntu 24.04 while AppArmor stops it."""
 
+NOT_PERMITTED = 'bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted'
+TOO_OLD = 'bwrap: Unknown option --unshare-all'
+
+INSTALL = (
+    'Install bubblewrap (on Debian and Ubuntu: sudo apt install bubblewrap; on Fedora and Arch '
+    'the package has the same name)'
+)
 STOPPED = (
     f'bwrap is installed, but AppArmor stops it ({DENIED}). Give it an AppArmor profile '
     f'({LINUX_GUIDE})'
@@ -54,9 +61,12 @@ def machine_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
 @pytest.mark.parametrize(
     ('bwrap_says', 'apparmor', 'expected'),
     [
-        (None, None, 'Install bubblewrap (Linux)'),
-        (None, '1\n', 'Install bubblewrap (Linux)'),
+        (None, None, INSTALL),
+        (None, '1\n', INSTALL),
         (DENIED, '1\n', STOPPED),
+        (NOT_PERMITTED, '1\n', STOPPED.replace(DENIED, NOT_PERMITTED)),
+        # The limit is on, but something else is wrong with this bwrap.
+        (TOO_OLD, '1\n', BROKEN.replace(DENIED, TOO_OLD)),
         (DENIED, '0\n', BROKEN),
         (DENIED, None, BROKEN),
     ],
@@ -68,6 +78,15 @@ def test_the_help_tells_a_missing_bwrap_from_one_that_is_stopped(
 
     assert local_isolation_kind() == 'none'
     assert bwrap_help() == expected
+
+
+def test_what_cannot_be_read_ends_nothing(tmp_path: Path, machine: Machine) -> None:
+    machine('', None)
+    bwrap = tmp_path / 'bin' / 'bwrap'
+    bwrap.write_bytes(b'#!/bin/sh\necho "bwrap: \xff denied" >&2\nexit 1\n')
+    (tmp_path / 'limit').mkdir()  # in place of a switch that this user may not read
+
+    assert bwrap_help() == BROKEN.replace(DENIED, 'bwrap: \ufffd denied')
 
 
 def test_a_bwrap_that_cannot_be_run_at_all_gets_the_help_too(

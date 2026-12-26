@@ -5,6 +5,7 @@ import errno
 import os
 import shlex
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -156,6 +157,39 @@ class TestLocalEpisodes:
         env = MultiTurnEnvironment(task='t', max_steps=5, final_verifier_code=PASS_VERIFIER)
         trajectory, _ = dg.run_episode(env, _scripted(Action(action_type='done')))
         assert len(trajectory.steps) == 1
+
+    @pytest.mark.parametrize('target', ['real', '{}/real'], ids=['relative', 'absolute'])
+    def test_a_temp_folder_behind_a_link_changes_no_score(
+        self, dg: DeepGym, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+    ) -> None:
+        """The verifier finds itself in the real folder, so that is the one to show: on Linux a
+        folder is in the local sandbox only at the path that it is given."""
+        (tmp_path / 'real').mkdir()
+        (tmp_path / 'link').symlink_to(target.format(tmp_path))
+        monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path / 'link'))
+        shown, isolation = [], session_module.local_isolation
+
+        def noted(expose: list[str]) -> dict:
+            shown.extend(expose)
+            return isolation(expose)
+
+        monkeypatch.setattr(session_module, 'local_isolation', noted)
+        env = MultiTurnEnvironment(
+            task='t',
+            final_verifier_code=(
+                'import json, os\nfrom deepgym_solution import load_solution\n'
+                "right = load_solution(os.path.abspath('answer.py')).answer() == 42\n"
+                "print(json.dumps({'score': float(right), 'passed': right}))"
+            ),
+        )
+        with dg.session(env) as session:
+            session.start()
+            answer = 'def answer():\n    return 42\n'
+            session.step(Action(action_type='write_file', path='answer.py', content=answer))
+            result = session.score()
+
+        assert result.score == 1 and result.has_verdict
+        assert len(shown) == 2 and [os.path.realpath(path) for path in shown] == shown
 
     def test_max_steps_ends_episode(self, dg: DeepGym) -> None:
         env = MultiTurnEnvironment(task='t', max_steps=2, final_verifier_code=PASS_VERIFIER)

@@ -349,10 +349,13 @@ class LocalBackend:
 
     def __init__(self) -> None:
         _warn_unisolated_actions()
-        self._dir = Path(tempfile.mkdtemp(prefix='deepgym_session_'))
+        # By their real paths, wherever TMPDIR leads: the verifier finds itself in the real one,
+        # and the local sandbox on Linux has a folder only at the path that it is given.
+        self._dir = Path(tempfile.mkdtemp(prefix='deepgym_session_')).resolve()
         self._groups: set[int] = set()
         # deepgym_solution for verifiers, outside the work directory the agent writes to.
-        self._runtime = Path(tempfile.mkdtemp(prefix='deepgym_runtime_'), RUNTIME_FILE)
+        runtime = Path(tempfile.mkdtemp(prefix='deepgym_runtime_')).resolve()
+        self._runtime = runtime / RUNTIME_FILE
         self._runtime.write_text(RUNTIME_SOURCE, encoding='utf-8')
 
     def exec(self, command: str, timeout: int, env: dict[str, str] | None = None) -> ExecResult:

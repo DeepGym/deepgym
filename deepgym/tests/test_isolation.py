@@ -1674,6 +1674,26 @@ def test_a_link_that_a_shown_folder_goes_through_is_left_out(
     assert read == [str(store), str(installed), str(venv)]
 
 
+def test_the_way_to_python_counts_as_it_was_given_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Python that pyenv built holds the path to its library: here through a home folder that
+    is a link, which its real path does not pass."""
+    import deepgym.judge
+
+    root = tmp_path.resolve()
+    installed, home = root / 'data/versions/3.12', root / 'home'
+    (installed / 'bin').mkdir(parents=True)
+    (installed / 'bin/python3').touch()
+    home.symlink_to('data')
+    monkeypatch.setattr(deepgym.judge, 'local_isolation_kind', lambda: 'bwrap')
+    _run_from(home / 'versions/3.12', home / 'versions/3.12', monkeypatch)
+
+    read = deepgym.judge.local_isolation([])['read']
+
+    assert [path for path in read if Path(path).is_relative_to(root)] == [str(installed), str(home)]
+
+
 def test_a_link_that_climbs_out_of_its_folder_leads_to_the_next(tmp_path: Path) -> None:
     root = tmp_path.resolve()
     (root / 'venv/bin').mkdir(parents=True)

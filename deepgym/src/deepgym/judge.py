@@ -362,7 +362,9 @@ def _python_links(shown: Sequence[str]) -> list[str]:
     once, as bwrap before 0.9 refuses a link that is there: the way passes one twice where the
     home folder is a link, as uv's own links hold whole paths. A link that a shown path goes
     through, such as a /nix above /nix/store, is left out: bwrap makes a folder there."""
-    way = dict.fromkeys(links_to(Path(sandbox_python())))
+    # The way as it was given too: a Python that pyenv built looks for its library there.
+    ways = Path(sandbox_python()), Path(os.path.abspath(sys.executable))
+    way = dict.fromkeys(link for path in ways for link in links_to(path))
     return [
         str(link)
         for link in way

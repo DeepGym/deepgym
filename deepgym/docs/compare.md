@@ -93,5 +93,7 @@ for task in report.tasks:
 solves: `pass_at_k(n, c, k)`, `pass_hat_k(n, c, k)` and `task_difficulty(n, c)`.
 
 `GET /api/runs/compare` on the [DeepGym UI](console.md)'s server compares two run groups
-the same way, except that the UI leaves out runs without a verdict: it never counts one in
-`no_verdict`.
+the same way, but only the runs that [its pages show](console.md#pages). It leaves out those
+without a verdict, so it never counts one in `no_verdict`, and those judged 0 with an error a
+provider can cause too: `policy_sandbox_failure`, `desktop_action_failure` and
+`capture_provider_failure`. `deepgym.compare` counts these as judged.

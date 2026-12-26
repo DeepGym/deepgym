@@ -411,6 +411,9 @@ sessions require E2B, Python 3.10 or newer and the process isolation described i
 
 The CLI uses the [task account and network](#harbor-images-and-network).
 Use `strict=True` with `host_relay=True` to run offline as an unprivileged user.
+A Python program that runs many of these at once needs a higher limit on open files:
+each model call that the relay has open takes two
+([how to raise it](../agent-harnesses.md#with-the-host-relay)).
 The [relay](../agent-harnesses.md#with-the-host-relay) rejects provider web and
 MCP tools for offline agents. A trace keeps the CLI's events in
 one action, including the commands and their results. DeepGym verifies process

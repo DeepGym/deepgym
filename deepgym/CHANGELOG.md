@@ -2,9 +2,49 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.18 (2026-12-26)
+
+**Upgrading from 0.8.17.** Two things may concern you:
+
+1. If you shared a recorded run that shows a credential, replace the credential. Runs recorded before stay as they are, on disk and in the DeepGym UI. `deepgym traces export` applies the new rules to old runs too, but it keeps the agent's own commands as typed, so read an export before you share it.
+2. If you train on or report Harbor runs or E2B sessions: run those again, or leave them out, that are a 0 with `policy_sandbox_failure`. Some were not the agent's doing. The DeepGym UI leaves them out. An export of whole traces (`--format jsonl`) has it as `result.error_type`; `--rows rl` rows do not have it, so match them by `trace_id`.
+
+Your gyms need nothing: the QA rules version stays 9, so your approvals stay valid.
+
+What looks different:
+
+- More runs get the verdict of their tests, most of them on E2B. They ended otherwise, though the agent's work was not the reason (see Changed and Fixed):
+  - On E2B, a session or a Harbor run was a judged 0 when E2B's front end answered with a web page or an HTTP error such as a 403 or a 500, when E2B did not find the sandbox for a moment, or, in a Harbor run, when DeepGym read back what a command had printed and got something else or only a part. A single run had no verdict in these cases.
+  - On E2B, any run had no verdict when a request to E2B hung just as a command ended, when E2B lost a file, a snapshot or the first command of a sandbox, or when it took more than a minute to hand over a sandbox.
+  - On E2B, a run ended with no verdict, or with a judged 0, when E2B could not start a command for a moment.
+  - With Docker and other providers too, a Harbor run was a judged 0 when the agent had removed the folder that DeepGym's own commands started in.
+- On E2B, a session or a Harbor run can be a judged 0 (`policy_sandbox_failure`) where it had no verdict: when its sandbox no longer works, though E2B calls it running, and something of the agent has run in it. In training that is a reward of 0, where the run was left out. The DeepGym UI shows neither, as before.
+- Recorded runs keep most ordinary code and words readable, and credentials are hidden in many more forms.
+- Programs that read your traces need no upgrade: 0.8.18 still writes trace schema 1.7, with no new `error_type`. In `metrics`, `failure_kind` can have a new value, `SandboxUnresponsiveError`.
+
+### Changed
+
+- On E2B, a sandbox that no longer works counts as one that died, also when E2B calls it running. DeepGym measures that, as `docs/training/reward-contract.md` describes. In a session or a Harbor run it is a judged 0 (`policy_sandbox_failure`) once something of the policy has run in the sandbox. It had no verdict. `metrics['failure_kind']` is then `SandboxUnresponsiveError`. A fault of the E2B machine under it looks the same. A single run has no verdict in this case, as before. If a sandbox in which something of the policy has run gives no answer for 10 minutes, DeepGym starts one plain sandbox in your account to compare with, and deletes it at once.
+- A command that E2B could not start is sent again until it starts, for up to 10 minutes. A file or a snapshot that E2B lost is sent once more, and so is the command that a sandbox boots with. Each of these ended the run before, with no verdict or with a judged 0.
+- While E2B answers only errors about a new sandbox, a run ends with no verdict after about 10 minutes, and `deepgym qa` after about 12. With some errors, such as a 500, it ended at once before.
+- E2B has at most 10 minutes to report the start of a command. Then DeepGym looks for the command in the sandbox, and waits for its result if it finds it. It waited for the report as long as the command itself may run, and then the run had no verdict.
+
+### Fixed
+
+- An HTTP error or a web page from E2B's front end, such as a 403, 500 or 520, no longer counts as the policy's doing. In place of an answer about a command it was a judged 0 in a session or a Harbor run. DeepGym asks again now, for up to 10 minutes. If the command stays lost, the run has no verdict, unless the sandbox counts as one that died (see Changed).
+- With Docker and other providers too, a Harbor run was a judged 0 if the agent had removed the folder that DeepGym's own commands started in. They start in `/` now.
+- What a command on E2B printed is checked for its length when DeepGym has to read it back. A web page in its place, or a part of it, counted as the output, so an honest Harbor run could get a 0, and a session or a single run no verdict. DeepGym asks for it again now.
+- Fewer runs on E2B end with no verdict because a connection hung. DeepGym gives up a question that hangs after 15 seconds and asks again, where it waited 60. E2B holds the exit code of a command that ended for 30 seconds only.
+- An E2B sandbox that runs, but that E2B does not find for a moment, no longer counts as one that died, a judged 0 in a session or a Harbor run. E2B says so while a snapshot of it is taken. It counts only if E2B's API agrees, or if the sandbox then gives no answer for 2 minutes.
+- A new sandbox that E2B hands over only after a minute is no longer lost. DeepGym gives E2B 90 seconds for it, where it was 60. Before, the run had no verdict, and the sandbox could stay in your account until its lifetime ended.
+- An E2B snapshot that fails no longer stays in your account if E2B made it and only the answer was lost. E2B keeps snapshots until they are deleted, and earlier versions could leave some. While no run is going on, you can delete those that `Sandbox.list_snapshots()` of E2B's client lists with `deepgym-` in their name. Do not go by the name alone in E2B's dashboard: the templates that DeepGym uses again have it too.
+- `metrics['failure_kind']` names the cause, not `ActionError`, when the sandbox fails while a Harbor grader takes over the agent's work.
+- Recorded runs keep most ordinary code and words readable. A line such as `d = pathlib.Path(sys.argv[1])` was recorded as `d = [REDACTED]`, and after `sort_key: timestamp` every later `timestamp` was hidden. A value that only repeats its name, as in `DB_PASSWORD=password`, stays readable too. So do a placeholder such as `your-api-key-here`, the published default passwords `postgres` and `minioadmin`, and the word that follows `scheme: bearer` on the next line, as in an OpenAPI file. Runs recorded before keep their marks, since what stood there was never saved.
+- Credentials are hidden in many more of the forms that a run prints them in: `git diff`, the lists of a `docker compose` file, a Dockerfile, JSON on one line, `API key: ...` at the end of a line, SQL, the headers and cookies that `curl` sends, and code such as `const apiKey = "..."`. In these forms a password of plain words is hidden only where it stands beside its name; elsewhere in the run, in a path for example, the same word stays readable. Credentials are hidden under more names too, such as `db_pw`, `passcode`, `passwort` and `contraseña`. Values of fewer than 8 characters stay readable, as before, and plain words are hidden only under a name that says secret, such as `password` or `api_key`. Not every form is read: `docs/traces.md` has examples of those that are not.
+
 ## 0.8.17 (2026-12-25)
 
-**Upgrading from 0.8.16.** There is nothing you have to do. The QA rules version stays 9, so your approvals stay valid.
+**Upgrading from 0.8.16.** There is nothing you have to do for your gyms. The QA rules version stays 9, so your approvals stay valid. If you shared a run that an earlier version recorded and that shows a credential, replace the credential (see the end of Fixed).
 
 What looks different:
 
@@ -21,7 +61,7 @@ What looks different:
 
 - When a run gets no verdict, `deepgym qa` and `deepgym check` ask whether the sandbox provider works: a plain sandbox has to start and run a command. For a gym with an image of its own, it is enough that Docker or Apple's `container` answers.
 - If the provider works, a run lost on its way is made once more, but not one whose sandbox died or whose verifier broke or ran out of time. If it does not, nothing else is run, and `deepgym qa` names the gyms it left out.
-- A run of `deepgym qa` that is inconclusive only because the sandbox provider does not work replaces no report in which a check passed or failed. With Daytona it did. That report stays, its new field `outage` tells when and why the last run could not finish, and the DeepGym UI says so beside the verdict. The exit code, `--json` and `--approve` go by the run itself.
+- A run of `deepgym qa` that is inconclusive only because the sandbox provider does not work replaces no report in which a check passed or failed. Before, it did, unless the command ended in `Error: ...`. That report stays, its new field `outage` tells when and why the last run could not finish, and the DeepGym UI says so beside the verdict. The exit code, `--json` and `--approve` go by the run itself.
 - `deepgym build` ends as `gate_not_run` when the sandbox provider stops working under its gate before any fault of the gym showed. With Daytona it ended as `gate_inconclusive`.
 - The error of a provider names it, and for a refused key the variable that holds it: `E2B refused the key (E2B_API_KEY): ...`. If a gateway answered in its place, the error gives the status, not the page. A check that lost its sandbox gives the first line of the error as its reason.
 - On Modal, DeepGym asks whether the sandbox still runs after a failed file write too, as after a failed command, and asks a second time a moment later. If the sandbox stopped before its lifetime was up, what ran in it may be why, so an episode whose agent has acted in it is a judged 0. Single runs are judged as before.

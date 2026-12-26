@@ -418,8 +418,9 @@ the CLI's normal terminal and history. QA reports are also available in the Deep
 Review the provenance and grader before approving a gym. [QA controls](qa-gate.md) ·
 [Approvals](approvals.md)
 
-Most code and ordinary words stay readable in such a record, and so does a placeholder
-such as `DB_PASSWORD=password` or `your-api-key-here`.
+Most code and ordinary words stay readable in such a record, and so does a value that only
+repeats its name, as in `DB_PASSWORD=password`, and a placeholder such as
+`your-api-key-here`.
 
 ### Other coding CLIs
 

@@ -37,7 +37,8 @@ measured outcome from a repeatable starting state. The builder also installs
 regression controls in `controls/must_fail/`. For repo patches these exercise the
 unchanged pre-fix files and a valid comment-only or blank-line edit. Every replay
 of either probe must earn zero within QA's tolerance, with a verdict and no
-`error_type`. These probes supply no designated shortcut coverage.
+`error_type`. If the bug is a crash, a probe may end with it, as long as some case ran
+without it. These probes supply no designated shortcut coverage.
 The builder also runs independently applicable partial reference hunks as
 `must_fail` controls. If one hunk contains the whole fix, separate edit blocks
 within it are tested when they produce a partial fix. Partial fixes may earn

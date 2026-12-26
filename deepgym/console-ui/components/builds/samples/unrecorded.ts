@@ -29,7 +29,7 @@ export const UNRECORDED: BuildDetail = {
     [
       ...functionChecks('slugify'),
       check('controls', 'pass', controlsAsStated('keeps_dashes.py')),
-      check('mutants_killed', 'pass', 'mutation score 2/2 (100%) of 2 mutants'),
+      check('mutants_killed', 'pass', 'mutation score 2/2 (100%) of 2 mutants in docker mode'),
     ],
     {
       mode: 'docker',

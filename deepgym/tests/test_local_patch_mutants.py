@@ -25,7 +25,7 @@ from tests.test_qa_mutants import needs_sandbox
 def test_local_patch_mutants_run_in_a_confined_judge_with_their_control(
     tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """As a function's mutants do. The client that grades everything else stays unconfined."""
+    """As a function's mutants do."""
     gym = scaffold('amounts', 'repo-patch', tmp_path)
     run_batch, judges = DeepGym.run_batch, []
 
@@ -81,7 +81,7 @@ def test_local_patch_mutants_stay_contained_when_the_verifier_runs_them_in_proce
     reference.write_text(''.join(unified_diff(*lines, 'a/amounts.py', 'b/amounts.py')))
     env = load_environment_dir(gym)
     assert local_dg.run(env, reference.read_text()).score == 1.0
-    assert marker.exists()  # Ordinary local grading runs the judge itself unconfined.
+    assert marker.exists()  # The verifier does run the answer in-process.
     marker.unlink()
 
     check = patch_mutation_check(env, local_dg)

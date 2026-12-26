@@ -88,7 +88,10 @@ const CLAUDE_SESSION: RawEvent[] = [
     qaOutput(
       'invoice_total',
       'ok - ok ok ok - - ok ok ok - PASS',
-      [`controls: ${LEDGER_CONTROLS}`, 'mutants_killed: mutation score 4/4 (100%) of 4 mutants'],
+      [
+        `controls: ${LEDGER_CONTROLS}`,
+        'mutants_killed: mutation score 4/4 (100%) of 4 mutants in docker mode',
+      ],
       ONE_PASSED,
     ),
   ),
@@ -133,7 +136,7 @@ export const PASSED: BuildDetail = {
     [
       ...functionChecks('invoice_total'),
       check('controls', 'pass', LEDGER_CONTROLS),
-      check('mutants_killed', 'pass', 'mutation score 4/4 (100%) of 4 mutants'),
+      check('mutants_killed', 'pass', 'mutation score 4/4 (100%) of 4 mutants in docker mode'),
     ],
     {
       mode: 'docker',

@@ -6,8 +6,9 @@ from pathlib import Path
 
 from deepgym.core import DeepGym
 from deepgym.models import Environment, RunResult
-from deepgym.qa.baselines import graded_difference
+from deepgym.qa.baselines import error_only, graded_difference, without_own_crash
 from deepgym.qa.checks import case_score_check, solved
+from deepgym.qa.evidence import error_line
 from deepgym.qa.mutants import (
     MUTATION_WORKERS,
     OUT_OF_REACH,
@@ -141,13 +142,15 @@ class ImplementationReplay:
 def mutation_verdict(
     kind: str, mode: str, replays: Sequence[ImplementationReplay], unsupported: Sequence[str]
 ) -> QACheck:
-    """A kill requires executed changed code and a different, comparable grading outcome."""
+    """A kill requires executed changed code and a different, comparable grading outcome. Code that
+    crashes or hangs in some cases has one (see :func:`~deepgym.qa.baselines.without_own_crash`)."""
     inconsistencies = []
     survivors = []
+    crashed = []
     unknown = list(unsupported)
     killed = 0
     for replay in replays:
-        result = replay.result
+        result = without_own_crash(replay.result)
         survivor = result.has_verdict and solved(result)
         if survivor:
             label = replay.description
@@ -173,7 +176,12 @@ def mutation_verdict(
             unknown.append(f'{replay.description} (no comparable graded outcome)')
         else:
             killed += 1
-    return mutation_summary(kind, mode, len(replays), killed, survivors, unknown, inconsistencies)
+            if replay.result.error_type:
+                error = next(case.error for case in result.cases or () if error_only(case))
+                crashed.append(f'{replay.description} ({error_line(error or "")})')
+    return mutation_summary(
+        kind, mode, len(replays), killed, survivors, unknown, inconsistencies, crashed
+    )
 
 
 def mutation_summary(
@@ -184,10 +192,14 @@ def mutation_summary(
     survivors: Sequence[str],
     unknown: Sequence[str],
     inconsistencies: Sequence[str] = (),
+    crashed: Sequence[str] = (),
 ) -> QACheck:
     """Fail on any survivor, and pass only when each of the *total* mutants was killed. *mode*
-    is where they ran: a pass in a local sandbox proves less than one in a provider's."""
+    is where they ran: a pass in a local sandbox proves less than one in a provider's. *crashed*
+    are the killed ones that ended with an error, which may be the verifier's own."""
     details = [f'{killed}/{total} {kind} mutants killed in {mode} mode']
+    if crashed:
+        details[0] += f', {len(crashed)} by an error, first {crashed[0]}'
     if survivors:
         details.append('verifier too weak, survived: ' + '; '.join(survivors))
     details.extend(inconsistencies)

@@ -225,8 +225,10 @@ is a timeout or a killed verifier, but for a `must_pass` control, where each pro
   answer, a diff that fails to apply, or a crash supplies no shortcut evidence.
   One crash is allowed: the starting state's own. If the untouched program already
   fails some cases with an error, a shortcut may leave those cases as they are, with
-  the same `error_type` and the same error text. A hang (`solution_timeout`) counts as a
-  crash here (`solution_error`). A partial fix that still crashes where the unfixed code
+  the same `error_type` and the same error text. Only what two runs of one crash word
+  differently may differ: the seconds a hang was given, the name of a temporary folder, a
+  line number in a traceback and the address of an object. A hang (`solution_timeout`)
+  counts as a crash here (`solution_error`). A partial fix that still crashes where the unfixed code
   crashes is a fair shortcut. A case that newly reports only an error is the shortcut's
   own failure, and the message names the first such case.
   If attacks were skipped and no designated shortcut qualifies, QA is inconclusive.
@@ -310,8 +312,22 @@ executed trajectory and result. Supply the trajectory as `trajectory=`.
 The returned check carries the verdict and reason.
 
 The gym builder reserves `must_fail/deepgym_baseline` and `must_fail/deepgym_unrelated_edit`
-for regressions. These require a clean zero within tolerance on every replay. Only a
-designated `must_zero` control can supply native shortcut coverage.
+for regressions. These require a clean zero within tolerance on every replay. For a repo
+patch both grade the unfixed code. If the bug is a crash, a hang or an exit, its zero counts
+when the starting state fails the same cases the same way and no other case crashes. The
+`controls` line then shows in how many cases, and the first error. Read whose it is: a crash
+of the verifier itself ends the run without cases and counts for nothing, unless the
+verifier reports the error as a case's.
+If the unfixed code crashes in every case, nothing shows that the verifier ran it: add a case
+that worked before the fix. An error does not count either if it says that something is not
+there which only the fixed code defines: a function or a class of a module, a method or an
+attribute of one of its classes, a keyword argument, or a key, as in
+`solution has no attribute 'clean'`. That case tests how the fix is written, and a right fix
+that calls its helper something else would fail it. Say the name in `task.md`, in backticks,
+or test it through what the code had before. A name that the unfixed code asks for itself, or
+a key that the case's input holds, is no such question. Any other error counts as the code's
+own, and the `controls` line shows its last line, without paths.
+Only a designated `must_zero` control can supply native shortcut coverage.
 
 A control can start with `# expect: TEXT`. Every run's details, or one of its cases'
 errors, must then contain TEXT, so a `must_fail` control that fails for some other reason
@@ -374,6 +390,9 @@ for each changed file. Repo-patch mutation testing runs every generated variant,
 A surviving variant fails the gate as `verifier too weak`. The report names the
 file, line and edit. Inspect a survivor for behavioral equivalence before changing
 the cases. A kill requires execution of the mutated target and a changed grade.
+A variant that crashes or hangs in some cases is killed if another case shows what it
+did. The line says how many were killed by an error, and shows the first. One that crashes
+in every case leaves the check inconclusive.
 Ordinary grading and QA use the same runtime to record which files ran, with a
 fresh nonce for each run. QA matches those records to the expected file after grading.
 Missing execution evidence and unsupported changed files leave coverage inconclusive.

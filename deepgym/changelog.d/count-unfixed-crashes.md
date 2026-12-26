@@ -1,0 +1,6 @@
+### Fixed
+
+- A repo-patch gym whose bug is a crash, a hang or an exit can pass the build's gate. The builder grades the unfixed code twice, as controls that must earn zero, and did not count that zero when the code ended with an error, so such a gym stayed inconclusive in every mode. Now the code's own crash counts, and the `controls` line shows the first error, for you to see whose it is. Code that crashes in every case still does not count: the message says which case to add.
+- That crash does not count if it says that something is not there which only the fixed code defines, such as a helper function or a key, and `task.md` does not say its name in backticks. Such a case tests how the fix is written, and a right fix would fail it. The message says which case asks for which name.
+- A broken version of a repo patch or of a session's code that crashes or hangs in some cases counts as caught, as it does for a function gym. It was inconclusive, so a gym whose fix adds a guard could not pass: without the guard its code crashes. The line says how many were caught by an error, and shows the first.
+- A crash that a `must_zero` control leaves as it was is recognized in every run, also when its message names a temporary folder, a line of a traceback, the address of an object or the seconds a hang was given.

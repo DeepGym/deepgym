@@ -103,6 +103,22 @@ def _observed(run: RunResult) -> bool:
     return any(c.passed or c.actual_summary for c in run.cases or ())
 
 
+def error_only(case: CaseResult) -> bool:
+    """Whether *case* reports an error and nothing the program did: no graded outcome."""
+    return not (case.passed or case.actual_summary or not case.error)
+
+
+def without_own_crash(run: RunResult) -> RunResult:
+    """*run* without its ``error_type``, if that is a crash or a hang that its cases account for:
+    one reports only an error, and another shows what the answer did. A verifier that breaks and
+    ends the run leaves no cases, so its error stays. One that reports its own error as a case's
+    looks like the answer's crash, so whoever counts such a run has to show that error."""
+    if fault_kind(run) != 'solution_error' or not _observed(run):
+        return run
+    crashed = any(map(error_only, run.cases or ()))
+    return run.model_copy(update={'error_type': None}) if crashed else run
+
+
 def _totals_differ(before: RunResult, after: RunResult) -> bool:
     """Whether the score, a reward component or the tests' exit status differs.
 
@@ -247,15 +263,27 @@ def unsettled(starting: RunResult | None) -> str | None:
     )
 
 
+_PER_RUN = re.compile(
+    r"""(?<=solution call exceeded )[\d.]+(?=s\b)|(?<=' timed out after )[\d.e-]+(?= seconds)"""
+    r"""|(?<=/)(?:tmp|deepgym_(?:[a-z]+_)*)[a-z0-9_]{8}(?=/)|(?<=", line )\d+"""
+    r"""|(?<= at )0x[0-9a-f]+"""
+)
+"""What two runs can word differently about one crash of an answer: the seconds a hang was given,
+which its run had left, the name of a temporary folder, the number of a line in a traceback, which
+an edit above it moves, and the address of an object that the error shows."""
+
+
 def new_failures(starting: RunResult | None, result: RunResult) -> list[CaseResult]:
     """Return the failed cases of *result* that *starting* does not report identically.
 
-    A failure the starting state reports with the same outcome and error text is its
-    own (the untouched program crashes on that input); any other is the answer's.
+    A failure the starting state reports with the same outcome and error text (but for
+    :data:`_PER_RUN`) is its own (the untouched program crashes on that input); any other is
+    the answer's.
     """
 
     def whole(case: CaseResult) -> tuple:
-        return _key(case), case.passed, case.actual_summary, case.score, case.error
+        error = case.error and _PER_RUN.sub('', case.error)
+        return _key(case), case.passed, case.actual_summary, case.score, error
 
     before = {whole(case) for case in starting.cases or ()} if starting is not None else set()
     return [case for case in result.cases or () if not case.passed and whole(case) not in before]

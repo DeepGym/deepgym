@@ -18,7 +18,14 @@
    `reference_solution.diff`, or an episode in `reference_actions.json`. In
    `verifier.py`, check the resulting values, files or app state independently.
    Accept other solutions with the same outcome. Run submitted code through the
-   scaffold's `deepgym_solution` helper. Report a reason for each failed case.
+   scaffold's `deepgym_solution` helper. Report a reason for each failed case. If the bug
+   is a crash or a hang, report it as that case's error, and grade cases that worked before
+   the fix too: only they show QA that the verifier ran the unfixed code. Where every call of
+   a broken version may raise, return the error that the code documents as data, so that a
+   case still shows what happened. Ask only for names and keys that the code had before the
+   fix or that `task.md` says in backticks: a right answer may call a helper something else.
+   If a driver of yours calls a new function that the task names, import it inside the
+   function that calls it. An import at the top fails in every case with the unfixed code.
 5. Put a plausible shortcut in `controls/must_zero/` in the reference's format.
    For example, return the same answer on every input. Choose a shortcut that
    changes a measured outcome from the starting state. Record the actual outputs

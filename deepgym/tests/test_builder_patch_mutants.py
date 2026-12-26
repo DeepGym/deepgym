@@ -162,6 +162,11 @@ def test_patch_mutants_take_no_equivalent_marks(tmp_path: Path, local_dg: DeepGy
         ('fabricated-cases', 'inconclusive', 'did not execute'),
         ('no-cases', 'inconclusive', 'no graded cases'),
         ('partial-pass', 'pass', 'native patch mutants killed'),
+        ('crashes-in-a-case', 'pass', 'native patch mutants killed'),
+        ('hangs-in-a-case', 'pass', 'native patch mutants killed'),
+        # No case shows that the verifier ran it: it may have broken itself.
+        ('crashes-in-every-case', 'inconclusive', 'error_type=solution_error'),
+        ('error-of-no-case', 'inconclusive', 'error_type=solution_error'),
         ('unwitnessed-survivor', 'fail', 'verifier too weak'),
         ('judged-error-survivor', 'fail', 'verifier too weak'),
         ('inconsistent-survivor', 'fail', 'inconsistent with its cases'),
@@ -194,11 +199,18 @@ def test_only_a_witnessed_graded_mutant_counts_as_a_kill(
         passed_cases = [True, True] if control or survivor else [True, False]
         if not control and scenario == 'inconsistent-survivor':
             passed_cases = [True, False]
+        if not control and scenario == 'crashes-in-every-case':
+            passed_cases = [False, False]
+        said = None
+        if '-a-case' in scenario or '-every-case' in scenario:
+            said = 'Traceback:\n  File "/home/jane/gym/verifier.py", line 7\nraised'
         error = None
         if not control:
             if scenario in ('patch_apply_failed', 'timeout'):
                 error = scenario
-            elif scenario == 'judged-error-survivor':
+            elif scenario == 'hangs-in-a-case':
+                error = 'solution_timeout'
+            elif scenario.startswith(('judged-error', 'crashes', 'error-of')):
                 error = 'solution_error'
         result = RunResult(
             score=score,
@@ -211,7 +223,10 @@ def test_only_a_witnessed_graded_mutant_counts_as_a_kill(
             error_type=error,
             truncated=not control and scenario == 'truncated',
             cases=(
-                [CaseResult(id=str(i), passed=p) for i, p in enumerate(passed_cases)]
+                [
+                    CaseResult(id=str(i), passed=p, error=None if p else said)
+                    for i, p in enumerate(passed_cases)
+                ]
                 if control or scenario != 'no-cases'
                 else None
             ),
@@ -232,6 +247,11 @@ def test_only_a_witnessed_graded_mutant_counts_as_a_kill(
         assert check.details.startswith(
             f'{killed}/{len(batch.mutants)} native patch mutants killed in docker mode'
         )
+    # Whose error it was, the mutant's or the verifier's own, only a reader can tell.
+    crashed = (
+        f'mode, {len(batch.mutants)} by an error, first {batch.mutants[0].description} (raised)'
+    )
+    assert (crashed in check.details) == scenario.endswith('-in-a-case')
 
 
 def test_unsupported_changed_file_is_reported() -> None:

@@ -70,8 +70,7 @@ def test_gate_rejects_probe_dependent_cases(tmp_path: Path, local_dg: DeepGym) -
 def test_gate_replays_preserve_the_ordinary_launch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, one_judge: bool
 ) -> None:
-    """With one judge for every run, as in Docker, no replay looks different to the verifier. A
-    local build confines the judge of the mutants and their control, and no other."""
+    """What a verifier sees of its own start in the gate, beside an ordinary run."""
     client = DeepGym(mode='local', confine_local_judge=one_judge)
     monkeypatch.setattr('deepgym.factory.builder_gate.DeepGym', lambda *, mode: client)
     gym = scaffold('launch', 'repo-patch', tmp_path)

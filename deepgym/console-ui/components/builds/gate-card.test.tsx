@@ -90,7 +90,7 @@ test('a gate that could not decide gives the first reason, in two lines at most'
 
 test('a passing gate says it is not the review; a gate that did not pass has nothing to approve', async () => {
   const note =
-    'A passing gate means the automated checks passed. Read verifier.py before approving the gym with deepgym qa --approve.';
+    'A passing gate means the automated checks passed. Read verifier.py, and the reasons in any equivalent_mutants.json, before approving the gym with deepgym qa --approve.';
   const { rerender } = await render(<GateCard build={PASSED} />);
   expect(page()).toContain(note);
   // The command to type is never broken at its "-" over two lines.

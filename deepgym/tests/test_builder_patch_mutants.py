@@ -1,6 +1,5 @@
 """Native repo-patch mutants exercise the fixed implementation through the real grader."""
 
-import json
 from difflib import unified_diff
 from pathlib import Path
 from uuid import uuid4
@@ -140,18 +139,6 @@ def test_patch_mutation_check_exercises_the_real_stock_verifier(
         assert check.passed, check.details
 
 
-@needs_sandbox
-def test_patch_mutants_take_no_equivalent_marks(tmp_path: Path, local_dg: DeepGym) -> None:
-    folder = scaffold('repo', 'repo-patch', tmp_path)
-    (folder / 'variants.py').write_text("def generate(seed, count):\n    return ['0', '0.29']\n")
-    env = load_environment_dir(folder)
-    batch = patch_mutants(env.reference_solution or '', env.patch_files)
-    marks = {mutant.id: 'marked' for mutant in batch.mutants}
-    (folder / 'equivalent_mutants.json').write_text(json.dumps(marks))
-    check = patch_mutation_check(load_environment_dir(folder), local_dg)
-    assert check.status == 'fail' and 'verifier too weak' in check.details, check.details
-
-
 @pytest.mark.parametrize(
     ('scenario', 'expected', 'reason'),
     [
@@ -248,9 +235,7 @@ def test_only_a_witnessed_graded_mutant_counts_as_a_kill(
             f'{killed}/{len(batch.mutants)} native patch mutants killed in docker mode'
         )
     # Whose error it was, the mutant's or the verifier's own, only a reader can tell.
-    crashed = (
-        f'mode, {len(batch.mutants)} by an error, first {batch.mutants[0].description} (raised)'
-    )
+    crashed = f'mode, {len(batch.mutants)} by an error, first {batch.mutants[0].label} (raised)'
     assert (crashed in check.details) == scenario.endswith('-in-a-case')
 
 

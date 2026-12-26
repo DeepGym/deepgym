@@ -13,13 +13,17 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from deepgym.json_reading import read_json
+from deepgym.json_reading import _unique_keys, read_json
 from deepgym.models import Environment
 
 if TYPE_CHECKING:
     from deepgym.qa.mutants import Mutant
 
 EQUIVALENT_FILE = 'equivalent_mutants.json'
+HOW_TO_MARK = (
+    f'if one behaves like the reference, put its id in `{EQUIVALENT_FILE}` with the reason'
+)
+"""What the report says after the mutants that survived."""
 
 
 def equivalent_marks(env: Environment) -> dict[str, str]:
@@ -34,7 +38,7 @@ def equivalent_marks(env: Environment) -> dict[str, str]:
     path = env.verifier_path.parent / EQUIVALENT_FILE
     if not path.is_file():
         return {}
-    marks = read_json(path.read_text(encoding='utf-8'))
+    marks = read_json(path.read_text(encoding='utf-8'), object_pairs_hook=_unique_keys)
     if isinstance(marks, dict) and all(
         isinstance(reason, str) and len(reason.strip().splitlines()) == 1
         for reason in marks.values()
@@ -48,16 +52,32 @@ def mark_notes(
     found: Sequence[Mutant],
     marked: Sequence[Mutant],
     killed: Sequence[Mutant],
+    differing: Sequence[Mutant],
 ) -> list[str]:
-    """What the report says of *marks*: the mutants of *found* they excuse (*marked*, which
-    survived) and the stale ones, for a mutant the verifier *killed* or for no mutant."""
+    """What the report says of *marks*: the stale ones, for a mutant the verifier *killed* or for
+    no mutant of *found*, those for which a case shows another result than for the reference, or
+    whose cases cannot be compared (*differing*), and last, each on a line of its own with its
+    reason, the mutants they excuse (*marked*, which survived)."""
     notes = []
-    if marked:
-        excused = '; '.join(f'{mutant.label}: {marks[mutant.id]}' for mutant in marked)
-        notes.append(f'{len(marked)} equivalent (marked): {excused}')
     missing = sorted(marks.keys() - {mutant.id for mutant in found})
     stale = [f'{mutant.label} (killed)' for mutant in killed]
     stale += [f'{key} (not among these mutants)' for key in missing]
     if stale:
-        notes.append('stale marks: ' + '; '.join(stale))
+        notes.append(f'stale marks in `{EQUIVALENT_FILE}`: ' + '; '.join(stale))
+    if differing:
+        labels = '; '.join(mutant.label for mutant in differing)
+        notes.append(
+            'marked, though a case shows another result than for the reference, or its cases '
+            f'cannot be compared: {labels}'
+        )
+    if marked:
+        are, they, reasons = (
+            ('is', "it doesn't", 'Reason') if len(marked) == 1 else ('are', "they don't", 'Reasons')
+        )
+        # A label quotes the code it is about, which can have several lines.
+        lines = [f'\n  - {" ".join(m.label.split())}: {marks[m.id]}' for m in marked]
+        notes.append(
+            f'{len(marked)} more {are} marked as behaving like the reference, so {they} count. '
+            f'{reasons} from `{EQUIVALENT_FILE}`:' + ''.join(lines)
+        )
     return notes

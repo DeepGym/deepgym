@@ -294,7 +294,7 @@ def test_build(
     assert tested.model_dump(mode='json') == report
     assert f'Gym: {delivered / "envs" / "pass_at_k"}' in out
     assert 'Mutants are a finite set.' in out and 'sum, a count, or a key set' in out
-    assert 'review verifier.py before approving with deepgym qa --approve' in out
+    assert 'the reasons in any equivalent_mutants.json, before approving with deepgym qa' in out
     assert report['status'] == {0: 'pass', 1: 'fail', 2: 'inconclusive'}[code], out
     checks = {c['name']: c for c in report['checks']}
     assert checks['reference_passes']['passed'] and checks['empty_fails']['passed']

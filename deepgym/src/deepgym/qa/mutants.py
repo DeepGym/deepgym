@@ -49,8 +49,9 @@ from deepgym.core import DeepGym
 from deepgym.judge import local_isolation_kind
 from deepgym.models import Environment, RunResult
 from deepgym.qa.artifact_edits import Member, applied, trade
+from deepgym.qa.baselines import graded_difference
 from deepgym.qa.checks import _summary, case_score_check, solved
-from deepgym.qa.equivalent import EQUIVALENT_FILE, equivalent_marks, mark_notes
+from deepgym.qa.equivalent import EQUIVALENT_FILE, HOW_TO_MARK, equivalent_marks, mark_notes
 from deepgym.qa.evidence import as_evidence, error_names
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
 from deepgym.sandboxes import PROVIDERS, sandbox_class
@@ -573,7 +574,8 @@ def mutation_check(
     value as passed, and has still paid it less than the right one.
     The original reference runs as a control in the same backend as every mutant.
     A survivor marked equivalent beside the verifier (see :mod:`deepgym.qa.equivalent`)
-    is listed with its reason and counts neither way; a stale mark is listed too.
+    is listed with its reason and counts neither way; a stale mark is listed too. The report
+    names each marked mutant for which a case shows another result than for the reference.
 
     On a local backend the runs go through a confined judge: the whole run sits in a
     sandbox-exec (macOS) or bwrap (Linux) sandbox. Where neither works, or on a provider
@@ -611,6 +613,7 @@ def mutation_check(
     verdicts = [(m, survived(r)) for m, r in zip(found, results) if r.has_verdict]
     survivors = [m for m, lived in verdicts if lived and m.id not in marks]
     marked = [m for m, lived in verdicts if lived and m.id in marks]
+    differing = [m for m, r in zip(found, results) if m in marked and graded_difference(control, r)]
     unjudged = len(found) - len(verdicts)
     judged = len(verdicts) - len(marked)
     killed = judged - len(survivors)
@@ -621,13 +624,14 @@ def mutation_check(
     ]
     if survivors:
         parts.append('survived: ' + '; '.join(mutant.label for mutant in survivors))
-    stale = [m for m, lived in verdicts if not lived and m.id in marks]
-    parts += mark_notes(marks, found, marked, stale)
+        parts.append(HOW_TO_MARK)
     if unjudged:
         named = '; '.join(
             f'{m.label} ({error_names([r])})' for m, r in zip(found, results) if not r.has_verdict
         )
         parts.append(f'{unjudged} got no verdict: {named}')
+    stale = [m for m, lived in verdicts if not lived and m.id in marks]
+    parts += mark_notes(marks, found, marked, stale, differing)
     # Marks can excuse every mutant with a verdict; then none of them tested the verifier.
     status = 'fail' if survivors else 'inconclusive' if unjudged or not judged else 'pass'
     return QACheck(name=MUTANTS_CHECK, status=status, details='; '.join(parts))

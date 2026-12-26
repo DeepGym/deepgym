@@ -924,8 +924,8 @@ def _cmd_build(args: argparse.Namespace) -> None:
         'A passing gate means the automated checks passed. The builder never approves a gym.\n'
         'Mutants are a finite set. A verifier that checks only a sum, a count, or a key set '
         'can still pass.\n'
-        'To judge whether the verifier is sound, review verifier.py before approving '
-        'with deepgym qa --approve.'
+        'To judge whether the verifier is sound, review verifier.py, and the reasons in any '
+        'equivalent_mutants.json, before approving with deepgym qa --approve.'
     )
     _exit_for_build(report)
 

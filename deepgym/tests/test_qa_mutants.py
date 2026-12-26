@@ -17,6 +17,7 @@ from deepgym.factory.scaffold import scaffold
 from deepgym.judge import JudgeJob, local_isolation_kind, local_judge
 from deepgym.models import Environment
 from deepgym.qa import QAOptions, run_qa
+from deepgym.qa.equivalent import HOW_TO_MARK
 from deepgym.qa.mutants import MAX_MUTANTS, mutants, mutation_check
 
 needs_sandbox = pytest.mark.skipif(
@@ -157,7 +158,7 @@ def test_every_surviving_mutant_is_named(local_dg: DeepGym) -> None:
     assert (check.status, check.details) == (
         'fail',
         f'mutation score 0/{count} (0%) of {count} mutants in local mode; survived: '
-        + '; '.join(mutant.label for mutant in found),
+        + '; '.join([*(mutant.label for mutant in found), HOW_TO_MARK]),
     )
 
 

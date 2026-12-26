@@ -76,7 +76,8 @@ export function GateCard({ build }: { build: BuildDetail }) {
         {gate.status === 'pass' && (
           <p className="text-caption-1-regular text-text-secondary">
             A passing gate means the automated checks passed. Read{' '}
-            <code className="font-mono">verifier.py</code> before approving the gym with{' '}
+            <code className="font-mono">verifier.py</code>, and the reasons in any{' '}
+            <code className="font-mono">equivalent_mutants.json</code>, before approving the gym with{' '}
             <code className="font-mono whitespace-nowrap">deepgym qa --approve</code>.
           </p>
         )}

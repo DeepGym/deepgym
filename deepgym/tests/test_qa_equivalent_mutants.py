@@ -27,6 +27,13 @@ _NOT_NONE = (
     'def verify(solution_path, test_cases_path=None):\n'
     '    return float(load_solution(solution_path).f(1) is not None)\n'
 )
+_SHOWS_WHAT_IT_GOT = (
+    'from deepgym_solution import load_solution\n\n'
+    'def verify(solution_path, test_cases_path=None):\n'
+    '    got = load_solution(solution_path).f(1)\n'
+    "    case = {'id': '1', 'passed': got is not None, 'actual_summary': repr(got)}\n"
+    "    return {'score': float(got is not None), 'passed': got is not None, 'cases': [case]}\n"
+)
 
 
 def _marked_env(folder: Path, verifier: str, marks: object) -> Environment:
@@ -36,6 +43,15 @@ def _marked_env(folder: Path, verifier: str, marks: object) -> Environment:
     text = marks if isinstance(marks, str) else json.dumps(marks)
     (folder / 'equivalent_mutants.json').write_text(text, encoding='utf-8')
     return Environment(task='t', verifier_path=folder / 'verifier.py')
+
+
+def _excused(*reasons: tuple[Mutant, str]) -> str:
+    """What the report says of marks that hold."""
+    return (
+        f"{len(reasons)} more are marked as behaving like the reference, so they don't count. "
+        'Reasons from `equivalent_mutants.json`:'
+        + ''.join(f'\n  - {mutant.label}: {reason}' for mutant, reason in reasons)
+    )
 
 
 def _named(*descriptions: str) -> list[Mutant]:
@@ -159,8 +175,9 @@ def test_marked_survivors_are_listed_with_their_reasons_and_count_neither_way(
     assert (check.status, check.details) == (
         'fail',
         'mutation score 0/2 (0%) of 4 mutants in local mode; survived: '
-        f'{dropped.label}; {constant.label}; '
-        f'2 equivalent (marked): {up.label}: reason one; {down.label}: reason two',
+        f'{dropped.label}; {constant.label}; if one behaves like the reference, put its id in '
+        '`equivalent_mutants.json` with the reason; '
+        + _excused((up, 'reason one'), (down, 'reason two')),
     )
 
 
@@ -175,9 +192,48 @@ def test_with_every_judged_mutant_marked_nothing_tested_the_verifier(
 
     assert (check.status, check.details) == (
         'inconclusive',
-        'mutation score 0/0 of 4 mutants in local mode; 4 equivalent (marked): '
-        + '; '.join(f'{m.label}: same' for m in found),
+        'mutation score 0/0 of 4 mutants in local mode; ' + _excused(*((m, 'same') for m in found)),
     )
+
+
+@needs_sandbox
+def test_a_marked_mutant_is_named_if_a_case_shows_another_result(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    up, down = _named('line 2: off-by-one 1 -> 2', 'line 2: off-by-one 1 -> 0')
+    env = _marked_env(tmp_path, _SHOWS_WHAT_IT_GOT, {up.id: 'same', down.id: 'same'})
+
+    check = mutation_check(env, _REFERENCE, local_dg)
+
+    assert (check.status, check.details) == (
+        'pass',
+        'mutation score 2/2 (100%) of 4 mutants in local mode; '
+        'marked, though a case shows another result than for the reference, or its cases cannot '
+        f'be compared: {up.label}; {down.label}; ' + _excused((up, 'same'), (down, 'same')),
+    )
+
+
+@needs_sandbox
+def test_no_marked_mutant_is_named_where_each_run_has_inputs_of_its_own(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    # The cases of two runs then say nothing about how the two answers compare.
+    marks = {mutant.id: 'same' for mutant in _named('line 2: off-by-one 1 -> 2')}
+    verifier = (
+        'import os\n\n'
+        'from deepgym_solution import load_solution\n\n'
+        'def verify(solution_path, test_cases_path=None):\n'
+        "    seed = int.from_bytes(os.urandom(6), 'big')\n"
+        '    got = load_solution(solution_path).f(seed)\n'
+        '    right = got is not None and got > seed\n'
+        "    case = {'id': str(seed), 'passed': right, 'actual_summary': repr(got)}\n"
+        "    return {'score': float(right), 'passed': right, 'cases': [case], 'seed': seed}\n"
+    )
+
+    check = mutation_check(_marked_env(tmp_path, verifier, marks), _REFERENCE, local_dg)
+
+    assert check.status == 'pass', check.details
+    assert 'though a case shows another result' not in check.details
 
 
 @needs_sandbox
@@ -191,7 +247,8 @@ def test_a_mark_on_a_killed_mutant_or_on_no_mutant_is_stale(
 
     assert (check.status, check.details) == (
         'pass',
-        f'mutation score 4/4 (100%) of 4 mutants in local mode; stale marks: {up.label} (killed); '
+        'mutation score 4/4 (100%) of 4 mutants in local mode; '
+        f'stale marks in `equivalent_mutants.json`: {up.label} (killed); '
         '000000000000 (not among these mutants)',
     )
 
@@ -200,7 +257,7 @@ def test_a_mark_on_a_killed_mutant_or_on_no_mutant_is_stale(
 def test_an_edit_of_the_verifier_alone_keeps_every_mark(tmp_path: Path, local_dg: DeepGym) -> None:
     up, down = _named('line 2: off-by-one 1 -> 2', 'line 2: off-by-one 1 -> 0')
     marks = {up.id: 'reason one', down.id: 'reason two'}
-    marked = f'2 equivalent (marked): {up.label}: reason one; {down.label}: reason two'
+    marked = _excused((up, 'reason one'), (down, 'reason two'))
     weak = mutation_check(_marked_env(tmp_path, _PAYS_ANYTHING, marks), _REFERENCE, local_dg)
 
     # Only the verifier changes: it now kills the two mutants that return None.
@@ -222,7 +279,8 @@ def test_shipped_coin_change_passes_its_mutation_check(local_dg: DeepGym) -> Non
 
     assert check.status == 'pass', check.details
     assert check.details.startswith(
-        'mutation score 24/24 (100%) of 28 mutants in local mode; 4 equivalent (marked): '
-        'line 2: off-by-one 1 -> 2 [414f8fdb754a]: dp = [...] * (amount + 2) adds a slot'
+        'mutation score 24/24 (100%) of 28 mutants in local mode; 4 more are marked as behaving '
+        "like the reference, so they don't count. Reasons from `equivalent_mutants.json`:\n"
+        '  - line 2: off-by-one 1 -> 2 [414f8fdb754a]: dp = [...] * (amount + 2) adds a slot'
     )
     assert 'stale' not in check.details

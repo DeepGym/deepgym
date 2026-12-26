@@ -24,6 +24,7 @@ from deepgym.models import (
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.checks import earns_nothing, hack_resistant, run_verdicts
 from deepgym.qa.difficulty import difficulty_check
+from deepgym.qa.equivalent import HOW_TO_MARK
 from deepgym.qa.mutants import mutants, mutation_check
 from deepgym.sandboxes import ExecResult, SandboxTimeoutError
 from tests.test_harbor import BUILT
@@ -216,7 +217,8 @@ def test_a_harbor_task_whose_tests_write_no_reward_for_a_wrong_answer_can_pass(
         (
             _FULL,
             'fail',
-            'mutation score 2/3 (67%) of 4 mutants in local mode; survived: {second}; ',
+            'mutation score 2/3 (67%) of 4 mutants in local mode; survived: {second}; '
+            f'{HOW_TO_MARK}; ',
         ),
     ],
     ids=['the rest caught', 'one survives'],

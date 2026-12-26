@@ -7,6 +7,7 @@ import pytest
 from deepgym.core import DeepGym
 from deepgym.models import Environment
 from deepgym.qa.artifact_mutants import json_mutants
+from deepgym.qa.equivalent import HOW_TO_MARK
 from deepgym.qa.gate import reference_mutation_check
 from deepgym.registry import load_environment_dir
 from tests.test_qa_artifact_checks import (
@@ -83,7 +84,8 @@ def _answer_gym(gym: Path, answer: str, verifier: str) -> Environment:
         (
             _grades(_WEAK),
             'fail',
-            f'mutation score 4/5 (80%) of 5 mutants in local mode; survived: {_SWAP.label}',
+            f'mutation score 4/5 (80%) of 5 mutants in local mode; survived: {_SWAP.label}; '
+            f'{HOW_TO_MARK}',
         ),
         # A verifier that raises on a wrong answer has refused it: that is a grade of 0.
         (_grades(_CRASHES), 'pass', 'mutation score 5/5 (100%) of 5 mutants in local mode'),

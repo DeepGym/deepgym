@@ -1,6 +1,6 @@
 """Mutation testing for fixed Python implementations submitted as native repo patches."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,6 +8,7 @@ from deepgym.core import DeepGym
 from deepgym.models import Environment, RunResult
 from deepgym.qa.baselines import error_only, graded_difference, without_own_crash
 from deepgym.qa.checks import case_score_check, solved
+from deepgym.qa.equivalent import EQUIVALENT_FILE, HOW_TO_MARK, equivalent_marks, mark_notes
 from deepgym.qa.evidence import error_line
 from deepgym.qa.mutants import (
     MUTATION_WORKERS,
@@ -77,7 +78,7 @@ def patch_mutants(reference: str, files: dict[str, str]) -> PatchMutations:
                     line=m.line,
                     description=f'{name}, {m.description}',
                     source=answer,
-                    id=mutant_id(reference, answer),
+                    id=mutant_id(before + reference, answer),  # a change of either renames it
                 )
             )
     return PatchMutations(controls, tuple(changes), tuple(unsupported))
@@ -85,8 +86,14 @@ def patch_mutants(reference: str, files: dict[str, str]) -> PatchMutations:
 
 def patch_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
     """Grade each native diff where a function's mutants run (:func:`mutation_runner`), with
-    the reference diff as their control."""
+    the reference diff as their control. A survivor marked equivalent beside the verifier
+    (see :mod:`deepgym.qa.equivalent`) is listed with its reason and counts neither way, unless
+    a case shows another result for it than for the reference, or its cases cannot be compared."""
     name = MUTANTS_CHECK
+    try:
+        marks = equivalent_marks(env)
+    except (OSError, ValueError) as exc:
+        return QACheck(name=name, status='fail', details=f'{EQUIVALENT_FILE}: {exc}')
     runner = mutation_runner(dg, name)
     if isinstance(runner, QACheck):
         return runner
@@ -121,11 +128,11 @@ def patch_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
     results, targets = _replay(env, runner, [(m.path, m.source) for m in batch.mutants])
     if len(results) != len(batch.mutants):
         return QACheck(name=name, status='inconclusive', details='missing patch mutation replays')
-    replays = [
-        ImplementationReplay(mutant.description, starting[mutant.path], result, target)
+    replays = {
+        mutant.id: ImplementationReplay(mutant.label, starting[mutant.path], result, target)
         for mutant, result, target in zip(batch.mutants, results, targets, strict=True)
-    ]
-    return mutation_verdict('native patch', runner.backend, replays, batch.unsupported)
+    }
+    return _verdict_with_marks(batch, replays, marks, runner.backend)
 
 
 @dataclass(frozen=True)
@@ -137,6 +144,38 @@ class ImplementationReplay:
     result: RunResult
     targets: set[str]
     problem: str | None = None
+
+
+def _verdict_with_marks(
+    batch: PatchMutations,
+    replays: Mapping[str, ImplementationReplay],
+    marks: Mapping[str, str],
+    mode: str,
+) -> QACheck:
+    """The verdict on *replays*, one for each mutant of *batch* by its id, without the survivors
+    that *marks* excuse, and what the report says of the marks."""
+
+    def verdict(some: Sequence[ImplementationReplay], unsupported: Sequence[str] = ()) -> QACheck:
+        return mutation_verdict('native patch', mode, some, unsupported)
+
+    marked, killed, differing, unmarked = [], [], [], []
+    for mutant in batch.mutants:
+        replay = replays[mutant.id]
+        if not (replay.result.has_verdict and solved(replay.result)):
+            # One that nothing could judge is not killed: the verdict names it as undecided.
+            if mutant.id in marks and verdict([replay]).passed:
+                killed.append(mutant)
+        elif mutant.id not in marks:
+            unmarked.append(mutant)
+        elif graded_difference(replay.control, replay.result) is not False:
+            differing.append(mutant)  # or nothing can say that it does not
+        else:
+            marked.append(mutant)
+    judged = [replays[mutant.id] for mutant in batch.mutants if mutant not in marked]
+    check = verdict(judged, batch.unsupported)
+    notes = [HOW_TO_MARK] if unmarked else []
+    notes += mark_notes(marks, batch.mutants, marked, killed, differing)
+    return check.model_copy(update={'details': '; '.join([check.details, *notes])})
 
 
 def mutation_verdict(
@@ -194,9 +233,10 @@ def mutation_summary(
     inconsistencies: Sequence[str] = (),
     crashed: Sequence[str] = (),
 ) -> QACheck:
-    """Fail on any survivor, and pass only when each of the *total* mutants was killed. *mode*
-    is where they ran: a pass in a local sandbox proves less than one in a provider's. *crashed*
-    are the killed ones that ended with an error, which may be the verifier's own."""
+    """Fail on any survivor, and pass only when each of the *total* mutants was killed, at
+    least one. *mode* is where they ran: a pass in a local sandbox proves less than one in a
+    provider's. *crashed* are the killed ones that ended with an error, which may be the
+    verifier's own."""
     details = [f'{killed}/{total} {kind} mutants killed in {mode} mode']
     if crashed:
         details[0] += f', {len(crashed)} by an error, first {crashed[0]}'
@@ -205,8 +245,9 @@ def mutation_summary(
     details.extend(inconsistencies)
     if unknown:
         details.append('inconclusive: ' + '; '.join(unknown))
+    undecided = unknown or not total  # with every mutant marked, nothing tested the verifier
     return QACheck(
         name=MUTANTS_CHECK,
-        status='fail' if survivors or inconsistencies else 'inconclusive' if unknown else 'pass',
+        status='fail' if survivors or inconsistencies else 'inconclusive' if undecided else 'pass',
         details='; '.join(details),
     )

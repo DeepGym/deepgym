@@ -367,16 +367,19 @@ reason:
 }
 ```
 
-The report lists each marked survivor as `equivalent (marked)` with its reason, and it
-counts neither way: with 4 of 28 mutants marked, a verifier that kills the other 24
-scores `24/24 (100%) of 28 mutants`.
+The report lists each marked survivor on a line of its own, with its reason, and it counts
+neither way: with 4 of 28 mutants marked, a verifier that kills the other 24 scores
+`24/24 (100%) of 28 mutants`, and `4 more are marked as behaving like the reference`. That
+is the author's word, so read the reasons before you approve a gym. If a case shows
+another result for a marked mutant than for the reference, the report says so. Then see
+whether the task allows the difference, as it may allow any order of a list.
 The id comes from a hash of the reference and the mutant's code, so
 an edit anywhere in the reference gives every mutant a new id, and its marks have to be
 made again. A mark on a mutant the verifier kills, or on no mutant of the run, is listed
 under `stale marks` and fails nothing; delete it. If every mutant that got a verdict
 survived and is marked, nothing tested the verifier, and the check is inconclusive. A file
 that is not a JSON object of one-line reasons fails the check. Marks apply to a
-single-turn answer; the mutants of a repo patch or an episode take none.
+single-turn answer, a repo patch included; the mutants of an episode take none.
 `# pragma: no mutate` at the end of a line still leaves out every edit of that line,
 including those the verifier kills.
 
@@ -388,8 +391,14 @@ Only the selected edit changes the fixed source. Its surrounding formatting and 
 other reference fixes are preserved. QA grades the original reference as the control
 for each changed file. Repo-patch mutation testing runs every generated variant, including ones on lines with a mutation pragma.
 A surviving variant fails the gate as `verifier too weak`. The report names the
-file, line and edit. Inspect a survivor for behavioral equivalence before changing
-the cases. A kill requires execution of the mutated target and a changed grade.
+file, the line, the edit and its id. Inspect a survivor for behavioral equivalence
+before changing the cases, and mark one that behaves the same by its id, as above. The
+mark does not hold if a case shows another result for it than for the reference, or if its
+cases cannot be compared, as when it crashes in one. Where the task allows the difference,
+let the verifier report the value that it compares. The
+id comes from the file as shipped, the reference diff and the variant's, so a change of
+one of them needs new marks. A kill requires execution of the mutated target and a
+changed grade.
 A variant that crashes or hangs in some cases is killed if another case shows what it
 did. The line says how many were killed by an error, and shows the first. One that crashes
 in every case leaves the check inconclusive.

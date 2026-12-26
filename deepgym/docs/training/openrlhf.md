@@ -43,13 +43,14 @@ client sends `outputs`.
   never run again.
 - Every run, first or second, takes one of the router's `max_parallel` slots (32 by
   default), and no request waits past 150 s (OpenRLHF gives up at 180 s). If a run is graded
-  by then, and only cleans up, it gets its score. If it is not graded, it scores 0 when the
-  model's code had at least 130 s of the 150 to itself, since that is then what took so
-  long. When more than 20 s went to waiting for a slot or to making fresh sandboxes, for the
-  answer or for its grader, there is no verdict (below): nobody can say what the answer
-  would have scored in time. A grader on E2B that boots from the agent's snapshot is not a
-  fresh one and can be late through the agent. Making it counts as the agent's time if a
-  plain sandbox, asked for beside it, comes in time.
+  by then, and only cleans up, it gets its score. A client or gym class of your own may
+  change a grade or go on after it, so its runs have to end in time for that. If a run is
+  not graded, it scores 0 when the model's code had at least 130 s of the 150 to itself,
+  since that is then what took so long. When more than 20 s went to waiting for a slot or to
+  making fresh sandboxes, for the answer or for its grader, there is no verdict (below):
+  nobody can say what the answer would have scored in time. A grader on E2B that boots from
+  the agent's snapshot is not a fresh one and can be late through the agent. Making it
+  counts as the agent's time if a plain sandbox, asked for beside it, comes in time.
 
 ## Samples DeepGym can't grade
 

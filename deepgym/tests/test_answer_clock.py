@@ -24,10 +24,15 @@ from deepgym.answer_clock import (
     making_a_sandbox,
 )
 from deepgym.benchmark_envs import _run_sandbox_runner
+from deepgym.exceptions import SandboxDiedError
+from deepgym.harbor import HarborTask
+from deepgym.harbor.agent import run_agent
 from deepgym.integrations import openrlhf
 from deepgym.models import Environment, VerifierResult
 from deepgym.sandbox import ExecutionResult
-from tests.test_harbor_snapshot import Service, _task, snapshot_service  # noqa: F401
+from deepgym.sandboxes import ExecResult
+from tests.test_harbor import HELLO
+from tests.test_harbor_isolation import _IDS
 from tests.test_openrlhf_deadline import _ENV
 from tests.test_sandbox_lifetime import e2b_sandbox_class, plan_of
 from tests.test_sandboxes import FakeSandbox
@@ -149,6 +154,38 @@ def test_a_creation_that_e2b_refuses_first_counts_once(
 
     assert len(asked) == 2 and len(clock._made) == (1 if fresh else 2)
     assert 0.4 <= sum(each.ended - each.began for each in clock._made) <= took
+
+
+def test_with_no_thread_left_a_sandbox_is_made_all_the_same(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It is not compared with a plain one then, so the time stays the provider's."""
+
+    def none_left(thread: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, 'start', none_left)
+    with clocked(clock := AnswerClock()), making_a_sandbox(lambda: True):
+        clock.start()
+    (making,) = clock._made
+    assert making.ended < _NEVER == making.proved
+
+
+def test_an_agent_that_breaks_its_sandbox_has_its_0_before_that_goes() -> None:
+    class Breaks(FakeSandbox):
+        def exec(self, command: str, **options: object) -> ExecResult:
+            if '/agent.sh' in command:
+                raise SandboxDiedError('the sandbox stopped')
+            return super().exec(command, **options)
+
+    clock, seen = AnswerClock(), []
+    box = Breaks(True, [('useradd', f'{_IDS}\n/app')])
+    box.delete = lambda: seen.append(clock.grade(time.monotonic()))
+    with clocked(clock):
+        result = run_agent(box, HarborTask.from_dir(HELLO), 'exit')
+
+    assert (result.score, result.error_type) == (0, 'policy_sandbox_failure')
+    assert seen == [result] and openrlhf._unfinished(clock, _NEVER) is result
 
 
 def _single(box: FakeSandbox) -> None:

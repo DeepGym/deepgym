@@ -224,6 +224,8 @@ def _unfinished(clock: AnswerClock, deadline: float) -> RunResult | str:
     scores 0, if the model's code may be why (see
     :meth:`~deepgym.answer_clock.AnswerClock.may_be_why`); else its error_type."""
     if graded := clock.grade(deadline):
+        if isinstance(graded, RunResult):
+            return graded
         try:
             return build_run_result(graded.verifier_result, 0.0, '', exit_code=graded.exit_code)
         except VerifierError as exc:
@@ -297,8 +299,8 @@ def create_openrlhf_router(
     slots = concurrent.futures.ThreadPoolExecutor(max_parallel, 'deepgym-openrlhf')
     masked = MaskedRate('OpenRLHF reward server')
     # A client or gym class of the caller's own may change a grade, or go on after it.
-    runs = dg.run, getattr(env, 'run_with_deepgym', dg.run)
-    final = all(run.__module__.startswith('deepgym.') for run in runs)
+    ours = all(type(each).__module__.startswith('deepgym.') for each in (dg, env))
+    final = ours and 'run' not in vars(dg)
     fallback = 0.0 if infra_failure_score == 'zero' else math.nan
 
     @router.post('/score', response_model=OpenRLHFRewardResponse)

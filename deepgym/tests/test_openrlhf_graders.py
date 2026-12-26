@@ -21,9 +21,11 @@ from tests.test_sandboxes import FakeSandbox, e2b_program
 
 class Graders:
     """Opens each run's agent sandbox with *create*, and its grader's as *hangs* says: something of
-    it takes until the test is over. A plain one beside it takes *plain_s*, if it comes at all."""
+    it takes until the test is over. A plain one beside it takes *plain_s*, or is refused."""
 
-    def __init__(self, create: Callable[..., object], hangs: str, plain_s: float = 0) -> None:
+    def __init__(
+        self, create: Callable[..., object], hangs: str, plain_s: float | None = 0
+    ) -> None:
         self.over, self.opened, self.compared = threading.Event(), 0, 0
         self._create, self._hangs, self._plain_s = create, hangs, plain_s
 
@@ -33,7 +35,7 @@ class Graders:
 
     def works(self) -> bool:
         self.compared += 1
-        return not self.over.wait(self._plain_s)
+        return self._plain_s is not None and not self.over.wait(self._plain_s)
 
     def open(self, *args: object, **options: object) -> object:
         self.opened += 1
@@ -88,6 +90,7 @@ def graders(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Graders]]
         ('its creation', 0, True),
         ('its creation', 1.5, False),
         ('its creation', 30, False),
+        ('its creation', None, False),
         ('its boot', 0, True),
         ('its tests', 0, True),
         ('its tests after a slow creation', 0, True),
@@ -101,7 +104,7 @@ def test_a_grader_that_boots_from_the_agents_machine(
     monkeypatch: pytest.MonkeyPatch,
     graders: Callable[..., Graders],
     hangs: str,
-    plain_s: float,
+    plain_s: float | None,
     why: bool,
 ) -> None:
     """Its creation is E2B's time only if a plain sandbox does not come in time either."""

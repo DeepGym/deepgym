@@ -4,6 +4,7 @@ the answer may be why. E2B can take minutes before its code starts."""
 from __future__ import annotations
 
 import contextlib
+import functools
 import math
 import sys
 import threading
@@ -184,7 +185,7 @@ def test_an_answer_scores_zero_only_for_time_it_had_to_itself(
     assert ['none' if math.isnan(reward) else reward for reward in rewards] == said
 
 
-@pytest.mark.parametrize('whose', ['gym', 'client'])
+@pytest.mark.parametrize('whose', ['a gym', 'a client', 'a step of a client', 'a wrapped run'])
 def test_a_grade_that_is_not_the_last_is_no_score(
     monkeypatch: pytest.MonkeyPatch, whose: str
 ) -> None:
@@ -192,22 +193,28 @@ def test_a_grade_that_is_not_the_last_is_no_score(
     monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 3.0)
     over = threading.Event()
 
+    def halved(result: RunResult) -> RunResult:
+        over.wait(30)
+        return result.model_copy(update={'score': 0.5})
+
     class Gym(Environment):
         def run_with_deepgym(self, dg: DeepGym, model_output: str) -> RunResult:
-            dg.run(_ENV, model_output)
-            over.wait(30)
-            return dg.run(_ENV, model_output)
+            return halved(dg.run(_ENV, model_output))
 
     class Client(DeepGym):
         def run(self, env: Environment, model_output: str, **options: object) -> RunResult:
-            super().run(env, model_output)
-            over.wait(30)
-            return super().run(env, model_output)
+            return halved(super().run(env, model_output))
 
-    if whose == 'gym':
-        graded = _graded(DeepGym(mode='local'), Gym(task='t', verifier_code='return 1.0'))
-    else:
-        graded = _graded(Client(mode='local'))
+    class Step(DeepGym):
+        def _run_local(self, env: Environment, model_output: str) -> RunResult:
+            return halved(super()._run_local(env, model_output))
+
+    dg = {'a client': Client, 'a step of a client': Step}.get(whose, DeepGym)(mode='local')
+    env = Gym(task='t', verifier_code='return 1.0') if whose == 'a gym' else _ENV
+    if whose == 'a wrapped run':
+        run = dg.run
+        dg.run = functools.wraps(run)(lambda *given, **options: halved(run(*given, **options)))
+    graded = _graded(dg, env)
     over.set()
 
     assert graded == (0.0, 'deadline_exceeded')

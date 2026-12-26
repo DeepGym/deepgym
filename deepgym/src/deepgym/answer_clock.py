@@ -8,13 +8,16 @@ import math
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
+    from deepgym.models import RunResult
     from deepgym.sandbox import ExecutionResult
+
+_Grade = TypeVar('_Grade', 'ExecutionResult', 'RunResult')
 
 SLOW_S = 20.0
 """A run that loses more time than this to anything but its answer may be late because of that. The
@@ -37,7 +40,7 @@ class AnswerClock:
     def __init__(self, final: bool = True) -> None:
         self._final = final
         self._started = self._graded = math.inf
-        self._grade: ExecutionResult | None = None
+        self._grade: ExecutionResult | RunResult | None = None
         self._made: list[Making] = []
 
     def start(self) -> None:
@@ -57,7 +60,7 @@ class AnswerClock:
         own_s = now - self._started - made_s
         return own_s >= given_s - SLOW_S
 
-    def grade(self, now: float) -> ExecutionResult | None:
+    def grade(self, now: float) -> ExecutionResult | RunResult | None:
         """The answer's grade, if it was there by *now*, however long the run cleans up."""
         return self._grade if self._graded <= now else None
 
@@ -109,7 +112,8 @@ def making_a_sandbox(works: Callable[[], bool] | None = None) -> Iterator[None]:
     comparison = threading.Timer(SLOW_S / 2, compare)
     comparison.daemon = True
     if clock and works:
-        comparison.start()
+        with suppress(RuntimeError):  # no thread is left on this machine: it is not compared
+            comparison.start()
     try:
         yield
     finally:
@@ -117,8 +121,9 @@ def making_a_sandbox(works: Callable[[], bool] | None = None) -> Iterator[None]:
         making.ended = time.monotonic()
 
 
-def answer_graded(grade: ExecutionResult) -> ExecutionResult:
-    """Give the answer's *grade*, and return it, before the run cleans up, which may take long."""
+def answer_graded(grade: _Grade) -> _Grade:
+    """Give the answer's *grade*, or the result of the whole run, and return it, before the run
+    cleans up, which may take long."""
     if (clock := _clock.get()) and clock._final:
         clock._grade, clock._graded = grade, time.monotonic()
     return grade

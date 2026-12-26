@@ -8,6 +8,7 @@ import time
 from contextlib import ExitStack
 from typing import NamedTuple
 
+from deepgym.answer_clock import answer_graded
 from deepgym.exceptions import DeepGymError, TimeoutError
 from deepgym.harbor.grading import check_snapshot_start
 from deepgym.harbor.outcomes import failure_metrics, with_conditions
@@ -184,7 +185,7 @@ def run_agent(
             exhausted = ran_out_the_clock(exc, acting_s, time.monotonic() - opened)
             result = failure_result(exc, sandbox.id, exhausted=exhausted)
             result.metrics = failure_metrics(phase, exc)
-            return with_conditions(result, conditions)
+            return answer_graded(with_conditions(result, conditions))
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the run.
 

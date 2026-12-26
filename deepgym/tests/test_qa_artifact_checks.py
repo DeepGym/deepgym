@@ -93,7 +93,7 @@ def test_a_report_of_rows_gets_a_swap_that_keeps_the_total_too(
 
     assert (status, details) == (
         'fail',
-        '12/14 data mutants killed; verifier too weak, survived: '
+        '12/14 data mutants killed in local mode; verifier too weak, survived: '
         'report.json, swap [0][0] and [1][0]; report.json, swap [0][1] and [1][1]',
     )
 
@@ -114,7 +114,7 @@ def test_a_mutant_is_killed_by_any_grade_below_full_marks(
 ) -> None:
     gym = _ledger(tmp_path, check, _write(_TOTALS), **graded)
 
-    assert _mutants_killed(gym, local_dg) == ('pass', '5/5 data mutants killed')
+    assert _mutants_killed(gym, local_dg) == ('pass', '5/5 data mutants killed in local mode')
 
 
 def test_a_replay_that_got_no_verdict_proves_nothing(
@@ -132,7 +132,7 @@ def test_a_replay_that_got_no_verdict_proves_nothing(
 
     assert (status, details) == (
         'inconclusive',
-        '4/5 data mutants killed; inconclusive: '
+        '4/5 data mutants killed in local mode; inconclusive: '
         'report.json, drop A (error_type=None, exit=2, truncated=False)',
     )
 
@@ -143,7 +143,7 @@ def test_a_mutant_that_lost_its_sandbox_is_no_kill(tmp_path: Path, local_dg: Dee
 
     assert _mutants_killed(gym, local_dg) == (
         'inconclusive',
-        '4/5 data mutants killed; inconclusive: '
+        '4/5 data mutants killed in local mode; inconclusive: '
         'report.json, drop A (error_type=policy_sandbox_failure, exit=1, truncated=False)',
     )
 
@@ -151,13 +151,13 @@ def test_a_mutant_that_lost_its_sandbox_is_no_kill(tmp_path: Path, local_dg: Dee
 @pytest.mark.parametrize(
     ('check', 'outcome'),
     [
-        ("report == {**want, 'top': 'B'}", ('pass', '8/8 data mutants killed')),
+        ("report == {**want, 'top': 'B'}", ('pass', '8/8 data mutants killed in local mode')),
         # Any name is paid, so only a wrong name tells this verifier from the sound one.
         (
             "{k: report.get(k) for k in want} == want and bool(report.get('top'))",
             (
                 'fail',
-                '7/8 data mutants killed; verifier too weak, survived: '
+                '7/8 data mutants killed in local mode; verifier too weak, survived: '
                 'report.json, top: each letter and digit replaced by the next',
             ),
         ),
@@ -183,8 +183,9 @@ def test_a_file_qa_cannot_change_leaves_the_check_inconclusive(
     status, details = _mutants_killed(gym, local_dg)
 
     assert status == 'inconclusive'
-    covered = '5/5 data mutants killed; inconclusive: notes.rst holds no value QA can change'
-    assert details.startswith(covered)
+    assert details.startswith(
+        '5/5 data mutants killed in local mode; inconclusive: notes.rst holds no value'
+    )
 
 
 def test_no_changed_file_is_replayed_when_a_command_could_run_it(
@@ -217,7 +218,7 @@ def test_each_file_the_reference_writes_gets_wrong_versions(
     # The verifier does not read the notes, so both wrong versions of them earn full marks.
     assert status == 'fail'
     assert details == (
-        '5/7 data mutants killed; verifier too weak, survived: '
+        '5/7 data mutants killed in local mode; verifier too weak, survived: '
         'notes.txt, drop line 1; notes.txt, line 1 column 8: 18 -> 28'
     )
 
@@ -267,4 +268,4 @@ def test_a_mutant_scored_against_its_own_cases_fails_the_check(
     status, details = _mutants_killed(gym, local_dg)
 
     assert status == 'fail'
-    assert details.startswith('0/5 data mutants killed; report.json, drop A: ')
+    assert details.startswith('0/5 data mutants killed in local mode; report.json, drop A: ')

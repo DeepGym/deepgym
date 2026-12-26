@@ -35,12 +35,13 @@ def _echo(report: str) -> list[dict[str, str]]:
 @pytest.mark.parametrize(
     ('check', 'reference', 'status', 'mutants'),
     [
-        (_SOUND, _write(_TOTALS), 'pass', '5/5 data mutants killed'),
+        (_SOUND, _write(_TOTALS), 'pass', '5/5 data mutants killed in local mode'),
         (
             _WEAK,
             _write(_TOTALS),
             'fail',
-            '4/5 data mutants killed; verifier too weak, survived: report.json, swap A and B',
+            '4/5 data mutants killed in local mode; verifier too weak, survived: '
+            'report.json, swap A and B',
         ),
         # QA can make no wrong version of what a command writes.
         (_SOUND, _echo(_TOTALS), 'inconclusive', 'QA can make no wrong version of what a bash'),
@@ -49,7 +50,8 @@ def _echo(report: str) -> list[dict[str, str]]:
             _SOUND,
             [_RST_NOTES, *_write(_TOTALS)],
             'inconclusive',
-            '5/5 data mutants killed; inconclusive: notes.rst holds no value QA can change',
+            '5/5 data mutants killed in local mode; inconclusive: '
+            'notes.rst holds no value QA can change',
         ),
     ],
 )
@@ -69,13 +71,17 @@ def test_the_build_gate_grades_each_wrong_version_of_a_report(
     ('answer', 'check', 'status', 'mutants'),
     [
         pytest.param(
-            _TOTALS, _SOUND, 'pass', 'mutation score 5/5 (100%) of 5 mutants', marks=needs_sandbox
+            _TOTALS,
+            _SOUND,
+            'pass',
+            'mutation score 5/5 (100%) of 5 mutants in local mode',
+            marks=needs_sandbox,
         ),
         pytest.param(
             _TOTALS,
             _WEAK,
             'fail',
-            'mutation score 4/5 (80%) of 5 mutants; survived: swap A and B',
+            'mutation score 4/5 (80%) of 5 mutants in local mode; survived: swap A and B',
             marks=needs_sandbox,
         ),
         # An answer QA cannot change stays unproven, as every answer that is not code does.
@@ -108,7 +114,14 @@ def test_the_build_gate_grades_each_wrong_version_of_a_json_answer(
     ('check', 'reference', 'code', 'status', 'where', 'details'),
     [
         # A verifier that refuses every wrong version of the report passes the build.
-        (_SOUND, _write(_TOTALS), 0, 'pass', 'mutants_killed', '5/5 data mutants killed'),
+        (
+            _SOUND,
+            _write(_TOTALS),
+            0,
+            'pass',
+            'mutants_killed',
+            '5/5 data mutants killed in local mode',
+        ),
         # This one pays the report with the accounts swapped.
         (_WEAK, _write(_TOTALS), 1, 'fail', 'mutants_killed', 'survived: report.json, swap A'),
         # QA can make no wrong version of what a command writes, so a reviewer has to.

@@ -212,8 +212,12 @@ def test_a_harbor_task_whose_tests_write_no_reward_for_a_wrong_answer_can_pass(
 @pytest.mark.parametrize(
     ('grade', 'status', 'said'),
     [
-        (_ZERO, 'inconclusive', 'mutation score 3/3 (100%) of 4 mutants; '),
-        (_FULL, 'fail', 'mutation score 2/3 (67%) of 4 mutants; survived: {second}; '),
+        (_ZERO, 'inconclusive', 'mutation score 3/3 (100%) of 4 mutants in local mode; '),
+        (
+            _FULL,
+            'fail',
+            'mutation score 2/3 (67%) of 4 mutants in local mode; survived: {second}; ',
+        ),
     ],
     ids=['the rest caught', 'one survives'],
 )

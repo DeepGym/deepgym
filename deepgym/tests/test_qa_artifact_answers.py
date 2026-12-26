@@ -71,14 +71,22 @@ def _answer_gym(gym: Path, answer: str, verifier: str) -> Environment:
 @pytest.mark.parametrize(
     ('verifier', 'status', 'details'),
     [
-        (_grades(_SOUND), 'pass', 'mutation score 5/5 (100%) of 5 mutants'),
+        (_grades(_SOUND), 'pass', 'mutation score 5/5 (100%) of 5 mutants in local mode'),
         # Half marks for one wrong account still miss full marks.
-        (_grades(_SOUND, _EACH_ACCOUNT), 'pass', 'mutation score 5/5 (100%) of 5 mutants'),
+        (
+            _grades(_SOUND, _EACH_ACCOUNT),
+            'pass',
+            'mutation score 5/5 (100%) of 5 mutants in local mode',
+        ),
         # And they miss them when the verifier marks half marks as passed.
-        (_BARE_SHARE, 'pass', 'mutation score 5/5 (100%) of 5 mutants'),
-        (_grades(_WEAK), 'fail', f'mutation score 4/5 (80%) of 5 mutants; survived: {_SWAP.label}'),
+        (_BARE_SHARE, 'pass', 'mutation score 5/5 (100%) of 5 mutants in local mode'),
+        (
+            _grades(_WEAK),
+            'fail',
+            f'mutation score 4/5 (80%) of 5 mutants in local mode; survived: {_SWAP.label}',
+        ),
         # A verifier that raises on a wrong answer has refused it: that is a grade of 0.
-        (_grades(_CRASHES), 'pass', 'mutation score 5/5 (100%) of 5 mutants'),
+        (_grades(_CRASHES), 'pass', 'mutation score 5/5 (100%) of 5 mutants in local mode'),
     ],
     ids=['sound', 'each-account', 'bare-share', 'weak', 'raises'],
 )

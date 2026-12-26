@@ -9,12 +9,12 @@ import pytest
 
 from deepgym.core import DeepGym
 from deepgym.factory.scaffold import scaffold
-from deepgym.judge import local_isolation_kind
 from deepgym.models import CaseResult, Environment, RunResult
 from deepgym.qa.mutants import MAX_MUTANTS, mutants
 from deepgym.qa.patch_mutants import patch_mutants, patch_mutation_check
 from deepgym.registry import load_environment_dir
 from deepgym.solution_runtime import apply_patch, file_witness_id
+from tests.test_qa_mutants import needs_sandbox
 
 
 def test_native_mutants_change_one_implementation_and_keep_the_other_fixes() -> None:
@@ -123,17 +123,16 @@ def test_existing_expression_in_another_spelling_is_not_a_mutant() -> None:
 
 
 @pytest.mark.parametrize('weak', [False, True], ids=['stock', 'two-input-verifier'])
+@needs_sandbox
 def test_patch_mutation_check_exercises_the_real_stock_verifier(
-    tmp_path: Path, confined_patch_grading: DeepGym, weak: bool
+    tmp_path: Path, local_dg: DeepGym, weak: bool
 ) -> None:
-    if local_isolation_kind() == 'none':
-        pytest.skip('requires a working sandbox for the fixture')
     folder = scaffold('repo', 'repo-patch', tmp_path)
     if weak:
         (folder / 'variants.py').write_text(
             "def generate(seed, count):\n    return ['0', '0.29']\n"
         )
-    check = patch_mutation_check(load_environment_dir(folder), confined_patch_grading)
+    check = patch_mutation_check(load_environment_dir(folder), local_dg)
     if weak:
         assert check.status == 'fail', check.details
         assert 'verifier too weak' in check.details and 'off-by-one 100 -> 101' in check.details
@@ -141,18 +140,15 @@ def test_patch_mutation_check_exercises_the_real_stock_verifier(
         assert check.passed, check.details
 
 
-def test_patch_mutants_take_no_equivalent_marks(
-    tmp_path: Path, confined_patch_grading: DeepGym
-) -> None:
-    if local_isolation_kind() == 'none':
-        pytest.skip('requires a working sandbox for the fixture')
+@needs_sandbox
+def test_patch_mutants_take_no_equivalent_marks(tmp_path: Path, local_dg: DeepGym) -> None:
     folder = scaffold('repo', 'repo-patch', tmp_path)
     (folder / 'variants.py').write_text("def generate(seed, count):\n    return ['0', '0.29']\n")
     env = load_environment_dir(folder)
     batch = patch_mutants(env.reference_solution or '', env.patch_files)
     marks = {mutant.id: 'marked' for mutant in batch.mutants}
     (folder / 'equivalent_mutants.json').write_text(json.dumps(marks))
-    check = patch_mutation_check(load_environment_dir(folder), confined_patch_grading)
+    check = patch_mutation_check(load_environment_dir(folder), local_dg)
     assert check.status == 'fail' and 'verifier too weak' in check.details, check.details
 
 
@@ -225,6 +221,7 @@ def test_only_a_witnessed_graded_mutant_counts_as_a_kill(
         return result
 
     monkeypatch.setattr('deepgym.qa.patch_mutants.mutation_runner', lambda dg, name, **kwargs: dg)
+    monkeypatch.setattr(DeepGym, 'backend', property(lambda self: 'docker'))
     monkeypatch.setattr(local_dg, 'run', replay)
     check = patch_mutation_check(env, local_dg)
     attempts = len(batch.controls) + (0 if scenario == 'fabricated-control' else len(batch.mutants))
@@ -233,7 +230,7 @@ def test_only_a_witnessed_graded_mutant_counts_as_a_kill(
     if scenario != 'fabricated-control':
         killed = len(batch.mutants) if expected == 'pass' else 0
         assert check.details.startswith(
-            f'{killed}/{len(batch.mutants)} native patch mutants killed'
+            f'{killed}/{len(batch.mutants)} native patch mutants killed in docker mode'
         )
 
 
@@ -253,14 +250,3 @@ def test_native_mutation_check_requires_process_teardown(
     monkeypatch.setattr(local_dg, 'run_batch', lambda *a, **kw: pytest.fail('mutant ran'))
     check = patch_mutation_check(load_environment_dir(gym), local_dg)
     assert check.status == 'inconclusive' and 'Neither works here' in check.details
-
-
-@pytest.mark.parametrize('kind', ['macos', 'bwrap'])
-def test_patch_mutation_never_switches_the_grading_clients_isolation(
-    tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, kind: str
-) -> None:
-    gym = scaffold('amounts', 'repo-patch', tmp_path)
-    monkeypatch.setattr('deepgym.qa.mutants.local_isolation_kind', lambda: kind)
-    monkeypatch.setattr(DeepGym, 'run_batch', lambda *a, **kw: pytest.fail('mutant ran'))
-    check = patch_mutation_check(load_environment_dir(gym), local_dg)
-    assert check.status == 'inconclusive' and 'unconfined judge' in check.details

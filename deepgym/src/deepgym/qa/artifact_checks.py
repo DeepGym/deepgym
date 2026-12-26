@@ -67,11 +67,11 @@ class _Tally:
         else:
             self.killed += 1
 
-    def verdict(self, uncovered: Sequence[str] = ()) -> QACheck:
+    def verdict(self, mode: str, uncovered: Sequence[str] = ()) -> QACheck:
         """Pass when every mutant was killed and no file is left *uncovered*."""
         unknown = [*self.unknown, *uncovered]
         return mutation_summary(
-            'data', self.total, self.killed, self.survivors, unknown, self.inconsistencies
+            'data', mode, self.total, self.killed, self.survivors, unknown, self.inconsistencies
         )
 
 
@@ -120,4 +120,4 @@ def artifact_episode_check(env: MultiTurnEnvironment, dg: DeepGym, control: RunR
     if not tally.total:
         why = 'QA can make no wrong version of what the reference writes'
         return _skipped('; '.join([why, *uncovered]))
-    return tally.verdict(uncovered)
+    return tally.verdict(dg.backend, uncovered)

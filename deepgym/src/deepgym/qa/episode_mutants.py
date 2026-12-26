@@ -155,7 +155,7 @@ def _session_runner(dg: DeepGym) -> DeepGym | QACheck:
             details='Local session actions and the verifier run on the host. '
             'Use an offline disposable sandbox for both grading and mutation replays.',
         )
-    return mutation_runner(dg, MUTANTS_CHECK, same_judge=True)
+    return mutation_runner(dg, MUTANTS_CHECK)
 
 
 def unsolved(control: RunResult) -> QACheck | None:
@@ -194,4 +194,4 @@ def _mutation_check(
                     replay_problem(altered, trajectory),
                 )
             )
-    return mutation_verdict('episode', replays, unknown)
+    return mutation_verdict('episode', runner.backend, replays, unknown)

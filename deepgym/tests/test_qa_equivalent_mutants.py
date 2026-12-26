@@ -158,7 +158,8 @@ def test_marked_survivors_are_listed_with_their_reasons_and_count_neither_way(
 
     assert (check.status, check.details) == (
         'fail',
-        f'mutation score 0/2 (0%) of 4 mutants; survived: {dropped.label}; {constant.label}; '
+        'mutation score 0/2 (0%) of 4 mutants in local mode; survived: '
+        f'{dropped.label}; {constant.label}; '
         f'2 equivalent (marked): {up.label}: reason one; {down.label}: reason two',
     )
 
@@ -174,7 +175,7 @@ def test_with_every_judged_mutant_marked_nothing_tested_the_verifier(
 
     assert (check.status, check.details) == (
         'inconclusive',
-        'mutation score 0/0 of 4 mutants; 4 equivalent (marked): '
+        'mutation score 0/0 of 4 mutants in local mode; 4 equivalent (marked): '
         + '; '.join(f'{m.label}: same' for m in found),
     )
 
@@ -190,7 +191,7 @@ def test_a_mark_on_a_killed_mutant_or_on_no_mutant_is_stale(
 
     assert (check.status, check.details) == (
         'pass',
-        f'mutation score 4/4 (100%) of 4 mutants; stale marks: {up.label} (killed); '
+        f'mutation score 4/4 (100%) of 4 mutants in local mode; stale marks: {up.label} (killed); '
         '000000000000 (not among these mutants)',
     )
 
@@ -208,7 +209,7 @@ def test_an_edit_of_the_verifier_alone_keeps_every_mark(tmp_path: Path, local_dg
     assert weak.details.endswith(marked)
     assert (stronger.status, stronger.details) == (
         'pass',
-        f'mutation score 2/2 (100%) of 4 mutants; {marked}',
+        f'mutation score 2/2 (100%) of 4 mutants in local mode; {marked}',
     )
 
 
@@ -221,7 +222,7 @@ def test_shipped_coin_change_passes_its_mutation_check(local_dg: DeepGym) -> Non
 
     assert check.status == 'pass', check.details
     assert check.details.startswith(
-        'mutation score 24/24 (100%) of 28 mutants; 4 equivalent (marked): '
+        'mutation score 24/24 (100%) of 28 mutants in local mode; 4 equivalent (marked): '
         'line 2: off-by-one 1 -> 2 [414f8fdb754a]: dp = [...] * (amount + 2) adds a slot'
     )
     assert 'stale' not in check.details

@@ -180,7 +180,6 @@ def _install(
         ('codex', True, 'crash', 1),
     ],
 )
-@pytest.mark.usefixtures('confined_patch_grading')
 def test_build(
     agent: str,
     headless: bool,

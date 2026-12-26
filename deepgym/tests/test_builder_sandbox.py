@@ -130,7 +130,6 @@ def _gone(pid: int) -> bool:
     ('agent', 'headless', 'kind'),
     [('codex', True, 'survivor'), ('claude', False, 'survivor'), ('codex', True, 'escaped')],
 )
-@pytest.mark.usefixtures('confined_patch_grading')
 def test_a_process_left_running_cannot_change_the_delivered_gym(
     agent: str,
     headless: bool,

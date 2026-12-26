@@ -233,4 +233,7 @@ def test_a_mutant_that_hangs_is_caught(
 
     check = mutation_check(_ENV, reference, local_dg)
 
-    assert (check.status, check.details) == ('pass', 'mutation score 4/4 (100%) of 4 mutants')
+    assert (check.status, check.details) == (
+        'pass',
+        'mutation score 4/4 (100%) of 4 mutants in local mode',
+    )

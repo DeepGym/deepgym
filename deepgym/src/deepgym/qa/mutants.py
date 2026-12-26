@@ -62,6 +62,12 @@ MAX_MUTANTS = 100
 MUTATION_WORKERS = 4
 """Mutants run four at a time: every run starts a judge and solution processes."""
 
+OUT_OF_REACH = (
+    'the verifier may depend on something the run cannot reach (writes outside its temp '
+    'directory, the network, new processes on macOS), so mutants of it cannot be judged'
+)
+"""Why the reference may fail as the mutants' control and pass ordinary grading."""
+
 _BOUNDARY: dict[type[ast.cmpop], type[ast.cmpop]] = {
     ast.Lt: ast.LtE,
     ast.LtE: ast.Lt,
@@ -532,8 +538,9 @@ def _survived(result: RunResult) -> bool:
     return result.passed or solved(result)
 
 
-def mutation_runner(dg: DeepGym, name: str, *, same_judge: bool = False) -> DeepGym | QACheck:
-    """Use an offline, disposable sandbox, or return why no mutants could run."""
+def mutation_runner(dg: DeepGym, name: str) -> DeepGym | QACheck:
+    """Use an offline, disposable sandbox, for a local client one with a confined judge, or
+    return why no mutants could run."""
     if dg.backend == 'local':
         if local_isolation_kind() == 'none':
             details = (
@@ -544,13 +551,6 @@ def mutation_runner(dg: DeepGym, name: str, *, same_judge: bool = False) -> Deep
             return QACheck(name=name, status='inconclusive', details=details)
         if dg._local_executor is not None and dg._local_executor.confined:
             return dg
-        if same_judge:
-            return QACheck(
-                name=name,
-                status='inconclusive',
-                details='Local patch mutation QA needs a confined judge, but this grading '
-                'client uses an unconfined judge. Use docker, modal or e2b for both.',
-            )
         return DeepGym(mode='local', confine_local_judge=True)
     if dg.backend not in PROVIDERS or not sandbox_class(dg.backend).network_blocked:
         details = (
@@ -606,12 +606,7 @@ def mutation_check(
     if not (control.has_verdict and solved(control)):
         error = '' if control.has_verdict else f' ({error_names([control])})'
         why = f'the reference does not score full marks in a confined run{error}'
-        details = (
-            f'{why}: {_summary(control)}; '
-            'the verifier may depend on something the run cannot reach (writes outside its '
-            'temp directory, the network, new processes on macOS), so mutants of it cannot be '
-            'judged'
-        )
+        details = f'{why}: {_summary(control)}; {OUT_OF_REACH}'
         return QACheck(name=MUTANTS_CHECK, status='inconclusive', details=details, reason=why)
     verdicts = [(m, survived(r)) for m, r in zip(found, results) if r.has_verdict]
     survivors = [m for m, lived in verdicts if lived and m.id not in marks]
@@ -622,7 +617,7 @@ def mutation_check(
     parts = [
         f'mutation score {killed}/{judged}'
         + (f' ({killed / judged:.0%})' if judged else '')
-        + f' of {len(found)} mutants'
+        + f' of {len(found)} mutants in {runner.backend} mode'
     ]
     if survivors:
         parts.append('survived: ' + '; '.join(mutant.label for mutant in survivors))

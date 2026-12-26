@@ -17,8 +17,8 @@ from tests.conftest import ENVS_DIR
 from tests.test_qa_mutants import needs_sandbox
 
 # Every built-in single-turn environment with a Python reference: the kind a local run
-# mutates. Not here: the patch references of oss_python_fixes (their mutants need a docker,
-# modal or e2b judge) and jq_repair's jq. cli_task and api_request are left out too: on
+# mutates. Not here: the patch references of oss_python_fixes (some mutants of most survive) and
+# jq_repair's jq. cli_task and api_request are left out too: on
 # macOS their confined runs cannot judge the reference (cli_task's verifier starts
 # processes, api_request's gets PermissionError).
 _ENVS = [

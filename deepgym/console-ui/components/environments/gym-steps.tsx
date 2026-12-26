@@ -11,9 +11,8 @@ import { CommandLine } from '@/components/ui/command-line';
 const STEPS = [
   { title: 'Build a gym', command: 'deepgym build ./repo --agent claude' },
   { title: 'Check it', command: 'deepgym check GYM --mode docker' },
-  // The approval as docs/authoring/approvals.md gives it. Docker is named because a gym built from
-  // a repository has a diff for its reference, and local mode leaves the mutation check of a diff
-  // inconclusive, which approves nothing.
+  // The approval as docs/authoring/approvals.md gives it, in Docker, where a pass proves more than
+  // one in local mode.
   {
     title: 'Approve it',
     command: 'deepgym qa GYM --mutants --mode docker --approve --by "Your Name"',

@@ -156,7 +156,7 @@ def test_every_surviving_mutant_is_named(local_dg: DeepGym) -> None:
     assert count > 8
     assert (check.status, check.details) == (
         'fail',
-        f'mutation score 0/{count} (0%) of {count} mutants; survived: '
+        f'mutation score 0/{count} (0%) of {count} mutants in local mode; survived: '
         + '; '.join(mutant.label for mutant in found),
     )
 
@@ -170,7 +170,7 @@ def test_a_strong_verifier_kills_every_mutant(tmp_path: Path, local_dg: DeepGym)
     count = len(mutants(reference))
     assert (check.status, check.details) == (
         'pass',
-        f'mutation score {count}/{count} (100%) of {count} mutants',
+        f'mutation score {count}/{count} (100%) of {count} mutants in local mode',
     )
 
 
@@ -189,7 +189,9 @@ def test_mutants_the_verifier_errors_on_are_inconclusive(local_dg: DeepGym) -> N
     check = mutation_check(env, 'def f(x):\n    return x + 1\n', local_dg)
 
     assert check.status == 'inconclusive'
-    assert check.details.startswith('mutation score 0/0 of 4 mutants; 4 got no verdict: line 2')
+    assert check.details.startswith(
+        'mutation score 0/0 of 4 mutants in local mode; 4 got no verdict: line 2'
+    )
     assert check.details.count('] (runtime_error)') == 4  # each one named, with its error
 
 
@@ -221,7 +223,9 @@ def test_a_mutant_without_a_verdict_never_counts_as_surviving(local_dg: DeepGym)
     check = mutation_check(env, 'def f(x):\n    return x + 1\n', local_dg)
 
     assert check.status == 'inconclusive'
-    assert check.details.startswith('mutation score 0/0 of 4 mutants; 4 got no verdict: line 2')
+    assert check.details.startswith(
+        'mutation score 0/0 of 4 mutants in local mode; 4 got no verdict: line 2'
+    )
     assert check.details.count('] (runtime_error)') == 4  # each one named, with its error
 
 

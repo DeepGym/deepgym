@@ -519,11 +519,17 @@ Where mutants can run:
 - On macOS a local solution may start no processes, in a mutation run as in any other. If
   the task needs them, or neither sandbox works on the machine, use `--mode docker`,
   `modal` or `e2b`, which keep the whole sandbox offline.
-- Native repo-patch mutations also require the same judge configuration for QA and
-  ordinary grading. A default local grading client leaves the judge unconfined, so
-  its patch mutation check is inconclusive. Use `--mode docker`, `modal` or `e2b`
-  for both. A macOS or Linux client already configured for confined local grading can reuse
-  that configuration for trusted reference patches.
+- The mutants of a repo patch run where a function's do, with the reference diff as their
+  control.
+- A local pass proves less than one with `--mode docker`, `modal` or `e2b`. Take one of
+  those for a gym that others will train on or buy. The check says in which mode its
+  mutants ran.
+- A local pass holds for your machine: its Python, the packages installed beside DeepGym, its
+  programs and its time zone. The default image has a bare Python and runs on UTC. Before you
+  train in another mode, run `deepgym qa` in that mode once.
+- A verifier that needs what the local sandbox keeps from it, such as a file outside its
+  temp directory or the network, fails the control too. Then the check is inconclusive and
+  says so.
 - `apple` and `daytona` leave the judge online, so there the check is inconclusive and no
   mutant runs.
 

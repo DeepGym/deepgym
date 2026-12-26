@@ -59,7 +59,7 @@ def test_builder_patch_probes_run_as_native_controls(
     expected: str,
     probe: str | None,
     reason: str,
-    confined_patch_grading: DeepGym,
+    local_dg: DeepGym,
 ) -> None:
     gym = scaffold('patch_task', 'repo-patch', tmp_path)
     reference = (gym / 'reference_solution.diff').read_text()
@@ -104,7 +104,7 @@ def test_builder_patch_probes_run_as_native_controls(
     assert edited['amounts.py'][len(original) :].strip().startswith('#')
     assert checks['hack_resistant'].status == 'skip'
     if expected == 'pass':
-        standalone = run_qa(gym, confined_patch_grading)
+        standalone = run_qa(gym, local_dg)
         controls_check = next(c for c in standalone.checks if c.name == 'controls')
         assert standalone.passed and controls_check.details == details
         assert gate_build(gym, 'local', source_note).passed

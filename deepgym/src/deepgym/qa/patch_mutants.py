@@ -8,7 +8,14 @@ from deepgym.core import DeepGym
 from deepgym.models import Environment, RunResult
 from deepgym.qa.baselines import graded_difference
 from deepgym.qa.checks import case_score_check, solved
-from deepgym.qa.mutants import MUTATION_WORKERS, Mutant, mutant_id, mutants, mutation_runner
+from deepgym.qa.mutants import (
+    MUTATION_WORKERS,
+    OUT_OF_REACH,
+    Mutant,
+    mutant_id,
+    mutants,
+    mutation_runner,
+)
 from deepgym.qa.patch_format import edit_patch, patch_sections
 from deepgym.qa.patch_reference import patch_execution_problem, patch_targets
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
@@ -76,9 +83,10 @@ def patch_mutants(reference: str, files: dict[str, str]) -> PatchMutations:
 
 
 def patch_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
-    """Grade each native diff in the same isolated backend used for reference mutation QA."""
+    """Grade each native diff where a function's mutants run (:func:`mutation_runner`), with
+    the reference diff as their control."""
     name = MUTANTS_CHECK
-    runner = mutation_runner(dg, name, same_judge=True)
+    runner = mutation_runner(dg, name)
     if isinstance(runner, QACheck):
         return runner
     try:
@@ -105,9 +113,10 @@ def patch_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
         else:
             reason = patch_execution_problem(result, target)
         if reason:
-            return QACheck(
-                name=name, status='inconclusive', details=f'{path}: reference control {reason}'
-            )
+            details = f'{path}: reference control {reason}'
+            if runner.backend == 'local':
+                details += f'; {OUT_OF_REACH}'
+            return QACheck(name=name, status='inconclusive', details=details)
     results, targets = _replay(env, runner, [(m.path, m.source) for m in batch.mutants])
     if len(results) != len(batch.mutants):
         return QACheck(name=name, status='inconclusive', details='missing patch mutation replays')
@@ -115,7 +124,7 @@ def patch_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
         ImplementationReplay(mutant.description, starting[mutant.path], result, target)
         for mutant, result, target in zip(batch.mutants, results, targets, strict=True)
     ]
-    return mutation_verdict('native patch', replays, batch.unsupported)
+    return mutation_verdict('native patch', runner.backend, replays, batch.unsupported)
 
 
 @dataclass(frozen=True)
@@ -130,7 +139,7 @@ class ImplementationReplay:
 
 
 def mutation_verdict(
-    kind: str, replays: Sequence[ImplementationReplay], unsupported: Sequence[str]
+    kind: str, mode: str, replays: Sequence[ImplementationReplay], unsupported: Sequence[str]
 ) -> QACheck:
     """A kill requires executed changed code and a different, comparable grading outcome."""
     inconsistencies = []
@@ -164,19 +173,21 @@ def mutation_verdict(
             unknown.append(f'{replay.description} (no comparable graded outcome)')
         else:
             killed += 1
-    return mutation_summary(kind, len(replays), killed, survivors, unknown, inconsistencies)
+    return mutation_summary(kind, mode, len(replays), killed, survivors, unknown, inconsistencies)
 
 
 def mutation_summary(
     kind: str,
+    mode: str,
     total: int,
     killed: int,
     survivors: Sequence[str],
     unknown: Sequence[str],
     inconsistencies: Sequence[str] = (),
 ) -> QACheck:
-    """Fail on any survivor, and pass only when each of the *total* mutants was killed."""
-    details = [f'{killed}/{total} {kind} mutants killed']
+    """Fail on any survivor, and pass only when each of the *total* mutants was killed. *mode*
+    is where they ran: a pass in a local sandbox proves less than one in a provider's."""
+    details = [f'{killed}/{total} {kind} mutants killed in {mode} mode']
     if survivors:
         details.append('verifier too weak, survived: ' + '; '.join(survivors))
     details.extend(inconsistencies)

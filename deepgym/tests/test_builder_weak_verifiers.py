@@ -28,7 +28,7 @@ def verify(solution_path, test_cases_path=None):
 
 @pytest.mark.parametrize('text_only', [True, False], ids=['text-only', 'two-inputs'])
 def test_full_credit_for_wrong_patch_fails_build(
-    tmp_path: Path, confined_patch_grading: DeepGym, text_only: bool
+    tmp_path: Path, local_dg: DeepGym, text_only: bool
 ) -> None:
     gym = scaffold('amounts_task', 'repo-patch', tmp_path)
     note = tmp_path / 'SOURCE.md'
@@ -49,7 +49,7 @@ def test_full_credit_for_wrong_patch_fails_build(
             tofile='b/amounts.py',
         )
     )
-    run = confined_patch_grading.run(load_environment_dir(gym), patch)
+    run = local_dg.run(load_environment_dir(gym), patch)
     assert run.has_verdict and run.score == 1.0
     assert len(run.cases or []) == (0 if text_only else 2)
 
@@ -64,6 +64,6 @@ def test_full_credit_for_wrong_patch_fails_build(
         assert checks['mutants_killed'].status == 'fail'
         assert 'verifier too weak' in checks['mutants_killed'].details
         assert 'off-by-one 100 -> 101' in checks['mutants_killed'].details
-        native = run_qa(gym, confined_patch_grading, QAOptions(mutants=True))
+        native = run_qa(gym, local_dg, QAOptions(mutants=True))
         assert native.status == 'fail'
         assert any(c.name == 'mutants_killed' and c.status == 'fail' for c in native.checks)

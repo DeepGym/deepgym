@@ -13,7 +13,6 @@ _CONTROLS = Path('controls/must_fail')
 
 
 @pytest.mark.parametrize(('score', 'status'), [(0.5, 'pass'), (1.0, 'fail')])
-@pytest.mark.usefixtures('confined_patch_grading')
 def test_builder_requires_partial_hunks_to_score_below_full(
     tmp_path: Path, score: float, status: str
 ) -> None:

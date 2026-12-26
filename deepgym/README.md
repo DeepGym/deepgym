@@ -97,13 +97,13 @@ can give a dataset with its resolutions, an app's recorded workflows or a URL
 - **Docker** must be running before you start, or name a cloud sandbox with `--mode e2b` or
   `--mode modal` ([sandboxes][sandboxes]). DeepGym does not check this first: without one, the
   build ends in an error, whatever gym the agent wrote. `--mode local --unsafe-local-qa` works
-  without either, but it runs the agent's grader as your own user, and a gym whose answer is a
-  patch cannot pass there.
-- **Time:** we timed two builds without Docker, on a repository with one module of 448 lines.
-  In the terminal the first version was there after 13 minutes and the gate passed after 31.
-  The first version was a patch gym, which cannot pass without Docker, so the agent had to
-  write the gym again. With `--headless` the build ended after 10 minutes, as inconclusive for
-  the same reason.
+  without either, but it runs the agent's grader as your own user, and a gym graded on a
+  session that writes code cannot pass there.
+- **Time:** we timed two builds with 0.8.18, without Docker, on a repository with one module of
+  448 lines. In the terminal the first version was there after 13 minutes and the gate passed
+  after 31. The first version was a patch gym, which could not pass without Docker then, so the
+  agent had to write the gym again. With `--headless` the build ended after 10 minutes, as
+  inconclusive for the same reason.
 - **`--headless`** leaves the build alone: the agent asks nothing, and the gate starts by
   itself. Without it, Claude Code works in your terminal and asks before some steps. Choose Yes
   when it asks whether you trust the folder: No is marked, and ends the build. Type `/exit`
@@ -115,9 +115,9 @@ can give a dataset with its resolutions, an app's recorded workflows or a URL
   rewrite. `function` and `script` gyms grade a function or a stdin/stdout program,
   `repo-patch` gyms grade a diff to the files in the gym's `repo/` folder, and `multi-turn`
   gyms grade what an agent leaves in its work folder ([new, check, qa][authoring]). With
-  `--mutants`, the `repo-patch` ones need `--mode docker`, `e2b` or `modal`, and the
-  `multi-turn` ones `--mode e2b`: in Docker, DeepGym cannot grade code that an agent wrote in
-  a session.
+  `--mutants`, `function`, `script` and `repo-patch` gyms can pass on your own machine. A
+  `multi-turn` gym that grades code needs `--mode e2b`: in Docker, DeepGym cannot grade code
+  that an agent wrote in a session.
 - In Python, `Environment`, `MultiTurnEnvironment` and `ComputerUseEnvironment` define a
   gym in code, desktop tasks included ([concepts][concepts], [computer use][computer-use]).
 - `deepgym harbor import` reads tasks in the Harbor task format ([Harbor tasks](#harbor-tasks)).

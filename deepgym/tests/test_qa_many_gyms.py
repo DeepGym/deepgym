@@ -205,9 +205,9 @@ def test_a_provider_works_if_a_plain_sandbox_runs_a_command(
         assert not args and options == ({'lifetime_s': 120} if mode == 'e2b' else {})
 
 
-@pytest.mark.parametrize(('mode', 'named'), [('docker', 'docker'), ('apple', 'container')])
+@pytest.mark.parametrize('mode', ['docker', 'apple'])
 def test_for_a_gym_with_an_image_a_container_cli_works_if_its_daemon_answers(
-    mode: str, named: str, monkeypatch: pytest.MonkeyPatch
+    mode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The image may be on this machine, and DeepGym's own not."""
     from deepgym.sandboxes import sandbox_class
@@ -216,10 +216,8 @@ def test_for_a_gym_with_an_image_a_container_cli_works_if_its_daemon_answers(
 
     monkeypatch.setattr('deepgym.core.check_provider', lambda name: None)
     dg = DeepGym(mode=mode)
-    for answers in (True, False):
-        monkeypatch.setattr(sandbox_class(mode), 'available', classmethod(lambda _: answers))
-        if answers:
-            dg.try_provider(env)
-        else:
-            with pytest.raises(SandboxUnreachableError, match=f'^{named} does not answer$'):
-                dg.try_provider(env)
+    monkeypatch.setattr(sandbox_class(mode), 'problem', lambda: '')
+    dg.try_provider(env)
+    monkeypatch.setattr(sandbox_class(mode), 'problem', lambda: 'It does not answer.')
+    with pytest.raises(SandboxUnreachableError, match=r'^It does not answer\.$'):
+        dg.try_provider(env)

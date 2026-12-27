@@ -28,8 +28,9 @@ from deepgym import (
 )
 from deepgym.bwrap_help import bwrap_help
 from deepgym.error_text import error_text
+from deepgym.exceptions import SandboxUnreachableError
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
-from deepgym.models import DIFFICULTIES
+from deepgym.models import DIFFICULTIES, RunResult
 from deepgym.open_files import allow_many_open_files
 
 if TYPE_CHECKING:
@@ -731,6 +732,13 @@ def _cmd_run_batch(args: argparse.Namespace) -> None:
     elapsed = time.perf_counter() - start
 
     _print_batch_result(batch, solution_files, elapsed)
+    _exit_if_unjudged(batch.results)
+
+
+def _exit_if_unjudged(results: Sequence[RunResult]) -> None:
+    """Exit with 2 if none of *results* has a verdict, as with a key that the provider refuses."""
+    if not any(result.has_verdict for result in results):
+        sys.exit(2)
 
 
 def _cmd_eval(args: argparse.Namespace) -> None:
@@ -759,6 +767,12 @@ def _cmd_eval(args: argparse.Namespace) -> None:
     elapsed = time.perf_counter() - start
 
     _print_eval_result(result, elapsed)
+    named = zip(result.env_names or [], result.results)
+    runs = [run for name, run in named if name in model_outputs]
+    if not runs:
+        said = f'none of the files in {solutions_dir} names an environment of {args.suite}'
+        print(f'Error: {said}', file=sys.stderr)
+    _exit_if_unjudged(runs)
 
 
 def _cmd_create(args: argparse.Namespace) -> None:
@@ -1777,4 +1791,5 @@ def main() -> None:
         sys.exit(130)
     except Exception as exc:
         print(f'Error: {error_text(exc)}', file=sys.stderr)
-        sys.exit(1)
+        # Without its sandbox provider the command judged nothing.
+        sys.exit(2 if isinstance(exc, SandboxUnreachableError) else 1)

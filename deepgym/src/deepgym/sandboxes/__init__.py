@@ -14,9 +14,13 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
-from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxDiedError
+from deepgym.exceptions import (
+    DeepGymError,
+    IncompatibleTaskError,
+    ProviderUnavailableError,
+    SandboxDiedError,
+)
 from deepgym.key_check import check_key
-from deepgym.sandboxes.availability import KEYS
 from deepgym.sandboxes.protocol import (
     TRUSTED_PATH,
     ExecResult,
@@ -145,16 +149,16 @@ def check_provider(provider: Provider) -> None:
     """Fail fast if *provider* can't be used on this machine.
 
     Raises:
-        DeepGymError: If its CLI isn't running, its SDK isn't installed or its key is broken.
+        ProviderUnavailableError: If its CLI isn't installed or its daemon doesn't answer, if its
+            SDK isn't installed or if its key is broken.
     """
     if provider in ('apple', 'docker'):
         from deepgym.sandboxes.apple import AppleContainer
         from deepgym.sandboxes.docker import DockerContainer
 
         cls = AppleContainer if provider == 'apple' else DockerContainer
-        if not cls.available():
-            hint = '`container system start`' if provider == 'apple' else 'start the Docker daemon'
-            raise DeepGymError(f"mode='{provider}' needs the {cls.cli} CLI running ({hint})")
+        if why := cls.problem():
+            raise ProviderUnavailableError(why)
         return
     try:
         __import__(f'deepgym.sandboxes.{provider}')
@@ -162,9 +166,15 @@ def check_provider(provider: Provider) -> None:
         desktops = (
             ", or pip install 'deepgym[e2b-desktop]' for desktops" if provider == 'e2b' else ''
         )
-        raise DeepGymError(
+        raise ProviderUnavailableError(
             f"mode='{provider}' needs its SDK: pip install 'deepgym[{provider}]'{desktops}"
         ) from exc
-    _, variables = KEYS[provider]
-    for name in variables:
-        check_key(name, os.environ.get(name))
+    if provider == 'e2b':
+        check_key('E2B_API_KEY', os.environ.get('E2B_API_KEY'))
+        return
+    from modal.config import config
+
+    for setting in ('token_id', 'token_secret'):  # `modal token new` keeps them in a file
+        name = f'MODAL_{setting.upper()}'
+        where = name if name in os.environ else f"{setting} in Modal's configuration file"
+        check_key(where, config.get(setting), tabs=False)

@@ -10,6 +10,7 @@ from deepgym.cli import main
 from deepgym.exceptions import DeepGymError
 from deepgym.factory import builder_start
 from deepgym.factory.builder import build
+from deepgym.factory.builder_gate import qa_client
 from deepgym.factory.builder_start import (
     NotReadyError,
     check_claude,
@@ -17,7 +18,6 @@ from deepgym.factory.builder_start import (
     start_note,
 )
 from deepgym.qa.mutants import judge_stays_offline
-from deepgym.sandboxes.docker import DockerContainer
 from tests.test_builder_commands import _launch
 
 _E2B = '--mode e2b or --mode modal (cloud sandboxes, each with its SDK and a key)'
@@ -31,23 +31,27 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr('sys.platform', 'darwin')
     monkeypatch.setattr(builder_start, 'qa_client', lambda mode: made)
     monkeypatch.setattr(builder_start, 'local_isolation_kind', lambda: 'macos')
-    monkeypatch.setattr(DockerContainer, 'available', lambda: True)
     # The classes of E2B and Modal load an SDK, which this machine may not have.
     monkeypatch.setattr(builder_start, 'judge_stays_offline', lambda mode: True)
     return made
 
 
-def test_docker_that_does_not_run_stops_a_build_with_the_ways_out(
-    client: Mock, monkeypatch: pytest.MonkeyPatch
+_NO_DOCKER = (
+    'This build checks its gym with --mode docker, which does not work here: Docker is not '
+    'installed, or `docker` is not on your PATH. Get it from '
+    'https://docs.docker.com/get-started/get-docker/. Fix that, or check it elsewhere: '
+    f'{_E2B}, or {_LOCAL}.'
+)
+
+
+def test_a_build_without_docker_says_so_with_the_ways_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(DockerContainer, 'available', lambda: False)
+    monkeypatch.setattr(builder_start, 'qa_client', qa_client)
+    monkeypatch.setenv('PATH', str(tmp_path))
     with pytest.raises(NotReadyError) as stopped:
         check_ready('claude', 'docker')
-    assert str(stopped.value) == (
-        'Docker is not running, and this build checks its gym there. Start Docker, or check it '
-        f'elsewhere: {_E2B}, or {_LOCAL}.'
-    )
-    client.try_provider.assert_not_called()
+    assert str(stopped.value) == _NO_DOCKER
 
 
 @pytest.mark.parametrize('headless', [['--headless'], []])
@@ -60,7 +64,7 @@ def test_a_build_that_lacks_something_starts_nothing_and_exits_2(
     builds_dir: Path,
 ) -> None:
     monkeypatch.setattr('deepgym.factory.builder.check_ready', check_ready)
-    monkeypatch.setattr(DockerContainer, 'available', lambda: False)
+    monkeypatch.setattr(builder_start, 'qa_client', qa_client)
     monkeypatch.setattr('sys.platform', 'darwin')
     launch = Mock()
     monkeypatch.setattr('deepgym.factory.builder.run_cli', launch)
@@ -78,7 +82,7 @@ def test_a_build_that_lacks_something_starts_nothing_and_exits_2(
         main()
 
     assert error.value.code == 2
-    assert capsys.readouterr().err.startswith('Error: Docker is not running')
+    assert capsys.readouterr().err == f'Error: {_NO_DOCKER}\n'
     launch.assert_not_called()
     assert not out.exists() and not builds_dir.exists()
 

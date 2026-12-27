@@ -31,7 +31,6 @@ from deepgym.judge import local_isolation_kind
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.qa.evidence import printable
 from deepgym.qa.mutants import judge_stays_offline
-from deepgym.sandboxes import sandbox_class
 
 _PLAIN = MultiTurnEnvironment(task='')
 """An environment that asks nothing of a sandbox of its own."""
@@ -76,11 +75,6 @@ def check_ready(agent: AgentName, mode: str, image: str | None = None) -> str:
         raise NotReadyError(
             f'--mode local needs a sandbox for the answers it grades, and none works here. '
             f'{bwrap_help()}, or {_elsewhere(mode)}'
-        )
-    if mode == 'docker' and not sandbox_class('docker').available():
-        raise NotReadyError(
-            'Docker is not running, and this build checks its gym there. Start Docker, or '
-            f'{_elsewhere(mode)}'
         )
     try:
         client = qa_client(mode)

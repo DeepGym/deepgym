@@ -8,6 +8,7 @@ import asyncio
 import json
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -29,13 +30,14 @@ from deepgym.sandboxes.availability import provider_error
 from deepgym.sandboxes.protocol import SandboxResources
 from tests.e2b_image_support import Registry, Template, stub_registry  # noqa: F401
 from tests.provider_outages import CLIENTS, SAID, client_error, no_sandbox
+from tests.sdk_stubs import FAKE_KEY
 from tests.test_sandboxes import provider_box
 
 _ENV = Environment(task='t', verifier_code='return 1.0\n')
 _EPISODE = MultiTurnEnvironment(task='t', final_verifier_code='return 1.0\n')
 _REFUSED = {
-    'e2b, a refused key': 'E2B refused the key (E2B_API_KEY)',
-    'modal, a refused key': 'Modal refused the key (MODAL_TOKEN_ID and MODAL_TOKEN_SECRET)',
+    'e2b, a refused key': 'E2B got no valid key (E2B_API_KEY)',
+    'modal, a refused key': 'Modal got no valid key (MODAL_TOKEN_ID and MODAL_TOKEN_SECRET)',
 }
 
 
@@ -60,6 +62,67 @@ def test_a_client_s_failure_is_named_by_its_provider(
     assert str(failed.value).startswith(f'{words}: {status}{SAID}')
     assert is_infrastructure_failure(failed.value)
     assert error_type_for(failed.value) == 'sandbox_error'
+
+
+def test_a_key_in_a_client_s_words_is_not_in_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    said = f'401: no such API key: {FAKE_KEY}'
+    no_sandbox(
+        monkeypatch, client_error(monkeypatch, 'e2b.exceptions', 'AuthenticationException', said)
+    )
+    with pytest.raises(SandboxUnreachableError) as failed:
+        open_sandbox('e2b')
+    assert str(failed.value) == (
+        'E2B got no valid key (E2B_API_KEY): 401: no such API key: [REDACTED]'
+    )
+
+
+_NOT_SENT = 'it holds a character that no key has'
+
+
+@pytest.mark.parametrize(
+    ('provider', 'raised', 'said'),
+    [
+        (
+            'e2b',
+            httpx.LocalProtocolError(f"Invalid header value '{FAKE_KEY}')"),
+            'E2B got no valid key (E2B_API_KEY)',
+        ),
+        (
+            'modal',
+            ValueError(f"Invalid metadata value: '{FAKE_KEY}'"),
+            'Modal got no valid key (MODAL_TOKEN_ID and MODAL_TOKEN_SECRET)',
+        ),
+        (
+            'daytona',
+            Exception(f"Failed to create sandbox: Invalid header value b'Bearer {FAKE_KEY}'"),
+            'Daytona got no valid key (DAYTONA_API_KEY)',
+        ),
+    ],
+)
+def test_nor_is_one_that_cannot_be_sent(provider: str, raised: Exception, said: str) -> None:
+    assert str(provider_error(provider, raised)) == f'{said}: {_NOT_SENT}'
+
+
+@pytest.mark.parametrize('name', ['DAYTONA_API_KEY', 'DAYTONA_JWT_TOKEN'])
+def test_nor_is_one_that_daytonas_client_finds_in_an_env_file(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip('daytona')
+    for variable in ('DAYTONA_API_KEY', 'DAYTONA_JWT_TOKEN', 'DAYTONA_ORGANIZATION_ID'):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv('DAYTONA_API_URL', 'http://127.0.0.1:9')
+    monkeypatch.setattr('deepgym.sandboxes.daytona.sandbox.sweep_labelled', lambda *args: None)
+    monkeypatch.chdir(tmp_path)
+    Path('.env').write_text(f'{name}="{FAKE_KEY}\n{FAKE_KEY}"\nDAYTONA_ORGANIZATION_ID=mine\n')
+
+    with pytest.raises(SandboxUnreachableError) as failed:
+        DeepGym(mode='daytona').run(_ENV, 'x')
+
+    assert str(failed.value) == f'Daytona got no valid key (DAYTONA_API_KEY): {_NOT_SENT}'
+
+
+def test_words_like_that_from_a_gym_are_its_own() -> None:
+    assert provider_error('e2b', Exception('build failed: Invalid header value: x')) is None
 
 
 @pytest.fixture
@@ -118,7 +181,7 @@ def test_any_other_error_goes_on_as_it_is(monkeypatch: pytest.MonkeyPatch) -> No
 @pytest.mark.parametrize(
     ('name', 'status', 'said'),
     [
-        ('DaytonaAuthenticationError', 401, 'Daytona refused the key (DAYTONA_API_KEY): over'),
+        ('DaytonaAuthenticationError', 401, 'Daytona got no valid key (DAYTONA_API_KEY): over'),
         ('DaytonaError', 500, 'Daytona failed: over'),
         ('DaytonaForbiddenError', 403, 'Daytona failed: over'),
         # The image or the size of this one may be why.

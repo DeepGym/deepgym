@@ -420,12 +420,13 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
 
 
 @pytest.mark.parametrize(
-    ('patches', 'error', 'status'),
+    ('patches', 'error', 'status', 'code'),
     [
         (
             {'builder_gate.DeepGym': Mock(side_effect=ModuleNotFoundError(_NO_SDK))},
             _NO_SDK,
             'gate_not_run',
+            2,
         ),
         (
             {
@@ -434,6 +435,7 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
             },
             _DISK_FULL,
             'gate_passed',
+            1,
         ),
     ],
     ids=['a QA backend that cannot start', 'the gate passed but its report cannot be saved'],
@@ -442,6 +444,7 @@ def test_an_error_after_the_agent_left_its_gym_keeps_what_the_gate_said(
     patches: dict[str, Mock],
     error: str,
     status: str,
+    code: int,
     tmp_path: Path,
     source: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -458,7 +461,7 @@ def test_an_error_after_the_agent_left_its_gym_keeps_what_the_gate_said(
         main()
 
     (record,) = load_builds(builds_dir)
-    assert (exit_info.value.code, record.exit_code, record.error) == (1, 1, error)
+    assert (exit_info.value.code, record.exit_code, record.error) == (code, code, error)
     # A QA backend that never started is no verdict; a gate that reported keeps its verdict.
     assert (record.status, record.gym) == (status, 'pass_at_k')
     if status == 'gate_not_run':

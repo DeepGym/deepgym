@@ -19,6 +19,11 @@ class DockerContainer(CliContainer):
     """A running Docker container with no network."""
 
     cli = 'docker'
+    install = (
+        'Docker is not installed, or `docker` is not on your PATH. '
+        'Get it from https://docs.docker.com/get-started/get-docker/'
+    )
+    start = 'Docker does not answer. Start it (`docker info` says what is wrong).'
     run_flags = ('--network', 'none', '--pids-limit', '512', '--security-opt', 'no-new-privileges')
     delete_args = ('rm', '--force')
     list_args = ('ps', '--filter', 'label=deepgym=1', '--format', '{{json .}}')

@@ -69,7 +69,7 @@ def _live_ready() -> bool:
         return False
     if not (developer_home / '.deepgym/environments/mimo_code' / _LIVE_ID).is_dir():
         return False
-    if not DockerContainer.available():
+    if DockerContainer.problem():
         return False
     inspect = subprocess.run(['docker', 'image', 'inspect', _LIVE_IMAGE], capture_output=True)
     return inspect.returncode == 0

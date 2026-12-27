@@ -15,7 +15,6 @@ from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_start import NotReadyError, check_ready
 from deepgym.factory.scaffold import scaffold
 from deepgym.qa import QAOptions, run_qa
-from deepgym.sandboxes.docker import DockerContainer
 from tests.test_builder_request import _agent_that
 
 _WRITES_A_GYM = """
@@ -31,7 +30,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Mock:
     made = Mock()
     monkeypatch.setattr('sys.platform', 'darwin')
     monkeypatch.setattr(builder_start, 'qa_client', lambda mode: made)
-    monkeypatch.setattr(DockerContainer, 'available', lambda: True)
     return made
 
 

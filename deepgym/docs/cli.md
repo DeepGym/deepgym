@@ -44,7 +44,11 @@ changed. Once the folders that the build left are gone, that holds for any chang
 
 A run without a verdict prints as `ERROR (<error_type>)` with its cause, and totals show
 the judged numbers beside the headline ones, for example
-`Pass Rate: 63.00% (judged 70.00%, 10.00% no verdict)`.
+`Pass Rate: 63.00% (judged 70.00%, 10.00% no verdict)`. `run-batch` and `eval` exit 2 when no
+answer got a verdict, and otherwise 0, whatever the scores are.
+
+If the sandbox that `--mode` names can't be used, because Docker is not running, say, or a key is
+missing or refused, a command says so and what to do, and exits 2. That is no verdict on a gym.
 
 ## Environments
 

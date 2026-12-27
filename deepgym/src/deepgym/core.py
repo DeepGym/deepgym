@@ -20,6 +20,7 @@ from deepgym.error_text import error_text
 from deepgym.exceptions import (
     DeepGymError,
     IncompatibleTaskError,
+    ProviderUnavailableError,
     SandboxError,
     SandboxUnreachableError,
 )
@@ -154,9 +155,9 @@ class DeepGym:
     def _init_daytona(api_key: str | None, api_url: str | None = None):
         """Initialise the Daytona SDK client."""
         try:
-            from daytona import Daytona, DaytonaConfig
+            from daytona import Daytona, DaytonaConfig, DaytonaError
         except ImportError as exc:
-            raise DeepGymError(
+            raise ProviderUnavailableError(
                 "daytona is required. Install it with: pip install 'deepgym[daytona]'"
             ) from exc
 
@@ -166,7 +167,10 @@ class DeepGym:
         if api_url:
             kwargs['api_url'] = api_url
         config = DaytonaConfig(**kwargs) if kwargs else None
-        return Daytona(config) if config else Daytona()
+        try:
+            return Daytona(config) if config else Daytona()
+        except DaytonaError as exc:  # it has no key
+            raise ProviderUnavailableError(error_text(exc)) from exc
 
     # ------------------------------------------------------------------
     # Single run
@@ -239,8 +243,8 @@ class DeepGym:
             # E2B's lives for two minutes, which also ends the wait for one that E2B lost.
             short = {'lifetime_s': 120} if self._provider == 'e2b' else {}
             return try_plain(lambda: plain(**short))
-        if not plain.available():
-            raise SandboxUnreachableError(f'{plain.cli} does not answer')
+        if why := plain.problem():
+            raise SandboxUnreachableError(why)
 
     def _run_local(self, env: Environment, model_output: str) -> RunResult:
         """Execute using the local subprocess executor."""

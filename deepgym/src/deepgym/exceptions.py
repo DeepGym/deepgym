@@ -126,9 +126,11 @@ class SandboxUnreachableError(SandboxError):
 
 
 class ProviderUnavailableError(SandboxUnreachableError):
-    """Raise when there is no sandbox and the environment is not to blame: the public registry of
-    its image does not answer, or the provider does not work, as QA found by asking it (see
-    :class:`~deepgym.qa.outage.QAClient`)."""
+    """Raise when nothing can be judged and the environment is not to blame: the public registry of
+    its image does not answer, the sandbox provider does not work, as QA found by asking it (see
+    :class:`~deepgym.qa.outage.QAClient`), or what a provider needs on this machine is missing: its
+    CLI with a daemon that answers, its SDK or a key that can be one. So is a model endpoint that
+    refuses QA's request."""
 
 
 class SandboxExpiredError(SandboxError):

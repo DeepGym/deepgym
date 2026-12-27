@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2b_exec_support import BAD_GATEWAY, UnreachableError, open_e2b
+from tests.sdk_stubs import FAKE_KEY
 
 _NO_ANSWER = UnreachableError(BAD_GATEWAY)
 
@@ -197,10 +198,11 @@ def test_what_fails_is_named_and_the_rest_goes_on(
 ) -> None:
     api.leftovers._snapshots.add('kept')
     api.there = {'one': api.ours(), 'two': api.ours()}
-    api.fails = {what: [_NO_ANSWER]}
+    api.fails = {what: [UnreachableError(f'{BAD_GATEWAY} for the API key {FAKE_KEY}')]}
     api.leftovers._delete_the_rest()
     assert api.deleted == (['kept'] if what == 'the listing' else ['two', 'kept'])
     assert ('which sandboxes it still has' if what == 'the listing' else 'have one') in caplog.text
+    assert BAD_GATEWAY in caplog.text and FAKE_KEY not in caplog.text
 
 
 def test_it_ends_on_time(

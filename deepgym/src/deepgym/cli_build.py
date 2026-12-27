@@ -59,7 +59,7 @@ def run(args: argparse.Namespace) -> None:
     """
     from deepgym.error_text import error_text
     from deepgym.factory.build_ending import ending
-    from deepgym.factory.build_record import EXIT_ERROR, AgentStoppedError, NoGymError
+    from deepgym.factory.build_record import AgentStoppedError, NoGymError, error_exit_code
     from deepgym.factory.builder import build
     from deepgym.factory.builder_gate import GateNotRunError
     from deepgym.factory.builder_request import RequestError
@@ -83,7 +83,7 @@ def run(args: argparse.Namespace) -> None:
     except (NoGymError, GateNotRunError) as exc:
         failed = '' if isinstance(exc, AgentStoppedError) else 'Error: '
         print(f'{failed}{error_text(exc)}\n{exc.following}', file=sys.stderr)
-        sys.exit(EXIT_ERROR)
+        sys.exit(error_exit_code(exc))
     print(f'\n{ending(record)}')
     if record.exit_code:
         sys.exit(record.exit_code)

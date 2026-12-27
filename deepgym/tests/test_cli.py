@@ -177,6 +177,7 @@ class TestBuildParser:
             patch.object(sys, 'argv', command),
             patch('deepgym.core.DeepGym') as client,
             patch('deepgym.cli._print_eval_result'),
+            patch('deepgym.cli._exit_if_unjudged'),
         ):
             main()
         client.return_value.eval.assert_called_once_with(

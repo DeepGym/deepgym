@@ -56,6 +56,8 @@ _NO_REGISTRY = re.compile(
     r'|(?:unexpected (?:HTTP )?status|failed with response)\b[^\n]*: 5\d\d\b'
 )
 """How the CLIs say that an image's registry does not answer, or not as one."""
+_NOT_ALLOWED = b'permission denied while trying to connect'
+"""How Docker's CLI says that this user may not open its daemon's socket."""
 _ERROR = re.compile(r'^(?:docker|Error): .*', re.MULTILINE | re.DOTALL)
 """A CLI's error, after what it prints while it pulls an image."""
 _NAME_PREFIX = 'deepgym-'
@@ -92,6 +94,10 @@ class CliContainer:
     """A running container, deleted by :meth:`delete`."""
 
     cli: ClassVar[str]
+    install: ClassVar[str]
+    start: ClassVar[str]
+    """What to do about a CLI that is not here, and about a daemon or service that is silent."""
+    status_args: ClassVar[tuple[str, ...]] = ('info',)
     # Caps per sandbox, so hostile code can't starve the machine running the containers. The first
     # start on a machine with fewer CPUs lowers theirs.
     cpus: ClassVar[str] = '2'
@@ -164,15 +170,28 @@ class CliContainer:
         return tag
 
     @classmethod
-    def available(cls) -> bool:
-        """Return True if the CLI is installed and its daemon or service answers."""
+    def problem(cls) -> str:
+        """Why no container can start on this machine and what to do about it, or '' if the CLI is
+        installed and its daemon or service answers."""
         if shutil.which(cls.cli) is None:
-            return False
-        try:
-            info = subprocess.run([cls.cli, 'info'], capture_output=True, timeout=15)
-        except (OSError, subprocess.SubprocessError):
-            return False
-        return info.returncode == 0
+            return cls.install
+        said = b''
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            asked = subprocess.run(
+                [cls.cli, *cls.status_args],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=15,
+            )
+            if asked.returncode == 0:
+                return ''
+            said = asked.stdout
+        if _NOT_ALLOWED in said:
+            return (
+                'Your user may not use Docker. '
+                'https://docs.docker.com/engine/install/linux-postinstall/ says how to change that.'
+            )
+        return cls.start
 
     def exec(
         self,

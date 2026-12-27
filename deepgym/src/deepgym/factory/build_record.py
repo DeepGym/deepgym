@@ -79,6 +79,12 @@ def build_exit_code(report: QAReport) -> int:
     return 3 if report.status == 'inconclusive' and uncovered else 2
 
 
+def error_exit_code(error: BaseException) -> int:
+    """Return what ``deepgym build`` exits with for the *error* that ended it: 2 if the gate could
+    not run, which says nothing of the gym."""
+    return 2 if isinstance(error, GateNotRunError) else EXIT_ERROR
+
+
 class NoGymError(ValueError):
     """The agent's CLI ended without one gym that the gate can take. *following* is what the build
     prints after it."""
@@ -171,7 +177,7 @@ class BuildRecord(BaseModel):
         else:
             ending = {
                 'status': self._error_status(error),
-                'exit_code': EXIT_ERROR,
+                'exit_code': error_exit_code(error),
                 'error': str(error),
             }
         if self.report is not None:

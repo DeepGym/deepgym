@@ -15,6 +15,8 @@ from uuid import uuid4
 from e2b import Sandbox as E2BClient
 from e2b import SandboxQuery
 
+from deepgym.error_text import error_text
+
 logger = logging.getLogger(__name__)
 
 LABEL, NAME = 'deepgym_process', 'deepgym_sandbox'
@@ -97,7 +99,8 @@ def _delete_what_is_left(process: str) -> None:
         while pages.has_next and (left := until - time.monotonic()) > 0:
             listed += pages.next_items(request_timeout=left)
     except Exception as exc:
-        logger.warning('E2B did not say which sandboxes it still has of this process: %s', exc)
+        said = error_text(exc)
+        logger.warning('E2B did not say which sandboxes it still has of this process: %s', said)
     labels = {box.sandbox_id: box.metadata or {} for box in listed}
     boxes = [
         (E2BClient.kill, box)
@@ -111,4 +114,5 @@ def _delete_what_is_left(process: str) -> None:
                 raise TimeoutError(f'{_END_S} s were over')
             delete(name, request_timeout=left)
         except Exception as exc:
-            logger.warning('E2B may still have %s, which could not be deleted: %s', name, exc)
+            said = error_text(exc)
+            logger.warning('E2B may still have %s, which could not be deleted: %s', name, said)

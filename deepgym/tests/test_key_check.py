@@ -1,9 +1,12 @@
-"""A sandbox provider's key with a line break in it is refused before anything runs. The error names
-the variable, never the key. A key that works, or that the client itself judges, is left alone."""
+"""A sandbox provider's key with a line break or another character that no key has is refused before
+anything runs. The error names the variable, never the key. A key that works, or that the client
+itself judges, is left alone."""
 
 from __future__ import annotations
 
+import importlib.util
 import os
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -12,7 +15,7 @@ import pytest
 
 from deepgym.async_core import AsyncDeepGym
 from deepgym.core import DeepGym
-from deepgym.exceptions import DeepGymError
+from deepgym.exceptions import DeepGymError, ProviderUnavailableError
 from deepgym.factory.scaffold import scaffold
 from deepgym.qa.difficulty import client_from_env
 from tests.test_factory import _cli
@@ -24,7 +27,14 @@ _BROKEN = {
     'at its start': '\r\n' + _KEY,
     'a return alone': _KEY[:20] + '\r' + _KEY[20:],
 }
-_KEPT = [_KEY, _KEY + ' ', ' ' + _KEY, _KEY + '\t', _KEY[:20] + ' ' + _KEY[20:]]
+_ODD = {
+    'a typographic quote': _KEY + '\u2019',
+    'a no-break space': '\u00a0' + _KEY,
+    'a control character': _KEY[:20] + '\x1b' + _KEY[20:],
+    'the last ASCII character': _KEY + '\x7f',
+    'a byte that is no text': _KEY + '\udce2',
+}
+_KEPT = [_KEY, _KEY + ' ', ' ' + _KEY, _KEY[:20] + ' ' + _KEY[20:]]
 _VARIABLES = [
     ('e2b', 'E2B_API_KEY'),
     ('modal', 'MODAL_TOKEN_ID'),
@@ -34,35 +44,99 @@ _VARIABLES = [
 ]
 
 
+_MODAL_IS_HERE = importlib.util.find_spec('modal') is not None
+
+
 @pytest.fixture(autouse=True)
-def _clients(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The providers' clients are installed, and no variable is set."""
-    for provider in ('e2b', 'modal'):
-        name = f'deepgym.sandboxes.{provider}'
+def modal_file(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """The providers' clients are installed, and no variable is set. Returns what Modal's own file
+    holds."""
+    for name in ('deepgym.sandboxes.e2b', 'deepgym.sandboxes.modal', 'modal', 'modal.config'):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
     for _, name in _VARIABLES:
         monkeypatch.delenv(name, raising=False)
     for client in (DeepGym, AsyncDeepGym):
         monkeypatch.setattr(client, '_init_daytona', staticmethod(lambda *args: object()))
+    file: dict[str, str] = {}
+
+    def get(setting: str) -> str | None:  # a variable goes before the file
+        return os.environ.get(f'MODAL_{setting.upper()}', file.get(setting))
+
+    sys.modules['modal.config'].config = types.SimpleNamespace(get=get)
+    return file
 
 
 def _refusal(name: str) -> str:
     return f'{name} holds a line break. Set it again without one.'
 
 
+def _odd(name: str) -> str:
+    return f'{name} holds a character that no key has. Set it again.'
+
+
 @pytest.mark.parametrize('client', [DeepGym, AsyncDeepGym])
-@pytest.mark.parametrize('key', _BROKEN.values(), ids=_BROKEN)
+@pytest.mark.parametrize('broken', [*_BROKEN, *_ODD])
 @pytest.mark.parametrize(('mode', 'name'), _VARIABLES)
-def test_a_key_with_a_line_break_is_refused(
-    monkeypatch: pytest.MonkeyPatch, client: type, mode: str, name: str, key: str
+def test_a_key_with_a_character_that_no_key_has_is_refused(
+    monkeypatch: pytest.MonkeyPatch, client: type, mode: str, name: str, broken: str
 ) -> None:
     """In mode auto too, which goes on locally only when there is no key."""
-    monkeypatch.setenv(name, key)
+    monkeypatch.setenv(name, (_BROKEN | _ODD)[broken])
 
-    with pytest.raises(DeepGymError) as refused:
+    with pytest.raises(ProviderUnavailableError) as refused:
         client(mode=mode)
 
-    assert str(refused.value) == _refusal(name)
+    assert str(refused.value) == (_refusal if broken in _BROKEN else _odd)(name)
+
+
+@pytest.mark.parametrize('setting', ['token_id', 'token_secret'])
+def test_so_is_one_in_modals_own_file_unless_a_variable_stands_before_it(
+    setting: str, modal_file: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modal_file[setting] = _KEY + '\t'
+    with pytest.raises(ProviderUnavailableError) as refused:
+        DeepGym(mode='modal')
+    assert str(refused.value) == _odd(f"{setting} in Modal's configuration file")
+
+    monkeypatch.setenv(f'MODAL_{setting.upper()}', _KEY)
+    DeepGym(mode='modal')
+
+
+@pytest.mark.skipif(not _MODAL_IS_HERE, reason='needs the client')
+def test_modals_client_finds_the_same_token_and_never_gets_it(tmp_path: Path) -> None:
+    """With the client itself, which reads its file as it is imported."""
+    (file := tmp_path / 'modal.toml').touch(0o600)
+    secret = _KEY + '\u2019'
+    file.write_text(f'[me]\nactive = true\ntoken_id = "{_KEY}"\ntoken_secret = "{secret}"\n')
+    gym = scaffold('gym', 'function', tmp_path)
+    deepgym = [sys.executable, '-c', 'from deepgym.cli import main; main()']
+    nowhere = {'MODAL_SERVER_URL': 'http://127.0.0.1:9', 'HOME': str(tmp_path)}
+
+    ended = subprocess.run(
+        [*deepgym, 'check', str(gym), '--mode', 'modal'],
+        env=os.environ | nowhere | {'MODAL_CONFIG_PATH': str(file)},
+        capture_output=True,
+        text=True,
+        timeout=120,  # with the token, its client would ask again and again
+    )
+
+    said = _odd("token_secret in Modal's configuration file")
+    assert ended.returncode == 2 and ended.stderr.endswith(f'Error: {said}\n')
+    assert _KEY not in ended.stdout + ended.stderr
+
+
+@pytest.mark.parametrize('client', [DeepGym, AsyncDeepGym])
+@pytest.mark.parametrize(('mode', 'name'), _VARIABLES)
+def test_a_tab_is_refused_only_for_the_client_that_sends_none(
+    monkeypatch: pytest.MonkeyPatch, client: type, mode: str, name: str
+) -> None:
+    monkeypatch.setenv(name, _KEY + '\t')
+    if mode != 'modal':
+        client(mode=mode)
+        return
+    with pytest.raises(ProviderUnavailableError) as refused:
+        client(mode=mode)
+    assert str(refused.value) == _odd(name)
 
 
 @pytest.mark.parametrize('key', _BROKEN.values(), ids=_BROKEN)
@@ -85,7 +159,7 @@ def test_the_command_ends_with_it_before_anything_runs(
     monkeypatch.setenv('E2B_API_KEY', _BROKEN['in its middle'])
     monkeypatch.setattr('deepgym.core.open_sandbox', lambda *args: pytest.fail('a run began'))
 
-    assert _cli(command, str(scaffold('gym', 'function', tmp_path)), '--mode', 'e2b') == 1
+    assert _cli(command, str(scaffold('gym', 'function', tmp_path)), '--mode', 'e2b') == 2
 
     assert capsys.readouterr().err == f'Error: {_refusal("E2B_API_KEY")}\n'
     assert not (tmp_path / 'reports').exists()

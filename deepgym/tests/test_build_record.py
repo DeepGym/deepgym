@@ -57,7 +57,7 @@ def test_a_gate_report_ends_the_build_with_its_status_and_exit_code(
     [
         (None, AGENT_CRASH, 'agent_crashed', 1),
         ('ledger', ValueError('Stale builder control: controls/x'), 'gate_failed', 1),
-        ('ledger', GateNotRunError("No module named 'modal'"), 'gate_not_run', 1),
+        ('ledger', GateNotRunError("No module named 'modal'"), 'gate_not_run', 2),
         (None, KeyboardInterrupt(), 'interrupted', 130),
         ('ledger', KeyboardInterrupt(), 'interrupted', 130),
     ],

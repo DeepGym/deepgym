@@ -10,8 +10,6 @@ user with every capability dropped.
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 
 from deepgym.sandboxes.cli import CliContainer, RunningSandbox
 from deepgym.sandboxes.protocol import SandboxImage
@@ -21,23 +19,16 @@ class AppleContainer(CliContainer):
     """A running Apple container VM."""
 
     cli = 'container'
+    install = (
+        "Apple's container is not installed, or `container` is not on your PATH. "
+        'Get it from https://github.com/apple/container'
+    )
+    start = "Apple's container does not answer. Start it with `container system start`."
+    status_args = ('system', 'status')
     run_flags = ('--cap-add', 'CAP_SYS_ADMIN', '--cap-add', 'CAP_NET_ADMIN')
     delete_args = ('delete', '--force')
     list_args = ('ls', '--format', 'json')
     network_blocked = False
-
-    @classmethod
-    def available(cls) -> bool:
-        """Return True if the container CLI is installed and its service is running."""
-        if shutil.which(cls.cli) is None:
-            return False
-        try:
-            status = subprocess.run(
-                [cls.cli, 'system', 'status'], capture_output=True, text=True, timeout=15
-            )
-        except (OSError, subprocess.SubprocessError):
-            return False
-        return status.returncode == 0 and 'running' in status.stdout
 
     def _inspect_image(self) -> SandboxImage:
         """Read the reference and digest of the image the container was created from."""

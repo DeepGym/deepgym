@@ -35,8 +35,9 @@ dg = DeepGym(mode='docker')
   [Windows desktops](environments/computer-use.md#windows-desktops) need Daytona.
 - SWE-bench Pro needs a sandbox with network, such as Daytona. For Terminal-Bench 2.0
   see [Harbor image and network settings](environments/importers.md#harbor-images-and-network).
-- A provider that isn't ready fails fast: the Docker or Apple CLI not running, or the
-  provider's SDK not installed.
+- A provider that isn't ready fails fast, and the error says what to do: the Docker or Apple CLI
+  not installed or not running, the provider's SDK not installed, or a key with a character that
+  no key has, such as a typographic quote. A command then exits 2, never 1.
 
 ### Local runs on Linux
 

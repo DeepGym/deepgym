@@ -157,7 +157,7 @@ def test_a_build_with_no_session_no_gym_and_no_gate_says_so_with_nulls(tmp_path:
     assert (refusal['status'], refusal['error']) == ('gate_failed', 'Stale builder control')
     assert (refusal['gym_path'], refusal['environment']) == (str(gone), None)
     assert refusal['session'] == {'trace_id': None, 'events': []}
-    assert (not_run['status'], not_run['exit_code'], not_run['gate']) == ('gate_not_run', 1, None)
+    assert (not_run['status'], not_run['exit_code'], not_run['gate']) == ('gate_not_run', 2, None)
     assert not_run['error'] == "No module named 'modal'"
     assert gate['status'] == 'inconclusive'
     assert [check['name'] for check in gate['checks']] == ['reference_passes']

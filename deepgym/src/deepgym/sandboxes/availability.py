@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
+from deepgym.error_text import error_text
 from deepgym.exceptions import (
     DeepGymError,
     SandboxError,
@@ -29,6 +30,9 @@ _KEY_REFUSED = frozenset({'AuthenticationException', 'AuthError', 'DaytonaAuthen
 
 _NOT_CREATED = 'Failed to create sandbox: '
 """What Daytona's client puts before the answer of its API."""
+
+_NOT_SENT = re.compile('Invalid (?:header|metadata) value')
+"""What each client says of a key with a character that can't be sent. It goes on with the key."""
 
 _PAGE = re.compile(r"(?:(\d{3}): b['\"])?\s*<(?:!doctype|html|head|body)\b", re.I)
 """A web page as all that a provider's API answered, with the status that E2B's client puts before
@@ -56,18 +60,21 @@ def _gateway(exc: Exception) -> str | None:
 
 
 def provider_error(provider: str, exc: Exception) -> SandboxUnreachableError | None:
-    """The error to raise from *exc*, with which a call of *provider*'s API ended, if the provider
-    or the network failed. None for any other, such as a bug."""
+    """The error to raise from *exc*, with which a call of *provider*'s API ended, if the provider,
+    its key or the network failed. None for any other, such as a bug."""
     name, variables = KEYS[provider]
-    if page := _gateway(exc):
+    not_sent = _NOT_SENT.match(str(exc).removeprefix(_NOT_CREATED))
+    if not_sent:
+        said = 'it holds a character that no key has'
+    elif page := _gateway(exc):
         said = f'a gateway or the like answered in its place ({page})'
     elif is_infrastructure_failure(exc):
-        said = str(exc).removeprefix(_NOT_CREATED) or type(exc).__name__
+        said = error_text(exc).removeprefix(_NOT_CREATED) or type(exc).__name__
     else:
         return None
     failed = 'failed'
-    if type(exc).__name__ in _KEY_REFUSED:
-        failed = f'refused the key ({" and ".join(variables)})'
+    if not_sent or type(exc).__name__ in _KEY_REFUSED:
+        failed = f'got no valid key ({" and ".join(variables)})'
     return SandboxUnreachableError(f'{name} {failed}: {said}')
 
 

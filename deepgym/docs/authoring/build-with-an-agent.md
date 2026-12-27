@@ -166,9 +166,10 @@ lists the uncovered output and exits **3**. Review `verifier.py` and add discrim
 The last two lines of a build give the verdict with its reason, and the command that comes
 next.
 The command exits 1 for a failed gate or agent error, 2 for other skipped or inconclusive
-evidence or when something is missing before the CLI starts, such as a sandbox, the CLI or its
-login, and 64 for invalid command-line usage, which includes an agent or build mode the
-builder refuses and a `--request` without words. The workspace remains available after failure.
+evidence, for a gate that could not run, or when something is missing before the CLI starts, such
+as a sandbox, the CLI or its login, and 64 for invalid command-line usage, which includes an agent
+or build mode the builder refuses and a `--request` without words. The workspace remains available
+after failure.
 
 Stopping a `--headless` build stops its agent. Ctrl-C, SIGTERM, SIGHUP (a closed terminal) and
 SIGQUIT each kill the CLI's process group and end the command with exit code 130. A signal
@@ -714,7 +715,7 @@ CLI runs, the copy of the source's Git history.
 | `gate_passed` | The gate passed | 0 |
 | `gate_failed` | The gate failed, or the gym the agent left could not be read, copied or checked: a link or a pipe in it, a file it may not read, Git metadata, an approval file, a stale builder control, a support file outside it, or files its own verifier changed during QA | 1 |
 | `gate_inconclusive` | The gate could not decide, or was skipped | 2 or 3 |
-| `gate_not_run` | The QA backend failed before the gate reported: its client, SDK, sandbox, provider or network (no Modal SDK, Docker down, no Daytona key, a dropped connection); `error` says which. There is no verdict | 1 |
+| `gate_not_run` | The QA backend failed before the gate reported: its client, SDK, sandbox, provider or network (no Modal SDK, Docker down, no Daytona key, a dropped connection); `error` says which. There is no verdict | 2 |
 | `agent_crashed` | The agent's CLI failed, or the build did before it started one, so the gate did not run | 1 |
 | `agent_stopped` | The session ended without an error and left no gym to check, or several, so the gate did not run. `error` holds the agent's reason, such as a package that is missing | 1 |
 | `interrupted` | The build was stopped before the gate reported | 130 |

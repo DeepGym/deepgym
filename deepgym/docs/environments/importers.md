@@ -831,7 +831,7 @@ be using, it reuses that one and keeps it. When it ends, also on an error or Ctr
 deletes every sandbox it started, the templates it built and the snapshots its runs took,
 and prints their ids and those of the templates it kept. It exits 1 when a patch did not
 apply or got no verdict, when the reference did not score 1, or when something could not be
-deleted.
+deleted, and 2 when E2B can't be used at all, such as with a refused key.
 
 ## CyberGym
 

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from deepgym.exceptions import DeepGymError
+from deepgym.exceptions import ProviderUnavailableError
 from deepgym.integrations.verl import extract_code
 from deepgym.integrations.zai import Completion, ZaiChatClient
 from deepgym.key_check import check_key
@@ -45,11 +45,13 @@ def client_from_env(model: str) -> ZaiChatClient:
     For a local server without auth, set ``OPENAI_API_KEY`` to any placeholder.
 
     Raises:
-        DeepGymError: If OPENAI_API_KEY is not set, or broken.
+        ProviderUnavailableError: If OPENAI_API_KEY is not set, or broken.
     """
     api_key = os.getenv('OPENAI_API_KEY')
     if not api_key:
-        raise DeepGymError('--model needs OPENAI_API_KEY (and OPENAI_BASE_URL if not OpenAI)')
+        raise ProviderUnavailableError(
+            '--model needs OPENAI_API_KEY (and OPENAI_BASE_URL if not OpenAI)'
+        )
     check_key('OPENAI_API_KEY', api_key)
     base_url = os.getenv('OPENAI_BASE_URL') or _DEFAULT_BASE_URL
     return ZaiChatClient(api_key, base_url=base_url, model=model)
@@ -77,7 +79,7 @@ def difficulty_check(env: Environment, dg: DeepGym, client: ZaiChatClient, sampl
     verifier can't judge a sample, the check is inconclusive.
 
     Raises:
-        DeepGymError: If the endpoint refuses a request outright (a bad key or model).
+        ProviderUnavailableError: If the endpoint refuses a request outright (a bad key or model).
     """
     with ThreadPoolExecutor(max_workers=min(samples, _IN_FLIGHT)) as pool:
         completions = list(pool.map(lambda _: _complete(client, env.task), range(samples)))
@@ -135,7 +137,8 @@ def _complete(client: ZaiChatClient, prompt: str) -> Completion | Exception:
     a busy endpoint makes the check inconclusive rather than aborting the run.
 
     Raises:
-        DeepGymError: If the endpoint refuses the request outright (4xx but 408/409/429).
+        ProviderUnavailableError: If the endpoint refuses the request outright (4xx but
+            408/409/429).
     """
     error: Exception | None = None
     for attempt in range(_RETRIES + 1):
@@ -147,7 +150,8 @@ def _complete(client: ZaiChatClient, prompt: str) -> Completion | Exception:
             return client.complete_prompt(prompt, temperature=1.0, thinking=None)
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code not in _RETRYABLE:
-                raise DeepGymError(f'the model endpoint refused the request: {exc}') from exc
+                said = f'the model endpoint refused the request: {exc}'
+                raise ProviderUnavailableError(said) from exc
             error = exc
         except httpx.TransportError as exc:
             error = exc

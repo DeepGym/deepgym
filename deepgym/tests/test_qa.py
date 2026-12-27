@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from deepgym.core import DeepGym
-from deepgym.exceptions import DeepGymError
+from deepgym.exceptions import ProviderUnavailableError
 from deepgym.integrations.zai import ZaiChatClient
 from deepgym.models import SCORE_TOLERANCE, CaseResult, Environment, RunResult
 from deepgym.qa import (
@@ -694,13 +694,13 @@ def test_an_endpoint_that_stays_rate_limited_makes_difficulty_inconclusive(
 
 
 def test_an_endpoint_that_refuses_the_request_stops_the_run(local_dg: DeepGym) -> None:
-    with pytest.raises(DeepGymError, match='refused the request'):
+    with pytest.raises(ProviderUnavailableError, match='refused the request'):
         difficulty_check(_env(_ADD_VERIFIER), local_dg, _flaky_client([401] * 9, []), 2)
 
 
 def test_client_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('OPENAI_API_KEY', raising=False)
-    with pytest.raises(DeepGymError, match='OPENAI_API_KEY'):
+    with pytest.raises(ProviderUnavailableError, match='OPENAI_API_KEY'):
         client_from_env('m')
 
     monkeypatch.setenv('OPENAI_API_KEY', 'key')

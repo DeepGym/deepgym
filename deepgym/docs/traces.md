@@ -241,6 +241,10 @@ cases. So read a trace before you pass it on, or keep secrets out of the sandbox
     placeholder, a message or a reference has: `your`, `change`, `here`, `password`, `$`,
     `<` and the like.
 
+  Keys that are pressed (`"key": "Shift+Tab"`), the id of a record under `key` (`INV0001234`,
+  or one of MongoDB) and what asks for the next page of a list (`nextPageToken`, `end_cursor`)
+  stay as they are. In a text, a UUID under `key` does not: some services give those out as keys.
+
   Once the values found are hidden, the text is read again: a token right after a hidden
   value (`[REDACTED]ghp_...`) is found then, and so is the whole value of a config line
   that holds `[REDACTED]` beside other text, whatever its name. It is read again once, so

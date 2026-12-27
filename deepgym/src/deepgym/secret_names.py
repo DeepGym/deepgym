@@ -46,8 +46,15 @@ _ENDS_FOR_SECRET = re.compile(
 )
 _LAST_FOR_SECRET = re.compile(rf'(?i){_SECRETS}(?:_\d+)?$')
 _FOR_PASSWORD = re.compile(rf'(?i){_PASSWORD}|pw')
-# It tells where a list goes on: nextPageToken.
-_OF_A_PAGE = re.compile(r'(?i)(?:^|_)(?:continuation|cursor|next|page|sync)_tokens?$')
+# What asks for the next part of a list. In the files of AWS the last two hold the name of that:
+# `"input_token": "NextToken"`.
+_OF_A_LIST = re.compile(
+    r'(?i)(?:\w+_)?(?:cursor|marker)$'
+    r'|(?:(?:next|prev(?:ious)?|(?:new_)?start)_)?(?:continuation|page|pagination|paging)_token$'
+    r'|(?:next|next_sync|starting|input|output)_token$'
+)
+# A page of Facebook has a token too. That one is a secret, and long.
+_OF_FACEBOOK = re.compile(r'EAA[A-Za-z0-9]{80}')
 # SecretStr and SecretBytes are the types of pydantic for one.
 _ENDS_IN_ONE = re.compile(rf'(?i)(?:^|_)(?:{_SECRET}|tokens|keys?|pw|secret_(?:str|bytes))$')
 
@@ -59,6 +66,14 @@ def _joined(name: str) -> str:
 def _for_secret(name: str) -> bool:
     name = _joined(name)
     return _FOR_SECRET.search(name) is not None and not _ABOUT.search(name)
+
+
+def asks_for_more(name: str, value: str) -> bool:
+    """Whether *value* asks for the next part of a list, by its *name*: nextPageToken, end_cursor.
+    In capitals that can be a setting of the environment, and a secret: PAGE_TOKEN."""
+    if name.isupper() or not name.lower().endswith(('cursor', 'marker', 'token')):  # most names
+        return False
+    return bool(_OF_A_LIST.match(_joined(name))) and not _OF_FACEBOOK.match(value)
 
 
 def tells_a_secret(name: str, text: str) -> bool:
@@ -75,4 +90,4 @@ def tells_a_secret(name: str, text: str) -> bool:
     low = name.lower()
     if 'PAT' not in name and not _WORDS.search(low):  # most names, and this costs much less
         return False
-    return 'cookie' in low or _for_secret(name) and not _OF_A_PAGE.search(_joined(name))
+    return 'cookie' in low or _for_secret(name)

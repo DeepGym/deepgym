@@ -313,9 +313,10 @@ def test_a_private_key_ends_at_the_first_end_after_it() -> None:
 LONG_LINES = """
 from deepgym.secret_finding import secret_values
 many = 3 * 10**5
-for value in ('a' * many, 'ab-' * many, 'KeyAuth' * many, 'f' + '(' * many + ')' * many):
+values = ('a' * many, 'ab-' * many, 'KeyAuth' * many, 'f' + '(' * many + ')' * many, 'alt+' * many)
+for value in values:
     secret_values([f'cache_key: {value}!', f'token = {value}', f'auth: {value}', f'x: A1{value}'])
-for name in ('token_' * many, 'KeyAuth' * many):
+for name in ('token_' * many, 'KeyAuth' * many, 'cursor_' * many):
     secret_values([f'{name}type: orchidlantern'])
 secret_values(['eyJaaaaaaaaaaaa-' * many, '\u00f1eyJaaaaaaaaaaaa' * many])
 secret_values(['eyJaaaaaaaaaaaa.' * many, 'eyJaaaaaaaaaaaa.' + '-eyJaaaaaaaaaaaa' * many])

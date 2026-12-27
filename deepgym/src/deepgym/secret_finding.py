@@ -19,6 +19,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from typing import NamedTuple
 
+from deepgym.harmless_values import pressed_keys, record_id
 from deepgym.known_tokens import KNOWN_TOKEN
 from deepgym.named_values import COLOUR, NamedValue, lines_with, named_values
 from deepgym.random_keys import WORD, aws_secrets, random_key
@@ -33,6 +34,7 @@ from deepgym.secret_names import (
     _WORDS,
     _for_secret,
     _joined,
+    asks_for_more,
 )
 
 codecs.lookup('utf-16-le')  # decoded's, loaded now for the reason literal_spans loads its own
@@ -211,7 +213,8 @@ def _ordinary(given: NamedValue, value: str, named: bool) -> bool:
             return True
         password = _BRACKETED.match(value) and len(WORD.findall(value)) < 4
         return _names(value) and not (for_secret and (glued or password))
-    if _grouped(value):
+    # Letters in groups are a key if a dash joins them. Else they are a name: last_sync_time.
+    if _grouped(value) and re.search('[0-9-]', value):
         return False
     # Under a name that says little a number is as good as a word. But on a plain line, as settings
     # have them, a key can be made so, if not under a name in camelCase, which is code: secretName.
@@ -258,7 +261,15 @@ def _credential(given: NamedValue) -> bool:
     name, words = given.name, _joined(given.name)
     if given.in_a_sentence and not (_ENDS_FOR_SECRET.search(words) and random_key(given.value)):
         return False
-    if _DATA_KEY.search(words) and _ID.search(given.value) and not given.plain:
+    of_data = _DATA_KEY.search(words) is not None
+    if of_data and _ID.search(given.value) and not given.plain:
+        return False
+    of_record = of_data and not name.isupper()  # else a setting of the environment: HASH_KEY
+    if (of_record or name in ('key', 'keys', 'Key', 'Keys')) and record_id(given.value):
+        return False
+    if pressed_keys(given.value) and not _FOR_PASSWORD.search(name):
+        return False
+    if asks_for_more(name, given.value):
         return False
     value = re.sub('^!!(?=[A-Za-z])', '', given.value)  # `!!apiKey` asks whether there is one
     if _DECIMAL.fullmatch(value):

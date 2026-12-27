@@ -60,7 +60,13 @@
    loose one lets through. If the index `01` has to be refused now, `1a` begins like an
    index and must still be refused with the same error, while `0` and `10` must still
    work. If the check is for a class, take an object of another class with the same
-   attributes. Run submitted code through the
+   attributes. Then go through the text of `task.md` once more, not the code that it shows.
+   Where a sentence speaks in general, such as "all else stays as it is", "whatever the
+   folder holds" or "a system folder such as `/tmp`", add a case that is none of its
+   examples: `/usr` for that folder. Before you add any case, think of an answer that does
+   all that `task.md` says and would still fail it. If there is one, leave the case out, or
+   let `task.md` say what has to hold. If only your own control in `must_pass/` fails it,
+   check that control first. Run submitted code through the
    scaffold's `deepgym_solution` helper. Report a reason for each failed case. If the bug
    is a crash or a hang, report it as that case's error, and grade cases that worked before
    the fix too: only they show QA that the verifier ran the unfixed code. Where every call of

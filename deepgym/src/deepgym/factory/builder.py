@@ -31,6 +31,7 @@ from deepgym.factory.builder_credentials import (
 from deepgym.factory.builder_gate import GateNotRunError, deliver, gate_build
 from deepgym.factory.builder_git import HISTORY, repository, source_history
 from deepgym.factory.builder_github import github_repository
+from deepgym.factory.builder_path import cli_program
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_process import run_cli
 from deepgym.factory.builder_prompt import launch_prompt
@@ -46,6 +47,7 @@ from deepgym.factory.builder_start import (
     UNSAFE_LOCAL_QA,
     NotReadyError,
     check_claude,
+    check_cli,
     check_ready,
     start_note,
     wait_for_enter,
@@ -141,15 +143,17 @@ def build(
     source = _source(source)
     check_source(agent, source)
     executable = SUPPORTED_CLIS['anthropic' if agent == 'claude' else 'openai'].command
-    binary = shutil.which(executable)
-    if not binary:
+    found = shutil.which(executable)
+    if not found:
         raise NotReadyError(f'{executable} is not on PATH. Install and sign in to the CLI first.')
+    binary = cli_program(executable, found)
     try:
         credential = host_credential(agent)
     except ValueError as exc:
         raise NotReadyError(str(exc)) from exc
+    version = check_cli(agent, binary, source)
     if agent == 'claude':
-        check_claude(binary)
+        check_claude(version)
     if out is not None:
         check_out(source, out)
     limits = check_ready(agent, mode)
@@ -202,11 +206,10 @@ def build(
             else:
                 readable = (*mounted(readable), temp)
                 child_env['CLAUDE_CODE_TMPDIR'] = str(temp)
+            closed = unreadable_paths(home, binary)
             argv = [
-                str(Path(binary).absolute()),
-                *sandbox_args(
-                    agent, source, mode, history, headless, home, readable, unreadable_paths(home)
-                ),
+                binary,
+                *sandbox_args(agent, source, mode, history, headless, home, readable, closed),
             ]
             if agent == 'claude':
                 argv.extend(['--effort', 'max'])

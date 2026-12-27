@@ -308,18 +308,13 @@ def test_claude_code_on_linux_needs_the_programs_of_its_own_sandbox(
         ('', False),
     ],
 )
-def test_a_build_needs_a_claude_code_whose_sandbox_was_tried(
-    banner: str, fits: bool, tmp_path: Path
-) -> None:
+def test_a_build_needs_a_claude_code_whose_sandbox_was_tried(banner: str, fits: bool) -> None:
     """An older one may not know the settings that hold the commands and hide the login."""
-    cli = tmp_path / 'claude'
-    cli.write_text(f'#!/bin/sh\necho "{banner}"\n')
-    cli.chmod(0o755)
     if fits:
-        check_claude(str(cli))
+        check_claude(banner)
         return
     with pytest.raises(NotReadyError) as stopped:
-        check_claude(str(cli))
+        check_claude(banner)
     assert str(stopped.value).startswith('A build needs Claude Code 2.1.352 or a later 2.x, which')
     assert str(stopped.value).endswith('Update it with claude update.')
 

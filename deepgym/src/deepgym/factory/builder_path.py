@@ -1,10 +1,12 @@
-"""The programs a build agent's shell finds: launchers in the build's folder, never the host's PATH.
+"""The CLI a build starts, and the programs its agent's shell finds: launchers in the build's
+folder, never the host's PATH.
 
 The host's PATH holds the user's own tools (``~/.local/bin`` holds ``claude`` itself), so a
 build's PATH is one folder of launchers for what a build runs, then the system's folders.
 """
 
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -14,6 +16,58 @@ from pathlib import Path
 from deepgym.judge import sandbox_python
 
 SYSTEM = ('/usr/bin', '/bin', '/usr/sbin', '/sbin')
+# How pnpm's own start script names its program: in a line of its own since pnpm 11, before that
+# only in its command.
+_PNPM = (
+    re.compile(r'^# cmd-shim-target=(.+)$', re.MULTILINE),
+    re.compile(
+        r'^(?:  exec (?:node|"\$basedir/node") +)?"\$basedir/([^"\n]+)" +"\$@"$', re.MULTILINE
+    ),
+)
+
+
+def cli_program(name: str, found: str) -> str:
+    """The program of the CLI *name* that is *found* on the host's PATH, by its real path: its
+    links followed, and each script in front of it that says what it starts (:func:`_behind`).
+
+    A build starts that program itself. Codex starts itself again in its sandbox by the path it
+    was started by, and on macOS that sandbox has no link (0.180.0). And what a script in front
+    sets or adds does not reach a build: an option of it could open the sandbox. A script that
+    does not say what it starts is returned itself, for the check before the start to refuse.
+    """
+    program, seen = Path(os.path.realpath(found)), set()
+    while program not in seen and (behind := _behind(program, name)):
+        seen.add(program)
+        program = behind
+    return str(program)
+
+
+def is_script_in_front(cli: Path) -> bool:
+    """Whether *cli* is a script that a person or a package manager put in front of a CLI: any
+    but one in JavaScript, which is a CLI itself."""
+    words = _first_line(cli)
+    return bool(words) and Path(_env_program(cli) or words[0]).name != 'node'
+
+
+def _behind(script: Path, name: str) -> Path | None:
+    """The program of the CLI *name* that *script* starts, if *script* is pnpm's own or its last
+    command is ``exec`` of an absolute path, as in a small one of a person's own. None for any
+    other: what it starts would be a guess."""
+    if not is_script_in_front(script):
+        return None
+    text = script.read_text(encoding='utf-8', errors='replace')
+    if found := next(filter(None, (pattern.search(text) for pattern in _PNPM)), None):
+        named = script.parent / found[1]
+    else:
+        lines = [line for line in text.splitlines() if line.strip() and line.lstrip()[0] != '#']
+        try:
+            command, *words = shlex.split(lines[-1])
+        except (IndexError, ValueError):
+            return None
+        words = words[2:] if words[:1] == ['-a'] else words  # exec -a NAME, as Nix's scripts do.
+        named = Path(words[0]) if command == 'exec' and words else Path()
+    known = named.is_absolute() and name in named.name and shutil.which(named)
+    return Path(os.path.realpath(named)) if known else None
 
 
 def search_path(folder: Path, binary: str) -> str:
@@ -94,14 +148,17 @@ def _on_path(name: str) -> str | None:
 def _env_program(cli: Path) -> str | None:
     """The program a script's ``#!/usr/bin/env`` line looks up on PATH, as Codex's npm
     launcher names node; None for a binary or a script that names its program by path."""
-    try:
-        with cli.open('rb') as file:
-            if file.read(2) != b'#!':
-                return None
-            words = file.readline().decode(errors='replace').split()
-    except OSError:
-        return None
+    words = _first_line(cli)
     if not words or Path(words[0]).name != 'env':
         return None
     named = [word for word in words[1:] if not word.startswith('-')]
     return named[0] if named else None
+
+
+def _first_line(cli: Path) -> list[str]:
+    """The words of a script's ``#!`` line; none for a binary or a file that cannot be read."""
+    try:
+        with cli.open('rb') as file:
+            return file.readline().decode(errors='replace').split() if file.read(2) == b'#!' else []
+    except OSError:
+        return []

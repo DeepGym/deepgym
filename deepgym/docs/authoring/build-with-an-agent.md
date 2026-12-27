@@ -10,7 +10,30 @@ deepgym build ./repo --agent claude
 deepgym build ./workflow-export --agent codex --headless --out ./workflow-build
 ```
 
-Before the CLI starts, the builder makes sure that the gate can run at the end. It starts
+Install the CLI in any of the usual ways: with npm, pnpm, bun or yarn, with Homebrew, or with
+its own installer. npm 12, and pnpm since version 10, run no install script unless you let them,
+and the script of Claude Code puts its program in place:
+
+```sh
+npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code
+pnpm add -g --allow-build=@anthropic-ai/claude-code @anthropic-ai/claude-code
+```
+
+The npm command also works with npm 10 and 11. Codex needs no such option.
+
+A build starts the program itself. A link to it on your `PATH` is fine, and so is a script whose
+last line is `exec` and the full path of a file with `claude` or `codex` in its name, such as
+`exec /opt/homebrew/bin/codex "$@"`. What that script sets or adds does not reach the build, as
+an option of it could open the sandbox. Any other script in front of the CLI ends the build with
+exit code 2, and so does the link that mise or volta puts on your `PATH` in place of the program.
+Then put the folder of the real CLI first on your `PATH`, and that of the real `node` if it is
+such a link too: `mise which` and `volta which` name them.
+
+Before the session, the builder asks the CLI for its version, started as the build starts it.
+Codex also runs one command in its sandbox. If that fails, the build ends with exit code 2. It
+repeats what the CLI said and says what to do.
+
+It also makes sure that the gate can run at the end. It starts
 one sandbox with `--mode`, Docker by default. If that fails, the build ends with exit code 2.
 It says what is missing and which other modes there are, and it leaves no workspace. On Linux
 it also looks for `bubblewrap` and `socat`, which the sandbox of Claude Code needs. Claude Code
@@ -156,13 +179,16 @@ at first. The sandbox then allows back only these paths:
   `<id>/bin` and the Git config in `<id>/home`.
 - For Claude Code, its temporary folder: a new one in `/tmp` with a name like `dgb-XXXXXXXX`,
   which goes when the CLI exits.
-- The programs the build runs, each where its links lead: the agent's CLI, all of its package
-  for a CLI that npm installed, such as Codex with the `rg` it puts on its commands' `PATH`,
-  the Python that runs DeepGym with its virtual environment and the installation it was made
-  from, the folder that holds the DeepGym package, and the programs the launchers start
-  (`git`, and `node` for Codex's npm launcher). For a program that Homebrew installed, that
-  is its keg, the kegs its install receipt names and the prefix's `opt` folder of links, not
-  the rest of the prefix, such as its `bin`, `etc` and `var`. On macOS it is also
+- The agent's CLI with all of its package, such as Codex with the `rg` it puts on its
+  commands' `PATH`. From npm, pnpm, bun or yarn, Codex has two packages: the second one holds
+  the program for your system. Codex's own installer puts its package into `~/.codex`, and
+  nothing else in there opens.
+- The other programs the build runs, each where its links lead: the Python that runs DeepGym
+  with its virtual environment and the installation it was made from, the folder that holds
+  the DeepGym package, and the programs the launchers start (`git`, and `node` for Codex's
+  npm launcher). For a program that Homebrew installed, that is its keg, the kegs its
+  install receipt names and the prefix's `opt` folder of links, not the rest of the prefix,
+  such as its `bin`, `etc` and `var`. On macOS it is also
   `/private/var/select`, the folder of links that `/bin/sh` and `/usr/bin/git` follow, and
   the developer tools folder it names. A link on the way to a program opens only itself,
   for Claude Code, never the folder that holds it.
@@ -262,7 +288,7 @@ Not covered:
 
 - All of a folder that holds what the build runs on stays readable, such as the
   installation of the Python that runs DeepGym, its virtual environment, the folder with
-  the DeepGym package, the package of a CLI that npm installed and a Homebrew keg, and for
+  the DeepGym package, the package of the CLI and a Homebrew keg, and for
   Codex the folder that holds the installation of that Python, such as uv's folder with
   every Python uv installed: keep keys out of those folders.
 - On macOS, Codex's own list of the system's folders opens these folders whole to the
@@ -323,7 +349,7 @@ environment, and also runs that environment's `deepgym` script. A macOS framewor
 Python, as Homebrew's and python.org's are, finds its environment only by the path it starts
 by, so its launcher starts the environment's `python` by that path, through its links.
 Nothing else on your `PATH`, such as `~/.local/bin`, is on it; the builder starts the CLI by
-its full path. Git
+the full path of its program, its links followed. Git
 in a build reads neither the system's config nor yours, has no credential helper and commits
 as `DeepGym builder <builder@deepgym.invalid>`. The builder sets that identity and
 `GIT_CONFIG_NOSYSTEM` and `GIT_CONFIG_GLOBAL`, and writes the identity and an empty

@@ -7,19 +7,28 @@ end in a verdict on this machine says so first, with what to do about it.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from deepgym._cli_worker import cli_version_supported, parse_cli_version
 from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.bwrap_help import bwrap_help
+from deepgym.factory.build_store import builds_dir
+from deepgym.factory.builder_codex import codex_args, in_sandbox
+from deepgym.factory.builder_credentials import authoring_env
 from deepgym.factory.builder_gate import qa_client
-from deepgym.factory.builder_path import SYSTEM
+from deepgym.factory.builder_path import SYSTEM, is_script_in_front
+from deepgym.factory.builder_reads import python_folders, readable_paths, unreadable_paths
 from deepgym.factory.builder_sandbox import AgentName
 from deepgym.judge import local_isolation_kind
 from deepgym.models import MultiTurnEnvironment
+from deepgym.qa.evidence import printable
 from deepgym.qa.mutants import judge_stays_offline
 from deepgym.sandboxes import sandbox_class
 
@@ -37,6 +46,13 @@ UNSAFE_LOCAL_QA = (
     'and change your files, your logins included.'
 )
 _LABELS: dict[AgentName, str] = {'claude': 'Claude Code', 'codex': 'Codex'}
+_INSTALL: dict[AgentName, str] = {
+    # npm 12 runs no install script unasked, and Claude Code's puts the program in place.
+    'claude': 'npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code',
+    'codex': 'npm install -g @openai/codex',
+}
+"""How to get a CLI that a build can start, whatever is there now."""
+_ERROR = re.compile(r'\w*error: ', re.IGNORECASE)
 
 
 class NotReadyError(ValueError):
@@ -85,20 +101,125 @@ def check_ready(agent: AgentName, mode: str) -> str:
     return ''
 
 
-def check_claude(binary: str) -> None:
+def check_cli(agent: AgentName, binary: str, source: str) -> str:
+    """Start the CLI *binary* as a build from *source* starts it, before anybody waits for it: in
+    a build's environment for its version, and Codex also for one command in the sandbox of its
+    agent's commands. Claude Code runs none there without a session.
+
+    Returns:
+        What it says its version is.
+
+    Raises:
+        NotReadyError: With what it said and what to do.
+    """
+    cli = SUPPORTED_CLIS['anthropic' if agent == 'claude' else 'openai']
+    label, install = _LABELS[agent], _INSTALL[agent]
+    if is_script_in_front(Path(binary)):
+        raise NotReadyError(
+            f'{cli.command} on your PATH is a script, {binary}. A build starts {label} itself, '
+            'because what a script adds could open its sandbox. Put the folder of the real '
+            f'{cli.command} first on your PATH, or install one with {install} and put that one '
+            'first.'
+        )
+    another = (
+        f'This one is {binary}. Install another with {install}, and put it first on your PATH.'
+    )
+    builds = builds_dir()
+    try:
+        builds.mkdir(mode=0o700, parents=True, exist_ok=True)
+        trial = tempfile.TemporaryDirectory(prefix='check-', dir=builds, ignore_cleanup_errors=True)
+    except OSError as exc:
+        raise NotReadyError(f'A build cannot write its record in {builds}: {exc}') from exc
+    with trial as folder:
+        workspace, home = Path(folder, 'workspace'), Path(folder, 'home')
+        workspace.mkdir()
+        home.mkdir()
+        try:
+            env = authoring_env(agent, workspace, home, {}, binary)
+        except ValueError as exc:
+            raise NotReadyError(str(exc)) from exc
+        works, version = _tried([binary, '--version'], workspace, env)
+        # mise and volta put links to themselves on PATH, and volta's starts nothing in a build.
+        # With volta, npm install -g only makes its link again.
+        if Path(binary).name == 'volta-shim' or (works and cli.command not in version.lower()):
+            raise NotReadyError(
+                f'{cli.command} on your PATH leads to {binary}, which is not {label}: it says '
+                f'{version}. Put the folder of the real {cli.command} first on your PATH. To find '
+                f'it, run mise which {cli.command} or volta which {cli.command}. If node is such a '
+                'link too, do the same for node.'
+            )
+        if not works:
+            raise NotReadyError(
+                f'{label} does not start. A build gives it a PATH and a home of its own, so it may '
+                f'still start in your terminal. It says: {version}. {another}'
+            )
+        if agent == 'codex':
+            readable = readable_paths(workspace, home, source, None, binary, env)
+            closed = unreadable_paths(home, binary)
+            host = urlsplit(source).hostname
+            args = codex_args(host, home, (*readable, *python_folders()), closed)
+            _check_codex_sandbox(binary, args, workspace, env, another)
+    return version
+
+
+def _check_codex_sandbox(
+    binary: str, args: Sequence[str], workspace: Path, env: Mapping[str, str], another: str
+) -> None:
+    """Refuse a Codex whose sandbox, as the *args* of a build give it, does not start the
+    ``deepgym`` that its agent needs. *another* says which Codex this is and how to get another.
+
+    Raises:
+        NotReadyError: With what it said and what to do.
+    """
+
+    def runs(*command: str) -> tuple[bool, str]:
+        return _tried([binary, *in_sandbox(args, workspace, *command)], workspace, env)
+
+    works, said = runs('deepgym', '--version')
+    if works:
+        return
+    if runs('true')[0]:
+        raise NotReadyError(
+            "The agent needs deepgym in Codex's sandbox, and it does not start there. It says: "
+            f'{said}. Install DeepGym into an environment that python3 -m venv makes.'
+        )
+    no_bwrap = sys.platform == 'linux' and local_isolation_kind() == 'none'
+    raise NotReadyError(
+        'Codex starts, but the commands of its agent do not start in its sandbox. It says: '
+        f'{said}. {f"{bwrap_help()}." if no_bwrap else another}'
+    )
+
+
+def _tried(argv: Sequence[str], folder: Path, env: Mapping[str, str]) -> tuple[bool, str]:
+    """Whether *argv* works in *folder* with *env* alone, and the last line it prints, or if it
+    fails the first one that names an error: Node prints a stack and its own version after that."""
+    try:
+        done = subprocess.run(
+            argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, check=False
+        )
+    except OSError as exc:
+        return False, str(exc)
+    printed = (done.stderr + done.stdout).decode(errors='replace').split('\n')
+    lines = [line.strip() for line in printed if line.strip()] or ['nothing']
+    works = done.returncode == 0
+    wrong = [] if works else list(filter(_ERROR.match, lines))
+    return works, printable((wrong or lines[-1:])[0]).rstrip('.')
+
+
+def check_claude(banner: str) -> None:
     """Refuse a Claude Code older than the one DeepGym supports. An older release may not know the
-    settings that keep every command in the sandbox, and the login out of it. *binary* is the CLI.
+    settings that keep every command in the sandbox, and the login out of it. *banner* is what it
+    says its version is.
 
     Raises:
         NotReadyError: With the version it needs.
     """
     oldest = SUPPORTED_CLIS['anthropic'].version
-    done = subprocess.run([binary, '--version'], capture_output=True, text=True, check=False)
-    version = parse_cli_version(done.stdout)
+    version = parse_cli_version(banner)
     if version is None or not cli_version_supported(version, oldest):
         raise NotReadyError(
             f'A build needs Claude Code {oldest} or a later 2.x, which keeps every command in its '
-            f'sandbox. This one says {done.stdout.strip()!r}. Update it with claude update.'
+            f'sandbox. This one says {banner!r}. Update it with claude update.'
         )
 
 

@@ -241,7 +241,7 @@ def test_the_host_logins_and_keys_stay_denied_inside_a_readable_folder(
 
     real = tmp_path.resolve()
     expected = [*(real / 'host' / name for name in _SECRETS), real / 'b/home/auth.json']
-    assert unreadable_paths(home) == tuple(expected)
+    assert unreadable_paths(home, os.devnull) == tuple(expected)
 
 
 @pytest.mark.parametrize('named', [True, False], ids=['CODEX_HOME', '~/.codex'])
@@ -252,7 +252,7 @@ def test_the_host_codex_home_is_denied_where_codex_keeps_it(
     if named:
         monkeypatch.setenv('CODEX_HOME', str(codex))
 
-    unreadable = unreadable_paths(tmp_path / 'b' / 'home')
+    unreadable = unreadable_paths(tmp_path / 'b' / 'home', os.devnull)
 
     # ~/.codex too: a login may still be there when CODEX_HOME names another folder.
     assert {codex.resolve(), (tmp_path / '.codex').resolve()} <= set(unreadable)
@@ -271,7 +271,7 @@ def test_a_login_reached_through_a_link_is_denied_where_it_leads(
     monkeypatch.setenv('HOME', str(home))
     monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex-link'))
 
-    unreadable = unreadable_paths(tmp_path / 'b' / 'home')
+    unreadable = unreadable_paths(tmp_path / 'b' / 'home', os.devnull)
 
     assert {(vault / 'gh').resolve(), (vault / 'codex').resolve()} <= set(unreadable)
 

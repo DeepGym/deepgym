@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import sys
 from collections.abc import Sequence
+from itertools import pairwise
 from pathlib import Path
 
 from deepgym.cli_codex_login import toml_value
@@ -96,6 +97,13 @@ def codex_args(
         '-c',
         'project_root_markers=[]',
     ]
+
+
+def in_sandbox(args: Sequence[str], workspace: Path, *command: str) -> list[str]:
+    """The arguments that run *command* in *workspace* in the sandbox that the *args* of
+    :func:`codex_args` give an agent's commands, with no session and no model."""
+    options = [part for flag, value in pairwise(args) if flag == '-c' for part in (flag, value)]
+    return ['sandbox', '-P', _CODEX_PROFILE, '-C', str(workspace), *options, '--', *command]
 
 
 def _in_glob(path: Path) -> str:

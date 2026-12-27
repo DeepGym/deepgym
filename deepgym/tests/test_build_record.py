@@ -146,8 +146,7 @@ def test_ctrl_c_writes_interrupted_and_exits_130(tmp_path: Path, builds_dir: Pat
     agent = tmp_path / 'bin' / 'claude'
     agent.parent.mkdir()
     agent.write_text(
-        f'#!{sys.executable}\nimport json, sys, time\n'
-        'if sys.argv[1:] == ["--version"]:\n    sys.exit(print("2.1.352 (Claude Code)"))\n'
+        f'#!{sys.executable}\nimport json, time\n'
         'print(json.dumps({"type": "message", "text": "Reading the source"}), flush=True)\n'
         'time.sleep(120)\n'
     )
@@ -161,7 +160,8 @@ def test_ctrl_c_writes_interrupted_and_exits_130(tmp_path: Path, builds_dir: Pat
     # A test runner started in the background has Ctrl-C switched off; a terminal has not.
     deepgym = (
         'import signal\nsignal.signal(signal.SIGINT, signal.default_int_handler)\n'
-        'from deepgym.cli import main\nmain()\n'
+        'from deepgym.cli import main\nfrom deepgym.factory import builder\n'
+        'builder.check_cli = lambda agent, binary, source: "2.1.352"\nmain()\n'
     )
     command = ['build', str(source), '--agent', 'claude', '--headless', '--mode', 'local']
     build = subprocess.Popen(

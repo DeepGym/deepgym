@@ -65,6 +65,8 @@ SECRETS = (
     '.boto',
     '.s3cfg',
 )
+# The login file of Codex and of Claude Code in its home.
+_LOGINS = ('auth.json', '.credentials.json')
 # The folder on macOS that every user may write in.
 _SHARED = Path('/Users/Shared')
 # What uv keeps in its folder of Pythons besides the Pythons (uv 0.11.9).
@@ -85,7 +87,7 @@ def readable_paths(
     the CLI's *home* and the git config in it, the folder that holds the ``deepgym`` package,
     this Python's environment and the Python it was made from, each whole, and the Python
     itself and the programs the launchers start as :func:`_installed` finds them, the CLI
-    *binary* or the npm package that holds it, macOS's developer tools when it has them, and
+    *binary* with its package (:func:`_packages`), macOS's developer tools when it has them, and
     the certificate files the CLI's environment *env* names, which its commands get too. No
     other folder Python imports from is readable, such as one that a .pth file of an editable
     install or PYTHONPATH adds.
@@ -107,8 +109,8 @@ def readable_paths(
         Path(sys.executable),
         *map(Path, programs(binary).values()),
     ]
-    cli = _package(_real(Path(binary)))
-    paths = [*map(_real, owned), *_installed(found), cli, *selected_tools()]
+    cli = _packages(_real(Path(binary)))
+    paths = [*map(_real, owned), *_installed(found), *cli, *selected_tools()]
     return tuple(dict.fromkeys(paths))
 
 
@@ -209,13 +211,26 @@ def _fold(path: Path) -> Path:
     return Path(unicodedata.normalize('NFD', decomposed.casefold()))
 
 
-def unreadable_paths(home: Path) -> tuple[Path, ...]:
+def unreadable_paths(home: Path, binary: str) -> tuple[Path, ...]:
     """The paths no command reads even inside a readable one, whether they exist yet or not:
     the :data:`SECRETS` in the host's home folder, the host Codex's home and the login file the
-    CLI gets in its *home*."""
-    host = _real(Path.home())
+    CLI gets in its *home*. One that holds the CLI *binary* itself, as ~/.codex does with Codex's
+    own installer, is each entry of it but the one with the CLI: on Linux Codex opens nothing in
+    a denied folder, its own program included (0.180.0)."""
+    host, program = _real(Path.home()), _real(Path(binary))
     denied = [host / name for name in SECRETS] + [codex_home(os.environ), home / 'auth.json']
-    return tuple(dict.fromkeys(map(_real, denied)))
+    paths = (path for folder in map(_real, denied) for path in _closed(folder, program))
+    return tuple(dict.fromkeys(paths))
+
+
+def _closed(folder: Path, program: Path) -> list[Path]:
+    """*folder*, or its entries without the way to *program* if that is in it, with the login
+    files that may come to be. Any other link is left out: Codex denies where it leads, which can
+    be a folder that the build reads."""
+    if not program.is_relative_to(folder):
+        return [folder]
+    names = {entry.name for entry in folder.iterdir() if not entry.is_symlink()} | {*_LOGINS}
+    return [folder / name for name in sorted(names - {program.relative_to(folder).parts[0]})]
 
 
 def _installed(paths: Iterable[Path]) -> Iterator[Path]:
@@ -262,16 +277,48 @@ def _kegs(keg: Path) -> Iterator[Path]:
             yield target
 
 
-def _package(path: Path) -> Path:
-    """The npm package that holds *path*, a CLI's script, else *path*: Codex puts the rg of
-    its package first on its commands' PATH (0.177.1)."""
+def _packages(cli: Path) -> Iterator[Path]:
+    """The package of the CLI at *cli*, a real path, else *cli* alone. Codex starts its own
+    program again in its sandbox, and puts the rg of its package first on its commands' PATH.
+
+    From Homebrew or Codex's own installer the package is the folder codex-package.json marks
+    (0.180.0). From npm, pnpm, bun or yarn it is the npm package and the second one with the
+    program for this system, which npm -g puts inside the first and the others beside it."""
+    folder = cli.parent.parent
+    if (folder / 'codex-package.json').is_file() and _may_open(folder, _homes()):
+        yield folder
+    elif package := _npm_package(cli):
+        yield package
+        yield from _programs(package)
+    else:
+        yield cli
+
+
+def _npm_package(path: Path) -> Path | None:
+    """The npm package that holds *path*, if one does."""
     for folder in path.parents:
         holder = folder.parent
         if holder.name == 'node_modules' or (
             holder.name.startswith('@') and holder.parent.name == 'node_modules'
         ):
             return folder
-    return path
+    return None
+
+
+def _programs(package: Path) -> Iterator[Path]:
+    """The npm packages that *package* names for one system each and that are installed, where
+    Node finds them."""
+    try:
+        named = json.loads((package / 'package.json').read_text(encoding='utf-8'))
+        names = list(named['optionalDependencies'])
+    except (OSError, ValueError, LookupError, TypeError):
+        return
+    for name in names:
+        places = (folder / 'node_modules' / name for folder in (package, *package.parents))
+        found = (_real(place) for place in places if (place / 'package.json').is_file())
+        # Never a folder above a package, as a name such as .. reaches.
+        if (program := next(found, None)) and _npm_package(program / 'package.json') == program:
+            yield program
 
 
 def _real(path: Path) -> Path:

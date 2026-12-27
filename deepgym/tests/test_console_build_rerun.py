@@ -61,12 +61,16 @@ def test_run_again_starts_the_same_build_headless_in_its_own_process(
     tmp_path: Path, builds_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = _first_build(tmp_path, monkeypatch)
-    agent = tmp_path / 'bin' / 'codex'
-    agent.write_text(
-        f'#!{sys.executable}\nimport json, sys\n'
-        'print(json.dumps({"type": "message", "text": "Reading the source"}))\nsys.exit(17)\n'
-    )
-    agent.chmod(0o755)
+    # As npm's Codex is, a script for node, with a stand-in for node.
+    programs = {
+        'codex': '#!/usr/bin/env node\n',
+        'node': f'#!{sys.executable}\nimport json, sys\n'
+        'if sys.argv[2] in ("--version", "sandbox"):\n    sys.exit(print("codex-cli 1"))\n'
+        'print(json.dumps({"type": "message", "text": "Reading the source"}))\nsys.exit(17)\n',
+    }
+    for name, text in programs.items():
+        (tmp_path / 'bin' / name).write_text(text)
+        (tmp_path / 'bin' / name).chmod(0o755)
     # The user's own file beside the old workspace: the new build must not run it as json.
     (tmp_path / 'work' / 'json.py').write_text('raise SystemExit("Error: work/json.py ran")\n')
     # The new build runs in another folder than the server, and must find the same records.

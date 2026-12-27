@@ -2,6 +2,7 @@
 the agent's commands off every build's login copy, also when a folder on its path has a glob
 character in its name."""
 
+import os
 import re
 import sys
 from itertools import pairwise
@@ -27,7 +28,7 @@ _REGEX = {'**': '.*', '*': '[^/]*', '?': '[^/]'}
 
 def _options(home: Path, tmp_path: Path, readable: tuple[Path, ...] = ()) -> list[str]:
     """Each value a headless Codex build with *home* passes after -c."""
-    source, unreadable = str(tmp_path / 'source'), unreadable_paths(home)
+    source, unreadable = str(tmp_path / 'source'), unreadable_paths(home, os.devnull)
     args = sandbox_args('codex', source, 'docker', None, True, home, readable, unreadable)
     return [value for flag, value in pairwise(args) if flag == '-c']
 

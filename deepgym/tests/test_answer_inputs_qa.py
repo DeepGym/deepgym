@@ -90,6 +90,8 @@ def test_a_settled_answer_is_asked_again_for_another_input(
     _cli('settle', str(gym), 'hers/same.diff', '--as', 'open', *_WORD)
     assert 'hers/same.diff is settled as open: ' in capsys.readouterr().out
     assert ' 2 settled: hers/same.diff as open, mine/two.diff as open' in _qa(gym, capsys)
+    (shown,) = (gym / 'controls/open').glob('*.py')
+    assert shown.read_text() == (hers / 'same.py').read_text()  # The last one goes with the gym.
 
     # For another task, each of them is seen again.
     with (gym / 'task.md').open('a') as task:
@@ -146,6 +148,32 @@ def test_a_settled_answer_takes_its_input_along(
     _cli('settle', str(gym), 'hers/same.diff', '--as', 'right', *_WORD)
     assert files() == sorted([plain, f'{same}.diff'.replace('must_fail/', 'must_pass/')])
     assert '.diff, without the input that it had\n' in capsys.readouterr().out
+
+
+def test_who_wrote_an_answer_stays_known_on_another_machine(
+    gym: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mine = _folder(tmp_path / 'mine', two=patch('2'))
+    (mine / 'answers.json').write_text('{"two": {"by": "a model"}}')
+    _cli('qa', str(gym), '--reruns', '0', '--answers', str(mine))
+    _cli('settle', str(gym), 'two', '--as', 'open', *_WORD)
+    (control,) = (gym / 'controls/open').glob('*.diff')
+
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports of another machine'))
+    _cli('settle', str(gym), control.name, '--as', 'wrong', *_WORD)
+
+    line = (gym / 'controls/must_fail' / control.name).read_text().partition('\n')[0]
+    assert line.endswith(', written by a model): the task says nothing of it')
+
+
+def test_only_a_patch_has_an_input(gym: Path) -> None:
+    """In a gym of scripts, a note beside one hides no control."""
+    folder = gym / 'controls/must_fail'
+    folder.mkdir(parents=True)
+    (folder / 'x.py').write_text('print(1)\n')
+    (folder / 'x.txt').write_text('one line of output\n')
+
+    assert [control.name for control in read_controls(gym)[0]] == ['x.py', 'x.txt']
 
 
 def test_an_answer_called_right_is_no_other_right_answer(

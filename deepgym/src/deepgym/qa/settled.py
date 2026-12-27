@@ -29,6 +29,8 @@ _KIND: dict[Word, ControlKind] = {'wrong': 'must_fail', 'right': 'must_pass', 'o
 _WORD = {kind: word for word, kind in _KIND.items()}
 _SEEN = re.compile(r' \(task ([0-9a-f]{8})((?:, input [0-9a-f]{8})*)[,)]')
 """In the line: which task the person had read and which inputs, each as a short digest."""
+_AUTHOR = re.compile(r', written by (.*?)\): ')
+"""Behind that: who wrote the answer, if anybody knew."""
 
 
 class Settled(BaseModel):
@@ -66,16 +68,17 @@ def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: st
         )
     controls = folder / CONTROLS_DIR
     held = [c for c in read_controls(folder)[0] if c.settled and c.answer == answer.text]
-    earlier = {c.label: c.settled for c in held}
     file, mark = PurePosixPath(answer.name), f'-{_digest(answer.text)}'
     path = controls / _KIND[word] / f'{file.stem.removesuffix(mark)}{mark}{file.suffix}'
     path.parent.mkdir(parents=True, exist_ok=True)
     day = datetime.now(timezone.utc).date().isoformat()
-    lines = [seen for said in earlier.values() if (seen := _SEEN.search(said))]
+    lines = [seen for c in held if (seen := _SEEN.search(c.settled))]
     before = [seen[2].split(', ')[1:] for seen in lines if seen[1] == _digest(task)]
     inputs = [*sum(before, []), *([f'input {_digest(answer.input)}'] if answer.input else [])]
     seen = [f'task {_digest(task)}', *dict.fromkeys(inputs)]
-    if author := ' '.join(answer.said.by.split()):
+    # Settled again by the control's name, only the earlier line knows who wrote it.
+    known = [found[1] for c in held if (found := _AUTHOR.search(c.settled))]
+    if author := ' '.join(answer.said.by.split()) or next(iter(known), ''):
         seen.append(f'written by {author}')  # Behind the digests, so that no name can pass for one.
     line = f'{SETTLED}{by} on {day} ({", ".join(seen)}): {why}\n'
     write_atomically(path, line + answer.text, mode=0o644)
@@ -84,9 +87,9 @@ def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: st
         write_atomically(path.with_suffix('.py'), shown, mode=0o644)
     for control in held:
         if (old := controls / control.label) != path:
-            old.unlink()
-            if control.input:
+            if control.input:  # First, as without its patch it would be a control of its own.
                 old.with_suffix('.py').unlink()
+            old.unlink()
     return path
 
 

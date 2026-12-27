@@ -529,13 +529,16 @@ deepgym settle ./my_gym mine/off_by_one.diff --as wrong --by "Jane Doe" --why "i
   grade it.
 
 The file begins with who settled it, when and why (see [controls](#controls)), so whoever gets the
-environment gets that too. If an answer that is wrong or open came with
-[an input](#an-input-that-shows-the-mistake), that lies beside it and goes along. The line also holds a digest of the task as it was, and of each input
-of the answer that was seen. If the task changes, an answer that was settled as right or open is asked
-again, wherever QA runs, since the task may say now what it is. So is one that comes back with
+environment gets that too. That first line also holds a digest of the task as it was, and of each
+input of the answer that was seen. If the task changes, an answer that was settled as right or open is
+asked again, wherever QA runs, since the task may say now what it is. So is one that comes back with
 another input. One that was settled as wrong stays a control: QA fails if the verifier gives it full
 marks. If an answer that you settled as open prints the same on somebody else's input, the question
 is still asked, and the file beside the report says so.
+
+If an answer that is wrong or open came with [an input](#an-input-that-shows-the-mistake), that lies
+beside it and goes along.
+
 You can change your mind: the last word counts, and the earlier file goes. A control without that
 line settles nothing, as whoever wrote the environment can have written it. In a build the agent can
 settle nothing at all.

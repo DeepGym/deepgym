@@ -228,7 +228,7 @@ def test_claude_terminal_errors(subtype: str, reason: str) -> None:
 @pytest.mark.parametrize(
     'event,reason',
     [
-        ({'type': 'turn.failed', 'error': {'message': 'provider refused'}}, 'error'),
+        ({'type': 'turn.failed', 'error': {'message': 'provider refused'}}, 'setup_error'),
         ({'type': 'error', 'message': 'provider refused'}, None),
     ],
 )
@@ -288,6 +288,7 @@ def test_codex_error_scenario_fixtures(filename: str, reason: str) -> None:
 )
 def test_codex_provider_codes_ignore_loose_prose(code, reason: str) -> None:
     events = parser('openai')
+    assert events.consume(stream('codex')[3]) is None
     event = {
         'type': 'turn.failed',
         'error': {'message': 'HTTP 503 rate limit unauthorized', 'codexErrorInfo': code},
@@ -299,6 +300,7 @@ def test_codex_provider_codes_ignore_loose_prose(code, reason: str) -> None:
 @pytest.mark.parametrize('provider_failure', [True, False])
 def test_first_terminal_error_reason_survives_later_events(provider_failure: bool) -> None:
     events = parser('openai')
+    assert events.consume(stream('codex')[3]) is None
     reason = 'provider_error' if provider_failure else 'error'
     code = 'rateLimitExceeded' if provider_failure else 'sandboxError'
     assert (
@@ -601,6 +603,7 @@ class RecordingSession:
         consume: Callable[[dict[str, JsonValue]], str | None],
     ) -> CliExecution:
         self.requests.append(request)
+        first_action = not self.trajectory.steps
         events = []
         reason = None
         for event in stream(self.name):
@@ -619,6 +622,7 @@ class RecordingSession:
             exit_code=0,
             stop_reason=reason,
             cli_version=request.supported_version,
+            first_action=first_action,
         )
 
     def step(self, action: Action) -> None:

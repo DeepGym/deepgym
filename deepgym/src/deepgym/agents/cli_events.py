@@ -26,13 +26,15 @@ from deepgym.agents.base import (
 )
 from deepgym.agents.cli_failures import (
     CLAUDE_BILLING,
+    CLAUDE_FAILED_REQUESTS,
+    CODEX_CUT_REPLY,
     CallFailure,
     codex_error_reason,
     codex_status,
     failed_call,
 )
 from deepgym.agents.cli_usage import result_usage, token_usage
-from deepgym.agents.providers import same_model
+from deepgym.agents.providers import OUTPUT_BLOCKED, same_model
 from deepgym.json_reading import json_dict
 from deepgym.redaction import MARK
 from deepgym.traces.cli_turns import CODEX_NO_TURNS, CODEX_NOTICES
@@ -151,6 +153,7 @@ class CliEvents:
         self._answered = False  # the model's own output arrived in this run
         self._task_blocked = False  # the safety system blocked a call before any such output
         self._out_of_credit = False  # Claude Code said the account could not pay for a call
+        self._request_failed = False  # so Claude Code named a call in its last message
         self.stop_reason: TerminationReason | None = None
         self._seen: set[str] = set()
         self._messages: dict[str, Usage | None] = {}
@@ -215,7 +218,8 @@ class CliEvents:
         where a wrapper starts the CLI the line may be the agent's own, written into the CLI's
         output: the run ends as ``error``, scored, whatever the host relay saw. A Codex run
         that the provider's safety system blocked before any model output keeps its
-        ``provider_error`` only on the *first_action* too, and ends as ``error`` on a later one.
+        ``provider_error`` only on the *first_action* too, and so does a run whose first model
+        call failed otherwise its ``setup_error``: a later one ends as ``error``.
 
         Args:
             exit_code: Supervised process exit code.
@@ -229,6 +233,8 @@ class CliEvents:
         if reason == 'model_mismatch' and not (first_action and self._unprompted):
             reason = 'error'
         if reason == 'provider_error' and self._task_blocked and not first_action:
+            reason = 'error'
+        if reason == 'setup_error' and not first_action:
             reason = 'error'
         passthrough = ('turn_budget', 'time_budget', 'cost_budget', 'output_limit')
         decided = (
@@ -384,6 +390,7 @@ class CliEvents:
                     self._served(model)
             if message.get('model') != _SYNTHETIC_MODEL:  # the CLI words its own notices as one
                 self._answered = True
+            self._request_failed = event.get('error') in CLAUDE_FAILED_REQUESTS
             if event.get('error') == CLAUDE_BILLING:
                 self._out_of_credit = True
             if message.get('usage') is None:
@@ -416,6 +423,12 @@ class CliEvents:
             # under the call that started it, and the main thread goes on.
             if message.get('stop_reason') == 'refusal' and event.get('parent_tool_use_id') is None:
                 self._refused(event, _reply_paths(event))
+        elif kind == 'user':
+            # The CLI asks the model again after a reply that it could not use, such as a tool call
+            # that it could not parse, and prints nothing of that reply. After a refusal it does so
+            # too, but whose that is says _refused.
+            if event.get('isSynthetic') is True and not event.get('refusal_retry'):
+                self._answered = True
         elif kind == 'result':
             subtype = event.get('subtype')
             if subtype == 'error_max_turns':
@@ -427,7 +440,13 @@ class CliEvents:
             elif event.get('is_error') is True or subtype != 'success':
                 said = next((key for key in ('errors', 'result') if event.get(key)), None)
                 words = _Said('', event, ((said,),)) if said else str(subtype)
-                self._failed(words, event.get('api_error_status'))
+                status = event.get('api_error_status')
+                # An end with no HTTP status and no failed request is a reply's: one that was cut,
+                # say, of which the CLI prints nothing if all of it was thinking.
+                request = type(status) is int or self._request_failed
+                if not request or OUTPUT_BLOCKED in str(words):
+                    self._answered = True
+                self._failed(words, status)
             else:
                 self.completed = True
                 if isinstance(event.get('result'), str):
@@ -481,6 +500,8 @@ class CliEvents:
             if codex_error_reason(detail) == 'provider_error':
                 self._error, self._error_reason = words, 'provider_error'
             else:  # no code: the message is all there is
+                if CODEX_CUT_REPLY.match(str(words)):  # there was a reply, if only of thinking
+                    self._answered = True
                 self._failed(words, codex_status(str(words)))
 
     def _failed(self, words: _Error, status: JsonValue) -> None:

@@ -28,6 +28,7 @@ from deepgym.agents.base import (
 )
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
+    OUTPUT_BLOCKED,
     OWN_STOPS,
     SDK_RETRIES,
     AnthropicEffort,
@@ -41,6 +42,7 @@ from deepgym.agents.providers import (
     anthropic_thinking,
     api_error,
     broke_the_stream,
+    has_output,
     openai_blocked,
     openai_incomplete,
     openai_response,
@@ -110,6 +112,8 @@ def anthropic_reply(
     stop = response.get('stop_reason')
     if incomplete := anthropic_incomplete(response):
         reason, error = incomplete
+        if reason == 'error' and not has_output(response):
+            reason = 'setup_error'
     else:
         reason = anthropic_stop(stop)
         if reason == 'token_limit':  # the reply's own stop, by the name a single reply gives it
@@ -199,8 +203,10 @@ def unanswered_result(reply: Reply) -> RunResult:
 
 
 def _unanswered(exc: Exception, error: str) -> Reply:
-    """A request that got no reply: the provider's or network's failure, else a bad request."""
-    reason: TerminationReason = 'provider_error' if provider_failed(exc) else 'setup_error'
+    """A request that got no reply: the provider's or network's failure, else a bad request,
+    unless the provider's filter held the reply back."""
+    ours: TerminationReason = 'error' if OUTPUT_BLOCKED in error else 'setup_error'
+    reason: TerminationReason = 'provider_error' if provider_failed(exc) else ours
     if openai_blocked(exc):
         reason, error = safety_block(error, answered=False)
     return Reply(response={}, text='', stop_reason=None, termination=reason, error=error)
@@ -226,7 +232,8 @@ def _cut(
             'detail': str(failure),
             'provider': broke_the_stream(failure),
         }
-    reason: TerminationReason = 'provider_error' if details['provider'] else 'error'
+    own: TerminationReason = 'error' if answered else 'setup_error'
+    reason: TerminationReason = 'provider_error' if details['provider'] else own
     error = details['reason']
     if openai_blocked(failure):
         why = f'Response stream failed: {api_error(failure)}'

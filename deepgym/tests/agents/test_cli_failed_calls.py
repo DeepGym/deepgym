@@ -30,8 +30,8 @@ from tests.agents.test_cli import parser, stream
         ('unexpected status 408 Request Timeout: Timed out', None, 'setup_error'),
         ('unexpected status 422 Unprocessable Entity: Unknown parameter', 'error', 'setup_error'),
         ('unexpected status 413 Payload Too Large: Input too long', 'agent_message', 'error'),
-        ('The tool printed: unexpected status 503 Service Unavailable', None, 'error'),
-        ('unexpected status 5030 Odd', None, 'error'),
+        ('The tool printed: unexpected status 503 Service Unavailable', 'reasoning', 'error'),
+        ('unexpected status 5030 Odd', 'reasoning', 'error'),
     ],
 )
 def test_codex_failed_call_is_classified_by_the_status_it_prints(
@@ -43,7 +43,7 @@ def test_codex_failed_call_is_classified_by_the_status_it_prints(
         item = {'id': 'item_0', 'type': before, 'text': 'working', 'message': 'Falling back'}
         assert events.consume({'type': 'item.completed', 'item': item}) is None
     assert events.consume({'type': 'turn.failed', 'error': {'message': message}}) == reason
-    assert events.finish(1, None) == reason
+    assert events.finish(1, None, first_action=True) == reason
 
 
 @pytest.mark.parametrize(
@@ -56,9 +56,9 @@ def test_codex_failed_call_is_classified_by_the_status_it_prints(
         (400, False, 'setup_error'),
         (404, False, 'setup_error'),
         (400, True, 'error'),
-        (None, False, 'error'),
-        ('429', False, 'error'),
-        (True, False, 'error'),
+        (None, True, 'error'),
+        ('429', True, 'error'),
+        (True, True, 'error'),
     ],
 )
 def test_claude_failed_call_is_classified_by_its_http_status(
@@ -69,7 +69,7 @@ def test_claude_failed_call_is_classified_by_its_http_status(
         assert events.consume(stream('claude')[1]) is None
     failed = {'type': 'result', 'subtype': 'success', 'is_error': True, 'result': 'API Error'}
     assert events.consume({**failed, 'api_error_status': status}) == reason
-    assert events.finish(1, None) == reason
+    assert events.finish(1, None, first_action=True) == reason
 
 
 # What Codex 0.173.0 printed as the message of the failed turn when a stand-in for the
@@ -188,7 +188,7 @@ def test_codex_400_before_the_first_output_is_a_setup_error() -> None:
     events = parser('openai')
     failed = {'type': 'turn.failed', 'error': {'message': CODEX_PLAIN_400}}
     assert events.consume(failed) == 'setup_error'
-    assert events.finish(1, None) == 'setup_error'
+    assert events.finish(1, None, first_action=True) == 'setup_error'
 
 
 @pytest.mark.parametrize('message', CODEX_SAFETY_BLOCKS)
@@ -236,7 +236,7 @@ def test_cli_and_api_agents_differ_only_on_a_408_and_a_409() -> None:
     assert cli_says_provider(402) and not cli_says_provider(408)
 
 
-def api_error(text: str, status: int, category: str) -> list[dict[str, JsonValue]]:
+def api_error(text: str, status: int | None, category: str | None) -> list[dict[str, JsonValue]]:
     """The two events Claude Code 2.1.334 ends a run with when a model call failed: the
     message it writes itself, with its category of the failure, then the result."""
     message = {
@@ -314,4 +314,4 @@ def test_claude_400_that_names_no_account_refusal_keeps_its_reason(
     said, failed = api_error(text, 400, category)
     assert events.consume(said) is None
     assert events.consume(failed) == reason
-    assert events.finish(1, None) == reason
+    assert events.finish(1, None, first_action=True) == reason

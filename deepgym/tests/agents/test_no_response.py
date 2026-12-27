@@ -124,7 +124,8 @@ CUT = {'status': 'incomplete', 'incomplete_details': {'reason': 'max_output_toke
 def test_an_agent_cannot_go_on_from_a_response_without_its_parts(
     answer: dict, lacks: str, kind: str, later: bool, app: App, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Some servers with an API like OpenAI's report no usage, for one."""
+    """Some servers with an API like OpenAI's report no usage, for one. The record shows what came,
+    so a person can see what the server left out."""
 
     def respond(httpx, index):
         if later and index == 0:
@@ -137,6 +138,9 @@ def test_an_agent_cannot_go_on_from_a_response_without_its_parts(
 
     assert (result.termination_reason, judged) == ('provider_error', False)
     assert result.error == f'OpenAI NoResponseError: the response lacks its {lacks}'
+    replies = [said.content for said in result.messages if said.role == 'assistant']
+    assert len(replies) == 1 + later and '"status":"completed"' in replies[-1]
+    assert ('Done.' in replies[-1]) == ('output' in answer)
 
 
 def test_a_reply_cut_at_its_limit_stays_the_policys_without_a_usage(

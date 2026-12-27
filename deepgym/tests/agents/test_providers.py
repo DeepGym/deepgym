@@ -21,7 +21,7 @@ from deepgym.agents.providers import (
 )
 from deepgym.core import DeepGym
 from deepgym.exceptions import DeepGymError
-from deepgym.models import Environment, Observation
+from deepgym.models import Environment, Observation, Trajectory
 from deepgym.rl_exploit_discovery import RLExploitDiscovery
 from deepgym.rubric import anthropic_judge
 from tests.sdk_stubs import FAKE_KEY, anthropic_sse, transport
@@ -31,10 +31,11 @@ WORKSPACE = 'wrkspc_test'
 ENV = Environment(task='Add numbers.', verifier_code='return 0.0\n')
 SEEN = Observation(content='', step=0, screenshot='aW1hZ2U=')
 UNLIMITED = Budget(max_turns=None, max_seconds=None)
-TOOL_SESSION = types.SimpleNamespace(
-    tools=[types.SimpleNamespace(name='app', description='The app.', input_schema={})]
+SESSION = types.SimpleNamespace(
+    trajectory=Trajectory(),
+    tools=[types.SimpleNamespace(name='app', description='The app.', input_schema={})],
 )
-"""A session as far as an API tool agent reads it before it makes its client."""
+"""A session as far as an API agent reads it before it makes its client."""
 
 
 def _sent_headers(monkeypatch: pytest.MonkeyPatch, workspace: str | None):
@@ -146,11 +147,11 @@ def exploit_discovery():
         ),
         pytest.param(lambda: anthropic_reply('m', 'Write solve().'), id='completion'),
         pytest.param(
-            lambda: AnthropicToolAgent('m').run(TOOL_SESSION, SEEN, task='T', budget=UNLIMITED),
+            lambda: AnthropicToolAgent('m').run(SESSION, SEEN, task='T', budget=UNLIMITED),
             id='tool_agent',
         ),
         pytest.param(
-            lambda: AnthropicComputerAgent('m').run(None, SEEN, task='T', budget=UNLIMITED),
+            lambda: AnthropicComputerAgent('m').run(SESSION, SEEN, task='T', budget=UNLIMITED),
             id='computer_agent',
         ),
     ],

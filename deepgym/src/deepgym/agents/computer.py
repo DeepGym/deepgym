@@ -42,6 +42,7 @@ from deepgym.agents.providers import (
     anthropic_stop,
     anthropic_thinking,
     api_error,
+    check_parts,
     openai_failed,
     openai_incomplete,
     openai_message,
@@ -145,6 +146,7 @@ class AnthropicComputerAgent:
                 if incomplete := anthropic_incomplete(response):
                     reason, error = incomplete
                     return episode.result(reason, error=error)
+                episode.answered = True
                 account(tracker, response.get('usage'), self.prices, 'anthropic')
                 if tracker.cut_at_output_limit(response.get('stop_reason')):
                     return episode.result('output_limit', error='Provider cut off this response')
@@ -271,7 +273,6 @@ class OpenAIComputerAgent:
             }
         ]
         previous: str | None = None
-        answered = bool(session.trajectory.steps)  # a step before this run counts as a reply
         client = openai.OpenAI(max_retries=SDK_RETRIES)
         try:
             while True:
@@ -291,19 +292,20 @@ class OpenAIComputerAgent:
                 )
                 tracker.served_models.append(response.get('model'))
                 episode.say('assistant', response)
-                incomplete = openai_incomplete(response, answered=answered)
+                check_parts(response)
+                incomplete = openai_incomplete(response, answered=episode.answered)
                 if incomplete and incomplete[0] not in OWN_STOPS:
                     # The provider's failure or block whatever else the response holds, which
                     # may be no usage at all: classified before accounting can fail on that.
                     unresolved_usage(tracker, response.get('usage'), 'openai')
                     return episode.result(incomplete[0], error=incomplete[1])
+                episode.answered = True
                 account(tracker, response.get('usage'), self.prices, 'openai')
                 if tracker.cut_at_output_limit(
                     (response.get('incomplete_details') or {}).get('reason')
                 ):
                     return episode.result('output_limit', error='Provider cut off this response')
-                previous, answered = response['id'], True
-                output = response['output']
+                previous, output = response['id'], response['output']
                 parts = [
                     part
                     for item in output
@@ -375,7 +377,7 @@ class OpenAIComputerAgent:
         except (openai.APIError, NoResponseError) as exc:
             tracker.add_usage(None, Cost(provenance='OpenAI failed request; billing unknown'))
             reason, error = openai_failed(
-                exc, tracker, summary=self.reasoning_summary, answered=answered
+                exc, tracker, summary=self.reasoning_summary, answered=episode.answered
             )
             return episode.result(reason, error=error)
         except (ValueError, KeyError, TypeError) as exc:

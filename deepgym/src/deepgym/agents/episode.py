@@ -13,6 +13,7 @@ from deepgym.agents.base import (
     TerminationReason,
     apply_action,
 )
+from deepgym.agents.providers import OUTPUT_BLOCKED, has_output
 from deepgym.models import Action, Observation
 from deepgym.redaction import redactor
 from deepgym.session import Session
@@ -44,9 +45,17 @@ class Episode:
             TraceMessage(role='user', content=prompt),
         ]
         self._sent = 0
+        self.answered = bool(session.trajectory.steps)
+        """Whether the model has answered, if only in part, or the session had steps before this
+        run. The loop sets it for a whole reply, :meth:`say` for anything that the model said."""
 
     def say(self, role: Literal['user', 'assistant', 'tool'], content: str | Mapping) -> None:
-        """Record a message: text as it is, a provider payload as its full JSON."""
+        """Record a message: text as it is, a provider payload as its full JSON.
+
+        Output of the model's counts as its answer before it is recorded, as that can fail: on half
+        a surrogate pair, for one."""
+        if role == 'assistant' and isinstance(content, Mapping):
+            self.answered |= has_output(content)
         text = content if isinstance(content, str) else json_text(content)
         self.messages.append(TraceMessage(role=role, content=text))
 
@@ -85,12 +94,17 @@ class Episode:
     ) -> AgentResult:
         """Snapshot accounting, the trajectory and every message, without grading.
 
+        An ``error`` before the model has :attr:`answered` is a ``setup_error``: nothing the
+        policy did can be behind it (a bad model name, a prompt the provider turned down).
+
         The session gets *final_text* whole, for the final verifier (see
         :meth:`BudgetTracker.result`). The result shows every message, ``final_text`` and
         ``error`` redacted as one trace event (see
         :func:`~deepgym.traces.redacted.redacted_event`), so a value found in any of them
         is hidden in all of them.
         """
+        if reason == 'error' and not (self.answered or OUTPUT_BLOCKED in str(error)):
+            reason = 'setup_error'
         self.record_unattached()
         result = self.tracker.result(self.session, reason, final_text, error)
         shown = {'messages': self.messages, 'final_text': final_text, 'error': error}

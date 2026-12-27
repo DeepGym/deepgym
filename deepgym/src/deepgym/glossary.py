@@ -60,9 +60,9 @@ NO_VERDICT_REASONS: dict[str, str] = {
         'output) the task. So the episode was not graded.'
     ),
     'setup_error': (
-        "The model never started: the agent's CLI was missing or refused to run, or the "
-        'provider turned the request down as it was set up (a bad model name or header), so '
-        'there was nothing to grade.'
+        "The model never started: the agent's CLI was missing or refused to run, or the first "
+        'request to the model failed (for a bad model name or header, for example), so there '
+        'was nothing to grade.'
     ),
     'model_mismatch': (
         'Another model than the one requested answered, so the verifier never ran and the '
@@ -169,8 +169,8 @@ TERMINATION_WORDS: dict[TerminationReason, str] = {
         'turned down the account or (before any model output) the task, so the agent stopped.'
     ),
     'setup_error': (
-        "The model never started: the agent's CLI was missing or refused to run, or the "
-        'provider turned the request down as it was set up (a bad model name or header).'
+        "The model never started: the agent's CLI was missing or refused to run, or the first "
+        'request to the model failed (for a bad model name or header, for example).'
     ),
     'output_limit': (
         'The run was cut short at an output limit: the reply of an agent that asks the model '

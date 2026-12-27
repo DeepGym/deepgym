@@ -25,7 +25,8 @@ such as a gateway's page or a response without its token usage), when the provid
 down the account (its key, its credit, a spend limit), or when it refused the task before
 any model output of a Claude Code run,
 `setup_error` when the harness never started the model (its CLI failed its version check, on
-the agent's first action: see [CLI isolation](#cli-isolation-and-its-exposure)) and
+the agent's first action: see [CLI isolation](#cli-isolation-and-its-exposure)) or its first
+model call failed in any other way (see below), and
 `model_mismatch` when a CLI agent's reply came from another model than the one requested
 and nothing the policy did can be behind that (see
 [Which model answered](#which-model-answered)). The
@@ -56,8 +57,8 @@ Claude Code in `api_error_status` of its result, Codex in the message of `turn.f
 403, 429 or 5xx is a `provider_error` at any point, the same statuses an API agent's
 failed call gets no verdict for (`deepgym.exceptions.is_provider_fault_status`), unless
 the error's code names a safety block. An API agent's call that ended in a 408 or 409 gets
-none either, since both SDKs send such a call again, as after a rate limit. With a CLI,
-any other status before the model's first output, such as the 400 for a bad header, is a
+none either, since both SDKs send such a call again, as after a rate limit. Any
+other status before the model's first output, such as the 400 for a bad header, is a
 `setup_error`; after it the run is scored, because the conversation the policy built may
 be what the provider turned down. The one exception
 is a request OpenAI's safety system blocked, with one of the three codes below. Codex
@@ -82,10 +83,10 @@ rate limit the provider sends as a 503 or inside a stream (`rate limit exceeded:
 server error inside a stream (`stream disconnected before completion: An error occurred
 while processing your request. ...`), and an HTTP 400, which comes out as the provider's
 error body and nothing else. A model the provider does not know comes out as the
-provider's own message with no status, so a Codex run with a wrong model name is still
-scored. Claude Code gives no status for an HTTP 200 that holds none of the provider's
+provider's own message with no status. Claude Code gives no status for an HTTP 200 that holds none of the provider's
 answers, such as a gateway's page. It says `API Error: API returned an empty or malformed
-response (HTTP 200) ...`, and the run ends as `provider_error`.
+response (HTTP 200) ...`. DeepGym chose to read that as it reads a 5xx, so the run ends as
+`provider_error`.
 
 One refusal is never the policy's, whatever its status and whenever it comes: the provider
 turned the account down, because it is out of credit or over a spend limit. Such a call
@@ -99,9 +100,25 @@ plan and billing details.`, `Your API project has reached its spend limit.`) and
 ChatGPT plan that is used up, out of credits or at its spend cap (`You’ve hit your usage
 limit. ...`). For an HTTP 400 it prints the provider's error body, whose `type` or `code`
 names the refusal (`insufficient_quota`, `billing_hard_limit_reached`, a spend limit code).
-Any other failure the CLI reports with no status, a dropped stream for one, is still scored,
-and so is a gateway's spend limit in the gateway's own words, which Codex prints without
-its code.
+Any other failure that a CLI reports with no status after the model's first output, a dropped
+stream for one, is still scored, and so is a gateway's spend limit in the gateway's own words,
+which Codex prints without its code.
+
+What happens before the model has said or done anything is never the policy's. So a model
+call that fails before that gives no verdict, whatever the reason: a wrong model name, a
+request the provider turned down, a stream that broke off. If none of the reasons above
+names it, the run ends as `setup_error`. This holds for every agent and for a single-turn
+reply. The model's first output is any reasoning, message or action, and an earlier step in
+the session counts as one, too. Two cases are easy to mix up:
+
+- A prompt that is longer than the model's context gives no verdict, because the gym asks for
+  more than the model can read.
+- A first reply that is all thinking and runs into its output limit is graded, because that
+  end is the model's own, even if the CLI shows nothing of the reply.
+
+The second also goes for a reply that fills the model's context window, that a content filter
+cuts or holds back, or that the CLI can't use, such as a tool call it can't parse. A CLI that
+stops without a word about a failed request is graded, too.
 
 One provider stop depends on what came before it. OpenAI's safety system can block a
 request of `OpenAIToolAgent` or `OpenAIComputerAgent` for three reasons: cybersecurity

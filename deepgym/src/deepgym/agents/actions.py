@@ -37,8 +37,9 @@ def _key(value: str) -> str:
 def _integer(value: object, label: str) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f'{label} must be an integer')
-    if not math.isfinite(value) or int(value) != value:
-        raise ValueError(f'{label} must be a finite integer')
+    # A recorded action's numbers have 64 bits (deepgym.traces.parquet). NaN is not in range.
+    if not -(2**63) <= value < 2**63 or int(value) != value:
+        raise ValueError(f'{label} must be an integer of at most 64 bits')
     return int(value)
 
 
@@ -67,6 +68,8 @@ def anthropic_actions(name: str, data: Mapping[str, Any]) -> list[Action]:
     Raises:
         ValueError: For unsupported operations, modifiers, or malformed arguments.
     """
+    if not isinstance(data, Mapping):  # the model writes this JSON, which can be any value
+        raise ValueError('the input must be a JSON object')
     if name == 'computer':
         name = str(data.get('action', ''))
     pointer = {
@@ -119,7 +122,7 @@ def anthropic_actions(name: str, data: Mapping[str, Any]) -> list[Action]:
         seconds = data.get('duration', 1)
         if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
             raise ValueError('wait duration must be numeric')
-        if not math.isfinite(seconds) or not 0 < seconds <= 60:
+        if not 0 < seconds <= 60:  # nor is NaN between them
             raise ValueError('wait duration must be between 0 and 60 seconds')
         return [Action(action_type='wait', amount=math.ceil(seconds))]
     raise ValueError(f'Anthropic computer action {name!r} is unsupported by Session')

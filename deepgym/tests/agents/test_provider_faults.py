@@ -10,7 +10,12 @@ from __future__ import annotations
 
 import pytest
 
-from deepgym.agents import AnthropicComputerAgent, OpenAIComputerAgent, OpenAIToolAgent
+from deepgym.agents import (
+    AnthropicComputerAgent,
+    AnthropicToolAgent,
+    OpenAIComputerAgent,
+    OpenAIToolAgent,
+)
 from deepgym.agents.base import AgentResult, Budget, provider_failed
 from deepgym.agents.completion import openai_reply, unanswered_result
 from tests.agents.test_api import _install, response, use
@@ -110,9 +115,10 @@ def test_an_overloaded_model_inside_a_stream_is_no_verdict(monkeypatch: pytest.M
 
 def _run(kind: str, app: App) -> tuple[AgentResult, bool]:
     """Run the agent of *kind*; return its result and whether its session got a verdict."""
-    if kind == 'openai tool':
+    tool_agents = {'openai tool': OpenAIToolAgent, 'anthropic tool': AnthropicToolAgent}
+    if tool_agent := tool_agents.get(kind):
         with app_session(app.url) as session:
-            agent = OpenAIToolAgent('test')
+            agent = tool_agent('test')
             result = agent.run(session, session.start(), task='Triage', budget=Budget())
             return result, session.score().error_type not in ('provider_error', 'setup_error')
     computer = FakeSession()

@@ -30,6 +30,20 @@ CallFailure = Literal['error', 'provider_error', 'setup_error', 'safety_check']
 # the message it writes itself about the failed call. The result that follows has the HTTP
 # status and the provider's error type, which are those of any other bad request.
 CLAUDE_BILLING = 'billing_error'
+# All its names there for a request that failed. The other two, `max_output_tokens` and `unknown`,
+# can also stand for the end of a reply.
+CLAUDE_FAILED_REQUESTS = (
+    CLAUDE_BILLING,
+    'account_on_hold',
+    'authentication_failed',
+    'cloud_credential_error',
+    'invalid_request',
+    'model_not_found',
+    'oauth_org_not_allowed',
+    'overloaded',
+    'rate_limit',
+    'server_error',
+)
 
 _PROVIDER_CODES = frozenset(
     {
@@ -105,6 +119,11 @@ _SAFETY_BLOCKS = (
     'This request was blocked due to a misalignment policy violation.',
 )
 
+# Codex's words for a reply that ran into its output limit or a content filter.
+CODEX_CUT_REPLY = re.compile(
+    r'(?:stream disconnected before completion: )?Incomplete response returned, reason: '
+)
+
 
 def codex_error_reason(detail: dict[str, JsonValue]) -> Literal['error', 'provider_error']:
     """Classify the explicit provider codes; a message alone says nothing here."""
@@ -146,10 +165,10 @@ def failed_call(
     scored as it stands (``safety_check``) once the model's first output arrived
     (*answered*); before it the task itself set the block off, so it gets no verdict on the
     agent's first action (see :meth:`~deepgym.agents.cli_events.CliEvents.finish`) and
-    its error starts with :data:`~deepgym.agents.base.TASK_TRIGGERS_SAFETY`. Another
-    status before the model's first output is a request the provider turned down as it
-    was set up (a bad model name or header); after it, the conversation the policy built
-    may be the reason.
+    its error starts with :data:`~deepgym.agents.base.TASK_TRIGGERS_SAFETY`. Any other
+    failure before the model's first output is none of its doing (a bad model name or
+    header, a stream that broke off). After it, the conversation the policy built may be
+    the reason, or what it ran.
     """
     if out_of_credit or _provider_status(status) or _account_refused(message):
         return 'provider_error', message
@@ -157,7 +176,7 @@ def failed_call(
         return 'provider_error', message
     if message.startswith(_SAFETY_BLOCKS):
         return safety_block(message, answered=answered)
-    return ('setup_error' if type(status) is int and not answered else 'error'), message
+    return ('error' if answered else 'setup_error'), message
 
 
 def _provider_status(status: JsonValue) -> bool:

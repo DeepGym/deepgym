@@ -15,6 +15,8 @@ from deepgym.session import StepResult
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, TracedSession, load_trace
 from tests.sdk_stubs import BLOCK_CODES, transport
 
+HUGE = 10**400  # more than a float can hold
+
 
 @pytest.mark.parametrize(
     'name,data,kind',
@@ -54,6 +56,16 @@ def test_anthropic_mapping(name, data, kind):
         ('key', {'text': 'ctrl++a'}),
         ('wait', {'duration': float('nan')}),
         ('unknown', {}),
+        ('left_click', [1, 2]),
+        ('computer', 5),
+        ('screenshot', 'now'),
+        ('left_click', {'coordinate': [HUGE, 2]}),
+        ('left_click', {'coordinate': [2**63, 2]}),
+        ('left_click', {'coordinate': [float('nan'), 2]}),
+        ('scroll', {'coordinate': [1, 2], 'scroll_direction': 'down', 'scroll_amount': HUGE}),
+        ('key', {'text': 'a', 'repeat': HUGE}),
+        ('wait', {'duration': HUGE}),
+        ('wait', {'duration': float('inf')}),
     ],
 )
 def test_anthropic_rejects_without_changing_meaning(name, data):
@@ -90,6 +102,8 @@ def test_openai_mapping(data, kind):
         {'type': 'drag', 'path': [{'x': 1, 'y': 2}] * 3},
         {'type': 'keypress', 'keys': []},
         {'type': 'unknown'},
+        {'type': 'click', 'x': 1, 'y': HUGE},
+        {'type': 'scroll', 'x': 1, 'y': 2, 'scroll_y': -HUGE},
     ],
 )
 def test_openai_rejects_unsupported(data):
@@ -601,7 +615,7 @@ def test_api_failure_cost_unknown_and_no_retry(sdk):
     result = AnthropicComputerAgent('test').run(
         session, session.observation, task='Task', budget=Budget()
     )
-    assert result.termination_reason == 'error'
+    assert result.termination_reason == 'setup_error'
     assert result.cost.usd is None
     assert 'secret' not in result.error
     assert len(client.requests) == 1
@@ -1107,6 +1121,23 @@ DELTA = {
     'delta': {'stop_reason': 'tool_use'},
     'usage': {'output_tokens': 5},
 }
+
+
+@pytest.mark.parametrize('written', [5, 'abc', [1, 2], True])
+def test_anthropic_input_that_is_no_object_is_rejected_and_the_run_goes_on(sdk, written):
+    """The model writes the JSON of its input: a crash would have spared the run its grade."""
+    call = {'type': 'tool_use', 'id': 'call-1', 'name': 'left_click', 'input': written}
+    done = {'type': 'text', 'text': 'Done.'}
+    client = sdk('anthropic', [anthropic_response([call]), anthropic_response([done])])
+    session = FakeSession()
+
+    result = AnthropicComputerAgent('test').run(
+        session, session.observation, task='Task', budget=Budget()
+    )
+
+    assert (result.termination_reason, session.abandoned) == ('completed', [])
+    said = client.requests[1]['messages'][2]['content'][0]
+    assert said['is_error'] and 'must be a JSON object' in said['content']
 
 
 @pytest.mark.parametrize('failure', ['eof', 'disconnect', 'eof_after_delta', 'empty'])

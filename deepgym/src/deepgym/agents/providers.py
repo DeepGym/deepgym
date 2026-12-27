@@ -12,7 +12,7 @@ import contextlib
 import json
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
@@ -205,9 +205,7 @@ def openai_message(
     """Return the whole response OpenAI gives to *request* (see :func:`openai_response`).
 
     Raises:
-        NoResponseError: Something else came back, under an HTTP 200, or a completed response
-            without its id, output or token usage. The model writes none of them, and an agent
-            can't go on without.
+        NoResponseError: Something else came back, under an HTTP 200.
     """
     try:
         answer = openai_response(client, effort, **request)
@@ -215,13 +213,20 @@ def openai_message(
         raise NoResponseError from exc
     if not hasattr(answer, 'model_dump'):  # the SDK hands on a page as its text, for one
         raise NoResponseError
-    response = answer.model_dump(exclude_none=True)
+    return answer.model_dump(exclude_none=True)
+
+
+def check_parts(response: dict[str, Any]) -> None:
+    """Check that a completed OpenAI *response* has what an agent can't go on without.
+
+    Raises:
+        NoResponseError: It lacks its id, output or token usage. The model writes none of them.
+    """
     lacks = [part for part in ('id', 'output') if part not in response]
     if response_usage(response, 'openai') is None:
         lacks.append('usage')
     if lacks and response.get('status') == 'completed':
         raise NoResponseError(f'the response lacks its {" and ".join(lacks)}')
-    return response
 
 
 def broke_the_stream(failure: Exception) -> bool:
@@ -341,6 +346,17 @@ def anthropic_incomplete(message: dict[str, Any]) -> tuple[TerminationReason, st
         return None
     details = message['incomplete_details']
     return 'provider_error' if details['provider'] else 'error', details['reason']
+
+
+OUTPUT_BLOCKED = 'Output blocked by content filtering policy'
+"""Anthropic's words for output of the model's that its content filter held back. They come as the
+error of any bad request, in a stream or as an HTTP 400."""
+
+
+def has_output(response: Mapping[str, Any]) -> bool:
+    """Whether *response*, whole or not, holds output of the model's, or its filter held it back."""
+    held_back = OUTPUT_BLOCKED in str(response.get('incomplete_details'))
+    return held_back or bool(response.get('content') or response.get('output'))
 
 
 def stream_cut(response: dict[str, Any]) -> bool:

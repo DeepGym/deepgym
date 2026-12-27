@@ -9,8 +9,16 @@ from deepgym.agents import OpenAIToolAgent
 from deepgym.agents.base import AgentResult, Budget
 from deepgym.agents.computer import OpenAIComputerAgent
 from deepgym.agents.providers import OpenAIMaximum, openai_response
-from tests.agents.test_api import _install, function_call, message, openai, response, started
-from tests.agents.test_computer import FakeSession
+from tests.agents.test_api import (
+    GET_BUG,
+    _install,
+    function_call,
+    message,
+    openai,
+    response,
+    started,
+)
+from tests.agents.test_computer import CLICK, FakeSession
 from tests.http_app import App
 
 UNVERIFIED = {
@@ -79,8 +87,12 @@ def test_the_summary_is_kept_in_the_trace_messages(
 def test_a_refused_summary_is_no_verdict_and_only_when_one_was_asked_for(
     kind: str, summary: bool, ending: str, app: App, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _install(monkeypatch, 'openai', lambda httpx, _: httpx.Response(400, json=UNVERIFIED))
+    first = response(function_call('tracker', GET_BUG) if kind == 'tool' else CLICK)
 
+    def respond(httpx, index):  # behind a reply, as the first request says nothing of the policy
+        return httpx.Response(400, json=UNVERIFIED) if index else httpx.Response(200, json=first)
+
+    _install(monkeypatch, 'openai', respond)
     result, abandoned = _run(kind, app, summary)
 
     # Asked for, the refusal is the harness's setting: no verdict, never a scored error.

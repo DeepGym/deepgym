@@ -48,9 +48,7 @@ def test_desktop_uses_the_session_users_and_provider_lifecycle(
     desktop: Desktop,
 ) -> None:
     dg, fake, created = desktop
-    fake.answers.extend(
-        [_LOCK, _START, _CAPTURE, ('DEEPGYM_DEADLINE', '{"score":1,"passed":true}')]
-    )
+    fake.answers.extend([_LOCK, _START, _CAPTURE, ('DEEPGYM_LIMIT', '{"score":1,"passed":true}')])
     env = MultiTurnEnvironment(
         task='t', desktop=True, setup_script='setup_app', final_verifier_code='print(1)'
     )
@@ -71,7 +69,7 @@ def test_desktop_uses_the_session_users_and_provider_lifecycle(
             'setup_app',
             _CAPTURE[0],
             'use_app',
-            'DEEPGYM_DEADLINE',
+            'DEEPGYM_LIMIT',
         )
     )
     assert fake.commands.index(seal) < fake.commands.index(prepare) < fake.commands.index(start)

@@ -132,7 +132,7 @@ def test_exported_multi_turn_scripts_are_valid_bash_and_grade_the_work_directory
     test_sh = (folder / 'tests' / 'test.sh').read_text()
     # The verifier runs in the folder it grades, with no solution argument, and counts
     # reading that folder as consulting the agent's work.
-    judge = 'cd /app && DEEPGYM_DEADLINE=$(( $(date +%s) + 30 )) exec python3 /opt/deepgym/judge/'
+    judge = 'cd /app && DEEPGYM_LIMIT=30 exec python3 /opt/deepgym/judge/'
     assert f"{judge}verifier.py' > /opt/deepgym/verdict.out" in test_sh
     assert ' DEEPGYM_POLICY_DIR=/app ' in test_sh
     assert 'setpriv' in test_sh and '--reuid=dgsolver' in test_sh

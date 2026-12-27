@@ -296,7 +296,7 @@ def _daytona(
     uploads: list[str] = []
 
     def exec_(command: str, *, env: dict | None = None, timeout: int, **_: object) -> object:
-        if 'DEEPGYM_DEADLINE' in command:
+        if 'DEEPGYM_LIMIT' in command:
             return verify(command, env or {}, timeout)
         as_root = root or command.startswith('/usr/bin/sudo -n -E ')
         if 'useradd' in command:  # the judge's setup: its uid, the solver's ids, python, netns

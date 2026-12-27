@@ -56,6 +56,7 @@ from deepgym.sandboxes.cli import DEFAULT_IMAGE
 from deepgym.sandboxes.daytona import cleanup_sandbox, snapshot_digest, sweep_labelled
 from deepgym.sandboxes.docker import DockerContainer
 from deepgym.session import _SEALED_PATH_CHECK, SandboxBackend, Session, VerifierUploadError
+from deepgym.verifier_template import guard_crashes, prepare_verifier
 from tests.docker_cli import exec_answering
 
 # Fake sandboxes pass session setup's check that only root can change TRUSTED_PATH.
@@ -716,7 +717,7 @@ def test_judge_trusts_a_provider_that_blocks_the_network() -> None:
         network_blocked=True,
         answers=[
             ('useradd', '0 999 987 /usr/bin/python3 0'),
-            ('DEEPGYM_DEADLINE', '{"score": 1.0, "passed": true}'),
+            ('DEEPGYM_LIMIT', '{"score": 1.0, "passed": true}'),
         ],
     )
     assert run_judge_in_sandbox(box, _JOB).verifier_result.score == 1.0
@@ -1232,7 +1233,7 @@ def test_judge_refuses_to_run_as_the_solver(use_async: bool) -> None:
 
         class Process:
             async def exec(self, command: str, **kwargs: object) -> object:
-                assert 'DEEPGYM_DEADLINE' not in command, 'the verifier must not run'
+                assert 'DEEPGYM_LIMIT' not in command, 'the verifier must not run'
                 return types.SimpleNamespace(exit_code=0, result=as_solver)
 
         client = AsyncDeepGym(mode='local')
@@ -1244,21 +1245,27 @@ def test_judge_refuses_to_run_as_the_solver(use_async: bool) -> None:
     with pytest.raises(SandboxError, match='same user'):
         run()
     if not use_async:
-        assert not any('DEEPGYM_DEADLINE' in command for command in box.commands)
+        assert not any('DEEPGYM_LIMIT' in command for command in box.commands)
+
+
+def _moved_in(job: JudgeJob, folder: Path) -> Path:
+    """The files of *job* below *folder*, as root moves them into a sandbox under umask 0077."""
+    root = folder / 'deepgym'
+    for name, mode in {'judge': 0o700, 'runtime': 0o755, 'solution': 0o755, 'tmp': 0o711}.items():
+        (root / name).mkdir(parents=True)
+        (root / name).chmod(mode)
+    for content, path in sandbox_uploads(job):
+        target = Path(path.replace(SANDBOX_ROOT, str(root)))
+        target.write_bytes(content)
+        target.chmod(0o600)
+    return root
 
 
 def test_solver_can_read_its_solution_and_runtime_under_a_strict_umask(tmp_path: Path) -> None:
     """A sudoer image with ``Defaults umask=0077`` leaves every file root moves into place
     0600, root's alone: the solver couldn't start its solution or the runtime, and an honest
     answer judged on its output would score 0. The judge's own files stay private."""
-    root = tmp_path / 'deepgym'
-    for name, mode in {'judge': 0o700, 'runtime': 0o755, 'solution': 0o755, 'tmp': 0o711}.items():
-        (root / name).mkdir(parents=True)
-        (root / name).chmod(mode)
-    for content, path in sandbox_uploads(_JOB):  # as root moved them in under umask 0077
-        target = Path(path.replace(SANDBOX_ROOT, str(root)))
-        target.write_bytes(content)
-        target.chmod(0o600)
+    root = _moved_in(_JOB, tmp_path)
     # The judge command as root runs it (true stands in for the verifier's Python).
     command, _ = sandbox_judge(_JOB, '0 999 987 /usr/bin/true 1')
     script = f'umask 077; {command.replace(SANDBOX_ROOT, str(root))}'
@@ -1271,12 +1278,49 @@ def test_solver_can_read_its_solution_and_runtime_under_a_strict_umask(tmp_path:
     assert (mode(root / 'judge'), mode(root / 'judge' / 'verifier.py')) == (0o700, 0o600)
 
 
+_SAYS_WHAT_IT_HAS = """import os, time
+print(float(os.environ['DEEPGYM_DEADLINE']) - time.time())
+"""
+
+
+def _has(command: str) -> float:
+    """What the verifier that *command* starts has of its limit. It starts at the end of a second,
+    and the provider passes on none of the variables that it is given."""
+    time.sleep((0.9 - time.time()) % 1)
+    said = subprocess.run(
+        ['/bin/sh', '-c', command], env={}, check=True, capture_output=True, text=True
+    )
+    return float(said.stdout.split()[0])
+
+
+def test_a_run_has_its_whole_limit_and_no_more(tmp_path: Path) -> None:
+    """A sandbox's shell tells the time in whole seconds. The deadline that it made took up to one
+    of them away, most of it at the end of a second."""
+    verifier = prepare_verifier(_SAYS_WHAT_IT_HAS, 'script')
+    job = JudgeJob(verifier=verifier, solution='', timeout=3, stretch=6)
+    root = _moved_in(job, tmp_path)
+    command, _ = sandbox_judge(job, f'0 999 987 {sys.executable} 1')
+
+    assert 2.5 < _has(f'umask 077; {command.replace(SANDBOX_ROOT, str(root))}') <= 3
+
+
+def test_so_has_the_verifier_of_a_session(tmp_path: Path) -> None:
+    box = FakeSandbox(network_blocked=True, answers=[_USERS])
+    (mine := tmp_path / 'verifier.py').write_text(guard_crashes(_SAYS_WHAT_IT_HAS))
+    SandboxBackend(box).verify(mine.read_text(), timeout=3)
+    command = _verifier_run(box).replace(box.uploads[-1], str(mine))
+    # Only root can start it as the verifier's own user.
+    command, dropped = re.subn(r'/usr/bin/setpriv [^;]*? -- python3', sys.executable, command)
+
+    assert dropped == 1 and 2.5 < _has(command) <= 3
+
+
 def test_judge_killed_after_printing_a_pass_is_an_error() -> None:
     box = FakeSandbox(network_blocked=True, answers=[('useradd', '0 999 987 /usr/bin/python3 0')])
     answer = box.exec
 
     def exec_(command: str, **kwargs: object) -> ExecResult:
-        if 'DEEPGYM_DEADLINE' in command:
+        if 'DEEPGYM_LIMIT' in command:
             return ExecResult(137, '{"score": 1.0, "passed": true}')
         return answer(command, **kwargs)
 
@@ -1403,7 +1447,7 @@ def test_judge_provider_failure_is_a_sandbox_error(error: Exception) -> None:
     answer = box.exec
 
     def exec_(command: str, **kwargs: object) -> ExecResult:
-        if 'DEEPGYM_DEADLINE' in command:
+        if 'DEEPGYM_LIMIT' in command:
             raise error
         return answer(command, **kwargs)
 
@@ -1417,7 +1461,7 @@ def test_async_daytona_judge_provider_failure_is_a_sandbox_error() -> None:
 
     class Process:
         async def exec(self, command: str, **kwargs: object) -> object:
-            if 'DEEPGYM_DEADLINE' in command:
+            if 'DEEPGYM_LIMIT' in command:
                 raise ConnectionError('Daytona API unreachable')
             return types.SimpleNamespace(exit_code=0, result='0 999 987 /usr/bin/python3 1')
 
@@ -1438,15 +1482,15 @@ _DEATHS = pytest.mark.parametrize(
     ('phase', 'announced', 'expected'),
     [
         ('useradd', False, 'no_verdict'),
-        ('DEEPGYM_DEADLINE', False, 'no_verdict'),
-        ('DEEPGYM_DEADLINE', True, 'policy_sandbox_failure'),
+        ('DEEPGYM_LIMIT', False, 'no_verdict'),
+        ('DEEPGYM_LIMIT', True, 'policy_sandbox_failure'),
     ],
     ids=['during_setup', 'before_the_solution_starts', 'after_the_solution_starts'],
 )
 # A provider that returns nothing the judge printed when the sandbox dies (Daytona, E2B, a
 # Modal call that raises) can't date the death against the solution's start: no verdict.
 _UNDATED_DEATHS = pytest.mark.parametrize(
-    'phase', ['useradd', 'DEEPGYM_DEADLINE'], ids=['during_setup', 'during_the_verifier_run']
+    'phase', ['useradd', 'DEEPGYM_LIMIT'], ids=['during_setup', 'during_the_verifier_run']
 )
 _SETUP_OUTPUT = '0 999 987 /usr/bin/python3 1'
 
@@ -1479,7 +1523,7 @@ def test_a_verifier_run_cut_short_is_the_solutions_only_after_it_started(
     answer = box.exec
 
     def exec_(command: str, **kwargs: object) -> ExecResult:
-        if 'DEEPGYM_DEADLINE' in command:
+        if 'DEEPGYM_LIMIT' in command:
             error = SandboxTimeoutError if failure == 'timeout' else SandboxDiedError
             raise error('cut short', _printed(announced))
         return answer(command, **kwargs)
@@ -1976,20 +2020,20 @@ def test_daytona_evicting_a_sandbox_is_not_the_solutions_doing(reported_by: str)
 
     if reported_by == 'the_error':
         error = daytona_sdk.DaytonaSpotEvictedError('evicted')
-        evicted = _dying_daytona_box('DEEPGYM_DEADLINE', error)
+        evicted = _dying_daytona_box('DEEPGYM_LIMIT', error)
     elif reported_by == 'a_queue_timeout':
         error = daytona_sdk.DaytonaQueueTimeoutError('queue')
-        evicted = _dying_daytona_box('DEEPGYM_DEADLINE', error)
+        evicted = _dying_daytona_box('DEEPGYM_LIMIT', error)
     else:  # the call fails some other way; the refreshed record says why
         error = daytona_sdk.DaytonaError('gone')
-        evicted = _dying_daytona_box('DEEPGYM_DEADLINE', error, '2026-10-14T00:00Z')
+        evicted = _dying_daytona_box('DEEPGYM_LIMIT', error, '2026-10-14T00:00Z')
     daytona = types.SimpleNamespace(create=lambda params, timeout: evicted, delete=print)
     box = DaytonaSandbox(daytona, Environment(task='t', verifier_code='return 1.0'))
 
     assert _judged(lambda: run_judge_in_sandbox(box, _JOB)) == 'no_verdict'
     # A session reads the error itself: it must say the provider failed, not the policy.
     with pytest.raises(daytona_sdk.DaytonaError) as raised:
-        box.exec('echo DEEPGYM_DEADLINE')
+        box.exec('echo DEEPGYM_LIMIT')
     assert is_infrastructure_failure(raised.value)
 
 

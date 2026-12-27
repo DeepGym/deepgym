@@ -633,7 +633,7 @@ def sandbox_judge(
     command = (
         f'chmod -R a+rX {SANDBOX_ROOT}/runtime {solution_dir} && umask 077 && '
         f'cd {shlex.quote(workdir or judge_dir)} && '
-        f'DEEPGYM_DEADLINE=$(( $(date +%s) + {job.timeout} )) '
+        f'DEEPGYM_LIMIT={job.timeout} '
         f'exec {shlex.quote(python)} {shlex.join(args)}'
     )
     env = job.runtime_env(isolation, runtime_path, python, workdir or solution_dir)

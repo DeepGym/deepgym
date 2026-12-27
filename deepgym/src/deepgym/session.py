@@ -449,7 +449,7 @@ class LocalBackend:
             'DEEPGYM_ISOLATION': json.dumps(isolation),
             'DEEPGYM_RUNTIME': str(self._runtime),
             'DEEPGYM_PYTHON': sandbox_python(),
-            'DEEPGYM_DEADLINE': str(time.time() + timeout),
+            'DEEPGYM_LIMIT': str(timeout),
             'DEEPGYM_POLICY_DIR': str(self._dir),
         }
         command = _inline_python(self.python, code)
@@ -1312,14 +1312,13 @@ class SandboxBackend:
         command, marker = wrap_stderr(
             f'{self._offline}{self._as_verifier} {self.python} -I {script}'
         )
-        # The deadline is set by the sandbox's own clock, as the judge's is.
-        deadline = f'export DEEPGYM_DEADLINE=$(( $(date +%s) + {timeout} ))'
         self._upload_for_verifier('the verifier', code.encode('utf-8'), script)
         done = self._sandbox.exec(
             trusted(
-                f'{deadline}; {command}; status=$?; rm -f {script}; exit $status',
+                f'{command}; status=$?; rm -f {script}; exit $status',
                 {
                     'HOME': _VERIFIER_DIR,
+                    'DEEPGYM_LIMIT': str(timeout),
                     'DEEPGYM_POLICY_DIR': f'{self._workdir}{os.pathsep}{_AGENT_HOME}',
                     **self._verifier_base,
                     **self._runtime_env,

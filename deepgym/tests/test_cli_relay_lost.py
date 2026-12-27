@@ -305,7 +305,7 @@ def test_an_agent_command_e2b_lost_is_not_sent_again_and_has_no_verdict(lost) ->
 
 
 def test_a_grader_command_e2b_lost_is_not_sent_again_and_has_no_verdict(lost) -> None:
-    box = _Loses('DEEPGYM_DEADLINE', lost)
+    box = _Loses('DEEPGYM_LIMIT', lost)
     with Session(_ENV, SandboxBackend(box)) as session:
         session.start()
         session.step(_STEP)

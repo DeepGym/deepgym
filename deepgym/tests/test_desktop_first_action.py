@@ -32,7 +32,7 @@ daytona = pytest.importorskip('daytona')
 transport = pytest.importorskip('urllib3.exceptions')  # what Daytona's toolbox client raises
 
 PROVIDERS = ['e2b', 'windows', 'daytona']
-PASS = ('DEEPGYM_DEADLINE', '{"score": 1.0, "passed": true}')
+PASS = ('DEEPGYM_LIMIT', '{"score": 1.0, "passed": true}')
 CLICK = Action(action_type='click', x=1, y=1)
 # Each first action. Only the first three send the desktop anything: a failure can come under
 # their own call, or under the screen after any of them.

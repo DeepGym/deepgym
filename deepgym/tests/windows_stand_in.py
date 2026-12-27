@@ -17,7 +17,7 @@ from tests.test_sandboxes import _DAYTONA_USERS, _STAGE, FakeDaytona
 WORKDIR = 'C:\\deepgym\\'
 ARCHIVE = 'C:\\deepgym-harness\\capture.tgz'
 # Only the grader's verifier command sets its deadline this way.
-VERIFY = 'DEEPGYM_DEADLINE=$(( $(date +%s)'
+VERIFY = 'DEEPGYM_LIMIT='
 
 Answer = tuple[int, str]
 

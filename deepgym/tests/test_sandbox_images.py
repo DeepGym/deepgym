@@ -30,7 +30,7 @@ def _recorded_opens(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
                     '997 997 996 996 0 - - /usr/bin/setpriv /usr/bin/nsenter -\n/tmp/deepgym',
                 ),
                 ('useradd', '0 999 987 /usr/bin/python3 0'),
-                ('DEEPGYM_DEADLINE', '{"score": 1.0, "passed": true}'),
+                ('DEEPGYM_LIMIT', '{"score": 1.0, "passed": true}'),
             ],
         )
 

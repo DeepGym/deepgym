@@ -25,6 +25,7 @@ from deepgym.integrations.openrlhf import create_openrlhf_router
 from deepgym.integrations.trl import make_trl_async_reward_fn, make_trl_reward_fn
 from deepgym.integrations.verl import make_verl_compute_score, make_verl_reward_fn
 from deepgym.judge import RUNTIME_SOURCE, JudgeJob, sandbox_isolation
+from deepgym.models import MultiTurnEnvironment
 from deepgym.sandbox import LocalExecutor, run_judge_in_sandbox
 from deepgym.sandboxes import ExecResult
 from tests.single_turn_support import single_turn
@@ -120,6 +121,15 @@ def test_an_answer_leaves_openrlhf_time_for_its_reply(monkeypatch: pytest.Monkey
     assert stretches == [90 - 20 - 30 - 5]
 
 
+def test_the_verifier_of_a_local_session_has_its_whole_limit() -> None:
+    says = 'import json, os, time\nleft = float(os.environ["DEEPGYM_DEADLINE"]) - time.time()\n'
+    says += 'print(json.dumps({"score": 1.0, "passed": True, "details": str(left)}))\n'
+    env = MultiTurnEnvironment(task='t', timeout_per_step=3, final_verifier_code=says)
+    with DeepGym(mode='local').session(env) as session:
+        session.start()
+        assert 2.5 < float(session.score().output) <= 3
+
+
 def test_an_exported_task_goes_by_the_clock() -> None:
     job = JudgeJob.for_environment(_ENV, '')
     script = verifier_folder(job, '/app/solution.py')['tests/test.sh']
@@ -138,20 +148,20 @@ def test_every_provider_gives_the_judge_the_whole_time_of_a_run() -> None:
 
     class Box(FakeSandbox):
         def exec(self, command: str, **options: object) -> ExecResult:
-            if 'DEEPGYM_DEADLINE' in command:
+            if 'DEEPGYM_LIMIT' in command:
                 asked.append((options['timeout'], options['env']['DEEPGYM_STRETCH']))
             return super().exec(command, **options)
 
     class Process:
         async def exec(self, command: str, **options: object) -> SimpleNamespace:
-            if 'DEEPGYM_DEADLINE' in command:
+            if 'DEEPGYM_LIMIT' in command:
                 limit = re.search(r'timeout --kill-after=2 (\d+)', command)[1]
                 asked.append((int(limit), options['env']['DEEPGYM_STRETCH']))
             said = users if 'useradd' in command else 'root' if 'id -u' in command else passes
             return SimpleNamespace(exit_code=0, result=said)
 
     job = JudgeJob.for_environment(_ENV.model_copy(update={'timeout': 30}), _SLOW)
-    run_judge_in_sandbox(Box(True, [('useradd', users), ('DEEPGYM_DEADLINE', passes)]), job)
+    run_judge_in_sandbox(Box(True, [('useradd', users), ('DEEPGYM_LIMIT', passes)]), job)
     asyncio.run(AsyncDeepGym(mode='local')._run_judge(_async_daytona_box(Process()), job))
 
     assert asked == [(95, '60')] * 2

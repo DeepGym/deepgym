@@ -81,7 +81,7 @@ def test_a_file_of_the_policys_runs_under_the_verifier_at_the_earliest() -> None
     box = _played(write, write)
 
     first = box.first()
-    assert first and 'DEEPGYM_DEADLINE' in first
+    assert first and 'DEEPGYM_LIMIT' in first
     assert not any(told for call, told in box.calls if 'mine.py' in call)
 
 

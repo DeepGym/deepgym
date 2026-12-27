@@ -505,6 +505,11 @@ os.execvpe(sys.argv[1], sys.argv[1:], {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'})
 """
 
 
+# The line that SANDBOX_SETUP ends with. An image may greet in front of it. A sandbox may return
+# stderr behind it, where useradd warns of an image without /usr/sbin/nologin, such as Alpine's.
+_SETUP_SAID = re.compile(r'^(\d+) (\S+) (\S+) (\S*) ([01])$', re.MULTILINE)
+
+
 def sandbox_isolation(setup_output: str, *, require_offline: bool = False) -> tuple[dict, str]:
     """Turn SANDBOX_SETUP's output into (isolation spec, python path).
 
@@ -515,10 +520,14 @@ def sandbox_isolation(setup_output: str, *, require_offline: bool = False) -> tu
 
     Raises:
         SandboxError: If the solver's uid or gid is root or unreadable, or the judge's
-            own uid (the solution could then read the judge's private files), or if
-            *require_offline* is set but the sandbox can't make that namespace.
+            own uid (the solution could then read the judge's private files), if the image has
+            no python3, or if *require_offline* is set but the sandbox can't make that namespace.
     """
-    judge_uid, uid, gid, python, netns = setup_output.split()[-5:]
+    if not (said := _SETUP_SAID.findall(setup_output)):
+        raise SandboxError(f'The judge setup gave no users: {setup_output}')
+    judge_uid, uid, gid, python, netns = said[-1]
+    if not python:
+        raise SandboxError('The image has no python3, which runs the verifier')
     # SANDBOX_SETUP proved the ids exclusive; this guards the parse before it reaches setpriv.
     # Only sandbox_judge_by_name passes the solver's name instead.
     if not all(v == SOLVER_USER or (v.isdecimal() and int(v) > 0) for v in (uid, gid)):

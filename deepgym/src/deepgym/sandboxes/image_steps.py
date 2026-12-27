@@ -8,6 +8,7 @@ why from the build's log. Only text is made here, so importing it needs no E2B S
 
 from __future__ import annotations
 
+import re
 import shlex
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -130,6 +131,20 @@ NODE = '\n'.join(
     )
 )
 """Adds Node, npm and git for the CLIs when the image has no npm."""
+
+
+_NO_TIMEOUT = re.compile(r'/usr/bin/timeout\b.*(unrecognized option|no such file)', re.DOTALL)
+
+
+def setup_failure(output: str) -> str:
+    """Why the setup of an image's sandbox failed with *output*, in plain words if the image lacks
+    GNU ``timeout``, which runs every command there."""
+    if _NO_TIMEOUT.search(output):
+        return (
+            'the image has no GNU timeout, only the one of BusyBox or none, and every command here '
+            'runs under it. Install coreutils in the image'
+        )
+    return output
 
 
 def refusal(logs: Iterable[str]) -> str | None:

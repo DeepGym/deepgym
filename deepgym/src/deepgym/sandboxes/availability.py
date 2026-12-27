@@ -14,6 +14,7 @@ from deepgym.exceptions import (
     SandboxUnreachableError,
     is_infrastructure_failure,
 )
+from deepgym.sandboxes.image_steps import setup_failure
 from deepgym.sandboxes.protocol import Sandbox
 
 KEYS = {
@@ -102,4 +103,4 @@ def try_plain(open_plain: Callable[[], Sandbox]) -> None:
     finally:
         box.delete()
     if ran.exit_code:
-        raise SandboxError(f'A plain sandbox ran no command: {ran.output}')
+        raise SandboxError(f'A plain sandbox ran no command: {setup_failure(ran.output)}')

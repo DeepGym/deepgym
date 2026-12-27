@@ -52,6 +52,7 @@ from deepgym.sandboxes.daytona.sandbox import (
     LEAK_SWEEP_S,
     AsyncDaytonaSandbox,
 )
+from deepgym.sandboxes.image_steps import setup_failure
 
 if TYPE_CHECKING:
     from daytona import AsyncDaytona, Sandbox
@@ -482,7 +483,7 @@ class AsyncDeepGym:
             box = await AsyncDaytonaSandbox.as_root(sandbox)
             setup = await box.exec(f'bash -c {shlex.quote(SANDBOX_SETUP)}', timeout=60)
             if setup.exit_code != 0:
-                raise SandboxError(f'Judge setup failed: {setup.output}')
+                raise SandboxError(f'Judge setup failed: {setup_failure(setup.output)}')
             for content, path in sandbox_uploads(job):
                 await box.upload(content, path)
         except SandboxError:

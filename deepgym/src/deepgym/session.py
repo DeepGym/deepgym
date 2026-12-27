@@ -17,6 +17,7 @@ import logging
 import math
 import os
 import posixpath
+import re
 import shlex
 import shutil
 import subprocess
@@ -105,6 +106,7 @@ from deepgym.sandboxes import (
     sealed_path,
 )
 from deepgym.sandboxes.desktop import DISPLAY
+from deepgym.sandboxes.image_steps import setup_failure
 from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES
 from deepgym.tools import HttpTool, lost_response, redact, run_command
 from deepgym.verifier_template import guard_crashes
@@ -528,6 +530,11 @@ _HARDEN_DIR = (
     'chown 0:0 "$1"; chmod "$2" "$1"; }'
 )
 
+# The two lines that a session's setup ends with: its users and tools, and where the work directory
+# really is. An image may greet in front of them. A sandbox may return stderr behind them, where
+# useradd warns of an image without /usr/sbin/nologin, such as Alpine's.
+_SETUP_SAID = re.compile(r'^((?:\d+ ){4}[01](?: \S+){5})\n(/.*)$', re.MULTILINE)
+
 # Run in the sandbox at setup to prove only root can change what TRUSTED_PATH finds.
 _SEALED_PATH_CHECK = Path(sealed_path.__file__).read_text(encoding='utf-8')
 
@@ -697,11 +704,15 @@ class SandboxBackend:
                 timeout=_TRANSFER_TIMEOUT_S,
             )
             if users.exit_code != 0:
-                raise SandboxError(f'Could not create the session users: {users.output}')
-            *before, ids, real = users.output.strip().splitlines()
-            self._task_limit = _task_limit(before)
+                raise SandboxError(
+                    f'Could not create the session users: {setup_failure(users.output)}'
+                )
+            if not (found := [*_SETUP_SAID.finditer(users.output)]):
+                raise SandboxError(f'The session setup gave no users: {users.output}')
+            ids, real = found[-1].groups()
+            self._task_limit = _task_limit(users.output[: found[-1].start()].splitlines())
             (agent_uid, agent_gid, verifier_uid, verifier_gid, solver, solver_uid, solver_gid,
-             setpriv, nsenter, sudo) = ids.split()[-10:]  # fmt: skip
+             setpriv, nsenter, sudo) = ids.split()  # fmt: skip
             # Setup proved them exclusive; this guards the parse before they reach setpriv.
             user_ids = [agent_uid, agent_gid, verifier_uid, verifier_gid]
             if solver == '1':

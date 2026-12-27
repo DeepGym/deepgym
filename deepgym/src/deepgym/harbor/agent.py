@@ -9,10 +9,7 @@ from contextlib import ExitStack
 from typing import NamedTuple
 
 from deepgym.answer_clock import answer_graded
-from deepgym.exceptions import (
-    DeepGymError,
-    TimeoutError,
-)
+from deepgym.exceptions import DeepGymError, SandboxError, TimeoutError
 from deepgym.harbor.grading import check_snapshot_start
 from deepgym.harbor.outcomes import failure_metrics, with_conditions
 from deepgym.harbor.output_folder import collect_undeclared, make_folder
@@ -20,6 +17,7 @@ from deepgym.harbor.snapshot import Snapshot, check_snapshot_workdir
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask
 from deepgym.models import HarborConditions, RunResult
 from deepgym.sandboxes import Sandbox
+from deepgym.sandboxes.image_steps import setup_failure
 from deepgym.session import (
     OUTPUT_DIR,
     SandboxBackend,
@@ -215,11 +213,13 @@ def _image_workdir(sandbox: Sandbox, name: str, *, allow_tmp: bool = False) -> s
 
     Raises:
         DeepGymError: If that folder can't be the agent's.
+        SandboxError: If the image can't run a command.
     """
     try:
-        return check_workdir(
-            sandbox.exec('pwd', timeout=30).output.strip(), HARNESS_PATHS, allow_tmp=allow_tmp
-        )
+        found = sandbox.exec('pwd', timeout=30)
+        if found.exit_code != 0:
+            raise SandboxError(f'{name}: {setup_failure(found.output)}')
+        return check_workdir(found.output.strip(), HARNESS_PATHS, allow_tmp=allow_tmp)
     except ValueError as exc:
         sandbox.delete()
         raise DeepGymError(f'{name}: {exc}; set [environment].workdir') from exc

@@ -215,9 +215,10 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
 
 - Docker, Apple container, Modal and Daytona pull it from a registry; E2B treats it as a
   template id. On Daytona a `snapshot` wins.
-- The image must run as root and have python3, bash, useradd and util-linux (setpriv,
-  unshare, nsenter, mount). The official `python` images do; plain `debian` and `ubuntu`
-  images lack python3, and Alpine lacks more.
+- The image must run as root and have python3, bash, useradd, util-linux (setpriv, unshare,
+  nsenter, mount) and GNU coreutils. The official `python` images do; plain `debian` and
+  `ubuntu` images lack python3. An Alpine image needs
+  `RUN apk add --no-cache bash coreutils python3 shadow util-linux`.
 - On Daytona the image's default user may instead be a passwordless sudoer, as on
   Daytona's own snapshots: `DeepGym` and `AsyncDeepGym` both run the judge as root
   through sudo. A judge that would run as the solution's own user ends the run without a

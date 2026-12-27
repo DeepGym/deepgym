@@ -10,6 +10,7 @@ patch can bring an input that shows it, a script with its name such as ``off_by_
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
@@ -107,6 +108,12 @@ def read_answers(folder: Path, suffix: str) -> list[Answer]:
     if not answers:
         raise ValueError(f'{folder} holds no answer: a {suffix} file for each')
     return answers
+
+
+def words_for_none(folder: Path, names: Iterable[str]) -> list[str]:
+    """The names in :data:`WORDS` of *folder* that no answer has whose file is among *names*."""
+    known = {form for name in names for form in (name, PurePosixPath(name).stem)}
+    return [name for name in _words(folder / WORDS) if name not in known]
 
 
 def _read(path: Path) -> str:

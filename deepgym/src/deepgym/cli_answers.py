@@ -12,9 +12,16 @@ from pathlib import Path
 from typing import NamedTuple
 
 import deepgym
+from deepgym.case_text import written_out
 from deepgym.factory.approval import folder_argument
 from deepgym.models import Environment, MultiTurnEnvironment
-from deepgym.qa.answer_files import WORDS, Answer, answer_suffix, read_answers
+from deepgym.qa.answer_files import (
+    WORDS,
+    Answer,
+    answer_suffix,
+    read_answers,
+    words_for_none,
+)
 from deepgym.qa.answers import to_settle
 from deepgym.qa.report import ANSWERS_CHECK, QAReport, report_dir, report_path
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
@@ -77,6 +84,8 @@ def keep(given: Path, target: str | Path) -> str:
             said.append(f'Meant as {meant}: {", ".join(names)}')
     if gone:
         said.append(f'No longer kept from {given.name}: {", ".join(gone)}')
+    if lost := words_for_none(given, answers):
+        said.append(f'Named in {WORDS}, but not here: {", ".join(map(written_out, lost))}')
     if others:
         kind = f'an answer to {env.name} is a {suffix} file'
         said.append(f'Not taken from {given.name}: {", ".join(others)} ({kind})')
@@ -114,14 +123,17 @@ def kept_answers(target: str | Path) -> tuple[Environment | MultiTurnEnvironment
 
 
 def next_step(report: QAReport, target: str | Path) -> str:
-    """The command that settles the first answer that *report*, of *target*, leaves to a person.
-    Empty if there is none."""
+    """What a person can do about the answers that *report*, of *target*, leaves to them, with the
+    command that settles the first one. Empty if there is none."""
     asked = [n for c in report.checks if c.name == ANSWERS_CHECK for n in to_settle(c)]
     if not asked:
         return ''
     env = folder_argument(target) if isinstance(target, Path) else target
     command = f'deepgym settle {env} {shlex.quote(asked[0])} --as wrong --by NAME --why TEXT'
-    return f'To settle one for good, as wrong, right or open: {command}'
+    return (
+        'If the verifier is mistaken, repair it and run QA again.\n'
+        f'To settle one for good, as wrong, right or open: {command}'
+    )
 
 
 def _bring_along(

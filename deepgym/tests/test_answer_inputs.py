@@ -232,11 +232,12 @@ def test_an_input_that_got_no_verdict_shows_nothing(env: Environment) -> None:
     ('runs', 'steady', 'made'),
     [
         ([('a', True), ('b', True), ('a', True)], False, 2),  # The last is as the first.
-        ([('(no end after 9 seconds)', False)] * 3, True, 1),  # And that takes long.
+        ([('(no end after 9 seconds)', False)] * 3, True, 2),  # And that takes long.
+        ([('(no end after 9 seconds)', False), ('a', True), ('a', True)], False, 2),
         ([('a', False)] * 3, True, 3),
     ],
 )
-def test_the_judge_compares_each_run_and_repeats_none_that_hangs(
+def test_the_judge_compares_each_run_and_repeats_one_that_hangs_once(
     monkeypatch: pytest.MonkeyPatch, runs: list[tuple[str, bool]], steady: bool, made: int
 ) -> None:
     monkeypatch.setitem(sys.modules, 'deepgym_solution', solution_runtime)

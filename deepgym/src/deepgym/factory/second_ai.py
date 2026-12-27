@@ -16,6 +16,7 @@ import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 from pydantic import JsonValue
 
@@ -83,10 +84,19 @@ class BlindSession:
             yield [self.binary, *args, '--effort', 'max'], env
 
 
-def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str], None]) -> Path:
+class Written(NamedTuple):
+    """What a session has left."""
+
+    answers: Path
+    """The folder with its answers."""
+    after: list[str]
+    """What to say of it once QA has graded them."""
+
+
+def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str], None]) -> Written:
     """Let Claude Code write answers to *env*, the patch gym in the folder *gym*. Once it starts,
-    the new folder *place* gets what it does (:data:`RECORD`) and at the end its answers, in a
-    folder that is returned. What to tell a person meanwhile goes to *say*.
+    the new folder *place* gets what it does (:data:`RECORD`), and at the end its last words
+    (:data:`SAID`) and its answers. What to tell a person meanwhile goes to *say*.
 
     Raises:
         NotReadyError: If it cannot start here, or could read the verifier.
@@ -105,8 +115,8 @@ def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str],
         say(_CHECK)
         check_blind(session, gym)
         say(_START.format(record=place / RECORD))
-        if own:
-            named = ', '.join(f'repo/{name}' for name in own)
+        named = ', '.join(f'repo/{name}' for name in own)
+        if named:
             say(
                 f'The verifier itself uses this, and the second AI can read it: {named}. If it '
                 'shows how answers are graded, keep it beside repo/.'
@@ -123,7 +133,15 @@ def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str],
     if error:
         say(f'The second AI ended early, so some of its answers can be missing. {why}')
     _sign(answers / WORDS, names, model)
-    return answers
+    after = []
+    if (said := place / SAID).is_file():
+        after.append(f'Read first what the second AI says of its answers and of the gym: {said}')
+    if named:
+        after.append(
+            f'It could read {named}, so it knew part of the grader. If that shows how answers are '
+            'graded, move it beside repo/ before you ask again.'
+        )
+    return Written(answers, after)
 
 
 def _give(gym: Path, env: Environment, workspace: Path) -> list[str]:
@@ -218,9 +236,7 @@ def _run(session: BlindSession, record: Path, say: Callable[[str], None]) -> tup
     ended = f'It exited with code {result.returncode}.' if result.returncode else ''
     error = printable(own_error(events)) or ended
     if last := '' if error else _last_words(events):
-        said = record.with_name(SAID)
-        said.write_text(f'{last}\n', encoding='utf-8')
-        say(f'What it says of its answers and of this environment: {said}')
+        record.with_name(SAID).write_text(f'{last}\n', encoding='utf-8')
     return _model(events), error
 
 
@@ -232,16 +248,17 @@ def _model(events: Sequence[Mapping[str, JsonValue]]) -> str:
 
 def _last_words(events: Sequence[Mapping[str, JsonValue]]) -> str:
     last = [event.get('result') for event in events if event.get('type') == 'result']
-    return printable(str(last[-1] or '')) if last else ''
+    return printable(str(last[-1] or '').expandtabs(4)) if last else ''
 
 
 def _take(answers: Path, out: Path) -> list[str]:
     """Copy each file in *answers*, which the session wrote, into the new folder *out*, and follow
-    no link. Return the names of what is no plain file, or has a name that no terminal shows."""
+    no link. Return the names of what is no plain file, or has a name that no terminal shows. A
+    hidden one is no answer: Claude Code makes a folder .claude where it works."""
     out.mkdir()
     left = []
     with open_directory(answers) as folder:
-        for path in sorted(answers.iterdir()):
+        for path in sorted(p for p in answers.iterdir() if not p.name.startswith('.')):
             try:
                 if not path.name.isprintable():
                     raise ValueError

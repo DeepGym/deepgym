@@ -24,9 +24,10 @@ _FIRST = (
 )
 
 
-def ask(target: str | Path, dg: DeepGym, say: Callable[[str], None]) -> None:
+def ask(target: str | Path, dg: DeepGym, say: Callable[[str], None]) -> list[str]:
     """Let a second AI write answers to *target* and keep them, so that QA grades them now and each
-    time from now on. Nothing is started if QA would not get to them: *say* tells why.
+    time from now on. Nothing is started if QA would not get to them: *say* tells why. Return what
+    to say once they are graded.
 
     Raises:
         ValueError: If *target* is no gym that takes patches, or no answer came of it.
@@ -49,14 +50,15 @@ def ask(target: str | Path, dg: DeepGym, say: Callable[[str], None]) -> None:
     tell(_FIRST.format(gym=env.name))
     if why := _why_not(run_qa(target, QAClient(dg), QAOptions(reruns=0, answers=earlier.folders))):
         tell(f'No second AI was started: {why}')
-        return
+        return []
     now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%SZ')
     place = answers_place(target).with_suffix('.second-ai') / now
-    answers = write_answers(folder, env, place, tell)
+    answers, after = write_answers(folder, env, place, tell)
     try:
         tell(keep(answers, target))
     except ValueError as exc:  # Such as a name that says neither right nor wrong.
         raise ValueError(f'{exc}. Mend it there, and give {answers} with --answers') from exc
+    return after
 
 
 def _why_not(first: QAReport) -> str:

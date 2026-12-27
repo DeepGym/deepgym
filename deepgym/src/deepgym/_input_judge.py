@@ -57,14 +57,15 @@ def run_once(folder, seconds):
 
 def printed(folder, code, files, runs, seconds):
     """What the input prints in the *code* with *files* in it, over so many *runs*. One that does
-    not end is not run again."""
-    first = None
+    not end gets a second run and no more: the machine can have stood still in the first."""
+    first, hung = None, False
     for _ in range(runs):
         fill(folder, code, files)
         said = run_once(folder, seconds)
         first = first or said
-        if said != first or said[0].startswith('(no end after '):
+        if said != first or hung:
             break
+        hung = said[0].startswith('(no end after ')
     return {'text': first[0], 'ended': first[1], 'steady': said == first}
 
 

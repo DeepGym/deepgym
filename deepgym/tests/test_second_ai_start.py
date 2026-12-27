@@ -40,6 +40,31 @@ def test_none_is_started_where_it_could_read_the_verifier(
     assert not claude.ran() and not (tmp_path / 'reports').exists()
 
 
+@pytest.mark.parametrize(
+    ('got', 'ways'),
+    [
+        (['the list of its files', 'a search in its files'], [second_ai_probe._MOVE]),
+        (["QA's reports"], ['Set DEEPGYM_QA_DIR to a folder in your home.']),
+        (
+            ['the list of its files', 'the deepgym package'],
+            [
+                second_ai_probe._MOVE,
+                'Install DeepGym into a virtual environment in your home.',
+            ],
+        ),
+    ],
+)
+def test_the_way_out_fits_what_stands_open(
+    gym: Path, monkeypatch: pytest.MonkeyPatch, got: list[str], ways: list[str]
+) -> None:
+    monkeypatch.setattr(second_ai_probe, '_refused', lambda _, tries: tries.keys() - {*got})
+
+    with pytest.raises(NotReadyError) as stopped:
+        second_ai_probe.check_blind(Mock(), gym)
+
+    assert str(stopped.value).endswith(f' {", ".join(got)}. {" ".join(ways)}')
+
+
 def test_a_claude_code_that_does_not_get_through_is_no_proof(
     gym: Path, claude: StandIn, tmp_path: Path
 ) -> None:
@@ -93,6 +118,10 @@ def test_a_driver_of_the_verifier_under_repo_is_named(
 
     own = 'The verifier itself uses this, and the second AI can read it: repo/tool/driver.py. '
     assert own in said
+    knew = '\nIt could read repo/tool/driver.py, so it knew part of the grader. If that shows '
+    assert (
+        f'{knew}how answers are graded, move it beside repo/ before you ask again.\nWhat to' in said
+    )
 
 
 def test_a_fix_of_files_that_are_not_under_repo_is_refused(

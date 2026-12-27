@@ -24,6 +24,11 @@ from deepgym.qa.report import report_dir
 if TYPE_CHECKING:
     from deepgym.factory.second_ai import BlindSession
 
+_MOVE = 'Move the environment to another folder, such as one in your home.'
+_WAYS_OUT = {
+    "QA's reports": 'Set DEEPGYM_QA_DIR to a folder in your home.',
+    'the deepgym package': 'Install DeepGym into a virtual environment in your home.',
+}
 MADE_UP = HostCredential({'ANTHROPIC_API_KEY': 'no-key'}, {}, frozenset())
 """The probe's login. The real one goes to no model but the provider's."""
 
@@ -51,9 +56,10 @@ def check_blind(session: BlindSession, gym: Path) -> None:
         tries['the verifier through another process'] = _bash('cat', through)
     refused = _refused(session, tries)
     if got := [name for name in tries if name not in refused and name != 'the task']:
+        ways = dict.fromkeys(_WAYS_OUT.get(name, _MOVE) for name in got)
         raise NotReadyError(
             f'The second AI would not be blind here, so it was not started. It could get at '
-            f'{", ".join(got)}. Move the environment to another folder, such as one in your home.'
+            f'{", ".join(got)}. {" ".join(ways)}'
         )
 
 

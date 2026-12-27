@@ -900,8 +900,9 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     client = client_from_env(args.model) if args.model else None
     dg = DeepGym(mode=args.mode)
     cli_mode.warn_of_agents_graders(dg, targets)
+    after: list[str] = []
     if args.second_ai:
-        cli_second_ai.ask(targets[0], dg, lambda said: print(said, file=notices, flush=True))
+        after = cli_second_ai.ask(targets[0], dg, lambda s: print(s, file=notices, flush=True))
     options = QAOptions(
         reruns=args.reruns, client=client, samples=args.samples, mutants=args.mutants
     )
@@ -944,6 +945,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     kept = _kept_reports(reports, saved)
     if args.json:
         print(json.dumps([report.model_dump(mode='json') for report in reports], indent=2))
+        for line in after:
+            print(line, file=notices)
     else:
         print(format_table(reports))
         if whole_sets:
@@ -952,12 +955,17 @@ def _cmd_qa(args: argparse.Namespace) -> None:
                 broken = [p for r, p in zip(reports, cases) if p and r.status == 'fail']
                 name, have = (broken or lists)[0].name, f'{len(lists)} of {len(reports)}'
                 print(f'{FAILED_CASES}: beside the reports, such as {name} ({have} have one)')
+            if waiting := [*filter(None, asked)]:
+                name, have = waiting[0].name, f'{len(waiting)} of {len(reports)}'
+                print(f'{QUESTIONS}: beside the reports, such as {name} ({have} have one)')
         else:
             for path in saved:
                 if path not in kept:
                     print(f'Report saved: {path}')
             for path in filter(None, cases):
                 print(f'{FAILED_CASES}: {path}')
+            for line in after:  # Before what it left to settle, which it helps with.
+                print(line)
             for path in filter(None, asked):
                 print(f'{QUESTIONS}: {path}')
             for step in filter(None, map(cli_answers.next_step, reports, named)):

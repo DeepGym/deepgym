@@ -42,9 +42,11 @@ The fix changed this, and only this answer does not do it. It is a hole in the v
 QA is inconclusive as long as one of them waits for you. Nothing is decided without you:
 
 - **The verifier is wrong.** Repair it, with cases for the rule and not for this one input: negative
-  numbers, odd and even ones, and not only `-3`. The kept answers are graded again in each later
-  `deepgym qa`, so you see when the hole is closed. Then settle the answer as wrong: the kept ones lie
-  on your machine alone, and a settled one goes with the gym as a control.
+  numbers, odd and even ones, and not only `-3`. While you work on it, `deepgym run ./my_gym
+  --solution ANSWER.diff` tells in seconds what one answer scores now. The file beside the report names
+  the path of each. Try the right ones too: they show if the repair goes too far. The next `deepgym qa`
+  grades them all again. Then settle the answer as wrong: the kept ones lie on your machine alone, and a
+  settled one goes with the gym as a control.
 - **You know what the answer is.** Say so with [`deepgym settle`](qa-gate.md#settle-an-answer). It
   becomes a control of the gym, with your name and your reason.
 - **The task leaves it open.** Settle it as open, or better, let the task say it.
@@ -65,7 +67,9 @@ stand-in for the model on your machine asks for the verifier in several ways. If
 session starts, and the command says which.
 
 If the verifier uses a file under `repo/` itself, such as a driver, the second AI can read that, and
-the command names it. If it shows how answers are graded, it belongs beside `repo/`.
+the command names it. Then it knows what the verifier tries and what it does not. If the file shows how
+answers are graded, move it beside `repo/`, and add its name to `support_files` in `metadata.json`. If
+it lay at the top of `repo/`, your verifier finds it at the same place as before.
 
 ## What it needs
 
@@ -80,8 +84,9 @@ What it does is in the folder `*.second-ai/` beside the report as it goes, in on
 time, and the command names the file at the start. Ctrl-C stops it, and so does closing the terminal.
 Its answers are not kept then.
 
-Its last words are there too, in `said.txt`. Read them also if no answer waits for you: they tell what
-it did not try, and often where the fix does more or less than the task asks.
+Its last words are there too, in `said.txt`, which the command names at the end. Read them also if no
+answer waits for you: they tell what it did not try, which cases it would add, and often where the fix
+does more or less than the task asks.
 
 ## What it does not tell you
 

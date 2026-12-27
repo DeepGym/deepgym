@@ -47,6 +47,7 @@ def test_a_person_gets_what_the_input_prints_and_who_agrees(
         },
         'up.diff': {'mistake': 'It rounds up.', 'sentence': 'It never rounds up.'},
         'right_1': {'way': 'by hand'},
+        'gone\x1b[2J': {'mistake': 'Nobody finds this one.'},
     }
     mine = _folder(
         tmp_path / 'mine',
@@ -66,6 +67,7 @@ def test_a_person_gets_what_the_input_prints_and_who_agrees(
 
     # The inputs and the words are kept too. A right answer has no mistake to show.
     assert 'Not taken from mine: right_1.py (an answer to halves is a .diff file)\n' in out
+    assert 'Named in answers.json, but not here: gone\\x1b[2J\n' in out
     assert 'mine/two.diff is meant as wrong and scored 1 (looks like a hole in the verifier)' in out
     assert '(a hole in the verifier, if the task asks for what its input shows)' in out
     (path,) = (tmp_path / 'reports').glob('*.questions.txt')

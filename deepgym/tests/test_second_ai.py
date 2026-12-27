@@ -74,7 +74,9 @@ def test_its_answers_are_graded_and_say_who_wrote_them(
     assert '"claude-test"' in record.read_text() and 'my-own-key' not in record.read_text()
     assert record.read_text().count('\n') == 3
     words = record.with_name('said.txt')
-    assert f'What it says of its answers and of this environment: {words}\n' in said
+    first = f'Read first what the second AI says of its answers and of the gym: {words}\n'
+    assert f'{first}What to settle, ' in said
+    assert '\nIf the verifier is mistaken, repair it and run QA again.\nTo settle one ' in said
     assert words.read_text() == 'Done.\n'
 
     # Another one would only add to what waits for the person.
@@ -112,13 +114,13 @@ def test_what_it_leaves_is_taken_with_care_and_nothing_goes_without_a_word(
     right = ANSWERS['right_1.diff']
     claude.does(
         answers={'right_1.diff': right, 'notes.md': 'x', 'wrong_\x1b[2J.diff': patch('n')},
-        links={'wrong_1.diff': str(secret)},
+        links={'wrong_1.diff': str(secret), '.claude': str(tmp_path)},
     )
 
     code, said = qa(gym, capsys, '--second-ai', 'claude')
 
     assert code == 0 and 'Meant as right: right_1.diff\n' in said
-    # A link leads where the sandbox did not let it read.
+    # A link leads where the sandbox did not let it read. Claude Code's own folder is none of it.
     assert 'Not taken, as it is no plain file: wrong_\\x1b[2J.diff, wrong_1.diff\n' in said
     assert 'Not taken from claude: notes.md (an answer to halves is a .diff file)\n' in said
     assert not list((tmp_path / 'reports').rglob('wrong_1.diff'))
@@ -202,7 +204,7 @@ def test_one_that_was_stopped_in_the_middle_says_so(
 
     early = 'The second AI ended early, so some of its answers can be missing. '
     assert code == 0 and f'{early}Your credit is used up.\n' in said
-    assert 'What it says of' not in said
+    assert 'Read first what the second AI says of' not in said
     assert '1 meant as right, with full marks: claude/right_1.diff' in said
 
 

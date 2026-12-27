@@ -135,9 +135,9 @@ the code in `repo/` if it has any, before you open `verifier.py` or `controls/`.
 deepgym run ./my_gym --solution wrong.py --mode docker
 ```
 
-- Take the `--mode` of the build, which is Docker unless you gave another, and set
-  `DEEPGYM_CONTAINER_IMAGE` again if you built with an image of your own. Without `--mode` the
-  grader runs in Daytona if `DAYTONA_API_KEY` is set, otherwise on your own machine as your user.
+- Take the `--mode` of the build, which is Docker unless you gave another. If you built with an
+  image of your own, the gym names it. Without `--mode` the grader runs in Daytona if
+  `DAYTONA_API_KEY` is set, otherwise on your own machine as your user.
 - Score the gym's own `reference_solution.py` or `reference_solution.diff` first. If that does not
   get full marks, something is missing there, such as a package, and a 0 says nothing about an
   answer.

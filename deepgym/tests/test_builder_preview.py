@@ -24,20 +24,19 @@ def gym(tmp_path: Path) -> Path:
 def test_preview_uses_pinned_backend_and_private_input(
     tmp_path: Path, gym: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def grade(
-        copy: Path, *, mode: str, source_note: Path, fix: bool, repo: Path | None
-    ) -> QAReport:
+    def grade(copy: Path, *, source_note: Path, **build: object) -> QAReport:
         assert copy.name == gym.name and not copy.is_relative_to(tmp_path)
         assert (copy / 'task.md').read_text() == 'the task'
         assert source_note.read_text() == 'historical evidence'
-        assert (mode, fix, repo) == ('docker', True, tmp_path)  # As the build's own gate gets them.
+        # As the build's own gate gets them.
+        assert build == {'mode': 'docker', 'fix': True, 'repo': tmp_path, 'image': 'mine'}
         return QAReport(
             environment=gym.name,
             checks=[QACheck(name='reference_passes', status='pass', details='1.0')],
         )
 
     monkeypatch.setattr('deepgym.factory.builder_preview.gate_build', grade)
-    with preview_channel(tmp_path, 'docker', fix=True, repo=tmp_path) as location:
+    with preview_channel(tmp_path, 'docker', fix=True, repo=tmp_path, image='mine') as location:
         channel = Path(location)
         with ThreadPoolExecutor(2) as pool:
             requests = [pool.submit(request_preview, channel, gym, 'docker') for _ in range(2)]

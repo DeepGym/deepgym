@@ -40,6 +40,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         default='docker',
         help='QA backend (default: docker). local runs the authored verifier on this machine.',
     )
+    parser.add_argument(
+        '--image',
+        metavar='NAME',
+        help='The image that the gym runs in, with the packages that its code needs: one that '
+        'docker or apple can start, a registry image for modal and daytona, a template id for '
+        'e2b. The build tries it first and writes it into the gym (default for docker and apple: '
+        'DEEPGYM_CONTAINER_IMAGE)',
+    )
 
 
 def run(args: argparse.Namespace) -> None:
@@ -67,6 +75,7 @@ def run(args: argparse.Namespace) -> None:
             mode=args.mode,
             unsafe_local_qa=args.unsafe_local_qa,
             request=args.request,
+            image=args.image,
         )
     except (AgentRefusedError, RequestError, NotReadyError) as exc:
         print(f'Error: {exc}', file=sys.stderr)

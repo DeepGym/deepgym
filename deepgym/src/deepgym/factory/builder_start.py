@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from deepgym._cli_worker import cli_version_supported, parse_cli_version
 from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.bwrap_help import bwrap_help
+from deepgym.core import DeepGym
 from deepgym.factory.build_store import builds_dir
 from deepgym.factory.builder_codex import codex_args, in_sandbox
 from deepgym.factory.builder_credentials import authoring_env
@@ -27,7 +28,7 @@ from deepgym.factory.builder_path import SYSTEM, is_script_in_front
 from deepgym.factory.builder_reads import python_folders, readable_paths, unreadable_paths
 from deepgym.factory.builder_sandbox import AgentName
 from deepgym.judge import local_isolation_kind
-from deepgym.models import MultiTurnEnvironment
+from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.qa.evidence import printable
 from deepgym.qa.mutants import judge_stays_offline
 from deepgym.sandboxes import sandbox_class
@@ -59,9 +60,9 @@ class NotReadyError(ValueError):
     """Something the build needs does not work on this machine, so it started no CLI."""
 
 
-def check_ready(agent: AgentName, mode: str) -> str:
+def check_ready(agent: AgentName, mode: str, image: str | None = None) -> str:
     """Make sure that the *agent*'s sandbox can start here and that the gate can run with *mode*,
-    in a sandbox that really starts.
+    in a sandbox that really starts: from *image*, if there is one.
 
     Returns:
         What the gate cannot decide with *mode*, for the person and the agent, or ''.
@@ -84,9 +85,11 @@ def check_ready(agent: AgentName, mode: str) -> str:
     try:
         client = qa_client(mode)
         if mode != 'local':
-            image = ' The first time it loads an image.' if mode in ('docker', 'apple') else ''
-            print(f'Trying {mode}, where the gym will be checked.{image}', flush=True)
-            client.try_provider(_PLAIN)
+            loads = ' The first time it loads an image.' if mode in ('docker', 'apple') else ''
+            print(f'Trying {mode}, where the gym will be checked.{loads}', flush=True)
+            client.try_provider(_PLAIN.model_copy(update={'image': image}))
+            if image:
+                _try_image(client, image)
     except Exception as exc:
         why = str(exc).rstrip('.') or type(exc).__name__
         raise NotReadyError(
@@ -99,6 +102,18 @@ def check_ready(agent: AgentName, mode: str) -> str:
             'the gate cannot try broken versions of any other answer there.'
         )
     return ''
+
+
+def _try_image(client: DeepGym, image: str) -> None:
+    """Grade an answer in *image*, as the gate will.
+
+    Raises:
+        ValueError: If that gets no verdict.
+    """
+    print(f'Trying the image {image}.', flush=True)
+    run = client.run(Environment(task='', verifier_code='return 1.0', image=image), '')
+    if not run.has_verdict:
+        raise ValueError(f'nothing can be graded in the image {image}: {run.output.strip()}')
 
 
 def check_cli(agent: AgentName, binary: str, source: str) -> str:

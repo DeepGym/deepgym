@@ -115,6 +115,8 @@ class BuildRecord(BaseModel):
     """The file in the build's own folder that keeps the words given as ``--request``, if any."""
     request_file: str | None = None
     """The person's own file that those words came from, if they gave one."""
+    image: str | None = None
+    """The image that the gym runs in, given as ``--image`` or in ``DEEPGYM_CONTAINER_IMAGE``."""
     guide: str
     """The file at the top of the workspace that the builder wrote for the agent."""
     workspace: str
@@ -144,6 +146,8 @@ class BuildRecord(BaseModel):
             flags.append('--unsafe-local-qa')
         if self.request:
             flags += ['--request', self.request]
+        if self.image:
+            flags += ['--image', self.image]
         return ['build', self.source, '--agent', self.agent, *flags]
 
     def gated(self, report: QAReport, environment_sha256: str | None, at: datetime) -> BuildRecord:

@@ -40,7 +40,7 @@ from deepgym.sandboxes.registry import is_public
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_IMAGE = os.environ.get('DEEPGYM_CONTAINER_IMAGE', 'python:3.12-slim')
+DEFAULT_IMAGE = os.environ.get('DEEPGYM_CONTAINER_IMAGE') or 'python:3.12-slim'
 _TOO_MANY_CPUS = re.compile(r'range of CPUs is from [\d.]+ to ([\d.]+)', re.IGNORECASE)
 """How Docker refuses more CPUs than its machine has, up to 26 with a capital letter. The group is
 how many it has."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 import shutil
 import signal
@@ -49,6 +50,7 @@ from deepgym.factory.builder_reads import (
 from deepgym.factory.builder_request import REQUEST_FILE, read_request
 from deepgym.factory.builder_sandbox import AgentName, check_agent, check_source, sandbox_args
 from deepgym.factory.builder_session import Session
+from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_start import (
     UNSAFE_LOCAL_QA,
     NotReadyError,
@@ -132,9 +134,11 @@ def build(
     mode: str,
     unsafe_local_qa: bool = False,
     request: str | None = None,
+    image: str | None = None,
 ) -> BuildRecord:
     """Create a fresh workspace, run the selected CLI and print the gym path and QA verdict. The
-    agent gets the words of *request*, or of the file it names.
+    agent gets the words of *request*, or of the file it names. The gym runs in *image*, by default
+    in the one of ``DEEPGYM_CONTAINER_IMAGE`` with a *mode* that reads it.
 
     The build keeps a record of itself as it runs, for the DeepGym UI to show, and returns it
     once the gate has reported.
@@ -148,6 +152,12 @@ def build(
         GateNotRunError: If the QA backend stopped working after the session.
         KeyboardInterrupt: If Ctrl-C stopped the build, before the CLI started or while it ran.
     """
+    if image is None and mode in ('docker', 'apple'):
+        image = os.environ.get('DEEPGYM_CONTAINER_IMAGE') or None
+    elif image == '':  # An unset variable of the person's, say.
+        raise AgentRefusedError('--image has no name')
+    elif image and mode == 'local':
+        raise AgentRefusedError('--image needs a sandbox. --mode local runs a gym on this machine.')
     check_agent(agent, headless)
     validate_preview_mode(mode, unsafe_local_qa)  # Before the workspace exists.
     source = _source(source)
@@ -167,7 +177,7 @@ def build(
     if out is not None:
         check_out(source, out)
     asked = read_request(request) if request is not None else None
-    limits = check_ready(agent, mode)
+    limits = check_ready(agent, mode, image)
     if mode == 'local':
         print(UNSAFE_LOCAL_QA, file=sys.stderr, flush=True)
     if asked:
@@ -200,6 +210,7 @@ def build(
         mode=mode,
         unsafe_local_qa=unsafe_local_qa,
         request_file=asked.file if asked else None,
+        image=image,
         guide=guide_name,
         workspace=str(workspace),
         started_at=datetime.now(timezone.utc),
@@ -217,7 +228,7 @@ def build(
         with (
             source_history(repo, home.parent) as history,
             preview_channel(
-                workspace, mode, unsafe_local_qa=unsafe_local_qa, fix=fix, repo=repo
+                workspace, mode, unsafe_local_qa=unsafe_local_qa, fix=fix, repo=repo, image=image
             ) as channel,
             claude_temp() if agent == 'claude' else nullcontext() as temp,
         ):
@@ -291,7 +302,7 @@ def build(
             print(f'Gym: {delivered}', flush=True)
             log.update(gym_path=str(delivered))
             note = delivered.parent.parent / 'SOURCE.md'
-            report = gate_build(delivered, mode, note, fix=fix, repo=repo)
+            report = gate_build(delivered, mode, note, fix=fix, repo=repo, image=image)
         except GateNotRunError as exc:
             exc.following = ending(log.record)
             raise

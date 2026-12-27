@@ -45,7 +45,7 @@ def bare_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.setattr('sys.platform', 'linux')
-    monkeypatch.setattr('deepgym.factory.builder.check_ready', lambda agent, mode: '')
+    monkeypatch.setattr('deepgym.factory.builder.check_ready', lambda agent, mode, image: '')
     monkeypatch.setattr('deepgym.factory.builder.check_cli', lambda agent, binary, source: '')
     monkeypatch.setattr('deepgym.factory.builder.check_claude', lambda banner: None)
     return tmp_path

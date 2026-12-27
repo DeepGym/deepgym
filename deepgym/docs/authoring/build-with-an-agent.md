@@ -195,11 +195,10 @@ marks:
 deepgym run ./my_gym --solution wrong.py --mode docker
 ```
 
-Take the `--mode` of the build, which is Docker unless you gave another, and set
-`DEEPGYM_CONTAINER_IMAGE` again if you built with an image of your own. Score the gym's own
-`reference_solution.py` or `reference_solution.diff` first. If that does not get full marks,
-something is missing there, such as a package, and a 0 says nothing about an answer. A diff that
-does not apply gets 0 too.
+Take the `--mode` of the build, which is Docker unless you gave another. If you built with an
+image of your own, the gym names it. Score the gym's own `reference_solution.py` or
+`reference_solution.diff` first. If that does not get full marks, something is missing there, such
+as a package, and a 0 says nothing about an answer. A diff that does not apply gets 0 too.
 
 Without `--mode` the grader runs in Daytona if `DAYTONA_API_KEY` is set, otherwise on your own
 machine as your user, as with `--mode local`. There `deepgym run` says first that an agent wrote
@@ -236,12 +235,25 @@ COPY pyproject.toml .
 RUN pip install uv && uv pip install --system -r pyproject.toml
 ```
 
-Then build the image and name it in `DEEPGYM_CONTAINER_IMAGE`:
+Then build the image and name it with `--image`:
 
 ```sh
 docker build -f gym.Dockerfile -t my-packages .
-DEEPGYM_CONTAINER_IMAGE=my-packages deepgym build . --agent claude
+deepgym build . --agent claude --image my-packages
 ```
+
+The build tries the image before the agent starts. It writes the name into the finished gym's
+`metadata.json`, so nobody has to know which image a gym was built in: with `--mode docker`,
+`deepgym run`, `deepgym check` and `deepgym qa` take it from there. Without `--mode`, `check` and
+`qa` run the gym on your own machine, where its packages may be missing.
+
+To build with `--mode modal`, name an image in a registry, and with `--mode e2b` the id of a
+template that has the packages. What else an image needs is under
+[Per-environment images](../sandboxes.md#per-environment-images).
+
+To use one image for every Docker build of a shell, set `DEEPGYM_CONTAINER_IMAGE`: it is the
+default of `--image`. A gym that was built with that variable up to version 0.8.21 does not name
+its image. Write `"image": "my-packages"` into its `metadata.json` before you approve it.
 
 To check before the build, import a package as your code does. If nothing is printed, it is there:
 
@@ -249,8 +261,6 @@ To check before the build, import a package as your code does. If nothing is pri
 python -c "import dateutil"
 docker run --rm my-packages python -c "import dateutil"
 ```
-
-A build with `--mode e2b` cannot do this yet.
 
 If a package is missing, the guide tells the agent to stop and to name it. Install it and start
 the build again. If a gym was written all the same, the gate fails with a line such as:
@@ -263,9 +273,8 @@ If your project itself is installed where the gym runs, the gate fails too, and
 `reference_hidden` names the file.
 
 The finished gym needs the same packages wherever it runs. QA names them in the line
-`packages_installed`, and `deepgym check` on another machine says if one is missing there. For
-Docker, set `DEEPGYM_CONTAINER_IMAGE` there too, or write `"image": "my-packages"` into the
-gym's `metadata.json` before you approve it.
+`packages_installed`, and `deepgym check` on another machine says if one is missing there. An
+image that you built has to get there too: build it there as well, or push it to a registry.
 
 ### The request
 

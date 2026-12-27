@@ -145,16 +145,17 @@ def is_single_regular_file(info: os.stat_result) -> bool:
 
 
 @contextlib.contextmanager
-def open_regular_file(name: str, parent: int) -> Iterator[BinaryIO]:
+def open_regular_file(name: str, parent: int, *, writable: bool = False) -> Iterator[BinaryIO]:
     """Open the file *name* in the open folder *parent* without following a link or
-    blocking on a pipe.
+    blocking on a pipe, to read it, and to change it if *writable*.
 
     Raises:
         OSError: If it cannot be opened: it is missing, say, or is a symbolic link.
         ValueError: If it is not a regular file, or a second name links to it.
     """
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(name, flags, dir_fd=parent), 'rb') as file:
+    access, mode = (os.O_RDWR, 'r+b') if writable else (os.O_RDONLY, 'rb')
+    flags = access | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(name, flags, dir_fd=parent), mode) as file:
         if not is_single_regular_file(os.fstat(file.fileno())):
             raise ValueError(f'{name} must be a regular file without links to other files')
         yield file
@@ -373,12 +374,40 @@ def _evidence(
     return checks
 
 
+def _name_image(folder: int, image: str) -> None:
+    """Write *image* into the metadata.json of the gym in *folder*, so that the gym runs there
+    wherever it is used. What is no JSON object is left for the checks to refuse."""
+    with (
+        contextlib.suppress(FileNotFoundError, ValueError),
+        open_regular_file('metadata.json', folder, writable=True) as file,
+    ):
+        metadata = json.loads(file.read())
+        if isinstance(metadata, dict) and metadata.get('image') != image:
+            text = json.dumps({**metadata, 'image': image}, indent=2, ensure_ascii=False) + '\n'
+            file.seek(0)
+            file.truncate()
+            file.write(text.encode())
+
+
 def gate_build(
-    gym: Path, mode: str, source_note: Path, *, fix: bool = False, repo: Path | None = None
+    gym: Path,
+    mode: str,
+    source_note: Path,
+    *,
+    fix: bool = False,
+    repo: Path | None = None,
+    image: str | None = None,
 ) -> QAReport:
-    """Run native QA against a self-contained copy and require all authoring evidence. A gym
-    built from a *fix* has to ship the code before it. *repo* is the Git repository of its source,
-    if that is on this machine."""
+    """Run native QA against a self-contained copy and require all authoring evidence.
+
+    Args:
+        gym: The gym's folder. It gets the builder's own controls, and *image*.
+        mode: Where its answers run.
+        source_note: Its ``SOURCE.md``.
+        fix: Whether it was built from a fix, so that it has to ship the code before it.
+        repo: The Git repository of its source, if that is on this machine.
+        image: The image that it runs in, if not the provider's own.
+    """
     if os.name != 'posix':
         raise ValueError('Builder QA needs POSIX directory file descriptors to install its control')
     gym = gym.absolute()
@@ -392,6 +421,10 @@ def gate_build(
     ):
         episode = False
         artifact_coverage = None
+        if image:
+            with open_directory(copy) as private:
+                _name_image(private, image)
+            _name_image(output, image)
         try:
             env = load_environment_dir(copy)
             episode = isinstance(env, MultiTurnEnvironment)

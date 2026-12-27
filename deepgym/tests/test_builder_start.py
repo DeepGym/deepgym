@@ -173,7 +173,9 @@ def test_what_a_mode_cannot_decide_reaches_the_person_and_the_agent(
     bare_host: Path,
     builds_dir: Path,
 ) -> None:
-    monkeypatch.setattr('deepgym.factory.builder.check_ready', lambda agent, mode: 'Only data.')
+    monkeypatch.setattr(
+        'deepgym.factory.builder.check_ready', lambda agent, mode, image: 'Only data.'
+    )
     source = tmp_path / 'source.py'
     source.touch()
     prompt = _launch('claude', str(source), tmp_path, monkeypatch, headless=True)[-1]

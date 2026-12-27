@@ -77,7 +77,8 @@ def place_checks(env: Environment, reference: str, run: RunResult, dg: DeepGym) 
         said = '\n'.join([run.output, *(case.error or '' for case in run.cases or ())])
         names = dict.fromkeys(re.findall(r"No module named '([\w.]+)'", said))
         missing = [name for name in names if name.partition('.')[0] in outside]
-        return [_missing(missing)] if missing else []
+        unused = env.image if dg.backend == 'local' else None
+        return [_missing(missing, unused)] if missing else []
     signs = list(solution_signs(env, reference, fixed))
     if not signs and not outside:
         return [_TOO_SHORT]
@@ -147,13 +148,19 @@ def _some(paths: Sequence[str]) -> str:
     return ', '.join(paths[:_NAMED]) + more
 
 
-def _missing(modules: Sequence[str]) -> QACheck:
-    """The verdict on a reference that could not import *modules*."""
+def _missing(modules: Sequence[str], unused: str | None) -> QACheck:
+    """The verdict on a reference that could not import *modules*. If the gym names an image that is
+    *unused* where it ran, the packages are most likely in there."""
     details = (
         "the gym's code imports what is neither in the gym nor installed where it runs: "
         f'{", ".join(modules)}. Install the package that brings it, in a version that does, but '
         'not the project'
     )
+    if unused:
+        details += (
+            f'. The gym names the image {unused}, which --mode local does not use: pass the --mode '
+            'that it was built with'
+        )
     return QACheck(name=PACKAGES_CHECK, status='fail', details=details)
 
 

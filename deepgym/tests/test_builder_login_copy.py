@@ -120,7 +120,7 @@ def test_the_copy_is_gone_before_a_stop_can_end_the_builder_where_it_stands(
 _READY = """
 from deepgym import cli
 from deepgym.factory import builder
-builder.check_ready = lambda agent, mode: ''
+builder.check_ready = lambda agent, mode, image: ''
 builder.check_cli = lambda agent, binary, source: ''
 cli.main()
 """

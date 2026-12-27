@@ -1,6 +1,6 @@
 {
   "python": "3.12.13",
-  "grader_sha256": "22ffbaf4776223df2941b859279afef98ad414f29bf2b0287a1ede4c2fe43e2d",
+  "grader_sha256": "0241453e9210324201932aeef3b07911f0d2392e9c49126913f4ea1ed2a83e7a",
   "registered_tasks": 6,
   "case_timeout_seconds": 10,
   "run_timeout_seconds": 90,
@@ -36,7 +36,7 @@
     {
       "task": "oss_python_fixes/distinct_permutations",
       "task_sha256": "4b817318a5ddbf4556901912ad3939f27e0cfd75e943d12c258d86e99dcf13f5",
-      "fixture_sha256": "ff8556db9d7ae357b6832cee3ff705096a0bef8276ea7398db60d5fcc2ae8ed2",
+      "fixture_sha256": "5b33940a46a1b31fba93f7d6dcf422ad6bb7f45ad91e3351c0e5c918c5d67c89",
       "cases": 847,
       "required_cases": 671,
       "hidden_fail_to_pass_cases": 176,
@@ -54,7 +54,7 @@
     {
       "task": "oss_python_fixes/empty_range",
       "task_sha256": "3fc50d4b5233e61cbd62aba5dee180a35f9c8b0e49caca0eed934d0123a33d98",
-      "fixture_sha256": "692b29b80f18a9a0c1db51ff6fc91c0272608eb9876f9d2c04947b5ed2121cea",
+      "fixture_sha256": "6d90840c308a207f26da193e72c503da2302f78f208f6ff7709cb9ef1a99c5fa",
       "cases": 886,
       "required_cases": 722,
       "hidden_fail_to_pass_cases": 164,
@@ -72,7 +72,7 @@
     {
       "task": "oss_python_fixes/inexact_range",
       "task_sha256": "b1cb7981de48e48e553116f36a237a3b7674c1bb9ddb4038cd2f965d79ce6174",
-      "fixture_sha256": "10b50417bbebdcc432c41dc1578a8bd6543882a04d07fca1ca4c18b99134f5a7",
+      "fixture_sha256": "511822ef2d6886dfcd37249a4925883c9e285b3c9c6e9c1e6848e4142cccab30",
       "cases": 984,
       "required_cases": 740,
       "hidden_fail_to_pass_cases": 244,
@@ -90,7 +90,7 @@
     {
       "task": "oss_python_fixes/range_equality",
       "task_sha256": "4b9c94024e77b4f5a09e6b24e081f5655cdf8e638f8cea487c6e5a5f3983c712",
-      "fixture_sha256": "37f2f237a7b2c09e9f7d5e28149f7d352ef1a8f9038a868e6b79c73c2d525024",
+      "fixture_sha256": "cbf484c42c60d314f4a44c8fbb35a076a14d8a70c1e50fbcbb87f9bb1ed801b1",
       "cases": 990,
       "required_cases": 916,
       "hidden_fail_to_pass_cases": 74,

@@ -63,6 +63,15 @@ of wall time, and `CallbackIterTests.test_exception` races the worker thread. Ea
 task's `provenance.json` lists the ones its suite has, with the reason, under
 `upstream_exclusions`.
 
+Three more upstream tests run with fewer rounds, since they take up to 23 seconds on any
+answer. `DiscreteFourierTransformTests.test_roundtrip` makes 120 of its 1,000 round trips,
+which still draw every length. `TestSerialize.test_concurrent_calls` and
+`TestConcurrentTee.test_concurrent_consumers` have threads that share one lock. They read
+1,000 items, the second one with 20 threads in place of 100. The source sleeps at the first
+item, until all threads have started, and at every tenth, so that the threads meet there. An
+error in one of them fails the test. Each task's `provenance.json` lists the changes its
+tests have under `upstream_changes`.
+
 Hidden cases: generated inputs, expected outputs from the upstream fix. The build draws
 random calls from a seeded generator that varies every parameter of the function,
 keyword-only ones included, over each protocol the function accepts: lists, tuples,
@@ -97,15 +106,14 @@ read all of it fails that case quickly; a correct answer reads a few dozen. In t
 way the judge stops reading a `distinct_permutations` answer after 10,000 permutations; a
 correct answer yields at most 4,340 in any case. Each call
 also runs with a 10 second limit, and a whole run with 90 seconds; both are in
-`metadata.json`. A correct answer finishes almost every case in milliseconds. Two
-upstream tests are slow on any answer and carry a longer limit in the fixture:
-`DiscreteFourierTransformTests.test_roundtrip` 30 seconds (a pure-Python sumprod on
-Python 3.10 and 3.11) and `TestConcurrentTee.test_concurrent_consumers` 20 seconds (100
-threads). Both at their limit plus two hung calls take 70 of the 90 seconds, so an
-answer that hangs on a couple of hidden inputs keeps its credit for the rest. A required
-case that hangs settles the score at 0, so the run ends there. The result names the case
-and says how many after it were not run. Each task's `provenance.json` lists the longer
-limits under `case_timeouts`.
+`metadata.json`. A correct answer finishes almost every case in milliseconds. In E2B
+sandboxes with one to eight CPUs, on Python 3.10 to 3.14, its slowest case took 0.5
+seconds and a whole run 3. So both limits hold on a machine that is fifteen times slower,
+or that busy, and leave time for two calls that hang: an answer that hangs on a couple of
+hidden inputs keeps its credit for the rest. A required case that hangs settles the score
+at 0, so the run ends there. The result names the case, says how many after it were not
+run, and has the error type `solution_timeout`. If the answer should pass, `deepgym qa`
+then says that a slow machine may be the reason, and does not call the answer wrong.
 
 The build runs every case on the pre-fix and fixed sources. A fail-to-pass case fails
 before the fix and passes after it; every other case is pass-to-pass, including the

@@ -10,11 +10,11 @@ passed, and any required failure scores 0.
 import hashlib
 import json
 from collections.abc import Callable
-from contextlib import nullcontext, suppress
+from contextlib import suppress
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from deepgym_solution import apply_patch, case_timeout, load_files, solution_source
+from deepgym_solution import apply_patch, load_files, solution_source
 
 
 def score_cases(results: list[dict], hidden: set[str]) -> dict:
@@ -96,11 +96,8 @@ def grade_observations(cases: list[dict], observe: Callable) -> dict:
     for index, case in enumerate(cases):
         result = {'id': case['id']}
         results.append(result)
-        # A case that is slow even on a correct answer carries its own, longer limit.
-        limit = case_timeout(case['timeout']) if 'timeout' in case else nullcontext()
         try:
-            with limit:
-                actual = observe(case['input'])
+            actual = observe(case['input'])
         except Exception as exc:
             result.update(passed=False, error=f'{type(exc).__name__}: {exc}')
             if isinstance(exc, TimeoutError) and case['id'] not in hidden:
@@ -118,10 +115,11 @@ def grade_observations(cases: list[dict], observe: Callable) -> dict:
 def ended_by(late: str, results: list[dict], rest: list[dict], hidden: set[str]) -> dict:
     """End the run at the required case *late*, which ran out of time: the score is 0, whatever
     the *rest* would give. An answer that hangs there often hangs in many more cases, and each
-    would wait out its limit."""
+    would wait out its limit. The error type tells QA why: a slow machine can cause it too."""
     not_run = [{'id': c['id'], 'passed': False, 'error': f'not run after {late}'} for c in rest]
     outcome = score_cases(results + not_run, hidden)
     outcome['details'] = (
         f'{late} ran out of time, so the score is 0. The {len(rest)} cases after it were not run.'
     )
+    outcome['error_type'] = 'solution_timeout'
     return outcome

@@ -151,6 +151,21 @@ def _upstream_test(case: type, name: str) -> str:
     return 'passed'
 
 
+def _lock_test(case: type, name: str) -> str:
+    # The threads of these tests share a lock. One that meets a missing lock raises, and others
+    # may read what it did not, so that upstream's own check sees no difference. Here an error in
+    # a thread fails the test.
+    import threading
+
+    raised = []
+    kept, threading.excepthook = threading.excepthook, raised.append
+    try:
+        outcome = _upstream_test(case, name)
+    finally:
+        threading.excepthook = kept
+    return f'a thread raised {raised[0].exc_type.__name__}' if raised else outcome
+
+
 class _Truth:
     # A predicate result that is truthy or falsy without being a bool.
     def __init__(self, value: object) -> None:
@@ -189,6 +204,8 @@ ADAPTER_SETUP = {
         + inspect.getsource(_stopped)
         + '\n\nmi.distinct_permutations = _stopped(mi.distinct_permutations, 10_000)\n'
     ),
+    # The checkouts that have the lock tests.
+    **dict.fromkeys((1152, 1214, 1247), '\n\n' + inspect.getsource(_lock_test)),
 }
 
 
@@ -784,30 +801,34 @@ UPSTREAM_EXCLUSIONS = {
     ),
 }
 
-# Upstream tests that are slow even on a correct answer, each with the per-case limit it
-# gets instead of the 10 s default and the measured reason. With both at their limit and
-# two hung calls at the default, 30 + 20 + 2 * 10 = 70 s of the 90 s run, which leaves
-# 20 s for every other case. Those took at most 8.5 s together on the reference with 72
-# runs at once on 18 cores.
-SLOW_UPSTREAM_TESTS = {
-    'DiscreteFourierTransformTests.test_roundtrip': {
-        'seconds': 30,
-        'reason': (
-            '1000 random round trips through dft and idft, which use a pure-Python sumprod '
-            'on Python 3.10 and 3.11; it ran past 10 s in 16 CI jobs (12 on 3.10, 4 on 3.11) '
-            'of about 71 runs, and took up to 12.5 s here with 54 to 72 runs at once on 18 '
-            'cores'
-        ),
-    },
-    'TestConcurrentTee.test_concurrent_consumers': {
-        'seconds': 20,
-        'reason': (
-            '100 threads read 100,000 items through one lock, so the scheduler sets its '
-            'wall time; it ran past 10 s under CI load, and took up to 4.1 s here with 54 '
-            'to 72 runs at once on 18 cores'
-        ),
-    },
+# Upstream tests that take seconds on every answer, each with the numbers that make it quick
+# and leave it as strict. As upstream has them, on Linux with four free CPUs:
+#
+# - test_roundtrip takes 2.8 s on Python 3.10 and 3.11, which have no math.sumprod. With 40
+#   judges on those CPUs it took more than 30 s. In 120 of its 1,000 round trips the seed still
+#   draws every length from 0 to 34.
+# - The LOCK_TESTS take 9 to 23 s. Their threads pass one lock around, and with a CPU free for the
+#   next thread, each item costs two switches. Fewer items alone would hide a missing lock. So
+#   the source sleeps at the first item until all threads have started, and at every tenth, and
+#   the threads meet there. With 100 threads at one lock, that is slow from Python 3.13 on, so
+#   there are 20.
+_PAUSE = {
+    '                yield x': (
+        '                if x % 10 == 0:\n'
+        '                    sleep(0.001 if x else 0.05)\n'
+        '                yield x'
+    )
 }
+QUICKER_UPSTREAM_TESTS = {
+    'DiscreteFourierTransformTests.test_roundtrip': {'range(1_000)': 'range(120)'},
+    'TestConcurrentTee.test_concurrent_consumers': {
+        'limit = 10**5': 'limit = 1_000',
+        'num_threads = 100': 'num_threads = 20',
+        **_PAUSE,
+    },
+    'TestSerialize.test_concurrent_calls': {'limit = 10**6': 'limit = 1_000', **_PAUSE},
+}
+LOCK_TESTS = ('TestConcurrentTee.test_concurrent_consumers', 'TestSerialize.test_concurrent_calls')
 
 _LIST_TESTS = """
 import json, sys, unittest
@@ -824,6 +845,21 @@ print(json.dumps(sorted(
 """
 
 
+def _quicker(code: str) -> str:
+    """Make the changes of QUICKER_UPSTREAM_TESTS in *code*, upstream's test module."""
+    for key, changes in QUICKER_UPSTREAM_TESTS.items():
+        case, method = key.split('.')
+        if f'class {case}(' not in code:  # An older checkout does not have the test yet.
+            continue
+        upstream = quicker = ast.get_source_segment(code, _methods(code, case)[method])
+        for old, new in changes.items():
+            if quicker.count(old) != 1:
+                raise ValueError(f'{key} does not have {old!r} once')
+            quicker = quicker.replace(old, new)
+        code = code.replace(upstream, quicker)
+    return code
+
+
 def upstream_tests(tree: Path) -> tuple[str, list[list[str]]]:
     """Return tests/test_more.py as adapter code, and every test it defines as [class, method].
 
@@ -836,7 +872,7 @@ def upstream_tests(tree: Path) -> tuple[str, list[list[str]]]:
         for node in ast.parse(source).body
         if not (isinstance(node, ast.ImportFrom) and node.module == '__future__')
     ]
-    code = '\n\n'.join(ast.get_source_segment(source, node) for node in kept)
+    code = _quicker('\n\n'.join(ast.get_source_segment(source, node) for node in kept))
     listed = subprocess.check_output(
         [sys.executable, '-I', '-B', '-S', '-c', _LIST_TESTS], cwd=tree, text=True
     )
@@ -1014,8 +1050,7 @@ def cases_for(spec: dict, tree: Path) -> tuple[list[str], list[dict], str, dict[
         if key in UPSTREAM_EXCLUSIONS:
             excluded[key] = UPSTREAM_EXCLUSIONS[key]
             continue
-        add(key, f'_upstream_test({cls}, {method!r})', 'passed')
+        run = '_lock_test' if key in LOCK_TESTS else '_upstream_test'
+        add(key, f'{run}({cls}, {method!r})', 'passed')
         cases[-1]['required'] = True
-        if slow := SLOW_UPSTREAM_TESTS.get(key):
-            cases[-1]['timeout'] = slow['seconds']
     return programs, cases, code, excluded

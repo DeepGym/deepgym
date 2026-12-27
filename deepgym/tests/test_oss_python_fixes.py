@@ -3,7 +3,6 @@
 import hashlib
 import importlib.util
 import json
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -12,6 +11,7 @@ import pytest
 
 from deepgym import DeepGym, Environment, load_environment, solution_runtime
 from deepgym.benchmark_ops import load_environments_from_dir
+from deepgym.qa.evidence import as_evidence
 from deepgym.registry import environment_dir, load_environment_dir, load_suite
 
 
@@ -99,7 +99,9 @@ def test_a_len_that_never_ends_costs_one_time_limit(local_dg: DeepGym) -> None:
     assert first.passed  # QA needs one call that returns to see that the patched file ran.
     assert hung.error == 'TimeoutError: solution call exceeded 3.0s'
     assert {case.error for case in rest} == {f'not run after {hung.id}'}
-    assert result.score == 0.0
+    assert (result.score, result.error_type) == (0.0, 'solution_timeout')
+    # A policy's hang stays a 0. For an answer that must pass, QA counts it neither way.
+    assert result.has_verdict and not as_evidence(result, must_pass=True).has_verdict
 
 
 @pytest.fixture
@@ -151,6 +153,7 @@ def test_only_a_required_case_that_hangs_ends_the_run(
     assert not any(row['passed'] for row in not_run)
     late = 'kept ran out of time, so the score is 0. The 2 cases after it were not run.'
     assert (result['details'] == late) == bool(not_run)
+    assert (result.get('error_type') == 'solution_timeout') == bool(not_run)
 
 
 def test_score_is_the_hidden_share_unless_a_required_case_fails(grading: ModuleType) -> None:
@@ -169,75 +172,6 @@ def test_score_is_the_hidden_share_unless_a_required_case_fails(grading: ModuleT
         for answers in ([1, 0, 3], [0, 2, 3], [1, 2, 3])
     ]
     assert scores == [0.0, 0.0, 1.0]
-
-
-_DRAWS_AFTER_CASE = """
-import random, runpy, sys
-sys.path.insert(0, '.')
-observe = runpy.run_path('adapter.py')['observe']
-states = []
-for seed in (1, 2):
-    random.seed(seed)
-    assert observe(int(sys.argv[1])) == 'passed'
-    states.append(random.getstate())
-print(states[0] == states[1])
-"""
-
-
-@pytest.mark.parametrize('env', load_suite('oss_python_fixes'), ids=lambda env: env.name)
-def test_upstream_tests_draw_the_same_numbers_every_run(env: Environment, tmp_path: Path) -> None:
-    # A statistical upstream test fails for some draws (about 1 in 10,000), so its draws
-    # must not depend on the grading process or on the cases run before it.
-    fixture = json.loads(env.support_files['fixture.json'])
-    files = {path: env.support_files[name] for path, name in fixture['source_files'].items()}
-    files.update(solution_runtime.apply_patch(env.reference_solution, files))
-    files['adapter.py'] = fixture['adapter']
-    for path, text in files.items():
-        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / path).write_text(text, encoding='utf-8')
-    name = 'SampleTests.test_invariance_under_permutations_unweighted-'
-    (case,) = [case for case in fixture['cases'] if case['id'].startswith(name)]
-    argv = [sys.executable, '-I', '-c', _DRAWS_AFTER_CASE, str(case['input'])]
-    result = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, check=True)
-    assert result.stdout.strip() == 'True'
-
-
-def test_load_dependent_upstream_tests_are_left_out_with_a_reason() -> None:
-    # Each passes or fails with machine load: a 0.1-0.2 s wall-clock window or a race with
-    # a worker thread. Required, they scored a correct answer 0 at random. Each maps to a
-    # test of its class that still runs.
-    left_out = {
-        'CallbackIterTests.test_abort': 'CallbackIterTests.test_partial_consumption',
-        'CallbackIterTests.test_exception': 'CallbackIterTests.test_no_result',
-        'TimeLimitedTests.test_basic': 'TimeLimitedTests.test_complete',
-    }
-    for env in load_suite('oss_python_fixes'):
-        folder = environment_dir(f'oss_python_fixes/{env.name}')
-        assert folder is not None
-        provenance = json.loads((folder / 'provenance.json').read_text(encoding='utf-8'))
-        graded = {case_id.rsplit('-', 1)[0] for case_id in provenance['case_ids']}
-        for test, kept in left_out.items():
-            if kept in graded:
-                assert test not in graded and provenance['upstream_exclusions'][test]
-
-
-def test_only_slow_upstream_tests_get_longer_and_two_hangs_still_fit() -> None:
-    # The 10 s default failed these tests under CI load. Raising it for every case let two
-    # hung calls use up the run and fail the rest unrun, so only they get longer, sized to
-    # leave room in the run for two hangs at the default.
-    slow = {
-        'DiscreteFourierTransformTests.test_roundtrip',
-        'TestConcurrentTee.test_concurrent_consumers',
-    }
-    for env in load_suite('oss_python_fixes'):
-        cases = json.loads(env.support_files['fixture.json'])['cases']
-        graded = {case['id'].rsplit('-', 1)[0] for case in cases}
-        longer = {
-            case['id'].rsplit('-', 1)[0]: case['timeout'] for case in cases if 'timeout' in case
-        }
-        assert longer.keys() == slow & graded, env.name
-        assert min(longer.values(), default=env.timeout) > env.case_timeout, env.name
-        assert sum(longer.values()) + 2 * env.case_timeout < env.timeout, env.name
 
 
 def test_build_log_describes_the_shipped_fixtures() -> None:

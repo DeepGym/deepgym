@@ -1294,8 +1294,18 @@
     "CallbackIterTests.test_exception": "checks the function has already raised when the first item arrives, a race the worker thread loses when the machine is loaded, so the reference scored 0 in CI; test_basic and test_no_result still check callback_iter",
     "TimeLimitedTests.test_basic": "passes only if two items arrive within 0.1 s of wall time, which a loaded machine can miss; test_complete, test_zero_limit and test_invalid_limit still check time_limited"
   },
-  "case_timeouts": {
-    "DiscreteFourierTransformTests.test_roundtrip-119": 30,
-    "TestConcurrentTee.test_concurrent_consumers-550": 20
+  "upstream_changes": {
+    "DiscreteFourierTransformTests.test_roundtrip": {
+      "range(1_000)": "range(120)"
+    },
+    "TestConcurrentTee.test_concurrent_consumers": {
+      "limit = 10**5": "limit = 1_000",
+      "num_threads = 100": "num_threads = 20",
+      "                yield x": "                if x % 10 == 0:\n                    sleep(0.001 if x else 0.05)\n                yield x"
+    },
+    "TestSerialize.test_concurrent_calls": {
+      "limit = 10**6": "limit = 1_000",
+      "                yield x": "                if x % 10 == 0:\n                    sleep(0.001 if x else 0.05)\n                yield x"
+    }
   }
 }

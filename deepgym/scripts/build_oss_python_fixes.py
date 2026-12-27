@@ -27,10 +27,10 @@ SOURCES = {
 HIDDEN_SEED = 0
 HIDDEN_CANDIDATES = 400
 # A case that runs past CASE_TIMEOUT_S fails, so an answer that hangs on an endless input
-# earns no credit for it. A correct answer finishes almost every case in milliseconds and
-# the whole run in seconds; metadata records both limits. The few slow upstream tests get
-# their own limit (_itertools_fixes.SLOW_UPSTREAM_TESTS), and the run limit fits them at
-# those limits plus two hung calls at CASE_TIMEOUT_S, with time left for the other cases.
+# earns no credit for it. Metadata records both limits. In E2B sandboxes with 1 to 8 CPUs, on
+# Python 3.10 to 3.14, the slowest case of a right answer took 0.5 s and a whole run 3 s. On a
+# machine that is fifteen times slower, or that busy, that is 8 s and 45 s, which leaves the
+# run time for two calls that hang.
 CASE_TIMEOUT_S = 10
 RUN_TIMEOUT_S = 90
 
@@ -195,6 +195,7 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
     inventory = {}
     profiles = {}
     excluded = {}
+    quicker = {}
     if repo == 'trentm/python-markdown2':
         adapter, cases, standard = extract.extract_for(spec, tree, profile='stdlib')
         full_adapter, full_cases, expanded = extract.extract_for(spec, tree, profile='extras')
@@ -216,6 +217,10 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
         add_markdown_context(tree, adapter, cases)
     else:
         programs, cases, tests, excluded = extract.cases_for(spec, tree)
+        graded = {case['id'].rsplit('-', 1)[0] for case in cases}
+        quicker = {
+            key: changes for key, changes in extract.QUICKER_UPSTREAM_TESTS.items() if key in graded
+        }
         (issue,) = spec['issues']
         hidden = add_hidden_cases(issue, programs, cases, tree)
         extract.add_later_cases(spec, tree, programs, cases)
@@ -243,7 +248,6 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
         if case['id'] in shown:
             case['required'] = True
     fail_to_pass = [case['id'] for case in cases if case.get('fail_to_pass')]
-    timeouts = {case['id']: case['timeout'] for case in cases if 'timeout' in case}
     # Report examples and whole upstream tests must pass but are not scored: a special
     # case for the report's inputs would pass them without a repair.
     scored = [c['id'] for c in cases if c.get('fail_to_pass') and not c.get('required')]
@@ -304,7 +308,7 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
         'fail_to_pass': fail_to_pass,
         **({'hidden_cases': hidden} if hidden else {}),
         **({'upstream_exclusions': excluded} if excluded else {}),
-        **({'case_timeouts': timeouts} if timeouts else {}),
+        **({'upstream_changes': quicker} if quicker else {}),
         **inventory,
     }
     if inventory:

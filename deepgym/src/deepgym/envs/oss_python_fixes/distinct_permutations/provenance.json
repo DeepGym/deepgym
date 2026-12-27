@@ -1090,7 +1090,9 @@
     "CallbackIterTests.test_exception": "checks the function has already raised when the first item arrives, a race the worker thread loses when the machine is loaded, so the reference scored 0 in CI; test_basic and test_no_result still check callback_iter",
     "TimeLimitedTests.test_basic": "passes only if two items arrive within 0.1 s of wall time, which a loaded machine can miss; test_complete, test_zero_limit and test_invalid_limit still check time_limited"
   },
-  "case_timeouts": {
-    "DiscreteFourierTransformTests.test_roundtrip-106": 30
+  "upstream_changes": {
+    "DiscreteFourierTransformTests.test_roundtrip": {
+      "range(1_000)": "range(120)"
+    }
   }
 }

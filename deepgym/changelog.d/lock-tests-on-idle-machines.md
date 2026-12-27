@@ -1,0 +1,4 @@
+### Fixed
+
+- **Some 0s have to be scored again.** The bundled gyms `range_equality`, `empty_range` and `inexact_range` gave right answers a 0 on Linux, also in Docker and on E2B. On a free machine with four CPUs that happened in every run. They run an upstream test whose threads pass one lock around. With several free CPUs it takes about 20 seconds on any answer, and its limit is 10. On a busy machine two more such tests could run out of time, one of them in `distinct_permutations` too. All three are quick now, and a whole run takes about 3 seconds. A 0 to score again names one of them in its `output`: `TestSerialize.test_concurrent_calls`, `TestConcurrentTee.test_concurrent_consumers` or `DiscreteFourierTransformTests.test_roundtrip`.
+- When a required case of these gyms runs out of time, the result has the `error_type` `solution_timeout`. So `deepgym qa` says that a slow machine may be the reason, where it called a right answer wrong.

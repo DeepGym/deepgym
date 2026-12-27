@@ -85,7 +85,8 @@ write it, or write it yourself.
 deepgym build ./repo --agent claude
 ```
 
-Put the path of your own repository in place of `./repo`. Claude Code picks a fix from its
+Put the path of your own repository in place of `./repo`. If its code imports packages, put
+[those packages where the gym runs][packages] first. Claude Code picks a fix from its
 history and writes a gym from it: the task, the grader, the reference solution and wrong
 answers that must fail. Then DeepGym runs the QA gate on the gym. With `--request issue.md`,
 a file with the words of an issue that is fixed there, Claude Code looks for that fix, and the
@@ -291,6 +292,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [cli]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/cli.md
 [authoring]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/new-check-qa.md
 [build-with-an-agent]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/build-with-an-agent.md
+[packages]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/build-with-an-agent.md#packages-that-your-code-needs
 [verifiers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifiers.md
 [isolation]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifier-isolation.md
 [qa-gate]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md

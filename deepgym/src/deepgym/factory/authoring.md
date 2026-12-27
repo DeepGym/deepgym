@@ -25,6 +25,17 @@
    `deepgym new` writes the files of an example, without its code and controls. Rewrite
    each one for your gym, and add its own code or data and its controls. Keep everything
    the gym needs inside `envs/NAME/`.
+   The gym's code can import what Python brings and the packages that are installed where
+   `--mode` runs it. If the code that the answer changes needs another package, or a file of
+   the repository that it imports does, find out first whether that package is there. Put
+   those files and the reference into the gym, name them in `verifier.py`, and run QA (step 6)
+   before you write anything else. If QA says `ModuleNotFoundError` for a package, stop.
+   Write which package is missing, by the name that installs it, into the first line of
+   `envs/NAME/SET_ASIDE.md` and into your last message, so that the person can install it
+   there. Never ask for the repository's own project: its installed copy has the fix, so the
+   gym would not test the repair. Never write a stand-in for a package. Look for no other fix
+   either: in the same repository it would most likely need the package too. If the packages
+   are there, name them in `SOURCE.md`, as the gym needs them wherever it runs.
    Use `task.md` for the request. Keep the request's own words, and add what a case
    checks and they leave out: an answer that does all that the task asks for must earn
    full marks. In what you add, say what has to hold, never which line is wrong or why.

@@ -10,6 +10,10 @@ deepgym build ./repo --agent claude
 deepgym build ./workflow-export --agent codex --headless --out ./workflow-build
 ```
 
+If your code imports packages, put them where the gym will run before you build. Otherwise the
+build ends without a gym that works: see [Packages that your code
+needs](#packages-that-your-code-needs).
+
 Install the CLI in any of the usual ways: with npm, pnpm, bun or yarn, with Homebrew, or with
 its own installer. npm 12, and pnpm since version 10, run no install script unless you let them,
 and the script of Claude Code puts its program in place:
@@ -166,6 +170,64 @@ finite set. A verifier that checks only a sum, a count, or a key set can still p
 while accepting the wrong values. The builder never approves a gym. A person must
 read `verifier.py`, and the reasons in any `equivalent_mutants.json`, before running
 `deepgym qa --approve`.
+
+### Packages that your code needs
+
+The code of a gym can import what Python brings and what is installed where the gym runs. With
+Docker that is a plain `python:3.12-slim`, and with `--mode local` it is the environment that
+DeepGym runs in. So put the packages of your project there first. Do not install the project
+itself: its installed copy has the fix, so the gym would not test the repair. The same goes for
+an image that has your project in it, as one from your CI may.
+
+With `--mode local`, make an environment that has DeepGym and your packages:
+
+```sh
+cd repo
+uv venv ../gym-env && source ../gym-env/bin/activate
+uv pip install deepgym -r pyproject.toml
+deepgym build . --agent claude --mode local --unsafe-local-qa
+```
+
+With `-r pyproject.toml`, uv installs the packages that the file lists under `dependencies`, and
+not the project. `--all-extras` adds the optional ones. If your packages are listed in
+`requirements.txt`, name that file instead. pip takes that file too. If your packages can't stand
+beside DeepGym's, use an image.
+
+With Docker, build an image that has the packages. Save this as `gym.Dockerfile` in your
+repository. If your packages are listed in `requirements.txt`, copy and name that file instead:
+
+```dockerfile
+FROM python:3.12-slim
+COPY pyproject.toml .
+RUN pip install uv && uv pip install --system -r pyproject.toml
+```
+
+Then build the image and name it in `DEEPGYM_CONTAINER_IMAGE`:
+
+```sh
+docker build -f gym.Dockerfile -t my-packages .
+DEEPGYM_CONTAINER_IMAGE=my-packages deepgym build . --agent claude
+```
+
+To check before the build, import a package as your code does. If nothing is printed, it is there:
+
+```sh
+python -c "import dateutil"
+docker run --rm my-packages python -c "import dateutil"
+```
+
+A build with `--mode e2b` cannot do this yet.
+
+If a package is missing, the guide tells the agent to stop and to name it. Install it and start
+the build again. If a gym was written all the same, the gate fails with a line such as:
+
+```text
+month_ends: reference_passes: score 0.00 (patched invoices/plan.py failed to load: ModuleNotFoundError: No module named 'dateutil')
+```
+
+The finished gym needs the same packages wherever it runs, and DeepGym does not check that. For
+Docker, set `DEEPGYM_CONTAINER_IMAGE` there too, or write `"image": "my-packages"` into the
+gym's `metadata.json` before you approve it.
 
 ### The request
 

@@ -57,11 +57,11 @@ def test_check_tells_the_broken_gym_of_a_set(
 
     *rows, _, result, more = capsys.readouterr().out.splitlines()
     assert [row.split()[:3] for row in rows] == [
-        ['ok', _GYMS[0], '9'],
+        ['ok', _GYMS[0], '10'],
         ['FAIL', _GYMS[1], 'reference_passes:'],
-        ['ok', _GYMS[2], '9'],
+        ['ok', _GYMS[2], '10'],
     ]
-    assert ' 9 checks passed; protocol: ' in rows[0]
+    assert ' 10 checks passed; protocol: ' in rows[0]
     assert [row.endswith(' (warnings: 1)') for row in rows] == [True, False, False]
     assert result == 'result: FAIL'
     assert more == f'Every check and warning of one: deepgym check {_GYMS[1]} --mode local'
@@ -100,7 +100,7 @@ def test_check_prints_each_gym_of_a_set_once_it_is_checked(
 
 @pytest.mark.parametrize(
     ('after', 'cells', 'code'),
-    [(0, ['?'], 2), (5, ['ok', 'FAIL'], 1), (9, ['ok', 'FAIL', '?'], 1)],
+    [(0, ['?'], 2), (6, ['ok', 'FAIL'], 1), (10, ['ok', 'FAIL', '?'], 1)],
 )
 def test_check_ends_with_the_provider_and_names_what_it_did_not_run(
     forsale: Path,
@@ -118,7 +118,7 @@ def test_check_ends_with_the_provider_and_names_what_it_did_not_run(
     rows = out.split('\n\n')[0].splitlines()
     assert [row.split()[0] for row in rows] == cells
     assert all(SAID in row for row in rows if row.startswith('?'))
-    assert rows[-1].endswith(' (and 4 more)') == (after == 9)  # its first run was judged
+    assert rows[-1].endswith(' (and 4 more)') == (after == 10)  # its first run was judged
     assert provider.asked == 1
     unrun = _GYMS[len(cells) :]
     said = f'does not work: {", ".join(unrun)} ({len(unrun)})\n'

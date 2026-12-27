@@ -65,6 +65,17 @@ def test_a_failure_says_what_does_not_hold_and_leaves_the_details_to_the_table()
 
 
 @pytest.mark.parametrize(
+    ('check', 'todo'),
+    [('packages_installed', 'install it there'), ('reference_hidden', 'take that away there')],
+)
+def test_a_failure_of_the_place_does_not_ask_to_correct_the_gym(check: str, todo: str) -> None:
+    failed = QACheck(name=check, status='fail', details='what the place has or lacks')
+    verdict, following = ending(_gated('local', failed)).splitlines()
+    assert verdict.endswith(f'({check}, details above).')
+    assert following == f'Next: {todo}, then run {_QA} local'
+
+
+@pytest.mark.parametrize(
     ('mode', 'check', 'why', 'following'),
     [
         (

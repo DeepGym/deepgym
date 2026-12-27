@@ -89,16 +89,20 @@ def test_the_protocol_check_judges_only_runs_with_a_verdict(
     assert check.status == status and check.details.startswith(said)
 
 
-@pytest.mark.parametrize('kind', ['function', 'multi-turn'])
+_BROKE = 'the verifier broke on every run'
+
+
 @pytest.mark.parametrize(
-    ('line', 'said'),
+    ('kind', 'line', 'said'),
     [
-        ('limit = MAX_ITEMS', "name 'MAX_ITEMS' is not defined"),
-        ('import not_a_module', "No module named 'not_a_module'"),
+        ('function', 'limit = MAX_ITEMS', (_BROKE, "name 'MAX_ITEMS' is not defined")),
+        ('multi-turn', 'limit = MAX_ITEMS', (_BROKE, "name 'MAX_ITEMS' is not defined")),
+        ('function', 'import not_a_module', ('installed where it runs: not_a_module. ',)),
+        ('multi-turn', 'import not_a_module', (_BROKE, "No module named 'not_a_module'")),
     ],
 )
 def test_a_verifier_that_raises_on_every_run_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str, line: str, said: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str, line: str, said: tuple[str, ...]
 ) -> None:
     gym = scaffold('gym', kind, tmp_path)
     source = (gym / 'verifier.py').read_text(encoding='utf-8')
@@ -107,8 +111,7 @@ def test_a_verifier_that_raises_on_every_run_fails(
     assert _cli('check', str(gym)) == 1
 
     failed = [line for line in capsys.readouterr().out.splitlines() if line.startswith('FAIL')]
-    assert len(failed) == 1 and 'protocol' in failed[0]
-    assert 'the verifier broke on every run' in failed[0] and said in failed[0]
+    assert len(failed) == 1 and all(words in failed[0] for words in said), failed
 
 
 def test_a_session_verifier_out_of_time_is_inconclusive(

@@ -21,6 +21,7 @@ from deepgym.qa.patch_reference import (
     reference_execution,
     witnessing,
 )
+from deepgym.qa.reach import place_checks, wrong_place
 from deepgym.qa.report import QACheck
 from deepgym.qa.unchanged import unchanged_fails
 from deepgym.sandbox import error_result
@@ -45,7 +46,9 @@ def single_turn_checks(
     Returns:
         reference_passes, deterministic, empty_fails and stub_fails, in that order. Then
         reference_execution for a diff, or for Python code with a function or class, and
-        unchanged_fails for a diff.
+        unchanged_fails for a diff. Then the checks of the place where the answers run (see
+        :mod:`deepgym.qa.reach`), or these first if one failed: it says why all else counts for
+        nothing there.
         Without a reference, only reference_passes (failed) and empty_fails.
     """
     checks, _ = single_turn_checks_with_results(env, reference, dg, reruns)
@@ -63,9 +66,10 @@ def single_turn_checks_with_results(
         )
         return [missing, earns_nothing('empty_fails', empty)], [empty]
     path = env.reference_solution_path
-    if path is not None and path.suffix == '.diff':
-        return _patch_checks(env, reference, dg, reruns)
-    return _answer_checks(env, reference, dg, reruns)
+    judged = _patch_checks if path is not None and path.suffix == '.diff' else _answer_checks
+    checks, results = judged(env, reference, dg, reruns)
+    place = place_checks(env, reference, results[0], dg)
+    return [*place, *checks] if wrong_place(place) else [*checks, *place], results
 
 
 def _patch_checks(

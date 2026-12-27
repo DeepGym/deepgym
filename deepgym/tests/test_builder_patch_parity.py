@@ -97,6 +97,8 @@ def verify(solution_path, test_cases_path=None):
 
     def record(dg: DeepGym, env: Environment, answer: str, **kwargs: object) -> RunResult:
         result = run(dg, env, answer, **kwargs)
+        if env.verifier_path is None:  # the answer that looks around, with a verifier of its own
+            return result
         assert result.metrics and 'launch' in result.metrics
         observed.append((dg is client, result.metrics['launch']))
         return result

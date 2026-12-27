@@ -31,9 +31,9 @@ from tests.provider_outages import (  # noqa: F401
     ('after', 'judged', 'unrun'),
     [
         (0, 'a', 'b, c, d (3)'),
-        (10, 'a b', 'c, d (2)'),  # at the reference of the second
-        (17, 'a b', 'c, d (2)'),  # at one of its attacks
-        (30, 'a b c d', ''),  # at the last
+        (11, 'a b', 'c, d (2)'),  # at the reference of the second
+        (18, 'a b', 'c, d (2)'),  # at one of its attacks
+        (33, 'a b c d', ''),  # at the last
     ],
 )
 @pytest.mark.parametrize('flags', [[], ['--json']], ids=['table', 'json'])

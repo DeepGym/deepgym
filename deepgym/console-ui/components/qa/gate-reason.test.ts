@@ -23,7 +23,7 @@ test.each([
   [
     'a verifier that was killed on one control',
     'verifier-killed-once',
-    'must_pass/decimal_parse.py: Its verifier was killed (exit -9), which a machine short of memory can cause too (see controls; 6 of 7 checks passed, 1 inconclusive)',
+    'must_pass/decimal_parse.py: Its verifier was killed (exit -9), which a machine short of memory can cause too (see controls; 7 of 8 checks passed, 1 inconclusive)',
   ],
   ['a Harbor task in local mode, for the mode it needs', 'harbor', NEEDS_E2B],
   ['the same with controls', 'harbor-controls', NEEDS_E2B],

@@ -38,11 +38,18 @@ CONTROLS_CHECK = 'controls'
 SETTLED_CHECK = 'settled'
 """Name of the gate's check that no control of a build says who settled it."""
 
+HIDDEN_CHECK = 'reference_hidden'
+PACKAGES_CHECK = 'packages_installed'
+"""Names of the checks of the place where an answer runs (see :mod:`deepgym.qa.reach`)."""
+
 QA_RULES_VERSION = 9
 """Approval evidence version. Advance when an older passing report stops proving the gate."""
 
-_ALWAYS_NOTED = frozenset({ANSWERS_CHECK, CONTROLS_CHECK, DIFFICULTY_CHECK, MUTANTS_CHECK})
-"""Checks whose details the table prints even when they pass: they carry a score."""
+_ALWAYS_NOTED = frozenset(
+    {ANSWERS_CHECK, CONTROLS_CHECK, DIFFICULTY_CHECK, MUTANTS_CHECK, PACKAGES_CHECK}
+)
+"""Checks whose details the table prints even when they pass: they carry a score, or what the gym
+needs wherever it runs."""
 
 CHECK_WORDS: dict[str, str] = {
     'load': 'the environment loads',
@@ -54,6 +61,8 @@ CHECK_WORDS: dict[str, str] = {
     ),
     SKIPPED: 'nothing: the gate cannot check this kind of environment',
     SETTLED_CHECK: 'no control says who settled it, as an agent wrote them all',
+    HIDDEN_CHECK: 'where an answer runs, no file holds the solution or the project it is from',
+    PACKAGES_CHECK: "the packages that the gym's code needs are installed where it runs",
     'reference_passes': 'the reference scores 1.0',
     'reference_execution': 'the verifier executed the reference implementation',
     'deterministic': 'the reference scores the same on every rerun',

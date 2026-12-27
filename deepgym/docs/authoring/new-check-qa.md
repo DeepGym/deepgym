@@ -93,9 +93,10 @@ for multi-turn, the share of failing cases fixed is in `metrics['fixed_fraction'
 such folder. It validates the files, the metadata schema and that the verifier parses. Then it
 runs the reference twice and an empty and a stub solution once, and
 checks the output: protocol JSON, a `cases` list on the reference run and a reason on
-every failed case. It also checks that the verifier ran the reference, and for a
-`reference_solution.diff` that a diff that changes nothing earns nothing (see
-[the QA gate](qa-gate.md)). It exits 0, 1 if a check failed, or 2 if one is inconclusive
+every failed case. It also checks that the verifier ran the reference, that no copy of the
+solution lies where an answer runs, and for a `reference_solution.diff` that a diff that changes
+nothing earns nothing (see [the QA gate](qa-gate.md)). It exits 0, 1 if a check failed, or 2 if
+one is inconclusive
 (say, the verifier crashed on the empty solution, or the sandbox could not start). A
 verifier that raises on every run fails. `--mode` picks where it runs, as for `qa`.
 
@@ -108,6 +109,7 @@ ok    deterministic        2 runs all scored 1.00
 ok    empty_fails          score 0.00 (solution does not define a function named to_cents)
 ok    stub_fails           score 0.00 (0/62 cases passed)
 ok    reference_execution  The verifier ran the answer on all 2 reference runs
+ok    reference_hidden     found no copy of the solution in the 2,530 files where an answer runs
 ok    protocol             62 cases per run; every failed case says why
 skip  approval             not approved yet: deepgym qa ./my_gym --approve --by NAME once it passes; for a reference in Python or JSON add --mutants, which also tries broken versions of it
 
@@ -136,7 +138,7 @@ how many checks passed and how many cases a run has, and the number of its warni
 result is the exit code, and the last line says how to see every check and warning of one:
 
 ```
-ok    mine/cents_patch  9 checks passed; protocol: 62 cases per run; every failed case says why (warnings: 1)
+ok    mine/cents_patch  10 checks passed; protocol: 62 cases per run; every failed case says why (warnings: 1)
 FAIL  mine/to_cents     reference_passes: score 0.00 (10/62 cases passed)
 
 result: FAIL

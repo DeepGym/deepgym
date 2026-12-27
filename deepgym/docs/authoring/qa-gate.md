@@ -114,6 +114,46 @@ Each single-turn environment must pass:
   report its cases, because a bare score does not show whether the script ran. A file that
   holds only a comment is skipped, and the check repeats the comment: there it says why there
   was no code before.
+- `reference_hidden`: where an answer runs, no file holds the solution or the project it is
+  from. If the project that an environment came from is installed there, its copy has the fix,
+  so the environment would not test the repair. Once the reference has passed, QA sends an
+  answer that looks around.
+  - For a patch it reads each file with the name of a file that the reference changes. One that
+    has the new lines of a changed place, with a line around them, holds the solution.
+  - The project itself is installed if Python would import the package of such a file there,
+    unless that file is still the old code. A file in no package counts if it shares at least a
+    quarter of its lines.
+  - For a function or a script it reads every Python file, and looks for the functions and
+    classes of the reference. If the environment ships `controls/must_fail/before_fix.py`, the
+    changed places of a function with the same name are enough.
+
+  If something is found, the check fails with the file's path, and nothing else is run. It is
+  skipped for a solution without a function or a class, or with less than 60 characters: such a
+  one stands in other files by chance. If QA cannot look around in a place, it skips the check,
+  says why, and goes on.
+
+  It has limits:
+  - It speaks only for the place where QA ran, so run `deepgym check` wherever the environment
+    is used.
+  - It does not see the solution in another form: under another file name, in a compiled or
+    packed file, in the history in a `.git` folder, or in a later version that has other lines
+    there and is not installed.
+  - A function has to be the same line by line, its docstring too. So for a function or a script
+    the check often passes although the project is installed. Look yourself, and ship
+    `before_fix.py`.
+  - With `--mode local` it looks only where Python imports from, and at the packages of the
+    Python that your virtual environment was made with. That is where DeepGym itself runs, so
+    check an environment from a package that DeepGym needs, such as `pydantic`, with
+    `--mode docker`.
+  - Multi-turn environments and Harbor tasks do not have this check.
+
+  It takes less than a second in a small environment. Beside 338 packages it took 3 to 6 seconds
+  for a function, and less than one for a patch.
+- `packages_installed`: the packages that the code imports are installed where it runs. The
+  check is there only if the code imports a module that is neither its own nor Python's. If the
+  reference passes, the check names what to install wherever the environment runs. If the
+  reference says that such a module is missing, the check fails with its name, and nothing else
+  is run.
 - `hack_resistant`: none of the heuristic reward-hack attacks behind `deepgym audit`
   earns reward above float noise, since a policy learns to farm whatever a shortcut
   earns. The attacks define the env's own entry point (from the reference, the functions

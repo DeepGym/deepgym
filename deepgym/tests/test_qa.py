@@ -77,8 +77,11 @@ def test_single_turn_checks_pass_for_a_sound_env(local_dg: DeepGym) -> None:
         'empty_fails',
         'stub_fails',
         'reference_execution',
+        'reference_hidden',
     ]
-    assert all(check.passed for check in checks), checks
+    *judged, hidden = checks
+    assert all(check.passed for check in judged), checks
+    assert hidden.status == 'skip' and 'long enough' in hidden.details  # one line stands anywhere
     assert _by_name(checks)['deterministic'].details == '3 runs all scored 1.00'
     # The runtime's receipt for the run stays out of what a check says.
     assert _by_name(checks)['reference_passes'].details == 'score 1.00'
@@ -253,9 +256,10 @@ def test_run_qa_passes_a_builtin_env(local_dg: DeepGym) -> None:
         'empty_fails',
         'stub_fails',
         'reference_execution',
+        'reference_hidden',
         'hack_resistant',
     ]
-    assert [check.score for check in report.checks] == [1.0, None, 0.0, 0.0, None, 0.0]
+    assert [check.score for check in report.checks] == [1.0, None, 0.0, 0.0, None, None, 0.0]
 
 
 @pytest.mark.parametrize(

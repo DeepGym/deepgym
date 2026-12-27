@@ -58,17 +58,18 @@ def test_a_run_that_was_lost_is_made_again(
     assert (qa(gym), provider.asked, provider.requests) == (0, 1, runs + 1)
 
 
-@pytest.mark.parametrize('at', [1, 5], ids=['in a batch', 'an attack'])
+@pytest.mark.parametrize(('at', 'fewer'), [(1, 1), (5, 0)], ids=['the reference', 'an attack'])
 def test_a_run_whose_sandbox_died_is_not(
-    at: int, provider: Provider, reports: Path, tmp_path: Path
+    at: int, fewer: int, provider: Provider, reports: Path, tmp_path: Path
 ) -> None:
-    """What ran in it may be why, so another run that is judged would hide it."""
+    """What ran in it may be why, so another run that is judged would hide it. No answer looks
+    around where the reference did not pass."""
     gym = scaffold('gym', 'function', tmp_path)
     assert qa(gym) == 0
     runs, provider.requests = provider.requests, 0
     provider.loses, provider.loses_with = {at}, SandboxDiedError('the container stopped')
 
-    assert (qa(gym), provider.asked, provider.requests) == (2, 1, runs)
+    assert (qa(gym), provider.asked, provider.requests) == (2, 1, runs - fewer)
 
     report = read_report(next(reports.glob('*.json')))
     assert report is not None and report.outage is None

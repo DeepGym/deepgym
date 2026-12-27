@@ -143,7 +143,8 @@ def test_what_a_gym_does_itself_is_its_own(
     assert qa(gym) == 2
 
     first = _FIRST['function'] - 3  # one run of the reference
-    assert (provider.asked, provider.requests) == (2, runs + first)
+    # No answer looks around where the reference does not pass.
+    assert (provider.asked, provider.requests) == (2, runs - 1 + first)
     (report,) = saved()
     assert report.outage is None and len(report.checks) > 1
     assert report.checks[0].reason == 'no such image'
@@ -178,7 +179,8 @@ def test_a_verifier_that_breaks_is_not_run_again(
     runs, provider.requests = provider.requests, 0
     provider.gyms['gym'] = [VerifierError('it printed no verdict')] * 100
 
-    assert (qa(gym), provider.asked, provider.requests) == (2, 1, runs)
+    # No answer looks around where the reference does not pass.
+    assert (qa(gym), provider.asked, provider.requests) == (2, 1, runs - 1)
 
 
 def test_an_error_that_says_nothing_is_an_outage_too(
@@ -260,10 +262,10 @@ def test_an_outage_hides_nothing_that_the_gym_showed_before(
 
 
 def _break(gym: Path) -> None:
-    """Have the verifier of *gym* import a module that is not there."""
+    """Have the verifier of *gym* read a name that is not there."""
     verifier, future = gym / 'verifier.py', 'from __future__ import annotations\n'
     source = verifier.read_text().replace(future, '')
-    verifier.write_text(f'{future}\nimport no_such_module\n{source}')
+    verifier.write_text(f'{future}\nno_such_name\n{source}')
 
 
 @pytest.mark.parametrize('after', [4, 3], ids=['at the question', 'at its last run'])
@@ -278,7 +280,7 @@ def test_nor_does_check(
     assert _cli('check', str(gym), '--mode', 'local') != 0
 
     out = capsys.readouterr().out
-    assert 'no_such_module' in out and 'for want of a sandbox' not in out
+    assert 'no_such_name' in out and 'for want of a sandbox' not in out
 
 
 def test_a_harbor_task_stops_there_too(

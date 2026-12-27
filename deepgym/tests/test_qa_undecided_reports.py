@@ -67,8 +67,10 @@ def _harbor_task(path: Path, controls: bool) -> Path:
 
 
 def _steady(details: str) -> str:
-    """*details* without what differs between runs and Python versions in a traceback: its
-    paths, line numbers and the marks under its lines."""
+    """*details* without what differs between machines, how many files an answer can read, and
+    between runs and Python versions in a traceback: its paths, line numbers and the marks under
+    its lines."""
+    details = re.sub(r'in the [\d,]+ files where', 'in the 1,000 files where', details)
     details = re.sub(r'"[^"\n]*(/judge/verifier\.py", line) \d+', r'"/tmp\1 1', details)
     return re.sub(r'\n[ ~^]*\^[ ~^]*(?=\n)', '', details)
 

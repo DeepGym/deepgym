@@ -35,6 +35,7 @@ from deepgym.qa.old_code import old_code_check
 from deepgym.qa.outage import QAClient
 from deepgym.qa.patch_mutants import patch_mutation_check
 from deepgym.qa.protocol import answer_protocol_check, protocol_check
+from deepgym.qa.reach import wrong_place
 from deepgym.qa.report import DIFFICULTY_CHECK, SKIPPED, QACheck, QAReport
 from deepgym.qa.single_turn import single_turn_checks_with_results
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
@@ -173,6 +174,8 @@ def _judge(
         return _skipped(label, 'benchmark-backed env scores through its own runner')
 
     checks, results = single_turn_checks_with_results(env, reference, dg, options.reruns)
+    if wrong_place(checks):
+        return QAReport.from_run(label, checks)
     if options.protocol:
         checks.append(answer_protocol_check(env, checks, results))
     runs = 0 if reference is None else 1 + options.reruns

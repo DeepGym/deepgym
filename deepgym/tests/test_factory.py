@@ -206,6 +206,7 @@ def test_every_scaffold_passes_check(kind: str, tmp_path: Path, local_dg: DeepGy
     single_turn = {
         'stub_fails': 'skip' if kind == 'repo-patch' else 'pass',
         'reference_execution': 'pass',
+        'reference_hidden': 'pass',
     }
     if kind == 'repo-patch':
         single_turn['unchanged_fails'] = 'pass'

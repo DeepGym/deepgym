@@ -242,10 +242,14 @@ If a package is missing, the guide tells the agent to stop and to name it. Insta
 the build again. If a gym was written all the same, the gate fails with a line such as:
 
 ```text
-month_ends: reference_passes: score 0.00 (patched invoices/plan.py failed to load: ModuleNotFoundError: No module named 'dateutil')
+month_ends: packages_installed: the gym's code imports what is neither in the gym nor installed where it runs: dateutil. Install the package that brings it, in a version that does, but not the project
 ```
 
-The finished gym needs the same packages wherever it runs, and DeepGym does not check that. For
+If your project itself is installed where the gym runs, the gate fails too, and
+`reference_hidden` names the file.
+
+The finished gym needs the same packages wherever it runs. QA names them in the line
+`packages_installed`, and `deepgym check` on another machine says if one is missing there. For
 Docker, set `DEEPGYM_CONTAINER_IMAGE` there too, or write `"image": "my-packages"` into the
 gym's `metadata.json` before you approve it.
 

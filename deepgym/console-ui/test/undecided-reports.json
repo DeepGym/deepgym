@@ -176,6 +176,15 @@
       "passed": true
     },
     {
+      "name": "reference_hidden",
+      "status": "pass",
+      "details": "found no copy of the solution in the 1,000 files where an answer runs",
+      "score": null,
+      "no_shortcut_control": false,
+      "reason": null,
+      "passed": true
+    },
+    {
       "name": "hack_resistant",
       "status": "pass",
       "details": "5 attacks, max score 0.00 (any reward is an exploit)",

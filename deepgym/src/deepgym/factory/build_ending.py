@@ -12,12 +12,14 @@ from deepgym.qa.episode_mutants import coding_episode
 from deepgym.qa.equivalent import EQUIVALENT_FILE
 from deepgym.qa.evidence import first_line
 from deepgym.qa.mutants import judge_stays_offline
-from deepgym.qa.report import CHECK_WORDS, QACheck
+from deepgym.qa.report import CHECK_WORDS, HIDDEN_CHECK, PACKAGES_CHECK, QACheck
 from deepgym.qa.unchanged import UNCHANGED_CHECK
 from deepgym.registry import load_environment_dir
 
 _FIRST = {EVIDENCE_CHECK: 'add that, then run ', UNCHANGED_CHECK: 'change that, then run '}
 """What comes before the same command again, by the check that could not decide."""
+_NOT_THE_GYM = {HIDDEN_CHECK: 'take that away there', PACKAGES_CHECK: 'install it there'}
+"""What to do about a check that the place failed where the gym ran, and not the gym."""
 _CHECK_ONLY = frozenset({'files', 'metadata', 'verifier_source', 'protocol'})
 """The checks of the gate that ``deepgym check`` makes too, and ``deepgym qa`` alone does not."""
 
@@ -60,9 +62,10 @@ def ending(record: BuildRecord) -> str:
         again = f'{shlex.join(["deepgym", "check", gym, "--mode", mode])} && {again}'
     if report.status == 'fail':
         held = CHECK_WORDS.get(stopped.name, stopped.details)
+        first = _NOT_THE_GYM.get(stopped.name, 'correct the gym')
         return (
             f'Gate failed: {report.environment}. This does not hold: {held} ({stopped.name}, '
-            f'details above).\nNext: correct the gym, then run {again}'
+            f'details above).\nNext: {first}, then run {again}'
         )
     if session_code and record.mode != mode:
         why, first = 'A multi-turn gym whose solver writes code needs --mode e2b.', ''

@@ -126,7 +126,7 @@ def test_the_first_run_of_an_answer_is_the_one_listed(
         for answer, run in zip(answers, graded.results, strict=True):
             runs[answer] += 1
             run.cases = [
-                case.model_copy(update={'id': f'run {runs[answer]}'}) for case in run.cases
+                case.model_copy(update={'id': f'run {runs[answer]}'}) for case in run.cases or ()
             ]
         return graded
 

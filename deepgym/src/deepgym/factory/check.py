@@ -31,6 +31,7 @@ from deepgym.models import (
 from deepgym.qa.checks import episode_results, run_verdicts
 from deepgym.qa.outage import QAClient
 from deepgym.qa.protocol import answer_protocol_check, protocol_check
+from deepgym.qa.reach import wrong_place
 from deepgym.qa.report import QACheck
 from deepgym.qa.single_turn import single_turn_checks_with_results
 from deepgym.registry import load_environment_dir, read_support_files, support_file_paths
@@ -261,4 +262,6 @@ def _run_checks(env_dir: Path, dg: DeepGym) -> list[QACheck]:
         results = episode_results(env, env.reference_actions or [], dg, _RERUNS)
         return [*run_verdicts(results, runs), protocol_check(results)]
     checks, results = single_turn_checks_with_results(env, env.reference_solution, dg, _RERUNS)
+    if wrong_place(checks):
+        return checks
     return [*checks, answer_protocol_check(env, checks, results)]

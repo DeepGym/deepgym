@@ -79,10 +79,10 @@ def test_with_the_mutation_check_and_json_it_names_the_others(
 
     printed = capsys.readouterr()
     (report,) = json.loads(printed.out)
-    assert (report['status'], report['not_run']) == ('pass', ['stub_fails'])
+    assert (report['status'], report['not_run']) == ('pass', ['stub_fails', 'reference_hidden'])
     assert printed.err.splitlines()[-2:] == [
         f'Approved: {gym / APPROVAL_FILE}',
-        'Checks that did not run: stub_fails',
+        'Checks that did not run: stub_fails, reference_hidden',
     ]
 
 

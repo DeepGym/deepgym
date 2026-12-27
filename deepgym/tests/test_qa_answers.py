@@ -46,7 +46,7 @@ def gym(tmp_path: Path) -> Path:
 
 
 def _answers(folder: Path, **answers: str) -> Path:
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     for name, text in answers.items():
         (folder / f'{name}.py').write_text(text)
     return folder
@@ -329,7 +329,7 @@ def test_the_kept_folder_can_be_given_too(
     _cli('qa', str(gym), '--answers', str(place))
 
     assert 'Meant as wrong: one.py, zero.py\n' in capsys.readouterr().out
-    assert [path.name for path in place.parent.iterdir()] == ['mine']
+    assert [path.name for path in place.parent.glob('[!.]*')] == ['mine']
     assert [path.name for path in sorted(place.glob('*.py'))] == ['one.py', 'zero.py']
     _cli('qa', str(gym), '--answers', str(mine))  # It still counts as the folder it came from.
     assert 'No longer kept from mine: one.py\n' in capsys.readouterr().out

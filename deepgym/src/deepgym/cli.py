@@ -891,9 +891,11 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         reports, saved, cases = [], [], []
         for target, origin in zip(targets, named):
             asking = QAClient(dg)
-            answers = cli_answers.kept(origin)
+            answers, said = cli_answers.kept(origin)
             if answers and not args.answers:
-                print(f'Graded too: the answers in {answers[0].parent}', file=notices)
+                said.append(f'Graded too: the answers in {answers[0].parent}')
+            for line in said:
+                print(line, file=notices)
             report = run_qa(target, asking, options.model_copy(update={'answers': answers}))
             reports.append(report)
             if isinstance(origin, Path):

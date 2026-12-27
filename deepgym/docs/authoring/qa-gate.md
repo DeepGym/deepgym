@@ -429,13 +429,15 @@ the `answers` check says how each was meant, and which are
 
 DeepGym keeps the answers in `<name>-<digest>.answers/mine/`, beside the reports, and grades them in
 each later `deepgym qa` of the environment, which needs no `--answers` for them. It names the folder
-each time: delete it to be rid of them. Give `mine/` again when you have changed it. It counts as it
-is then, and the command says what is no longer kept. The folder of somebody else that has the same
-name is kept too, as `mine-2`.
+each time: delete what is in it to be rid of them. Give `mine/` again when you have changed it. It
+counts as it is then, and the command says what is no longer kept. The folder of somebody else that
+has the same name is kept too, as `mine-2`.
 
 The digest is that of the environment's folder, so the answers count under each name that it is
-registered by. If you move the folder, give them again. An earlier approval does not know of them:
-`deepgym check` still says that it holds.
+registered by. If you move or copy the folder, `deepgym qa` finds them by what the environment
+holds, and says where it was. If you change it as well before the next `deepgym qa`, give them
+again. The answers stay on your machine: whoever gets the environment from you does not get its open
+questions. Nor does an earlier approval know of them: `deepgym check` still says that it holds.
 
 All this needs an environment that grades a single answer and has a reference solution.
 

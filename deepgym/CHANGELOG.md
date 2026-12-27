@@ -2,6 +2,112 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.20 (2026-12-27)
+
+- **Some earlier results have to be scored or run again.** A patch that counted its lines wrong was graded without its rest, so a right one could get a 0 and a wrong one full marks. A run that OpenAI had blocked at its start got a 0. A set of gyms read `PASS` though only its first gym was checked. 0.8.20 gets all three right, and points 1 to 3 say what to run again.
+- Codex agents run on the current Codex, 0.180.0. Build the images that you run them in anew (point 4).
+- `deepgym run` and `deepgym qa` say which cases an answer failed, and why, and `deepgym screen` says why it measured nothing. `deepgym build` takes the words of an issue (`--request issue.md`) and works with Codex from Homebrew, pnpm and its own installer too.
+
+**Upgrading from 0.8.19.** The QA rules version stays 9, so your approvals stay valid, with one exception (point 1). What you may have to do:
+
+1. **Score again,** if a gym of yours takes a patch: a `repo-patch` gym, one of the bundled `oss_python_fixes`, or any other whose verifier calls `apply_patch`. Score again every answer in such a gym that 0.5.0 to 0.8.19 graded, also those with full marks. When the header of a hunk counted its lines wrong, or a blank line stood between two hunks, the rest of the patch for that file was dropped without a word, or the patch was refused. So a right answer could get a 0, and a wrong one full marks if what breaks it was in the dropped part.
+   - A patch with a hunk that does not fit the file is refused as a whole, even if that hunk changes nothing, as with `git apply --recount`. Earlier versions left such a hunk out if it stood behind a wrong count or a blank line. So an answer can fall from full marks to 0.
+   - If you exported such a gym as a Harbor task, export it again first: the task holds a copy of the old code. If a `manifest.json` lies beside it, that names the version that exported it.
+   - Run `deepgym check` on each approved gym of yours that takes a patch. Earlier versions read the gym's own patches the same way, its reference and its controls. So a gym could pass QA though its reference does not work, or though a shortcut earns full marks. `deepgym check` fails such an old approval if a patch in the gym may not have been read whole then, and names the patch and the hunk. Delete `approval.json`, then run `deepgym qa` and approve the gym again. If a gym of this kind has no approval, run `deepgym qa` on it again.
+2. **Run again,** where a run was graded as the agent's own failure and was not:
+   - Runs whose first request OpenAI's safety system blocked. The model did nothing in them, and their error has "flagged for possible cybersecurity risk" or "flagged for possible biological risk". A single-turn reply is empty then, and its error is "Response stream failed: APIError".
+   - Codex agents on a ChatGPT plan that was used up, out of credits or at its spend cap. The error of such a run starts with "You’ve hit your usage limit", "Your workspace is out of credits" or "You hit your spend cap".
+   - Episodes with a step verifier or in verl's tool, if DeepGym itself ran on Python 3.11.0 to 3.11.7 and played several at once in one process. `python3 --version` in its environment tells yours, and Debian 12's own is 3.11.2. With a step verifier, such a 0 has `policy_sandbox_failure` as its `error_type` and "AST constructor recursion depth mismatch" in its `output`. In verl's tool nothing marks it. This was rare.
+3. **Run `deepgym qa NAME` again,** if you checked a set by its name, such as one you gave with `deepgym register --as NAME`. Earlier versions checked only the first gym in it (see Fixed).
+4. **Build the images and E2B templates anew** that you run Codex agents in. They need Codex 0.180.0 or a later 0.180 release now. With another one a run ends with no verdict, and the error names the command. Images for Claude Code stay as they are, and a Harbor task's E2B template is built anew by itself.
+   - In an image, run `npm install -g --prefix /usr/local @openai/codex@0.180.0`.
+   - For E2B, upgrade DeepGym first. Then build a template under a new NAME with `python deepgym/scripts/build_e2b_cli_template.py NAME` from a clone of the DeepGym repository, and put NAME into the environment's `image`.
+   - A plugin that your image turns on through a file in `/etc/codex` is off now. Put its skills into `.agents/skills` in the work folder, and its MCP servers into `/etc/codex/config.toml`.
+5. **Look at what your builds did,** if a script of your own stands in front of `codex` or `claude` on your `PATH` and adds options. Up to 0.8.19 they reached the build. One that turns Codex's sandbox off let the agent's commands read and change your files. One that turns off Claude Code's permission questions let its file tools read your files, but not change them. `~/.deepgym/builds/<id>.jsonl` holds the session of a headless build.
+
+Good to know:
+
+- If your code imports packages, put them where the gym runs before you build: beside DeepGym with `--mode local`, or in an image for Docker. [The docs say how](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/build-with-an-agent.md#packages-that-your-code-needs). Install the packages alone, never your project itself: its installed copy has the fix, so the gym would not test the repair. If a gym of yours runs where its project is installed with the fix in it, take it out there and run `deepgym qa` on that gym again. A build with `--mode e2b` cannot do this yet.
+- A build starts the CLI's own program now, so options that a script of yours adds do not reach it. A script that does not name its program ends the build with exit code 2. So does the link that mise or volta puts on your `PATH` in place of the program: `mise which codex` or `volta which codex` names the real one.
+- Before the session, a build starts the CLI once, the way it will start it for the session, and Codex also runs one command in its sandbox. If that fails, the build ends with exit code 2 and says what to do. Claude Code from npm 12, or from pnpm since version 10, is such a case, unless you let its install script run: `npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code`.
+- If a script of yours starts `deepgym screen`: it exits with 2 now when nothing was measured, where it was 0.
+- A gym that passed the gate of `deepgym build` can fail it now: the gate refuses what `deepgym check` refuses.
+- `deepgym qa` with the name of a set runs every environment in it now. A set of 20 takes about 20 times as long, and with `--model` costs about 20 times as much.
+- In rare cases a patch that lost the leading space of a context line is still applied otherwise than meant, where 0.8.19 refused it. That is mostly a line whose own text begins with `+`: it is read as an added line. A line in `RunResult.stderr` then says that the header of a hunk counts wrong.
+- Programs that read your traces need no upgrade: 0.8.20 still writes trace schema 1.7, with no new `error_type`.
+
+What looks different:
+
+- `deepgym run` lists the failed cases below the grader's own line, and prints no lines of hashes for a patch any more.
+- `deepgym qa` ends with the path of the file that lists the failed cases. A script should read `--json`, not the last line.
+
+### Added
+
+- `deepgym run` says why an answer failed. Until now it often printed only a count, such as "14/16 cases passed". Now each failed case has a line with its input and the reason: the error, or what was expected and what the answer gave. It prints the first 20 cases, and the new `--json` prints the whole result.
+- `deepgym qa` lists every case that the reference, the unfixed code of a patch and each control failed, with the reason, in a file beside its report, and prints the path. An answer that failed before any case ran, such as a diff that does not apply, is listed with what the verifier said. The agent of a build gets the same file in its workspace. The report itself says only what each of them scored.
+- `deepgym build ./repo --agent claude --request issue.md` gives the agent the words of an issue, from a file or as text. The agent looks for the fix of that issue, and the task keeps its words. Without `--request` the agent chooses a fix itself, and has to write the request if the history holds none.
+- `deepgym check` takes the name of a registered environment too, such as `deepgym check split_after`, and prints where its folder is. A folder of that name in the current directory still comes first. With the name of a set, such as `oss_python_fixes`, it checks every environment in it and prints one line for each, and the worst result is the exit code.
+- An attempt without a verdict has `details` in the report of `deepgym screen`: what the failure said.
+
+### Changed
+
+- Codex agents run on Codex 0.180.0 (from 0.177.4). An agent has the same turns, and `max_turns` stops it at the same one, though Codex prints more items now, such as one around each command. Codex's own notices, such as falling back from WebSockets, are no turns any more. A sandbox with a Codex other than 0.180.0 or a later 0.180 release is refused: the run ends with no verdict on the agent's first action, and is graded 0 after an earlier step.
+- Codex 0.180.0 asks an OpenAI host for switches when it starts. DeepGym turns that off for runs and builds. A build still gets its model list, with the instructions for each model, from OpenAI.
+- A Codex agent downloads no plugins when it starts. In a sandbox with the internet, Codex took about 100 MB of OpenAI's plugins from GitHub into the agent's home on every run. `AGENTS.md`, skills and the MCP servers of an image load as before.
+- A Codex build has no web search, as a Claude Code build has none. A search runs at OpenAI, outside the build's sandbox.
+- The gate of `deepgym build` refuses what `deepgym check` refuses: a missing file, a key in `metadata.json` that DeepGym does not know, a verifier that does not parse, or a failed case without a reason. Before, a gym could pass the gate and fail `deepgym check`.
+- The guide for the agent of a build asks for better tasks and graders:
+  - The task keeps the request's own words and adds what the grader checks and they leave out, but never which line is wrong or why. If a repository's history holds only the fix, the agent writes the request as somebody would who sees the fault and not the fix, and says in `SOURCE.md` that it did. Before, the guide told it to stop.
+  - The grader has cases next to the change: what the old code got right there, and inputs that only a check a little too loose lets through. A hasty fix that breaks one of them earns nothing.
+  - The reference holds only the part of a fix that changes behavior. `SOURCE.md`, which goes along with the gym, names no folder of your computer.
+  - If a package that the code imports is missing, the agent stops and names it, and never writes a stand-in for it.
+  - `prompt_files` adds the text of source files to the task of a single-turn gym.
+- The docs say how to give a build the packages that your code imports (see "Good to know"). Without them the build ended with "ModuleNotFoundError", and nothing had said so before.
+- In a `repo-patch` gym, a patch that adds a file, such as a new test, earns 0, as before. The guide now has the agent say so in the task, and the example of `deepgym new` says it.
+- In a build, `deepgym new` leaves out the example's own code and controls, such as `repo/amounts.py` and `controls/must_zero/input_length.diff` of a `repo-patch` gym. A headless Claude Code can overwrite a file but not delete it, so most finished gyms still held them. It also names the command that a build lets the agent run, and no longer `deepgym check`, which a build refuses. Outside a build nothing changes.
+- A build says before it starts that twenty-one builds took us 8 to 41 minutes, 20 of them under half an hour. It said 10 to 16 minutes, from five builds.
+- A build says which model writes the gym. Headless, it prints the one that Claude Code names. In a terminal, its first note says where Claude Code shows it.
+- `deepgym run` with the name of a set names the environments in it and exits with 2. It scored the answer on the first one. A set of one environment still runs.
+- `deepgym qa` checks an environment that you name twice only once, so `--json` has one report of it.
+- When a file or folder that `support_files` or `prompt_files` lists is missing, the error says so and what to do. It said that it is "not a file under" the gym's folder, or "must be a plain support file".
+- The README says how to try a wrong answer of your own on a gym before you train on it, with `deepgym run`, and which runs `deepgym console` shows. It also says that `deepgym screen` works without Docker: in a cloud sandbox, or on your own machine.
+- `deepgym new`, `check` and `qa` name `DEEPGYM_BUILD_CHANNEL` where they act as in a build, which sets it. If it is left in a shell of yours, unset it.
+
+### Fixed
+
+- In gyms whose verifier calls `apply_patch`, a right answer no longer loses points, and a wrong one no longer gains any, when a hunk's header counts its lines wrong or a blank line stands between two hunks. Such a hunk goes by its lines, as with `git apply --recount`, if the file has them, and a line in `RunResult.stderr` says so. If not, or if the hunk follows no file header, the patch is refused, and the error names the hunk and the reason. It is also refused if a header that counts too many lines takes in a list behind the diff. So is a patch from which a line would be left out, and the error names that line: a context line that lost its leading space, if changed lines follow it.
+- `deepgym check` fails an approval made with 0.8.19 or older if the gym's reference or one of its controls is a patch that those versions may not have read whole (see point 1). Approvals of all other gyms hold.
+- A request that OpenAI's safety system blocks follows one rule, whatever the reason: a cybersecurity risk (error code `cyber_policy`), a biological risk (`bio_policy`) or what the agent did (`misalignment_policy_violation`). It holds for Codex agents, `OpenAIToolAgent`, `OpenAIComputerAgent` and single-turn OpenAI replies.
+  - Before the model's first output the run has no verdict (`provider_error`). Its error starts with "Task triggers provider safety", so you can find the task and change it. After that output, the run is graded and ends as `safety_check`. If the session had steps before the agent started, its run is graded too.
+  - A request that OpenAI refuses (HTTP 400 or 403) or answers with an error inside a stream counts as blocked too, not only a response that fails.
+  - Before, this was so only for a failed response with `cyber_policy`. It missed the blocks of a Codex run, as Codex prints the words of a block and not its code. Other blocked runs were graded although the task had set the block off, or had no verdict although the model had acted.
+  - The error of a single-turn reply whose stream broke has OpenAI's words now.
+- A Codex run on a ChatGPT plan that is used up, out of credits or at its spend cap ends with no verdict (`provider_error`), as a run on an API account without quota does.
+- If DeepGym runs on Python 3.11.0 to 3.11.7, an episode that has done its task no longer gets a 0 because Python's parser failed while another thread used it. DeepGym took that for the agent's failure. It parses again now. Other runs ended with that error or without a verdict.
+- `deepgym qa` with the name of a set checks every environment in it. It checked only the first one and printed that result for the whole set. The others were not checked, so a set could read `PASS` with broken environments in it. Each environment now gets its own row and report, and the worst result is the exit code.
+  - Sets are what you registered with `deepgym register` (`local`, or the name you gave with `--as`) or with `deepgym harbor import --register NAME`, imported benchmarks, and `envs`. It was like this since `deepgym qa` came with 0.4.0.
+  - An environment that QA skips, such as a computer-use one without a desktop, leaves the set undecided (exit code 2).
+  - The old report of a set, `~/.deepgym/qa/NAME.json`, holds the result of its first environment only. The DeepGym UI still lists it under the set's name and counts it as one more environment, so delete the file.
+  - Approvals are not affected, since `--approve` takes one folder.
+- `deepgym qa` takes the names `oss_python_fixes` and `cyber`. It ended with "task.md not found".
+- `deepgym screen` says why it measured nothing. If the SDK for the model is missing, it says how to install it and starts nothing. If it finds no API key or login, it warns before the first attempt. If attempts get no verdict, as with a refused key, a wrong model name or no credit, the reason stands below the table (on stderr), once with the number of attempts. Until now it printed only "0 valid" and "8 without verdict".
+- `deepgym screen` exits with 2 when nothing was measured, also when the start state stopped every task. It exited with 0.
+- A model name that Anthropic does not know counts as `setup_error` in the report of `deepgym screen`, as it does with OpenAI. It counted as `unknown_error`.
+- `deepgym build --agent codex` works with Codex from Homebrew and from Codex's own installer. On macOS both ended at once ("sandbox-exec: execvp() of ... failed"), and on Linux the installer's did.
+- On Linux, a Codex build works with Codex from bun, yarn and a local `npm install`. No command of the agent started there.
+- A build works with Codex from pnpm, and with Codex from npm behind a small script of yours, if that ends with `exec` and the full path of the program. These builds ended with "node: not found".
+- A build with Claude Code writes in its whole workspace after a command changed the folder, such as `cd envs/my_gym`. In a terminal it asked you first, and a headless build was refused. That is still so for a few workspaces, such as one with a `?` in its path.
+- `cli_install_command()` installs Claude Code with npm 12 too, npm's current release. npm 12 runs a package's install script only when told to, and without its script `claude` ends with "native binary not installed". The command now has `--allow-scripts=@anthropic-ai/claude-code`. An image whose `claude` works stays as it is.
+- `deepgym check` no longer refuses any gym that `deepgym list --examples` names. It refused three of them, because their failed cases did not say why. Each of their cases now says what was asked for and what the gym found in the answer. On a desktop it refused the five desktop gyms too. A case of theirs, and of an OSWorld task when you import it again, now says whether what it is named after holds. No score changed.
+- `deepgym check` also passes for three starter examples that load by name and had no `metadata.json`.
+- `deepgym check` accepts `allowed_actions`, `tools` and `root_tool_settle` in the `metadata.json` of a multi-turn gym. It refused them, though the gym loads with them.
+- The browser gyms `signup_form`, `todo_list`, `settings_tabs` and `expense_sheet` start on E2B again. E2B's desktop has Chrome 159 now. Its debug port lists no page where a policy turns developer tools off, as DeepGym's does, and the setup waited there until it gave up with "app did not load".
+- When `HOME` is not your own home folder and Claude Code's login is not found, the message of a build says that this is why. It advised to log in, which does not help.
+- The verifier that `deepgym new --kind script` writes says what the answer printed for a failed case, as the other kinds do. It said only what was expected.
+- `deepgym run` no longer prints lines of hashes under `Stderr` when the answer is a patch. They are QA's record of the code that ran, and stay in the result.
+- `deepgym run` writes out what does not print, such as `\x1b`, in the words of a grader or an answer. A character that the terminal's encoding lacks is written as its code, and no longer ends a command with an error.
+- The page of a build with Codex 0.178.0 or later shows no lines of raw JSON around each command. A notice of Codex and the start of a helper agent are one short line each, and an event that DeepGym does not know is named, with its JSON behind a fold. On the page of a Claude Code build, a call that Claude Code refused says why once, in its own row.
+
 ## 0.8.19 (2026-12-26)
 
 - A gym made from a bug fix can pass `deepgym build` and `deepgym qa --mutants` on macOS and Linux without Docker, also when the bug is a crash.

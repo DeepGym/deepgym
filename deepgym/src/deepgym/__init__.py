@@ -1,6 +1,6 @@
 """DeepGym: managed RL training and evaluation infrastructure."""
 
-__version__ = '0.8.19'
+__version__ = '0.8.20'
 
 import codecs
 

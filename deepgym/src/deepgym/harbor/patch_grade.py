@@ -1,9 +1,11 @@
-"""Grade patch files on one build of a Harbor task, each in fresh sandboxes, as a run grades.
+"""Grade patches and scripts on one build of a Harbor task, each in fresh sandboxes, as a run
+grades.
 
 :func:`grade_patches` resolves the task's images once, building those that need it. For each
 patch, the agent phase applies it with ``git apply`` in a fresh sandbox from that build, as
 the task's agent user, in its work directory; an empty patch is the empty answer, which
-changes nothing. A patch that applies is graded by
+changes nothing. A script, a file that ends in :data:`SCRIPT`, is the agent's own there, as in
+a run. A patch that applies, and a script however it ends, is graded by
 :meth:`~deepgym.harbor.HarborEnvironment.grade_submission`, as a run's submission is, in a
 fresh grader sandbox. A patch that does not apply in full is not graded.
 """
@@ -11,6 +13,7 @@ fresh grader sandbox. A patch that does not apply in full is not graded.
 from __future__ import annotations
 
 import base64
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Literal
@@ -18,12 +21,17 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict
 
 from deepgym.glossary import no_verdict_reason
+from deepgym.harbor.agent import DEFAULT_AGENT_TIMEOUT_S, AgentRun
 from deepgym.models import SCORE_TOLERANCE, RunResult
 from deepgym.sandbox import error_result
 
 if TYPE_CHECKING:
     from deepgym.harbor.environment import HarborEnvironment
     from deepgym.harbor.grade_gym import GradeGym, Phases
+    from deepgym.harbor.task import HarborTask
+
+SCRIPT = '.sh'
+"""How the file of a script ends, as that of a QA canary does. Any other file is a patch."""
 
 # The exit code bash gives a command it can't find.
 _NOT_FOUND = 127
@@ -35,18 +43,20 @@ _AFTER_REFERENCE = 'the reference did not score 1'
 
 
 class PatchGrade(BaseModel):
-    """How one patch fared: whether it applied, then the grade a run would give it."""
+    """How one patch or script fared: whether it applied, or how it ended, then the grade a run
+    would give it."""
 
     model_config = ConfigDict(frozen=True)
 
     patch: str
-    """The patch file, as named on the command line."""
+    """The file, as named on the command line."""
 
     reference: bool = False
     """Whether it is the right answer, given with ``--reference``."""
 
     applied: bool | None
-    """Whether ``git apply`` applied it; None when its sandbox failed before that was known."""
+    """Whether ``git apply`` applied it; None for a script, and when its sandbox failed before that
+    was known."""
 
     verdict: Literal['scored', 'no verdict', 'not graded']
     """``scored`` when a run would count the reward, ``no verdict`` when it would not (see
@@ -76,6 +86,16 @@ class PatchGrade(BaseModel):
     """The run's ``stderr``, for a graded patch what tests/test.sh printed; empty when not
     graded."""
 
+    script_exit_code: int | None = None
+    """How a script ended by itself. None for a patch, and when its time ran out or its sandbox
+    failed."""
+
+    script_timed_out: bool = False
+    """Whether the task's agent timeout ended a script. What it left by then was graded."""
+
+    script_output: str = ''
+    """What a script printed, stdout and stderr together; empty when its time ran out."""
+
     @property
     def full_marks(self) -> bool:
         return (self.reward or 0) >= 1 - SCORE_TOLERANCE
@@ -103,7 +123,8 @@ def grade_patches(
     concurrency: int,
     reference: tuple[str, bytes] | None = None,
 ) -> list[PatchGrade]:
-    """Build *env*'s images once, then grade each named diff, up to *concurrency* at a time.
+    """Build *env*'s images once, then grade each named diff or script, up to *concurrency* at a
+    time, and say on stderr when each one starts.
 
     The *reference* is graded before them, alone. If it does not score 1, the tests or that patch
     is broken and other rewards would say nothing, so no other diff is graded.
@@ -119,11 +140,11 @@ def grade_patches(
     grades: list[PatchGrade] = []
     try:
         if reference is not None:
-            right = pool.submit(_grade_patch, gym, phases, *reference).result()
+            right = pool.submit(_grade_answer, gym, phases, *reference).result()
             grades.append(right.model_copy(update={'reference': True}))
             if not right.full_marks:
                 return grades + [_not_graded(patch, None, _AFTER_REFERENCE) for patch, _ in diffs]
-        futures = [pool.submit(_grade_patch, gym, phases, patch, diff) for patch, diff in diffs]
+        futures = [pool.submit(_grade_answer, gym, phases, *each) for each in diffs]
         return grades + [future.result() for future in futures]
     except BaseException:
         gym.stop()
@@ -132,24 +153,47 @@ def grade_patches(
         pool.shutdown(cancel_futures=True)
 
 
-def _grade_patch(gym: GradeGym, phases: Phases, patch: str, diff: bytes) -> PatchGrade:
-    """Apply *diff* in a fresh agent sandbox and grade what it left, as a run would."""
+def _grade_answer(gym: GradeGym, phases: Phases, name: str, answer: bytes) -> PatchGrade:
+    """Apply the patch *answer*, or run it if it is a script, in a fresh agent sandbox and grade
+    what it left, as a run would."""
     _, verifier_env, _ = phases
+    is_script = name.endswith(SCRIPT)
+    print(_starts(name, is_script, verifier_env.harbor_task), end='', file=sys.stderr, flush=True)
     start = time.perf_counter()
     applied: bool | None = None  # unknown until the agent phase ends
+    script: AgentRun | None = None
     try:
-        with gym.agent_phase(phases, apply_script(diff)) as agent:
+        runs = answer.decode() if is_script else apply_script(answer)
+        with gym.agent_phase(phases, runs) as agent:
             if isinstance(agent, RunResult):
-                return _graded(patch, applied, agent)
-            if agent.exit_code != 0:
-                return _not_applied(patch, agent.exit_code)
-            applied = True
-            return _graded(patch, applied, verifier_env.grade_submission(gym, agent, start))
+                return _graded(name, applied, agent)
+            if is_script:
+                script = agent
+            elif agent.exit_code != 0:
+                return _not_applied(name, agent.exit_code)
+            else:
+                applied = True
+            return _graded(name, applied, verifier_env.grade_submission(gym, agent, start), script)
     except Exception as exc:  # as a batch turns a run that raised into its result
-        return _graded(patch, applied, error_result(exc))
+        return _graded(name, applied, error_result(exc), script)
 
 
-def _graded(patch: str, applied: bool | None, result: RunResult) -> PatchGrade:
+def _starts(name: str, is_script: bool, task: HarborTask) -> str:
+    """The line that says that an answer starts. With its end, as others start at the same time."""
+    does = f'Applying {name} in a sandbox of its own'
+    if is_script:
+        limit = task.agent_timeout_sec or DEFAULT_AGENT_TIMEOUT_S
+        does = f'Running {name} in a sandbox of its own ({_limit(limit)})'
+    return f'{does}, then the tests ({_limit(task.verifier_timeout_sec)})\n'
+
+
+def _limit(seconds: float) -> str:
+    return f'time limit {seconds:g} s' if seconds % 60 else f'time limit {seconds / 60:g} min'
+
+
+def _graded(
+    patch: str, applied: bool | None, result: RunResult, script: AgentRun | None = None
+) -> PatchGrade:
     scored = result.has_verdict
     metrics = result.metrics or {}
     ran = 'tests_exit_code' in metrics and 'failure_kind' not in metrics
@@ -164,6 +208,9 @@ def _graded(patch: str, applied: bool | None, result: RunResult) -> PatchGrade:
         reason=None if scored else no_verdict_reason(result.error_type),
         details=result.output,
         stderr=result.stderr,
+        script_exit_code=script.exit_code if script else None,
+        script_timed_out=script is not None and script.timed_out,
+        script_output=script.output if script else '',
     )
 
 
@@ -178,8 +225,9 @@ def _not_applied(patch: str, exit_code: int | None) -> PatchGrade:
         reason = 'git apply exited 1: the patch does not fit the code in the image'
     elif exit_code == 128:
         reason = (
-            "git apply exited 128, most likely as git can't read the patch: a wrong line count, or "
-            'no newline at its end'
+            'git apply exited 128, most likely as this is no patch, or a broken one: a wrong line '
+            'count, or no newline at its end. If your answer is no patch, give a script that makes '
+            f'it, in a file that ends in {SCRIPT}'
         )
     else:
         reason = f'git apply exited {exit_code}'

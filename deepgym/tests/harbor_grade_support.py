@@ -87,20 +87,20 @@ def check_logs(tmp_path: Path) -> Path:
     return tmp_path / 'home' / '.deepgym' / 'checks' / 'task'
 
 
-def applied(script: bytes) -> bytes:
-    """The diff an agent script from ``apply_script`` gives git apply; b'' for the empty
-    answer."""
-    found = re.search(rb"echo '([A-Za-z0-9+/=]*)' \| base64 -d \|", script)
-    return base64.b64decode(found[1]) if found else b''
+def answered(script: bytes) -> bytes:
+    """The diff an agent script from ``apply_script`` gives git apply, or any other script itself;
+    b'' for the empty answer."""
+    found = re.search(rb"echo '([A-Za-z0-9+/=]*)' \| base64 -d \| LC_ALL=C git apply", script)
+    return base64.b64decode(found[1]) if found else script
 
 
 class E2B:
     """E2B for a grade: every sandbox is a fresh fake, booted from the image asked for. Each
     one's image and whether it was given internet are in :attr:`images` and :attr:`internet`.
 
-    An agent script runs :attr:`act` on its sandbox and diff, then prints :attr:`printed` and
-    exits as git apply would: :attr:`exits` names the code for a diff (None: it outruns its
-    timeout), 0 for any other.
+    An agent script runs :attr:`act` on its sandbox and its diff, or itself if it applies none,
+    then prints :attr:`printed` and exits: :attr:`exits` names the code for a diff or a script
+    (None: it outruns its timeout), 0 for any other.
     A command that contains a needle of :attr:`codes` exits with its code. Templates and
     snapshots that the client deletes are listed in :attr:`deleted_templates`;
     :attr:`most_open` is the most sandboxes that were open at once.
@@ -140,9 +140,9 @@ class E2B:
         def run(command: str, **kwargs: object) -> ExecResult:
             result = exec_(command, **kwargs)
             if 'agent.sh' in command:
-                diff = applied(uploads['/opt/deepgym-harbor/agent.sh'])
-                self.act(box, diff)
-                if (code := self.exits.get(diff, 0)) is None:
+                answer = answered(uploads['/opt/deepgym-harbor/agent.sh'])
+                self.act(box, answer)
+                if (code := self.exits.get(answer, 0)) is None:
                     raise SandboxTimeoutError('command exceeded its timeout')
                 return ExecResult(code, self.printed)
             codes = [code for needle, code in self.codes.items() if needle in command]

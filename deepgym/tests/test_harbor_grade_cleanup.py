@@ -76,7 +76,7 @@ def test_the_command_prints_the_tests_logs_a_row_per_patch_and_the_ids_it_delete
         '    collected 3 items',
         '    3 passed',
         '',
-        'PATCH   APPLIED  REWARD  VERDICT                     DETAILS',
+        'ANSWER  APPLIED  REWARD  VERDICT                     DETAILS',
         'a.diff  yes      0.5000  scored                      '
         'reward.json: 0.5 (tests/test.sh exit 0)',
         '        components: reward=0.5, passed=3',

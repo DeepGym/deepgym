@@ -221,7 +221,7 @@ FOLDER is the one that holds the tasks, and TASK the folder of one task:
 | see whether a task works: `solve.sh` scores 1, no change scores 0 | `deepgym check TASK --mode e2b` |
 | check a task for training, with a wrong script of yours in `controls/must_zero/` | `deepgym qa TASK --mode e2b`, and to approve it the same with `--approve --by "YOUR NAME"` |
 | score one script as the agent's answer | `deepgym run TASK --solution script.sh --mode e2b` |
-| grade patches on one build of the image | `deepgym harbor grade TASK --patch fix.diff` |
+| grade several answers, each a patch or a script, on one build of the image | `deepgym harbor grade TASK --patch fix.diff --patch script.sh` |
 | measure how often an agent solves it | `deepgym screen TASK --agent claude-code --model MODEL --mode e2b --host-relay` |
 
 After `--register`, `check`, `qa` and `screen` take NAME for all tasks of the folder, or
@@ -744,7 +744,7 @@ it. It builds the task's image once. In fresh sandboxes from that build it runs
 `solution/solve.sh` as a run's agent script and grades what it leaves with
 `tests/test.sh`, as a run is graded: that must score 1.0. Then it grades the empty
 answer, an empty script: that must score 0.0. Each of the two takes the same sandboxes and
-snapshot as [a patch](#grade-patches) does. It prints one line with both scores, each
+snapshot as [a patch](#grade-patches-and-scripts) does. It prints one line with both scores, each
 check that did not pass, and where the logs are, then the ids of what it deleted. If the
 reference did not score 1.0, it also says when the tests may not reach
 [a service they need](#tests-that-need-a-service):
@@ -844,50 +844,64 @@ their 0 can count though no test looked at them. Something that a root script le
 running on the tests' machine could change it too. For an agent that you do not trust,
 use strict mode or give the tests a machine of their own.
 
-### Grade patches
+### Grade patches and scripts
 
-`deepgym harbor grade` grades patch files against one Harbor task, such as a fix and the
-variants that should fail. It builds the task's image once. For each patch it starts a
-fresh sandbox from that build, applies the patch there with `git apply` in the task's work
-directory, as a run's agent script would, and grades the result as a run does: in a fresh
-grader sandbox, with the task's `tests/test.sh`. An empty patch file is the empty answer.
-The image itself needs no git, as E2B's build of it has one.
+`deepgym harbor grade` grades several answers to one Harbor task, such as the right one and the
+variants that should fail. Each answer is a file: a script if its name ends in `.sh`, otherwise
+a patch. The command builds the task's image once. For each answer it starts a fresh sandbox
+from that build. There it applies the patch with `git apply` in the task's work directory, or
+runs the script as it would an agent's, and grades the result as a run does: in a fresh grader
+sandbox, with the task's `tests/test.sh`. An empty file is the empty answer.
 
-So a patch that applies takes two sandboxes: one where it is applied, and one for the grader. For
+Scripts are for a task whose answer is no change to code, such as a report or a filled database.
+The script makes the answer: it writes the report where the tests look for it, or fills the
+database. So don't give the report itself. The task's own solution can be the reference: name its
+`solution/solve.sh`, and the files beside it come along, as in `deepgym qa`. The image needs no
+git for either: scripts don't use it, and for patches E2B's build of the image has one.
+
+A script, or a patch that applies, takes two sandboxes: one to work in, and one for the grader. For
 most tasks the second one starts from a snapshot of the first, a copy of its disk and memory. E2B
-keeps a snapshot as a template, so the command lists it as one: two patches make three templates,
+keeps a snapshot as a template, so the command lists it as one: two answers make three templates,
 the build and two snapshots. A task that declares `artifacts` or has a separate verifier
 environment hands over files instead and needs no snapshot. If the grader has an image of its own,
-that is built as well. The sandboxes and the snapshot are deleted once their patch is graded, and
-the builds at the end.
+that is built as well. The sandboxes and the snapshot are deleted once their answer is graded,
+and the builds at the end.
 
 ```bash
 deepgym harbor grade ./my-task --reference fix.diff --patch partial.diff --patch empty.diff
+deepgym harbor grade ./my-task --reference ./my-task/solution/solve.sh --patch shortcut.sh
 deepgym harbor grade ./my-task --reference fix.diff --concurrency 8 --json
 ```
 
-Give the right patch as `--reference`. It is graded first and alone, and has to score 1.
+Give the right answer as `--reference`. It is graded first and alone, and has to score 1.
 If it does not, the command ends there, says why and exits 1, since the rewards of the
-other patches would say nothing.
+other answers would say nothing.
 
-It first prints what `tests/test.sh` printed for each patch, as `deepgym run` prints a
-run's stderr. Then comes a table: whether each patch applied (`-` when its sandbox
-failed before that was known), its reward, the reward components when the tests write
-`reward.json`, and the verdict a run would give. That is `scored`, or `no verdict` with
-the reason when the grader could not run. `wrote no reward` stands there when the tests
-ran and left none, so the 0 beside it is DeepGym's. If the reference scored 1, this
-patch stopped the tests, and its 0 is right. Without a reference the tests may be
-broken. A sandbox that dies while the patch applies scores 0, as a run's agent sandbox
-does. A patch that `git apply` rejects is `not graded`, and so is one with a file
-outside the work directory when that directory is a folder in a git repository, as `git
-apply` skips such a file there. The others go on. Up to `--concurrency` patches run at
-once, 4 by default.
+A line on stderr says when each answer starts, and how long a script may take: as long as the
+task lets an agent work, or 30 minutes if it sets no `[agent] timeout_sec`.
 
-The table shows the first line of what the grader said about each patch. With `--json`
-the command prints the `task` name; under `patches`, for each patch, `patch`,
-`reference`, `applied`, `verdict`, `reward`, `reward_written` (null when that isn't
-known), `reward_components`, `error_type`, `reason`, `details` (all the grader said) and
-`stderr` (what `tests/test.sh` printed); and the ids in `deleted_sandboxes`,
+At the end the command prints what `tests/test.sh` printed for each answer, as `deepgym run`
+prints a run's stderr, and what a script printed if it failed, or if it is the reference and did
+not score 1. Then comes a table: whether each patch applied or how each script ended, such as
+`exit 0` (`-` when its sandbox failed before that was known), its reward, the reward components
+when the tests write `reward.json`, and the verdict a run would give. That is `scored`, or `no
+verdict` with the reason when the grader could not run. `wrote no reward` stands there when the
+tests ran and left none, so the 0 beside it is DeepGym's. If the reference scored 1, this answer
+stopped the tests, and its 0 is right. Without a reference the tests may be broken. A sandbox
+that dies while the answer is at work scores 0, as a run's agent sandbox does.
+
+A script is graded however it ends, as in a run: also if it exits with an error, or if its time
+runs out (`timed out`), though what it printed is lost then. A patch that `git apply` rejects is
+`not graded`, and so is one with a file outside the work directory when that directory is a folder
+in a git repository, as `git apply` skips such a file there. The others go on. Up to
+`--concurrency` answers run at once, 4 by default.
+
+The table shows the first line of what the grader said about each answer. With `--json`
+the command prints the `task` name; under `patches`, for each answer, `patch` (its file),
+`reference`, `applied` (null for a script), `verdict`, `reward`, `reward_written` (null when
+that isn't known), `reward_components`, `error_type`, `reason`, `details` (all the grader
+said), `stderr` (what `tests/test.sh` printed), and for a script `script_exit_code`,
+`script_timed_out` and `script_output`; and the ids in `deleted_sandboxes`,
 `deleted_templates` (snapshots too), `kept_templates` and `not_deleted`.
 
 The command runs on E2B. It builds the task's image under a template name of its own,
@@ -895,7 +909,7 @@ which no other run uses; when the image already has a ready template, which othe
 be using, it reuses that one and keeps it. When it ends, also on an error or Ctrl-C, it
 deletes every sandbox it started, the templates it built and the snapshots its runs took,
 and prints their ids and those of the templates it kept. It exits 1 when a patch did not
-apply or got no verdict, when the reference did not score 1, or when something could not be
+apply, an answer got no verdict, the reference did not score 1, or something could not be
 deleted, and 2 when E2B can't be used at all, such as with a refused key.
 
 ## CyberGym

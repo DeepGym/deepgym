@@ -220,7 +220,7 @@ def test_an_image_without_git_is_named_and_no_advice_on_the_patch(
     e2b.exits = {FIX: 127}
     (tmp_path / 'fix.diff').write_bytes(FIX)
     assert grade_command(monkeypatch, tmp_path, options='--reference fix.diff') == 1
-    said = 'The reference was not applied: git apply exited 127: the image has no git. No other'
+    said = 'The reference was not applied: git apply exited 127: the image has no git. Nothing'
     assert said in capsys.readouterr().out
 
 
@@ -234,7 +234,7 @@ def test_an_empty_name_is_an_error(
 ) -> None:
     """As `--reference "$FIX"` gives it when that variable is not set."""
     assert grade_command(monkeypatch, tmp_path, OTHER, options=empty) == 2
-    assert capsys.readouterr().err == 'Error: the name of a patch file is empty\n'
+    assert capsys.readouterr().err == 'Error: the name of a file is empty\n'
     assert not e2b.boxes
 
 

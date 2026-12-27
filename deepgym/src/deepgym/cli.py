@@ -312,13 +312,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     harbor_grade_p = harbor_sub.add_parser(
         'grade',
-        help='Grade patch files on one build of a Harbor task',
-        description='Build the task image once, then apply each patch with git apply in a '
-        'fresh sandbox from that build and grade it in another, as a run does. For most tasks '
+        help='Grade patches and scripts on one build of a Harbor task',
+        description='Build the task image once. Then apply each patch with git apply, or run each '
+        "script as an agent's, in a fresh sandbox from that build and grade it in another, as a "
+        'run does. A file that ends in .sh is a script, any other is a patch. If the answer is no '
+        'patch, such as a report, give a script that writes it. For most tasks '
         'the second one starts from a snapshot of the first, a copy of its disk and memory, '
         'which E2B keeps as a template. Deletes every sandbox, snapshot and template it made, '
-        'also on an error or Ctrl-C, and prints their ids. Exits 1 when a patch did not apply '
-        'or got no verdict, the reference did not score 1, or something could not be deleted, '
+        'also on an error or Ctrl-C, and prints their ids. Exits 1 when a patch did not apply, an '
+        'answer got no verdict, the reference did not score 1, or something could not be deleted, '
         "and 2 when E2B can't be used at all.",
     )
     harbor_grade_p.add_argument('task', help='Harbor task folder')
@@ -327,12 +329,13 @@ def _build_parser() -> argparse.ArgumentParser:
         action='append',
         default=[],
         metavar='FILE',
-        help='Patch file to grade; repeat for more. An empty file is the empty answer',
+        help='Patch or script to grade; repeat for more. An empty file is the empty answer',
     )
     harbor_grade_p.add_argument(
         '--reference',
         metavar='FILE',
-        help='Patch file that is right: graded first, and it has to score 1',
+        help='Patch or script that is right: graded first, and it has to score 1. The solve.sh in '
+        "the task's own solution/ brings the files beside it along",
     )
     harbor_grade_p.add_argument(
         '--mode', default='e2b', choices=['e2b'], help='Where the task runs (default: e2b)'
@@ -342,7 +345,7 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=4,
         metavar='N',
-        help='Patches graded at once (default: 4)',
+        help='Answers graded at once (default: 4)',
     )
     harbor_grade_p.add_argument('--json', action='store_true', help='Print the grades as JSON')
 

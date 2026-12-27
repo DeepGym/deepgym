@@ -42,8 +42,7 @@ _EARNS = (
 
 def _rewards(e2b: E2B, reference: str, empty: str, file: str = 'reward.txt') -> None:
     """Have the grader after the reference's agent read *reference* from *file*, and the
-    one after the empty answer's *empty*. The reference's script carries solution/ in
-    base64, which the stand-in reads as its diff; the empty answer's has none."""
+    one after the empty answer's *empty*, whose script is empty too."""
 
     def act(box: FakeSandbox, diff: bytes) -> None:
         reward = ('for name in reward.json', f'{file}\n{reference if diff else empty}\n')

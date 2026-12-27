@@ -21,7 +21,13 @@ from deepgym.benchmark_envs import (
 )
 from deepgym.core import build_batch_result, build_eval_result
 from deepgym.error_text import error_text
-from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxError
+from deepgym.exceptions import (
+    DeepGymError,
+    IncompatibleTaskError,
+    SandboxError,
+    TimeoutError,
+    VerifierError,
+)
 from deepgym.judge import LONGEST_RUN, SANDBOX_SETUP, JudgeJob, sandbox_judge, sandbox_uploads
 from deepgym.key_check import check_key
 from deepgym.models import (
@@ -60,6 +66,24 @@ if TYPE_CHECKING:
     from deepgym.core import DeepGym
 
 logger = logging.getLogger(__name__)
+
+_SERVER_ERRORS = {
+    422: VerifierError,
+    500: DeepGymError,
+    502: SandboxError,
+    504: TimeoutError,
+}
+"""What the API server answers for each error that a run ends with (``_http_errors`` there)."""
+
+
+def _reason(answer: httpx.Response) -> str:
+    """Why the run failed, in the server's words. Nothing if it lists what is wrong with the request
+    instead, or if the answer is not its own but that of a proxy."""
+    try:
+        detail = answer.json()['detail']
+    except (KeyError, TypeError, ValueError):
+        return ''
+    return detail if isinstance(detail, str) else ''
 
 
 class AsyncDeepGym:
@@ -536,6 +560,8 @@ class AsyncDeepGym:
                 headers=({'X-API-Key': self._api_key} if self._api_key else {}),
                 timeout=LONGEST_RUN * env.timeout + 30,
             )
+            if resp.status_code in _SERVER_ERRORS and (why := _reason(resp)):
+                raise _SERVER_ERRORS[resp.status_code](why)
             resp.raise_for_status()
             return RunResult.model_validate(resp.json())
 

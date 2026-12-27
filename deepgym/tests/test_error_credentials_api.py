@@ -13,8 +13,8 @@ from deepgym.api import app as app_module
 from deepgym.api import routes
 from deepgym.api.app import app as api_app
 from deepgym.api.deps import ServerDeepGym, get_deepgym
-from deepgym.exceptions import DeepGymError, SandboxError, VerifierError
-from deepgym.session import LocalBackend
+from deepgym.exceptions import DeepGymError, SandboxError, TimeoutError, VerifierError
+from deepgym.session import GraderSetupTimeoutError, LocalBackend
 from tests.repeated_credentials import Repeated, repeated_fixture  # noqa: F401
 
 _RUN = {'environment': {'task': 't', 'verifier_code': 'return 1.0\n'}, 'model_output': 'x'}
@@ -47,6 +47,8 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     [
         (VerifierError, 422, 'Verifier error: '),
         (SandboxError, 502, 'Sandbox error: '),
+        (GraderSetupTimeoutError, 502, 'Sandbox error: '),
+        (TimeoutError, 504, 'Timed out, no verdict: '),
         (DeepGymError, 500, 'DeepGym error: '),
     ],
 )

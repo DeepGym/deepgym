@@ -49,7 +49,13 @@ from deepgym.api.schemas import (
 from deepgym.benchmark_ops import build_benchmark_audit
 from deepgym.core import DeepGym
 from deepgym.error_text import error_text, error_trace
-from deepgym.exceptions import DeepGymError, SandboxError, SessionClosedError, VerifierError
+from deepgym.exceptions import (
+    DeepGymError,
+    SandboxError,
+    SessionClosedError,
+    TimeoutError,
+    VerifierError,
+)
 from deepgym.models import (
     Action,
     BatchJob,
@@ -145,6 +151,11 @@ def _http_errors(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f'Sandbox error: {error_text(exc)}',
+        ) from exc
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=f'Timed out, no verdict: {error_text(exc)}',
         ) from exc
     except DeepGymError as exc:
         raise HTTPException(

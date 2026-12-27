@@ -109,7 +109,7 @@ def test_a_codex_installed_in_any_usual_way_runs_a_builds_commands(
     monkeypatch.setenv('HOME', str(tmp_path))
     folder = lay_out(first, program, root)
     monkeypatch.setenv('PATH', os.pathsep.join([str(folder), os.environ['PATH']]))
-    monkeypatch.setattr('deepgym.factory.builder.check_cli', check_cli)
+    monkeypatch.setattr('deepgym.factory.host_cli.check_cli', check_cli)
     private = [tmp_path / '.codex' / name for name in ('auth.json', 'config.toml', 'sessions/s')]
     for path in private:
         path.parent.mkdir(parents=True, exist_ok=True)

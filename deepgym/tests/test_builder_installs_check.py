@@ -69,7 +69,7 @@ def test_a_cli_that_does_not_start_is_said_before_the_session(
     with pytest.raises(NotReadyError) as stopped:
         check_cli(agent, cli, '/source')
     assert str(stopped.value) == (
-        f'{label} does not start. A build gives it a PATH and a home of its own, so it may still '
+        f'{label} does not start. DeepGym gives it a PATH and a home of its own, so it may still '
         'start in your terminal. It says: env: node: No such file or directory. This one is '
         f'{cli}. Install another with {install}, and put it first on your PATH.'
     )
@@ -96,7 +96,7 @@ def test_a_claude_code_whose_install_script_never_ran_is_said_with_the_way_out(
     (tmp_path / 'bin').mkdir()
     (tmp_path / 'bin/claude').symlink_to(placeholder)
     source, out = _file(tmp_path / 'source.py'), tmp_path / 'out'
-    monkeypatch.setattr('deepgym.factory.builder.check_cli', check_cli)
+    monkeypatch.setattr('deepgym.factory.host_cli.check_cli', check_cli)
     monkeypatch.setenv('PATH', os.pathsep.join([str(tmp_path / 'bin'), os.environ['PATH']]))
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'not-a-real-key')
     command = ['deepgym', 'build', str(source), '--agent', 'claude', '--out', str(out)]
@@ -178,7 +178,7 @@ def test_a_builds_folder_that_takes_no_record_is_said_before_the_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, builds_dir: Path
 ) -> None:
     builds_dir.touch()
-    with pytest.raises(NotReadyError, match='A build cannot write its record in .*/builds: '):
+    with pytest.raises(NotReadyError, match='DeepGym cannot write in .*/builds: '):
         check_cli('claude', _stand_in(tmp_path, monkeypatch, ''), '/source')
 
 
@@ -188,7 +188,7 @@ def test_a_script_in_front_that_hides_its_program_stops_a_build(
     """With exit code 2, before anything of the build is made."""
     script = _file(tmp_path.resolve() / 'bin/codex', '#!/bin/sh\nexec node /x/codex.js "$@"\n')
     source, out = _file(tmp_path / 'source.py'), tmp_path / 'out'
-    monkeypatch.setattr('deepgym.factory.builder.check_cli', check_cli)
+    monkeypatch.setattr('deepgym.factory.host_cli.check_cli', check_cli)
     monkeypatch.setenv('PATH', os.pathsep.join([str(script.parent), os.environ['PATH']]))
     monkeypatch.setenv('OPENAI_API_KEY', 'not-a-real-key')
     command = ['deepgym', 'build', str(source), '--agent', 'codex', '--headless']
@@ -199,7 +199,7 @@ def test_a_script_in_front_that_hides_its_program_stops_a_build(
 
     assert stopped.value.code == 2 and not out.exists()
     assert capsys.readouterr().err == (
-        f'Error: codex on your PATH is a script, {script}. A build starts Codex itself, because '
+        f'Error: codex on your PATH is a script, {script}. DeepGym starts Codex itself, because '
         'what a script adds could open its sandbox. Put the folder of the real codex first on your '
         'PATH, or install one with npm install -g @openai/codex and put that one first.\n'
     )

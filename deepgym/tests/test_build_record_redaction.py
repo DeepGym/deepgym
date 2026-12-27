@@ -30,8 +30,8 @@ def test_a_record_keeps_what_the_gate_and_an_error_said_redacted(
     provider = 'plainProviderKey'  # Only the build knows it is a key: it looks like none.
     monkeypatch.setenv('ANTHROPIC_API_KEY', provider)
     checks = [QACheck(name='reference_passes', status='fail', details=REVEALED)]
+    monkeypatch.setattr('deepgym.factory.host_cli.check_cli', Mock(return_value='2.1.352'))
     stand_ins = {
-        'check_cli': Mock(return_value='2.1.352'),
         'gate_build': Mock(return_value=QAReport(environment='pass_at_k', checks=checks)),
         # Only the report's NAME=value line shows the password is one.
         'write_report': Mock(side_effect=OSError(f'{KEY} refused {provider} for {PASSWORD}')),

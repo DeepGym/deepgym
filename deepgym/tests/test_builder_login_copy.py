@@ -119,9 +119,9 @@ def test_the_copy_is_gone_before_a_stop_can_end_the_builder_where_it_stands(
 # The build command on a machine where the gate can run, for a process a test starts.
 _READY = """
 from deepgym import cli
-from deepgym.factory import builder
+from deepgym.factory import builder, host_cli
 builder.check_ready = lambda agent, mode, image: ''
-builder.check_cli = lambda agent, binary, source: ''
+host_cli.check_cli = lambda agent, binary, source: ''
 cli.main()
 """
 

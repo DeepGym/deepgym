@@ -131,7 +131,7 @@ def check_cli(agent: AgentName, binary: str, source: str) -> str:
     label, install = _LABELS[agent], _INSTALL[agent]
     if is_script_in_front(Path(binary)):
         raise NotReadyError(
-            f'{cli.command} on your PATH is a script, {binary}. A build starts {label} itself, '
+            f'{cli.command} on your PATH is a script, {binary}. DeepGym starts {label} itself, '
             'because what a script adds could open its sandbox. Put the folder of the real '
             f'{cli.command} first on your PATH, or install one with {install} and put that one '
             'first.'
@@ -144,7 +144,7 @@ def check_cli(agent: AgentName, binary: str, source: str) -> str:
         builds.mkdir(mode=0o700, parents=True, exist_ok=True)
         trial = tempfile.TemporaryDirectory(prefix='check-', dir=builds, ignore_cleanup_errors=True)
     except OSError as exc:
-        raise NotReadyError(f'A build cannot write its record in {builds}: {exc}') from exc
+        raise NotReadyError(f'DeepGym cannot write in {builds}: {exc}') from exc
     with trial as folder:
         workspace, home = Path(folder, 'workspace'), Path(folder, 'home')
         workspace.mkdir()
@@ -165,7 +165,7 @@ def check_cli(agent: AgentName, binary: str, source: str) -> str:
             )
         if not works:
             raise NotReadyError(
-                f'{label} does not start. A build gives it a PATH and a home of its own, so it may '
+                f'{label} does not start. DeepGym gives it a PATH and a home of its own, so it may '
                 f'still start in your terminal. It says: {version}. {another}'
             )
         if agent == 'codex':
@@ -233,7 +233,7 @@ def check_claude(banner: str) -> None:
     version = parse_cli_version(banner)
     if version is None or not cli_version_supported(version, oldest):
         raise NotReadyError(
-            f'A build needs Claude Code {oldest} or a later 2.x, which keeps every command in its '
+            f'DeepGym needs Claude Code {oldest} or a later 2.x, which keeps every command in its '
             f'sandbox. This one says {banner!r}. Update it with claude update.'
         )
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
-import shutil
 import signal
 import sys
 from contextlib import nullcontext
@@ -13,7 +12,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.factory.build_ending import ending, qa_command, without_gym
 from deepgym.factory.build_record import (
     EXIT_INTERRUPTED,
@@ -29,7 +27,6 @@ from deepgym.factory.build_store import (
 )
 from deepgym.factory.builder_credentials import (
     authoring_env,
-    host_credential,
     remove_left_logins,
     signed_in,
     trace_scrubber,
@@ -37,7 +34,6 @@ from deepgym.factory.builder_credentials import (
 from deepgym.factory.builder_gate import GateNotRunError, deliver, gate_build
 from deepgym.factory.builder_git import HISTORY, HISTORY_ENV, repository, source_history
 from deepgym.factory.builder_github import github_repository
-from deepgym.factory.builder_path import cli_program
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_process import run_cli
 from deepgym.factory.builder_prompt import launch_prompt
@@ -53,9 +49,6 @@ from deepgym.factory.builder_session import Session
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_start import (
     UNSAFE_LOCAL_QA,
-    NotReadyError,
-    check_claude,
-    check_cli,
     check_ready,
     start_note,
     wait_for_enter,
@@ -67,6 +60,7 @@ from deepgym.factory.builder_workspace import (
     new_workspace,
     only_gym,
 )
+from deepgym.factory.host_cli import host_cli
 from deepgym.qa import format_table, write_report
 from deepgym.registry import load_environment_dir
 from deepgym.traces.schema import environment_sha256
@@ -162,18 +156,7 @@ def build(
     validate_preview_mode(mode, unsafe_local_qa)  # Before the workspace exists.
     source = _source(source)
     check_source(agent, source)
-    executable = SUPPORTED_CLIS['anthropic' if agent == 'claude' else 'openai'].command
-    found = shutil.which(executable)
-    if not found:
-        raise NotReadyError(f'{executable} is not on PATH. Install and sign in to the CLI first.')
-    binary = cli_program(executable, found)
-    try:
-        credential = host_credential(agent)
-    except ValueError as exc:
-        raise NotReadyError(str(exc)) from exc
-    version = check_cli(agent, binary, source)
-    if agent == 'claude':
-        check_claude(version)
+    binary, credential = host_cli(agent, source)
     if out is not None:
         check_out(source, out)
     asked = read_request(request) if request is not None else None

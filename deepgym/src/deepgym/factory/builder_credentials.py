@@ -96,8 +96,8 @@ _VERTEX = (
 )
 _RENEW_CLAUDE = (
     "It signed in with a copy of this machine's Claude Code login, which it cannot renew. If that "
-    'login was refused, Claude Code renewed it here meanwhile, or it was revoked: start the build '
-    'again. For long builds, set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or '
+    'login was refused, Claude Code renewed it here meanwhile, or it was revoked: start it again. '
+    'For long sessions, set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or '
     'ANTHROPIC_API_KEY.'
 )
 _RENEW_CODEX = (
@@ -139,7 +139,7 @@ def host_credential(agent: Literal['claude', 'codex']) -> HostCredential:
     try:
         env = _claude_variables()
     except ValueError as exc:
-        raise ValueError(f"The build cannot use the host's Claude Code login: {exc}") from exc
+        raise ValueError(f"DeepGym cannot use the host's Claude Code login: {exc}") from exc
     token = 'CLAUDE_CODE_OAUTH_TOKEN'
     copied = token in env and not claude_env().get(token)  # The saved login, not one you set.
     return HostCredential(env, {}, frozenset(_secrets(env)), _RENEW_CLAUDE if copied else '')
@@ -153,9 +153,9 @@ def _claude_variables() -> dict[str, str]:
     for name in _UNPASSED_PROVIDERS:
         if _on(env, name):
             raise ValueError(
-                f'{name} is on: your Claude Code sends its model requests to a provider a build '
-                'does not set up, so the build would send them on your Anthropic login or key '
-                f'instead. Unset {name} to build on that login or key'
+                f'{name} is on: your Claude Code sends its model requests to a provider that '
+                'DeepGym does not set up, so they would go out on your Anthropic login or key '
+                f'instead. Unset {name} to use that login or key'
             )
     trust = {name: os.path.realpath(env[name]) for name in TRUST if env.get(name)}
     if _on(env, 'CLAUDE_CODE_USE_VERTEX'):
@@ -193,7 +193,7 @@ def _codex_credential() -> HostCredential:
         try:
             auth, secrets = chatgpt_login(folder)
         except ValueError as exc:
-            raise ValueError(f"The build cannot use the host's Codex login: {exc}") from exc
+            raise ValueError(f"DeepGym cannot use the host's Codex login: {exc}") from exc
         return HostCredential({}, {_LOGIN: auth}, secrets, _RENEW_CODEX)
     return HostCredential({'CODEX_API_KEY': key}, {}, frozenset({key}))
 

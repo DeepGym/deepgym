@@ -88,7 +88,7 @@ def test_a_build_that_lacks_something_starts_nothing_and_exits_2(
     ('has_cli', 'said'),
     [
         (False, 'Error: claude is not on PATH. Install and sign in to the CLI first.\n'),
-        (True, "Error: The build cannot use the host's Claude Code login: "),
+        (True, "Error: DeepGym cannot use the host's Claude Code login: "),
     ],
     ids=['missing', 'signed-out'],
 )
@@ -317,7 +317,7 @@ def test_a_build_needs_a_claude_code_whose_sandbox_was_tried(banner: str, fits: 
         return
     with pytest.raises(NotReadyError) as stopped:
         check_claude(banner)
-    assert str(stopped.value).startswith('A build needs Claude Code 2.1.352 or a later 2.x, which')
+    assert str(stopped.value).startswith('DeepGym needs Claude Code 2.1.352 or a later 2.x, which')
     assert str(stopped.value).endswith('Update it with claude update.')
 
 
@@ -334,7 +334,7 @@ def test_every_build_with_claude_code_asks_for_its_version(
     builds_dir: Path,
 ) -> None:
     check = Mock()
-    monkeypatch.setattr('deepgym.factory.builder.check_claude', check)
+    monkeypatch.setattr('deepgym.factory.host_cli.check_claude', check)
     source = tmp_path / 'source.py'
     source.touch()
     _launch(agent, str(source), tmp_path, monkeypatch, headless=headless)

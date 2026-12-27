@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 import re
 import threading
 from collections.abc import Iterator
@@ -53,6 +54,10 @@ _recording: ContextVar[_Recording | None] = ContextVar('_recording', default=Non
 def _build_lock(name: str) -> threading.Lock:
     """Coalesce concurrent runs of one image without serializing unrelated builds."""
     return threading.Lock()
+
+
+if hasattr(os, 'register_at_fork'):  # A child has none of the threads that hold one now.
+    os.register_at_fork(after_in_child=_build_lock.cache_clear)
 
 
 @contextmanager

@@ -7,6 +7,7 @@ an earlier process kept them.
 """
 
 import json
+import os
 import re
 import threading
 from typing import Literal
@@ -37,6 +38,8 @@ _SHA256 = re.compile('sha256:[a-f0-9]{64}')
 
 _resolved: dict[str, tuple[str, str | None, str | None]] = {}
 _locks: dict[str, threading.Lock] = {}
+if hasattr(os, 'register_at_fork'):  # A child has none of the threads that hold one now.
+    os.register_at_fork(after_in_child=_locks.clear)
 
 
 class _Repository:

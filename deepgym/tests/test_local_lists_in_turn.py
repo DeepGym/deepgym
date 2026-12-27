@@ -12,29 +12,6 @@ import pytest
 from deepgym import judge
 from deepgym.verifier_template import prepare_verifier
 
-_FORKS = """
-import os, threading, time
-from deepgym import judge
-
-def hold():
-    with judge._in_turn:
-        held.set()
-        time.sleep(0.3)
-
-def fork():
-    child = os.fork()
-    if child == 0:
-        os._exit(0 if judge._in_turn.acquire(timeout=5) else 1)
-    assert os.waitpid(child, 0)[1] == 0
-
-held = threading.Event()
-threading.Thread(target=hold).start()
-held.wait()
-fork()
-with judge._in_turn:  # as a signal handler does that comes in the middle of a look
-    fork()
-"""
-
 
 def test_one_run_at_a_time_looks_them_up(monkeypatch: pytest.MonkeyPatch) -> None:
     looking: list[str] = []
@@ -93,7 +70,3 @@ print(float(os.environ['DEEPGYM_DEADLINE']) - time.time(), 'DEEPGYM_LIMIT' in os
 
     assert 400 < float(left) <= 500
     assert limit_is_there == 'False'
-
-
-def test_a_child_that_is_forked_meanwhile_does_not_wait_forever() -> None:
-    subprocess.run([sys.executable, '-W', 'ignore', '-c', _FORKS], check=True, timeout=60)

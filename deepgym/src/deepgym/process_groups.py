@@ -12,12 +12,13 @@ import os
 import signal
 import subprocess
 import sys
-import threading
 from collections.abc import Sequence
 from pathlib import Path
 
+from deepgym.fork_locks import lock_over_forks
+
 _RUNTIME = Path(__file__).with_name('solution_runtime.py')
-_lock = threading.Lock()
+_lock = lock_over_forks()
 _watcher: subprocess.Popen | None = None
 # Run as a prefix: wait for a byte on fd argv[1], then exec the rest. End of file instead,
 # when the process that started it died or gave up first, runs nothing.

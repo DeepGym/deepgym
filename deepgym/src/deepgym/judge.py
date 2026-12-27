@@ -28,7 +28,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
@@ -41,6 +40,7 @@ from deepgym import answer_clock
 from deepgym.bwrap_help import BWRAP_PROBE, ON_WINDOWS, bwrap_help
 from deepgym.exceptions import SandboxError
 from deepgym.folder_links import links_to
+from deepgym.fork_locks import lock_over_forks
 from deepgym.local_reads import (
     below,
     linked_programs,
@@ -265,8 +265,10 @@ def unsandboxed_allowed() -> bool:
     return os.environ.get(ALLOW_UNSANDBOXED_ENV, '').lower() in ('1', 'true', 'yes')
 
 
-_runs_root_lock = threading.Lock()
+_runs_root_lock = lock_over_forks()
 _runs_root: list[str] = []
+if hasattr(os, 'register_at_fork'):  # A child makes its own. Its parent's is not its to remove.
+    os.register_at_fork(after_in_child=_runs_root.clear)
 _RUNS_PREFIX = 'deepgym_runs_'
 _RUNS_LOCK = '.owner.lock'
 
@@ -302,9 +304,14 @@ def local_runs_root() -> str:
             fd = os.open(f'{root}/.locking', os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             fcntl.flock(fd, fcntl.LOCK_EX)
             os.rename(f'{root}/.locking', f'{root}/{_RUNS_LOCK}')
-            atexit.register(shutil.rmtree, root, ignore_errors=True)
+            atexit.register(_remove_runs_root)
             _runs_root.append(root)
         return _runs_root[0]
+
+
+def _remove_runs_root() -> None:
+    for root in _runs_root:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def _remove_stale_roots() -> None:
@@ -397,17 +404,10 @@ def _links(shown: Sequence[str], programs: Iterable[str]) -> list[str]:
     ]
 
 
-_in_turn = threading.RLock()
+_in_turn = lock_over_forks()
 """Runs look up in turn what their sandboxes show and hide. That asks the system some 700 times, and
 at each of them Python may go on with another thread: 16 runs that started at once waited 0.2 s
-each. A fork takes its turn as well, or its child could wait for a thread that it does not have. A
-signal handler may fork in the middle of a look, so the same thread may take its turn twice."""
-if hasattr(os, 'register_at_fork'):  # not on Windows
-    os.register_at_fork(
-        before=_in_turn.acquire,
-        after_in_parent=_in_turn.release,
-        after_in_child=_in_turn.release,
-    )
+each."""
 
 
 def local_isolation(expose: list[str], own: Sequence[str] = ()) -> dict:

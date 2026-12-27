@@ -9,6 +9,7 @@ How they lie in a folder, :mod:`deepgym.qa.answer_files` says.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,11 +23,12 @@ from deepgym.models import (
 )
 from deepgym.qa.answer_files import Answer, answer_suffix, meant_right, read_answers
 from deepgym.qa.answer_inputs import Shown, compare
+from deepgym.qa.answer_questions import Question, questions
 from deepgym.qa.checks import solved
 from deepgym.qa.control_files import Control
 from deepgym.qa.evidence import as_evidence, first_line, short_why
 from deepgym.qa.report import ANSWERS_CHECK, QACheck
-from deepgym.qa.settled import word_on
+from deepgym.qa.settled import Settled, word_on
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -82,6 +84,7 @@ def answers_check(
     texts = {a.text for a in asked}
     others = [c for c in controls if not (c.settled and c.answer in texts)]  # None of these again.
     shown = _shown(asked, _known(answers, graded, others, env.task), env, dg)
+    told: list[Question] = []
     settle, lost, idle, right, wrong = [], [], [], [], []
     for answer in answers:
         run = graded[answer.name]
@@ -93,9 +96,11 @@ def answers_check(
             meant = 'right' if answer.right else 'wrong'
             why = f' ({_failure(run)})' if run.error_type else ''
             question = f'{answer.name} is meant as {meant} and scored {run.score:g}{why}'
+            old = words.get(answer.name)
+            told.append(_question(question, answer, env.task, shown.get(answer.name), old))
             if seen := shown.get(answer.name):
                 question += f' ({seen.in_short})'
-            if old := words.get(answer.name):
+            if old:
                 question += f' ({old.by} settled it as {old.word}, but {old.outdated})'
             settle.append(question)
         elif answer.right:
@@ -121,6 +126,7 @@ def answers_check(
         details='; '.join(said),
         reason=None if decided else said[0],
         graded=graded,
+        questions=questions(env.name or 'this environment', told),
     )
 
 
@@ -149,6 +155,31 @@ def _shown(
         return {}
     shown = compare(env, dg, [(answer.input, answer.text) for answer in asked], known)
     return {answer.name: seen for answer, seen in zip(asked, shown, strict=True)}
+
+
+def _question(
+    title: str, answer: Answer, task: str, shown: Shown | None, old: Settled | None
+) -> Question:
+    said = answer.said
+    before = (
+        old and f'{old.by} settled it as {old.word}, but {old.outdated}. The reason then: {old.why}'
+    )
+    return Question(
+        title=title,
+        path=answer.path,
+        way=said.way,
+        mistake=said.mistake,
+        sentence=said.sentence,
+        in_task=_plain(said.sentence) in _plain(task),
+        earlier=before or '',
+        right=answer.right,
+        shown=shown,
+    )
+
+
+def _plain(text: str) -> str:
+    """*text* without its marks and line breaks, which whoever quotes it may leave out."""
+    return ' '.join(re.sub(r'[*`"“”]', '', text).split()).rstrip('.')
 
 
 def to_settle(check: QACheck) -> list[str]:

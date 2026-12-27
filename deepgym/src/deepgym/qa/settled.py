@@ -38,6 +38,7 @@ class Settled(BaseModel):
 
     word: Word
     by: str
+    why: str = ''
     outdated: str = ''
     """What has changed since, so that it does not hold any more. A line that somebody wrote by hand
     does not say what they had seen, and holds."""
@@ -93,6 +94,7 @@ def word_on(
         Settled(
             word=_WORD[control.kind],
             by=control.settled.partition(' on ')[0],
+            why=control.settled.partition(': ')[2],
             outdated=_outdated(
                 control.settled, task, None if control.kind == 'must_fail' else input
             ),

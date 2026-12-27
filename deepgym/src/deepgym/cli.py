@@ -796,6 +796,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
     from deepgym.factory.check import lint_env
     from deepgym.qa import QAOptions, client_from_env, format_table, run_qa, write_report
+    from deepgym.qa.answer_questions import QUESTIONS, write_questions
     from deepgym.qa.failed_cases import FAILED_CASES, failed_cases, write_failed_cases
     from deepgym.qa.outage import QAClient
     from deepgym.qa.report import overall
@@ -886,7 +887,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             # QA runs on a private copy, so the approval names exactly the files tested.
             targets = [stack.enter_context(snapshot(folder))]
             tested = content_hashes(targets[0])
-        reports, saved, cases = [], [], []
+        reports, saved, cases, asked = [], [], [], []
         for target, origin in zip(targets, named):
             asking = QAClient(dg)
             answers, said = cli_answers.kept(origin)
@@ -904,6 +905,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             # None after an outage: it graded nothing, and an earlier report may still stand.
             listed = None if report.outage else write_failed_cases(failed_cases(report), saved[-1])
             cases.append(listed)
+            text = ''.join(check.questions for check in report.checks)
+            asked.append(None if report.outage else write_questions(text, saved[-1]))
             if asking.provider_down:
                 break
         unproven = missing_evidence(reports[0])
@@ -930,6 +933,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
                     print(f'Report saved: {path}')
             for path in filter(None, cases):
                 print(f'{FAILED_CASES}: {path}')
+            for path in filter(None, asked):
+                print(f'{QUESTIONS}: {path}')
             for step in filter(None, map(cli_answers.next_step, reports, named)):
                 print(step)
     for path, earlier in kept.items():

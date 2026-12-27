@@ -483,7 +483,14 @@ environment's files. The `answers` line then says what that shows:
 - `its input prints something else from run to run`: a time, say, or the address of an object.
 - `its input did not run`, with the reason, such as an answer that does not apply to the code.
 
-This helps a person to decide, and decides nothing itself.
+This helps a person to decide, and decides nothing itself. What the script prints each time, and who
+agrees with whom, is in a file beside the report, `<name>-<digest>.questions.txt`. `mine/answers.json`
+can add what is wrong with each answer, or for a right one its way:
+
+```json
+{"off_by_one": {"mistake": "It rounds up.", "sentence": "the sentence of the task that it breaks"},
+ "right_1": {"way": "It counts from the end."}}
+```
 
 ### Settle an answer
 
@@ -504,7 +511,8 @@ environment gets that too. The line also holds a digest of the task as it was, a
 the answer that was seen. If the task changes, an answer that was settled as right or open is asked
 again, wherever QA runs, since the task may say now what it is. So is one that comes back with
 another input. One that was settled as wrong stays a control: QA fails if the verifier gives it full
-marks.
+marks. If an answer that you settled as open prints the same on somebody else's input, the question
+is still asked, and the file beside the report says so.
 You can change your mind: the last word counts, and the earlier file goes. A control without that
 line settles nothing, as whoever wrote the environment can have written it. In a build the agent can
 settle nothing at all.

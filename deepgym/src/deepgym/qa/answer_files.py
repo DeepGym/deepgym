@@ -3,7 +3,8 @@ lie in a folder.
 
 A folder holds one file for each answer, in the form of the reference. One that is named ``right``,
 ``right_1``, ``right_2_other_way`` and so on is meant as right, and any other as wrong. A wrong
-patch can bring an input that shows it, a script with its name such as ``off_by_one.py``.
+patch can bring an input that shows it, a script with its name such as ``off_by_one.py``, and
+:data:`WORDS` can say what is wrong with it.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from __future__ import annotations
 import re
 from pathlib import Path, PurePosixPath
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from deepgym.models import Environment, MultiTurnEnvironment
 
@@ -19,6 +20,24 @@ _RIGHT = re.compile(r'right([_-]\d+([_-].*)?)?')
 """What an answer that is meant as right is named. Another name that begins so is refused: taken for
 right, a wrong answer would earn its full marks without a word, and taken for wrong, a right one
 would lose them so."""
+
+
+WORDS = 'answers.json'
+"""The file with what the authors say of their answers: a JSON object with a :class:`Said` for the
+name of each, with or without its ending."""
+
+
+class Said(BaseModel):
+    """What its author says of an answer."""
+
+    model_config = ConfigDict(frozen=True)
+
+    way: str = ''
+    """How a right one does it."""
+    mistake: str = ''
+    """What is wrong with it."""
+    sentence: str = ''
+    """The sentence of the task that it breaks."""
 
 
 class Answer(BaseModel):
@@ -32,6 +51,7 @@ class Answer(BaseModel):
     text: str
     input: str = ''
     """For a wrong patch: a script at the top of the code that shows how it differs from the fix."""
+    said: Said = Said()
 
     @property
     def right(self) -> bool:
@@ -65,6 +85,7 @@ def read_answers(folder: Path, suffix: str) -> list[Answer]:
         ValueError: If there is none, one cannot be read, or its name does not say how it is meant.
     """
     answers = []
+    words = _words(folder / WORDS)
     for path in sorted(folder.glob(f'[!.]*{suffix}')):
         script = path.with_suffix('.py')
         wrong_patch = suffix == '.diff' and not meant_right(path.name)
@@ -73,6 +94,7 @@ def read_answers(folder: Path, suffix: str) -> list[Answer]:
             path=path,
             text=_read(path),
             input=_read(script) if wrong_patch and script.is_file() else '',
+            said=words.get(path.stem) or words.get(path.name) or Said(),
         )
         if path.stem.lower().startswith('right') and not answer.right:
             raise ValueError(
@@ -91,3 +113,13 @@ def _read(path: Path) -> str:
     except (OSError, UnicodeDecodeError) as exc:
         why = exc.strerror if isinstance(exc, OSError) else 'it is not UTF-8 text'
         raise ValueError(f'{path} could not be read: {why}') from exc
+
+
+def _words(path: Path) -> dict[str, Said]:
+    if not path.is_file():
+        return {}
+    try:
+        return TypeAdapter(dict[str, Said]).validate_json(_read(path))
+    except ValidationError as exc:
+        why = exc.errors()[0]['msg']
+        raise ValueError(f'{path} does not hold what is wrong with each answer: {why}') from exc

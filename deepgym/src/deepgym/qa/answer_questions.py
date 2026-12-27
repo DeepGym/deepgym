@@ -1,0 +1,138 @@
+"""What a person needs to settle an answer that the verifier does not see as it was meant.
+
+The report names such an answer in a line. The evidence is a file of its own beside it, as the list
+of failed cases is: what is wrong with the answer by the word of whoever wrote it, and what its
+input prints with the fix, with the answer and with every other answer that is known.
+"""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Iterator, Sequence
+from difflib import unified_diff
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
+
+from deepgym.case_text import written_out
+from deepgym.file_writing import write_atomically
+from deepgym.qa.answer_inputs import ANSWER, FIX, OLD, Meaning, Shown
+from deepgym.traces.redacted import redact_error
+
+QUESTIONS = 'What to settle, with what each input prints'
+"""What ``deepgym qa`` prints before the path of the file."""
+
+_AT_LENGTH: dict[Meaning, str] = {
+    'nothing': 'So this input does not show what is wrong with the answer.',
+    'unclear': 'So this input shows nothing here.',
+    'alone': 'No other right answer is known that could tell more.',
+    'hole': 'Only this answer differs, so it looks like a hole in the verifier.',
+    'changed': 'The fix changed this, and only this answer does not do it. It is a hole in the '
+    'verifier if the task asks for it.',
+    'fix': 'The other right answers agree with each other and not with the fix. Look at the fix.',
+    'question': 'Another right answer differs from the fix as well, so the task may leave it open.',
+}
+_NO_PROCESS = (
+    'On a Mac, --mode local lets no input start a process. If this one does, try --mode docker.'
+)
+
+
+class Question(BaseModel):
+    """An answer to settle, and what is known of it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    title: str
+    """How it was meant and what it scored."""
+    path: Path
+    way: str = ''
+    mistake: str = ''
+    sentence: str = ''
+    """The sentence of the task that it breaks, by the word of whoever wrote it."""
+    in_task: bool = False
+    """Whether that sentence stands in the task."""
+    earlier: str = ''
+    """What a person said of it before, and why that does not hold any more."""
+    right: bool = False
+    """Whether it was meant as right, so that the cases it failed say more than anything here."""
+    shown: Shown | None = None
+
+
+def questions(gym: str, asked: Sequence[Question]) -> str:
+    """The text for a person who settles the answers in *asked*. Empty if there is none."""
+    if not asked:
+        return ''
+    head = (
+        f'# To settle for {written_out(gym)}\n\n'
+        'The verifier does not see these answers as they were meant. Find out who is mistaken. '
+        'Then repair the verifier, or say with `deepgym settle` that the answer is wrong, right, '
+        'or left open by the task.\n'
+    )
+    return redact_error('\n'.join([head, *('\n'.join(_told(one)) + '\n' for one in asked)]))
+
+
+def _told(one: Question) -> Iterator[str]:
+    yield f'## {written_out(one.title)}\n'
+    if one.way:
+        yield f'How it does it, by its author: {_line(one.way)}'
+    if one.mistake:
+        yield f'What is wrong with it, by its author: {_line(one.mistake)}'
+    if one.sentence:
+        but = '' if one.in_task else ', though it is not there word for word'
+        said = f'"{_line(one.sentence)}"'
+        yield f'The sentence of the task that it breaks, by its author{but}: {said}'
+    if one.earlier:
+        yield _line(one.earlier)
+    if one.right:
+        yield 'The cases that it failed, each with the reason, are beside this file, in .cases.txt.'
+    if one.shown:
+        yield from _evidence(one.shown)
+    yield f'The answer: {one.path}'
+    if one.shown:
+        yield f'Its input: {one.path.with_suffix(".py")}'
+
+
+def _line(text: str) -> str:
+    return written_out(' '.join(text.split()))
+
+
+def _evidence(shown: Shown) -> Iterator[str]:
+    if shown.problem:
+        yield f'Its input did not run: {written_out(shown.problem)}. {_AT_LENGTH["unclear"]}'
+        return
+    fix, answer = shown.printed[FIX], shown.printed[ANSWER]
+    # Not splitlines: two outputs can differ in their line ends alone. And every line is shown.
+    fixed, answered = fix.text.split('\n'), answer.text.split('\n')
+    changed = [*unified_diff(fixed, answered, lineterm='', n=len(fixed))][3:]
+    if changed:
+        yield 'Its input prints this, with the fix (-) and with the answer (+):\n'
+        yield from (f'    {line[0]} {written_out(line[1:])}' for line in changed)
+        yield ''
+    else:
+        yield 'Its input prints this, with the fix and with the answer:\n'
+        yield from (f'      {written_out(line)}' for line in fixed)
+        yield ''
+    if not (fix.steady and answer.steady):
+        yield 'It prints something else from run to run.'
+    groups: dict[str, list[str]] = {}
+    for name, seen in shown.printed.items():
+        if name not in (FIX, ANSWER):
+            like = 'Prints the same as the fix' if seen == fix else 'Prints the same as this answer'
+            like = like if seen in (fix, answer) else 'Prints something else'
+            groups.setdefault(like, []).append('the code before the fix' if name == OLD else name)
+    for like, names in groups.items():
+        yield f'{like}: {", ".join(map(written_out, names))}.'
+    yield _AT_LENGTH[shown.meaning]
+    if shown.meaning in ('nothing', 'unclear') and sys.platform == 'darwin':
+        yield _NO_PROCESS
+
+
+def write_questions(text: str, report: Path) -> Path | None:
+    """Write *text*, of :func:`questions`, beside the saved *report* and return where. If it is
+    empty, the file of an earlier run goes."""
+    path = report.with_suffix('.questions.txt')
+    if text:
+        write_atomically(path, text)
+        return path
+    path.unlink(missing_ok=True)
+    return None

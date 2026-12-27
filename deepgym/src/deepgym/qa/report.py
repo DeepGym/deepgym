@@ -181,6 +181,9 @@ class QACheck(BaseModel):
     graded: dict[str, RunResult] = Field(default_factory=dict, exclude=True, repr=False)
     """The first run of each answer that the check graded, by the answer's name, for
     :func:`~deepgym.qa.failed_cases.failed_cases`. No saved or served report holds it."""
+    questions: str = Field(default='', exclude=True, repr=False)
+    """What a person reads to settle what the check leaves open (see
+    :mod:`deepgym.qa.answer_questions`). No saved or served report holds it either."""
 
     @computed_field
     @property

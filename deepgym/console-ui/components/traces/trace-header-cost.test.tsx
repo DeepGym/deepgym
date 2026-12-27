@@ -13,21 +13,23 @@ const fact = (text: string) =>
 /** Words a bar must never hold where the cost goes: they read as a failure to record it. */
 const NOT_SAID = /not recorded|unknown|n\/a/i;
 
-test('a run on the Claude Code plan says so where the cost goes, and on hover that the plan paid', async () => {
+test('a run on the Claude Code login says so where the cost goes, and on hover that it is not billed per token', async () => {
   await show(screened('claude-code', { unpriced: CLAUDE_CODE_LOGIN }));
 
-  expect(bar()).toContain('·4 steps·4.0s·Claude Code plan');
-  expect(fact('Claude Code plan')?.title).toBe('Billed to the Claude Code plan, not per token');
+  expect(bar()).toContain('·4 steps·4.0s·Claude Code login');
+  expect(fact('Claude Code login')?.title).toBe(
+    'This run used a Claude Code login, which is not billed per token',
+  );
   expect(bar()).not.toMatch(NOT_SAID);
 });
 
-test('a run on a plan names it even when some model call reported no usage: the plan paid for every call', async () => {
+test('a run on a login names it even when some model call reported no usage: it covers every call', async () => {
   const cut = screened('claude-code', { unpriced: CLAUDE_CODE_LOGIN });
   cut.trace.usage_complete = false;
 
   await show(cut);
 
-  expect(bar()).toContain('·4.0s·Claude Code plan');
+  expect(bar()).toContain('·4.0s·Claude Code login');
   expect(bar()).not.toContain('incomplete');
 });
 
@@ -38,10 +40,10 @@ test('a run billed per token shows its bill', async () => {
 });
 
 test.each([
-  // Tokens, with no price and no plan recorded.
+  // Tokens, with no price and no login recorded.
   ['tokens with no price', () => screened('claude-code')],
   ['no tokens', () => detail('bare')],
-  // Such a provider bills no plan the page could name.
+  // Such a provider has no login the page could name.
   ['a Codex provider that signs its own calls', () => screened('codex', { unpriced: CODEX_SIGNS_ITS_CALLS })],
 ])(
   'a run whose trace does not say what it cost leaves the cost out, with no word for it: %s',
@@ -49,7 +51,7 @@ test.each([
     await show(run());
 
     expect(bar()).toContain('·4 steps·4.0s');
-    expect(bar()).not.toMatch(/cost|plan|\$/);
+    expect(bar()).not.toMatch(/cost|login|\$/);
     expect(bar()).not.toMatch(NOT_SAID);
   },
 );

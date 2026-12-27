@@ -7,7 +7,7 @@ import { Markdown } from '@/components/ui/markdown';
 import { PageHeader } from '@/components/ui/page-header';
 import { TextLink } from '@/components/ui/text-link';
 import { useApi } from '@/lib/api';
-import { billedPlan } from '@/lib/billing';
+import { usedLogin } from '@/lib/billing';
 import { firstLine, formatCost, formatCount, formatDuration, plural } from '@/lib/format';
 import { lineWords } from '@/lib/markdown';
 import { listedFailures } from '@/lib/trace';
@@ -26,13 +26,13 @@ interface Said {
 }
 
 /**
- * What the run cost, only when the trace says it in full: the plan its model calls were billed to,
+ * What the run cost, only when the trace says it in full: the login its model calls went through,
  * or the bill. A partial sum would read as the whole cost. A trace that says neither leaves the
  * cost out, and the Info tab says so.
  */
 function cost(trace: Trace): Said | null {
-  const plan = billedPlan(trace);
-  if (plan) return { text: plan, why: `Billed to the ${plan}, not per token` };
+  const login = usedLogin(trace);
+  if (login) return { text: login, why: `This run used a ${login}, which is not billed per token` };
   if (!trace.usage_complete) {
     return {
       text: 'cost incomplete',

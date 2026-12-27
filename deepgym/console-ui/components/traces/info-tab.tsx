@@ -1,7 +1,7 @@
 'use client';
 
 import { ErrorTypeName } from '@/components/ui/explained-name';
-import { billedPlan } from '@/lib/billing';
+import { usedLogin } from '@/lib/billing';
 import { formatCost, formatCount, formatDuration, totalTokens } from '@/lib/format';
 import { reportedMs } from '@/lib/timing';
 import type { RunResult, TraceDetail } from '@/lib/types';
@@ -137,7 +137,7 @@ export function InfoTab({ detail, selected, onSelect, withLogs }: InfoTabProps) 
           { label: 'Every call reported', value: usage && trace.usage_complete },
           {
             label: 'Cost',
-            value: billedPlan(trace) ?? (trace.cost_usd === null ? null : formatCost(trace.cost_usd)),
+            value: usedLogin(trace) ?? (trace.cost_usd === null ? null : formatCost(trace.cost_usd)),
             missing: 'No cost data',
           },
         ]}

@@ -121,7 +121,7 @@ def test_a_failed_attempt_on_a_login_still_says_why_its_cost_is_unknown(
 
 @pytest.mark.parametrize('priced', [False, True], ids=['login-only', 'with-a-priced-attempt'])
 def test_a_screen_on_the_host_login_says_why_its_cost_is_unknown(priced) -> None:
-    why = 'A Claude Code login is billed to its plan, not per token'  # the relay's own reason
+    why = 'A Claude Code login is not billed per token'  # the relay's own reason
     spend = Spend()
     login = ScreenAttempt(trace_id='t', score=1.0, passed=True, unknown_cost_reason=why)
     spend.run(lambda *args: login, None, 'm', 1)

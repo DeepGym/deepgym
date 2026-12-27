@@ -29,18 +29,15 @@ test('token counts are exact, their thousands set apart, and a missing one is ne
 });
 
 test.each([
-  ['Claude Code plan', () => screened('claude-code', { unpriced: CLAUDE_CODE_LOGIN })],
+  ['Claude Code login', () => screened('claude-code', { unpriced: CLAUDE_CODE_LOGIN })],
   ['$2.40', () => screened('codex', { cost_usd: 2.4 })],
   ['No cost data', () => screened('claude-code')],
   ['No cost data', () => screened('codex', { unpriced: CODEX_SIGNS_ITS_CALLS })],
-])(
-  'the cost is the plan the run was billed to, its bill, or that the trace has neither: %s',
-  async (said, run) => {
-    await render(<InfoTab detail={run()} selected={0} onSelect={() => {}} withLogs={false} />);
+])('the cost is the login the run used, its bill, or that the trace has neither: %s', async (said, run) => {
+  await render(<InfoTab detail={run()} selected={0} onSelect={() => {}} withLogs={false} />);
 
-    expect(pageText()).toContain(`Cost${said}`);
-  },
-);
+  expect(pageText()).toContain(`Cost${said}`);
+});
 
 test('where the time went is the end of the tab, and a step picked there is picked on the page', async () => {
   const onSelect = mock();

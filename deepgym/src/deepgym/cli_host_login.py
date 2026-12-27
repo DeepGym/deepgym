@@ -206,7 +206,7 @@ def _claude_login(api_key: str | None, environ: Mapping[str, str], home: Path | 
     )
     headers = {_HEADERS[name][0]: _HEADERS[name][1] + value for name, value in found.items()}
     sandbox = {'ANTHROPIC_BASE_URL': ENDPOINT, **dict.fromkeys(found, DUMMY)}
-    login = 'A Claude Code login is billed to its plan, not per token, so the USD cost is unknown'
+    login = 'A Claude Code login is not billed per token, so the USD cost is unknown'
     billing = login if 'CLAUDE_CODE_OAUTH_TOKEN' in found else None
     relay = relay_for('anthropic', env, upstream, headers, sandbox, (), billing)
     return replace(relay, expires=expires)

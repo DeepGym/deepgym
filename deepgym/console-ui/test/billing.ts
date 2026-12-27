@@ -8,8 +8,7 @@ import type { TraceDetail } from '@/lib/types';
 import { detail, usage } from './traces';
 
 /** Why a run's cost is unknown, as the host relay says it (src/deepgym/cli_host_login.py). */
-export const CLAUDE_CODE_LOGIN =
-  'A Claude Code login is billed to its plan, not per token, so the USD cost is unknown';
+export const CLAUDE_CODE_LOGIN = 'A Claude Code login is not billed per token, so the USD cost is unknown';
 /** The same for a Codex model provider that signs its own calls (src/deepgym/cli_codex_login.py). */
 export const CODEX_SIGNS_ITS_CALLS = 'The host Codex provider signs its calls itself: USD unknown';
 

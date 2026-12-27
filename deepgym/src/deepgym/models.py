@@ -245,7 +245,8 @@ class Environment(BaseModel):
     """Programming language for the solution."""
 
     timeout: int = Field(default=30, ge=1)
-    """Total time budget for the verifier run, in seconds."""
+    """Total time budget for the verifier run, in seconds. Like :attr:`case_timeout`, it does not
+    count what the solution waited for a CPU, for up to three times as long by the clock."""
 
     case_timeout: int = Field(default=10, ge=1)
     """Seconds one call into the solution may take; a slow case fails on its own."""

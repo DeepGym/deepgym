@@ -311,7 +311,7 @@ def create_openrlhf_router(
         codes = {i: extract_code(r, env) for i, r in enumerate(responses) if r is not None}
 
         def start(i: int) -> tuple[concurrent.futures.Future[RunResult | str], AnswerClock]:
-            clock = AnswerClock(final)
+            clock = AnswerClock(final, deadline)
             return slots.submit(_grade, dg, env, codes[i], deadline, clock), clock
 
         outcomes = await _settle({i: start(i) for i in codes}, deadline)

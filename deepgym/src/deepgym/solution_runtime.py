@@ -25,7 +25,8 @@ that claims to equal everything can't fake a pass.
 
 Each call is bounded by DEEPGYM_CASE_TIMEOUT (or the limit a ``with case_timeout(s):``
 block sets) and by the run's overall DEEPGYM_DEADLINE, so a slow case fails on its own
-instead of sinking the run.
+instead of sinking the run. Neither counts what the solution waited for a CPU that other
+programs used (see :class:`_Clock`), for up to DEEPGYM_STRETCH seconds past the deadline.
 
 Every outcome of a solution call gets exactly one classification:
 
@@ -78,9 +79,9 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from types import CodeType, FrameType
-from typing import Any, NamedTuple
+from typing import IO, Any, NamedTuple
 
 _PATH = '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin'
 # Huge ints (e.g. EvalPlus inputs) must survive json round trips on both sides.
@@ -705,10 +706,422 @@ def _watch_group(group: int) -> None:
     _watcher.stdin.flush()
 
 
+# ---------------------------------------------------------------------------
+# Time limits
+# ---------------------------------------------------------------------------
+
+_LOOK_S = 0.1
+"""Seconds between two looks at what the solutions do, or more if that costs over 1% of a CPU."""
+_MOST_THREADS = 300
+"""How many threads of the judge and its solutions a look takes in, which costs about 10 ms of a
+CPU. A solution that starts them by the hundred leaves the judge little of one, so it would take
+long to look at them all, and to end them."""
+_MOST_BESIDE = 3000
+"""How many other processes in the judge's control group it takes in, for about 50 ms."""
+_ALONE = 3
+"""How many processes a solution has at most that has started none: Python and two of bubblewrap."""
+
+
+class _Solution(NamedTuple):
+    """What the system tells of a solution."""
+
+    waited: dict[int, float]
+    """The seconds for which each of its threads has waited for a CPU."""
+    wants: bool
+    """Whether one of them wants a CPU now."""
+    share: float = 1.0
+    """How much of what they wait counts."""
+
+
+class _Usage(NamedTuple):
+    """What the system tells at one moment, most of it in CPU seconds."""
+
+    at: float
+    """The moment, by the machine's own clock."""
+    group: float
+    """What all programs in the judge's control group have used, also those that have ended."""
+    machine: float
+    """What all programs on the machine have used."""
+    solutions: dict[int, _Solution]
+    """The judge's solutions, by the process that each was started as."""
+    alone: bool = True
+    """Whether none of them was seen to have started a process."""
+    ours: dict[int, float] = {}
+    """What the judge and each process that it has started have used."""
+    beside: dict[int, float] = {}
+    """What each other process in its control group has used."""
+    ended: dict[int, float] = {}
+    """What the children of each of those had used when they ended."""
+
+
+class _Wait:
+    """How long a solution, or some solution of the run, wanted a CPU and had none."""
+
+    def __init__(self) -> None:
+        self.seconds = 0.0
+        self.since: float | None = None
+        """Since when it has wanted a CPU, as far as anybody can tell."""
+
+    def add(self, was: float, now: float, wants: bool, told: float, free: float) -> None:
+        """Add what it waited between the looks at *was* and *now*: *told* seconds by the system's
+        word, but no more than *free*."""
+        # The system adds a wait only once it is over. But if some thread wanted a CPU then and one
+        # does now, one did all the while, perhaps a third one that no look has met.
+        if wants and self.since is not None:
+            told = max(0.0, now - max(was, self.since))
+        self.seconds += min(told, free)
+        self.since = now if wants else None
+
+
+class _Clock:
+    """How long this run's solutions only waited for a CPU that other programs had. No limit counts
+    that, so a busy machine takes nothing from an answer.
+
+    A solution waited while one of its threads wanted a CPU, but only as far as the judge and all
+    that it has started used none, and as far as other programs used one. So an answer gets no more
+    by sleeping, by starting processes or by keeping the machine busy itself. While the system does
+    not tell all of that, or it would be too much for a look, nothing has waited.
+    """
+
+    def __init__(self) -> None:
+        self.meters: dict[int, _Meter] = {}
+        """Those of the solutions that run now, by their processes."""
+        self.used = self.others = 0.0
+        """CPU seconds of the judge and all that it has started, and those of all other programs."""
+        self.wait = _Wait()
+        """That of the run."""
+        self.told: _Usage | None = None
+        self._alone = True
+        self._due = 0.0
+        self._lock = threading.Lock()
+
+    def pause(self) -> float:
+        """Seconds until the next look is due."""
+        return self._due - time.monotonic()
+
+    def look(self, *, at_once: bool = False) -> None:
+        """Take in what the system tells now, unless it has told a moment ago."""
+        with self._lock:
+            if not self.meters or (not at_once and time.monotonic() < self._due):
+                return
+            cost, was, meters = time.thread_time(), self.told, self.meters.copy()
+            self.told = _usage(meters, was.beside if was else ())
+            if was and self.told:
+                self._count(was, self.told, meters)
+            cost = time.thread_time() - cost
+            # An answer can't foresee when, or it could hide from it what it does.
+            pause = _LOOK_S * (0.5 + os.urandom(1)[0] / 255)
+            self._due = time.monotonic() + max(pause, 100 * cost)
+
+    def _count(self, was: _Usage, now: _Usage, meters: dict[int, _Meter]) -> None:
+        """Add what happened between two looks."""
+        free = max(0.0, now.at - was.at - self._spend(was, now))
+        longest = 0.0
+        for root, after in now.solutions.items():
+            before = was.solutions.get(root)
+            told = after.share * _longest(before.waited, after.waited) if before else 0.0
+            longest = max(longest, told)
+            meters[root].wait.add(was.at, now.at, after.wants, told, free)
+        wants = any(solution.wants for solution in now.solutions.values())
+        self.wait.add(was.at, now.at, wants, longest, free)
+
+    def _spend(self, was: _Usage, now: _Usage) -> float:
+        """Add what CPUs did between two looks. Return what they did for the judge and all that it
+        has started."""
+        # What a program beside the judge had used when it ended is told of its parent then.
+        gone = was.beside.keys() - now.beside.keys()
+        known = sum(was.beside[pid] + was.ended[pid] for pid in gone)
+        beside = _more(was.beside, now.beside) + max(0.0, _more(was.ended, now.ended) - known)
+        used = not_theirs = max(0.0, now.group - was.group - beside)
+        # But of some it is told of nobody, such as what bubblewrap ends. An answer that was never
+        # seen to start a process is not to blame for that.
+        self._alone &= now.alone
+        if self._alone and was.beside.keys() != now.beside.keys():
+            used = min(used, _more(was.ours, now.ours))
+        self.used += used
+        self.others += now.machine - was.machine - not_theirs
+        return used
+
+
+def _more(was: dict[int, float], now: dict[int, float]) -> float:
+    """What the processes of *now* have used since *was*."""
+    return sum(used - was.get(pid, 0.0) for pid, used in now.items())
+
+
+def _longest(was: dict[int, float], now: dict[int, float]) -> float:
+    """What the thread has waited most that was there at both looks."""
+    return max((now[thread] - was[thread] for thread in was.keys() & now.keys()), default=0.0)
+
+
+_clock = _Clock()
+
+
+class _Meter:
+    """The time limits of the solution whose process is *root*, which was just started."""
+
+    def __init__(self, root: int) -> None:
+        self._root = root
+        self.wait = _Wait()
+        _clock.meters[root] = self
+
+    def allow(self, seconds: float, step: Callable[[float], bool]) -> float | None:
+        """Call *step* with a time to wait until it is done and returns True, then return None. Or
+        return the time that the solution had, if that is *seconds* or the run is out of time."""
+        _clock.look()
+        start, waited, asked, patient = time.monotonic(), 0.0, False, _stretch() > 0
+        then = self.wait.seconds, _clock.others, _clock.used
+        self.wait.since = start
+        if _clock.wait.since is None:
+            _clock.wait.since = start
+        while True:
+            had = time.monotonic() - start - waited
+            left = min(seconds - had, _remaining())
+            if left <= 0 and (asked or not patient):
+                self._tell(had, waited, _clock.used - then[2], by_run=had < seconds)
+                return had
+            if patient:
+                # When its time is up, a last look may find that it waited, or it ends meanwhile.
+                asked, left = left <= 0, max(left, _LOOK_S / 4)
+                if asked:
+                    _clock.look(at_once=True)
+            if step(min(left, max(_clock.pause(), _LOOK_S / 4))):
+                return None
+            _clock.look()
+            if patient:
+                waited = max(waited, min(self.wait.seconds - then[0], _clock.others - then[1]))
+
+    @staticmethod
+    def _tell(had: float, waited: float, used: float, *, by_run: bool) -> None:
+        """Say which limit ended a call, on the judge's stderr, which the run's result holds."""
+        ended = 'a call reached its limit'
+        if by_run:
+            longest = 0 < _stretch() <= _put_off()
+            ended = f'the run reached its {"longest time by the clock" if longest else "limit"}'
+        said = f'Time limit: {ended}. The call had {had:.1f}s'
+        if _clock.told:
+            said += f' and used {min(had, used):.1f}s of CPU time'
+        if waited >= _LOOK_S:
+            said += f'; it waited {waited:.1f}s more for a CPU, which does not count'
+        print(f'{said}.', file=sys.stderr)
+
+    def close(self) -> None:
+        """End it with its process, whose number the system may give to another one."""
+        _clock.meters.pop(self._root, None)
+
+
+def _stretch() -> float:
+    """Seconds that the run may last past its deadline, for what it waited for a CPU. With none,
+    every limit goes by the clock."""
+    return float(os.environ.get('DEEPGYM_STRETCH', '0'))
+
+
+def _put_off() -> float:
+    """Seconds by which the run's solutions put off its deadline: what they waited for a CPU."""
+    return max(0.0, min(_clock.wait.seconds, _clock.others, _stretch()))
+
+
 def _remaining() -> float:
     """Seconds left before the run's overall deadline."""
     deadline = os.environ.get('DEEPGYM_DEADLINE')
-    return math.inf if deadline is None else max(0.0, float(deadline) - time.time())
+    if deadline is None:
+        return math.inf
+    _clock.look()
+    return max(0.0, float(deadline) + _put_off() - time.time())
+
+
+class _TooManyError(Exception):
+    """There is more to look at than a look takes in."""
+
+
+_GONE = FileNotFoundError, ProcessLookupError
+"""What the system says of a process or a thread that has ended. No more is caught around that: a
+verifier's own alarm may go off meanwhile, and raise what the verifier waits for."""
+
+
+def _usage(roots: Iterable[int], beside: Iterable[int]) -> _Usage | None:
+    """What the system tells of the solutions that were started as *roots*, given who was there
+    *beside* them by the last look. None if it does not tell all of it, or that is too much."""
+    try:
+        return _macos_usage(roots) if sys.platform == 'darwin' else _linux_usage(roots, beside)
+    except ImportError:  # a Python without ctypes, say
+        return None
+    except Exception as exc:
+        where = exc.__traceback__
+        while where.tb_next:
+            where = where.tb_next
+        if where.tb_frame.f_globals is not globals():
+            raise  # by a verifier's own alarm
+        return None
+
+
+def _linux_usage(roots: Iterable[int], beside: Iterable[int]) -> _Usage:
+    # The judge's control group counts what each program in it used, also one that nobody saw end.
+    [line] = [e for e in _read('/proc/self/cgroup').splitlines() if e.startswith('0::')]
+    group = f'/sys/fs/cgroup{line.removeprefix("0::")}'
+    # Who has just ended is not in the list any more, but still has a clock until its parent knows.
+    there = {*map(int, _read(f'{group}/cgroup.procs').split()), *beside}
+    solutions, ours = _linux_solutions(roots)
+    if not any(solution.wants for solution in solutions.values()):
+        # One thread may have woken another, and each was read while it slept.
+        solutions, ours = _linux_solutions(roots)
+    # In a sandbox with a user for the solutions, one that lost its parent is found by that user.
+    user = _isolation().get('uid')
+    processes = collections.Counter(root for root in ours.values() if root is not None)
+    alone = user is None and max(processes.values(), default=0) <= _ALONE
+    ended = _used_by_ended_children(there - ours.keys(), user)
+    # All these at one moment, as far as that goes: many programs may work meanwhile.
+    used, used_beside = _used(ours), _used(ended)
+    in_all, at = int(_read(f'{group}/cpu.stat').split()[1]) / 1e6, time.monotonic()
+    *working, idle, disk, irq, softirq = map(int, _read('/proc/stat').split()[1:8])
+    machine = (sum(working) + irq + softirq) / os.sysconf('SC_CLK_TCK')
+    ended = {pid: ended[pid] for pid in used_beside}
+    return _Usage(at, in_all, machine, solutions, alone, used, used_beside, ended)
+
+
+def _linux_solutions(
+    roots: Iterable[int],
+) -> tuple[dict[int, _Solution], dict[int, int | None]]:
+    """The solutions that were started as *roots*, and all processes that the judge has started,
+    itself included, with the root of each that is a solution's."""
+    judge = os.getpid()
+    rank, session = _rank(judge), _session(judge)
+    waited, wants, ours = {root: {} for root in roots}, set(), {}
+    for pid, root, threads in _started(judge, waited):
+        ours[pid] = root
+        if root is None or _session(pid) != session:
+            continue
+        for thread in threads:
+            with contextlib.suppress(*_GONE):
+                # What gave itself a lower rank than the judge has waits by its own doing.
+                if _rank(int(thread)) == rank:
+                    told = _read(f'/proc/{pid}/task/{thread}/schedstat').split()
+                    waited[root][int(thread)] = int(told[1]) / 1e9
+                    if _stat(f'{pid}/task/{thread}')[0] == 'R':
+                        wants.add(root)
+    return {root: _Solution(waited[root], root in wants) for root in waited}, ours
+
+
+def _started(judge: int, roots: Collection[int]) -> Iterator[tuple[int, int | None, list[str]]]:
+    """The *judge* and every process that it or one of these has started: its number, the one of
+    *roots* that it is or comes from, and its threads.
+
+    Raises:
+        _TooManyError: If they have more than :data:`_MOST_THREADS` in all.
+    """
+    found: list[tuple[int, int | None]] = [(judge, None)]
+    number = 0
+    for pid, root in found:
+        threads = []
+        with contextlib.suppress(*_GONE):
+            threads = os.listdir(f'/proc/{pid}/task')
+        number += len(threads)
+        if number > _MOST_THREADS:
+            raise _TooManyError
+        for thread in threads:
+            with contextlib.suppress(*_GONE):
+                for child in map(int, _read(f'/proc/{pid}/task/{thread}/children').split()):
+                    found.append((child, child if child in roots else root))
+        yield pid, root, threads
+
+
+def _used(processes: Iterable[int]) -> dict[int, float]:
+    """The CPU seconds of each of *processes* that has not ended."""
+    used = {}
+    for pid in processes:
+        try:
+            used[pid] = time.clock_gettime(~pid << 3 | 2)  # as clock_getcpuclockid(3) names it
+        except OSError as exc:
+            if exc.errno != errno.EINVAL:  # what the system says of one that has ended
+                raise
+    return used
+
+
+def _used_by_ended_children(processes: Collection[int], user: int | None) -> dict[int, float]:
+    """For each of *processes*, the CPU seconds of its children that have ended, which nobody else
+    tells of any more. If the solutions have a *user*, that user's processes are left out, and no
+    child counts: it may have been one of them.
+
+    Raises:
+        _TooManyError: If they are more than :data:`_MOST_BESIDE`.
+    """
+    used, tick = {}, os.sysconf('SC_CLK_TCK')
+    if len(processes) > _MOST_BESIDE:
+        raise _TooManyError
+    for pid in processes:
+        with contextlib.suppress(*_GONE):
+            if user is None:
+                used[pid] = sum(map(int, _stat(str(pid))[13:15])) / tick
+            elif f'\nUid:\t{user}\t' not in _read(f'/proc/{pid}/status'):
+                used[pid] = 0.0
+    return used
+
+
+def _read(path: str) -> str:
+    with open(path, encoding='utf-8', errors='replace') as handle:
+        return handle.read()
+
+
+def _stat(process: str) -> list[str]:
+    """The ``stat`` file of *process* in /proc, from its third field on, the state."""
+    return _read(f'/proc/{process}/stat').rpartition(')')[2].split()
+
+
+def _rank(thread: int) -> tuple:
+    """What decides how soon *thread* gets a CPU: its nice value, its policy and which CPUs it may
+    use."""
+    nice = os.getpriority(os.PRIO_PROCESS, thread)
+    return nice, os.sched_getscheduler(thread), os.sched_getaffinity(thread)
+
+
+def _session(pid: int) -> str:
+    """The nice value of the session of *pid*, which some kernels share a CPU by."""
+    with contextlib.suppress(*_GONE):
+        return _read(f'/proc/{pid}/autogroup').rpartition(' ')[2]
+    return ''
+
+
+@functools.cache
+def _macos() -> tuple[Any, int, float]:
+    """The system's library, the number by which it knows this machine, and the seconds of one of
+    the units that it counts CPU time in."""
+    import ctypes
+
+    library, usage = ctypes.CDLL(None), (ctypes.c_uint64 * 64)()
+    library.proc_pid_rusage(os.getpid(), 4, usage)
+    # By this process, as mach_timebase_info says another unit to a Python made for Intel.
+    return library, library.mach_host_self(), time.process_time() / (usage[2] + usage[3])
+
+
+def _macos_usage(roots: Iterable[int]) -> _Usage:
+    """On macOS a solution is always one process, of whose threads the system tells the sum."""
+    import ctypes
+    import resource
+
+    library, machine, unit = _macos()
+    ended = resource.getrusage(resource.RUSAGE_CHILDREN)
+    used, solutions = time.process_time() + ended.ru_utime + ended.ru_stime, {}
+    for root in roots:
+        # rusage_info_v4 of <sys/resource.h> and proc_taskinfo of <sys/proc_info.h>
+        usage, task = (ctypes.c_uint64 * 64)(), (ctypes.c_int32 * 24)()
+        failed = library.proc_pid_rusage(root, 4, usage)
+        size = library.proc_pidinfo(root, 4, ctypes.c_uint64(0), task, ctypes.sizeof(task))
+        if failed or not size:
+            continue  # it has ended
+        ran, ready = (usage[2] + usage[3]) * unit, task[22]
+        lowered = os.getpriority(os.PRIO_PROCESS, root) != os.nice(0)
+        used += ran
+        # So the wait is shared out among those that want a CPU now.
+        share = 0.0 if lowered else 1 / max(1, ready)
+        waited = {root: usage[36] * unit - ran}
+        solutions[root] = _Solution(waited, ready > 0 and not lowered, share)
+    # host_cpu_load_info of <mach/host_info.h>
+    load = (ctypes.c_uint32 * 4)()
+    size = ctypes.c_uint32(len(load))
+    if library.host_statistics(machine, 3, load, ctypes.byref(size)):
+        raise OSError('host_statistics failed')
+    user, system, _, nice = load
+    busy = (user + system + nice) / os.sysconf('SC_CLK_TCK')
+    return _Usage(time.monotonic(), used, busy, solutions)
 
 
 _case_limit: contextvars.ContextVar[float | None] = contextvars.ContextVar(
@@ -730,11 +1143,9 @@ def case_timeout(seconds: float) -> Iterator[None]:
 
 
 def _call_timeout() -> float:
-    """Seconds one call may take: the per-case limit, capped by the run's deadline."""
+    """Seconds one call may take. The run's deadline may end it before."""
     limit = _case_limit.get()
-    if limit is None:
-        limit = float(os.environ.get('DEEPGYM_CASE_TIMEOUT', '10'))
-    return min(limit, _remaining())
+    return float(os.environ.get('DEEPGYM_CASE_TIMEOUT', '10')) if limit is None else limit
 
 
 def _spent() -> bool:
@@ -925,9 +1336,9 @@ def run_solution(
             path,
             *args,
         ]
-    limit = _call_timeout() if timeout is None else min(timeout, _remaining())
+    limit = _call_timeout() if timeout is None else timeout
     if _spent():
-        raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(command, limit)
+        raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(command, 0.0)
     witness = _witness_id(path) if nonce else None
     with contextlib.ExitStack() as stack:
         with _launching():
@@ -951,8 +1362,13 @@ def run_solution(
                 start_new_session=True,
                 pass_fds=signal_fds,
             )
+            meter = _Meter(proc.pid)
             try:
                 _watch_group(proc.pid)
+                if input is not None:
+                    feed = threading.Thread(target=_feed, args=(proc.stdin, input.encode()))
+                    feed.daemon = True
+                    feed.start()
                 # The mark goes out first: a solution that dies or hangs the moment it is
                 # released must not beat it and pass for one that never started.
                 _announce()
@@ -960,22 +1376,26 @@ def run_solution(
             except BaseException:
                 _kill(proc)  # held until released, so no solution code ran
                 raise
-        timed_out = False
+
+        def ended(wait: float) -> bool:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=wait)
+            return proc.returncode is not None
+
         try:
-            proc.communicate(None if input is None else input.encode(), timeout=limit)
-        except subprocess.TimeoutExpired:
-            timed_out = True
+            had = meter.allow(limit, ended)
         finally:
             # Read before the cleanup, which a solution that used up the processes can break.
             ran = started()
             _consulted = _consulted or ran
+            meter.close()
             with _launching():
                 _kill(proc)
         if witness and ran:  # the file ran as a script, however it ended
             os.write(2, f'\n{nonce} {witness} call\n'.encode())
         # Solution code used up the time, this launch's or earlier calls' (it may never start).
-        if timed_out and _consulted:
-            raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(argv, limit)
+        if had is not None and _consulted:
+            raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(argv, min(had, limit))
         if not ran:  # a launcher that never got Python going ran no solution code
             raise _launch_failure('the solution process did not start')
         out.seek(0)
@@ -987,6 +1407,12 @@ def run_solution(
             os.write(2, f'\n{nonce} {identity} exit {proc.returncode}\n'.encode())
         stderr = re.sub(pattern, '', stderr)
     return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+
+def _feed(pipe: IO[bytes], data: bytes) -> None:
+    """Write a script's input, however late it reads it, or until it ends."""
+    with contextlib.suppress(OSError), pipe:
+        pipe.write(data)
 
 
 def _captured(stream: Any, name: str) -> str:
@@ -1594,6 +2020,7 @@ class _Runner:
         self._nonce = os.environ.get('DEEPGYM_CONSULTED')
         self._vouches: str | None = None
         self._proc: subprocess.Popen | None = None
+        self._meter: _Meter
         self._replies: queue.Queue[str | None] = queue.Queue()
         self._next_id = 0
         self.exports: dict[str, str] = {}
@@ -1628,6 +2055,7 @@ class _Runner:
                 cwd=workdir,
                 start_new_session=True,
             )
+            self._meter = _Meter(self._proc.pid)
             try:
                 _watch_group(self._proc.pid)
                 # Requests are written without blocking, so a server that stops reading
@@ -1669,7 +2097,7 @@ class _Runner:
                     } & _applied_files
                     if targets:
                         load['patch_targets'] = sorted(targets)
-        self.exports = self._send(load, min(_LOAD_TIMEOUT_S, _remaining()))
+        self.exports = self._send(load, _LOAD_TIMEOUT_S)
 
     @staticmethod
     def _read(proc: subprocess.Popen, replies: queue.Queue) -> None:
@@ -1684,38 +2112,36 @@ class _Runner:
         return self._send(message, _call_timeout())
 
     def _send(self, message: dict, timeout: float) -> Any:
-        if timeout <= 0:
+        if _remaining() <= 0:
             raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
-        # The deadline covers sending the request too, not just waiting for the reply.
-        deadline = time.monotonic() + timeout
         self._next_id += 1
         message = {**message, 'id': self._next_id}
-        try:
-            sent = self._write((json.dumps(message) + '\n').encode(), deadline)
-        except OSError as exc:
+        request = memoryview((json.dumps(message) + '\n').encode())
+        reply = None
+
+        def answered(wait: float) -> bool:
+            nonlocal request, reply
+            if request:  # the limit covers sending it too, not just waiting for the reply
+                request = request[self._write(request, wait) :]
+                return False
+            with contextlib.suppress(queue.Empty):
+                raw = self._replies.get(timeout=wait)
+                if raw is None:
+                    self._dead()
+                    raise SolutionError('the solution process exited during the call')
+                with self._well_formed():
+                    read = json.loads(raw)
+                    reply = read if read['id'] == message['id'] else None
+            return reply is not None
+
+        # Nothing is caught around this: a verifier's own alarm may go off meanwhile.
+        had = self._meter.allow(timeout, answered)
+        if had is not None:
             self._dead()
-            raise SolutionError('the solution process exited') from exc
-        if not sent:
-            self._dead()
-            raise _marked(TimeoutError, SolutionTimeoutError)(
-                f'solution call exceeded {timeout:.1f}s'
-            )
-        while True:
-            try:
-                raw = self._replies.get(timeout=max(0.0, deadline - time.monotonic()))
-            except queue.Empty:
-                self._dead()
-                exceeded = f'solution call exceeded {timeout:.1f}s'
-                raise _marked(TimeoutError, SolutionTimeoutError)(exceeded) from None
-            if raw is None:
-                self._dead()
-                raise SolutionError('the solution process exited during the call')
-            try:
-                reply = json.loads(raw)
-                if reply['id'] != message['id']:
-                    continue
-                if not reply['ok']:
-                    break
+            exceeded = f'solution call exceeded {min(had, timeout):.1f}s'
+            raise _marked(TimeoutError, SolutionTimeoutError)(exceeded)
+        with self._well_formed():
+            if reply['ok']:
                 value = _decode(reply['value'], lambda tag: _RemoteObject(self, int(tag['$h'])))
                 if self._nonce and message['op'] != 'load':
                     for identity in reply.get('called_files', ()):
@@ -1725,29 +2151,41 @@ class _Runner:
                         os.write(2, f'\n{self._nonce} {self._vouches} call\n'.encode())
                         self._vouches = None
                 return value
-            except Exception as exc:  # noqa: BLE001 - anything malformed is the solution's fault
-                self._dead()
-                raise SolutionError(f'malformed reply from the solution: {exc}') from exc
         raise _remote_exception(str(reply.get('type', '')), str(reply.get('message', '')))
 
-    def _write(self, data: bytes, deadline: float) -> bool:
-        """Write *data* to the server's stdin by *deadline*; return False if it doesn't fit.
+    @contextlib.contextmanager
+    def _well_formed(self) -> Iterator[None]:
+        """Read a reply: anything malformed in it is the solution's fault."""
+        try:
+            yield
+        except Exception as exc:
+            self._dead()
+            raise SolutionError(f'malformed reply from the solution: {exc}') from exc
+
+    def _write(self, data: memoryview, wait: float) -> int:
+        """Write what fits of *data* to the server's stdin within *wait* seconds, and return how
+        many bytes that was.
 
         A pipe holds about 64 KiB, so a big request to a server that stopped reading
         (stuck or stopped, say) would otherwise block here for good.
+
+        Raises:
+            SolutionError: If the server has ended.
         """
         fd = self._proc.stdin.fileno()
-        pending = memoryview(data)
         with selectors.DefaultSelector() as selector:
             selector.register(fd, selectors.EVENT_WRITE)
-            while pending:
-                if not selector.select(deadline - time.monotonic()):
-                    return False
-                pending = pending[os.write(fd, pending) :]
-        return True
+            if not selector.select(wait):
+                return 0
+        try:
+            return os.write(fd, data)
+        except BrokenPipeError as exc:
+            self._dead()
+            raise SolutionError('the solution process exited') from exc
 
     def _dead(self) -> None:
         if self._proc is not None:
+            self._meter.close()
             _kill(self._proc)
         self._proc = None
 
@@ -1755,8 +2193,7 @@ class _Runner:
         if self._proc is not None:
             with contextlib.suppress(Exception):
                 self._proc.stdin.close()
-            _kill(self._proc)
-            self._proc = None
+            self._dead()
 
 
 def _remote_exception(name: str, message: str) -> SolutionError:
@@ -2072,8 +2509,8 @@ def _confine(workdir: str, command: list[str]) -> int:
     seconds = _remaining()
     limit = None
     if math.isfinite(seconds):
-        limit = seconds + _CONFINE_GRACE_S
-        cpu = math.ceil(2 * limit)
+        limit = seconds + _stretch() + _CONFINE_GRACE_S
+        cpu = math.ceil(2 * (seconds + _CONFINE_GRACE_S))
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
     report: tuple[int, ...] = ()
     if macos:

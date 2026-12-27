@@ -42,7 +42,9 @@ client sends `outputs`.
   pause. Any other run without a verdict (a verifier that failed before judging, say) is
   never run again.
 - Every run, first or second, takes one of the router's `max_parallel` slots (32 by
-  default), and no request waits past 150 s (OpenRLHF gives up at 180 s). If a run is graded
+  default), and no request waits past 150 s (OpenRLHF gives up at 180 s). On a busy machine a
+  run may last [longer than its `timeout`](../authoring/verifiers.md#time-limits), but not so
+  long that its request ends before it. If a run is graded
   by then, and only cleans up, it gets its score. A client or gym class of your own may
   change a grade or go on after it, so its runs have to end in time for that. If a run is
   not graded, it scores 0 when the model's code had at least 130 s of the 150 to itself,

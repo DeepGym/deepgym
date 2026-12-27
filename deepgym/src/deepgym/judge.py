@@ -37,6 +37,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from deepgym import answer_clock
 from deepgym.bwrap_help import BWRAP_PROBE, bwrap_help
 from deepgym.exceptions import SandboxError
 from deepgym.folder_links import links_to
@@ -49,6 +50,9 @@ RUNTIME_FILE = 'deepgym_solution.py'
 RUNTIME_SOURCE = Path(__file__).with_name('solution_runtime.py').read_text(encoding='utf-8')
 # Extra seconds past the run's deadline for the verifier to finish and print.
 DEADLINE_GRACE_S = 5
+LONGEST_RUN = 3
+"""How many times its ``timeout`` a run may last by the clock. The limits of a run and of a call
+count the time in which the answer could work, not what it waited for a CPU that others used."""
 
 SANDBOX_ROOT = '/opt/deepgym'
 """Where judge, runtime and solution files go in a sandbox (see :data:`SANDBOX_SETUP`)."""
@@ -116,6 +120,9 @@ class JudgeJob(BaseModel):
     test_cases: list[dict] | None = None
     support_files: dict[str, str] = Field(default_factory=dict)
     timeout: int = Field(default=30, ge=1)
+    stretch: int = Field(default=0, ge=0)
+    """Seconds that the run may last past *timeout*, for what its solution waited for a CPU. With
+    none, every limit goes by the clock."""
     case_timeout: int = Field(default=10, ge=1)
     env_vars: dict[str, str] | None = None
     patch_driver: bool = False
@@ -142,10 +149,16 @@ class JudgeJob(BaseModel):
             test_cases=env.test_cases,
             support_files=env.support_files,
             timeout=env.timeout,
+            stretch=_stretch(env.timeout),
             case_timeout=env.case_timeout,
             env_vars=env.env_vars,
             patch_driver=reference is not None and reference.suffix == '.diff',
         )
+
+    @property
+    def host_timeout(self) -> int:
+        """Seconds that a host gives the judge, which is to end by itself before."""
+        return self.timeout + self.stretch + DEADLINE_GRACE_S
 
     def judge_files(self) -> dict[str, str]:
         """Files for the private judge directory, keyed by relative path."""
@@ -164,6 +177,7 @@ class JudgeJob(BaseModel):
             'DEEPGYM_ISOLATION': json.dumps(isolation),
             'DEEPGYM_RUNTIME': runtime_path,
             'DEEPGYM_PYTHON': python,
+            'DEEPGYM_STRETCH': str(self.stretch),
             'DEEPGYM_CASE_TIMEOUT': str(self.case_timeout),
             'DEEPGYM_POLICY_DIR': solution_dir,
             'DEEPGYM_CONSULTED': self.consulted_mark,
@@ -176,6 +190,13 @@ class JudgeJob(BaseModel):
         if self.test_cases is not None:
             args.append(f'{judge_dir}/test_cases.json')
         return args
+
+
+def _stretch(timeout: int) -> int:
+    """How long a run with *timeout* may last past it, for what its solution waited for a CPU. If
+    its caller has a deadline, the run still ends before that."""
+    left = answer_clock.left() - timeout - DEADLINE_GRACE_S
+    return int(max(0, min((LONGEST_RUN - 1) * timeout, left)))
 
 
 # ---------------------------------------------------------------------------
@@ -216,9 +237,9 @@ def _cpus() -> float:
 
 def judges_at_once(most: int) -> int:
     """How many judges to start at once on this machine: two for each CPU that this process may
-    use, and *most* at the most. An answer that shares a CPU with others takes longer, and its time
-    limit does not wait for it. One judge for each would leave a CPU idle whenever an answer
-    sleeps or a process starts, and QA took up to 40% longer."""
+    use, and *most* at the most. An answer that shares a CPU with others takes longer by the clock,
+    and its run may last only so long (see :data:`LONGEST_RUN`). One judge for each would leave a
+    CPU idle whenever an answer sleeps or a process starts, and QA took up to 40% longer."""
     return min(most, math.ceil(2 * _cpus()))
 
 
@@ -565,7 +586,10 @@ def sandbox_isolation(setup_output: str, *, require_offline: bool = False) -> tu
         prefix = ['sudo', '-n', *offline, *drop]
     else:
         prefix = ['sudo', '-n', '-u', SOLVER_USER, '--']
-    return {'kind': 'user', 'prefix': prefix, 'own_network': netns == '1'}, python
+    isolation = {'kind': 'user', 'prefix': prefix, 'own_network': netns == '1'}
+    if uid.isdecimal():
+        isolation['uid'] = int(uid)
+    return isolation, python
 
 
 def sandbox_uploads(job: JudgeJob) -> list[tuple[bytes, str]]:

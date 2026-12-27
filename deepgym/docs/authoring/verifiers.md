@@ -84,10 +84,31 @@ session's final verifier, once the agent has acted, that is the agent's judged 0
 Once solution code has run, the same failure is the solution's (it may have used up the
 disk or processes) and reaches the verifier as a `SolutionError`.
 
+## Time limits
+
 Each call is bounded by `case_timeout` (default 10 s) and by the run's `timeout` (default
 30 s); loading the solution has its own 30 s limit. A slow case raises a `SolutionError`
 that is a `TimeoutError`: catch it per case to keep partial credit, since an uncaught one
 makes the whole run a judged 0.
+
+**A limit counts the seconds in which the answer could work.** It stands still while the
+answer wants to go on and other programs have every CPU. So a limit that is right on a free
+machine is right on a busy one, also for an answer that works in many threads or processes one
+after another.
+
+- By the clock a run lasts up to three times its `timeout`, and then it ends, whatever it
+  waited for. If you wait for runs yourself, wait 5 seconds longer than that: 95 s for a run
+  with the default. DeepGym's reward functions, its API client and its sandboxes do.
+- An answer gets no more time by sleeping, by starting processes or by lowering its priority.
+- What all its threads and processes use counts together. An answer that keeps several CPUs at
+  work can still run out of time because the machine is busy.
+- `RunResult.stderr` says what ended a call, its own limit or one of the run: `Time limit: a call
+  reached its limit. The call had 10.0s and used 9.9s of CPU time; it waited 14.2s more for a
+  CPU, which does not count.`
+- Where the system does not tell enough, every second counts: on Modal, on a Linux without
+  control groups of version 2, and when a host takes a CPU from a whole virtual machine.
+- Every second counts too in a [session](../environments/sessions.md), in an environment that
+  was [exported to Harbor](../environments/run-in-harbor.md) and in a benchmark's own runner.
 
 ## Isolation
 

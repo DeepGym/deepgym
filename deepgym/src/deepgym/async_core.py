@@ -22,7 +22,7 @@ from deepgym.benchmark_envs import (
 from deepgym.core import build_batch_result, build_eval_result
 from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxError
-from deepgym.judge import DEADLINE_GRACE_S, SANDBOX_SETUP, JudgeJob, sandbox_judge, sandbox_uploads
+from deepgym.judge import LONGEST_RUN, SANDBOX_SETUP, JudgeJob, sandbox_judge, sandbox_uploads
 from deepgym.key_check import check_key
 from deepgym.models import (
     BatchResult,
@@ -494,7 +494,7 @@ class AsyncDeepGym:
         command, env = sandbox_judge(job, setup.output, require_offline=True)
         command, marker = wrap_stderr(command)
         try:
-            response = await box.exec(command, env=env, timeout=job.timeout + DEADLINE_GRACE_S)
+            response = await box.exec(command, env=env, timeout=job.host_timeout)
         except SandboxTimeoutError as exc:
             return judge_timeout(job, exc)
         except Exception as exc:
@@ -534,7 +534,7 @@ class AsyncDeepGym:
                     'model_output': model_output,
                 },
                 headers=({'X-API-Key': self._api_key} if self._api_key else {}),
-                timeout=env.timeout + 30,
+                timeout=LONGEST_RUN * env.timeout + 30,
             )
             resp.raise_for_status()
             return RunResult.model_validate(resp.json())

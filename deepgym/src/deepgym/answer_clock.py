@@ -35,10 +35,12 @@ class Making:
 
 class AnswerClock:
     """The clock of one run. It takes the answer's grade only if the first one is *final*: a class
-    of the caller's own may change a grade, or go on after it."""
+    of the caller's own may change a grade, or go on after it. The caller wants it by *deadline*,
+    on ``time.monotonic()``'s clock."""
 
-    def __init__(self, final: bool = True) -> None:
+    def __init__(self, final: bool = True, deadline: float = math.inf) -> None:
         self._final = final
+        self.deadline = deadline
         self._started = self._graded = math.inf
         self._grade: ExecutionResult | RunResult | None = None
         self._made: list[Making] = []
@@ -77,6 +79,13 @@ def clocked(clock: AnswerClock) -> Iterator[None]:
         yield
     finally:
         _clock.reset(token)
+
+
+def left() -> float:
+    """Seconds until the caller of the run in this context wants its grade, less :data:`SLOW_S` for
+    all but the answer."""
+    clock = _clock.get()
+    return clock.deadline - time.monotonic() - SLOW_S if clock else math.inf
 
 
 def answer_next(sandbox: object = None) -> None:

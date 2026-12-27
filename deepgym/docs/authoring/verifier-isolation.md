@@ -103,7 +103,8 @@ judge's files, so this mode is for code that isn't adversarial.
 - `case_timeout` (default 10 s) bounds each call; a `with case_timeout(seconds):` block
   gives its calls a longer limit.
 - The run's `timeout` (default 30 s) and the solution-load limit (30 s) bound the whole
-  thing. A case that runs out raises a `SolutionError`: also a `TimeoutError` from a
+  thing. None of them counts [the time in which other programs had every
+  CPU](verifiers.md#time-limits). A case that runs out raises a `SolutionError`: also a `TimeoutError` from a
   `load_solution` call, and a `subprocess.TimeoutExpired` from `run_solution`.
 - Catch `SolutionError` per case to keep partial credit: the other cases still score.
   Uncaught, it ends the run as a judged 0 with `error_type` `solution_timeout`.

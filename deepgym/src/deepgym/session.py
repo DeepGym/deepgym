@@ -757,7 +757,9 @@ class SandboxBackend:
                 drop = shlex.split(_drop_to(setpriv, solver_uid, solver_gid))
                 prefix = [sudo, '-n', '-u', 'root', '--', *drop]
                 self._runtime_env = {
-                    'DEEPGYM_ISOLATION': json.dumps({'kind': 'user', 'prefix': prefix}),
+                    'DEEPGYM_ISOLATION': json.dumps(
+                        {'kind': 'user', 'prefix': prefix, 'uid': int(solver_uid)}
+                    ),
                     'DEEPGYM_RUNTIME': runtime,
                     'DEEPGYM_PYTHON': self.python,
                 }

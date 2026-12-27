@@ -382,7 +382,7 @@ def run_judge_in_sandbox(sandbox: Sandbox, job: JudgeJob) -> ExecutionResult:
     command, marker = wrap_stderr(command)
     answer_next(sandbox)
     try:
-        response = sandbox.exec(command, env=env, timeout=job.timeout + DEADLINE_GRACE_S)
+        response = sandbox.exec(command, env=env, timeout=job.host_timeout)
     except SandboxTimeoutError as exc:
         return judge_timeout(job, exc)
     except SandboxDiedError as exc:
@@ -491,7 +491,7 @@ class LocalExecutor:
             )
             try:
                 held.release(proc.pid)
-                stdout, stderr = proc.communicate(timeout=job.timeout + DEADLINE_GRACE_S)
+                stdout, stderr = proc.communicate(timeout=job.host_timeout)
             except BaseException as exc:
                 kill_group(proc.pid)
                 with contextlib.suppress(subprocess.TimeoutExpired):
@@ -545,7 +545,7 @@ class AsyncLocalExecutor:
                 held.release(proc.pid)
                 reads = read(proc.stdout, stdout), read(proc.stderr, stderr)
                 await asyncio.wait_for(
-                    asyncio.gather(*reads, proc.wait()), timeout=job.timeout + DEADLINE_GRACE_S
+                    asyncio.gather(*reads, proc.wait()), timeout=job.host_timeout
                 )
             except BaseException as exc:
                 # The whole group: a child still holding the verifier's output pipes would

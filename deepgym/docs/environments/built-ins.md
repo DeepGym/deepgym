@@ -84,7 +84,8 @@ Each built-in is a folder in `src/deepgym/envs/` with `task.md`, `verifier.py` a
 Single-turn tasks add a reference solution in the task language, such as a diff for
 the Python bug fixes. Computer-use tasks add `setup.sh`, `variants.json` and a
 `reference_actions.json` with one scripted episode per variant, and all but `file_manager`
-an `app/` folder.
+an `app/` folder. `deepgym check NAME` prints where a built-in's folder is, and checks it; a
+computer-use task needs `--mode e2b` or `--mode daytona` for that.
 
 The test suite runs every single-turn built-in through the
 [QA gate](../authoring/qa-gate.md): the reference scores 1.0 on every run, and empty, stub

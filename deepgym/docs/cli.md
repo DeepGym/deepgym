@@ -12,7 +12,7 @@ a file path or the text itself. `run`, `run-batch` and `eval` use the default cl
 
 | Command | What it does | Main flags |
 |---|---|---|
-| `deepgym run [ENV]` | Score one solution against an environment folder or a registered environment, or against a task and verifier | `--solution` (required); `ENV`, or `--task` and `--verifier`; `--timeout` (default: the environment's own, 30 s without `ENV`), `--snapshot` |
+| `deepgym run [ENV]` | Score one solution against an environment folder or a registered environment, or against a task and verifier | `--solution` (required); `ENV`, or `--task` and `--verifier`; `--timeout` (default: the environment's own, 30 s without `ENV`), `--snapshot`, `--json` (the whole result) |
 | `deepgym run-batch` | Score every `.py` file in a folder | `--task`, `--verifier`, `--solutions-dir` (required); `--max-parallel` (default 10), `--timeout`, `--snapshot` |
 | `deepgym eval` | Score solutions against a suite of built-in environments | `--suite` (`easy`, `medium`, `coding`, `all` or a family), `--solutions-dir` with one `<env>.py` per environment; `--max-parallel` (default 100) |
 | [`deepgym screen`](screen.md) | Measure full-credit rate and reward variance over repeated attempts | Task names, folders, `FILE.py:NAME`, `--suite` or `--harbor`, plus `--model`, `--agent`, `--mode`, `--attempts`, `--min-valid`, `--out`, `--keep`, `--gate`, `--concurrency`, `--prices`, `--max-spend` |
@@ -27,7 +27,8 @@ deepgym eval --suite oss_python_fixes --solutions-dir solutions/
 registered environment of that name. A folder brings what its `metadata.json` names
 (support files, timeouts, verifier mode), which `--task` and `--verifier` alone do not, so
 use `ENV` for a folder from `deepgym new`. `run` exits 0 on `PASS`, 1 on `FAIL` and 2 when
-the run got no verdict.
+the run got no verdict. When an answer fails, it lists the first 20 failed cases, each with its
+reason ([example](authoring/new-check-qa.md#use-it)).
 
 A run without a verdict prints as `ERROR (<error_type>)` with its cause, and totals show
 the judged numbers beside the headline ones, for example
@@ -40,7 +41,7 @@ the judged numbers beside the headline ones, for example
 | `deepgym list` | Print registered environment names, one per line | `--examples` (the bundled starter examples too) |
 | `deepgym new NAME` | Scaffold a working environment folder | `--kind` (`function`, `script`, `repo-patch`, `multi-turn`; required), `--dir` |
 | `deepgym build SOURCE` | Build a gym from real history with a coding agent and run QA | `--agent claude\|codex` (required), `--headless` (required for `codex`), `--request FILE_OR_TEXT` (the words of the request to build from), `--out`, `--mode` (default `docker`), `--unsafe-local-qa` (required for `--mode local`) |
-| `deepgym check PATH` | Validate a folder and run its reference, empty and stub solutions. On a Harbor task folder only `--mode e2b` runs anything: it builds the image and checks that `solution/solve.sh` scores 1.0 and the empty answer 0.0 ([check a Harbor task](environments/importers.md#check-a-harbor-task)) | `--mode` (default `local`), `--logs DIR` (Harbor task; default `~/.deepgym/checks/<task>`) |
+| `deepgym check ENV` | Validate a folder, or else the registered environment of that name, and run its reference, empty and stub solutions. On a Harbor task folder only `--mode e2b` runs anything: it builds the image and checks that `solution/solve.sh` scores 1.0 and the empty answer 0.0 ([check a Harbor task](environments/importers.md#check-a-harbor-task)) | `--mode` (default `local`), `--logs DIR` (Harbor task; default `~/.deepgym/checks/<task>`) |
 | `deepgym qa [ENV ...]` | Quality-gate registered environments or folders | `--all`, `--mode`, `--reruns` (default 3), `--mutants`, `--model` with `--samples` (default 8), `--allow-local-exec`, `--approve --by NAME`, `--json` |
 | `deepgym register FOLDER ...` | List gym folders as `BENCHMARK/<folder name>` in `deepgym list` and the DeepGym UI. The folders are linked, not copied, and each must load first. Several commands at once are fine | `--as BENCHMARK` (default `local`), `--remove ID` (take one out; its folder stays) |
 | `deepgym create` | Print an environment as JSON for `POST /v1/environments` (it isn't saved) | `--name`, `--task`, `--verifier` (required); `--difficulty`, `--domain`, `--tags` |

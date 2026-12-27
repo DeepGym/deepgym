@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import io
 import ipaddress
 import json
 import os
@@ -71,6 +72,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Execution timeout in seconds (default: the environment's own, 30 without ENV)",
     )
     run_p.add_argument('--snapshot', default=None, help='Pre-built sandbox snapshot name')
+    run_p.add_argument('--json', action='store_true', help='Print the whole result as JSON')
 
     # ── run-batch ─────────────────────────────────────────────────────
     batch_p = sub.add_parser('run-batch', help='Run a batch of solutions')
@@ -213,7 +215,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # ── check ─────────────────────────────────────────────────────────
     check_p = sub.add_parser(
         'check',
-        help='Validate an environment folder and run its reference, empty and stub solutions',
+        help='Validate an environment and run its reference, empty and stub solutions',
         description='Validate an environment folder, then run its reference twice and an empty '
         'and a stub solution once. On a Harbor task folder (task.toml), only --mode e2b runs '
         'anything: it builds the task image, then grades solution/solve.sh, which must score '
@@ -221,7 +223,11 @@ def _build_parser() -> argparse.ArgumentParser:
         'load the task. Exits 0 when every check passes, 1 if any fails, 2 if some are '
         'inconclusive.',
     )
-    check_p.add_argument('path', help='Environment or Harbor task folder')
+    check_p.add_argument(
+        'path',
+        metavar='ENV',
+        help='Environment or Harbor task folder, or else a registered environment name',
+    )
     check_p.add_argument(
         '--mode',
         default='local',
@@ -535,6 +541,19 @@ def _env_target(name: str) -> str | Path:
     )
 
 
+def _registered_folder(name: str) -> Path:
+    """Return the folder that the registered environment *name* loads from.
+
+    Raises:
+        ValueError: If the registry does not know *name*, will not load it, or has no folder.
+    """
+    from deepgym.registry import environment_dir
+
+    if folder := environment_dir(str(_qa_target(name))):
+        return folder
+    raise ValueError(f'{name} is built in code and has no folder to check')
+
+
 def _qa_target(name: str) -> str | Path:
     """Return *name* as :func:`_env_target` does, if it is a folder or the registry knows it.
 
@@ -579,17 +598,18 @@ def _cmd_run(args: argparse.Namespace) -> None:
         print('Error: give either ENV or --task with --verifier', file=sys.stderr)
         sys.exit(2)
 
+    notices = sys.stderr if args.json else sys.stdout  # --json keeps stdout pure JSON
     start = time.perf_counter()
     try:
         if has_env:
             target = _env_target(args.env)
             if isinstance(target, Path):
-                print(f'Using the folder {target.resolve()}')
+                print(f'Using the folder {target.resolve()}', file=notices)
                 env = load_environment_dir(target)
             else:
                 env = load_environment(target)
             if isinstance(env, HarborEnvironment):
-                print(*TaskSettings.from_task(env.harbor_task).lines(), sep='\n')
+                print(*TaskSettings.from_task(env.harbor_task).lines(), sep='\n', file=notices)
         else:
             env = Environment(
                 task=_read_file_or_string(args.task),
@@ -604,7 +624,10 @@ def _cmd_run(args: argparse.Namespace) -> None:
         result = error_result(exc)
     elapsed = time.perf_counter() - start
 
-    _print_run_result(result, elapsed)
+    if args.json:
+        print(json.dumps(result.model_dump(mode='json'), indent=2))
+    else:
+        _print_run_result(result, elapsed)
     _exit_for(_verdict(result).split()[0].lower())  # the word shown: pass, fail or error
 
 
@@ -907,8 +930,8 @@ def _cmd_check(args: argparse.Namespace) -> None:
         raise ValueError(_IN_A_BUILD)
     path = Path(args.path)
     if not path.is_dir():
-        print(f'Error: {path} is not a directory', file=sys.stderr)
-        sys.exit(1)
+        path = _registered_folder(args.path)
+        print(f'Using the folder {path}')
     if args.mode == 'e2b' and (path / 'task.toml').is_file():
         from deepgym.harbor import check_cli
 
@@ -1441,6 +1464,9 @@ def _cause(result) -> str:
 
 
 def _print_run_result(result, elapsed: float) -> None:
+    from deepgym.cli_cases import failed_cases
+    from deepgym.qa.patch_reference import stderr_without_receipts
+
     print(f'\n{"=" * 50}')
     print(f'  Result:  {_verdict(result)}')
     print(f'  Score:   {result.score:.4f}')
@@ -1448,8 +1474,11 @@ def _print_run_result(result, elapsed: float) -> None:
     print(f'{"=" * 50}')
     if result.output:
         print(f'\n  Output:\n{_indent(result.output)}')
-    if result.stderr:
-        print(f'\n  Stderr:\n{_indent(result.stderr)}')
+    if failed := failed_cases(result):
+        print(f'\n{failed}')
+    # The hashes there are QA's record of the code that ran.
+    if stderr := stderr_without_receipts(result).strip():
+        print(f'\n  Stderr:\n{_indent(stderr)}')
 
 
 def _judged(totals, value: str) -> str:
@@ -1554,7 +1583,9 @@ def _print_benchmark_audit(report) -> None:
 
 
 def _indent(text: str, prefix: str = '    ') -> str:
-    return '\n'.join(prefix + line for line in text.splitlines())
+    from deepgym.cli_cases import written_out
+
+    return '\n'.join(prefix + written_out(line.expandtabs()) for line in text.splitlines())
 
 
 def _parse_split_overrides(values: list[str]) -> dict[str, str]:
@@ -1612,6 +1643,11 @@ def main() -> None:
         parser.print_help()
         sys.exit(1)
     allow_many_open_files()
+    # A character that the terminal's encoding lacks must not end a run that passed. What a
+    # notebook or a caller of main() puts in place of stdout has no encoding to lack one, and a
+    # closed stdout is None.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors='backslashreplace')
     try:
         handler(args)
     except KeyboardInterrupt:

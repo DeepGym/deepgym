@@ -50,7 +50,8 @@ def run_case(index, amount, solution_path):
         error = f'exited {proc.returncode}: {proc.stderr.strip()[-200:]}'
         return {**case, 'passed': False, 'error': error, 'error_type': 'solution_error'}
     passed = got == want
-    return {**case, 'passed': passed, **({} if passed else {'error': f'expected {want!r}'})}
+    reason = {} if passed else {'error': f'expected {want!r}, got {got!r}'[:300]}
+    return {**case, 'passed': passed, **reason}
 
 
 def result(cases):

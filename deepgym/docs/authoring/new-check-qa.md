@@ -89,8 +89,9 @@ for multi-turn, the share of failing cases fixed is in `metrics['fixed_fraction'
 
 ## deepgym check
 
-`deepgym check PATH` validates the files, the metadata schema and that the verifier
-parses. Then it runs the reference twice and an empty and a stub solution once, and
+`deepgym check ENV` takes a folder, or the name of a registered environment if there is no
+such folder. It validates the files, the metadata schema and that the verifier parses. Then it
+runs the reference twice and an empty and a stub solution once, and
 checks the output: protocol JSON, a `cases` list on the reference run and a reason on
 every failed case. It also checks that the verifier ran the reference, and for a
 `reference_solution.diff` that a diff that changes nothing earns nothing (see
@@ -171,6 +172,25 @@ Score one answer against the folder from the shell. The command exits 0 on `PASS
 ```bash
 deepgym run ./my_gym --solution my_gym/reference_solution.py
 ```
+
+When an answer fails, the command says why, with one line for each case that failed. The answer
+here turns the amount into a float, which is not exact for a large amount:
+
+```text
+$ deepgym run ./my_gym --solution solution.py
+...
+  Output:
+    61/62 cases passed
+
+  Failed cases, 1 of 62 (in full with --json):
+    case_21 ('1,000,000,000,000,000.01'): expected 100000000000000001, got 100000000000000000
+```
+
+A line shows the case's input and the verifier's reason: the error, or what was expected and what
+the answer gave. If the verifier gives no reason, the line says so. A tab or a line break in it is
+written as `\t` or `\n`. The command prints the first 20 cases and says how many more there are. Of
+a text over 400 characters it prints the start and the end, and how many it left out. `--json`
+prints the whole result instead.
 
 From Python, a folder loads like any environment:
 

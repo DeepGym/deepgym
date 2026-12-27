@@ -19,6 +19,9 @@ learning (RL) environments and train or evaluate models and agents on them. Deep
 an environment a gym: a task, a grader that scores each answer from 0 to 1, and a reference
 solution that shows the task can be solved.
 
+**New here?** [Start here][start] names the first command for what you have, and the way from a
+repository to a gym that you can trust.
+
 ## What it does
 
 - Builds gyms from your own tasks and workflows, graded on a single answer, a multi-turn
@@ -287,7 +290,7 @@ The same pages, with search, are at [deepgym.io/docs](https://deepgym.io/docs).
 
 | Topic | Pages |
 |---|---|
-| Start here | [Core concepts][concepts] (how a run moves through gym, sandbox, grader and trainer), [examples][examples] (every integration and workflow as code), [CLI reference][cli] (every `deepgym` command and its main flags) |
+| Start here | [What do you have?][start] (the first command for it), [core concepts][concepts] (how a run moves through gym, sandbox, grader and trainer), [examples][examples] (every integration and workflow as code), [CLI reference][cli] (every `deepgym` command and its main flags) |
 | Building gyms | [New, check, qa][authoring], [build with an agent][build-with-an-agent], [verifiers][verifiers], [sessions][sessions], [computer use][computer-use], [importers][importers], [run in Harbor][run-in-harbor] |
 | Checking gyms | [The QA gate][qa-gate], [approvals][approvals], [verifier isolation][isolation], [screen][screen] |
 | Running | [Sandboxes][sandboxes], [agents][agents], [DeepGym UI][ui], [API server][api-server] |
@@ -315,6 +318,7 @@ for setup, tests and releases.
 [PolyForm Noncommercial License 1.0.0](https://github.com/DeepGym/deepgym/blob/main/LICENSE).
 Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 
+[start]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/start.md
 [examples]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/examples.md
 [concepts]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/concepts.md
 [cli]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/cli.md

@@ -1,0 +1,65 @@
+# Start here
+
+A gym is something to train or test an AI model on: a task, a grader that scores each answer from 0
+to 1, and a solution that gets full marks.
+
+[Install DeepGym][install] first: Python 3.10 or later, one `pip install`, no account.
+
+## What do you have?
+
+- **A repository with fixed bugs:** `deepgym build ./repo --agent claude --headless`\
+  In 10 to 40 minutes, on its own, it writes a gym from one real fix: the bug as the task, the code as
+  it was before, a grader, and wrong answers that must fail. Needs Docker running, and Claude Code
+  with an API key or signed in (on Linux its sandbox needs `bubblewrap` and `socat`). Read next:
+  [packages that your code needs][packages], and how to [choose the bug][request].
+- **A function whose right answers you know:** `deepgym new my_gym --kind function`\
+  In a second, you have a small gym that works, to rewrite for your function. Needs nothing else.
+  Read next: [the files of a gym][files].
+- **Harbor tasks:** `deepgym check ./tasks/TASK --mode e2b`\
+  Once the task's image is built, you know whether it works: its own solution must score 1, and no change
+  at all 0. Needs an E2B key and `deepgym[e2b]`. Without them, `deepgym harbor import ./tasks` shows which
+  tasks it can read. Read next: [which command does what][harbor].
+- **A tool or a desktop that an agent should use:** `deepgym new my_gym --kind multi-turn`\
+  In a second, you have a small gym that works, in which an agent acts step by step and the grader looks
+  at what it left. Needs nothing else. Read next: [a tool with an API][tools], or [a desktop][desktop],
+  which you define in Python.
+
+## From a repository to a gym that you can trust
+
+`./my_gym` stands for the folder that the build names at its end.
+
+1. **Build it:** `deepgym build ./repo --agent claude --headless`\
+   Needs Claude Code or Codex, and Docker.
+2. **Write wrong answers into `./mine`, before you open `verifier.py` or `controls/`.**\
+   Needs only the gym's `task.md` and `repo/`. The next paragraph says how.
+3. **See whether one gets through:** `deepgym qa ./my_gym --mode docker --answers ./mine`\
+   Needs Docker.
+4. **See how hard it is:** `deepgym screen ./my_gym --mode docker --agent anthropic-completion --model MODEL`\
+   Needs an API key, `deepgym[anthropic]` and Docker. MODEL is a model's ID, such as `claude-opus-5-6`.
+5. **Read `verifier.py`, and approve:** `deepgym qa ./my_gym --mode docker --mutants --approve --by NAME`\
+   Needs Docker, and your judgement.
+
+**How to write a wrong answer.** It is usually a diff. Copy the gym's `repo/` to a place beside the gym,
+and make a folder `mine` there too. In the copy, run `git init` and `git add .`, change the code, and run
+`git diff --output=../mine/wrong_1.diff`. Do this before you read the grader: once you know it, you no
+longer see what it misses, and the checks of a build do not find every hole. If a wrong answer gets full
+marks, repair `verifier.py` and repeat step 3 ([more on such answers][answers]).
+
+**You build with the Claude Code or Codex that you already have** (`--agent codex`). If an API key is set
+in your terminal, the build takes it, and the provider bills it.
+
+**You measure with an API key.** A gym from a repository usually takes a single answer, and step 4 asks
+the model's API for it; the provider bills each attempt.
+
+Later: `deepgym register ./my_gym --as NAME` collects gyms under one name, which `check`, `qa` and
+`screen` take in place of a folder. See [each run in your browser](console.md),
+[compare two models](compare.md), and [train](training/trl.md).
+
+[install]: https://github.com/DeepGym/deepgym#quickstart
+[packages]: authoring/build-with-an-agent.md#packages-that-your-code-needs
+[request]: authoring/build-with-an-agent.md#the-request
+[files]: authoring/new-check-qa.md#the-files
+[harbor]: environments/importers.md#harbor-tasks
+[tools]: agent-harnesses.md#api-tool-agents
+[desktop]: environments/computer-use.md#an-episode
+[answers]: authoring/qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier

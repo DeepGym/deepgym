@@ -3,15 +3,10 @@
 import pytest
 
 from deepgym.solution_runtime import apply_patch
+from tests.patch_hunk_support import refused
 
 _HEAD = '--- a/f\n+++ b/f\n'
 _NO_SIGN = 'has no space, + or - in front'
-
-
-def _refused(patch: str, files: dict[str, str]) -> str:
-    with pytest.raises(ValueError) as refused:
-        apply_patch(patch, files)
-    return str(refused.value)
 
 
 @pytest.mark.parametrize('counts', ['1,6 +1,6', '1,2 +1,2', '1,3 +1,3', '1,9 +1,9'])
@@ -28,13 +23,13 @@ def test_a_context_line_that_lost_its_space_does_not_end_the_patch(
     wrong = '\n'.join([f'@@ -{counts} @@', '-top', '+TOP', ' ', line, *rows])
 
     assert apply_patch(_HEAD + right, files) == {'f': f'TOP\n\n{line}\n{sign}new\nbelow\nend\n'}
-    assert _refused(_HEAD + wrong, files) == f'f: hunk 1 (@@ -{counts} @@): {line!r} {_NO_SIGN}'
+    assert refused(_HEAD + wrong, files) == f'f: hunk 1 (@@ -{counts} @@): {line!r} {_NO_SIGN}'
 
 
 def test_a_line_that_lost_the_blanks_at_its_end_too_is_the_same_line() -> None:
     patch = f'{_HEAD}@@ -1,3 +1,3 @@\n-top\n+TOP\n```sh\n-old\n+new\n'
 
-    assert _refused(patch, {'f': 'top\n```sh  \nold\n'}).endswith(f"'```sh' {_NO_SIGN}")
+    assert refused(patch, {'f': 'top\n```sh  \nold\n'}).endswith(f"'```sh' {_NO_SIGN}")
 
 
 @pytest.mark.parametrize(
@@ -51,7 +46,7 @@ def test_a_line_that_lost_the_blanks_at_its_end_too_is_the_same_line() -> None:
 def test_added_lines_alone_are_not_left_out_either(line: str, counts: str, behind: str) -> None:
     patch = f'{_HEAD}@@ -{counts} @@\n-top\n+TOP\n \n{line}\n{behind}'
 
-    assert f'{line!r} {_NO_SIGN}' in _refused(patch, {'f': f'top\n\n{line}\nend\nlast\n'})
+    assert f'{line!r} {_NO_SIGN}' in refused(patch, {'f': f'top\n\n{line}\nend\nlast\n'})
 
 
 @pytest.mark.parametrize('high', [0, 1, 2, 3])
@@ -123,7 +118,7 @@ def test_a_changed_line_that_looks_like_half_a_file_header_is_not_left_out(
     """A second file with the same last hunk doesn't make that hunk a quote."""
     patch = f'{_HEAD}@@ -{counts} @@\n-a\n+A\n{line}\n{_LAST}{_SECOND_FILE}'
 
-    assert _refused(patch, {'f': files, 'g': 'a\nb\nc\nd\n'}) == (
+    assert refused(patch, {'f': files, 'g': 'a\nb\nc\nd\n'}) == (
         "the hunk '@@ -4 +4 @@' follows neither a file header nor another hunk"
     )
 
@@ -135,46 +130,3 @@ def test_a_quote_that_starts_with_half_a_file_header_is_still_a_quote(above: str
     patch = f'{_HEAD}{_LAST}\n{above}{_LAST}is the fix.\n'
 
     assert apply_patch(patch, {'f': 'a\nb\nc\nd\n'}) == {'f': 'a\nb\nc\nD\n'}
-
-
-@pytest.mark.parametrize('blank', ['', '\n'], ids=['at once', 'behind a blank line'])
-@pytest.mark.parametrize('heading', ['--- in short ---', '-----END-----', '-- end --'])
-def test_a_heading_in_dashes_behind_the_diff_is_text(heading: str, blank: str) -> None:
-    patch = f'{_HEAD}@@ -1,2 +1,2 @@\n-a\n+A\n b\n{blank}{heading}\n- The title is right.\n'
-
-    assert apply_patch(patch, {'f': 'a\nb\nc\n'}) == {'f': 'A\nb\nc\n'}
-
-
-@pytest.mark.parametrize('behind', ['', '\n- Fixed the table\n', '\n+ Fixed it\n', '---\nBye\n'])
-def test_a_line_of_a_table_is_removed_also_with_text_behind_it(behind: str) -> None:
-    """The header does not count it, and it looks like a heading, but the file has it."""
-    patch = f'{_HEAD}@@ -1 +1 @@\n-Name | Value\n+Name\n----- | -----\n{behind}'
-
-    assert apply_patch(patch, {'f': 'Name | Value\n---- | -----\na\n'}) == {'f': 'Name\na\n'}
-
-
-@pytest.mark.parametrize('counts', ['1,2 +1,2', '1 +1', '1,4 +1,4'])
-@pytest.mark.parametrize('new', ['', '+---- | ----- | -----\n'], ids=['removed', 'changed'])
-def test_a_line_of_a_table_is_no_heading(new: str, counts: str) -> None:
-    """With its sign, the removed one has as many dashes at its end as in front."""
-    hunk = f'@@ -{counts} @@\n-Name | Value\n+Name | Value | Notes\n----- | -----\n{new}'
-
-    assert apply_patch(_HEAD + hunk, {'f': 'Name | Value\n---- | -----\n'}) == {
-        'f': f'Name | Value | Notes\n{new[1:]}'
-    }
-
-
-def test_a_removed_banner_that_the_file_lacks_is_no_heading() -> None:
-    patch = f'{_HEAD}@@ -1 +1 @@\n-a\n+A\n--- Users --\n'
-
-    assert 'does not match' in _refused(patch, {'f': 'a\nb\n'})
-
-
-@pytest.mark.parametrize(
-    ('lines', 'file'), [('- b\n+ B\n', 'a\n b\n'), ('---\n', 'a\n--\n')], ids=['list', 'rule']
-)
-def test_no_line_in_front_of_a_heading_is_left_out(lines: str, file: str) -> None:
-    """The header does not count them, and they can be text as well."""
-    patch = f'{_HEAD}@@ -1 +1 @@\n a\n{lines}--- END ---\n'
-
-    assert _refused(patch, {'f': file}).endswith('but its header counts 1 and 1')

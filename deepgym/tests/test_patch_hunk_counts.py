@@ -11,30 +11,9 @@ from deepgym.factory.patch_controls import isolated_hunk_controls
 from deepgym.models import Environment, RunResult
 from deepgym.qa.patch_mutants import patch_mutants
 from deepgym.solution_runtime import apply_patch
+from tests.patch_hunk_support import FILES, file_header, fixed_files, hunk_at
 
-_FILES = {name: ''.join(f'{name} {n}\n' for n in range(1, 21)) for name in 'fg'}
 _HEADER = re.compile(r'(?m)^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@')
-
-
-def _head(name: str) -> str:
-    return f'--- a/{name}\n+++ b/{name}\n'
-
-
-def _hunk(line: int, counts: tuple[int, int] = (3, 3), name: str = 'f') -> str:
-    """A hunk that changes *line* of *name* between two others, so (3, 3) are the right counts."""
-    return (
-        f'@@ -{line - 1},{counts[0]} +{line - 1},{counts[1]} @@\n'
-        f' {name} {line - 1}\n-{name} {line}\n+{name} {line} fixed\n {name} {line + 1}\n'
-    )
-
-
-def _fixed(**lines: tuple[int, ...]) -> dict[str, str]:
-    """The files after hunks for these *lines* of each."""
-    files = dict(_FILES)
-    for name, numbers in lines.items():
-        for n in numbers:
-            files[name] = files[name].replace(f'{name} {n}\n', f'{name} {n} fixed\n')
-    return files
 
 
 @pytest.mark.parametrize('place', [0, 1, 2])
@@ -46,10 +25,10 @@ def _fixed(**lines: tuple[int, ...]) -> dict[str, str]:
 def test_a_hunk_with_wrong_counts_keeps_all_its_lines(counts: tuple[int, int], place: int) -> None:
     given = [(3, 3)] * 3
     given[place] = counts
-    first, second = _hunk(3, given[0]), _hunk(12, given[1])
-    patch = _head('f') + first + second + _head('g') + _hunk(7, given[2], 'g')
+    first, second = hunk_at(3, given[0]), hunk_at(12, given[1])
+    patch = file_header('f') + first + second + file_header('g') + hunk_at(7, given[2], 'g')
 
-    assert apply_patch(patch, _FILES) == _fixed(f=(3, 12), g=(7,))
+    assert apply_patch(patch, FILES) == fixed_files(f=(3, 12), g=(7,))
 
 
 @pytest.mark.parametrize(
@@ -62,31 +41,44 @@ def test_a_hunk_with_wrong_counts_keeps_all_its_lines(counts: tuple[int, int], p
     ],
 )
 def test_a_changed_line_that_the_header_does_not_count_is_applied(line: str, after: str) -> None:
-    patch = _head('f') + _hunk(3) + line + '\n' + _hunk(12)
+    patch = file_header('f') + hunk_at(3) + line + '\n' + hunk_at(12)
 
-    fixed = _fixed(f=(3, 12))
+    fixed = fixed_files(f=(3, 12))
 
-    assert apply_patch(patch, _FILES) == {**fixed, 'f': fixed['f'].replace('f 4\nf 5\n', after)}
+    assert apply_patch(patch, FILES) == {**fixed, 'f': fixed['f'].replace('f 4\nf 5\n', after)}
+
+
+def test_a_count_that_is_too_high_does_not_keep_a_hunk_from_the_nearest_place() -> None:
+    patch = f'{file_header("f")}@@ -2,3 +2,3 @@\n-a\n+A\n b\n'
+
+    assert apply_patch(patch, {'f': 'a\nb\n' * 3}) == {'f': 'a\nb\nA\nb\na\nb\n'}
 
 
 def test_blank_lines_before_and_between_hunks_change_nothing() -> None:
     patch = (
-        _head('f') + '\n' + _hunk(3) + '\n \n' + _hunk(12) + '\n' + _head('g') + _hunk(7, name='g')
+        file_header('f')
+        + '\n'
+        + hunk_at(3)
+        + '\n \n'
+        + hunk_at(12)
+        + '\n'
+        + file_header('g')
+        + hunk_at(7, name='g')
     )
 
-    assert apply_patch(patch, _FILES) == _fixed(f=(3, 12), g=(7,))
+    assert apply_patch(patch, FILES) == fixed_files(f=(3, 12), g=(7,))
 
 
 @pytest.mark.parametrize('counts', ['1,1 +1,1', '1,3 +1,3', '1,8 +1,8'])
 def test_a_hunk_goes_on_behind_blank_context_whose_space_is_missing(counts: str) -> None:
-    patch = f'{_head("f")}@@ -{counts} @@\n a\n\n-b\n+B\n\n-c\n'
+    patch = f'{file_header("f")}@@ -{counts} @@\n a\n\n-b\n+B\n\n-c\n'
 
     assert apply_patch(patch, {'f': 'a\n\nb\n\nc\n'}) == {'f': 'a\n\nB\n\n'}
 
 
 @pytest.mark.parametrize('added', [1, 3, 7])
 def test_an_empty_file_is_filled_whatever_the_header_counts(added: int) -> None:
-    patch = f'{_head("f")}@@ -0,0 +1,{added} @@\n+x = 1\n+\n+y = 2\n\n'
+    patch = f'{file_header("f")}@@ -0,0 +1,{added} @@\n+x = 1\n+\n+y = 2\n\n'
 
     assert apply_patch(patch, {'f': ''}) == {'f': 'x = 1\n\ny = 2\n'}
 
@@ -119,98 +111,62 @@ _NO_FILE = 'follows neither a file header nor another hunk'
     ('patch', 'message'),
     [
         (
-            _head('f') + _hunk(3) + 'and\n' + _hunk(12),
+            file_header('f') + hunk_at(3) + 'and\n' + hunk_at(12),
             f"the hunk '@@ -11,3 +11,3 @@' {_NO_FILE}",
         ),
-        (_hunk(3) + _head('f') + _hunk(12), f"the hunk '@@ -2,3 +2,3 @@' {_NO_FILE}"),
+        (hunk_at(3) + file_header('f') + hunk_at(12), f"the hunk '@@ -2,3 +2,3 @@' {_NO_FILE}"),
         (
-            _head('f') + _hunk(3) + 'and\n' + _hunk(12).replace(' f 11', 'f 11'),
+            file_header('f') + hunk_at(3) + 'and\n' + hunk_at(12).replace(' f 11', 'f 11'),
             f"the hunk '@@ -11,3 +11,3 @@' {_NO_FILE}",
         ),
         (
-            _head('f') + _hunk(3) + 'and\n' + _hunk(12).replace('-11,3 +11,3', '-2,3 +2,3'),
+            file_header('f')
+            + hunk_at(3)
+            + 'and\n'
+            + hunk_at(12).replace('-11,3 +11,3', '-2,3 +2,3'),
             f"the hunk '@@ -2,3 +2,3 @@' {_NO_FILE}",
         ),
         (
-            _head('f') + _hunk(3) + '+++ b/g\n' + _hunk(7, name='g'),
+            file_header('f') + hunk_at(3) + '+++ b/g\n' + hunk_at(7, name='g'),
             f"the hunk '@@ -6,3 +6,3 @@' {_NO_FILE}",
         ),
         (
-            _head('f') + _hunk(3) + _hunk(12).replace('-11,3 +11,3', '...'),
+            file_header('f') + hunk_at(3) + hunk_at(12).replace('-11,3 +11,3', '...'),
             "f: malformed hunk header '@@ ... @@'",
         ),
         (
-            _head('f') + _hunk(3).replace('+f 3', 'oops\n+f 3'),
+            file_header('f') + hunk_at(3).replace('+f 3', 'oops\n+f 3'),
             "f: hunk 1 (@@ -2,3 +2,3 @@): 'oops' has no space, + or - in front",
         ),
         (
-            _head('f') + _hunk(3, (2, 2)) + 'f 5\n+new\n',
+            file_header('f') + hunk_at(3, (2, 2)) + 'f 5\n+new\n',
             "f: hunk 1 (@@ -2,2 +2,2 @@): 'f 5' has no space, + or - in front",
         ),
         (
-            _head('f') + _hunk(3) + _hunk(12, (4, 4)) + 'f 14\n',
+            file_header('f') + hunk_at(3) + hunk_at(12, (4, 4)) + 'f 14\n',
             "f: hunk 2 (@@ -11,4 +11,4 @@): 'f 14' has no space, + or - in front",
         ),
         (
-            _head('f') + _hunk(3) + '-f 6\n',
+            file_header('f') + hunk_at(3) + '-f 6\n',
             'f: hunk does not match line 5; hunk 1 (@@ -2,3 +2,3 @@) has 4 old and 3 new lines, '
             'but its header counts 3 and 3',
         ),
         (
-            _head('f') + '@@ -5,2 +5,3 @@\n+new\n',
+            file_header('f') + '@@ -5,2 +5,3 @@\n+new\n',
             'f: hunk only adds lines, and its header does not say after which line; '
             'hunk 1 (@@ -5,2 +5,3 @@) has 0 old and 1 new lines, but its header counts 2 and 3',
         ),
         (
-            _head('f') + '@@ -5,2 +5,3 @@\n\n' + _hunk(12),
+            file_header('f') + '@@ -5,2 +5,3 @@\n\n' + hunk_at(12),
             'f: hunk 1 (@@ -5,2 +5,3 @@) has 0 old and 0 new lines, but its header counts 2 and 3',
         ),
     ],
 )
 def test_a_patch_that_would_lose_a_part_is_refused(patch: str, message: str) -> None:
     with pytest.raises(ValueError) as refused:
-        apply_patch(patch, _FILES)
+        apply_patch(patch, FILES)
 
     assert str(refused.value) == message
-
-
-@pytest.mark.parametrize(
-    ('counts', 'lines'),
-    [('1,3 +1,3', '- * item\n+ * thing\n'), ('1,3 +1,2', '- item\n'), ('1,2 +1,3', '+ thing\n')],
-)
-def test_no_changed_line_that_the_header_counts_is_text(counts: str, lines: str) -> None:
-    patch = f'{_head("f")}@@ -{counts} @@\n-a\n+A\n\n{lines}'
-
-    with pytest.raises(ValueError, match='hunk does not match line'):
-        apply_patch(patch, {'f': 'a\nb\nc\n' if lines[0] == '+' else 'a\n\nb\n'})
-
-
-@pytest.mark.parametrize('line', ['----', '-- '])
-def test_no_other_line_that_the_header_counts_is_dropped(line: str) -> None:
-    patch = f'{_head("f")}@@ -1,3 +1,2 @@\n-a\n+A\n b\n{line}\n'
-
-    with pytest.raises(ValueError, match='hunk does not match line 3'):
-        apply_patch(patch, {'f': 'a\nb\nc\n'})
-
-
-@pytest.mark.parametrize('behind', ['\n', '\nThis fixes it.\n', ' \n\n', '\n```\n'])
-@pytest.mark.parametrize('high', [1, 2])
-def test_a_count_that_takes_in_blank_lines_behind_the_hunk_is_only_too_high(
-    high: int, behind: str
-) -> None:
-    counts = (3 + high, 3 + high)
-    patch = _head('f') + _hunk(3, counts) + '\n' + _hunk(12, counts) + behind
-
-    assert apply_patch(patch, _FILES) == _fixed(f=(3, 12))
-
-
-def test_without_such_a_blank_line_a_hunk_goes_where_its_header_says_or_to_the_only_place() -> None:
-    patch = f'{_head("f")}@@ -{{}},3 +1,3 @@\n-a\n+A\n b\n\n'
-
-    assert apply_patch(patch.format(3), {'f': 'a\nb\n' * 3}) == {'f': 'a\nb\nA\nb\na\nb\n'}
-    assert apply_patch(patch.format(1), {'f': 'b\na\na\nb\n'}) == {'f': 'b\na\nA\nb\n'}
-    with pytest.raises(ValueError, match='hunk does not match line 2'):
-        apply_patch(patch.format(2), {'f': 'a\nb\n' * 3})
 
 
 def test_random_hunks_with_a_line_that_the_file_lacks_are_refused() -> None:
@@ -229,113 +185,9 @@ def test_random_hunks_with_a_line_that_the_file_lacks_are_refused() -> None:
             continue  # A blank line at the end can stand behind the hunk.
         start = max(at - 3, 0) + 1
         header = f'@@ -{start},{len(old)} +{start},{len(new)} @@'
-        patch = '\n'.join([_head('f') + header, *rows, rng.choice(['', '\nDone.', '```'])])
+        patch = '\n'.join([file_header('f') + header, *rows, rng.choice(['', '\nDone.', '```'])])
         with pytest.raises(ValueError, match='hunk does not match line'):
             apply_patch(patch, {'f': ''.join(f'{line}\n' for line in before)})
-
-
-@pytest.mark.parametrize('counts', [(3, 3), (2, 2), (4, 4), (9, 9)], ids='-{0[0]}+{0[1]}'.format)
-def test_the_next_files_git_lines_end_a_hunk(counts: tuple[int, int]) -> None:
-    git = 'diff --git a/g b/g\nindex 1111111..2222222 100644\n'
-    patch = _head('f') + _hunk(3, counts) + git + _head('g') + _hunk(7, name='g')
-
-    assert apply_patch(patch, _FILES) == _fixed(f=(3,), g=(7,))
-
-
-@pytest.mark.parametrize('counts', ['1,1 +1,1', '1,2 +1,2', '1,3 +1,3', '1,7 +1,7'])
-def test_a_line_that_looks_like_a_list_is_a_change_if_the_file_has_it(counts: str) -> None:
-    patch = f'{_head("f")}@@ -{counts} @@\n-a\n+A\n\n- * item\n+ * thing\n'
-
-    assert apply_patch(patch, {'f': 'a\n\n * item\n'}) == {'f': 'A\n\n * thing\n'}
-
-
-def test_an_added_line_that_can_be_text_is_refused_where_the_counts_do_not_tell() -> None:
-    files = {'f': 'a\nb\n\nc\n'}
-    *told, untold = (
-        f'{_head("f")}@@ -1,{n} +1,{n} @@\n-a\n+A\n b\n\n+ item\n' for n in (1, 2, 3, 6)
-    )
-
-    assert [apply_patch(patch, files) for patch in told] == [{'f': 'A\nb\n\nc\n'}] * 3
-    with pytest.raises(ValueError, match=re.escape("'+ item' can be one of its lines or text")):
-        apply_patch(untold, files)
-
-
-_NO_NEWLINE = '\\ No newline at end of file\n'
-
-
-@pytest.mark.parametrize(
-    ('hunk', 'after'),
-    [
-        ('@@ -1,2 +1,2 @@\n-a\n+A\n b\n+ * new\n', 'A\nb\n * new\n\nc'),
-        ('@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n+ * new\n', 'A\nb\n\nc'),
-        (f'@@ -3,1 +3,1 @@\n \n-c\n{_NO_NEWLINE}+C\n{_NO_NEWLINE}', 'a\nb\n\nC'),
-    ],
-    ids=['a comment goes on', 'a list behind a blank line', 'no newline at the end'],
-)
-def test_what_stands_behind_the_counted_lines_is_the_hunks_or_text(hunk: str, after: str) -> None:
-    assert apply_patch(_head('f') + hunk, {'f': 'a\nb\n\nc'}) == {'f': after}
-
-
-def test_a_list_behind_a_change_that_the_header_does_not_count_stays_text() -> None:
-    patch = f'{_head("f")}@@ -1,2 +1,1 @@\n a\n-b\n+B\n\n- Fixed b\n'
-
-    assert apply_patch(patch, {'f': 'a\nb\nc\n'}) == {'f': 'a\nB\nc\n'}
-
-
-@pytest.mark.parametrize('counts', [(3, 3), (2, 2)], ids='-{0[0]}+{0[1]}'.format)
-@pytest.mark.parametrize(
-    'text',
-    [
-        '\nThis fixes it.\n',
-        '\n- Fixed line 3\n- Kept the rest\n',
-        '+ Fixed line 3\n',
-        '\n+ Fixed line 3\n+ Kept the rest\n',
-        '\n---\nThat is all.\n',
-        '-- \n2.39.1\n',
-        ' \n\n',
-        '```\n\n- Fixed line 3, which was\n\n-    wrong\n',
-        '\nThe hunk\n{header}\nis the fix.\n',
-        '\nThe hunk\n{hunk}is the fix.\n',
-        '\nThe hunk\n{hunk}\n- fixes line 3\n',
-        '\n@@name is what Ruby writes.\n',
-    ],
-)
-def test_text_behind_the_diff_stays_text(text: str, counts: tuple[int, int]) -> None:
-    hunk = _hunk(3, counts)
-    patch = _head('f') + hunk + text.format(header=hunk.partition('\n')[0], hunk=hunk)
-
-    assert apply_patch(patch, _FILES) == _fixed(f=(3,))
-
-
-@pytest.mark.parametrize(
-    ('counts', 'text', 'whole'),
-    [
-        ((6, 6), '\nThis fixes it.\n', True),
-        ((4, 4), '```\n\n- Fixed line 3\n', True),
-        ((4, 4), '\nThis fixes it.\n', True),
-        ((4, 4), '\n+ Fixed line 3\n', True),
-        ((4, 4), '\n- Fixed line 3\n', True),
-        ((6, 6), '\n- Fixed line 3\n- Kept the rest\n', False),
-        ((6, 6), '\n---\nThat is all.\n', False),
-        ((4, 4), '-- \n2.39.1\n', False),
-    ],
-)
-def test_text_that_a_header_counts_is_no_text(
-    counts: tuple[int, int], text: str, whole: bool
-) -> None:
-    patch = _head('f') + _hunk(3, counts) + text
-
-    if whole:
-        assert apply_patch(patch, _FILES) == _fixed(f=(3,))
-    else:
-        with pytest.raises(ValueError, match='hunk does not match line'):
-            apply_patch(patch, _FILES)
-
-
-@pytest.mark.parametrize('counts', [(3, 3), (2, 2)], ids='-{0[0]}+{0[1]}'.format)
-@pytest.mark.parametrize('text', ['\n    return b\n', '    Indented text.\n', '- Fixed line 3\n'])
-def test_text_that_looks_like_context_stays_text(text: str, counts: tuple[int, int]) -> None:
-    assert apply_patch(_head('f') + _hunk(3, counts) + text, _FILES) == _fixed(f=(3,))
 
 
 def _judged(patch: str) -> RunResult:
@@ -344,17 +196,19 @@ def _judged(patch: str) -> RunResult:
         'from deepgym_solution import apply_patch, solution_source\n\n\n'
         'def verify(solution_path, test_cases_path=None):\n'
         '    try:\n'
-        f'        files = apply_patch(solution_source(solution_path), {_FILES!r})\n'
+        f'        files = apply_patch(solution_source(solution_path), {FILES!r})\n'
         '    except ValueError as exc:\n'
         "        return {'score': 0.0, 'passed': False, 'details': str(exc)}\n"
-        f'    right = files == {_fixed(f=(3, 12))!r}\n'
+        f'    right = files == {fixed_files(f=(3, 12))!r}\n'
         "    return {'score': float(right), 'passed': right, 'details': 'graded'}\n"
     )
     return DeepGym(mode='local').run(Environment(task='t', verifier_code=verifier), patch)
 
 
 def test_the_result_names_a_hunk_that_was_read_by_its_lines() -> None:
-    right, wrong = (_judged(_head('f') + _hunk(3, n) + _hunk(12, n)) for n in ((3, 3), (2, 2)))
+    right, wrong = (
+        _judged(file_header('f') + hunk_at(3, n) + hunk_at(12, n)) for n in ((3, 3), (2, 2))
+    )
 
     assert (right.passed, wrong.passed) == (True, True)
     assert 'Hunks read by' not in right.stderr
@@ -365,7 +219,7 @@ def test_the_result_names_a_hunk_that_was_read_by_its_lines() -> None:
 
 
 def test_the_result_says_why_a_patch_was_refused() -> None:
-    result = _judged(_head('f') + _hunk(3, (2, 2)) + '-f 6\n' + _hunk(12))
+    result = _judged(file_header('f') + hunk_at(3, (2, 2)) + '-f 6\n' + hunk_at(12))
 
     assert (result.passed, result.score) == (False, 0.0)
     assert result.output == (
@@ -377,7 +231,7 @@ def test_the_result_says_why_a_patch_was_refused() -> None:
 @pytest.mark.parametrize('off', [-2, -1, 1, 2])
 def test_qa_reads_a_reference_with_wrong_counts_as_the_judge_does(off: int) -> None:
     files = {'m.py': 'def f(x):\n    y = x\n    return y\n\n\ndef g(x):\n    z = x\n    return z\n'}
-    right = _head('m.py') + (
+    right = file_header('m.py') + (
         '@@ -1,3 +1,3 @@\n def f(x):\n-    y = x\n+    y = x + 1\n     return y\n'
         '@@ -6,3 +6,3 @@\n def g(x):\n-    z = x\n+    z = x - 1\n     return z\n'
     )

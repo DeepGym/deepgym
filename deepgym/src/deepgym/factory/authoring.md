@@ -25,11 +25,21 @@
    `deepgym new` writes the files of an example, without its code and controls. Rewrite
    each one for your gym, and add its own code or data and its controls. Keep everything
    the gym needs inside `envs/NAME/`.
+   For a repo patch, let it copy the code too: add `--from COMMIT --files PATH ...` with the
+   commit before the fix, such as `"FIX^"`, and each file or folder that the changed code needs
+   from the repository. A whole package is fine. If you cloned the repository yourself, name the
+   clone with `--repo DIR`. The files get into `envs/NAME/repo/` byte for byte, and
+   `verifier.py` lists them. If one is missing later, run the same command with its path: it
+   only adds files then. Never type a file of the repository out yourself, cut one down or
+   write a stand-in for one. Write the id of that commit into `SOURCE.md`: the gate compares
+   `repo/` with it, and tells the person which files differ. Nothing of your own belongs in
+   `repo/`, least of all a piece of the grader, such as a driver that `verifier.py` starts: put
+   it beside `repo/`.
    The gym's code can import what Python brings and the packages that are installed where
    `--mode` runs it. If the code that the answer changes needs another package, or a file of
-   the repository that it imports does, find out first whether that package is there. Put
-   those files and the reference into the gym, name them in `verifier.py`, and run QA (step 6)
-   before you write anything else. If QA's check `packages_installed` fails, stop.
+   the repository that it imports does, find out first whether that package is there: copy the
+   code, write the reference, and run QA (step 6) before you write anything else. If QA's
+   check `packages_installed` fails, stop.
    Write which package is missing, by the name that installs it, into the first line of
    `envs/NAME/SET_ASIDE.md` and into your last message, so that the person can install it
    there. Never ask for the repository's own project: its installed copy has the fix, so the

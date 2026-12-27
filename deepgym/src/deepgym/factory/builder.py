@@ -29,7 +29,7 @@ from deepgym.factory.builder_credentials import (
     trace_scrubber,
 )
 from deepgym.factory.builder_gate import GateNotRunError, deliver, gate_build
-from deepgym.factory.builder_git import HISTORY, repository, source_history
+from deepgym.factory.builder_git import HISTORY, HISTORY_ENV, repository, source_history
 from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_path import cli_program
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
@@ -210,7 +210,9 @@ def build(
         # backend, so in both modes its QA requests go to this process through the channel.
         with (
             source_history(repo, home.parent) as history,
-            preview_channel(workspace, mode, unsafe_local_qa=unsafe_local_qa, fix=fix) as channel,
+            preview_channel(
+                workspace, mode, unsafe_local_qa=unsafe_local_qa, fix=fix, repo=repo
+            ) as channel,
             claude_temp() if agent == 'claude' else nullcontext() as temp,
         ):
             prompt = launch_prompt(
@@ -244,6 +246,8 @@ def build(
             argv.extend(['--', prompt])
             started = datetime.now(timezone.utc)
             child_env['DEEPGYM_BUILD_CHANNEL'] = channel
+            if history:
+                child_env[HISTORY_ENV] = str(history)
             on_line = session.line if session else None
             # A login file is written last, and kept only while the CLI runs.
             result = run_cli(
@@ -281,7 +285,8 @@ def build(
             delivered = deliver(workspace, gym.name)
             print(f'Gym: {delivered}', flush=True)
             log.update(gym_path=str(delivered))
-            report = gate_build(delivered, mode, delivered.parent.parent / 'SOURCE.md', fix=fix)
+            note = delivered.parent.parent / 'SOURCE.md'
+            report = gate_build(delivered, mode, note, fix=fix, repo=repo)
         except GateNotRunError as exc:
             exc.following = ending(log.record)
             raise

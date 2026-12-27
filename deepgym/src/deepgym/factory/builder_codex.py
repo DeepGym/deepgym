@@ -9,15 +9,16 @@ from itertools import pairwise
 from pathlib import Path
 
 from deepgym.cli_codex_login import toml_value
-from deepgym.factory.builder_git import ENV, IDENTITY
+from deepgym.factory.builder_git import ENV, HISTORY_ENV, IDENTITY
 
 _CODEX_PROFILE = 'deepgym_build'
 # In a Codex glob * ? [ ] { } and a backslash are special (Codex 0.177.1).
 _GLOB_CHARACTER = re.compile(r'([\\\[\]{}*?])')
-# The variables Codex passes its shell commands: authoring_env sets each one.
+# The variables Codex passes its shell commands: authoring_env sets each one, and the build the
+# channel and the history.
 _CODEX_SHELL = [
     *('PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'TMPPREFIX', 'GIT_CEILING_DIRECTORIES'),
-    *('DEEPGYM_BUILD_CHANNEL', 'DEEPGYM_QA_DIR', *ENV, *IDENTITY),
+    *('DEEPGYM_BUILD_CHANNEL', HISTORY_ENV, 'DEEPGYM_QA_DIR', *ENV, *IDENTITY),
 ]
 # A folder Codex lets commands read and write on macOS unless it is denied (Codex 0.177.1).
 _VAR_TMP = '/private/var/tmp'

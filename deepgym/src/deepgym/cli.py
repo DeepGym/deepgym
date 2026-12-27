@@ -15,10 +15,17 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from deepgym import __version__, cli_build, cli_list, cli_mode, cli_register, cli_screen
+from deepgym import (
+    __version__,
+    cli_build,
+    cli_list,
+    cli_mode,
+    cli_new,
+    cli_register,
+    cli_screen,
+)
 from deepgym.bwrap_help import bwrap_help
 from deepgym.error_text import error_text
-from deepgym.factory.scaffold import KINDS
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
 from deepgym.models import DIFFICULTIES
 from deepgym.open_files import allow_many_open_files
@@ -207,15 +214,7 @@ def _build_parser() -> argparse.ArgumentParser:
         description='Create a working example environment to edit: task.md, verifier.py, '
         'a reference solution, a seeded case generator (variants.py) and metadata.json.',
     )
-    new_p.add_argument('name', help='Environment name, lowercase snake_case')
-    new_p.add_argument(
-        '--kind',
-        required=True,
-        choices=KINDS,
-        help='function: call a function; script: run a stdin/stdout script; repo-patch: '
-        'apply a diff to fixture files; multi-turn: score an agent episode',
-    )
-    new_p.add_argument('--dir', default='.', help='Parent directory (default: current directory)')
+    cli_new.add_arguments(new_p)
 
     # ── check ─────────────────────────────────────────────────────────
     check_p = sub.add_parser(
@@ -784,14 +783,6 @@ def _cmd_audit(args: argparse.Namespace) -> None:
     _exit_for(qa_status[report.status])
 
 
-_IN_A_BUILD = (
-    'In a build (DEEPGYM_BUILD_CHANNEL is set), use deepgym qa envs/NAME --mode MODE. It runs '
-    'every check.'
-)
-"""What a build's agent is told: only the builder outside its sandbox can grade a gym. It names the
-variable for a person who has it in a shell of their own."""
-
-
 def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym import cli_answers, cli_sets
     from deepgym.core import DeepGym
@@ -818,7 +809,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             or args.samples != 8
             or args.allow_local_exec
         ):
-            raise ValueError(_IN_A_BUILD)
+            raise ValueError(cli_new.IN_A_BUILD)
         report, listed = request_preview(Path(channel), Path(args.envs[0]), args.mode)
         # Saved by the folder it tested, as a folder's report is below; printed without it.
         folder = str(Path(args.envs[0]).resolve())
@@ -987,30 +978,6 @@ def _exit_for_build(report: QAReport) -> None:
         sys.exit(code)
 
 
-def _cmd_new(args: argparse.Namespace) -> None:
-    from deepgym.factory.approval import folder_argument
-    from deepgym.factory.scaffold import scaffold
-
-    # A headless agent could not delete what its gym has no use for.
-    in_a_build = bool(os.environ.get('DEEPGYM_BUILD_CHANNEL'))
-    path = scaffold(args.name, args.kind, Path(args.dir), example=not in_a_build)
-    print(f'Created {path} from the to_cents example (--kind {args.kind}):')
-    for file in sorted(p.relative_to(path).as_posix() for p in path.rglob('*') if p.is_file()):
-        print(f'  {file}')
-    if in_a_build:
-        print(
-            "\nThe example's own code and controls are left out. Rewrite each file for your task, "
-            f'and add the code and the controls/ that it needs.\n{_IN_A_BUILD}'
-        )
-        return
-    print(
-        '\nIt is a working example. Rewrite task.md, the reference, expected() in '
-        f'verifier.py, variants.py and any controls/ for your task, then run:\n'
-        f'  deepgym check {folder_argument(path)}\n'
-        f'  deepgym qa {folder_argument(path)} --mutants'
-    )
-
-
 def _cmd_check(args: argparse.Namespace) -> None:
     from deepgym import cli_sets
     from deepgym.core import DeepGym
@@ -1020,7 +987,7 @@ def _cmd_check(args: argparse.Namespace) -> None:
     from deepgym.verifier_lint import ADVISORY_NOTE
 
     if os.environ.get('DEEPGYM_BUILD_CHANNEL'):
-        raise ValueError(_IN_A_BUILD)
+        raise ValueError(cli_new.IN_A_BUILD)
     path = Path(args.path)
     if not path.is_dir():
         names = _set_members(args.path) or [args.path]
@@ -1710,7 +1677,7 @@ _COMMANDS = {
     'check': _cmd_check,
     'harbor': _cmd_harbor,
     'list': cli_list.run,
-    'new': _cmd_new,
+    'new': cli_new.run,
     'qa': _cmd_qa,
     'register': cli_register.run,
     'run': _cmd_run,

@@ -16,6 +16,7 @@ from deepgym.factory.approval import APPROVAL_FILE, content_hashes, missing_evid
 from deepgym.factory.check import static_checks
 from deepgym.factory.patch_controls import isolated_hunk_controls
 from deepgym.factory.scaffold_controls import SCAFFOLD_CONTROL_PREFIX, scaffold_zero_controls
+from deepgym.factory.source_files import source_check
 from deepgym.models import CONTROLS_DIR, Environment, MultiTurnEnvironment
 from deepgym.qa import QACheck, QAOptions, QAReport, run_qa
 from deepgym.qa.agents import do_everything, no_room
@@ -372,9 +373,12 @@ def _evidence(
     return checks
 
 
-def gate_build(gym: Path, mode: str, source_note: Path, *, fix: bool = False) -> QAReport:
+def gate_build(
+    gym: Path, mode: str, source_note: Path, *, fix: bool = False, repo: Path | None = None
+) -> QAReport:
     """Run native QA against a self-contained copy and require all authoring evidence. A gym
-    built from a *fix* has to ship the code before it."""
+    built from a *fix* has to ship the code before it. *repo* is the Git repository of its source,
+    if that is on this machine."""
     if os.name != 'posix':
         raise ValueError('Builder QA needs POSIX directory file descriptors to install its control')
     gym = gym.absolute()
@@ -431,6 +435,7 @@ def gate_build(gym: Path, mode: str, source_note: Path, *, fix: bool = False) ->
         static = [*static_checks(gym), *_no_settled_control(gym)]
         if any(check.status == 'fail' for check in static):
             return QAReport.from_run(gym.name, static)
+        static += filter(None, [source_check(repo, copy, source_note)])
         dg = QAClient(qa_client(mode))
         with _qa_backend():
             # An episode that writes code has its code mutated, one that writes data its data.

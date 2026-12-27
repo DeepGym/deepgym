@@ -18,6 +18,7 @@ from deepgym.factory.builder_git import (
     COMMANDS,
     DENIED,
     HISTORY,
+    HISTORY_ENV,
     _own_safe_directories,
     allowed_git,
     git_prefix,
@@ -279,6 +280,8 @@ def test_the_copy_of_the_history_lies_in_the_builds_own_folder(
     copy = Path(found[1])
     assert copy.parent.resolve() == record.with_suffix('').resolve()
     assert str(copy) in json.dumps(argv[:-1])  # What the sandbox lets a command read.
+    # Codex hands its commands only the variables that it is told of.
+    assert agent == 'claude' or HISTORY_ENV in json.dumps(argv)
     assert not copy.exists() and not killed.exists()
 
 

@@ -23,7 +23,8 @@ from tests.http_app import App
 from tests.live_providers import live
 from tests.sdk_stubs import FAKE_KEY
 
-pytest_plugins = ['tests.host_fixtures', 'tests.home_guard']  # bare_host; the run's HOME
+# bare_host; the run's HOME; fixed_project
+pytest_plugins = ['tests.host_fixtures', 'tests.home_guard', 'tests.source_repo']
 
 # ---------------------------------------------------------------------------
 # Paths

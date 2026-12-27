@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 
 HISTORY = 'deepgym-history-'
 """How the name of the folder with the copy of the source's history starts."""
+HISTORY_ENV = 'DEEPGYM_BUILD_HISTORY'
+"""What names that folder to a command of the agent's: ``deepgym new --from`` reads it."""
 _ALLOW = re.compile(r'git config --global --add safe\.directory .+')
 """What git advises for a repository of another user, whatever its language. The folder is the one
 that it looks at, quoted for a shell."""
@@ -72,6 +74,27 @@ def git_prefix(history: Path | None) -> str:
         [f'--git-dir={history / ".git"}', f'--work-tree={history}'] if history is not None else []
     )
     return shlex.join(['git', '--no-pager', *where, *(arg for pin in _PINS for arg in ('-c', pin))])
+
+
+def read_git(repo: Path, *args: str, stdin: bytes | None = None) -> bytes:
+    """What a git command that only reads says of *repo*. It starts no program that the config of
+    *repo* names, and takes a path as it is written.
+
+    Raises:
+        ValueError: If git fails, with what it says, or is not there.
+    """
+    pins = [arg for pin in _PINS for arg in ('-c', pin)]
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    argv = ['git', '-C', str(repo), '--no-pager', '--literal-pathspecs', *pins, *args]
+    try:
+        done = subprocess.run(
+            argv, env={**env, **ENV}, input=stdin, capture_output=True, check=False
+        )
+    except OSError as exc:
+        raise ValueError(f'could not run git: {exc}') from exc
+    if done.returncode:
+        raise ValueError(done.stderr.decode('utf-8', 'replace').strip() or f'git {args[0]} failed')
+    return done.stdout
 
 
 def repository(source: str) -> Path | None:

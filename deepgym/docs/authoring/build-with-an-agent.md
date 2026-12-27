@@ -103,6 +103,20 @@ The builder also runs independently applicable partial reference hunks as
 within it are tested when they produce a partial fix. Partial fixes may earn
 partial credit and must score below full marks.
 
+The agent copies the code from the commit before the fix with `deepgym new --from COMMIT --files`
+(see [Start from your own code](new-check-qa.md#start-from-your-own-code)). The gate then
+compares every file under `repo/` with that commit. It finds the commit in `SOURCE.md`, by its own
+id or by that of the fix. It prints a line such as:
+
+```text
+due_dates: source_files: 4 of 5 files under repo/ are those of commit a3c963d0384d, byte for byte. The others: invoices/money.py (2 lines added, 31 left out)
+```
+
+Read the others before you approve the gym: the agent wrote them or cut them down. The gate does
+not fail over them. If `verifier.py` itself uses one of the agent's own, the line says that a piece
+of the grader lies under `repo/`. For a web address as the source there is no copy to compare with,
+and the line says so.
+
 In a build, `deepgym new` leaves out the example's own code and controls, such as
 `repo/amounts.py` of a repo-patch gym. A headless Claude Code can delete no file, so they
 would stay in the finished gym. The author must supply a qualifying shortcut of their own.

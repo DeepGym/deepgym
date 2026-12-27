@@ -49,7 +49,7 @@ the judged numbers beside the headline ones, for example
 | Command | What it does | Main flags |
 |---|---|---|
 | `deepgym list` | Print registered environment names, one per line | `--examples` (the bundled starter examples too) |
-| `deepgym new NAME` | Scaffold a working environment folder | `--kind` (`function`, `script`, `repo-patch`, `multi-turn`; required), `--dir` |
+| `deepgym new NAME` | Scaffold a working environment folder | `--kind` (`function`, `script`, `repo-patch`, `multi-turn`; required), `--dir`; for a repo patch `--from COMMIT --files PATH ...` and `--repo` |
 | `deepgym build SOURCE` | Build a gym from real history with a coding agent and run QA | `--agent claude\|codex` (required), `--headless` (required for `codex`), `--request FILE_OR_TEXT` (the words of the request to build from), `--out`, `--mode` (default `docker`), `--unsafe-local-qa` (required for `--mode local`) |
 | `deepgym check ENV` | Validate a folder, or else the registered environment of that name, and run its reference, empty and stub solutions. On a Harbor task folder only `--mode e2b` runs anything: it builds the image and checks that `solution/solve.sh` scores 1.0 and the empty answer 0.0 ([check a Harbor task](environments/importers.md#check-a-harbor-task)) | `--mode` (default `local`), `--logs DIR` (Harbor task; default `~/.deepgym/checks/<task>`) |
 | `deepgym qa [ENV ...]` | Quality-gate registered environments, sets or folders | `--all`, `--mode`, `--reruns` (default 3), `--mutants`, `--answers FOLDER` ([answers of somebody who has not seen the verifier](authoring/qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier)), `--model` with `--samples` (default 8), `--allow-local-exec`, `--approve --by NAME`, `--json` |

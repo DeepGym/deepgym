@@ -1,12 +1,13 @@
 """Run in-session QA outside the coding agent's sandbox through workspace files."""
 
 import contextlib
+import functools
 import json
 import os
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID, uuid4
@@ -32,7 +33,9 @@ _ENDED = (
 )
 
 
-def _grade(workspace: Path, root: int, envs: int, name: str, mode: str, fix: bool) -> QAReport:
+def _grade(
+    workspace: Path, root: int, envs: int, name: str, gate: Callable[..., QAReport]
+) -> QAReport:
     if name in {'', '.', '..'} or Path(name).name != name:
         raise ValueError('Preview needs a direct child of envs/')
 
@@ -55,7 +58,7 @@ def _grade(workspace: Path, root: int, envs: int, name: str, mode: str, fix: boo
         note = Path(temp, 'SOURCE.md')
         with contextlib.suppress(FileNotFoundError):
             copy_file(root, note.name, note)
-        report = gate_build(dest, mode, note, fix=fix)
+        report = gate(dest, source_note=note)
         check_directories(gym)
         return report
 
@@ -63,7 +66,7 @@ def _grade(workspace: Path, root: int, envs: int, name: str, mode: str, fix: boo
 def _serve(
     workspace: Path,
     mode: str,
-    fix: bool,
+    gate: Callable[..., QAReport],
     root: int,
     envs: int,
     channel: int,
@@ -94,7 +97,7 @@ def _serve(
             requested, _, name = payload.partition('/')
             if requested != mode:
                 raise ValueError(f'Preview requires the build backend {mode!r}')
-            report = _grade(workspace, root, envs, name, mode, fix)
+            report = _grade(workspace, root, envs, name, gate)
             message = {
                 'report': report.model_dump(mode='json', round_trip=True),
                 'failed_cases': failed_cases(report),
@@ -125,10 +128,15 @@ def validate_preview_mode(mode: str, unsafe_local_qa: bool) -> None:
 
 @contextlib.contextmanager
 def preview_channel(
-    workspace: Path, mode: str, *, unsafe_local_qa: bool = False, fix: bool = False
+    workspace: Path,
+    mode: str,
+    *,
+    unsafe_local_qa: bool = False,
+    fix: bool = False,
+    repo: Path | None = None,
 ) -> Iterator[str]:
-    """Serve only the selected backend and the fresh workspace's original envs directory. *fix*
-    is :func:`~deepgym.factory.builder_gate.gate_build`'s."""
+    """Serve only the selected backend and the fresh workspace's original envs directory. *fix* and
+    *repo* are :func:`~deepgym.factory.builder_gate.gate_build`'s."""
     validate_preview_mode(mode, unsafe_local_qa)
     if os.name != 'posix':
         raise ValueError('QA preview requires POSIX file descriptors and file locks')
@@ -146,10 +154,11 @@ def preview_channel(
     ):
         fcntl.flock(live, fcntl.LOCK_EX)
         stop = threading.Event()
+        gate = functools.partial(gate_build, mode=mode, fix=fix, repo=repo)
 
         def serve() -> None:
             try:
-                _serve(workspace, mode, fix, root, envs, directory, reply, stop)
+                _serve(workspace, mode, gate, root, envs, directory, reply, stop)
             finally:
                 fcntl.flock(live, fcntl.LOCK_UN)
 

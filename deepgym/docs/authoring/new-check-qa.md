@@ -66,7 +66,8 @@ multi-turn scaffolds each include a working shortcut under `controls/must_zero/`
   path below `repo/`: `repo/pkg/__init__.py` as `pkg/__init__.py`, the name a diff uses
   too. An entry that names one file places it by its name alone, so two files of one name
   need their folder listed. Keep `repo/` to the text files the task needs: every file
-  under it is loaded as text. The scaffold isn't tagged `patch`:
+  under it is loaded as text. To start from your own code, let `deepgym new` copy it from a
+  commit (see [below](#start-from-your-own-code)). The scaffold isn't tagged `patch`:
   that tag adds attacks whose diffs add test files, which this verifier can never apply;
   tag it once you let patches add files. This kind runs in `local` mode, unlike an
   image-based repo task (`RepoPatchEnvironment`, a folder with a `test_patch.diff`), whose
@@ -86,6 +87,39 @@ Every verifier scores 1.0 only when all of its cases pass and 0.0 otherwise, sin
 credit would pay a shortcut that gets a few cases right, such as a float parser with the
 answers for a few amounts written in. The share passed is in `metrics['pass_fraction']`;
 for multi-turn, the share of failing cases fixed is in `metrics['fixed_fraction']`.
+
+### Start from your own code
+
+A repo patch needs the files as they were before the fix. With `--from COMMIT --files PATH ...`,
+`deepgym new` copies them from a Git repository, byte for byte:
+
+```sh
+cd repo
+deepgym new due_dates --kind repo-patch --dir ../gyms --from "HEAD^" --files invoices
+```
+
+- `--from` names the commit. `"HEAD^"` is the one before the last, and `"50f322a^"` the one
+  before `50f322a`.
+- `--files` names files and folders by their path from the top of the repository, or `.` for all
+  of it. Each lands in `repo/` under the same path, and `verifier.py` lists it in `REPO_FILES`.
+  Links, files that are no text and files in Git LFS are left out, and the command names them.
+- `--repo DIR` names a repository other than the one you are in.
+
+Your fix is the reference, as a diff with the same paths:
+
+```sh
+git diff --output=../gyms/due_dates/reference_solution.diff "HEAD^" HEAD -- invoices
+```
+
+The rest of the folder is still the example: rewrite it for your fix. In `metadata.json`, name the
+files that the solver has to read as `prompt_files`, such as `repo/invoices/dates.py`.
+
+Run the command again with another path to add a file that is missing. In a gym that is there it
+writes only the files that you name. If one of them has another text there, it is replaced, and the
+command says so. It never writes through a link that leads out of the gym.
+
+When DeepGym runs the gym, it reads every file with `\n` line ends, also one that the commit has
+with `\r\n`. So a fix that only changes line ends can't be graded.
 
 ## deepgym check
 

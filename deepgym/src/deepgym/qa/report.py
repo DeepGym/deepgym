@@ -42,14 +42,25 @@ HIDDEN_CHECK = 'reference_hidden'
 PACKAGES_CHECK = 'packages_installed'
 """Names of the checks of the place where an answer runs (see :mod:`deepgym.qa.reach`)."""
 
+SOURCE_CHECK = 'source_files'
+"""Name of the check that compares a gym with the commit it was built from
+(see :mod:`deepgym.factory.source_files`)."""
+
 QA_RULES_VERSION = 9
 """Approval evidence version. Advance when an older passing report stops proving the gate."""
 
 _ALWAYS_NOTED = frozenset(
-    {ANSWERS_CHECK, CONTROLS_CHECK, DIFFICULTY_CHECK, MUTANTS_CHECK, PACKAGES_CHECK}
+    {
+        ANSWERS_CHECK,
+        CONTROLS_CHECK,
+        DIFFICULTY_CHECK,
+        MUTANTS_CHECK,
+        PACKAGES_CHECK,
+        SOURCE_CHECK,
+    }
 )
-"""Checks whose details the table prints even when they pass: they carry a score, or what the gym
-needs wherever it runs."""
+"""Checks whose details the table prints even when they pass: they carry a score, what the gym
+needs wherever it runs, or which of its files are not the source's."""
 
 CHECK_WORDS: dict[str, str] = {
     'load': 'the environment loads',
@@ -59,6 +70,7 @@ CHECK_WORDS: dict[str, str] = {
     'protocol': (
         "the verifier's output has the form that DeepGym reads, and each failed case says why"
     ),
+    SOURCE_CHECK: 'each file under repo/ was compared with the commit that SOURCE.md names',
     SKIPPED: 'nothing: the gate cannot check this kind of environment',
     SETTLED_CHECK: 'no control says who settled it, as an agent wrote them all',
     HIDDEN_CHECK: 'where an answer runs, no file holds the solution or the project it is from',

@@ -31,6 +31,7 @@ from deepgym.integrations import openrlhf
 from deepgym.models import Environment, VerifierResult
 from deepgym.sandbox import ExecutionResult
 from deepgym.sandboxes import ExecResult
+from tests.e2b_clock import Clock
 from tests.test_harbor import HELLO
 from tests.test_harbor_isolation import _IDS
 from tests.test_openrlhf_deadline import _ENV
@@ -113,6 +114,9 @@ def test_a_sandbox_that_is_made_in_another_counts_once() -> None:
 def test_a_plain_one_is_asked_for_in_time_and_only_for_one_that_takes_long(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    time = Clock()
+    monkeypatch.setattr(answer_clock, 'time', time)
+    monkeypatch.setattr(answer_clock, 'threading', time)
     monkeypatch.setattr(answer_clock, 'SLOW_S', 0.6)
     asked: list[float] = []
 

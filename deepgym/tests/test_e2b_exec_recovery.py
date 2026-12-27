@@ -4,7 +4,6 @@ Whether the command ran and how it ended come from E2B, and what it printed from
 whole, or the run gets no verdict (see test_e2b_exec_end.py for E2B's say on the end)."""
 
 import sys
-import time
 import types
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,6 +12,7 @@ import pytest
 
 from deepgym.exceptions import SandboxDiedError, SandboxError
 from deepgym.sandboxes.protocol import ExecResult, SandboxTimeoutError
+from tests.e2b_clock import time
 from tests.e2b_exec_support import (
     BAD_GATEWAY,
     CONTACT,

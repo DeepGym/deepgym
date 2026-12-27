@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import math
 import sys
-import time
 import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -13,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.sandboxes.protocol import ExecResult
+from tests.e2b_clock import time
 from tests.e2b_exec_support import (
     BAD_GATEWAY,
     CONTACT,

@@ -3,17 +3,14 @@ its process as E2B's daemon does. The process runs on when its stream ends, and 
 prints with no client listening is lost. It ends once its script and every holder of its
 output pipes are done, or once the daemon kills the script's bash alone at the stream's
 deadline, and E2B holds its exit code (-1 if a signal ended the script) until the test makes
-E2B forget it."""
+E2B forget it.
+
+All of it goes by a clock of the test's, and so do DeepGym's own modules for E2B: see
+:mod:`tests.e2b_clock`. A test takes its ``time`` from there too."""
 
 from __future__ import annotations
 
-import contextlib
-import os
-import signal
-import subprocess
 import sys
-import threading
-import time
 import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -25,6 +22,9 @@ from deepgym.exceptions import (
     SandboxUnresponsiveError,
     is_infrastructure_failure,
 )
+from deepgym.sandboxes import protocol
+from tests.e2b_clock import Clock, time
+from tests.e2b_process import ExitError, Process, SandboxException
 from tests.test_sandboxes import _install, e2b_missing, e2b_sandbox_module
 
 BAD_GATEWAY = '502 Server Error: Bad Gateway. Please try again in 30 seconds.'
@@ -34,10 +34,6 @@ OUTPUT = 'deepgym.sandboxes.e2b.exec_output'
 PROCESSES = 'deepgym.sandboxes.e2b.processes'
 RECOVERY = 'deepgym.sandboxes.e2b.exec_record'
 STREAM = 'deepgym.sandboxes.e2b.exec_stream'
-
-
-class SandboxException(Exception):  # noqa: N818
-    """E2B's, which its other errors are too."""
 
 
 class SlowError(SandboxException):
@@ -56,14 +52,6 @@ class ConnectError(Exception):
     """connectrpc's error, which the SDK raises with the connection's error as its cause."""
 
 
-class ExitError(SandboxException):
-    """E2B's CommandExitException."""
-
-    def __init__(self, stdout: str, stderr: str, exit_code: int) -> None:
-        super().__init__(exit_code)
-        self.stdout, self.stderr, self.exit_code = stdout, stderr, exit_code
-
-
 def connect_error(cause: OSError) -> ConnectError:
     """The SDK's error for a request that failed for *cause*."""
     error = ConnectError(str(cause))
@@ -80,71 +68,6 @@ def page() -> Exception:
     """The SDK's error for an HTTP status that it has no error of its own for, as a 500 of E2B's
     front end."""
     return sys.modules['e2b'].SandboxException('Code.INTERNAL: <html><h1>Server Error</h1></html>')
-
-
-class Process:
-    """A command's script, run as E2B's daemon runs it."""
-
-    def __init__(self, script: str) -> None:
-        self.args = ['-l', '-c', script]  # E2B's login shell's arguments
-        self._bash = subprocess.Popen(
-            ['/bin/bash', '-c', script],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-        )
-        self.pid = self._bash.pid
-        self._printed = (bytearray(), bytearray())
-        pipes = (self._bash.stdout, self._bash.stderr)
-        self._readers = [
-            threading.Thread(target=lambda pipe=pipe, into=into: into.extend(pipe.read()))
-            for pipe, into in zip(pipes, self._printed)
-        ]
-        for reader in self._readers:
-            reader.start()
-
-    killed_at_deadline = False
-
-    def ended(self) -> bool:
-        done = self._bash.poll() is not None and not any(r.is_alive() for r in self._readers)
-        return done or self.killed_at_deadline
-
-    def wait(self, seconds: float) -> bool:
-        """Wait up to *seconds* for the process to end, and return whether it did."""
-        until = time.monotonic() + seconds
-        while not self.ended() and time.monotonic() < until:
-            time.sleep(0.01)
-        return self.ended()
-
-    def result(self, printed: bool) -> types.SimpleNamespace:
-        """Return E2B's end of the process, with what it printed if *printed*, raising for a
-        non-zero exit as the SDK does."""
-        code = self._bash.returncode
-        exit_code = -1 if code < 0 else code
-        stdout, stderr = (bytes(p).decode() for p in self._printed) if printed else ('', '')
-        if exit_code:
-            raise ExitError(stdout, stderr, exit_code)
-        return types.SimpleNamespace(exit_code=0, stdout=stdout, stderr=stderr)
-
-    def kill_script(self) -> None:
-        """Kill the script's bash alone: what it started runs on."""
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(self.pid, signal.SIGKILL)
-
-    def kill_at_deadline(self) -> None:
-        """Kill the script's bash alone, as E2B's daemon does at the stream's deadline, and
-        end the process there, whatever still holds its output."""
-        self.kill_script()
-        self._bash.wait()
-        self.killed_at_deadline = True
-
-    def stop(self) -> None:
-        # macOS refuses to signal a group whose processes have all exited.
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(self.pid, signal.SIGKILL)
-        self._bash.wait()
-        for reader in self._readers:
-            reader.join(5)
 
 
 class Handle:
@@ -167,9 +90,9 @@ class Handle:
         if self._kind == 'stall':  # nothing more comes until the SDK gives up at the deadline
             for bring in heard.values():
                 bring('part of its output')
-            self._client.closed.wait(self._timeout)
+            self._client.clock.sleep(self._timeout)
             raise SlowError('context deadline exceeded')
-        time.sleep(self._seconds)
+        self._client.clock.sleep(self._seconds)
         if self._kind == 'killed':
             self._process.kill_script()
         if self._kind == 'timeout':
@@ -214,7 +137,8 @@ class Client:
 
     sandbox_id = 'e2b-local'
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Clock, folder: Path) -> None:
+        self.clock, self._folder = clock, folder
         self.plan: list[str] = []
         self.answers: list[Exception | float | None] = []
         self.info: str | Exception = 'running'
@@ -224,7 +148,6 @@ class Client:
         self._killing: list[Process] = []  # scripts to kill once E2B answers the next question
         self.processes: dict[int, Process] = {}
         self.deleted: list[str] = []  # for the snapshots that a test has it delete
-        self.closed = threading.Event()
         self.commands = types.SimpleNamespace(run=self.run, list=self.running, connect=self.connect)
         self.files = types.SimpleNamespace(read=self.read)
 
@@ -235,7 +158,7 @@ class Client:
         script = script.replace('$PPID', str(self.daemon))
         if not background:
             self._answer(timeout)
-            process = Process(script)
+            process = Process(script, self.clock, self._folder)
             self.processes[process.pid] = process
             process.wait(timeout)
             return process.result(printed=True)
@@ -256,12 +179,12 @@ class Client:
         if kind == 'missing':
             raise StoppedError(NOT_FOUND)
         if kind == 'hung':
-            self.closed.wait(timeout)
+            self.clock.sleep(timeout)
             raise SlowError('context deadline exceeded')
-        process = Process(script)
+        process = Process(script, self.clock, self._folder)
         self.processes[process.pid] = process
         if kind == 'mute':
-            self.closed.wait(timeout)
+            self.clock.sleep(timeout)
             raise SlowError('context deadline exceeded')
         if kind == 'late':
             raise UnreachableError(BAD_GATEWAY)
@@ -279,7 +202,7 @@ class Client:
     def _answer(self, limit: float) -> None:
         answer = self.answers.pop(0) if self.answers else None
         if isinstance(answer, float):
-            time.sleep(min(answer, limit))
+            self.clock.sleep(min(answer, limit))
             answer = SlowError('Request timed out: request_timeout')
         if answer is not None:
             raise answer
@@ -318,14 +241,17 @@ class Client:
         return types.SimpleNamespace(state=self.info)
 
     def stop(self) -> None:
-        self.closed.set()
+        self.clock.close()
         for process in self.processes.values():
             process.stop()
 
 
 def open_e2b(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[tuple[object, Client]]:
     """Yield an E2B sandbox on the stand-in client, and that client, as a fixture does."""
-    client = Client()
+    time.clock = clock = Clock()
+    asleep = tmp_path / 'asleep'
+    asleep.mkdir(parents=True)
+    client = Client(clock, asleep)
     _install(monkeypatch, 'e2b', {
         'ALL_TRAFFIC': '0.0.0.0/0',
         'Sandbox': types.SimpleNamespace(create=lambda **kwargs: client),
@@ -345,6 +271,12 @@ def open_e2b(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[tuple[
     for name, value in [('POLL_S', 0.05), ('_BACKOFF_S', 0.1), ('UNREACHABLE_S', 30)]:
         monkeypatch.setattr(sys.modules[CONTACT], name, value)
     monkeypatch.setattr(sys.modules[RECOVERY], 'POLL_S', 0.05)
+    parts = [sys.modules[name] for name in (CONTACT, RECOVERY, PROCESSES)]
+    for user in (module, module.leftovers, protocol, *parts):
+        monkeypatch.setattr(user, 'time', clock)
+    for name in (RECOVERY, STREAM):
+        monkeypatch.setattr(sys.modules[name], 'wait', clock.wait)
+    monkeypatch.setattr(sys.modules[STREAM], 'threading', clock)
     yield module.E2BSandbox(), client
     client.stop()
 

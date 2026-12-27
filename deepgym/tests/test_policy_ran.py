@@ -3,8 +3,7 @@ has started, no failure of the sandbox is the policy's doing (see test_e2b_unres
 
 from __future__ import annotations
 
-import time
-from concurrent.futures import ThreadPoolExecutor
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,7 +16,8 @@ from deepgym.harbor.grading import grade
 from deepgym.models import Action, MultiTurnEnvironment
 from deepgym.sandboxes import ExecResult
 from deepgym.session import SandboxBackend, Session
-from tests.e2b_exec_support import open_e2b
+from tests.e2b_clock import time
+from tests.e2b_exec_support import STREAM, open_e2b
 from tests.test_cli_runtime import request
 from tests.test_harbor import HELLO
 from tests.test_harbor_isolation import _ENCODED, _IDS, _PASS, _PROBE, _RUN_TESTS, _WORKSPACE
@@ -152,13 +152,12 @@ def test_one_of_ours_that_still_runs_is_not_the_policys(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Commands can run beside each other."""
-    for box, _ in open_e2b(monkeypatch, tmp_path):
-        with ThreadPoolExecutor(1) as pool:
-            ours = pool.submit(box.exec, 'sleep 0.6')
-            time.sleep(0.2)
-            box.policy_next = True
-            ours.result()
-        assert not box.policy_ran
+    for box, client in open_e2b(monkeypatch, tmp_path):
+        ours = sys.modules[STREAM].later(lambda box=box: box.exec('sleep 0.6'))
+        time.sleep(0.2)
+        box.policy_next = True
+        client.clock.wait((ours,))
+        assert ours.result().exit_code == 0 and not box.policy_ran
         box.exec('true')
         assert box.policy_ran
 
@@ -169,8 +168,7 @@ def test_the_policy_has_run_once_its_command_starts(
     """Not only once it ended: one of DeepGym's own can run beside it."""
     for box, _ in open_e2b(monkeypatch, tmp_path):
         box.policy_next = True
-        with ThreadPoolExecutor(1) as pool:
-            policys = pool.submit(box.exec, 'sleep 1')
-            while not (box.policy_ran or policys.done()):
-                time.sleep(0.01)
-            assert not policys.done()
+        policys = sys.modules[STREAM].later(lambda box=box: box.exec('sleep 1'))
+        while not (box.policy_ran or policys.done()):
+            time.sleep(0.01)
+        assert not policys.done()

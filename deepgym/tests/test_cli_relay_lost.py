@@ -35,6 +35,7 @@ from tests.cli_relay_stand_ins import (
     running_relay,
 )
 from tests.e2b_exec_support import dropped, open_e2b
+from tests.test_cli_relay_retry import _Clock
 from tests.test_cli_runtime import _eventually, request
 from tests.test_sandboxes import _USERS, FakeSandbox
 from tests.test_traces_agents import make_trace
@@ -190,14 +191,22 @@ def test_a_frame_lost_after_it_landed_is_sent_again_and_the_cli_gets_one_answer(
     assert 'Sending frame 0 of request 0 again' in caplog.text
 
 
+@pytest.fixture
+def a_second(monkeypatch: pytest.MonkeyPatch) -> None:
+    """How long a call that the provider lost is sent again. Only the waits before that count, not
+    how long a busy machine takes for the call."""
+    monkeypatch.setattr(cli_relay_retry, 'RETRY_S', 1)
+    monkeypatch.setattr(cli_relay_retry, 'time', _Clock())
+
+
+@pytest.mark.usefixtures('a_second')
 @pytest.mark.parametrize(
     ('lost', 'verdict'), [('a sound sandbox', False), ('a broken one', True)], indirect=['lost']
 )
 @pytest.mark.parametrize('picks', [_reads, _polls], ids=['read', 'poll'])
 def test_a_relay_command_e2b_keeps_losing_ends_the_run_naming_the_window(
-    tmp_path, serve, monkeypatch, lost, verdict, picks
+    tmp_path, serve, lost, verdict, picks
 ) -> None:
-    monkeypatch.setattr('deepgym.cli_relay_retry.RETRY_S', 1)
     sandbox = _Lossy(tmp_path, lost, picks, False)
     with running_relay(serve(json_answer()).url, tmp_path, sandbox) as (port, _):
         with socket.create_connection(('127.0.0.1', port), timeout=60) as cli:
@@ -229,6 +238,7 @@ def test_a_run_sends_a_poll_e2b_lost_again_without_the_relay(monkeypatch, lost) 
     assert polls == [polls[0]] * 2  # the poll E2B lost, and the same poll again
 
 
+@pytest.mark.usefixtures('a_second')
 @pytest.mark.parametrize(
     ('lost', 'metrics'),
     [
@@ -241,7 +251,6 @@ def test_a_poll_e2b_keeps_losing_keeps_its_error_when_the_cleanup_fails_too(
     monkeypatch, tmp_path, lost, metrics
 ) -> None:
     """That error decides on the verdict, and on the kind that its metrics name."""
-    monkeypatch.setattr(cli_relay_retry, 'RETRY_S', 1)
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
     run = backend.exec_trusted
 

@@ -5,7 +5,6 @@ has run in it. A silence that ends shows nothing."""
 from __future__ import annotations
 
 import sys
-import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -18,6 +17,7 @@ from deepgym.exceptions import (
     is_infrastructure_failure,
 )
 from deepgym.sandboxes.protocol import ExecResult
+from tests.e2b_clock import time
 from tests.e2b_exec_support import (
     BAD_GATEWAY,
     CONTACT,

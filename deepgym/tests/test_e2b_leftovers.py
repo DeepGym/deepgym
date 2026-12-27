@@ -7,14 +7,13 @@ import atexit
 import importlib.util
 import os
 import sys
-import threading
-import time
 import types
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from tests.e2b_clock import Clock, time
 from tests.e2b_exec_support import BAD_GATEWAY, UnreachableError, open_e2b
 from tests.sdk_stubs import FAKE_KEY
 
@@ -25,8 +24,8 @@ class Api:
     """E2B's API. ``there`` holds the labels of each sandbox it still has, by id; ``fails`` says how
     often deleting one by that name fails, and with what. Its listing ignores the query."""
 
-    def __init__(self, box: object) -> None:
-        self.box = box
+    def __init__(self, box: object, clock: Clock) -> None:
+        self.box, self.clock = box, clock
         self.leftovers = sys.modules[type(box).__module__].leftovers
         self.there: dict[str, dict | None] = {}
         self.fails: dict[str, list[BaseException]] = {}
@@ -72,8 +71,8 @@ class Api:
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Api]:
     """After this process asked for one sandbox, which it still holds."""
-    for box, _ in open_e2b(monkeypatch, tmp_path):
-        api = Api(box)
+    for box, client in open_e2b(monkeypatch, tmp_path):
+        api = Api(box, client.clock)
         monkeypatch.setattr(api.leftovers, '_LISTED_S', 0)
         monkeypatch.setattr(api.leftovers.signal, 'signal', lambda *handler: None)
         yield api
@@ -164,17 +163,15 @@ def test_a_thread_that_goes_on_asking_does_not_hold_the_end_up(
 ) -> None:
     monkeypatch.setattr(api.leftovers, '_LISTED_S', 0.4)
     monkeypatch.setattr(api.leftovers, '_END_S', 0.8)
-    over = threading.Event()
 
     def goes_on() -> None:
-        while not over.wait(0.05):
+        while time.monotonic() - started < 3:
+            time.sleep(0.05)
             api.ours()
 
-    threading.Thread(target=goes_on, daemon=True).start()
     started = time.monotonic()
-    threading.Timer(3, over.set).start()
+    api.clock.Thread(target=goes_on).start()
     api.leftovers._delete_the_rest()
-    over.set()
     assert 0.8 <= time.monotonic() - started < 2
 
 
@@ -185,9 +182,14 @@ def test_what_a_daemon_thread_gets_meanwhile_is_held_by_nobody(
     monkeypatch.setattr(api.leftovers, '_LISTED_S', 0.4)
     api.there = {'open': api.ours(), 'made': api.ours()}
     api.leftovers.held.add('open')
-    goes_on = threading.Timer(0.2, lambda: (api.leftovers.held.add('made'), api.ours()))
+
+    def goes_on() -> None:
+        time.sleep(0.2)
+        api.leftovers.held.add('made')
+        api.ours()
+
     started = time.monotonic()
-    goes_on.start()
+    api.clock.Thread(target=goes_on).start()
     api.leftovers._delete_the_rest()
     assert api.deleted == ['made'] and api.listed[0] - started >= 0.6
 

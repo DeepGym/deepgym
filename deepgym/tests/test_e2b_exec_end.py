@@ -4,16 +4,16 @@ E2B can't say, the run gets no verdict. A stream left open past the command's en
 too, once E2B reports the end."""
 
 import sys
-import threading
-import time
 import types
 from collections.abc import Iterator
+from concurrent.futures import Future
 from pathlib import Path
 
 import pytest
 
 from deepgym.exceptions import SandboxDiedError, SandboxError, is_infrastructure_failure
 from deepgym.sandboxes.protocol import ExecResult, SandboxTimeoutError
+from tests.e2b_clock import time
 from tests.e2b_exec_support import (
     BAD_GATEWAY,
     PROCESSES,
@@ -113,15 +113,15 @@ def test_a_script_e2b_reports_ended_once_it_killed_it_at_the_deadline_is_the_com
     box, client = e2b
     watched(box, monkeypatch, 1.0)
     grace(box, monkeypatch, 0.3)
-    asked, kill, listed = threading.Event(), client.deadline, client.running
+    asked, kill, listed = Future(), client.deadline, client.running
 
     def killed(process: Process) -> None:
         kill(process)
-        asked.wait(5)
+        client.clock.wait((asked,), 5)
         time.sleep(0.2)  # while exec gets its answer
 
     def answered(**limit: float) -> list[types.SimpleNamespace]:
-        asked.set()
+        asked.set_result(None)
         return listed(**limit)
 
     client.deadline, client.commands.list = killed, answered

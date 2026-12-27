@@ -21,12 +21,14 @@ from tests.test_sandboxes import FakeSandbox, e2b_program
 
 class Graders:
     """Opens each run's agent sandbox with *create*, and its grader's as *hangs* says: something of
-    it takes until the test is over. A plain one beside it takes *plain_s*, or is refused."""
+    it takes until the test is over, or for a moment: until a plain one is asked for beside it.
+    That one takes *plain_s*, or is refused."""
 
     def __init__(
         self, create: Callable[..., object], hangs: str, plain_s: float | None = 0
     ) -> None:
         self.over, self.opened, self.compared = threading.Event(), 0, 0
+        self._asked = threading.Event()
         self._create, self._hangs, self._plain_s = create, hangs, plain_s
 
     def _hang(self, *args: object, **options: object) -> None:
@@ -35,6 +37,7 @@ class Graders:
 
     def works(self) -> bool:
         self.compared += 1
+        self._asked.set()
         return self._plain_s is not None and not self.over.wait(self._plain_s)
 
     def open(self, *args: object, **options: object) -> object:
@@ -50,7 +53,7 @@ class Graders:
         if 'after a slow creation' in self._hangs:
             self.over.wait(1.5)
         if 'for a moment' in self._hangs:
-            self.over.wait(0.7)
+            self._asked.wait(30)
         box = self._create(*args, **options)
         if commands := getattr(box, 'commands', None):
             run = commands.run

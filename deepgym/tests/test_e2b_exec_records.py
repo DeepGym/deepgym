@@ -2,16 +2,16 @@
 each stays while its command runs, whatever runs beside it, and the next command deletes it
 once it ended, however it ended (see test_e2b_exec_recovery.py for what they give back)."""
 
-import time
+import sys
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from deepgym.exceptions import SandboxError
 from deepgym.sandboxes.protocol import ExecResult, SandboxTimeoutError
-from tests.e2b_exec_support import Client, open_e2b
+from tests.e2b_clock import time
+from tests.e2b_exec_support import STREAM, Client, open_e2b
 
 
 @pytest.fixture
@@ -49,19 +49,15 @@ def test_a_command_run_beside_another_leaves_that_ones_record(
     """The host relay reads a request out of the sandbox while its polls go on: a read whose
     stream is lost still gives its whole output after a poll came and went."""
     box, client = e2b
-    kept, polled = tmp_path / 'kept', tmp_path / 'polled'
-    read = (
-        f'echo out; until grep -qs out {tmp_path}/records/*.out; do sleep 0.01; done; '
-        f'touch {kept}; until [ -e {polled} ]; do sleep 0.01; done'
-    )
+    # It sleeps once its record holds its output.
+    read = f'echo out; until grep -qs out {tmp_path}/records/*.out; do sleep 0.01; done; sleep 1'
     client.plan = ['drop:0']
-    with ThreadPoolExecutor(1) as beside:
-        result = beside.submit(box.exec, read, timeout=30)
-        while not (kept.exists() or result.done()):  # until its record holds its output
-            time.sleep(0.01)
-        box.exec('echo poll')
-        polled.touch()
-        assert result.result() == ExecResult(0, 'out\n')
+    result = sys.modules[STREAM].later(lambda: box.exec(read, timeout=30))
+    time.sleep(0.5)
+    box.exec('echo poll')
+    assert not result.done()
+    client.clock.wait((result,))
+    assert result.result() == ExecResult(0, 'out\n')
 
 
 _PAGE = '<!DOCTYPE html><html><body>One moment, please</body></html>'

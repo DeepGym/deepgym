@@ -3,7 +3,6 @@ line, on the stand-in SDK of e2b_exec_support.py: exec goes on reading it, and o
 says of the command, or its exit code, makes it a timeout."""
 
 import sys
-import time
 import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -11,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.sandboxes.protocol import ExecResult
+from tests.e2b_clock import time
 from tests.e2b_exec_support import (
     BAD_GATEWAY,
     Client,

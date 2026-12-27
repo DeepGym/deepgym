@@ -4,7 +4,6 @@ place for it, E2B is asked again. Every other sandbox is asked for once."""
 from __future__ import annotations
 
 import sys
-import time
 import types
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.exceptions import SandboxUnreachableError, is_infrastructure_failure
+from tests.e2b_clock import time
 from tests.e2b_exec_support import Client, open_e2b
 
 _NO_PLACE = 'Failed to place sandbox: placement timed out after 2 attempt(s), please retry'

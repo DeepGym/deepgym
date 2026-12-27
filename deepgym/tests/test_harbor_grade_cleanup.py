@@ -80,7 +80,8 @@ def test_the_command_prints_the_tests_logs_a_row_per_patch_and_the_ids_it_delete
         'a.diff  yes      0.5000  scored                      '
         'reward.json: 0.5 (tests/test.sh exit 0)',
         '        components: reward=0.5, passed=3',
-        'b.diff  no       -       not graded                  git apply exited 1',
+        'b.diff  no       -       not graded                  git apply exited 1: the patch '
+        'does not fit the code in the image',
         'c.diff  -        -       no verdict (unknown_error)  E2B could not be reached',
     ]
     deleted = lines[12].removeprefix('Deleted sandboxes: ').split(', ')

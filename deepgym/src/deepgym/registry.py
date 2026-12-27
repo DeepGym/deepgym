@@ -749,6 +749,24 @@ def read_task_prompt(env_dir: Path, metadata: dict | None = None) -> str:
     return task
 
 
+def harbor_tasks_in(folder: Path, *, by_name: bool = True) -> str:
+    """How to use the Harbor tasks in *folder*, for a person who named the folder of them all and
+    not one of them; empty if there are none. *by_name*: where a registered name can be given."""
+    names = sorted(toml.parent.name for toml in folder.glob('*/task.toml'))
+    if not names:
+        return ''
+    first = shlex.quote(str(folder / names[0]))
+    if len(names) == 1:
+        return f'. It holds a Harbor task: {first}'
+    one = f'. It holds {len(names)} Harbor tasks: name one, such as {first}'
+    if not by_name:
+        return one
+    return (
+        f'{one}, or give them a name with deepgym harbor import {shlex.quote(str(folder))} '
+        f'--register NAME, and use NAME, or NAME/{names[0]} for one'
+    )
+
+
 def _load_env_from_dir(
     env_dir: Path, metadata: dict | None = None, variant: int = 0
 ) -> Environment | MultiTurnEnvironment:
@@ -782,7 +800,7 @@ def _load_env_from_dir(
     metadata_path = env_dir / 'metadata.json'
 
     if not task_path.exists():
-        raise ValueError(f'task.md not found in {env_dir}')
+        raise ValueError(f'task.md not found in {env_dir}{harbor_tasks_in(env_dir)}')
     test_patch_path = env_dir / 'test_patch.diff'
     if test_patch_path.exists():
         return _load_repo_patch_env(env_dir, test_patch_path, metadata)

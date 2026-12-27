@@ -136,7 +136,13 @@ def test_up_to_concurrency_sandboxes_are_open_at_once(
 @pytest.mark.parametrize(
     ('code', 'reason'),
     [
-        (1, 'git apply exited 1'),
+        (1, 'git apply exited 1: the patch does not fit the code in the image'),
+        (
+            128,
+            "git apply exited 128, most likely as git can't read the patch: a wrong line count, or "
+            'no newline at its end',
+        ),
+        (2, 'git apply exited 2'),
         (127, 'git apply exited 127: the image has no git'),
         (
             _SKIPPED,

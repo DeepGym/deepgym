@@ -1028,7 +1028,7 @@ def _cmd_check(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
     from deepgym.factory.check import check_env, lint_env
     from deepgym.qa.report import format_checks, overall
-    from deepgym.registry import set_entries
+    from deepgym.registry import harbor_tasks_in, set_entries
     from deepgym.verifier_lint import ADVISORY_NOTE
 
     if os.environ.get('DEEPGYM_BUILD_CHANNEL'):
@@ -1044,6 +1044,8 @@ def _cmd_check(args: argparse.Namespace) -> None:
     elif not any((path / name).exists() for name in ('task.md', 'task.toml')):
         if set_entries(args.path):
             _env_target(args.path)  # no gym, but the name of a set: an error, as in qa and run
+        if tasks := harbor_tasks_in(path):
+            raise ValueError(f'{path} is no gym{tasks}')
     if args.mode == 'e2b' and (path / 'task.toml').is_file():
         from deepgym.harbor import check_cli
 

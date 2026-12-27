@@ -174,6 +174,13 @@ def _not_applied(patch: str, exit_code: int | None) -> PatchGrade:
         reason = f'git apply exited {exit_code}: the image has no git'
     elif exit_code == _SKIPPED:
         reason = 'git apply skipped a file outside the work directory, a folder in a git repository'
+    elif exit_code == 1:
+        reason = 'git apply exited 1: the patch does not fit the code in the image'
+    elif exit_code == 128:
+        reason = (
+            "git apply exited 128, most likely as git can't read the patch: a wrong line count, or "
+            'no newline at its end'
+        )
     else:
         reason = f'git apply exited {exit_code}'
     return _not_graded(patch, False, reason)

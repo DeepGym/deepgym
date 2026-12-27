@@ -10,6 +10,7 @@ from pathlib import Path
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.harbor.grade_gym import Cleanup, GradeGym
 from deepgym.harbor.patch_grade import PatchGrade, grade_patches
+from deepgym.registry import harbor_tasks_in
 
 _APPLIED = {True: 'yes', False: 'no', None: '-'}
 
@@ -22,6 +23,9 @@ def run(args: argparse.Namespace) -> None:
     if args.concurrency < 1:
         print('Error: --concurrency must be >= 1', file=sys.stderr)
         sys.exit(1)
+    if '' in (args.reference, *args.patch):  # a shell variable that is not set
+        print('Error: the name of a patch file is empty', file=sys.stderr)
+        sys.exit(2)
     if not args.patch and not args.reference:
         print('Error: give a --patch, or the right one as --reference', file=sys.stderr)
         sys.exit(2)
@@ -29,6 +33,8 @@ def run(args: argparse.Namespace) -> None:
     diffs = [(name, Path(name).read_bytes()) for name in (*right, *args.patch)]
     reference = diffs.pop(0) if right else None
     folder = Path(args.task)
+    if not (folder / 'task.toml').is_file() and (tasks := harbor_tasks_in(folder, by_name=False)):
+        raise ValueError(f'{folder} is no Harbor task{tasks}')
     env = HarborEnvironment.from_dir(folder)
     notices = sys.stderr if args.json else sys.stdout  # --json keeps stdout pure JSON
     print(f'Using the folder {folder.resolve()}', file=notices)
@@ -52,12 +58,11 @@ def _stopped(first: PatchGrade) -> str | None:
     if first.verdict == 'no verdict':
         why = 'got no verdict, so nothing shows whether the tests work. Run the command again'
     elif first.verdict == 'not graded':
-        why = 'did not apply. Make it again from the code in the image'
+        why = f'was not applied: {first.reason}'
     else:
-        why = (
-            'did not score 1, so the tests or the reference is broken. What the tests printed for '
-            'it stands above'
-        )
+        why = 'did not score 1, so the tests or the reference is broken'
+        if first.stderr.strip():
+            why += '. What the tests printed for it stands above'
     return f'\nThe reference {why}. No other patch is graded before it scores 1.\n'
 
 

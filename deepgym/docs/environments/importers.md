@@ -219,7 +219,7 @@ FOLDER is the one that holds the tasks, and TASK the folder of one task:
 | see whether tasks can be read, and their settings | `deepgym harbor import FOLDER` |
 | use a folder of tasks by name | `deepgym harbor import FOLDER --register NAME` |
 | see whether a task works: `solve.sh` scores 1, no change scores 0 | `deepgym check TASK --mode e2b` |
-| check a task for training, with a wrong script of yours in `validation/canaries/` | `deepgym qa TASK --mode e2b`, and to approve it the same with `--approve --by "YOUR NAME"` |
+| check a task for training, with a wrong script of yours in `controls/must_zero/` | `deepgym qa TASK --mode e2b`, and to approve it the same with `--approve --by "YOUR NAME"` |
 | score one script as the agent's answer | `deepgym run TASK --solution script.sh --mode e2b` |
 | grade patches on one build of the image | `deepgym harbor grade TASK --patch fix.diff` |
 | measure how often an agent solves it | `deepgym screen TASK --agent claude-code --model MODEL --mode e2b --host-relay` |
@@ -230,13 +230,14 @@ After `--register`, `check`, `qa` and `screen` take NAME for all tasks of the fo
 
 Without a wrong script, `deepgym qa` stays inconclusive. It also does if the tests give
 that script the same result as no change at all, as tests that write only 0 or 1 do.
+[Have a Harbor task pass QA](#have-a-harbor-task-pass-qa) has an example of both.
 
 For an OpenAI model use `--agent codex`. Without `--agent`, the model writes one script
 from `instruction.md` alone and never sees the machine.
 
-The first command above lists and parses five tasks of a dataset on the Hub. Remote
-datasets are shallow-cloned once into `~/.deepgym/benchmarks/harbor/`, one folder per
-URL, and reused only while git confirms the folder is a clone of that URL.
+`--limit 5` above lists and parses five tasks of a dataset on the Hub. Remote datasets
+are shallow-cloned once into `~/.deepgym/benchmarks/harbor/`, one folder per URL, and
+reused only while git confirms the folder is a clone of that URL.
 Each task is an environment whose model output is a bash script:
 
 ```python

@@ -158,7 +158,7 @@ def _rows(out: str) -> list[str]:
     [
         (FIX, 'reward.txt\n0.9\n', 'scored', 'did not score 1, so the tests or the reference is'),
         (FIX, 'none\n', 'wrote no reward', 'did not score 1, so the tests or the reference is'),
-        (STALE, 'reward.txt\n1\n', 'not graded', 'did not apply. Make it again from the code'),
+        (STALE, 'reward.txt\n1\n', 'not graded', 'was not applied: git apply exited 1: the patch'),
         (FIX, None, 'no verdict (', 'got no verdict, so nothing shows whether the tests work. Run'),
     ],
     ids=['below 1', 'no reward', 'does not apply', 'no verdict'],
@@ -197,6 +197,46 @@ def test_a_reference_without_full_marks_ends_the_command_and_says_why(
     ]
     assert f'The reference {said}' in out and ('is broken' in out) is ('or the' in said)
     assert len(e2b.boxes) <= 2
+
+
+@pytest.mark.parametrize('printed', ['no such test\n', '\n'], ids=['something', 'nothing'])
+def test_it_points_to_what_the_tests_printed_only_if_they_did(
+    e2b: E2B,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    printed: str,
+) -> None:
+    e2b.answers = ((READ_REWARD, 'none\n'), (RUN_TESTS, printed))
+    (tmp_path / 'fix.diff').write_bytes(FIX)
+    assert grade_command(monkeypatch, tmp_path, options='--reference fix.diff') == 1
+    out = capsys.readouterr().out
+    assert ('What the tests printed for it stands above' in out) is bool(printed.strip())
+    assert 'so the tests or the reference is broken' in out
+
+
+def test_an_image_without_git_is_named_and_no_advice_on_the_patch(
+    e2b: E2B, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    e2b.exits = {FIX: 127}
+    (tmp_path / 'fix.diff').write_bytes(FIX)
+    assert grade_command(monkeypatch, tmp_path, options='--reference fix.diff') == 1
+    said = 'The reference was not applied: git apply exited 127: the image has no git. No other'
+    assert said in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('empty', ['--reference=', '--patch='])
+def test_an_empty_name_is_an_error(
+    e2b: E2B,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    empty: str,
+) -> None:
+    """As `--reference "$FIX"` gives it when that variable is not set."""
+    assert grade_command(monkeypatch, tmp_path, OTHER, options=empty) == 2
+    assert capsys.readouterr().err == 'Error: the name of a patch file is empty\n'
+    assert not e2b.boxes
 
 
 def test_a_reference_alone_can_fail_the_command(

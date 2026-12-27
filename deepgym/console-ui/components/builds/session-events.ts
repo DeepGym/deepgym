@@ -14,7 +14,9 @@ import type { RawEvent } from './types';
  * The stream's own bookkeeping is not read into them; the session trace keeps every event whole.
  * That is: session, message and call ids, the tokens of each message, Claude Code's running
  * estimate of the tokens spent thinking (`thinking_tokens` events), its notices that it redraws
- * its own screen (`ui_invalidate` events), why it refused a call beyond what it told the agent
+ * its own screen (`ui_invalidate` events), that a command starts, still runs, goes to the background
+ * or has ended (`tool_progress` and the events on tasks), unless it failed in the background, a usage
+ * limit that is not reached (`rate_limit_event`), why it refused a call beyond what it told the agent
  * (`permission_denied` events), the parent id on a subagent's events, the items in which
  * Codex names a call and nothing else (`tool_call`, `sub_agent_activity`), its calls about a helper
  * agent after the one that starts it, the copy of a tool's answer that Claude Code sends as fields

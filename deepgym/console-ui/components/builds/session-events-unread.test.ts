@@ -2,7 +2,7 @@
 
 import { expect, test } from 'bun:test';
 import type { JsonValue } from '@/lib/types';
-import { assistant, item } from './samples/events';
+import { assistant, called, item, returned } from './samples/events';
 import { sessionEvents } from './session-events';
 import type { RawEvent } from './types';
 
@@ -33,6 +33,56 @@ test('an event the page does not know stays visible, and a line that was not JSO
     { kind: 'raw', value: redacted },
     { kind: 'message', text: 'Still here.' },
   ]);
+});
+
+test('what Claude Code tells of its own work gets no row, but a usage limit that is near does', () => {
+  // As Claude Code 2.1.358 sends them, cut to the fields that say what they are.
+  const limit = (status: string) => ({
+    type: 'rate_limit_event',
+    rate_limit_info: { status, rateLimitType: 'seven_day' },
+  });
+  const near = limit('allowed_warning');
+
+  expect(
+    sessionEvents([
+      limit('allowed'),
+      { type: 'system', subtype: 'task_started', task_id: 'b1', tool_use_id: 't1' },
+      { type: 'tool_progress', tool_use_id: 't1', elapsed_time_seconds: 30 },
+      { type: 'system', subtype: 'task_updated', task_id: 'b1', patch: { is_backgrounded: true } },
+      { type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b1' }] },
+      near,
+    ]),
+  ).toEqual([{ kind: 'raw', value: near }]);
+});
+
+test('a command that fails in the background is told, as its row was closed before its end', () => {
+  const ended = (id: string, status: string, summary: string | null = `${id} was stopped`): RawEvent => ({
+    type: 'system',
+    subtype: 'task_notification',
+    tool_use_id: id,
+    status,
+    summary,
+  });
+  const rows = sessionEvents([
+    called('t1', 'Bash', { command: 'pytest' }),
+    ended('t1', 'failed'), // In the foreground its end comes before its answer, which says it.
+    returned('t1', '1 failed', true),
+    called('t2', 'Bash', { command: 'make' }),
+    ended('t2', 'completed'),
+    returned('t2', 'built'),
+    called('t3', 'Bash', { command: 'sleep 1' }),
+    returned('t3', 'moved to the background'),
+    ended('t3', 'completed'),
+    called('t4', 'Bash', { command: 'sleep 9' }),
+    returned('t4', 'moved to the background'),
+    ended('t4', 'failed'),
+  ]);
+
+  expect(rows.map((row) => row.kind)).toEqual(['command', 'command', 'command', 'command', 'notice']);
+  expect(rows.at(-1)).toEqual({ kind: 'notice', text: 't4 was stopped' });
+
+  const wordless = ended('t5', 'failed', null);
+  expect(sessionEvents([wordless])).toEqual([{ kind: 'raw', value: wordless }]);
 });
 
 test('an item the page does not know is one row, in its newest state', () => {

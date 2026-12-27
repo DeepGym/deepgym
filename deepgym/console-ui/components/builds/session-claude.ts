@@ -153,14 +153,37 @@ function readResult(event: Fields, rows: SessionEvent[]): boolean {
   return true;
 }
 
+/**
+ * What Claude Code tells of its own work, by the subtype of a `system` event: a running estimate of
+ * the tokens spent thinking, sent many times a turn, a redraw of its screen, and that a command, which
+ * has a row of its own, starts or goes to the background.
+ */
+const BOOKKEEPING: ReadonlySet<unknown> = new Set([
+  'thinking_tokens',
+  'ui_invalidate',
+  'task_started',
+  'task_updated',
+  'background_tasks_changed',
+]);
+
+/**
+ * How a command ended. Its own row says so, unless it went to the background: then its answer came
+ * before its end, and one that did not complete is told here.
+ */
+function readEnding(event: Fields, { rows, open }: Session): boolean {
+  if (event.status === 'completed' || open.has(text(event.tool_use_id) ?? '')) return true;
+  const summary = text(event.summary);
+  if (summary !== null) rows.push({ kind: 'notice', text: summary });
+  return summary !== null;
+}
+
 /** Add the rows of one Claude Code event; false when it is not one in a shape this page knows. */
 export function readClaudeEvent(event: Fields, session: Session): boolean {
   const blocks = list(fields(event.message)?.content) ?? [];
   switch (event.type) {
     case 'system':
-      // A running estimate of the tokens spent thinking is bookkeeping, sent many times a turn,
-      // and so is a notice that Claude Code redraws its own screen.
-      if (event.subtype === 'thinking_tokens' || event.subtype === 'ui_invalidate') return true;
+      if (BOOKKEEPING.has(event.subtype)) return true;
+      if (event.subtype === 'task_notification') return readEnding(event, session);
       if (event.subtype === 'permission_denied') return readRefusal(event, session);
       if (event.subtype !== 'init') return false;
       session.rows.push({ kind: 'start', model: text(event.model) });
@@ -174,6 +197,10 @@ export function readClaudeEvent(event: Fields, session: Session): boolean {
       return blocks.length > 0;
     case 'result':
       return readResult(event, session.rows);
+    case 'tool_progress': // A long command still runs.
+      return true;
+    case 'rate_limit_event': // One that is reached, or near, stays visible.
+      return fields(event.rate_limit_info)?.status === 'allowed';
     default:
       return false;
   }

@@ -83,6 +83,7 @@ from deepgym.models import (
 )
 from deepgym.process_groups import Held, kill_group
 from deepgym.sandbox import (
+    FAILED_AFTER_READING,
     ExecutionResult,
     _extract_json_line,
     _judged_zero,
@@ -2640,7 +2641,7 @@ def _failed_after_reading(
     exc: BaseException, elapsed_ms: float, sandbox_id: str, stderr: str
 ) -> RunResult:
     """Return the judged 0 of a verifier that failed after reading the agent's output."""
-    details = f"The verifier failed after reading the agent's output: {exc}"
+    details = f'{FAILED_AFTER_READING}: {exc}'
     verdict = _judged_zero(details, 'solution_error').verifier_result
     return build_run_result(verdict, elapsed_ms, sandbox_id, stderr=stderr, exit_code=1)
 

@@ -11,6 +11,7 @@ or detected by parsing the source (never by text search):
   Its return value is normalized; ``from __future__`` imports are hoisted.
 
 Normalized output: one JSON object on stdout; exit 0 passed, 1 failed, 2 verifier error.
+A number passed from 0.5 on, a dict without ``passed`` with full marks only.
 A return value that isn't a float, bool or dict, or a dict whose ``passed`` or
 ``truncated`` isn't a real bool, is a verifier error, or the solution's judged 0
 (``solution_error``) once its output is in play. In every shape, an uncaught exception
@@ -89,6 +90,11 @@ _REPORT = textwrap.dedent('''\
                 for key in ("reward_components", "metrics", "seed", "cases", "error_type"):
                     if key in result:
                         output[key] = result[key]
+                if "passed" not in result:
+                    # Less than full marks may be for a part of the work. The mark is for
+                    # `deepgym check` and compare.
+                    output["passed"] = output["score"] >= 1 - 1e-6
+                    output["metrics"] = {**(output.get("metrics") or {}), "passed_from": "score"}
             else:
                 raise TypeError(
                     f"the verifier returned {type(result).__name__}; "

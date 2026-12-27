@@ -126,11 +126,12 @@ with `\r\n`. So a fix that only changes line ends can't be graded.
 `deepgym check ENV` takes a folder, or the name of a registered environment if there is no
 such folder. It validates the files, the metadata schema and that the verifier parses. Then it
 runs the reference twice and an empty and a stub solution once, and
-checks the output: protocol JSON, a `cases` list on the reference run and a reason on
-every failed case. It also checks that the verifier ran the reference, that no copy of the
-solution lies where an answer runs, and for a `reference_solution.diff` that a diff that changes
-nothing earns nothing (see [the QA gate](qa-gate.md)). It exits 0, 1 if a check failed, or 2 if
-one is inconclusive
+checks the output: protocol JSON, a `cases` list on the reference run, `passed` in a dict
+that the verifier returns and true for a reference with full marks, and a reason on every
+failed case. It also checks that the verifier ran the reference, that no copy of the solution
+lies where an answer runs, and for a `reference_solution.diff` that a diff that changes nothing
+earns nothing (see [the QA gate](qa-gate.md)). It exits 0, 1 if a check failed, or 2 if one is
+inconclusive
 (say, the verifier crashed on the empty solution, or the sandbox could not start). A
 verifier that raises on every run fails. `--mode` picks where it runs, as for `qa`.
 

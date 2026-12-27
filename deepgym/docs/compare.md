@@ -83,6 +83,12 @@ for task in report.tasks:
   `changed`, and one with more than one hash on a side is `ambiguous`. None of these
   counts in the flips, the rates or the test. An attempt without a hash is no change, but
   its compared task is listed in `unverified`.
+- A verifier that returns a dict without `passed` failed every answer up to DeepGym 0.8.21.
+  Now an answer with full marks counts as passed. Verdicts recorded before stay as they are.
+  So a task is `changed` too if an attempt from before failed with full marks and another is
+  from a later DeepGym: its solve rates could show a gain that isn't there, or hide a loss.
+  Compare its `a.mean_score` with its `b.mean_score`: the scores were right all along. If you
+  build an `Attempt` yourself from a result of 0.8.21 or before, set `by_old_rule=True`.
 - The environment hash counts files by content, not path: a verifier read from a file by
   its source, and a Harbor task by its tests, its solution and, when it builds its image,
   its `environment/` folder: every entry's path, type and mode (all but owner and group write), each file's content, each

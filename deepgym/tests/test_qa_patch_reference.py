@@ -176,7 +176,8 @@ def test_direct_fixed_script_and_reverted_mutant_use_their_observed_exit(local_d
             "    script = Path(work, 'check.py')\n"
             "    script.write_text(files['check.py'])\n"
             '    code = run_solution(str(script), cwd=work).returncode\n'
-            "return {'score': float(code == 0), 'metrics': {'tests_exit_code': code}}\n"
+            'metrics = {"tests_exit_code": code}\n'
+            "return {'score': float(code == 0), 'passed': code == 0, 'metrics': metrics}\n"
         ),
     )
     target = patch_targets(env, fix, target='check.py')

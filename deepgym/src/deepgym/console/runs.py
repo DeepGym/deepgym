@@ -185,7 +185,8 @@ def _finished_group(runs: RunStore, group_id: str) -> list[Attempt]:
             detail=f'Run group {group_id} has {busy} runs queued or running; '
             'compare it once they finish',
         )
-    return [run_attempt(run) for run in group]
+    whole = [runs.get(run.id) for run in group]  # a listed run comes without its result
+    return [run_attempt(run) for run in whole if run is not None]
 
 
 def run_attempt(run: RunSummary) -> Attempt:
@@ -197,6 +198,8 @@ def run_attempt(run: RunSummary) -> Attempt:
     The fingerprint is the environment hash, None for runs stored before it was kept.
     """
     judged = run.status == 'completed' and run.score is not None
+    result = run.result if isinstance(run, RunDetail) else None
+    from_score = bool(result and result.passed_from_score)
     return Attempt(
         key=run.environment,
         score=run.score or 0.0,
@@ -204,6 +207,8 @@ def run_attempt(run: RunSummary) -> Attempt:
         solved=judged and run.passed is True,
         error_type=run.error_type or (None if judged else run.status),
         fingerprint=run.environment_sha256,
+        # A stored run does not say which DeepGym made it. This can only be a later one.
+        by_old_rule=not from_score,
     )
 
 

@@ -251,7 +251,8 @@ class TestSuspiciousSuccess:
         [
             (_result(score=0.0), 'The verifier passed the episode with a score of 0.'),
             (_result(passed=False, exit_code=1),
-             'The verifier failed the episode with full marks.'),
+             'The verifier failed the episode with full marks. If it returns no `passed`, '
+             'DeepGym up to 0.8.21 recorded every answer as failed.'),
             (_result(score=0.5, passed=False, exit_code=1, error_type='sandbox_error'),
              'Scored 0.50 with no verdict, so that score means nothing.'),
         ],

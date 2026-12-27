@@ -509,6 +509,12 @@ class RunResult(_GradingRun, BaseModel):
         """
         return is_verdict(self.exit_code, self.error_type)
 
+    @property
+    def passed_from_score(self) -> bool:
+        """Whether the verifier returned a dict without ``passed``, so that DeepGym took it from
+        the score (see :mod:`deepgym.verifier_template`)."""
+        return (self.metrics or {}).get('passed_from') == 'score'
+
 
 class Observation(BaseModel):
     """Represent what the agent sees at each step."""

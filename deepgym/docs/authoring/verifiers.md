@@ -119,11 +119,16 @@ Detected by parsing, or set explicitly with `verifier_mode`:
 - `verify_function`: defines `verify(solution_path, test_cases_path=None)`.
 - `body` (the example above): the body of that function.
 
-Return a float, bool or dict; the wrapper turns it into the protocol. Any other return
-value, a `passed` or `truncated` that isn't a real bool (wrap numpy bools in `bool()`), or
-a NaN, infinite or out-of-range score is never reward: it is a verifier error (exit 2), or
-a judged 0 (`solution_error`) once the solution's output is in play. `from __future__`
-imports are fine in any mode.
+Return a float, bool or dict; the wrapper turns it into the protocol. Say in a dict
+whether the answer passed, as in `return {'score': score, 'passed': score > 0.999999}`:
+added-up weights such as 0.7, 0.2 and 0.1 can give a little less than 1. A dict without
+`passed` counts as passed with full marks only, but a float from 0.5 on. `deepgym check`
+fails both: such a dict lacks `passed`, and a float brings no `cases`.
+
+Any other return value, a `passed` or `truncated` that isn't a real bool (wrap numpy bools
+in `bool()`), or a NaN, infinite or out-of-range score is never reward: it is a verifier
+error (exit 2), or a judged 0 (`solution_error`) once the solution's output is in play.
+`from __future__` imports are fine in any mode.
 
 Shared helper code goes in `support_files` (name to content). These files sit next to the
 verifier, are importable by it, and are hidden from the solution. In a registry env, list
@@ -155,8 +160,9 @@ Verifiers print JSON to stdout:
 }
 ```
 
-- `score` is in [0, 1]. Optional fields: `reward_components` (shaped rewards such as
-  `{"correctness": 0.8}`), `metrics`, `truncated` and `error_type`.
+- `score` is in [0, 1], and `passed` is true or false. A script has to print both. Optional
+  fields: `reward_components` (shaped rewards such as `{"correctness": 0.8}`), `metrics`,
+  `truncated` and `error_type`.
 - `cases` tells you which tests passed and failed, so your training loop gets a denser
   signal than 0 or 1. A failed case without an explicit `score` counts 0.
 - Exit codes back the result: 0 passed, 1 failed (it keeps its partial score but can't

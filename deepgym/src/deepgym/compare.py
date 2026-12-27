@@ -8,15 +8,16 @@ test of whether B solves more or less than A.
 
 An attempt without a verdict is counted per side by ``error_type`` and left out of every
 rate, never counted as a fail, as in the reward contract. A task whose attempts on one side
-all lack a verdict is uncomparable; one whose environment hash differs between the sides is
-changed, and one with several hashes on a side is ambiguous. None of them enters a flip
-count, a pass rate or the test.
+all lack a verdict is uncomparable; one whose environment hash differs between the sides, or
+whose passes were counted by two rules, is changed, and one with several hashes on a side is
+ambiguous. None of them enters a flip count, a pass rate or the test.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import re
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
@@ -24,6 +25,7 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from deepgym.models import SCORE_TOLERANCE
 from deepgym.passk import (
     PassKSummary,
     default_ks,
@@ -65,6 +67,10 @@ class Attempt(BaseModel):
 
     fingerprint: str | None = None
     """Hash of the environment definition the attempt ran against; None when unknown."""
+
+    by_old_rule: bool = False
+    """Whether DeepGym up to 0.8.21 recorded it, or can have: it failed every answer whose verifier
+    returned no ``passed``, whatever the score."""
 
     @model_validator(mode='after')
     def check_solved(self) -> Attempt:
@@ -181,7 +187,8 @@ class CompareReport(BaseModel):
     """On both sides, but every attempt on one side (or both) lacks a verdict."""
 
     changed: tuple[str, ...]
-    """On both sides, but A's environment hash differs from B's."""
+    """On both sides, but A's environment hash differs from B's, or DeepGym up to 0.8.21 failed an
+    attempt with full marks and a later one recorded another."""
 
     ambiguous: tuple[str, ...]
     """On both sides, but one side's attempts ran against more than one environment hash."""
@@ -287,6 +294,7 @@ def attempts_from_traces(traces: Sequence[Trace]) -> list[Attempt]:
 def _trace_attempt(trace: Trace) -> Attempt:
     env = trace.provenance.env
     result = trace.result
+    from_score = result is not None and result.passed_from_score
     return Attempt(
         key=_trace_key(env),
         score=0.0 if result is None else result.score,
@@ -294,7 +302,15 @@ def _trace_attempt(trace: Trace) -> Attempt:
         solved=result is not None and trace.has_verdict and result.passed,
         error_type='incomplete' if result is None else result.error_type,
         fingerprint=env.environment_sha256,
+        by_old_rule=not from_score and _by_old_rule(trace.provenance.deepgym_version),
     )
+
+
+def _by_old_rule(version: str) -> bool:
+    """Whether DeepGym *version* failed every answer whose verifier returned no ``passed``, or can
+    have: a version that cannot be read may be one of those."""
+    numbers = re.match(r'(\d+)\.(\d+)\.(\d+)', version)
+    return numbers is None or tuple(map(int, numbers.groups())) <= (0, 8, 21)
 
 
 def _trace_key(env: EnvFingerprint) -> str:
@@ -362,11 +378,22 @@ def _shared_status(
     hashes_a, hashes_b = ({attempt.fingerprint for attempt in each} - {None} for each in (a, b))
     if len(hashes_a) > 1 or len(hashes_b) > 1:
         return 'ambiguous'
-    if hashes_a and hashes_b and hashes_a != hashes_b:
+    if hashes_a and hashes_b and hashes_a != hashes_b or _by_two_rules((*a, *b)):
         return 'changed'
     if not (side_a.attempts and side_b.attempts):
         return 'uncomparable'
     return 'compared'
+
+
+def _by_two_rules(attempts: Sequence[Attempt]) -> bool:
+    """Whether one of *attempts* failed with full marks by the old rule and a later DeepGym recorded
+    another: the first may have been right, and its verifier only did not say so. Compared, it
+    would show a gain that is none, or hide a loss."""
+    judged = [each for each in attempts if each.has_verdict]
+    return not all(each.by_old_rule for each in judged) and any(
+        each.by_old_rule and not each.solved and each.score >= 1 - SCORE_TOLERANCE
+        for each in judged
+    )
 
 
 def _minus(x: float | None, y: float | None) -> float | None:

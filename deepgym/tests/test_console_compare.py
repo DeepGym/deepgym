@@ -129,6 +129,18 @@ def test_compare_flags_a_changed_environment(tmp_path: Path) -> None:
     )  # fmt: skip
 
 
+def test_compare_flags_passes_counted_by_two_rules(tmp_path: Path) -> None:
+    """The verifier returns no ``passed``: it failed every answer once, now the score decides."""
+    store = RunStore(tmp_path / 'console.db')
+    before = _group(store, [('mine/fizzbuzz', _result(1.0, passed=False, exit_code=1))])
+    now = _group(store, [('mine/fizzbuzz', _result(1.0, metrics={'passed_from': 'score'}))])
+    client = make_client(tmp_path)
+
+    report = client.get(f'/api/runs/compare?a={before}&b={now}').json()
+    assert (report['changed'], report['compared']) == (['mine/fizzbuzz'], 0)
+    assert client.get(f'/api/runs/compare?a={now}&b={now}').json()['compared'] == 1
+
+
 def test_compare_needs_two_known_groups(tmp_path: Path) -> None:
     group = _group(RunStore(tmp_path / 'console.db'), [('mine/fizzbuzz', 1.0)])
     client = make_client(tmp_path)

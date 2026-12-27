@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from deepgym.models import Environment, RunResult
+from deepgym.qa.checks import solved
 from deepgym.qa.evidence import as_evidence, error_names, verifier_broke, why_unproven
 from deepgym.qa.report import QACheck
+from deepgym.sandbox import FAILED_AFTER_READING, NO_VALID_VERDICT
 
 _PROTOCOL_ERRORS = frozenset({'verifier_error', 'invalid_score'})
 """error_type values meaning the verifier's output broke the protocol."""
+_NOT_READ = re.compile(f'(?:{NO_VALID_VERDICT}|{FAILED_AFTER_READING}): ')
+"""And how a judged 0 says it."""
 
 
 def answer_protocol_check(
@@ -27,16 +32,19 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
     """Check the verifier's output: valid protocol, per-case results, reasons on failures.
 
     *results* starts with a reference run. Every run must parse as protocol JSON
-    with a matching exit code, the reference run must report its cases, and every
-    failed case must say why (``error`` or ``actual_summary``). A verifier that breaks by
-    itself on every run fails. Any other run without a verdict shows nothing of this, so
-    unless another run breaks a rule the check is inconclusive.
+    with a matching exit code, the reference run must report its cases, a verifier that
+    returns a dict must say in it whether the answer passed, and that a reference with full
+    marks did, and every failed case must say why (``error`` or ``actual_summary``). A
+    verifier that breaks by itself on every run fails. Any other run without a verdict shows
+    nothing of this, so unless another run breaks a rule the check is inconclusive.
     """
     reference, *others = results
     results = [as_evidence(reference, must_pass=True), *map(as_evidence, others)]
-    broken = [result for result in results if result.error_type in _PROTOCOL_ERRORS]
+    broken = [result.output for result in results if result.error_type in _PROTOCOL_ERRORS]
+    if said := _NOT_READ.match(results[0].output):  # and the reference is no reason for it
+        broken.insert(0, results[0].output[said.end() :])
     if broken:
-        details = f'verifier output breaks the protocol: {broken[0].output.strip()}'
+        details = f'verifier output breaks the protocol: {broken[0].strip()}'
         return QACheck(name='protocol', status='fail', details=details)
     if all(map(verifier_broke, results)):
         first = results[0]
@@ -46,6 +54,18 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
         details = (
             "the reference run reports no per-case results; return a 'cases' list "
             '(id, passed, error) so every failure says why'
+        )
+        return QACheck(name='protocol', status='fail', details=details)
+    if results[0].passed_from_score:
+        details = (
+            "the verifier returns no 'passed', so only an answer with full marks counts as solved; "
+            "say it in the dict, as in {'score': score, 'passed': score > 0.999999}"
+        )
+        return QACheck(name='protocol', status='fail', details=details)
+    if solved(results[0]) and not results[0].passed:
+        details = (
+            f'the reference scores {results[0].score}, but the verifier does not say that it '
+            'passed; full marks are a score > 0.999999'
         )
         return QACheck(name='protocol', status='fail', details=details)
     # Keyed by id, so a case that several runs failed without a reason is named once.

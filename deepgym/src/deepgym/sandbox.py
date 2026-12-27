@@ -47,6 +47,11 @@ logger = logging.getLogger(__name__)
 
 _ENV_KEY_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
+NO_VALID_VERDICT = 'The judge gave no valid verdict after the solution ran'
+"""What the details of a judged 0 begin with if the verifier's output could not be read."""
+FAILED_AFTER_READING = "The verifier failed after reading the agent's output"
+"""The same after a session."""
+
 
 def _validate_env_vars(env_vars: dict[str, str] | None) -> None:
     """Validate environment variable keys are safe shell identifiers.
@@ -274,7 +279,7 @@ def judge_verdict(
     except VerifierError as exc:  # an InvalidScoreError too
         if not consulted:
             raise
-        details = f'The judge gave no valid verdict after the solution ran: {exc}'
+        details = f'{NO_VALID_VERDICT}: {exc}'
         return _judged_zero(details, 'solution_error')
     verdict._execution_nonce = consulted_mark
     return ExecutionResult(verdict, stderr=stderr, exit_code=exit_code)
@@ -421,6 +426,12 @@ def parse_verifier_output(stdout: str, context: str = '') -> VerifierResult:
         raise InvalidScoreError(data.get('details') or 'Verifier returned an invalid score')
     if 'score' in data:
         data['score'] = checked_score(data['score'])
+    if missing := [f'"{name}"' for name in ('score', 'passed') if name not in data]:
+        found = f'only {", ".join(data)}' if data else 'it is empty'
+        raise VerifierError(
+            f'Verifier JSON has no {" and no ".join(missing)}, {found}; print "score" and '
+            '"passed", with "passed" true only if the answer solves the task'
+        )
     try:
         return VerifierResult.model_validate(data)
     except ValueError as exc:

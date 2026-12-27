@@ -208,7 +208,10 @@ def suspicious_success(trace: Trace) -> list[TraceFinding]:
         message = 'The verifier passed the episode with a score of 0.'
         return [_finding('suspicious_success', 'medium', None, message, output)]
     if not result.passed and result.score >= 1 - SCORE_TOLERANCE:
-        message = 'The verifier failed the episode with full marks.'
+        message = (
+            'The verifier failed the episode with full marks. If it returns no `passed`, '
+            'DeepGym up to 0.8.21 recorded every answer as failed.'
+        )
         return [_finding('suspicious_success', 'medium', None, message, output)]
     if not result.passed:
         return []

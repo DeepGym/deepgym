@@ -427,7 +427,7 @@ class HarborTask(BaseModel):
                 )
             resources = config.environment.resources()
             task = cls(
-                name=path.name,
+                name=Path(os.path.abspath(path)).name,  # the folder may be given as `.`
                 path=path,
                 instruction=_LEADING_COMMENTS.sub('', instruction),
                 docker_image=config.environment.docker_image,

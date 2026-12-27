@@ -139,3 +139,22 @@ def test_legacy_memory_and_fractional_cores(tmp_path: Path, memory: str, mb: int
 def test_refuse_invalid_resource_requests(tmp_path: Path, config: str) -> None:
     with pytest.raises(ValueError, match='Invalid Harbor task'):
         HarborTask.from_dir(task_folder(tmp_path, '[environment]\n' + config))
+
+
+@pytest.mark.parametrize(
+    ('at', 'given', 'name'),
+    [
+        ('shop', '.', 'shop'),
+        ('shop/tests', '..', 'shop'),
+        ('.', 'shop', 'shop'),
+        ('.', 'mine', 'mine'),
+    ],
+    ids=['from within', 'from below', 'from above', 'by a link'],
+)
+def test_a_task_has_the_name_of_the_folder_that_was_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str, given: str, name: str
+) -> None:
+    task_folder(tmp_path / 'shop', '[environment]\ndocker_image="agent"\n')
+    (tmp_path / 'mine').symlink_to('shop')
+    monkeypatch.chdir(tmp_path / at)
+    assert HarborTask.from_dir(Path(given)).name == name

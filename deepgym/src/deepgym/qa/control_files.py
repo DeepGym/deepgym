@@ -34,6 +34,9 @@ class Control(BaseModel):
     """Who settled what the answer is, when and why, if the file says so."""
     expect: str | None = None
     """Text every run's details or case errors must contain, if the file names one."""
+    input: str = ''
+    """For a patch: the script beside it, with its name, that shows on an input how it differs from
+    the fix."""
 
     @property
     def label(self) -> str:
@@ -75,8 +78,9 @@ def _listed(folder: Path, rel: str) -> list[Path]:
 def read_controls(folder: Path) -> tuple[list[Control], list[str]]:
     """Read the controls in ``folder/controls``, and list whatever else is in there.
 
-    Hidden files (``.DS_Store``) are ignored. Anything else that isn't a file directly in
-    a known control directory is stray: a misnamed folder would otherwise never run.
+    Hidden files (``.DS_Store``) are ignored, and ``typo.py`` beside ``typo.diff`` is the input of
+    that patch. Anything else that isn't a file directly in a known control directory is stray: a
+    misnamed folder would otherwise never run.
 
     Returns:
         The controls, sorted by path, and the stray paths relative to controls/.
@@ -88,22 +92,17 @@ def read_controls(folder: Path) -> tuple[list[Control], list[str]]:
     root = folder / CONTROLS_DIR
     controls: list[Control] = []
     stray: list[str] = []
-    for path in _listed(folder, CONTROLS_DIR):
+    listed = _listed(folder, CONTROLS_DIR)
+    patches = {path.with_suffix('.py'): path for path in listed if path.suffix == '.diff'}
+    inputs = {patches[path]: path for path in listed if path in patches}
+    for path in listed:
         rel = path.relative_to(root)
-        if any(part.startswith('.') for part in rel.parts):
+        if any(part.startswith('.') for part in rel.parts) or path in patches:
             continue
         if rel.parts[0] not in _KINDS or path.is_file() != (len(rel.parts) == 2):
             stray.append(rel.as_posix())
         elif path.is_file():
-            try:
-                text = path.read_text(encoding='utf-8')
-            except (OSError, UnicodeDecodeError) as exc:
-                why = (
-                    'it is not UTF-8 text' if isinstance(exc, UnicodeDecodeError) else exc.strerror
-                )
-                label = f'{CONTROLS_DIR}/{rel.as_posix()}'
-                raise ValueError(f'{label} could not be read: {why}') from exc
-            settled, text = _first_line(text, SETTLED)
+            settled, text = _first_line(_read(path, folder), SETTLED)
             expect, answer = _first_line(text, EXPECT)
             controls.append(
                 Control(
@@ -112,9 +111,24 @@ def read_controls(folder: Path) -> tuple[list[Control], list[str]]:
                     answer=answer,
                     settled=settled or None,
                     expect=expect or None,
+                    input=_read(inputs[path], folder) if path in inputs else '',
                 )
             )
     return controls, stray
+
+
+def _read(path: Path, folder: Path) -> str:
+    """The text of *path*, a file in the environment's *folder*.
+
+    Raises:
+        ValueError: If it can't be read as UTF-8 text.
+    """
+    try:
+        return path.read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError) as exc:
+        why = 'it is not UTF-8 text' if isinstance(exc, UnicodeDecodeError) else exc.strerror
+        label = path.relative_to(folder).as_posix()
+        raise ValueError(f'{label} could not be read: {why}') from exc
 
 
 def _first_line(text: str, prefix: str) -> tuple[str, str]:

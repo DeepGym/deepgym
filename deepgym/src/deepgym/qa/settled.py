@@ -46,8 +46,10 @@ class Settled(BaseModel):
 
 def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: str) -> Path:
     """Make *answer* a control of the environment in *folder*, in the place of any earlier word on
-    it. The person had read *task*, and the answer's input if it has one, beside those that an
-    earlier word names: two people can hand in one answer, each with an input. Return its file.
+    it, with its input beside it if it has one and is not right, so that there is a mistake to show.
+    The person had read *task* and that input, beside those that an earlier word names: two people
+    can hand in one answer, each with an input. The last one goes with the environment. Return the
+    control's file.
 
     Raises:
         ValueError: If *by* or *why* says nothing, a control there cannot be read, or the first line
@@ -63,11 +65,8 @@ def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: st
             'that line out and give the folder again'
         )
     controls = folder / CONTROLS_DIR
-    earlier = {
-        c.label: c.settled
-        for c in read_controls(folder)[0]
-        if c.settled and c.answer == answer.text
-    }
+    held = [c for c in read_controls(folder)[0] if c.settled and c.answer == answer.text]
+    earlier = {c.label: c.settled for c in held}
     file, mark = PurePosixPath(answer.name), f'-{_digest(answer.text)}'
     path = controls / _KIND[word] / f'{file.stem.removesuffix(mark)}{mark}{file.suffix}'
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -80,9 +79,14 @@ def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: st
         seen.append(f'written by {author}')  # Behind the digests, so that no name can pass for one.
     line = f'{SETTLED}{by} on {day} ({", ".join(seen)}): {why}\n'
     write_atomically(path, line + answer.text, mode=0o644)
-    for label in earlier:
-        if controls / label != path:
-            (controls / label).unlink()
+    shown = answer.input or next((c.input for c in held if c.input), '')
+    if shown and word != 'right':  # DeepGym 0.8.22 would take it for a control that has to pass.
+        write_atomically(path.with_suffix('.py'), shown, mode=0o644)
+    for control in held:
+        if (old := controls / control.label) != path:
+            old.unlink()
+            if control.input:
+                old.with_suffix('.py').unlink()
     return path
 
 

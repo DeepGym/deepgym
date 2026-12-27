@@ -405,6 +405,10 @@ why. [`deepgym settle`](#settle-an-answer) writes it. It comes before a `# expec
 removed like it. `deepgym build` refuses a gym with such a line, since an agent can write it as well
 as a person can.
 
+Beside a patch such as `typo.diff`, `typo.py` is no control of its own but
+[its input](#an-input-that-shows-the-mistake): a script that shows how the patch differs from the fix.
+It is there for whoever reads the control. QA does not run it.
+
 A folder without `controls/` gets the check only when shortcut coverage is missing.
 Place each control directly under `must_pass/`, `must_fail/`, `must_zero/` or `open/`.
 A stray path fails the check. Controls stay outside the multi-turn session and
@@ -509,8 +513,9 @@ deepgym settle ./my_gym mine/off_by_one.diff --as wrong --by "Jane Doe" --why "i
   grade it.
 
 The file begins with who settled it, when and why (see [controls](#controls)), so whoever gets the
-environment gets that too. The line also holds a digest of the task as it was, and of each input of
-the answer that was seen. If the task changes, an answer that was settled as right or open is asked
+environment gets that too. If an answer that is wrong or open came with
+[an input](#an-input-that-shows-the-mistake), that lies beside it and goes along. The line also holds a digest of the task as it was, and of each input
+of the answer that was seen. If the task changes, an answer that was settled as right or open is asked
 again, wherever QA runs, since the task may say now what it is. So is one that comes back with
 another input. One that was settled as wrong stays a control: QA fails if the verifier gives it full
 marks. If an answer that you settled as open prints the same on somebody else's input, the question

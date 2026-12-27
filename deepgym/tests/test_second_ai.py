@@ -84,7 +84,7 @@ def test_its_answers_are_graded_and_say_who_wrote_them(
     assert 'Its model provider then gets' in again.partition('No second AI was started')[0]
 
     _cli('settle', str(gym), 'wrong_1', '--as', 'open', '--by', 'Ada', '--why', 'x')
-    (control,) = (gym / 'controls/open').iterdir()
+    (control,) = (gym / 'controls/open').glob('*.diff')
     assert ', written by claude-test): x' in control.read_text().partition('\n')[0]
     code, said = qa(gym, capsys, '--second-ai', 'claude')
     assert (code, 'No second AI' in said) == (0, False)

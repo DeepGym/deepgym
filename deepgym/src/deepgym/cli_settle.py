@@ -55,9 +55,10 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
     if not isinstance(target, Path):
         folder = folder.resolve()  # A registered folder is a link. Name the person's own.
     # Whoever gets the environment has no kept answers, but what was settled he can settle again.
+    controls = read_controls(folder)[0]
     settled = [
         Answer(name=c.label, path=folder / CONTROLS_DIR / c.label, text=c.answer)
-        for c in read_controls(folder)[0]
+        for c in controls
         if c.settled
     ]
     answer = _named(args.answer, [*answers, *settled], env.name)
@@ -65,7 +66,12 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
         # Named as a control, it is the kept answer all the same, which may have an input.
         answer = next((kept for kept in answers if kept.text == answer.text), answer)
     path = settle(folder, answer, env.task, args.word, args.by, args.why)
-    print(f'{answer.name} is settled as {args.word}: {path}')
+    beside = ''
+    if answer.input or any(c.input for c in controls if c.answer == answer.text):
+        # One from an earlier word stays there too. An answer that is right has none.
+        shown = path.with_suffix('.py').is_file()
+        beside = ', with its input beside it' if shown else ', without the input that it had'
+    print(f'{answer.name} is settled as {args.word}: {path}{beside}')
     print(_FOLLOWS[args.word])
     if (folder / APPROVAL_FILE).exists():
         print(

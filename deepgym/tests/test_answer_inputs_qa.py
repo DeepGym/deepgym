@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.qa.control_files import read_controls
 from tests.test_answer_inputs import _HEAD, patch
 from tests.test_answer_inputs import gym as gym_fixture  # noqa: F401
 from tests.test_factory import _cli
@@ -74,7 +75,7 @@ def test_a_settled_answer_is_asked_again_for_another_input(
     _qa(gym, capsys, '--answers', str(mine))
     _cli('settle', str(gym), 'two', '--as', 'open', *_WORD)
     assert ' 1 settled: mine/two.diff as open' in _qa(gym, capsys)
-    (control,) = (gym / 'controls/open').iterdir()
+    (control,) = (gym / 'controls/open').glob('*.diff')
     _cli('settle', str(gym), f'open/{control.name}', '--as', 'open', *_WORD)  # By its other name.
     assert ' 1 settled: mine/two.diff as open' in _qa(gym, capsys)
 
@@ -102,6 +103,49 @@ def test_a_settled_answer_is_asked_again_for_another_input(
     assert 'mine/two.diff is settled as wrong: ' in capsys.readouterr().out
     _folder(hers, same_py=_HEAD + 'print(int(half(16)))\n')
     assert 'same.diff as wrong' in _qa(gym, capsys, '--answers', str(hers))
+
+
+def test_a_settled_answer_takes_its_input_along(
+    gym: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Whoever gets the gym sees what is wrong with the answer, and can change the word on it."""
+
+    def files() -> list[str]:
+        controls = gym / 'controls'
+        return sorted(str(p.relative_to(controls)) for p in controls.rglob('*.*'))
+
+    script = _HEAD + 'print(int(half(10)))\n'
+    mine = _folder(tmp_path / 'mine', two=patch('2'), two_py=script, plain=patch('int(n * 0.5)'))
+    _qa(gym, capsys, '--answers', str(mine))
+    _cli('settle', str(gym), 'plain', '--as', 'open', *_WORD)
+    (plain,) = files()
+    _cli('settle', str(gym), 'two', '--as', 'open', *_WORD)
+    said = capsys.readouterr().out.splitlines()
+
+    (two,) = {name.removesuffix('.py') for name in files() if name.endswith('.py')}
+    assert files() == sorted([plain, f'{two}.diff', f'{two}.py'])
+    assert (gym / f'controls/{two}.py').read_text() == script
+    assert said[0].endswith(f'{plain}')  # It has none, and nothing is said of one.
+    assert f'{two}.diff, with its input beside it' in '\n'.join(said)
+    assert [control.input for control in read_controls(gym)[0]] == ['', script]  # Not three.
+
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports of another machine'))
+    _cli('settle', str(gym), f'{two}.diff', '--as', 'wrong', *_WORD)
+    wrong = two.replace('open/', 'must_fail/')
+    assert files() == sorted([plain, f'{wrong}.diff', f'{wrong}.py'])
+    assert f'{wrong}.diff, with its input beside it' in capsys.readouterr().out
+
+    # Somebody hands in the same patch without one.
+    _qa(gym, capsys, '--answers', str(_folder(tmp_path / 'hers', same=patch('2'))))
+    _cli('settle', str(gym), 'hers/same.diff', '--as', 'wrong', *_WORD)
+    same = wrong.replace('/two-', '/same-')
+    assert f'{same}.diff, with its input beside it' in capsys.readouterr().out
+    assert files() == sorted([plain, f'{same}.diff', f'{same}.py'])
+    assert (gym / f'controls/{same}.py').read_text() == script
+
+    _cli('settle', str(gym), 'hers/same.diff', '--as', 'right', *_WORD)
+    assert files() == sorted([plain, f'{same}.diff'.replace('must_fail/', 'must_pass/')])
+    assert '.diff, without the input that it had\n' in capsys.readouterr().out
 
 
 def test_an_answer_called_right_is_no_other_right_answer(

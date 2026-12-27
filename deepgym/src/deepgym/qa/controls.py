@@ -16,7 +16,7 @@ An answer in open/ is one that the task leaves open: it is named, and never grad
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -62,6 +62,7 @@ from deepgym.qa.evidence import (
 )
 from deepgym.qa.new_names import asks_for, names_of_the_fix
 from deepgym.qa.report import CONTROLS_CHECK, QACheck, overall
+from deepgym.qa.settled import word_on
 from deepgym.registry import parse_actions
 
 if TYPE_CHECKING:
@@ -149,7 +150,7 @@ def controls_check(
         controls, stray = read_controls(folder)
     except ValueError as exc:
         return QACheck(name=CONTROLS_CHECK, status='fail', details=str(exc))
-    left_open = _left_open(controls)
+    left_open, stale = _left_open(controls), _stale(controls, env.task)
     controls = [control for control in controls if control.kind != 'open'] + canaries
     if stray:
         details = (
@@ -161,12 +162,14 @@ def controls_check(
     if not controls:
         details = f'{CONTROLS_DIR}/ holds no files in must_pass/, must_fail/ or must_zero/'
         details += left_open
+        if stale and not missing:
+            return _not_as_stated(stale)
         return missing or QACheck(name=CONTROLS_CHECK, status='skip', details=details)
     zeros = sum(c.kind == 'must_zero' for c in controls)
     compared = [
         c.kind == 'must_zero' and Path(c.name).stem != 'test_infra_tampering' for c in controls
     ]
-    problems: list[QACheck] = []
+    problems = stale
     starting = (
         shortcut_baseline(env, dg, folder, empty_result, problems=problems)
         if any(compared)
@@ -217,14 +220,7 @@ def controls_check(
             replays = [(None, result) for result in islice(results, count)]
             judge(control, control.answer, replays)
     if problems:
-        status = overall(p.status for p in problems)
-        return QACheck(
-            name=CONTROLS_CHECK,
-            status=status,
-            details='; '.join(_reasons(problems)),
-            reason=_first_reason(problems) if status == 'inconclusive' else None,
-            graded=graded,
-        )
+        return _not_as_stated(problems, graded)
     passing = sum(control.kind == 'must_pass' for control in controls)
     if missing and not zeros:
         return missing.model_copy(update={'graded': graded})
@@ -251,6 +247,37 @@ def _left_open(controls: Sequence[Control]) -> str:
     if len(named) > 1:
         are = f'{len(named)} answers that the task leaves open are'
     return f'; {are} not graded: {", ".join(named)}'
+
+
+def _stale(controls: Sequence[Control], task: str) -> list[QACheck]:
+    """Each answer that a person has settled as open or right for another *task*. This one may say
+    now what it is, and a control that must pass could keep the verifier too lax."""
+    kinds = ('open', 'must_pass')
+    words = {c.label: word_on(c.answer, task, [c]) for c in controls if c.kind in kinds}
+    return [
+        QACheck(
+            name=label,
+            status='inconclusive',
+            details=f'{label}: the task has changed since {word.by} settled it as {word.word}. '
+            f'Settle it again: deepgym settle ENV {label}',
+        )
+        for label, word in words.items()
+        if word and not word.holds
+    ]
+
+
+def _not_as_stated(
+    problems: Sequence[QACheck], graded: Mapping[str, RunResult] | None = None
+) -> QACheck:
+    """The check of controls that have *problems*."""
+    status = overall(problem.status for problem in problems)
+    return QACheck(
+        name=CONTROLS_CHECK,
+        status=status,
+        details='; '.join(_reasons(problems)),
+        reason=_first_reason(problems) if status == 'inconclusive' else None,
+        graded=dict(graded or {}),
+    )
 
 
 def _reasons(problems: Sequence[QACheck]) -> Iterator[str]:

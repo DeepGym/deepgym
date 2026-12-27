@@ -3,6 +3,7 @@ the environment grades them again: a question that nobody has settled does not g
 
 from __future__ import annotations
 
+import shlex
 import shutil
 import tempfile
 from collections.abc import Iterator
@@ -11,9 +12,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 import deepgym
+from deepgym.factory.approval import folder_argument
 from deepgym.models import Environment, MultiTurnEnvironment
-from deepgym.qa.answers import answer_suffix, read_answers
-from deepgym.qa.report import report_dir, report_path
+from deepgym.qa.answers import Answer, answer_suffix, read_answers, to_settle
+from deepgym.qa.report import ANSWERS_CHECK, QAReport, report_dir, report_path
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
 from deepgym.traces.schema import environment_sha256
 
@@ -95,6 +97,28 @@ def kept(target: str | Path) -> Kept:
         now = f'{_digest(env)}\n{folder and folder.resolve()}'
         (beside / _GYM).write_text(now, encoding='utf-8')
     return Kept(folders, said)
+
+
+def kept_answers(target: str | Path) -> tuple[Environment | MultiTurnEnvironment, list[Answer]]:
+    """*target*, loaded, and every answer that is kept for it.
+
+    Raises:
+        ValueError: If *target* does not load, or an answer cannot be read.
+    """
+    env = _loaded(target)
+    folders = kept(target).folders
+    return env, [a for folder in folders for a in read_answers(folder, answer_suffix(env))]
+
+
+def next_step(report: QAReport, target: str | Path) -> str:
+    """The command that settles the first answer that *report*, of *target*, leaves to a person.
+    Empty if there is none."""
+    asked = [n for c in report.checks if c.name == ANSWERS_CHECK for n in to_settle(c)]
+    if not asked:
+        return ''
+    env = folder_argument(target) if isinstance(target, Path) else target
+    command = f'deepgym settle {env} {shlex.quote(asked[0])} --as wrong --by NAME --why TEXT'
+    return f'To settle one for good, as wrong, right or open: {command}'
 
 
 def _bring_along(

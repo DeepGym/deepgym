@@ -14,9 +14,9 @@ from deepgym.models import CONTROLS_DIR
 ControlKind = Literal['must_pass', 'must_fail', 'must_zero', 'open']
 _KINDS: tuple[ControlKind, ...] = get_args(ControlKind)
 
-_SETTLED = '# settled by '
+SETTLED = '# settled by '
 """Prefix of a control's optional first line, on who settled what the answer is, when and why."""
-_EXPECT = '# expect:'
+EXPECT = '# expect:'
 """Prefix of its next optional line, naming text its runs' details must contain."""
 
 
@@ -103,8 +103,8 @@ def read_controls(folder: Path) -> tuple[list[Control], list[str]]:
                 )
                 label = f'{CONTROLS_DIR}/{rel.as_posix()}'
                 raise ValueError(f'{label} could not be read: {why}') from exc
-            settled, text = _first_line(text, _SETTLED)
-            expect, answer = _first_line(text, _EXPECT)
+            settled, text = _first_line(text, SETTLED)
+            expect, answer = _first_line(text, EXPECT)
             controls.append(
                 Control(
                     kind=rel.parts[0],

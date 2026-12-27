@@ -25,7 +25,7 @@ from deepgym.qa.checks import (
     harbor_workspace_junk,
     run_verdicts,
 )
-from deepgym.qa.control_files import harbor_canary_paths
+from deepgym.qa.control_files import Control, harbor_canary_paths, read_controls
 from deepgym.qa.controls import controls_check
 from deepgym.qa.difficulty import difficulty_check
 from deepgym.qa.episode_mutants import coding_episode, episode_code_checks
@@ -123,9 +123,19 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     client = dg if isinstance(dg, QAClient) else QAClient(dg)
     report = _judge(env, label, target, client, options)
     if options.answers:
-        checks = [*report.checks, answers_check(env, options.answers, client)]
-        report = QAReport.from_run(label, checks)
+        answers = answers_check(env, options.answers, client, _controls(target))
+        report = QAReport.from_run(label, [*report.checks, answers])
     return client.noted(report)
+
+
+def _controls(target: str | Path) -> list[Control]:
+    """The controls in the folder of *target*. None if one cannot be read, which the check of them
+    says."""
+    folder = target if isinstance(target, Path) else environment_dir(target)
+    try:
+        return read_controls(folder)[0] if folder else []
+    except ValueError:
+        return []
 
 
 def _judge(

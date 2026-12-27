@@ -23,6 +23,7 @@ from deepgym import (
     cli_new,
     cli_register,
     cli_screen,
+    cli_settle,
 )
 from deepgym.bwrap_help import bwrap_help
 from deepgym.error_text import error_text
@@ -201,6 +202,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help='If one environment folder passes, write its approval.json (needs --by)',
     )
     qa_p.add_argument('--by', default=None, metavar='NAME', help='Who approves, for --approve')
+
+    cli_settle.add_arguments(
+        sub.add_parser(
+            'settle', help='Say what an answer is where its author and the verifier disagree'
+        )
+    )
 
     build_p = sub.add_parser(
         'build', help='Build a gym from real history with a coding agent', allow_abbrev=False
@@ -923,6 +930,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
                     print(f'Report saved: {path}')
             for path in filter(None, cases):
                 print(f'{FAILED_CASES}: {path}')
+            for step in filter(None, map(cli_answers.next_step, reports, named)):
+                print(step)
     for path, earlier in kept.items():
         what = f'{earlier.status} of {earlier.created_at:%Y-%m-%d %H:%M %Z}'
         why = 'since this run could not decide for want of a sandbox'
@@ -949,6 +958,12 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             for report, target in zip(reports, named)
         )
     )
+
+
+def _cmd_settle(args: argparse.Namespace) -> None:
+    if os.environ.get('DEEPGYM_BUILD_CHANNEL'):  # An agent's word settles nothing.
+        raise ValueError(cli_new.IN_A_BUILD)
+    cli_settle.run(args, _qa_target(args.env))
 
 
 def _kept_reports(reports: Sequence[QAReport], saved: Sequence[Path]) -> dict[Path, QAReport]:
@@ -1686,6 +1701,7 @@ _COMMANDS = {
     'run-batch': _cmd_run_batch,
     'eval': _cmd_eval,
     'screen': cli_screen.run,
+    'settle': _cmd_settle,
     'create': _cmd_create,
     'serve': _cmd_serve,
     'console': _cmd_console,

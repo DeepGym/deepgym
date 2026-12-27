@@ -397,8 +397,9 @@ errors, must then contain TEXT, so a `must_fail` control that fails for some oth
 control runs, so it works in a JSON control too.
 
 A first line `# settled by NAME on DATE: WHY` keeps with an answer who decided what it is, and
-why. It comes before a `# expect:` line and is removed like it. `deepgym build` refuses a gym
-with such a line, since an agent can write it as well as a person can.
+why. [`deepgym settle`](#settle-an-answer) writes it. It comes before a `# expect:` line and is
+removed like it. `deepgym build` refuses a gym with such a line, since an agent can write it as well
+as a person can.
 
 A folder without `controls/` gets the check only when shortcut coverage is missing.
 Place each control directly under `must_pass/`, `must_fail/`, `must_zero/` or `open/`.
@@ -426,8 +427,8 @@ the `answers` check says how each was meant, and which are
 
 - `to settle`: a wrong answer got full marks, or a right one did not. Nobody knows yet whether the
   verifier is mistaken or the one who wrote the answer, so nothing fails, but the check is
-  inconclusive, and with it QA. If it is the verifier, repair it. If it is the answer, correct its
-  file, or its name, and give the folder again;
+  inconclusive, and with it QA. If it is the verifier, repair it. If the answer has a slip, correct
+  its file, or its name, and give the folder again. Or [settle](#settle-an-answer) it;
 - `without a verdict`: the check is inconclusive for this one too;
 - `that did not apply or run`: a wrong answer that ended with an error before it passed a case, such
   as a patch that does not fit or a file with a typo. It shows nothing of the verifier. The check
@@ -446,6 +447,28 @@ again. The answers stay on your machine: whoever gets the environment from you d
 questions. Nor does an earlier approval know of them: `deepgym check` still says that it holds.
 
 All this needs an environment that grades a single answer and has a reference solution.
+
+### Settle an answer
+
+Once you know what an answer is, say so. `deepgym qa` ends with the command:
+
+```bash
+deepgym settle ./my_gym mine/off_by_one.diff --as wrong --by "Jane Doe" --why "it skips the last row"
+```
+
+- `--as wrong` makes it a control in `must_fail/`: QA now fails as long as the verifier gives it
+  full marks.
+- `--as right` makes it one in `must_pass/`: QA now fails as long as it gets less.
+- `--as open` puts it into `open/`: by what the task says, nobody can tell. QA names it and does not
+  grade it.
+
+The file begins with who settled it, when and why (see [controls](#controls)), so whoever gets the
+environment gets that too. The line also holds a digest of the task as it was. If the task changes,
+an answer that was settled as right or open is asked again, wherever QA runs, since the task may say
+now what it is.
+You can change your mind: the last word counts, and the earlier file goes. A control without that
+line settles nothing, as whoever wrote the environment can have written it. In a build the agent can
+settle nothing at all.
 
 ## Mutation testing
 

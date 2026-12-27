@@ -34,11 +34,13 @@ registered environment of that name. A folder brings what its `metadata.json` na
 use `ENV` for a folder from `deepgym new`. `run` scores an answer on one environment: given
 the name of a [set](#environments), it names those in it and scores nothing. It exits 0 on
 `PASS`, 1 on `FAIL` and 2 when the run got no verdict. When an answer fails, it lists the
-first 20 failed cases, each with its reason ([example](authoring/new-check-qa.md#use-it)). Before it
-runs the grader of a gym from `deepgym build` on this machine, it says on stderr that an agent
-wrote that grader. It knows such a gym from the build's record, wherever the folder lies and
-whatever its name is. It says nothing about a gym from another machine, nor about one that you
-changed, once the folders that the build left are gone.
+first 20 failed cases, each with its reason ([example](authoring/new-check-qa.md#use-it)).
+
+Before `run`, `check` or `qa` runs a grader from `deepgym build` on this machine, it says on
+stderr that an agent wrote it. That is one line for the whole command, also for a set of gyms.
+It knows such a gym from the build's record, wherever the folder lies and whatever its name is.
+It says nothing about a gym from another machine, nor about a copy whose `verifier.py` you
+changed. Once the folders that the build left are gone, that holds for any change to the gym.
 
 A run without a verdict prints as `ERROR (<error_type>)` with its cause, and totals show
 the judged numbers beside the headline ones, for example

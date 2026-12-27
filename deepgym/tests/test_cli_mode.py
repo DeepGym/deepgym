@@ -1,5 +1,5 @@
-"""Where ``deepgym run``, ``run-batch`` and ``eval`` run a grader, and what ``run`` says before one
-that an agent wrote runs on this machine."""
+"""Where ``deepgym run``, ``run-batch`` and ``eval`` run a grader, and what ``run``, ``check`` and
+``qa`` say before one that an agent wrote runs on this machine."""
 
 import json
 import shutil
@@ -12,6 +12,7 @@ from deepgym import DeepGym
 from deepgym.cli import _build_parser, main
 from deepgym.factory.scaffold import scaffold
 from deepgym.models import RunResult
+from deepgym.qa.report import QACheck, QAReport
 from deepgym.registry import load_environment_dir
 from deepgym.traces.schema import environment_sha256
 from tests.build_records import a_build, a_report
@@ -47,10 +48,27 @@ def _deepgym(monkeypatch: pytest.MonkeyPatch, *args: str) -> int | str | None:
     return 0
 
 
+def _warnings(printed: str) -> list[str]:
+    return [line for line in printed.splitlines() if 'WARNING' in line]
+
+
 @pytest.fixture()
 def graded(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every answer gets full marks, and no grader runs."""
     monkeypatch.setattr(DeepGym, 'run', lambda self, env, answer: _FULL_MARKS)
+
+
+@pytest.fixture()
+def checked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``deepgym check`` and ``deepgym qa`` find nothing wrong, and no grader runs. The reports of
+    ``qa`` stay in the test's own folder."""
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+    names = ('reference_passes', 'protocol', 'approval')
+    fine = [QACheck(name=name, status='pass', details='it holds') for name in names]
+    for module in ('deepgym.factory.check', 'deepgym.cli_sets'):
+        monkeypatch.setattr(f'{module}.check_env', lambda folder, dg: fine)
+    report = 'deepgym.qa.run_qa'
+    monkeypatch.setattr(report, lambda gym, dg, options: QAReport.from_run(str(gym), fine))
 
 
 @pytest.fixture()
@@ -103,7 +121,7 @@ def test_the_grader_runs_in_the_sandbox_that_mode_names(
     assert 'WARNING' not in capsys.readouterr().err
 
 
-@pytest.mark.usefixtures('graded')
+@pytest.mark.usefixtures('graded', 'registry_cache')
 @pytest.mark.parametrize('mode', [[], ['--mode', 'local'], ['--json']])
 @pytest.mark.parametrize(
     'place', ['there', 'registered', 'a copy', 'moved', 'gone', 'changed since']
@@ -136,7 +154,7 @@ def test_an_agents_grader_on_this_machine_is_announced(
 
     assert _deepgym(monkeypatch, 'run', str(gym), '--solution', 'x', '--timeout', '9', *mode) == 0
     out, err = capsys.readouterr()
-    (line,) = [line for line in err.splitlines() if line.startswith('WARNING')]
+    (line,) = _warnings(err)
     assert 'an agent wrote' in line and 'on this machine as your user' in line
     assert '--mode docker' in line and 'WARNING' not in out
     if '--json' in mode:
@@ -173,3 +191,48 @@ def test_a_gym_that_takes_no_single_answer_runs_no_grader(
     assert _deepgym(monkeypatch, 'run', str(gym), '--solution', 'x') == 2
     out, err = capsys.readouterr()
     assert 'Multi-turn environments need an agent' in out and 'WARNING' not in err
+
+
+@pytest.mark.usefixtures('checked')
+@pytest.mark.parametrize('command', [['check'], ['qa'], ['qa', '--json']], ids=' '.join)
+def test_check_and_qa_announce_it_too(
+    command: list[str],
+    built: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    assert _deepgym(monkeypatch, *command, str(built)) == 0
+    out, err = capsys.readouterr()
+    (line,) = _warnings(err)
+    assert line.startswith("WARNING: an agent wrote this gym's grader") and not _warnings(out)
+    if '--json' in command:
+        assert json.loads(out)[0]['status'] == 'pass'
+
+
+@pytest.mark.usefixtures('checked', 'registry_cache')
+@pytest.mark.parametrize('command', ['check', 'qa'])
+def test_for_several_gyms_it_is_one_line_that_names_them(
+    command: str,
+    built: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    copy = shutil.copytree(built, tmp_path / 'copy')
+    names = ('own', 'broken', 'deleted')
+    own, broken, deleted = (scaffold(name, 'function', tmp_path) for name in names)
+    gyms = map(str, (built, copy, own, broken, deleted))
+    assert _deepgym(monkeypatch, 'register', *gyms, '--as', 'mine') == 0
+    (broken / 'metadata.json').write_text('{', encoding='utf-8')
+    shutil.rmtree(deleted)
+    capsys.readouterr()
+
+    _deepgym(monkeypatch, command, 'mine')
+    out, err = capsys.readouterr()
+    (line,) = _warnings(err)
+    assert 'of 2 of these 5 gyms (mine/cents, mine/copy)' in line and not _warnings(out)
+
+    monkeypatch.setattr('deepgym.core.check_provider', lambda provider: None)
+    _deepgym(monkeypatch, command, 'mine', '--mode', 'docker')
+    _deepgym(monkeypatch, command, str(own))
+    assert not _warnings(capsys.readouterr().err)

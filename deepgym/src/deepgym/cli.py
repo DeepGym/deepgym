@@ -615,8 +615,8 @@ def _cmd_run(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
     from deepgym.harbor import HarborEnvironment
     from deepgym.harbor.settings import TaskSettings
-    from deepgym.models import Environment
-    from deepgym.registry import environment_dir, load_environment, load_environment_dir
+    from deepgym.models import Environment, MultiTurnEnvironment
+    from deepgym.registry import load_environment, load_environment_dir
     from deepgym.sandbox import error_result
 
     # ENV stands in for --task and --verifier: one form or the other, never a mix.
@@ -649,9 +649,8 @@ def _cmd_run(args: argparse.Namespace) -> None:
                 difficulty='medium',
             )
         dg = DeepGym(mode=args.mode)
-        if has_env:
-            folder = target if isinstance(target, Path) else environment_dir(target)
-            cli_mode.warn_of_an_agents_grader(dg, env, folder)
+        if has_env and not isinstance(env, MultiTurnEnvironment):  # which takes no single answer
+            cli_mode.warn_of_agents_graders(dg, [target])
         given = {'timeout': args.timeout, 'snapshot': args.snapshot}
         env = env.model_copy(update={k: v for k, v in given.items() if v is not None})
         result = dg.run(env, solution)
@@ -869,6 +868,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         )
     client = client_from_env(args.model) if args.model else None
     dg = DeepGym(mode=args.mode)
+    cli_mode.warn_of_agents_graders(dg, targets)
     options = QAOptions(
         reruns=args.reruns, client=client, samples=args.samples, mutants=args.mutants
     )
@@ -1004,7 +1004,9 @@ def _cmd_check(args: argparse.Namespace) -> None:
 
         _exit_for(check_cli.run(path, args.logs))
         return
-    checks = check_env(path, DeepGym(mode=args.mode))
+    dg = DeepGym(mode=args.mode)
+    cli_mode.warn_of_agents_graders(dg, [path])
+    checks = check_env(path, dg)
     print(format_checks(checks))
     if warnings := lint_env(path):
         print(f'\nwarnings ({ADVISORY_NOTE})')

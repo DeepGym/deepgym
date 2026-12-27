@@ -1,21 +1,15 @@
-"""Where a command runs verifiers and solutions: its ``--mode``, and what ``deepgym run`` says
-before a grader that an agent wrote runs on this machine."""
+"""Where a command runs verifiers and solutions: its ``--mode``, and what it says before a grader
+that an agent wrote runs on this machine."""
 
 from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from deepgym.core import DeepGym
-from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.sandboxes import PROVIDERS
-
-_WRITTEN_BY_AN_AGENT = (
-    "WARNING: an agent wrote this gym's grader (verifier.py), and it runs on this machine as your "
-    'user. It can read and change your files, your logins included. If you have not read it, use '
-    '--mode docker, which runs it in a container.'
-)
 
 
 def add_mode(parser: argparse.ArgumentParser, default: str = 'local') -> None:
@@ -28,36 +22,68 @@ def add_mode(parser: argparse.ArgumentParser, default: str = 'local') -> None:
     )
 
 
-def warn_of_an_agents_grader(
-    dg: DeepGym, env: Environment | MultiTurnEnvironment, folder: Path | None
-) -> None:
-    """Say on stderr that the grader of *env* runs on this machine, if *dg* runs it here and an
-    agent wrote it. The gym is in *folder*, unless it is built in code. A multi-turn gym scores no
-    single answer, so its grader does not run."""
-    here = dg.backend == 'local' and not isinstance(env, MultiTurnEnvironment)
-    if here and folder and _from_a_build(env, folder):
-        print(_WRITTEN_BY_AN_AGENT, file=sys.stderr)
+def warn_of_agents_graders(dg: DeepGym, gyms: Sequence[str | Path]) -> None:
+    """Say on stderr, in one line for all of *gyms*, that *dg* runs graders on this machine that an
+    agent wrote. A gym is a folder or a registered name."""
+    if dg.backend != 'local' or not (written := _from_builds(gyms)):
+        return
+    whose = "this gym's grader (verifier.py)"
+    if len(gyms) > 1:
+        named = ', '.join(map(str, written))
+        whose = f'the grader (verifier.py) of {len(written)} of these {len(gyms)} gyms ({named})'
+    print(
+        f'WARNING: an agent wrote {whose}, and it runs on this machine as your user. It can read '
+        'and change your files, your logins included. If you have not read it, use --mode docker, '
+        'which runs it in a container.',
+        file=sys.stderr,
+    )
 
 
-def _from_a_build(env: Environment, folder: Path) -> bool:
-    """Whether *env*, in *folder*, has the grader of a gym that is still where a build of this user
-    left it, or is the gym that a build delivered, unchanged, under any name and wherever it lies
-    now. A Harbor task has no such grader."""
+def _from_builds(gyms: Sequence[str | Path]) -> list[str | Path]:
+    """Those of *gyms* with the grader of a gym that is still where a build of this user left it,
+    or that a build delivered as they are, under any name and wherever they lie now. A Harbor
+    task has no such grader."""
     from deepgym.factory.build_store import builds_dir, load_builds
+
+    if not (builds := load_builds(builds_dir())):
+        return []
+    left = [Path(build.workspace, 'envs', build.gym) for build in builds if build.gym]
+    left += [Path(build.gym_path) for build in builds if build.gym_path]
+    graders = {*map(_grader, left)}
+    delivered = [(b.gym, b.environment_sha256) for b in builds if b.gym and b.environment_sha256]
+    return [
+        gym
+        for gym in gyms
+        if (folder := _folder(gym))
+        and (grader := _grader(folder))
+        and (grader in graders or _is_one_of(folder, delivered))
+    ]
+
+
+def _folder(gym: str | Path) -> Path | None:
+    """The folder of *gym*, or None: it is built in code, or its name does not load, which is for
+    the command to say."""
+    from deepgym.registry import environment_dir
+
+    try:
+        return gym if isinstance(gym, Path) else environment_dir(gym)
+    except ValueError:
+        return None
+
+
+def _is_one_of(folder: Path, delivered: Sequence[tuple[str, str]]) -> bool:
+    """Whether the gym in *folder* is one of those *delivered*, each a name and a hash."""
+    from deepgym.registry import load_environment_dir
     from deepgym.traces.schema import environment_sha256
 
-    if not (grader := _grader(folder)):
+    try:
+        env = load_environment_dir(folder)
+        return any(
+            environment_sha256(env.model_copy(update={'name': name})) == digest
+            for name, digest in delivered
+        )
+    except (OSError, ValueError):  # which is for the command to say
         return False
-    for build in load_builds(builds_dir()):
-        if build.environment_sha256 == environment_sha256(
-            env.model_copy(update={'name': build.gym})
-        ):
-            return True
-        gyms = [Path(build.workspace, 'envs', build.gym)] if build.gym else []
-        gyms += [Path(build.gym_path)] if build.gym_path else []
-        if grader in map(_grader, gyms):
-            return True
-    return False
 
 
 def _grader(gym: Path) -> bytes:

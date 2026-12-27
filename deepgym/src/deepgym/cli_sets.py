@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from deepgym.cli_mode import warn_of_agents_graders
 from deepgym.core import DeepGym
 from deepgym.factory.check import check_env, lint_env
 from deepgym.harbor import check_cli
@@ -36,6 +37,7 @@ def check_set(names: Sequence[str], mode: str, logs: Path | None) -> QAStatus:
     """Check each registered environment of *names* and print a line for it, then the worst of
     their results, which is also returned."""
     dg = DeepGym(mode=mode)
+    warn_of_agents_graders(dg, names)
     width = max(map(len, names))
     rows: list[QACheck] = []
     for name in names:

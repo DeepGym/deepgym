@@ -202,7 +202,8 @@ as a package, and a 0 says nothing about an answer. A diff that does not apply g
 
 Without `--mode` the grader runs in Daytona if `DAYTONA_API_KEY` is set, otherwise on your own
 machine as your user, as with `--mode local`. There `deepgym run` says first that an agent wrote
-it, if the gym was built on the same machine.
+it, if the gym was built on the same machine. So do `deepgym check` and `deepgym qa`, whose
+default is `--mode local`.
 
 ### Packages that your code needs
 

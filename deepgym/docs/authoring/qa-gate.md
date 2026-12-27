@@ -147,10 +147,13 @@ Each single-turn environment must pass:
   - A function has to be the same line by line, its docstring too. So for a function or a script
     the check often passes although the project is installed. Look yourself, and ship
     `before_fix.py`.
-  - With `--mode local` it looks only where Python imports from, and at the packages of the
-    Python that your virtual environment was made with. That is where DeepGym itself runs, so
-    check an environment from a package that DeepGym needs, such as `pydantic`, with
-    `--mode docker`.
+  - With `--mode local` it looks only into Python's own folders on your machine: its library, the
+    packages of your virtual environment and those of the Python that this was made with. That is
+    where DeepGym itself runs, so check an environment from a package that DeepGym needs, such as
+    `pydantic`, with `--mode docker`.
+  - It never looks into a project of yours, also not into one that you have installed with
+    `pip install -e`. The local sandbox keeps answers from reading it. If you let answers run
+    without a sandbox, they can, and the check names the folder.
   - Multi-turn environments and Harbor tasks do not have this check.
 
   It takes less than a second in a small environment. Beside 338 packages it took 3 to 6 seconds

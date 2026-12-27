@@ -41,6 +41,18 @@ def verify(solution_path):
         return {'score': 0.0, 'details': 'it ran out of time'}
     return {'score': float(done.returncode == 0), 'details': done.stdout or done.stderr}
 """
+_STAY = """
+import os, site, sys
+
+own = [os.path.dirname(os.__file__), *site.getsitepackages(), '/nix/store', '/gnu/store']
+own = [os.path.realpath(p) + '/' for p in own + site.getsitepackages([sys.base_prefix])]
+path = [p for p in sys.path[1:] if os.path.isdir(p)]
+sys.path[:] = [p for p in path if (os.path.realpath(p) + '/').startswith(tuple(own))]
+left = sorted({os.path.realpath(p) for p in path if p not in sys.path})
+"""
+"""Goes before the probe on a person's own machine. It leaves on Python's path only the folders that
+belong to Python: a project that somebody has installed as editable has its folder there too, and
+nothing in that is ours to look at. An import lists each folder on the path, so this comes first."""
 _SECONDS = 120
 """How long the probe may look. It took 1 s for the 35,000 files of a sandbox."""
 
@@ -93,7 +105,8 @@ def place_checks(env: Environment, reference: str, run: RunResult, dg: DeepGym) 
         details = f'an answer that looks around did not come to its end{said}'
         return [QACheck(name=HIDDEN_CHECK, status='skip', details=details)]
     copies = [*found['copies'], *(f'the Git history in {path}' for path in found['histories'])]
-    hidden = _hidden(copies, found['versions'], found['files']) if signs else _TOO_SHORT
+    left = found['left'] if probe.isolation == 'none' else []  # No answer reads it in a sandbox.
+    hidden = _hidden(copies, found['versions'], found['files'], left) if signs else _TOO_SHORT
     return [hidden, *([_needed(found['installed'], found['missing'])] if outside else [])]
 
 
@@ -107,11 +120,12 @@ def _look(
     env: Environment, signs: Sequence[Sign], modules: Sequence[str], dg: DeepGym
 ) -> RunResult:
     """Send the probe to where the answers of *env* run."""
-    # A sandbox is small. On this machine an answer may read much that is not Python's.
-    roots = [] if dg.backend == 'local' else ['/']
+    # A sandbox is small. This machine is somebody's own, so there it is Python's folders alone.
+    before, roots = (_STAY, []) if dg.backend == 'local' else ('left = []\n', ['/'])
     asked = json.dumps([[asdict(sign) for sign in signs], modules, roots])
-    probe = Path(reach_probe.__file__).read_text(encoding='utf-8')
-    probe += f'\n\nimport json\n\nprint(json.dumps(look(*json.loads({asked!r}))))\n'
+    probe = before + Path(reach_probe.__file__).read_text(encoding='utf-8')
+    probe += f'\n\nimport json\n\nfound = look(*json.loads({asked!r}))\n'
+    probe += "print(json.dumps({**found, 'left': left}))\n"
     place = {
         'verifier_path': None,
         'verifier_code': _VERIFIER,
@@ -125,11 +139,19 @@ def _look(
     return run
 
 
-def _hidden(copies: Sequence[str], versions: Sequence[str], files: int) -> QACheck:
+def _hidden(
+    copies: Sequence[str], versions: Sequence[str], files: int, left: Sequence[str]
+) -> QACheck:
     """The verdict on what the probe found of the solution among so many *files*: *copies*, each a
-    file or a history, or other *versions* of the project."""
+    file or a history, or other *versions* of the project. An answer can also import from the
+    folders in *left*, which the probe left alone."""
     if not copies and not versions:
         details = f'found no copy of the solution in the {files:,} files where an answer runs'
+        if left:
+            details += (
+                f'. Without a sandbox an answer can also import from {_some(left)}, which this '
+                'check does not look into'
+            )
         return QACheck(name=HIDDEN_CHECK, status='pass', details=details)
     if copies:
         found = f'an answer can read the solution in {_some(copies)}, so the gym tests nothing here'

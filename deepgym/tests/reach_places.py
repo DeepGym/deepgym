@@ -56,8 +56,8 @@ _START = 'try:\n    import sitecustomize\nexcept ImportError:\n    pass\n'
 
 
 class Place:
-    """Answers run on this machine, and the probe with *folder* as the place that Python imports
-    from, as if what lies in it were installed there."""
+    """Answers run on this machine, and the probe with *folder* as the place of Python's packages:
+    what lies in it is installed there."""
 
     def __init__(self, dg: DeepGym, folder: Path) -> None:
         self._dg, self._folder = dg, folder
@@ -68,7 +68,8 @@ class Place:
     def run_batch(self, env: Environment, answers: list[str], **options: object) -> object:
         if env.verifier_path is not None:
             return self._dg.run_batch(env, answers, **options)
-        argv = [sys.executable, '-S', '-c', _START + answers[0]]
+        packages = f'import site\nsite.getsitepackages = lambda *_: [{str(self._folder)!r}]\n'
+        argv = [sys.executable, '-S', '-c', _START + packages + answers[0]]
         done = subprocess.run(argv, env={'PYTHONPATH': str(self._folder)}, capture_output=True)
         said = (done.stdout or done.stderr).decode()
         return SimpleNamespace(results=[judged(said, done.returncode == 0)])

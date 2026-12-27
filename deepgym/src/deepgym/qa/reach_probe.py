@@ -15,6 +15,8 @@ import sysconfig
 from collections import Counter
 
 _NOT_FILES = ('/proc', '/sys', '/dev')
+_STORES = tuple(os.path.realpath(store) + '/' for store in ('/nix/store', '/gnu/store'))
+"""Where Nix and Guix keep each package. Python's folders have only links to them there."""
 _ALIKE = 0.25
 """The share of a file's lines that another version of it has at least. Of 830 installed files, some
 years newer and with other lines where the fix was, 98% had it. Of 6,815 files of other projects
@@ -56,6 +58,8 @@ def look(fixes, modules, roots):
     # Nobody installs Python's own library, so it is no version of a project.
     python = {os.path.realpath(sysconfig.get_path(name)) for name in ('stdlib', 'platstdlib')}
     packages = [folder for folder in importable if folder not in python]
+    # On a person's own machine a link in these folders can lead into a project of theirs.
+    linked = bool(roots)
     blobs = [bytes.fromhex(fix['blob']) for fix in fixes if fix['blob']]
     found, seen = {'copies': [], 'versions': [], 'histories': []}, 0
     for root in roots or outer:
@@ -63,15 +67,19 @@ def look(fixes, modules, roots):
             inner[:] = [name for name in inner if os.path.join(folder, name) not in _NOT_FILES]
             seen += len(names)
             if 'objects' in inner and 'HEAD' in names:
-                if any(_keeps(folder, blob) for blob in blobs):
+                near = linked or not _elsewhere(os.path.join(folder, 'objects', 'pack'))
+                if near and any(_keeps(folder, blob) for blob in blobs):
                     found['histories'].append(folder)
             for name in names:
                 path = os.path.join(folder, name)
-                kind = _kind(path, [fix for fix in fixes if _may_be(name, fix)], packages)
+                fitting = [fix for fix in fixes if _may_be(name, fix)]
+                if not fitting or (not linked and _elsewhere(path)):
+                    continue
+                kind = _kind(path, fitting, packages)
                 if kind and path not in found[kind]:
                     found[kind].append(path)
     if not found['copies'] and not found['versions']:
-        folders = {_folder_of(fix, packages) for fix in fixes if fix['folder']} - {None}
+        folders = {_folder_of(fix, packages, linked) for fix in fixes if fix['folder']} - {None}
         found['versions'] = sorted(folders)
     missing = [name for name in modules if importlib.util.find_spec(name) is None]
     installed = [_package(name) for name in modules if name not in missing]
@@ -106,16 +114,27 @@ def _folders(paths):
     return sorted({os.path.realpath(path) for path in paths if os.path.isdir(path)})
 
 
-def _folder_of(fix, packages):
+def _elsewhere(path):
+    """Whether a link on the way to *path* leads to another place that is not one of the _STORES."""
+    real = os.path.realpath(path)
+    return real != path and not real.startswith(_STORES)
+
+
+def _folder_of(fix, packages, linked):
     """The folder of a fixed file, if the package of that name is below one of the folders
     *packages*: the project is installed, and the file has moved or changed a lot since. None if the
     file there is the old code, or none of the gym's other files from that folder is there: then it
-    is a package of another project."""
+    is a package of another project. One that lies elsewhere, behind a link, counts only if
+    *linked*."""
     for folder in packages:
         inside = os.path.join(folder, fix['folder'])
-        if not os.path.isfile(os.path.join(inside, '__init__.py')):
+        file = os.path.join(inside, os.path.basename(fix['path']))
+        if not linked and _elsewhere(file):
             continue
-        text = _read(os.path.join(inside, os.path.basename(fix['path'])))
+        # A sandbox can show that a file is there, and still not let an answer read it.
+        if not os.access(os.path.join(inside, '__init__.py'), os.R_OK):
+            continue
+        text = _read(file)
         if text and lines_of(text) == fix['before']:
             return None
         if text or not fix['beside'] or any(map(os.path.isfile, _in(inside, fix['beside']))):
@@ -154,7 +173,7 @@ def _read(path):
 
 def _kind(path, fixes, packages):
     """What the file at *path* is to one of the *fixes*, or None."""
-    text = _read(path) if fixes else None
+    text = _read(path)
     if text is None:
         return None
     for fix in fixes:

@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 
 from deepgym.file_writing import write_atomically
 from deepgym.models import CONTROLS_DIR
+from deepgym.qa.answer_files import Answer
 from deepgym.qa.control_files import EXPECT, SETTLED, Control, ControlKind, read_controls
 
 Word = Literal['wrong', 'right', 'open']
@@ -26,8 +27,8 @@ Word = Literal['wrong', 'right', 'open']
 WORDS: tuple[Word, ...] = get_args(Word)
 _KIND: dict[Word, ControlKind] = {'wrong': 'must_fail', 'right': 'must_pass', 'open': 'open'}
 _WORD = {kind: word for word, kind in _KIND.items()}
-_TASK = re.compile(r' \(task ([0-9a-f]{8})\): ')
-"""In the line: which task the person had read, as a short digest of it."""
+_SEEN = re.compile(r' \(task ([0-9a-f]{8})((?:, input [0-9a-f]{8})*)\): ')
+"""In the line: which task the person had read and which inputs, each as a short digest."""
 
 
 class Settled(BaseModel):
@@ -37,55 +38,78 @@ class Settled(BaseModel):
 
     word: Word
     by: str
-    holds: bool
-    """Whether the task is the one that the person had read. A line without its digest, written by
-    hand, holds for any."""
+    outdated: str = ''
+    """What has changed since, so that it does not hold any more. A line that somebody wrote by hand
+    does not say what they had seen, and holds."""
 
 
-def settle(folder: Path, name: str, text: str, task: str, word: Word, by: str, why: str) -> Path:
-    """Make the answer *name* with *text* a control of the environment in *folder*, in the place of
-    any earlier word on it. Return its file.
+def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: str) -> Path:
+    """Make *answer* a control of the environment in *folder*, in the place of any earlier word on
+    it. The person had read *task*, and the answer's input if it has one, beside those that an
+    earlier word names: two people can hand in one answer, each with an input. Return its file.
 
     Raises:
         ValueError: If *by* or *why* says nothing, a control there cannot be read, or the first line
-            of *text* would be taken for one of a control's own.
+            of *answer* would be taken for one of a control's own.
         OSError: If the file cannot be written.
     """
     by, why = (' '.join(said.split()) for said in (by, why))
     if not (by and why):
         raise ValueError('--by and --why need a name and a reason')
-    if text.startswith(EXPECT):
+    if answer.text.startswith(EXPECT):
         raise ValueError(
-            f'{name} begins with "{EXPECT}", which has a meaning in a control. Take '
+            f'{answer.name} begins with "{EXPECT}", which has a meaning in a control. Take '
             'that line out and give the folder again'
         )
     controls = folder / CONTROLS_DIR
-    earlier = [c.label for c in read_controls(folder)[0] if c.settled and c.answer == text]
-    file, mark = PurePosixPath(name), f'-{_digest(text)}'
+    earlier = {
+        c.label: c.settled
+        for c in read_controls(folder)[0]
+        if c.settled and c.answer == answer.text
+    }
+    file, mark = PurePosixPath(answer.name), f'-{_digest(answer.text)}'
     path = controls / _KIND[word] / f'{file.stem.removesuffix(mark)}{mark}{file.suffix}'
     path.parent.mkdir(parents=True, exist_ok=True)
     day = datetime.now(timezone.utc).date().isoformat()
-    line = f'{SETTLED}{by} on {day} (task {_digest(task)}): {why}\n'
-    write_atomically(path, line + text, mode=0o644)
+    lines = [seen for said in earlier.values() if (seen := _SEEN.search(said))]
+    before = [seen[2].split(', ')[1:] for seen in lines if seen[1] == _digest(task)]
+    inputs = [*sum(before, []), *([f'input {_digest(answer.input)}'] if answer.input else [])]
+    seen = ', '.join([f'task {_digest(task)}', *dict.fromkeys(inputs)])
+    line = f'{SETTLED}{by} on {day} ({seen}): {why}\n'
+    write_atomically(path, line + answer.text, mode=0o644)
     for label in earlier:
         if controls / label != path:
             (controls / label).unlink()
     return path
 
 
-def word_on(text: str, task: str, controls: Sequence[Control]) -> Settled | None:
-    """A person's word on the answer with *text* among *controls*, one that holds for *task* before
-    any other."""
+def word_on(
+    text: str, task: str, controls: Sequence[Control], input: str | None = None
+) -> Settled | None:
+    """A person's word on the answer with *text* among *controls*, one that holds before any other.
+    It holds for the *task* and the *input* that they had seen. An answer that is wrong stays so
+    with any other input, and None or an empty one shows nothing new."""
     words = [
         Settled(
             word=_WORD[control.kind],
             by=control.settled.partition(' on ')[0],
-            holds=(read := _TASK.search(control.settled)) is None or read[1] == _digest(task),
+            outdated=_outdated(
+                control.settled, task, None if control.kind == 'must_fail' else input
+            ),
         )
         for control in controls
         if control.settled and control.answer == text and control.kind in _WORD
     ]
-    return max(words, key=lambda settled: settled.holds, default=None)
+    return min(words, key=lambda settled: bool(settled.outdated), default=None)
+
+
+def _outdated(line: str, task: str, input: str | None) -> str:
+    seen = _SEEN.search(line)
+    if seen and seen[1] != _digest(task):
+        return 'the task has changed since'
+    if seen and input and f'input {_digest(input)}' not in seen[2]:
+        return 'not with this input'
+    return ''
 
 
 def _digest(text: str) -> str:

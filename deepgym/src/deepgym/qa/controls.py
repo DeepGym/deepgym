@@ -262,7 +262,7 @@ def _stale(controls: Sequence[Control], task: str) -> list[QACheck]:
             f'Settle it again: deepgym settle ENV {label}',
         )
         for label, word in words.items()
-        if word and not word.holds
+        if word and word.outdated
     ]
 
 

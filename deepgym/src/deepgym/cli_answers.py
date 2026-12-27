@@ -14,7 +14,8 @@ from typing import NamedTuple
 import deepgym
 from deepgym.factory.approval import folder_argument
 from deepgym.models import Environment, MultiTurnEnvironment
-from deepgym.qa.answers import Answer, answer_suffix, read_answers, to_settle
+from deepgym.qa.answer_files import Answer, answer_suffix, read_answers
+from deepgym.qa.answers import to_settle
 from deepgym.qa.report import ANSWERS_CHECK, QAReport, report_dir, report_path
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
 from deepgym.traces.schema import environment_sha256
@@ -48,13 +49,15 @@ def keep(given: Path, target: str | Path) -> str:
     if not given.is_dir():
         raise ValueError(f'{given} is not a folder')
     answers = {Path(answer.name).name: answer for answer in read_answers(given, suffix)}
-    others = [path.name for path in _shown(given) if path.name not in answers]
+    inputs = [answer.path.with_suffix('.py').name for answer in answers.values() if answer.input]
+    files = [*answers, *inputs]
+    others = [path.name for path in _shown(given) if path.name not in files]
     beside = _beside(target)
     beside.mkdir(parents=True, exist_ok=True)
     place, source = _place(beside.resolve(), given)
     gone = []
     for path in _shown(place) if place.exists() else []:
-        if path.name not in answers:
+        if path.name not in files:
             gone.append(path.name)
         elif path.read_bytes() != (given / path.name).read_bytes():
             gone.append(f'{path.name} as it was')
@@ -62,7 +65,7 @@ def keep(given: Path, target: str | Path) -> str:
     with tempfile.TemporaryDirectory(dir=beside, prefix='.') as aside:
         new = Path(aside, 'new')
         new.mkdir()
-        for name in answers:
+        for name in files:
             (new / name).write_bytes((given / name).read_bytes())
         (new / _SOURCE).write_text(source, encoding='utf-8')
         if place.exists():

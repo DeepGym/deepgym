@@ -9,7 +9,8 @@ from pathlib import Path, PurePosixPath
 import deepgym
 from deepgym.cli_answers import kept_answers
 from deepgym.factory.approval import APPROVAL_FILE, folder_argument
-from deepgym.qa.answers import Answer
+from deepgym.models import CONTROLS_DIR
+from deepgym.qa.answer_files import Answer
 from deepgym.qa.control_files import read_controls
 from deepgym.qa.settled import WORDS, Word, settle
 from deepgym.registry import environment_dir
@@ -54,9 +55,16 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
     if not isinstance(target, Path):
         folder = folder.resolve()  # A registered folder is a link. Name the person's own.
     # Whoever gets the environment has no kept answers, but what was settled he can settle again.
-    settled = [Answer(name=c.label, text=c.answer) for c in read_controls(folder)[0] if c.settled]
+    settled = [
+        Answer(name=c.label, path=folder / CONTROLS_DIR / c.label, text=c.answer)
+        for c in read_controls(folder)[0]
+        if c.settled
+    ]
     answer = _named(args.answer, [*answers, *settled], env.name)
-    path = settle(folder, answer.name, answer.text, env.task, args.word, args.by, args.why)
+    if answer not in answers:
+        # Named as a control, it is the kept answer all the same, which may have an input.
+        answer = next((kept for kept in answers if kept.text == answer.text), answer)
+    path = settle(folder, answer, env.task, args.word, args.by, args.why)
     print(f'{answer.name} is settled as {args.word}: {path}')
     print(_FOLLOWS[args.word])
     if (folder / APPROVAL_FILE).exists():

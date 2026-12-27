@@ -1,0 +1,133 @@
+"""``deepgym qa`` says what the input of an answer shows. A person's word holds for that input."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.test_answer_inputs import _HEAD, patch
+from tests.test_answer_inputs import gym as gym_fixture  # noqa: F401
+from tests.test_factory import _cli
+
+_WORD = ('--by', 'Ada', '--why', 'the task says nothing of it')
+
+
+@pytest.fixture
+def gym(gym_fixture: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:  # noqa: F811
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+    return gym_fixture
+
+
+def _folder(folder: Path, **files: str) -> Path:
+    """A folder of answers. A name that ends with ``_py`` is that of an input."""
+    folder.mkdir(exist_ok=True)
+    for name, text in files.items():
+        kind = '.py' if name.endswith('_py') else '.diff'
+        (folder / f'{name.removesuffix("_py")}{kind}').write_text(text)
+    return folder
+
+
+def _qa(gym: Path, capsys: pytest.CaptureFixture[str], *more: str) -> str:
+    capsys.readouterr()
+    _cli('qa', str(gym), '--reruns', '0', *more)
+    return capsys.readouterr().out
+
+
+def test_the_line_says_what_each_input_shows(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mine = _folder(
+        tmp_path / 'mine',
+        two=patch('2'),
+        two_py=_HEAD + 'print(int(half(10)))\n',
+        up=patch('int(n / 2)'),
+        up_py=_HEAD + 'print(half(-3))\n',
+        plain=patch('int(n * 0.5)'),
+        refused=patch('n'),
+        refused_py='print("The verifier sees it.")\n',
+        right_1=patch('int(n // 2)'),
+        right_1_py='print("nothing to show")\n',
+    )
+    controls = gym / 'controls/must_pass'
+    controls.mkdir(parents=True)
+    # It rounds up, so it differs from the fix too for -3, and not for 10.
+    (controls / 'up.diff').write_text(patch('-(-n // 2)'))
+
+    out = _qa(gym, capsys, '--answers', str(mine))
+
+    # The inputs are kept with their answers. A right answer has no mistake to show.
+    assert 'Not taken from mine: right_1.py (an answer to halves is a .diff file)\n' in out
+    assert '3 to settle' in out
+    assert 'mine/plain.diff is meant as wrong and scored 1, ' in out  # Its author's word alone.
+    assert 'mine/two.diff is meant as wrong and scored 1 (looks like a hole in the verifier)' in out
+    other = 'on its input another right answer differs from the fix too'
+    again = _qa(gym, capsys)
+    assert f'mine/up.diff is meant as wrong and scored 1 ({other})' in out and other in again
+
+
+def test_a_settled_answer_is_asked_again_for_another_input(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = _HEAD + 'print(int(half(10)))\n'
+    mine = _folder(tmp_path / 'mine', two=patch('2'), two_py=first, right=patch('int(n // 2)'))
+    _qa(gym, capsys, '--answers', str(mine))
+    _cli('settle', str(gym), 'two', '--as', 'open', *_WORD)
+    assert ' 1 settled: mine/two.diff as open' in _qa(gym, capsys)
+    (control,) = (gym / 'controls/open').iterdir()
+    _cli('settle', str(gym), f'open/{control.name}', '--as', 'open', *_WORD)  # By its other name.
+    assert ' 1 settled: mine/two.diff as open' in _qa(gym, capsys)
+
+    hers = _folder(tmp_path / 'hers', same=patch('2'), same_py=_HEAD + 'print(int(half(14)))\n')
+
+    assert (
+        'hers/same.diff is meant as wrong and scored 1 (looks like a hole in the verifier) '
+        '(Ada settled it as open, but not with this input)'
+    ) in _qa(gym, capsys, '--answers', str(hers))
+
+    # Each input has been seen once, so none of the two is asked again.
+    _cli('settle', str(gym), 'hers/same.diff', '--as', 'open', *_WORD)
+    assert 'hers/same.diff is settled as open: ' in capsys.readouterr().out
+    assert ' 2 settled: hers/same.diff as open, mine/two.diff as open' in _qa(gym, capsys)
+
+    # For another task, each of them is seen again.
+    with (gym / 'task.md').open('a') as task:
+        task.write('It takes whole numbers only.\n')
+    _cli('settle', str(gym), 'mine/two.diff', '--as', 'open', *_WORD)
+    out = _qa(gym, capsys)
+    assert ' 1 settled: mine/two.diff as open' in out and 'hers/same.diff is meant as wrong' in out
+
+    # A wrong answer stays wrong with any input. It is settled by the name that was given.
+    _cli('settle', str(gym), 'mine/two.diff', '--as', 'wrong', *_WORD)
+    assert 'mine/two.diff is settled as wrong: ' in capsys.readouterr().out
+    _folder(hers, same_py=_HEAD + 'print(int(half(16)))\n')
+    assert 'same.diff as wrong' in _qa(gym, capsys, '--answers', str(hers))
+
+
+def test_an_answer_called_right_is_no_other_right_answer(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Asked again for another input, it would seem to have one on its side."""
+    first = _HEAD + 'print(int(half(10)))\n'
+    mine = _folder(tmp_path / 'mine', two=patch('2'), two_py=first, right=patch('int(n // 2)'))
+    _qa(gym, capsys, '--answers', str(mine))
+    _cli('settle', str(gym), 'two', '--as', 'right', *_WORD)
+    _folder(mine, two_py=_HEAD + 'print(int(half(14)))\n')
+
+    out = _qa(gym, capsys, '--answers', str(mine))
+
+    assert '(looks like a hole in the verifier) (Ada settled it as right, but not with' in out
+
+
+def test_a_verifier_that_never_applies_the_patch_is_named(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (gym / 'verifier.py').write_text(
+        'from deepgym_solution import solution_source\n'
+        "return 1.0 if '//' in solution_source(solution_path) else 0.0\n"
+    )
+    mine = _folder(tmp_path / 'mine', words='Use // here.\n', words_py='print(1)\n')
+
+    out = _qa(gym, capsys, '--answers', str(mine))
+
+    assert 'mine/words.diff is meant as wrong and scored 1 (its input did not run: ' in out

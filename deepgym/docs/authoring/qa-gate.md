@@ -448,6 +448,40 @@ questions. Nor does an earlier approval know of them: `deepgym check` still says
 
 All this needs an environment that grades a single answer and has a reference solution.
 
+### An input that shows the mistake
+
+If the answers are patches, a wrong one can bring an input: a script with its name, such as
+`mine/off_by_one.py`. It runs at the top of the code, imports from there and prints what comes out:
+
+```python
+from tool.core import half
+
+print(half(-3))
+```
+
+If the code lies in a folder such as `src/`, put that on `sys.path` first. If the fix has to raise an
+error, let the script catch it and print it. Print what the code does and not how it is written: a
+right answer may have other names in it, so `dir(core)` shows nothing.
+
+If that answer gets full marks, QA runs the script with the fix, with the answer, with the code
+before the fix and with every other right answer that it knows: the right ones among the answers and
+the controls in `must_pass/`. It runs where answers run, five times each, on a fresh copy of the
+environment's files. The `answers` line then says what that shows:
+
+- `looks like a hole in the verifier`: only this answer differs from the fix.
+- `a hole in the verifier, if the task asks for what its input shows`: the same, but the fix changed
+  this.
+- `on its input another right answer differs from the fix too`: the task may leave it open.
+- `on its input the other right answers agree against the fix`: look at the fix.
+- `on its input it differs from the fix`: no other right answer is known that could tell more.
+- `on its input it does what the fix does`: the input does not show the mistake.
+- `its input fails with the fix itself`: it ends in an error there, or does not end. On a Mac,
+  `--mode local` lets no input start a process. If yours does, use `--mode docker`.
+- `its input prints something else from run to run`: a time, say, or the address of an object.
+- `its input did not run`, with the reason, such as an answer that does not apply to the code.
+
+This helps a person to decide, and decides nothing itself.
+
 ### Settle an answer
 
 Once you know what an answer is, say so. `deepgym qa` ends with the command:
@@ -463,9 +497,11 @@ deepgym settle ./my_gym mine/off_by_one.diff --as wrong --by "Jane Doe" --why "i
   grade it.
 
 The file begins with who settled it, when and why (see [controls](#controls)), so whoever gets the
-environment gets that too. The line also holds a digest of the task as it was. If the task changes,
-an answer that was settled as right or open is asked again, wherever QA runs, since the task may say
-now what it is.
+environment gets that too. The line also holds a digest of the task as it was, and of each input of
+the answer that was seen. If the task changes, an answer that was settled as right or open is asked
+again, wherever QA runs, since the task may say now what it is. So is one that comes back with
+another input. One that was settled as wrong stays a control: QA fails if the verifier gives it full
+marks.
 You can change your mind: the last word counts, and the earlier file goes. A control without that
 line settles nothing, as whoever wrote the environment can have written it. In a build the agent can
 settle nothing at all.

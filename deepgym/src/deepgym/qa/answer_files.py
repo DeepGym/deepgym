@@ -1,0 +1,93 @@
+"""The answers that somebody wrote without seeing the verifier (:mod:`deepgym.qa.answers`), as they
+lie in a folder.
+
+A folder holds one file for each answer, in the form of the reference. One that is named ``right``,
+``right_1``, ``right_2_other_way`` and so on is meant as right, and any other as wrong. A wrong
+patch can bring an input that shows it, a script with its name such as ``off_by_one.py``.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path, PurePosixPath
+
+from pydantic import BaseModel, ConfigDict
+
+from deepgym.models import Environment, MultiTurnEnvironment
+
+_RIGHT = re.compile(r'right([_-]\d+([_-].*)?)?')
+"""What an answer that is meant as right is named. Another name that begins so is refused: taken for
+right, a wrong answer would earn its full marks without a word, and taken for wrong, a right one
+would lose them so."""
+
+
+class Answer(BaseModel):
+    """One answer, and what its author means it to be."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    """Its folder and its file, such as ``mine/off_by_one.diff``."""
+    path: Path
+    text: str
+    input: str = ''
+    """For a wrong patch: a script at the top of the code that shows how it differs from the fix."""
+
+    @property
+    def right(self) -> bool:
+        """Whether its author means it as right."""
+        return meant_right(self.name)
+
+
+def meant_right(name: str) -> bool:
+    return _RIGHT.fullmatch(PurePosixPath(name).stem) is not None
+
+
+def answer_suffix(env: Environment | MultiTurnEnvironment) -> str:
+    """How the file of an answer to *env* ends, as that of its reference does.
+
+    Raises:
+        ValueError: If a file cannot hold an answer to *env*.
+    """
+    path = env.reference_solution_path if isinstance(env, Environment) else None
+    if path is None:
+        raise ValueError(
+            f'{env.name} takes no answers from a folder: they need an environment that grades a '
+            'single answer and has a reference solution, which shows the form of one'
+        )
+    return path.suffix
+
+
+def read_answers(folder: Path, suffix: str) -> list[Answer]:
+    """The answers in *folder*, by name: its files that end with *suffix*.
+
+    Raises:
+        ValueError: If there is none, one cannot be read, or its name does not say how it is meant.
+    """
+    answers = []
+    for path in sorted(folder.glob(f'[!.]*{suffix}')):
+        script = path.with_suffix('.py')
+        wrong_patch = suffix == '.diff' and not meant_right(path.name)
+        answer = Answer(
+            name=f'{folder.name}/{path.name}',
+            path=path,
+            text=_read(path),
+            input=_read(script) if wrong_patch and script.is_file() else '',
+        )
+        if path.stem.lower().startswith('right') and not answer.right:
+            raise ValueError(
+                f'{path} can be meant as right or as wrong. Name a right answer right, right_1, '
+                'right_2_other_way and so on, and begin no other name with "right"'
+            )
+        answers.append(answer)
+    if not answers:
+        raise ValueError(f'{folder} holds no answer: a {suffix} file for each')
+    return answers
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError) as exc:
+        why = exc.strerror if isinstance(exc, OSError) else 'it is not UTF-8 text'
+        raise ValueError(f'{path} could not be read: {why}') from exc

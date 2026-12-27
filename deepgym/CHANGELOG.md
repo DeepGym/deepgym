@@ -2,6 +2,101 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.23 (2026-12-27)
+
+- A second AI can look for the holes in your grader. `deepgym qa ENV --second-ai claude` lets Claude Code write right and wrong answers to your gym without seeing the verifier, and names each one that the verifier grades otherwise than it was meant.
+- On Windows, every command ended with an error. DeepGym now says there to use WSL with Ubuntu.
+- In most places a busy machine no longer costs a right answer its score: the limits of a run stand still while other programs have every CPU.
+- `deepgym compare A.jsonl B.jsonl` says in one sentence which of two models solved more of the same gyms, and whether that may be chance.
+- A Harbor run says which tests failed, and why, if the task's tests leave a report, as `pytest --ctrf` does.
+
+**Upgrading from 0.8.22.** The QA rules version stays 9, so your approvals stay valid, and no time limit needs a change. Here is what you may have to do. Each point says first whom or what it concerns:
+
+1. **If you give a verifier keys or passwords through `env_vars`,** and ran answers that you do not trust in local mode: replace those keys. On Linux, run such answers again with this version. On a Mac, use `--mode docker` for them, also with this version.
+2. **If environments of yours lay in a folder below `/usr` or `/etc`** when you ran them in local mode, for example in `/usr/src/app` in a container, in Homebrew's or MacPorts' folder, or inside the folder of a Python such as `~/miniconda3`: run them again with this version.
+3. **If you ran the environments that come with DeepGym in local mode as root,** for example in a container: run them again with this version.
+4. **Run again** what scored 0 in a Harbor task on an image without `tar` or `gzip`, such as `amazonlinux:2023`. Each answer got 0 there, a right one too, wherever DeepGym packs the work directory for the grader: in Docker, Modal, Daytona and Apple containers. The output of such a run begins with `Failed to archive`. Install both in the image first. Without them a run ends without a score now, and says so.
+5. **If answers of yours scored 0 by a time limit while the machine was busy,** run them again. Right ones can be among them. Such a run has `solution_timeout` as its `error_type`, or its output or a case says `TimeoutError`, `TimeoutExpired` or `exceeded`.
+6. **If you train on messages** that 0.8.18 to 0.8.22 recorded, look for tool calls whose arguments were replaced though they are no secret: keys that are pressed (`{"key": "Shift+Tab"}`), a name under `key` such as `last_sync_time`, and what asks for the next page of a list. They stand as `[REDACTED]` in the messages of a trace and in the output of Claude Code and Codex, and in JSON printed over several lines since 0.7.0. What was replaced can't be restored, so leave those traces out or record them again. This line names the traces to look at, also those with a real key under such a name. If you keep traces in a folder of your own, give that one:
+
+    `grep -liE '(keys?|token|cursor|marker)\\*": *\\*"\[REDACTED\]' ~/.deepgym/traces/*.jsonl`
+
+    An export or a dataset that one of these versions made from an older trace is right once you make it again.
+7. **If your answers start a program that has a folder of its own below `/usr/local`,** such as `/usr/local/go`: in local mode on Linux they find it now only if a link in `/usr/local/bin` leads to it, and a right answer can score 0 without it. If yours has none, make one: `sudo ln -s /usr/local/go/bin/go /usr/local/bin/go`.
+8. **Look at scripts that read exit codes.** A command exits 2 now if the sandbox that `--mode` names can't be used. `qa`, `check`, `screen`, `run-batch`, `eval` and `harbor grade` exited 1 or 0 there, as for a gym that failed or passed. `deepgym build` exits 2 if its gate could not run, where it exited 1. In `check`, `qa`, `screen` and `register`, a 1 still stands for a wrong name too, not only for a gym that failed.
+9. **If a program of yours ends runs that take too long,** let it wait 10 seconds longer than three times a run's `timeout`: 100 s for the default. The start of a sandbox comes on top of that. And upgrade the API client together with the server: the client of 0.8.22 gives up after 60 s with the default.
+10. **If your key for a sandbox provider ever held a character that doesn't belong there,** such as a line break or a typographic quote: replace it with a new key, since the old one can stand in `~/.deepgym` and in your CI logs. Such a key is refused at once now.
+
+Good to know:
+
+- `--second-ai` sends the task, the files under `repo/` and the fix to the provider of the model. It takes gyms that grade a patch.
+- The new clock is no reason to raise a limit that you lowered. An answer can still run out of time because the machine is busy if it keeps several CPUs at work, on Modal, on a Linux without control groups of version 2, and where a host takes a CPU from a whole virtual machine. One that hangs still scores 0. Sessions, exported Harbor tasks and benchmarks with a runner of their own go by the clock as before.
+- On Linux, local runs take about 5% longer than with 0.8.22, and very many that start at once, such as the 100 of `deepgym eval`, up to about 30% longer. Answers that need much of the CPU take longer than that, since they get to their end now, where they ran out of time before.
+- `deepgym qa` can pass a Harbor task whose tests write only 0 or 1, if they leave a report of each test (see [Have a Harbor task pass QA](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md#have-a-harbor-task-pass-qa)).
+- Programs that read your traces need no upgrade: 0.8.23 still writes trace schema 1.7, with no new `error_type`.
+- New here? The page [Start here](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/start.md) names the first command for what you have, and the five steps from a repository to a gym that you can trust.
+
+What looks different:
+
+- A passed `deepgym build` ends with the next steps in their order: try the gym with answers of your own, or of a second AI, before you open the grader, then read `verifier.py`, then approve.
+- A gym that states no difficulty shows up as `unmeasured`, no longer as "medium", and `deepgym eval --suite unmeasured` takes it in place of `--suite medium`. One that you put in with `deepgym register` before stays "medium" until you run that again.
+- The session of a build in the DeepGym UI leaves out what Claude Code tells of its own work, such as that a command starts or still runs. It called each of these an event that it doesn't know.
+- If an answer was too slow, `RunResult.stderr` says which time limit ended it, how much CPU time the call used and how long it waited for a CPU.
+
+### Added
+
+- `deepgym qa ENV --second-ai claude` lets Claude Code on your machine write answers to a gym that takes patches, right ones and wrong ones, without seeing its verifier. QA grades them and names those that it does not see as they were meant, with what a person needs to decide. The model provider gets the task, the files under `repo/` and the fix. Before each session, DeepGym checks that the second AI cannot read the verifier.
+- When an environment has changed whose answers `deepgym qa` keeps, the next QA says what the change did: which wrong answers have less than full marks now, whether each right one still has them, and which cases are new or gone.
+- An answer that `deepgym settle` makes a control takes along the input that shows its mistake: the script lies beside the patch, under its name. So whoever gets the gym sees what is wrong with the answer. In `controls/`, `typo.py` beside `typo.diff` is therefore no control of its own any more.
+- `deepgym compare A.jsonl B.jsonl` says in one sentence which of two models solved more of the same gyms, and whether that may be chance. It reads two reports of `deepgym screen`, or the traces of two runs, and prints the pass rates, the difference with its interval and the p-value below that ([compare two runs](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/compare.md#with-one-command)). Until now this took Python.
+- A Harbor run says which tests failed, and why, if the task's tests leave a report in the Common Test Report Format, as `pytest --ctrf /logs/verifier/ctrf.json` does. `deepgym run` prints the failed ones, `deepgym qa` lists them for each answer, and `RunResult.cases` holds every test that ran. The score is the reward file's alone, as before.
+- `deepgym qa` can pass a Harbor task whose tests write only 0 or 1, if they leave such a report. A shortcut's 0 counts if a test got further than for the untouched task: it passed where it failed, or ran where the tests could not be loaded. Before, that took a number for each test in `reward.json`. Where a root agent and the tests share a machine, as in E2B's default mode, run QA in [strict mode](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/sessions.md#strict-mode).
+- `deepgym harbor grade` also grades scripts, for a task whose answer is no patch: one that writes a report, for example, or fills a database. A file that ends in `.sh` runs as an agent's script does and is graded however it ends. `--reference` takes the task's own `solution/solve.sh` too, with the files beside it. A line on stderr says when each answer starts.
+- For a script, the table of `deepgym harbor grade` shows how it ended, such as `exit 0` or `timed out`, and the JSON has `script_exit_code`, `script_timed_out` and `script_output`. The first column of the table is now called `ANSWER`.
+- The page [Start here](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/start.md) names the first command for what you have, and the five steps from a repository to a gym that you can trust, with what each needs.
+
+### Changed
+
+- The limits of a run, `timeout` and `case_timeout`, count only the seconds in which the answer could work. They stand still while it wants to go on and other programs have every CPU. A verifier that hangs by itself is ended by the clock (point 9), not after 35 s. See [time limits](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifiers.md#time-limits).
+- A `deepgym build` whose gate could not run, for example because Docker stopped meanwhile, exits 2 (point 8). It exited 1, the code of a gym that failed. The build's status is `gate_not_run`, as before.
+- `deepgym run-batch` and `deepgym eval` exit 2 when no answer got a verdict, for example because the sandbox provider refuses the key. So does `eval` if no file names an environment of the suite. They exited 0.
+- `deepgym qa --all` names the files with what to settle. Where an answer waits to be settled, `deepgym qa` says first to repair the verifier if that is mistaken.
+- `deepgym qa` names each key in a Harbor task's `task.toml` that it ignores, as `deepgym run` and `harbor import` do: `artifacts` below `[environment]`, for example, which has to stand at the top of the file.
+- A new gym says `"difficulty": "unmeasured"` in its `metadata.json`. `deepgym new` wrote "easy" into every one, so the word also stood in gyms that an agent had built, though nobody had measured it. Nothing is graded differently.
+- `deepgym check` and the DeepGym UI say that a gym's difficulty is a guess unless `deepgym screen` measured it. For a gym that grades a single answer, that needs an API key. `deepgym screen` ends with the word that fits by its attempts, for you to put in.
+- `deepgym harbor export` leaves the difficulty out of `task.toml` if the gym states none, where it wrote "medium".
+- A command that gets a folder of Harbor tasks in place of one task says so and names one of them. If the command also takes a name, it says how to give the folder one. `deepgym check` listed what a gym would need there, `run` and `qa` said "task.md not found", and `harbor grade` named a missing file.
+- `deepgym harbor grade` says why a patch was not applied: it does not fit the code in the image (exit code 1 of `git apply`), or git most likely can't read it (128). An empty name for `--reference` or `--patch`, as from a variable that is not set, exits 2. An empty `--reference` was ignored, and an empty `--patch` exited 1.
+
+### Fixed
+
+- Local mode is stricter about what an answer can reach (points 1 to 3).
+- In local mode a run's `timeout` starts with its verifier. In a large batch some of it had gone by before the answers ran: with 64 at once and a `timeout` of 3 seconds, some right answers scored 0.
+- On macOS local mode works if DeepGym's Python lies in a folder whose name has a letter outside ASCII, such as `~/Projekte/Prüfung`. Before, every answer ended with "could not start the solution".
+- On Windows itself every `deepgym` command ended in a traceback, even `deepgym --help`. DeepGym runs on macOS and Linux, and a local run or a build on Windows now says to use WSL with Ubuntu. So do the README and [Start here](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/start.md).
+- An approval holds after `git clone` on another machine. `deepgym check` said there that `approval.json` no longer matches the files, and named every file, though nobody had changed one: it also compared who may read and write them, which depends on the `umask` of whoever clones. It also asked for empty folders, and git keeps none. `deepgym harbor export` wrote `"approval": "fail"` for such a folder. Approvals that you have stay valid. What counts, as before, is the content of each file and whether it can be executed. If other users can read a file here that they could not read when it was approved, the check passes and names it.
+- Local mode and `deepgym build` say so before they start if DeepGym runs in a container that gives `bubblewrap` no `/proc` of its own. Until now each run ended without a verdict there, and every command of the agent that builds failed. The [guide](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md#local-runs-on-linux) says how to start such a container.
+- A Harbor task on an image without `tar` or `gzip` ends without a score and says to install them (point 4). Each answer got 0 there.
+- Redaction leaves alone what an agent passes to its tools and is no secret (point 6): keys that are pressed, names such as `last_sync_time`, the id of a record under `key`, and what asks for the next page of a list (`nextPageToken`, `end_cursor`). A cursor such as `end_cursor` was hidden only if it stood in JSON over several lines. A step's own `action` was never changed.
+- Redaction finds a password in structured data by the name it stands under: in an observation's `metadata={"password": "..."}`, a verifier's `metrics` or sampling settings. Before, it was only found in text. The name has to say that it is for a secret, as `client_secret` and `API_KEY` do and `sort_key` does not.
+- It knows the tokens of 42 more services by their form, such as `pypi-...`, `sk_test_...`, `SG....` and `hvs....`, also where no name stands beside them.
+- It finds app passwords in groups (`"abcd efgh ijkl mnop"`) and most quoted values with blanks in a line such as `DB_PASSWORD="..."`. In JSON and YAML most quoted values with blanks stay readable, since they look like labels. `docs/traces.md` lists what is found and what stays readable.
+- `deepgym qa`, `check`, `screen`, `run-batch` and `eval` exit 2 when the sandbox that `--mode` names can't be used here (point 8): Docker is not installed or does not answer, an SDK is missing, or Daytona has no key. They exited 1, so a script over many gyms could throw good ones away. In `deepgym run --json`, `error_type` is `sandbox_error` then. It was `verifier_error`.
+- `deepgym qa --model` exits 2 when `OPENAI_API_KEY` is missing or the model's endpoint refuses the request. It exited 1.
+- DeepGym tells apart that Docker is not installed, that it does not answer, and that your user may not use it, and says what to do about each. Before, it always said to start Docker, also in `deepgym build`.
+- A key for a sandbox provider with a character that no key has is refused at once (point 10). The error says where the key is, and never shows it.
+- If a key is missing or refused, DeepGym says that the provider got no valid one. It called a missing key refused.
+- Images made from Alpine work in Docker mode if they have the [packages that a sandbox needs](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md#per-environment-images). DeepGym took a warning that `useradd` prints there for the ids of the users, so a run ended with "Refusing to run the solution as root or an unknown id: or:non-executable", and a Harbor task with "not enough values to unpack".
+- An image without GNU coreutils, or without python3, is told so in one sentence. Before, the error held the help text of BusyBox, or named the wrong thing.
+- In a container with a CPU limit, such as one started with `docker run --cpus=1`, `deepgym qa` in local mode has as few runs going at once as that limit asks for. It counted every CPU of the machine.
+- `deepgym qa --answers` names an entry of `answers.json` that no answer has. An input that does not end gets a second run before it counts, as the machine can have stood still.
+- `deepgym run`, `qa`, `check` and `harbor grade` take `.` as the folder of a Harbor task, so they work from within it. They ended with "String should have at least 1 character".
+- A gym that was built with an image of yours names it even if the build ends before its gate, as with two gyms or a `.git` folder in one. The `deepgym qa` command that such a build prints failed, since the gym's packages were missing.
+- `deepgym check` says in one message that a verifier returns neither `cases` nor `passed`. You learned of `passed` only once `cases` was there.
+- The example of a gym for a command-line task says that git is missing where its answers run, as in `python:3.12-slim`, and gives no score. A right answer scored 0 there.
+- `deepgym qa` says why it skips an environment that you name. The screen showed `SKIP` alone. For a Harbor task without `solution/solve.sh` the reason is that now, and no longer that its benchmark has a runner of its own.
+- The session of a build in the DeepGym UI leaves out what Claude Code tells of its own work. A command that fails in the background and a usage limit that is near or reached stay visible.
+
 ## 0.8.22 (2026-12-27)
 
 - **Some earlier 0s have to be run again:** those of runs whose first model call failed, and those of Harbor tasks whose answer belongs in `/logs/artifacts`. The agent was not at fault. Points 1 and 2 say which.

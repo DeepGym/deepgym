@@ -1,4 +1,0 @@
-### Added
-
-- A Harbor run says which tests failed, and why, if the task's tests leave a report in the Common Test Report Format, as `pytest --ctrf /logs/verifier/ctrf.json` does. `deepgym run` prints the failed ones, `deepgym qa` lists them for each answer, and `RunResult.cases` holds every test that ran. The score is the reward file's alone, as before.
-- `deepgym qa` can pass a Harbor task whose tests write only 0 or 1, if they leave such a report. A shortcut's 0 counts if a test got further than for the untouched task: it passed where it failed, or ran where the tests could not be loaded. Before, that took a number for each test in `reward.json`. Where a root agent and the tests share a machine, as in E2B's default mode, run QA in [strict mode](docs/environments/sessions.md#strict-mode).

@@ -96,9 +96,10 @@ answer wants to go on and other programs have every CPU. So a limit that is righ
 machine is right on a busy one, also for an answer that works in many threads or processes one
 after another.
 
-- By the clock a run lasts up to three times its `timeout`, and then it ends, whatever it
-  waited for. If you wait for runs yourself, wait 5 seconds longer than that: 95 s for a run
-  with the default. DeepGym's reward functions, its API client and its sandboxes do.
+- By the clock a run lasts up to three times its `timeout` and 5 seconds more, and then it
+  ends, whatever it waited for. If you wait for runs yourself, wait 10 seconds longer than
+  three times the `timeout`: 100 s for a run with the default. The start of a sandbox comes on
+  top of that. DeepGym's reward functions, its API client and its sandboxes wait long enough.
 - An answer gets no more time by sleeping, by starting processes or by lowering its priority.
 - What all its threads and processes use counts together. An answer that keeps several CPUs at
   work can still run out of time because the machine is busy.

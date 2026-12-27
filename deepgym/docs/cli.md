@@ -26,9 +26,10 @@ deepgym eval --suite oss_python_fixes --solutions-dir solutions/
 `run` loads `ENV` as `qa` does: the folder if `ENV` is an existing directory, otherwise the
 registered environment of that name. A folder brings what its `metadata.json` names
 (support files, timeouts, verifier mode), which `--task` and `--verifier` alone do not, so
-use `ENV` for a folder from `deepgym new`. `run` exits 0 on `PASS`, 1 on `FAIL` and 2 when
-the run got no verdict. When an answer fails, it lists the first 20 failed cases, each with its
-reason ([example](authoring/new-check-qa.md#use-it)).
+use `ENV` for a folder from `deepgym new`. `run` scores an answer on one environment: given
+the name of a [set](#environments), it names those in it and scores nothing. It exits 0 on
+`PASS`, 1 on `FAIL` and 2 when the run got no verdict. When an answer fails, it lists the
+first 20 failed cases, each with its reason ([example](authoring/new-check-qa.md#use-it)).
 
 A run without a verdict prints as `ERROR (<error_type>)` with its cause, and totals show
 the judged numbers beside the headline ones, for example
@@ -42,7 +43,7 @@ the judged numbers beside the headline ones, for example
 | `deepgym new NAME` | Scaffold a working environment folder | `--kind` (`function`, `script`, `repo-patch`, `multi-turn`; required), `--dir` |
 | `deepgym build SOURCE` | Build a gym from real history with a coding agent and run QA | `--agent claude\|codex` (required), `--headless` (required for `codex`), `--request FILE_OR_TEXT` (the words of the request to build from), `--out`, `--mode` (default `docker`), `--unsafe-local-qa` (required for `--mode local`) |
 | `deepgym check ENV` | Validate a folder, or else the registered environment of that name, and run its reference, empty and stub solutions. On a Harbor task folder only `--mode e2b` runs anything: it builds the image and checks that `solution/solve.sh` scores 1.0 and the empty answer 0.0 ([check a Harbor task](environments/importers.md#check-a-harbor-task)) | `--mode` (default `local`), `--logs DIR` (Harbor task; default `~/.deepgym/checks/<task>`) |
-| `deepgym qa [ENV ...]` | Quality-gate registered environments or folders | `--all`, `--mode`, `--reruns` (default 3), `--mutants`, `--model` with `--samples` (default 8), `--allow-local-exec`, `--approve --by NAME`, `--json` |
+| `deepgym qa [ENV ...]` | Quality-gate registered environments, sets or folders | `--all`, `--mode`, `--reruns` (default 3), `--mutants`, `--model` with `--samples` (default 8), `--allow-local-exec`, `--approve --by NAME`, `--json` |
 | `deepgym register FOLDER ...` | List gym folders as `BENCHMARK/<folder name>` in `deepgym list` and the DeepGym UI. The folders are linked, not copied, and each must load first. Several commands at once are fine | `--as BENCHMARK` (default `local`), `--remove ID` (take one out; its folder stays) |
 | `deepgym create` | Print an environment as JSON for `POST /v1/environments` (it isn't saved) | `--name`, `--task`, `--verifier` (required); `--difficulty`, `--domain`, `--tags` |
 | `deepgym harbor import SOURCE` | Read and parse Harbor tasks from a folder, git URL or Hugging Face dataset, and show each task's [settings](environments/importers.md#harbor-task-settings). It builds no image | `--limit N`, `--register NAME` (load them as `NAME/<task>`) |
@@ -50,6 +51,18 @@ the judged numbers beside the headline ones, for example
 | `deepgym harbor grade TASK` | Grade patch files on one build of a Harbor task, each in fresh E2B sandboxes, then delete every sandbox and template it started ([grade patches](environments/importers.md#grade-patches)) | `--patch FILE` (required; repeat for more), `--concurrency N` (default 4), `--json` |
 
 For source requirements, permissions and gate results, see [Build a gym with an agent](authoring/build-with-an-agent.md).
+
+The name of a set stands for every environment in it. Sets are `oss_python_fixes`, `cyber`,
+`envs` (the built-ins, without `jq_repair`), an imported benchmark, and each name you gave
+`deepgym register --as` (`local` without it) or `deepgym harbor import --register`. `check`,
+`qa`, `screen` and `harbor export` take any of these names. `check` prints one line for each
+environment and `qa` one row, and the worst result is the exit code. One that `qa` skips or
+`check` can't run leaves its set undecided (exit code 2). An imported benchmark has hundreds
+of environments, and both run every one, which can cost a lot with a cloud `--mode`.
+
+A name that a set and an environment share means the set. Give the full name of the
+environment then, such as `mine/forsale`. If it has none, as some built-ins, give its folder, or
+register the set under another name.
 
 `check` exits 0 when every check passes, 1 if any fails, and 2 if some are inconclusive.
 `qa` exits 0 when the checked environments pass, 1 if any fails, and 2 if none fails but
@@ -61,7 +74,7 @@ directory for the registered environment. See [new, check, qa](authoring/new-che
 and [the QA gate](authoring/qa-gate.md).
 
 If a run gets no verdict and the sandbox provider does not work, `check` and `qa` run nothing
-else, and `qa` names the environments it did not run.
+else, and name the environments they did not run.
 
 ## Audits
 

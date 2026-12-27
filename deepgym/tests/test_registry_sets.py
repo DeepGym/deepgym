@@ -155,3 +155,25 @@ def test_a_path_that_climbs_is_followed_in_the_library_first(registry_cache: Pat
     # The library has it in a folder below, and asks there before the DeepGym folder.
     found = registry._find_env_dir('signup_form/../signup_form')
     assert found.resolve() == registry._get_builtin_envs_path() / 'computer_use' / 'signup_form'
+
+
+@pytest.mark.parametrize('name', ['bench', 'other', 'envs'])
+def test_a_set_is_never_named_in_part(registry_cache: Path, name: str) -> None:
+    """A registry.json that does not read may list more of a set, or all of it."""
+    benchmark(registry_cache, 'bench', 2)
+    benchmark(registry_cache, 'other', 1)
+    assert len(registry.set_entries('bench')) == 2
+    file = registry_cache / 'other' / 'registry.json'
+    file.write_text('{')
+
+    with pytest.raises(DeepGymError, match=f'The registry {file} is not valid JSON'):
+        registry.set_entries(name)
+
+
+@pytest.mark.parametrize('name', ['fizzbuzz', 'bench/task_1', 'other/task_0', 'nowhere'])
+def test_a_name_of_no_set_needs_no_registry_but_its_own(registry_cache: Path, name: str) -> None:
+    benchmark(registry_cache, 'bench', 2)
+    benchmark(registry_cache, 'other', 1)
+    (registry_cache / 'other' / 'registry.json').write_text('{')
+
+    assert registry.set_entries(name) == []

@@ -13,9 +13,10 @@ OPENAI_BASE_URL=http://localhost:8000/v1 OPENAI_API_KEY=EMPTY \
   deepgym qa ./my_gym --mode docker --model Qwen/Qwen3-8B --samples 8
 ```
 
-Name registered environments or environment folders, or pass `--all` for every registered
-environment. That includes the computer-use ones, which need a desktop (`--mode daytona` or
-`--mode e2b`) and are skipped without one.
+Name registered environments, sets or environment folders, or pass `--all` for every
+registered environment. The name of a set, such as `oss_python_fixes`, stands for every
+environment in it, each with its own row and report. `--all` includes the computer-use ones,
+which need a desktop (`--mode daytona` or `--mode e2b`) and are skipped without one.
 
 ## Single-turn checks
 
@@ -663,8 +664,9 @@ a line beside it. A kept report is there to be read: the exit code, `--json` and
 `--approve` go by the run itself, and `deepgym build` ends as `gate_not_run`. `outage`
 changes no QA rule.
 
-The command exits 0 when the checked environments pass (skipped ones alongside are fine),
-1 if any fails, and 2 if none fails but some are inconclusive or none could be checked.
+The command exits 0 when the checked environments pass (skipped ones alongside are fine, but
+not in a set that you name), 1 if any fails, and 2 if none fails but some are inconclusive or
+none could be checked.
 `--json` prints the reports as JSON. Otherwise it prints a table with one row per
 environment, followed by a legend for its columns and cells, the number of environments
 with each result, and where each report was saved. If an environment passed without the
@@ -731,12 +733,12 @@ To record that a folder passed, see [approvals](approvals.md). From Python, use
 ### The cases that failed
 
 The report says what a control scored, not which cases it failed. Those are in a file beside
-it, `<env>.cases.txt` or `<name>-<digest>.cases.txt`, and the command prints its path. It lists
-every case that the reference, the unfixed code of a patch and each control failed, with the
-reason, as the first run of each answer had them. Read there that a wrong answer fails for the
-reason you meant. One that failed before any case ran, such as a diff that does not apply, is
-listed with what the verifier said. No report, `--json` output or approval holds these cases, and
-if no answer failed there is no file.
+it, `<env>.cases.txt` or `<name>-<digest>.cases.txt`, and the command prints its path, or one
+line for all of them after a set or `--all`. It lists every case that the reference, the unfixed
+code of a patch and each control failed, with the reason, as the first run of each answer had
+them. Read there that a wrong answer fails for the reason you meant. One that failed before any
+case ran, such as a diff that does not apply, is listed with what the verifier said. No report,
+`--json` output or approval holds these cases, and if no answer failed there is no file.
 
 ## Auditing one verifier
 

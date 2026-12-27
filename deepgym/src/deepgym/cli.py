@@ -152,7 +152,7 @@ def _build_parser() -> argparse.ArgumentParser:
         'envs',
         nargs='*',
         metavar='ENV',
-        help='Registered environment names, or environment folders (any existing directory)',
+        help='Registered environment or set names, or environment folders (any existing directory)',
     )
     qa_p.add_argument('--all', action='store_true', help='Check every registered environment')
     qa_p.add_argument(
@@ -220,13 +220,13 @@ def _build_parser() -> argparse.ArgumentParser:
         'and a stub solution once. On a Harbor task folder (task.toml), only --mode e2b runs '
         'anything: it builds the task image, then grades solution/solve.sh, which must score '
         '1.0, and the empty answer, which must score 0.0, and keeps the logs; other modes only '
-        'load the task. Exits 0 when every check passes, 1 if any fails, 2 if some are '
-        'inconclusive.',
+        'load the task. The name of a registered set checks every environment in it. Exits 0 '
+        'when every check passes, 1 if any fails, 2 if some are inconclusive.',
     )
     check_p.add_argument(
         'path',
         metavar='ENV',
-        help='Environment or Harbor task folder, or else a registered environment name',
+        help='Environment or Harbor task folder, or else a registered environment or set name',
     )
     check_p.add_argument(
         '--mode',
@@ -541,6 +541,14 @@ def _env_target(name: str) -> str | Path:
     )
 
 
+def _set_members(name: str) -> list[str]:
+    """Return the registered name of every environment in the set *name*. There is none for any
+    other name, nor for a folder here, which :func:`_env_target` takes or refuses."""
+    from deepgym.registry import entry_label, set_entries
+
+    return [] if Path(name).is_dir() else [entry_label(entry) for entry in set_entries(name)]
+
+
 def _registered_folder(name: str) -> Path:
     """Return the folder that the registered environment *name* loads from.
 
@@ -585,6 +593,7 @@ def _qa_target(name: str) -> str | Path:
 
 
 def _cmd_run(args: argparse.Namespace) -> None:
+    from deepgym import cli_sets
     from deepgym.core import DeepGym
     from deepgym.harbor import HarborEnvironment
     from deepgym.harbor.settings import TaskSettings
@@ -602,7 +611,10 @@ def _cmd_run(args: argparse.Namespace) -> None:
     start = time.perf_counter()
     try:
         if has_env:
-            target = _env_target(args.env)
+            targets = _set_members(args.env) or [_env_target(args.env)]
+            if len(targets) > 1:
+                raise ValueError(cli_sets.name_one(args.env, targets))
+            target = targets[0]
             if isinstance(target, Path):
                 print(f'Using the folder {target.resolve()}', file=notices)
                 env = load_environment_dir(target)
@@ -753,6 +765,7 @@ variable for a person who has it in a shell of their own."""
 
 
 def _cmd_qa(args: argparse.Namespace) -> None:
+    from deepgym import cli_sets
     from deepgym.core import DeepGym
     from deepgym.exceptions import DeepGymError
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
@@ -788,11 +801,17 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         _exit_for_build(report)
         return
 
+    of_sets: set[str | Path] = set()
     if args.all:
         targets: list[str | Path] = [entry_label(entry) for entry in list_environments()]
     else:
         try:
-            targets = [_qa_target(name) for name in args.envs]
+            targets = []
+            for name in args.envs:
+                members = _set_members(name)
+                of_sets.update(members)
+                targets += members or [_qa_target(name)]
+            targets = list(dict.fromkeys(targets))  # one that two sets have is run once
         except ValueError as exc:
             print(f'Error: {exc}', file=sys.stderr)
             sys.exit(1)
@@ -817,6 +836,12 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     for target in targets:
         if isinstance(target, Path):
             print(f'Using the folder {target.resolve()}', file=notices)
+    whole_sets = args.all or len(targets) > len(args.envs)
+    if whole_sets:
+        print(
+            f'Checking {len(targets)} environments. The table follows once all are done.',
+            file=notices,
+        )
     client = client_from_env(args.model) if args.model else None
     dg = DeepGym(mode=args.mode)
     options = QAOptions(
@@ -855,8 +880,10 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         print(json.dumps([report.model_dump(mode='json') for report in reports], indent=2))
     else:
         print(format_table(reports))
-        if args.all:
+        if whole_sets:
             print(f'Reports saved in {saved[0].parent}')
+            if any(cases):
+                print(f'{FAILED_CASES}: {saved[0].parent / "*.cases.txt"}')
         else:
             for path in saved:
                 if path not in kept:
@@ -867,9 +894,12 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         what = f'{earlier.status} of {earlier.created_at:%Y-%m-%d %H:%M %Z}'
         why = 'since this run could not decide for want of a sandbox'
         print(f'Report kept: {path} ({what}), {why}', file=notices)
-    if unrun := [str(target) for target in named[len(reports) :]]:
-        why = 'since the sandbox provider does not work'
-        print(f'Not run, {why}: {", ".join(unrun)} ({len(unrun)})', file=notices)
+    for report, target in zip(reports, named):
+        if report.status == 'skip' and target in of_sets:
+            why = report.checks[0].details
+            print(f'Skipped, so the set is undecided: {report.environment}, {why}', file=notices)
+    if unrun := named[len(reports) :]:
+        print(cli_sets.not_run(unrun), file=notices)
     if approval is not None:
         print(f'Approved: {approval}', file=sys.stderr)
         if not_run := reports[0].not_run:
@@ -879,7 +909,13 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         sys.exit(1)
     elif args.approve:
         print(f'Not approved: QA result is {reports[0].status}', file=sys.stderr)
-    _exit_for(overall(report.status for report in reports))
+    # One that QA skips was not checked, so its set is undecided, as `check` has it.
+    _exit_for(
+        overall(
+            'inconclusive' if report.status == 'skip' and target in of_sets else report.status
+            for report, target in zip(reports, named)
+        )
+    )
 
 
 def _kept_reports(reports: Sequence[QAReport], saved: Sequence[Path]) -> dict[Path, QAReport]:
@@ -934,17 +970,26 @@ def _cmd_new(args: argparse.Namespace) -> None:
 
 
 def _cmd_check(args: argparse.Namespace) -> None:
+    from deepgym import cli_sets
     from deepgym.core import DeepGym
     from deepgym.factory.check import check_env, lint_env
     from deepgym.qa.report import format_checks, overall
+    from deepgym.registry import set_entries
     from deepgym.verifier_lint import ADVISORY_NOTE
 
     if os.environ.get('DEEPGYM_BUILD_CHANNEL'):
         raise ValueError(_IN_A_BUILD)
     path = Path(args.path)
     if not path.is_dir():
-        path = _registered_folder(args.path)
+        names = _set_members(args.path) or [args.path]
+        if len(names) > 1:
+            _exit_for(cli_sets.check_set(names, args.mode, args.logs))
+            return
+        path = _registered_folder(names[0])
         print(f'Using the folder {path}')
+    elif not any((path / name).exists() for name in ('task.md', 'task.toml')):
+        if set_entries(args.path):
+            _env_target(args.path)  # no gym, but the name of a set: an error, as in qa and run
     if args.mode == 'e2b' and (path / 'task.toml').is_file():
         from deepgym.harbor import check_cli
 
@@ -1042,17 +1087,14 @@ def _harbor_export(args: argparse.Namespace) -> None:
     from deepgym.console.db import DEFAULT_DB_PATH
     from deepgym.console.taskset_store import taskset_environments
     from deepgym.harbor.export_set import export_set
-    from deepgym.registry import entry_label, set_entries
 
     if not args.envs and args.taskset is None:
         print('Error: name the environments to export, or a --taskset', file=sys.stderr)
         sys.exit(1)
-    targets: list[str | Path] = []
     try:
-        for name in args.envs:
-            target = _env_target(name)
-            members = [] if isinstance(target, Path) else set_entries(name)
-            targets += [entry_label(entry) for entry in members] or [target]
+        targets = [
+            target for name in args.envs for target in _set_members(name) or [_env_target(name)]
+        ]
     except ValueError as exc:
         print(f'Error: {exc}', file=sys.stderr)
         sys.exit(1)

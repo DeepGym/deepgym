@@ -130,6 +130,19 @@ docstrings and comment lines.
 A task that shows only part of the answer gets no warning, and neither does one that
 gives the answer in other words.
 
+The name of a set, such as `oss_python_fixes` or one you gave `deepgym register --as NAME`,
+checks every environment in it. Each gets one line, with the first check that did not pass, or
+how many cases a run has, and the number of its warnings. The worst result is the exit code,
+and the last line says how to see every check and warning of one:
+
+```
+ok    mine/split_after  protocol: 47 cases per run; every failed case says why (warnings: 1)
+FAIL  mine/to_cents     reference_passes: score 0.00 (1/62 cases passed)
+
+result: FAIL
+Every check and warning of one: deepgym check mine/to_cents --mode local
+```
+
 Once the folder is approved, `deepgym check` also checks the files and the QA evidence
 used for approval. Re-run QA and approve again if the approval predates the required
 shortcut checks. See [approvals](approvals.md).
@@ -142,10 +155,10 @@ load the task and check the approval.
 
 ## deepgym qa
 
-`deepgym qa` takes environment folders as well as registered names. It runs the reference
-several times, checks that empty, stub and reward-hack answers earn nothing, and with
-`--mutants` checks that no small mutation of the reference
-passes or scores full marks. Multi-turn folders
+`deepgym qa` takes environment folders as well as registered names, and the name of a set for
+every environment in it. It runs the reference several times, checks that empty, stub and
+reward-hack answers earn nothing, and with `--mutants` checks that no small mutation of the
+reference passes or scores full marks. Multi-turn folders
 replay `reference_actions.json` and run scripted agents that must earn nothing. Every check
 is described in [the QA gate](qa-gate.md).
 

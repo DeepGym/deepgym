@@ -307,6 +307,8 @@ def format_table(reports: Sequence[QAReport]) -> str:
                 report.status.upper(),
             ]
         )
+    # What failed is told last, next to the count, where a person is when QA ends.
+    for report in sorted(reports, key=lambda report: report.status == 'fail'):
         noted = (
             ('fail', 'inconclusive')
             if report.status == 'skip'
@@ -334,8 +336,13 @@ def format_table(reports: Sequence[QAReport]) -> str:
     return '\n\n'.join(section for section in sections if section)
 
 
+def format_check(check: QACheck, width: int) -> str:
+    """Render one *check* on a line, its name padded to *width*."""
+    return f'{_CELLS[check.status]:<5} {check.name.ljust(width)}  {check.details}'
+
+
 def format_checks(checks: Sequence[QACheck]) -> str:
     """Render one environment's checks, one line each, then the combined result."""
     width = max(len(check.name) for check in checks)
-    lines = [f'{_CELLS[c.status]:<5} {c.name.ljust(width)}  {c.details}' for c in checks]
+    lines = [format_check(check, width) for check in checks]
     return '\n'.join([*lines, '', f'result: {overall(c.status for c in checks).upper()}'])

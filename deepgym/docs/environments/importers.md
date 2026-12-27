@@ -30,6 +30,9 @@ from deepgym import load_environment
 env = load_environment('humaneval_plus/HumanEval_0')
 ```
 
+On the command line a benchmark name stands for
+[all of its problems](../cli.md#environments).
+
 - HumanEval and MBPP tests run against the dataset's own helpers and only the names the
   tests call, so a solution that redefines `range`, `set` or a helper can't rig the
   asserts.
@@ -646,8 +649,9 @@ A task without `solution/solve.sh`, E2B failing during the build, or a run with 
 that was stopped at the agent's time limit and scored below 1.0, since a slow machine can
 cause that. As `deepgym harbor grade` below does, it deletes every sandbox, template and
 snapshot it started when it ends, also on an error or Ctrl-C, and exits 1 when something
-could not be deleted. It checks one task folder per call. With another `--mode` it only
-loads the task. For the shortcut checks, run `deepgym qa`.
+could not be deleted. It checks one task folder per call, or each task of a set that you
+registered, one after the other, with the logs of each in `DIR/NAME/<task>` for `--logs DIR`.
+With another `--mode` it only loads the task. For the shortcut checks, run `deepgym qa`.
 
 ### Grade patches
 

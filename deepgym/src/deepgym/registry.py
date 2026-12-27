@@ -437,12 +437,25 @@ def set_entries(name: str) -> list[dict]:
     The set is the environments whose benchmark is *name* (``envs`` for the built-ins, or a
     ``deepgym register --as`` name) or, if none is, those in the folder *name*, such as
     ``oss_python_fixes``. Both match without regard to case.
+
+    Raises:
+        DeepGymError: If a registry.json does not read and may list some of the set, or all of
+            it: *name* is a set without that one, or a folder that is no gym's.
     """
-    registry = _read_registry()
     lowered = name.lower()
-    return [e for e in registry if str(e.get('benchmark', '')).lower() == lowered] or [
-        e for e in registry if entry_label(e).lower().startswith(f'{lowered}/')
-    ]
+
+    def members(registry: list[dict]) -> list[dict]:
+        return [e for e in registry if str(e.get('benchmark', '')).lower() == lowered] or [
+            e for e in registry if entry_label(e).lower().startswith(f'{lowered}/')
+        ]
+
+    try:
+        return members(_read_registry())
+    except DeepGymError:
+        folder = _find_env_dir(name)
+        if members(_readable_registry()) or (folder and not _is_gyms_own(str(folder))):
+            raise
+        return []
 
 
 _MULTI_TURN_SPEC_FILES = frozenset(

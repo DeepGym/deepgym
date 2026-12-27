@@ -149,13 +149,13 @@ class QAClient:
         lost = self._unjudged(results)
         if lost and not self._works and self._dg.backend != 'local':
             self._works = True
-            again = [] if self._down(env) else [at for at in lost if _was_lost(results[at])]
+            again = [] if self.is_down(env) else [at for at in lost if _was_lost(results[at])]
             if again:
                 for at, result in zip(again, make([asked[at] for at in again])):
                     results[at] = result
                 self._unjudged(results)
                 if any(_was_lost(results[at]) for at in again):
-                    self._down(env)
+                    self.is_down(env)
         gone = next((run.output for run in results if run._no_provider), '')
         self._failure = self._failure or gone
         if self._failure:  # explains a lost run, but not a verifier that broke in its sandbox
@@ -164,7 +164,7 @@ class QAClient:
             self._own_loss |= any(not run.has_verdict for run in results)
         return results
 
-    def _down(self, env: _Env) -> bool:
+    def is_down(self, env: _Env) -> bool:
         """Whether the provider does not work, asked under *env*. One that fails at once is asked
         again :data:`_PAUSE_S` seconds later."""
         until = time.monotonic() + _PAUSE_S

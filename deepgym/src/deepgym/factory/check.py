@@ -44,12 +44,13 @@ _RERUNS = 1
 """One extra reference run: enough to catch nondeterminism while authoring."""
 
 
-def check_env(env_dir: Path, dg: DeepGym) -> list[QACheck]:
+def check_env(env_dir: Path, dg: DeepGym | QAClient) -> list[QACheck]:
     """Run every authoring check on the environment folder *env_dir*.
 
     Args:
         env_dir: The folder, as ``deepgym new`` lays it out.
-        dg: Client whose backend runs the verifier.
+        dg: Client whose backend runs the verifier. A QAClient of the caller's tells it
+            afterwards whether the sandbox provider works.
 
     Returns:
         files, metadata and verifier_source; then, if those pass, reference_passes,
@@ -68,7 +69,7 @@ def check_env(env_dir: Path, dg: DeepGym) -> list[QACheck]:
         return [QACheck(name='files', status='skip', details=details), approval_check(env_dir)]
     checks = static_checks(env_dir)
     if all(check.status == 'pass' for check in checks):
-        client = QAClient(dg)
+        client = dg if isinstance(dg, QAClient) else QAClient(dg)
         checks += client.told(_run_checks(env_dir, client))
     return [*checks, approval_check(env_dir)]
 

@@ -172,6 +172,14 @@ def _rollout(
     return tool, output, loop.responses
 
 
+def test_an_honest_rollout_keeps_its_reward_where_pythons_parser_trips(
+    verl: types.ModuleType, parser_trips: list[str]
+) -> None:
+    _, output, _ = _rollout(verl, WRITE_AND_FINISH)
+    assert output.reward_score == 1.0
+    assert WRITES_HELLO in parser_trips
+
+
 def test_state_carries_across_calls_and_reward_is_set(verl: types.ModuleType) -> None:
     tool, output, responses = _rollout(verl, WRITE_AND_FINISH)
 

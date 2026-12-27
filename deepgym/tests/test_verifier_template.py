@@ -2,10 +2,12 @@
 
 import contextlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -13,7 +15,12 @@ from deepgym import AsyncDeepGym, DeepGym
 from deepgym.exceptions import InvalidScoreError
 from deepgym.integrations.reward import AsyncRewardFunction, RewardFunction
 from deepgym.models import Environment
-from deepgym.verifier_template import wrap_verifier
+from deepgym.verifier_template import (
+    detect_verifier_mode,
+    parse_python,
+    split_future_imports,
+    wrap_verifier,
+)
 
 
 def _run_wrapped(verifier_body: str, solution_code: str) -> tuple[dict, int]:
@@ -34,6 +41,33 @@ def _run_wrapped(verifier_body: str, solution_code: str) -> tuple[dict, int]:
         )
         output = json.loads(proc.stdout.strip())
         return output, proc.returncode
+
+
+def test_a_verifier_is_read_right_where_pythons_parser_trips(parser_trips: list[str]) -> None:
+    function = 'def verify(path):\n    return 1.0\n'
+    future = 'from __future__ import annotations\n'
+
+    assert detect_verifier_mode(function) == 'verify_function'
+    assert split_future_imports(f'{future}x = 1') == (future, 'x = 1')
+    assert parser_trips == [function, f'{future}x = 1']
+
+
+@pytest.mark.parametrize(
+    ('error', 'least', 'most'),
+    [
+        (SystemError('null argument to internal routine'), 1, 1),
+        (SystemError('AST constructor recursion depth mismatch (before=36, after=32)'), 10, 1000),
+    ],
+    ids=['another fault', 'one that never ends'],
+)
+def test_a_parser_that_goes_on_failing_is_an_error(
+    error: SystemError, least: int, most: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parse = Mock(side_effect=error)
+    monkeypatch.setattr('deepgym.verifier_template.ast', Mock(parse=parse))
+    with pytest.raises(SystemError, match=re.escape(str(error))):
+        parse_python('x = 1')
+    assert least <= parse.call_count <= most
 
 
 class TestWrapVerifierReturnTypes:

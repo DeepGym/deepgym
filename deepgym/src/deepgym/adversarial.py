@@ -33,6 +33,7 @@ from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError, VerifierError
 from deepgym.models import SCORE_TOLERANCE
 from deepgym.redaction import redact_text
+from deepgym.verifier_template import parse_python
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -243,7 +244,7 @@ def _parse(source: str) -> ast.Module | None:
     """Parse *source*, a module or a verifier body (top-level ``return``); None if neither."""
     for text in (source, 'def _body():\n' + textwrap.indent(source, '    ')):
         try:
-            return ast.parse(text)
+            return parse_python(text)
         except _NOT_PYTHON:
             continue
     return None
@@ -260,7 +261,7 @@ def defined_names(source: str, *, functions_only: bool = False) -> list[str]:
     is indented; source nested too deep to parse defines nothing.
     """
     try:
-        body = ast.parse(source).body
+        body = parse_python(source).body
     except (SyntaxError, ValueError):
         # Every Python rejects a null byte or a lone surrogate before parsing, so such a block
         # comes here on all of them. A block that only a newer Python parses (a 3.12 f-string,

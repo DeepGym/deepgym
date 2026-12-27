@@ -1,11 +1,13 @@
 """Shared fixtures for the DeepGym test suite."""
 
 import tests.home_guard  # noqa: F401  # isort: skip  # first: DeepGym comes in with the run's HOME
+import ast
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import types
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
@@ -87,6 +89,24 @@ def manifest_cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr('deepgym.sandboxes.manifest_cache.folder', lambda: directory)
     monkeypatch.setattr('deepgym.sandboxes.registry._resolved', {})
     return directory
+
+
+@pytest.fixture
+def parser_trips(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Let DeepGym's first ``ast.parse`` of each source fail as Python 3.11.0 to 3.11.7 can while
+    another thread parses, and return the sources it failed for."""
+    tripped = []
+
+    def trips_once(source: str, *args: object, **kwargs: object) -> ast.AST:
+        if source not in tripped:
+            tripped.append(source)
+            raise SystemError('AST constructor recursion depth mismatch (before=36, after=32)')
+        return ast.parse(source, *args, **kwargs)
+
+    tripping = types.SimpleNamespace(**vars(ast) | {'parse': trips_once})
+    for module in ('verifier_template', 'adversarial'):  # Not pytest's, which parses too.
+        monkeypatch.setattr(f'deepgym.{module}.ast', tripping)
+    return tripped
 
 
 @pytest.fixture

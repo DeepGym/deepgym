@@ -211,6 +211,13 @@ def test_the_last_block_that_defines_every_name_the_verifier_calls_is_graded(
     assert extract_code(text, CODEC) == graded
 
 
+def test_the_block_is_the_same_where_pythons_parser_trips(parser_trips: list[str]) -> None:
+    blocks = [SOLUTION.strip(), TESTS.strip()]
+    reply = '\n'.join(f'```python\n{block}\n```' for block in blocks)
+    assert extract_code(reply, LCS).strip() == blocks[0]
+    assert len(parser_trips) >= len(blocks)
+
+
 def test_a_class_the_verifier_calls_counts_as_defined() -> None:
     env = Environment(
         task='Write `Counter(start)` with `.add()`.',

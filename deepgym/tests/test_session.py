@@ -191,6 +191,20 @@ class TestLocalEpisodes:
         assert result.score == 1 and result.has_verdict
         assert len(shown) == 2 and [os.path.realpath(path) for path in shown] == shown
 
+    def test_an_honest_episode_keeps_its_score_where_pythons_parser_trips(
+        self, dg: DeepGym, parser_trips: list[str]
+    ) -> None:
+        """Our own process reads each verifier. Its failure there passed for the agent's."""
+        step, final = 'print(0.5)\n', PASS_VERIFIER
+        env = MultiTurnEnvironment(task='t', step_verifier_code=step, final_verifier_code=final)
+        with dg.session(env) as session:
+            session.start()
+            reward = session.step(Action(action_type='bash', content='true')).reward
+            result = session.score()
+
+        assert (reward, result.score, result.error_type) == (0.5, 1, None)
+        assert {step, final} <= set(parser_trips)
+
     def test_max_steps_ends_episode(self, dg: DeepGym) -> None:
         env = MultiTurnEnvironment(task='t', max_steps=2, final_verifier_code=PASS_VERIFIER)
         calls: list[Observation] = []

@@ -326,6 +326,23 @@ _dg_sys.excepthook = _dg_crashed
 '''
 
 
+def parse_python(source: str) -> ast.Module:
+    """``ast.parse``, again where Python itself tripped.
+
+    Python 3.11.0 to 3.11.7, Debian 12's 3.11.2 among them, counts how deep its parser is in one
+    place for all threads. So a parse can fail because another thread parses too
+    (python/cpython#106905), whatever *source* is. That error once cost an honest answer its score.
+    """
+    tries = 100  # Far more than chance needs, so a fault of another kind still comes out.
+    while True:
+        tries -= 1
+        try:
+            return ast.parse(source)
+        except SystemError as exc:
+            if 'AST constructor recursion depth mismatch' not in str(exc) or not tries:
+                raise
+
+
 def is_main_guard(node: ast.stmt) -> bool:
     """Return True for a top-level ``if __name__ == '__main__':`` statement."""
     if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
@@ -347,7 +364,7 @@ def detect_verifier_mode(source: str) -> ResolvedMode:
         top-level ``verify`` function, otherwise 'body'.
     """
     try:
-        tree = ast.parse(source)
+        tree = parse_python(source)
     except SyntaxError:
         return 'body'
     if any(is_main_guard(node) for node in tree.body):
@@ -362,7 +379,7 @@ def detect_verifier_mode(source: str) -> ResolvedMode:
 def split_future_imports(source: str) -> tuple[str, str]:
     """Return (future import lines, rest of source); __future__ imports must come first."""
     try:
-        tree = ast.parse(source)
+        tree = parse_python(source)
     except SyntaxError:
         return '', source
     lines = source.splitlines()

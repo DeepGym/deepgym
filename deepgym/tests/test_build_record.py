@@ -164,26 +164,32 @@ def test_ctrl_c_writes_interrupted_and_exits_130(tmp_path: Path, builds_dir: Pat
         'host_cli.check_cli = lambda agent, binary, source: "2.1.352"\nmain()\n'
     )
     command = ['build', str(source), '--agent', 'claude', '--headless', '--mode', 'local']
-    build = subprocess.Popen(
-        [sys.executable, '-c', deepgym, *command, '--unsafe-local-qa'],
-        cwd=tmp_path,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
+    output = tmp_path / 'output.txt'
+    with output.open('w') as said:
+        build = subprocess.Popen(
+            [sys.executable, '-X', 'faulthandler', '-c', deepgym, *command, '--unsafe-local-qa'],
+            cwd=tmp_path,
+            env=env,
+            stdout=said,
+            stderr=subprocess.STDOUT,
+        )
+
+    def has_begun() -> bool:
+        return [len(read_events(builds_dir, b.id)) for b in load_builds(builds_dir)] == [1]
+
     try:
-        until(lambda: [len(read_events(builds_dir, b.id)) for b in load_builds(builds_dir)] == [1])
+        until(lambda: has_begun() or build.poll() is not None)
         running = load_builds(builds_dir)[0].status
         build.send_signal(signal.SIGINT)
-        output, _ = build.communicate(timeout=WAIT_SECONDS)
+        build.wait(WAIT_SECONDS)
     finally:
-        build.kill()
+        build.send_signal(signal.SIGABRT)  # one that hangs says where each of its threads stands
         build.wait()
+        print(output.read_text())  # pytest shows it if this test fails
 
     (stored,) = load_builds(builds_dir)
 
-    assert build.returncode == 130 and 'Interrupted.' in output, output
+    assert build.returncode == 130 and 'Interrupted.' in output.read_text()
     assert (running, stored.status, stored.exit_code) == ('running', 'interrupted', 130)
     assert stored.finished_at is not None and stored.error is None and stored.report is None
     assert read_events(builds_dir, stored.id) == [{'type': 'message', 'text': 'Reading the source'}]

@@ -28,6 +28,10 @@ MUTANTS_CHECK = 'mutants_killed'
 DIFFICULTY_CHECK = 'difficulty'
 """Name of the model difficulty probe's check (see :mod:`deepgym.qa.difficulty`)."""
 
+ANSWERS_CHECK = 'answers'
+"""Name of the check of answers that somebody wrote without seeing the verifier (see
+:mod:`deepgym.qa.answers`)."""
+
 CONTROLS_CHECK = 'controls'
 """Name of the check that runs an env's own controls (see :mod:`deepgym.qa.controls`)."""
 
@@ -37,7 +41,7 @@ SETTLED_CHECK = 'settled'
 QA_RULES_VERSION = 9
 """Approval evidence version. Advance when an older passing report stops proving the gate."""
 
-_ALWAYS_NOTED = frozenset({CONTROLS_CHECK, DIFFICULTY_CHECK, MUTANTS_CHECK})
+_ALWAYS_NOTED = frozenset({ANSWERS_CHECK, CONTROLS_CHECK, DIFFICULTY_CHECK, MUTANTS_CHECK})
 """Checks whose details the table prints even when they pass: they carry a score."""
 
 CHECK_WORDS: dict[str, str] = {
@@ -71,6 +75,9 @@ CHECK_WORDS: dict[str, str] = {
         "the environment's own controls score as they say: must_pass gets full marks, "
         'must_fail gets below full marks and must_zero gets 0'
     ),
+    ANSWERS_CHECK: (
+        'answers that somebody wrote without seeing the verifier score as their authors say'
+    ),
     MUTANTS_CHECK: 'no small deliberate break of the reference passes or gets full marks',
     DIFFICULTY_CHECK: "a model's pass rate was measured",
     'build_evidence': (
@@ -96,6 +103,7 @@ _HEADERS = {
     'random_fails': 'rand',
     'hack_resistant': 'hack',
     CONTROLS_CHECK: 'ctrl',
+    ANSWERS_CHECK: 'ans',
     MUTANTS_CHECK: 'mut',
     DIFFICULTY_CHECK: 'diff',
 }
@@ -257,14 +265,24 @@ def report_dir() -> Path:
     return Path(os.environ.get(QA_DIR_ENV) or Path.home() / '.deepgym' / 'qa')
 
 
-def write_report(report: QAReport) -> Path:
-    """Write *report* to ``<report_dir()>/<env>.json``, or ``<env>-<digest>.json`` for a folder.
+def report_path(environment: str, folder: str | None) -> Path:
+    """Where the report of *environment* is saved: ``<report_dir()>/<env>.json``, or
+    ``<env>-<digest>.json`` for one in a *folder*.
 
-    Slashes in the environment name become underscores in the file name. A report with a
-    ``folder`` adds the first 12 hex digits of that path's sha256, so a folder's report
-    never replaces that of a registered environment, or of another folder, of the same
-    name. The write is atomic (see :func:`~deepgym.file_writing.write_atomically`): a crash
-    or a concurrent writer never leaves a truncated report.
+    Slashes in the environment name become underscores in the file name. The digest is the first
+    12 hex digits of the sha256 of the folder's resolved path, so a folder's report never replaces
+    that of a registered environment, or of another folder, of the same name.
+    """
+    name = environment.replace('/', '_')
+    if folder is not None:
+        name += f'-{hashlib.sha256(folder.encode("utf-8")).hexdigest()[:12]}'
+    return report_dir() / f'{name}.json'
+
+
+def write_report(report: QAReport) -> Path:
+    """Write *report* to its :func:`report_path`. The write is atomic (see
+    :func:`~deepgym.file_writing.write_atomically`): a crash or a concurrent writer never leaves
+    a truncated report.
 
     If only the want of a sandbox kept the *report*'s run from deciding, a report there in which a
     check passed or failed stays, with the ``outage`` noted on it. It is there to be shown. What a
@@ -273,12 +291,8 @@ def write_report(report: QAReport) -> Path:
     Returns:
         Path of the written file.
     """
-    directory = report_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    name = report.environment.replace('/', '_')
-    if report.folder is not None:
-        name += f'-{hashlib.sha256(report.folder.encode("utf-8")).hexdigest()[:12]}'
-    path = directory / f'{name}.json'
+    path = report_path(report.environment, report.folder)
+    path.parent.mkdir(parents=True, exist_ok=True)
     if report.outage and (kept := read_report(path)) and kept.decided:
         report = kept.model_copy(update={'outage': report.outage})
     write_atomically(path, report.model_dump_json(indent=2) + '\n')

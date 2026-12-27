@@ -363,6 +363,42 @@ wrong patch or episode under `must_zero/`.
 Controls are read from the folder you pass, or for an env you name, from the folder the
 registry loads it from. A file that links into `controls/` is kept from the agent too.
 
+## Answers of somebody who has not seen the verifier
+
+Whoever writes a control knows the verifier, and tends to try what it already catches. So let
+somebody write answers who has only the task, or write a few of your own before you open
+`verifier.py`. Put them into a folder:
+
+```bash
+deepgym qa ./my_gym --answers mine
+```
+
+`mine/` holds a file for each, in the form of the reference, such as `mine/off_by_one.diff`. One
+named `right.diff`, `right_1.diff`, `right_2_other_way.diff` and so on is meant as right, and any
+other as wrong. A name that begins with `right` in another way is refused. QA grades each once, and
+the `answers` check says how each was meant, and which are
+
+- `to settle`: a wrong answer got full marks, or a right one did not. Nobody knows yet whether the
+  verifier is mistaken or the one who wrote the answer, so nothing fails, but the check is
+  inconclusive, and with it QA. If it is the verifier, repair it. If it is the answer, correct its
+  file, or its name, and give the folder again;
+- `without a verdict`: the check is inconclusive for this one too;
+- `that did not apply or run`: a wrong answer that ended with an error before it passed a case, such
+  as a patch that does not fit or a file with a typo. It shows nothing of the verifier. The check
+  can still pass by the others.
+
+DeepGym keeps the answers in `<name>-<digest>.answers/mine/`, beside the reports, and grades them in
+each later `deepgym qa` of the environment, which needs no `--answers` for them. It names the folder
+each time: delete it to be rid of them. Give `mine/` again when you have changed it. It counts as it
+is then, and the command says what is no longer kept. The folder of somebody else that has the same
+name is kept too, as `mine-2`.
+
+The digest is that of the environment's folder, so the answers count under each name that it is
+registered by. If you move the folder, give them again. An earlier approval does not know of them:
+`deepgym check` still says that it holds.
+
+All this needs an environment that grades a single answer and has a reference solution.
+
 ## Mutation testing
 
 For single-turn Python answers, `--mutants` edits the reference one small step at a time
@@ -745,7 +781,7 @@ To record that a folder passed, see [approvals](approvals.md). From Python, use
 The report says what a control scored, not which cases it failed. Those are in a file beside
 it, `<env>.cases.txt` or `<name>-<digest>.cases.txt`, and the command prints its path, or one
 line for all of them after a set or `--all`. It lists every case that the reference, the unfixed
-code of a patch and each control failed, with the reason, as the first run of each answer had
+code of a patch, each control and each answer from `--answers` failed, with the reason, as the first run of each answer had
 them. Read there that a wrong answer fails for the reason you meant. One that failed before any
 case ran, such as a diff that does not apply, is listed with what the verifier said. No report,
 `--json` output or approval holds these cases, and if no answer failed there is no file.

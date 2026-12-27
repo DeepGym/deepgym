@@ -143,6 +143,9 @@ deepgym run ./my_gym --solution wrong.py --mode docker
   answer.
 - The answer to a `repo-patch` gym is a diff, and one that does not apply gets 0 too. A
   `multi-turn` gym takes no single answer.
+- With several answers, put them into a folder. `deepgym qa ./my_gym --answers FOLDER --mode docker`
+  scores the reference first, names those that get full marks, and tries them all again in each
+  later `deepgym qa` of the gym ([answers from outside][answers]).
 
 Then put the gym to use:
 
@@ -320,6 +323,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [verifiers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifiers.md
 [isolation]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifier-isolation.md
 [qa-gate]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md
+[answers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier
 [approvals]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/approvals.md
 [sessions]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/sessions.md
 [computer-use]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/computer-use.md

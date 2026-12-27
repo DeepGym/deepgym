@@ -13,6 +13,7 @@ from deepgym.harbor.environment import HarborEnvironment
 from deepgym.integrations.zai import ZaiChatClient
 from deepgym.models import REFERENCE_ACTIONS, Environment, MultiTurnEnvironment, RunResult
 from deepgym.qa.agents import do_everything, no_room, random_agent
+from deepgym.qa.answers import answers_check
 from deepgym.qa.artifact_checks import artifact_episode_check
 from deepgym.qa.artifact_mutants import json_mutants
 from deepgym.qa.checks import (
@@ -57,6 +58,9 @@ class QAOptions(BaseModel):
     """Add the mutation check (see :mod:`deepgym.qa.mutants`)."""
     protocol: bool = False
     """Add the check of what the verifier prints (see :mod:`deepgym.qa.protocol`)."""
+    answers: tuple[Path, ...] = ()
+    """Folders of answers that somebody wrote without seeing the verifier: add the check of them
+    (see :mod:`deepgym.qa.answers`)."""
 
 
 def reference_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
@@ -116,7 +120,11 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
         check = QACheck(name='load', status='fail', details=str(exc))
         return QAReport.from_run(label, [check])
     client = dg if isinstance(dg, QAClient) else QAClient(dg)
-    return client.noted(_judge(env, label, target, client, options))
+    report = _judge(env, label, target, client, options)
+    if options.answers:
+        checks = [*report.checks, answers_check(env, options.answers, client)]
+        report = QAReport.from_run(label, checks)
+    return client.noted(report)
 
 
 def _judge(

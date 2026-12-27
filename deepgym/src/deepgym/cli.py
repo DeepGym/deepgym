@@ -181,6 +181,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help='Also run mutants of the reference code or data; a surviving mutant fails the env',
     )
     qa_p.add_argument(
+        '--answers',
+        type=Path,
+        metavar='FOLDER',
+        help='Also grade the answers in FOLDER, written by somebody who has not seen the verifier: '
+        'a file for each, named right, right_1, right_2_other_way if it is meant as right. They '
+        'are kept, and graded by each later qa too',
+    )
+    qa_p.add_argument(
         '--approve',
         action='store_true',
         help='If one environment folder passes, write its approval.json (needs --by)',
@@ -785,7 +793,7 @@ variable for a person who has it in a shell of their own."""
 
 
 def _cmd_qa(args: argparse.Namespace) -> None:
-    from deepgym import cli_sets
+    from deepgym import cli_answers, cli_sets
     from deepgym.core import DeepGym
     from deepgym.exceptions import DeepGymError
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
@@ -805,6 +813,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             or args.approve
             or args.by
             or args.model
+            or args.answers
             or args.reruns != 3
             or args.samples != 8
             or args.allow_local_exec
@@ -849,10 +858,15 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     if args.approve and args.reruns < 1:
         print('Error: --approve needs --reruns 1 or more to check determinism', file=sys.stderr)
         sys.exit(1)
+    if args.answers and len(targets) != 1:
+        print('Error: --answers needs exactly one environment', file=sys.stderr)
+        sys.exit(1)
     if args.model and args.mode in ('local', 'auto'):
         _guard_local_model_code(args.mode, args.allow_local_exec)
 
     notices = sys.stderr if args.json else sys.stdout  # --json keeps stdout pure JSON
+    if args.answers:
+        print(cli_answers.keep(args.answers, targets[0]), file=notices)
     for target in targets:
         if isinstance(target, Path):
             print(f'Using the folder {target.resolve()}', file=notices)
@@ -877,7 +891,10 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         reports, saved, cases = [], [], []
         for target, origin in zip(targets, named):
             asking = QAClient(dg)
-            report = run_qa(target, asking, options)
+            answers = cli_answers.kept(origin)
+            if answers and not args.answers:
+                print(f'Graded too: the answers in {answers[0].parent}', file=notices)
+            report = run_qa(target, asking, options.model_copy(update={'answers': answers}))
             reports.append(report)
             if isinstance(origin, Path):
                 # Only the saved copy names the user's folder: --json output and an

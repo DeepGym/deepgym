@@ -499,7 +499,7 @@ def test_format_table_explains_every_column_and_cell_once() -> None:
 
     header, *_, cells = table.partition('\n\nEnvironments: ')[0].splitlines()
     columns = header.split()[1:-1]
-    assert columns == 'ref exec det empty stub same busy rand hack ctrl mut diff'.split()
+    assert columns == 'ref exec det empty stub same busy rand hack ctrl ans mut diff'.split()
     for column in columns:
         assert len(re.findall(rf'^  {column} +\S', table, re.MULTILINE)) == 1
     assert cells == (

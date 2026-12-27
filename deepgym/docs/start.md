@@ -32,7 +32,9 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
 1. **Build it:** `deepgym build ./repo --agent claude --headless`\
    Needs Claude Code or Codex, and Docker.
 2. **Write wrong answers into `./mine`, before you open `verifier.py` or `controls/`.**\
-   Needs only the gym's `task.md` and `repo/`. The next paragraph says how.
+   Needs only the gym's `task.md` and `repo/`. The next paragraph says how. Or let Claude Code write
+   them in ten minutes to an hour, and QA does step 3 with them:
+   `deepgym qa ./my_gym --mode docker --second-ai claude` ([what it sees][second]).
 3. **See whether one gets through:** `deepgym qa ./my_gym --mode docker --answers ./mine`\
    Needs Docker.
 4. **See how hard it is:** `deepgym screen ./my_gym --mode docker --agent anthropic-completion --model MODEL`\
@@ -65,3 +67,4 @@ Later: `deepgym register ./my_gym --as NAME` collects gyms under one name, which
 [tools]: agent-harnesses.md#api-tool-agents
 [desktop]: environments/computer-use.md#an-episode
 [answers]: authoring/qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier
+[second]: authoring/second-ai.md

@@ -73,6 +73,7 @@ it lay at the top of `repo/`, your verifier finds it at the same place as before
 
 ## What it needs
 
+- macOS or Linux, including WSL.
 - [Claude Code](build-with-an-agent.md), installed and signed in, or with an API key. It uses the
   default model of your login or key, at the highest effort. With a key, the provider bills the
   session like any other use.

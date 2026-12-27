@@ -5,16 +5,21 @@ This page lists every `deepgym` command with its main flags. Run
 version.
 
 Flags that take a task, verifier or solution (`--task`, `--verifier`, `--solution`) accept
-a file path or the text itself. `run`, `run-batch` and `eval` use the default client
-(Daytona when `DAYTONA_API_KEY` is set, otherwise local); `qa` and `check` take `--mode`.
+a file path or the text itself. The name of a file that is not there, such as `wrong.py`, is an
+error (exit code 2).
+
+`--mode` says where `run`, `run-batch`, `eval`, `check` and `qa` run verifiers and solutions:
+`local` (this machine), `docker` or another [sandbox](sandboxes.md). The first three take `auto`
+if you give none, which is Daytona when `DAYTONA_API_KEY` is set and otherwise `local`. `check`
+and `qa` take `local`.
 
 ## Scoring
 
 | Command | What it does | Main flags |
 |---|---|---|
-| `deepgym run [ENV]` | Score one solution against an environment folder or a registered environment, or against a task and verifier | `--solution` (required); `ENV`, or `--task` and `--verifier`; `--timeout` (default: the environment's own, 30 s without `ENV`), `--snapshot`, `--json` (the whole result) |
-| `deepgym run-batch` | Score every `.py` file in a folder | `--task`, `--verifier`, `--solutions-dir` (required); `--max-parallel` (default 10), `--timeout`, `--snapshot` |
-| `deepgym eval` | Score solutions against a suite of built-in environments | `--suite` (`easy`, `medium`, `coding`, `all` or a family), `--solutions-dir` with one `<env>.py` per environment; `--max-parallel` (default 100) |
+| `deepgym run [ENV]` | Score one solution against an environment folder or a registered environment, or against a task and verifier | `--solution` (required); `ENV`, or `--task` and `--verifier`; `--timeout` (default: the environment's own, 30 s without `ENV`), `--snapshot`, `--mode` (default `auto`), `--json` (the whole result) |
+| `deepgym run-batch` | Score every `.py` file in a folder | `--task`, `--verifier`, `--solutions-dir` (required); `--max-parallel` (default 10), `--timeout`, `--snapshot`, `--mode` (default `auto`) |
+| `deepgym eval` | Score solutions against a suite of built-in environments | `--suite` (`easy`, `medium`, `coding`, `all` or a family), `--solutions-dir` with one `<env>.py` per environment; `--max-parallel` (default 100), `--mode` (default `auto`) |
 | [`deepgym screen`](screen.md) | Measure full-credit rate and reward variance over repeated attempts | Task names, folders, `FILE.py:NAME`, `--suite` or `--harbor`, plus `--model`, `--agent`, `--mode`, `--attempts`, `--min-valid`, `--out`, `--keep`, `--gate`, `--concurrency`, `--prices`, `--max-spend` |
 
 ```bash
@@ -29,7 +34,11 @@ registered environment of that name. A folder brings what its `metadata.json` na
 use `ENV` for a folder from `deepgym new`. `run` scores an answer on one environment: given
 the name of a [set](#environments), it names those in it and scores nothing. It exits 0 on
 `PASS`, 1 on `FAIL` and 2 when the run got no verdict. When an answer fails, it lists the
-first 20 failed cases, each with its reason ([example](authoring/new-check-qa.md#use-it)).
+first 20 failed cases, each with its reason ([example](authoring/new-check-qa.md#use-it)). Before it
+runs the grader of a gym from `deepgym build` on this machine, it says on stderr that an agent
+wrote that grader. It knows such a gym from the build's record, wherever the folder lies and
+whatever its name is. It says nothing about a gym from another machine, nor about one that you
+changed, once the folders that the build left are gone.
 
 A run without a verdict prints as `ERROR (<error_type>)` with its cause, and totals show
 the judged numbers beside the headline ones, for example

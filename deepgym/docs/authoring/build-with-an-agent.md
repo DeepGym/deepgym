@@ -171,6 +171,25 @@ while accepting the wrong values. The builder never approves a gym. A person mus
 read `verifier.py`, and the reasons in any `equivalent_mutants.json`, before running
 `deepgym qa --approve`.
 
+Before you open `verifier.py` or `controls/`, write a few wrong answers of your own from the gym's
+`task.md`, and from the code in `repo/` if it has any. Once you know the grader, you no longer see
+what it misses. Then read `verifier.py`. Then score the answers, of which none may earn full
+marks:
+
+```sh
+deepgym run ./my_gym --solution wrong.py --mode docker
+```
+
+Take the `--mode` of the build, which is Docker unless you gave another, and set
+`DEEPGYM_CONTAINER_IMAGE` again if you built with an image of your own. Score the gym's own
+`reference_solution.py` or `reference_solution.diff` first. If that does not get full marks,
+something is missing there, such as a package, and a 0 says nothing about an answer. A diff that
+does not apply gets 0 too.
+
+Without `--mode` the grader runs in Daytona if `DAYTONA_API_KEY` is set, otherwise on your own
+machine as your user, as with `--mode local`. There `deepgym run` says first that an agent wrote
+it, if the gym was built on the same machine.
+
 ### Packages that your code needs
 
 The code of a gym can import what Python brings and what is installed where the gym runs. With

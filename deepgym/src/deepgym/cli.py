@@ -15,14 +15,13 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from deepgym import __version__, cli_build, cli_list, cli_register, cli_screen
+from deepgym import __version__, cli_build, cli_list, cli_mode, cli_register, cli_screen
 from deepgym.bwrap_help import bwrap_help
 from deepgym.error_text import error_text
 from deepgym.factory.scaffold import KINDS
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
 from deepgym.models import DIFFICULTIES
 from deepgym.open_files import allow_many_open_files
-from deepgym.sandboxes import PROVIDERS
 
 if TYPE_CHECKING:
     from deepgym.dataset import DatasetSpec
@@ -72,6 +71,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Execution timeout in seconds (default: the environment's own, 30 without ENV)",
     )
     run_p.add_argument('--snapshot', default=None, help='Pre-built sandbox snapshot name')
+    cli_mode.add_mode(run_p, default='auto')
     run_p.add_argument('--json', action='store_true', help='Print the whole result as JSON')
 
     # ── run-batch ─────────────────────────────────────────────────────
@@ -84,6 +84,7 @@ def _build_parser() -> argparse.ArgumentParser:
     batch_p.add_argument('--timeout', type=int, default=30, help='Execution timeout in seconds')
     batch_p.add_argument('--max-parallel', type=int, default=10, help='Max concurrent runs')
     batch_p.add_argument('--snapshot', default=None, help='Pre-built sandbox snapshot name')
+    cli_mode.add_mode(batch_p, default='auto')
 
     # ── eval ──────────────────────────────────────────────────────────
     eval_p = sub.add_parser('eval', help='Run an evaluation suite')
@@ -100,6 +101,7 @@ def _build_parser() -> argparse.ArgumentParser:
         '--solutions-dir', required=True, help='Directory containing solution files'
     )
     eval_p.add_argument('--max-parallel', type=int, default=100, help='Max concurrent runs')
+    cli_mode.add_mode(eval_p, default='auto')
 
     # ── create ────────────────────────────────────────────────────────
     create_p = sub.add_parser(
@@ -155,12 +157,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help='Registered environment or set names, or environment folders (any existing directory)',
     )
     qa_p.add_argument('--all', action='store_true', help='Check every registered environment')
-    qa_p.add_argument(
-        '--mode',
-        default='local',
-        choices=['local', 'daytona', 'auto', *PROVIDERS],
-        help='Where verifiers and solutions run (default: local)',
-    )
+    cli_mode.add_mode(qa_p)
     qa_p.add_argument(
         '--reruns', type=int, default=3, help='Extra reference runs for the determinism check'
     )
@@ -228,12 +225,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar='ENV',
         help='Environment or Harbor task folder, or else a registered environment or set name',
     )
-    check_p.add_argument(
-        '--mode',
-        default='local',
-        choices=['local', 'daytona', 'auto', *PROVIDERS],
-        help='Where verifiers and solutions run (default: local)',
-    )
+    cli_mode.add_mode(check_p)
     check_p.add_argument(
         '--logs',
         type=Path,
@@ -503,16 +495,35 @@ def _build_parser() -> argparse.ArgumentParser:
 def _read_file_or_string(value: str) -> str:
     """Read value as a file path if it exists, otherwise return as-is.
 
+    Exits 2 if value only names a file that is not there: nothing may be graded on its name.
+
     Args:
         value: A file path or literal string.
 
     Returns:
         File contents if the path exists, otherwise the original string.
     """
-    path = Path(value)
-    if path.exists():
-        return path.read_text(encoding='utf-8')
+    if os.path.exists(value):  # Path.exists raises before Python 3.14 for code too long for a name
+        return Path(value).read_text(encoding='utf-8')
+    if _names_a_file(value):
+        print(
+            f'Error: there is no file {value}. If that is the text itself, put it in a file.',
+            file=sys.stderr,
+        )
+        sys.exit(2)
     return value
+
+
+def _names_a_file(value: str) -> bool:
+    """Whether *value* reads as a file's name: one word with the ending of a task's, a verifier's
+    or an answer's file, or one that lies in a folder that is there. `1/2` is an answer,
+    `print(10/2)` is code, and a task can end in "the bug in parser.py" or begin with
+    "tests/test_a.py fails". A name in such a folder has a space only with one of the endings."""
+    known = value.endswith(('.diff', '.jq', '.json', '.md', '.patch', '.py', '.txt'))
+    folder, _, name = value.rpartition('/')  # No folder for `/help`: nobody keeps an answer in /.
+    if len(value.split()) == 1 and known:
+        return True
+    return '\n' not in value and (known or ' ' not in name) and os.path.isdir(folder)
 
 
 def _env_target(name: str) -> str | Path:
@@ -598,7 +609,7 @@ def _cmd_run(args: argparse.Namespace) -> None:
     from deepgym.harbor import HarborEnvironment
     from deepgym.harbor.settings import TaskSettings
     from deepgym.models import Environment
-    from deepgym.registry import load_environment, load_environment_dir
+    from deepgym.registry import environment_dir, load_environment, load_environment_dir
     from deepgym.sandbox import error_result
 
     # ENV stands in for --task and --verifier: one form or the other, never a mix.
@@ -611,6 +622,7 @@ def _cmd_run(args: argparse.Namespace) -> None:
     start = time.perf_counter()
     env = None
     try:
+        solution = _read_file_or_string(args.solution)
         if has_env:
             targets = _set_members(args.env) or [_env_target(args.env)]
             if len(targets) > 1:
@@ -629,9 +641,13 @@ def _cmd_run(args: argparse.Namespace) -> None:
                 verifier_code=_read_file_or_string(args.verifier),
                 difficulty='medium',
             )
+        dg = DeepGym(mode=args.mode)
+        if has_env:
+            folder = target if isinstance(target, Path) else environment_dir(target)
+            cli_mode.warn_of_an_agents_grader(dg, env, folder)
         given = {'timeout': args.timeout, 'snapshot': args.snapshot}
         env = env.model_copy(update={k: v for k, v in given.items() if v is not None})
-        result = DeepGym().run(env, _read_file_or_string(args.solution))
+        result = dg.run(env, solution)
     except Exception as exc:
         # Nothing was judged, so this is an error and exit 2, never exit 1 like a FAIL.
         result = error_result(exc)
@@ -675,7 +691,7 @@ def _cmd_run_batch(args: argparse.Namespace) -> None:
         snapshot=args.snapshot,
     )
 
-    dg = DeepGym()
+    dg = DeepGym(mode=args.mode)
     start = time.perf_counter()
     batch = dg.run_batch(env, outputs, max_parallel=args.max_parallel)
     elapsed = time.perf_counter() - start
@@ -703,7 +719,7 @@ def _cmd_eval(args: argparse.Namespace) -> None:
         print(f'Error: no .py or .jq files found in {solutions_dir}', file=sys.stderr)
         sys.exit(1)
 
-    dg = DeepGym()
+    dg = DeepGym(mode=args.mode)
     start = time.perf_counter()
     result = dg.eval(args.suite, model_outputs, max_parallel=args.max_parallel)
     elapsed = time.perf_counter() - start

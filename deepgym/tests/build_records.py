@@ -64,7 +64,7 @@ def a_build(outcome: QAReport | BaseException, *events: JsonValue, **fields: obj
     for event in events:
         log.event(event)
     if isinstance(outcome, QAReport):
-        log.gated(outcome, None)
+        log.gated(outcome, fields.get('environment_sha256'))
     log.__exit__(None, None if isinstance(outcome, QAReport) else outcome, None)
     return log.record
 

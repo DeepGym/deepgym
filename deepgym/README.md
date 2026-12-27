@@ -126,15 +126,25 @@ resolutions, an app's recorded workflows or a URL ([build with an agent][build-w
 
 ### After the gate passes
 
-Before you train on a gym, see that a wrong answer of your own earns nothing. It is best written
-before you open the grader:
+Before you train on a gym, see that no wrong answer of your own earns full marks. `deepgym build`
+prints the gym's folder on its `Gym:` line. Write a few wrong answers from its `task.md`, and from
+the code in `repo/` if it has any, before you open `verifier.py` or `controls/`. Then read
+`verifier.py` yourself, since scoring an answer runs it:
 
 ```bash
-deepgym run ./my_gym --solution wrong.py
+deepgym run ./my_gym --solution wrong.py --mode docker
 ```
 
-The answer to a `repo-patch` gym is a diff, and a `multi-turn` gym takes no single answer. Then
-read the gym's `verifier.py` yourself. `deepgym build` prints the folder on its `Gym:` line.
+- Take the `--mode` of the build, which is Docker unless you gave another, and set
+  `DEEPGYM_CONTAINER_IMAGE` again if you built with an image of your own. Without `--mode` the
+  grader runs in Daytona if `DAYTONA_API_KEY` is set, otherwise on your own machine as your user.
+- Score the gym's own `reference_solution.py` or `reference_solution.diff` first. If that does not
+  get full marks, something is missing there, such as a package, and a 0 says nothing about an
+  answer.
+- The answer to a `repo-patch` gym is a diff, and one that does not apply gets 0 too. A
+  `multi-turn` gym takes no single answer.
+
+Then put the gym to use:
 
 1. `deepgym register FOLDER` lists the gym in the DeepGym UI and in `deepgym list`, as
    `local/<folder name>`. The folder is linked, not copied.

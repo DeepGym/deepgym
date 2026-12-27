@@ -13,8 +13,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from deepgym.agents.versions import SUPPORTED_CLIS
-from deepgym.factory.build_ending import NoGymError, ending, qa_command
-from deepgym.factory.build_record import EXIT_INTERRUPTED, BuildRecord
+from deepgym.factory.build_ending import ending, qa_command, without_gym
+from deepgym.factory.build_record import (
+    EXIT_INTERRUPTED,
+    AgentStoppedError,
+    BuildRecord,
+    NoGymError,
+)
 from deepgym.factory.build_store import (
     BuildLog,
     builds_dir,
@@ -138,7 +143,8 @@ def build(
         RequestError: If *request* holds no words.
         NotReadyError: If the gate or the CLI's sandbox cannot run here, or the CLI is missing,
             signed out or too old. Nothing was started.
-        NoGymError: If the CLI failed or did not leave one gym that the gate can take.
+        NoGymError: If the CLI failed or left a gym that the gate cannot take. An
+            AgentStoppedError if the session ended without an error and without one gym.
         GateNotRunError: If the QA backend stopped working after the session.
         KeyboardInterrupt: If Ctrl-C stopped the build, before the CLI started or while it ran.
     """
@@ -273,11 +279,10 @@ def build(
             gym, aside = only_gym(envs)
         except SeveralGymsError as exc:
             chosen = qa_command(f'{envs}/NAME', mode)
-            raise NoGymError(str(exc), f'Next: choose one of them and run {chosen}') from exc
+            raise AgentStoppedError(str(exc), f'Next: choose one of them and run {chosen}') from exc
         except ValueError as exc:
-            last = session.last_words if session else ''
-            said = f' The agent said last: {last}' if last else ''
-            raise NoGymError(f'{exc}{said}', ending(log.record)) from exc
+            last_words = session.last_words if session else ''
+            raise AgentStoppedError(str(exc), without_gym(log.record, last_words)) from exc
         for name, why in aside.items():
             print(f'Set aside: {name}: {why}')
         log.update(gym=gym.name)

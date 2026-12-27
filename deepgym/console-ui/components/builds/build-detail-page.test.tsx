@@ -85,7 +85,7 @@ test('a failed gate shows its exit code and the gym folder to review', async () 
 test('a crashed build says why and names no gym', async () => {
   await open(CRASHED);
 
-  expect(document.querySelector('h1')?.textContent).toBe('No gym written');
+  expect(document.querySelector('h1')?.textContent).toBe('No gym to check');
   expect(page()).toContain('agent crashed');
   // A crash left no verdict, so its reason is a plain notice, not the red of a failure.
   expect(statuses()).toEqual(['agent crashed', 'codex exited with code 1. QA did not run.']);
@@ -246,7 +246,7 @@ test('a build whose empty keys were left out reads as one that sent them as null
   await render(<BuildDetailPage />);
   await settle();
 
-  expect(document.querySelector('h1')?.textContent).toBe('No gym written');
+  expect(document.querySelector('h1')?.textContent).toBe('No gym to check');
   expect(page()).toContain('This session was not recorded');
   expect(page()).toContain('No gate report');
   expect(fact('Took')).toBe('Not recorded');

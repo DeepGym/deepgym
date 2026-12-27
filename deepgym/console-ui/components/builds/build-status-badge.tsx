@@ -20,6 +20,7 @@ const LOOK: Record<string, Look | undefined> = {
   gate_inconclusive: { tone: 'warning' },
   gate_not_run: { tone: 'neutral' },
   agent_crashed: { tone: 'neutral' },
+  agent_stopped: { tone: 'neutral' },
   interrupted: { tone: 'neutral' },
 } satisfies Record<BuildStatus, Look>;
 

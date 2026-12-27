@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from deepgym.cli import main
-from deepgym.factory.build_ending import NoGymError
+from deepgym.factory.build_record import NoGymError
 from deepgym.factory.build_store import load_builds
 from deepgym.factory.builder import build
 from deepgym.factory.builder_request import _PAGE, Request, read_request

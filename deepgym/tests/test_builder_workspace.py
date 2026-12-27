@@ -29,22 +29,20 @@ def test_two_gyms_with_none_set_aside_are_named_and_refused(envs: Path) -> None:
 
 
 def test_every_gym_set_aside_leaves_none_and_says_why(envs: Path) -> None:
-    (envs / 'patch_gym' / SET_ASIDE).write_text('Its patch cannot be graded here\nMore.\n')
+    (envs / 'patch_gym' / SET_ASIDE).write_text('Its patch cannot be graded here.\nMore.\n')
     (envs / 'function_gym' / SET_ASIDE).write_text('')
     with pytest.raises(ValueError) as none:
         only_gym(envs)
     assert str(none.value) == (
-        'The agent set aside every gym it wrote, so there is nothing to check. function_gym: no '
-        'reason given; patch_gym: Its patch cannot be graded here.'
+        'The session ended and left no gym to check. The agent gave up function_gym: no reason '
+        'given; patch_gym: Its patch cannot be graded here.'
     )
 
 
 def test_no_gym_at_all_is_said_with_the_folder(tmp_path: Path) -> None:
     with pytest.raises(ValueError) as none:
         only_gym(tmp_path)
-    assert str(none.value) == (
-        f'The agent left no gym in {tmp_path}, so there is nothing to check.'
-    )
+    assert str(none.value) == f'The session ended and left no gym in {tmp_path}.'
 
 
 def test_a_link_sets_no_gym_aside(envs: Path, tmp_path: Path) -> None:

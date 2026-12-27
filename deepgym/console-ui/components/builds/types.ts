@@ -16,7 +16,10 @@ import type { JsonValue, QACheck, QAStatus } from '@/lib/types';
  * (exit 2, or 3 when nothing independent covered what the gym delivers).
  * gate_not_run: the QA runner failed before the gate reported, such as a QA backend that could
  * not start (exit 1). `error` says why, and there is no verdict.
- * agent_crashed: the agent stopped without leaving one gym to check, so the gate did not run (exit 1).
+ * agent_crashed: the agent's CLI failed, or the build did before it started one, so the gate did
+ * not run (exit 1).
+ * agent_stopped: the session ended without an error and left no gym to check, or several (exit 1).
+ * `error` holds the agent's reason.
  * interrupted: the build was stopped (Ctrl-C, exit 130), or its record still said running after
  * its process was gone. There is no gate report.
  */
@@ -27,6 +30,7 @@ export const BUILD_STATUSES = [
   'gate_inconclusive',
   'gate_not_run',
   'agent_crashed',
+  'agent_stopped',
   'interrupted',
 ] as const;
 export type BuildStatus = (typeof BUILD_STATUSES)[number];

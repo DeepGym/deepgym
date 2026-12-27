@@ -50,8 +50,8 @@ def run(args: argparse.Namespace) -> None:
     missing here, before anything started.
     """
     from deepgym.error_text import error_text
-    from deepgym.factory.build_ending import NoGymError, ending
-    from deepgym.factory.build_record import EXIT_ERROR
+    from deepgym.factory.build_ending import ending
+    from deepgym.factory.build_record import EXIT_ERROR, AgentStoppedError, NoGymError
     from deepgym.factory.builder import build
     from deepgym.factory.builder_gate import GateNotRunError
     from deepgym.factory.builder_request import RequestError
@@ -72,7 +72,8 @@ def run(args: argparse.Namespace) -> None:
         print(f'Error: {exc}', file=sys.stderr)
         sys.exit(2 if isinstance(exc, NotReadyError) else 64)  # 64 is EX_USAGE.
     except (NoGymError, GateNotRunError) as exc:
-        print(f'Error: {error_text(exc)}\n{exc.following}', file=sys.stderr)
+        failed = '' if isinstance(exc, AgentStoppedError) else 'Error: '
+        print(f'{failed}{error_text(exc)}\n{exc.following}', file=sys.stderr)
         sys.exit(EXIT_ERROR)
     print(f'\n{ending(record)}')
     if record.exit_code:

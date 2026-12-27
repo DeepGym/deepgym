@@ -701,7 +701,8 @@ CLI runs, the copy of the source's Git history.
 | `gate_failed` | The gate failed, or the gym the agent left could not be read, copied or checked: a link or a pipe in it, a file it may not read, Git metadata, an approval file, a stale builder control, a support file outside it, or files its own verifier changed during QA | 1 |
 | `gate_inconclusive` | The gate could not decide, or was skipped | 2 or 3 |
 | `gate_not_run` | The QA backend failed before the gate reported: its client, SDK, sandbox, provider or network (no Modal SDK, Docker down, no Daytona key, a dropped connection); `error` says which. There is no verdict | 1 |
-| `agent_crashed` | The agent stopped without leaving exactly one gym, so the gate did not run | 1 |
+| `agent_crashed` | The agent's CLI failed, or the build did before it started one, so the gate did not run | 1 |
+| `agent_stopped` | The session ended without an error and left no gym to check, or several, so the gate did not run. `error` holds the agent's reason, such as a package that is missing | 1 |
 | `interrupted` | The build was stopped before the gate reported | 130 |
 
 Once the gate has reported, the build keeps the gate's status whatever happens after: an

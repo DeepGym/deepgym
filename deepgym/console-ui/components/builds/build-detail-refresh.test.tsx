@@ -25,7 +25,7 @@ test('a stopped build has ended: it says interrupted, is not asked about again a
   await settle();
 
   expect(document.querySelector('[role="status"]')?.textContent).toBe('interrupted');
-  expect(document.querySelector('h1')?.textContent).toBe('No gym written');
+  expect(document.querySelector('h1')?.textContent).toBe('No gym to check');
   // Ctrl-C leaves no error line: the status is what says the build was stopped.
   expect(document.querySelector('[role="alert"]')).toBeNull();
   expect(fact('Exit code')).toBe('130');

@@ -34,6 +34,7 @@ BuildStatus = Literal[
     'gate_inconclusive',
     'gate_not_run',
     'agent_crashed',
+    'agent_stopped',
     'interrupted',
 ]
 """running: the agent is writing or the gate is checking. gate_passed, gate_failed and
@@ -41,9 +42,10 @@ gate_inconclusive: what the gate said about the one gym the agent left; gate_fai
 any error in reading, copying or checking that gym, which the agent left so, and then the
 gate has no report. gate_not_run: the QA runner failed before the gate reported
 (:class:`~deepgym.factory.builder_gate.GateNotRunError`), such as a QA backend that could
-not start; ``error`` says why, and there is no verdict. agent_crashed: the agent stopped
-without leaving one gym, so the gate did not run. interrupted: the build was stopped before
-the gate reported."""
+not start; ``error`` says why, and there is no verdict. agent_crashed: the agent's CLI
+failed, or the build did before it started one. agent_stopped: the session ended without an error
+and left no gym to check, or several; ``error`` holds the agent's reason. interrupted: the build
+was stopped before the gate reported."""
 
 BUILD_STATUSES: tuple[BuildStatus, ...] = get_args(BuildStatus)
 
@@ -75,6 +77,23 @@ def build_exit_code(report: QAReport) -> int:
         return int(report.status == 'fail')
     uncovered = any(check.name == ARTIFACT_COVERAGE for check in report.checks)
     return 3 if report.status == 'inconclusive' and uncovered else 2
+
+
+class NoGymError(ValueError):
+    """The agent's CLI ended without one gym that the gate can take. *following* is what the build
+    prints after it."""
+
+    status: BuildStatus = 'agent_crashed'
+
+    def __init__(self, message: str, following: str) -> None:
+        super().__init__(message)
+        self.following = following
+
+
+class AgentStoppedError(NoGymError):
+    """The session ended without an error and without one gym, for the reason in the message."""
+
+    status = 'agent_stopped'
 
 
 class BuildRecord(BaseModel):
@@ -166,6 +185,6 @@ class BuildRecord(BaseModel):
     def _error_status(self, error: BaseException) -> BuildStatus:
         """The status of a build *error* ended before the gate reported."""
         if self.gym is None:
-            return 'agent_crashed'  # The agent did not leave its one gym.
+            return error.status if isinstance(error, NoGymError) else 'agent_crashed'
         # After it did, only the QA runner failing is no verdict: anything else is the gym's.
         return 'gate_not_run' if isinstance(error, GateNotRunError) else 'gate_failed'

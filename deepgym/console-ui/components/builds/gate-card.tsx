@@ -46,7 +46,7 @@ function noReport(build: BuildDetail): string {
   // A build makes the copy of the gym it checks right before its gate starts.
   if (build.status === 'running' && build.gym_path) return 'The gate is checking the gym';
   if (isBuilding(build)) return 'No gate report yet';
-  return build.status === 'agent_crashed' || build.status === 'gate_not_run'
+  return ['agent_crashed', 'agent_stopped', 'gate_not_run'].includes(build.status)
     ? 'The gate did not run'
     : 'No gate report';
 }

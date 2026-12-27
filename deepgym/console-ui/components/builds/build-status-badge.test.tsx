@@ -26,6 +26,7 @@ test('green and red are the gate verdicts; a gate that never ran, a crash and a 
     ['gate inconclusive', 'warning'],
     ['gate not run', 'neutral'],
     ['agent crashed', 'neutral'],
+    ['agent stopped', 'neutral'],
     ['interrupted', 'neutral'],
   ]);
   // A status this page does not know yet is shown as sent, with no verdict's color.

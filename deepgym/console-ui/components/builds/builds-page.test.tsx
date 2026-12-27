@@ -48,8 +48,8 @@ test('each build is a row: gym and id, status in words, source, agent, when it s
     [INCONCLUSIVE, 'invoice_total', 'gate inconclusive', 'Codex', '2 hr. ago', '7m 32s'],
     // The build that exits 3 is the same status in the list: the reason is on its page.
     [UNCOVERED, 'account_totals', 'gate inconclusive', 'Claude Code', '2 hr. ago', '4m 28s'],
-    [CRASHED, 'No gym written', 'agent crashed', 'Codex', '2 hr. ago', '19.0s'],
-    [INTERRUPTED, 'No gym written', 'interrupted', 'Claude Code', '3 hr. ago', '1m 24s'],
+    [CRASHED, 'No gym to check', 'agent crashed', 'Codex', '2 hr. ago', '19.0s'],
+    [INTERRUPTED, 'No gym to check', 'interrupted', 'Claude Code', '3 hr. ago', '1m 24s'],
   ];
   for (const [build, gym, status, ...words] of shown) {
     // A gym's name is followed by a space; the words that stand in for one are set apart by a gap.
@@ -90,7 +90,7 @@ test('a build without a gym says so, then its id: 8 characters, the whole id in 
   expect(cells(RUNNING.id)[0]).toBe(`No gym yet${short(RUNNING)}`);
   const id = buildRow(RUNNING.id)?.querySelector(`[title="${RUNNING.id}"]`);
   expect(id?.textContent).toBe(short(RUNNING));
-  expect(cells(CRASHED.id)[0]).toBe(`No gym written${short(CRASHED)}`);
+  expect(cells(CRASHED.id)[0]).toBe(`No gym to check${short(CRASHED)}`);
   // The id is this row's name: where the cell is too narrow, the words are cut and the id stays
   // whole. The cut words are whole in their title.
   const words = buildRow(RUNNING.id)?.querySelector('[title="No gym yet"]');

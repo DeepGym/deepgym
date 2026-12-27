@@ -22,15 +22,10 @@ _NOT_THE_GYM = {HIDDEN_CHECK: 'take that away there', PACKAGES_CHECK: 'install i
 """What to do about a check that the place failed where the gym ran, and not the gym."""
 _CHECK_ONLY = frozenset({'files', 'metadata', 'verifier_source', 'protocol'})
 """The checks of the gate that ``deepgym check`` makes too, and ``deepgym qa`` alone does not."""
-
-
-class NoGymError(ValueError):
-    """The agent's CLI ended without one gym that the gate can take. *following* is the build's last
-    line."""
-
-    def __init__(self, message: str, following: str) -> None:
-        super().__init__(message)
-        self.following = following
+_PACKAGES_PAGE = (
+    'https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/'
+    'build-with-an-agent.md#packages-that-your-code-needs'
+)
 
 
 def ending(record: BuildRecord) -> str:
@@ -40,7 +35,7 @@ def ending(record: BuildRecord) -> str:
     if report is None:
         if gym:
             return f'Next, once that works: {qa_command(gym, record.mode)}'
-        return _run_again(record)
+        return f'Next: {_again(record)}'
     if report.passed:
         ran, reasons = len(report.ran), Path(gym, EQUIVALENT_FILE)
         excused = f', and the reasons in {shlex.quote(str(reasons))}' if reasons.is_file() else ''
@@ -97,10 +92,20 @@ def qa_command(gym: str, mode: str) -> str:
     return shlex.join(['deepgym', 'qa', gym, '--mutants', '--mode', mode])
 
 
-def _run_again(record: BuildRecord) -> str:
-    """The last line of a build that ended before its gate: how to start it again."""
+def without_gym(record: BuildRecord, last_words: str) -> str:
+    """The last lines of the build *record* whose session ended by itself without a gym: what the
+    agent said last, if a headless one did, and what comes before the same command again."""
+    said = f'The agent said last: {last_words}\n' if last_words else ''
+    return (
+        f'{said}Next: if the agent gave a reason, settle that first, or the build ends there '
+        f'again. Where a missing package has to go: {_PACKAGES_PAGE}\nThen: {_again(record)}'
+    )
+
+
+def _again(record: BuildRecord) -> str:
+    """How to start the build *record* again."""
     if record.source_redacted:  # The record does not hold the source as it was typed.
-        return 'Next: run the same command again'
+        return 'run the same command again'
     # The person's own file, which they may have corrected since, and not the copy of its old words.
     again = record.model_copy(update={'request': record.request_file or record.request})
-    return f'Next: {shlex.join(["deepgym", *again.arguments(headless=record.headless)])}'
+    return shlex.join(['deepgym', *again.arguments(headless=record.headless)])

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.factory.approval import APPROVAL_FILE
-from deepgym.factory.build_ending import NoGymError
+from deepgym.factory.build_record import NoGymError
 from deepgym.factory.build_store import load_builds
 from deepgym.factory.builder import build
 from tests import test_builder
@@ -43,8 +43,8 @@ def _stand_in(
 @pytest.mark.parametrize(
     ('agent', 'headless', 'events', 'said'),
     [
-        ('claude', True, _CLAUDE, f' The agent said last: {_SHOWN}'),
-        ('codex', True, _CODEX, f' The agent said last: {_SHOWN}'),
+        ('claude', True, _CLAUDE, f'The agent said last: {_SHOWN}\n'),
+        ('codex', True, _CODEX, f'The agent said last: {_SHOWN}\n'),
         ('claude', True, [], ''),
         ('claude', False, _CLAUDE, ''),  # The person at the terminal has read it.
     ],
@@ -67,10 +67,15 @@ def test_a_build_without_a_gym_repeats_what_the_agent_said_last(
         build(str(source), agent, out, headless=headless, mode='docker')
 
     envs = out.resolve() / 'envs'
-    assert str(ended.value) == (
-        f'The agent left no gym in {envs}, so there is nothing to check.{said}'
-    )
-    assert load_builds(builds_dir)[0].error == str(ended.value)
+    reason, following = str(ended.value), ended.value.following
+    assert reason == f'The session ended and left no gym in {envs}.'
+    # The same command alone would end there again, unless a person ended the session early.
+    first = 'Next: if the agent gave a reason, settle that first, or the build ends there again. '
+    assert following.startswith(said + first)
+    assert following.splitlines()[-1].startswith(f'Then: deepgym build {source} --agent {agent} ')
+    (record,) = load_builds(builds_dir)
+    # The app shows the session itself, with what the agent said last, below this reason.
+    assert (record.status, record.error) == ('agent_stopped', reason)
 
 
 @pytest.mark.parametrize(

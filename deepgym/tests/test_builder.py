@@ -296,15 +296,22 @@ def test_build(
     if kind in ('crash', 'empty', 'two_gyms'):
         said = {
             'crash': 'exited with code 17. QA did not run.',
-            'empty': f'The agent left no gym in {workspace}/envs, so there is nothing to check.',
+            'empty': f'The session ended and left no gym in {workspace}/envs.',
             'two_gyms': 'left 2 gyms',
         }
         assert said[kind] in err and not (tmp_path / 'qa').exists()
-        assert record.status == 'agent_crashed' and f'Error: {record.error}' in err
+        # Only a CLI that fails is an error. An agent that ends by itself says why.
+        assert record.status == ('agent_crashed' if kind == 'crash' else 'agent_stopped')
+        assert (f'Error: {record.error}' in err) == (kind == 'crash') and record.error in err
         assert record.gym is None and record.report is None
         again = shlex.join(['deepgym', 'build', str(source), '--agent', agent])
         check = f'choose one of them and run deepgym qa {workspace}/envs/NAME --mutants'
-        assert err.splitlines()[-1].startswith(f'Next: {check if kind == "two_gyms" else again} ')
+        last = {
+            'crash': f'Next: {again} ',
+            'empty': f'Then: {again} ',
+            'two_gyms': f'Next: {check} ',
+        }
+        assert err.splitlines()[-1].startswith(last[kind])
         return
     (delivered,) = tmp_path.glob('output-gym-*')  # QA ran on the copy beside the workspace.
     gym = delivered / 'envs' / 'pass_at_k'

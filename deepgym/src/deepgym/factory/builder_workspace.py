@@ -76,13 +76,10 @@ def only_gym(envs: Path) -> tuple[Path, dict[str, str]]:
             'did not run.'
         )
     if not gyms and aside:
-        why = '; '.join(f'{name}: {reason}' for name, reason in aside.items())
-        raise ValueError(
-            f'The agent set aside every gym it wrote, so there is nothing to check. '
-            f'{why.rstrip(".")}.'
-        )
+        why = '; '.join(f'{name}: {reason.rstrip(".")}' for name, reason in aside.items())
+        raise ValueError(f'The session ended and left no gym to check. The agent gave up {why}.')
     if not gyms:
-        raise ValueError(f'The agent left no gym in {envs}, so there is nothing to check.')
+        raise ValueError(f'The session ended and left no gym in {envs}.')
     gym = gyms[0]
     if gym.is_symlink():
         raise ValueError(f'The gym at {gym} is a symlink. QA needs a self-contained folder.')

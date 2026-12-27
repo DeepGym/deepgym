@@ -73,4 +73,4 @@ export function reviewNotes(gate: BuildGate | null | undefined): string[] {
  * purpose: a list row on a phone has to fit them before the build's id.
  */
 export const buildTitle = (build: BuildSummary): string =>
-  build.gym ?? (isBuilding(build) ? 'No gym yet' : 'No gym written');
+  build.gym ?? (isBuilding(build) ? 'No gym yet' : 'No gym to check');

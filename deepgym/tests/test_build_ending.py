@@ -202,3 +202,28 @@ def test_a_pass_names_what_to_try_before_the_grader_is_read(
     command = f'deepgym qa {tmp_path} --mutants --mode docker'
     assert [step.rpartition(': ')[2] for step in steps] == [f'{command} {o}' for o in options]
     assert last.startswith(f'{"Then" if options else "Next:"} read {tmp_path}/verifier.py, and ')
+
+
+@pytest.mark.parametrize('claude', ['/bin/claude', None])
+def test_a_grader_that_runs_here_is_read_before_it_scores_answers(
+    claude: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / 'reference_solution.diff').touch()
+    (tmp_path / 'equivalent_mutants.json').touch()
+    monkeypatch.setattr('deepgym.factory.build_ending.shutil.which', lambda _: claude)
+
+    _, write, read, score, *second, approve = ending(
+        _gated('local', gym_path=str(tmp_path))
+    ).splitlines()
+
+    command = f'deepgym qa {tmp_path} --mutants --mode local'
+    assert write.startswith('Next, before you open the grader: write ') and command not in write
+    assert read == (
+        f'Then read {tmp_path}/verifier.py, and the reasons in {tmp_path}/equivalent_mutants.json, '
+        'since --mode local runs the grader on your own machine as you.'
+    )
+    assert score == f'Then score your answers: {command} --answers FOLDER'
+    assert [line.rpartition(': ')[2] for line in second] == (
+        [f'{command} --second-ai claude'] if claude else []
+    )
+    assert approve == f'Then approve the gym: {command} --approve --by "YOUR NAME"'

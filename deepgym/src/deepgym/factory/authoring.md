@@ -129,7 +129,13 @@
    run and the empty answer and shortcut each earn 0 with a verdict. The file that QA
    names at the end lists the cases that each answer failed, and why: see there that each
    control fails for the reason you meant. Keep
-   failures and unavailable checks visible. Report completion only after QA
+   failures and unavailable checks visible.
+   Once QA passes, end `SOURCE.md` with the heading `## Check before you approve`. The build
+   shows the person who approves the gym what stands under it. Write one short `- ` line for
+   each thing that they have to decide or know: that you wrote the request yourself, what you
+   decided where it leaves something open, what you ask for beyond its words, and what no case
+   checks, with the reason. Leave out what QA says itself. If there is nothing, write
+   `- Nothing.` Report completion only after QA
    passes. If blocked, leave the workspace and explain why. Never create
    `approval.json` or run `qa --approve`. A reviewer owns approval. Passing
    these controls checks the verifier. Task difficulty needs separate evidence: leave

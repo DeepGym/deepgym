@@ -50,15 +50,14 @@ def ending(record: BuildRecord) -> str:
     if report.passed:
         ran, reasons = len(report.ran), Path(gym, EQUIVALENT_FILE)
         excused = f', and the reasons in {shlex.quote(str(reasons))}' if reasons.is_file() else ''
-        verifier, command = shlex.quote(f'{gym}/verifier.py'), qa_command(gym, record.mode)
+        command = qa_command(gym, record.mode)
         passed = f'Gate passed: {report.environment}, {ran} checks passed. '
         if record.repair:
             return f'{passed}{_after_repair(record.source, gym, command, excused)}'
         return (
             f'{passed}That is no approval yet: '
             'a grader that checks only a sum, a count or a set of keys can still pass.\n'
-            f'{_before_reading(gym, command)}read {verifier}{excused}, and approve the gym: '
-            f'{command} --approve --by "YOUR NAME"'
+            f'{_up_to_approval(gym, record.mode, command, excused)}'
         )
     # The table above holds every check, and its details name each wrong answer.
     stopped = next(check for check in report.checks if check.status == report.status)
@@ -104,19 +103,30 @@ def _kept(record: BuildRecord) -> str:
     return f'Your gym is as it was: {record.source}'
 
 
-def _before_reading(gym: str, command: str) -> str:
-    """What to do with the gym in *gym* while its grader is unknown, up to the reading: try it with
-    answers of one's own, or of a second AI if that can run here. A multi-turn gym takes none.
-    *command* is its QA."""
+def _up_to_approval(gym: str, mode: str, command: str, excused: str) -> str:
+    """What to do with the gym in *gym*, in the order of doing. Whoever knows its grader no longer
+    sees what it misses, so their own answers come first, or those of a second AI if that can run
+    here. With *mode* local, scoring them runs the grader as the person, who reads it before that.
+    A multi-turn gym takes no answers. *command* is its QA, and *excused* names the reasons for the
+    mutants that do not count."""
+    verifier = shlex.quote(f'{gym}/verifier.py')
+    approve = f'approve the gym: {command} --approve --by "YOUR NAME"'
     if not any(Path(gym).glob('reference_solution.*')):
-        return 'Next: '
-    steps = (
-        'Next, before you open the grader: try it with answers of your own, right and wrong ones: '
-        f'{command} --answers FOLDER\n'
-    )
+        return f'Next: read {verifier}{excused}, and {approve}'
+    own, score = 'answers of your own, right and wrong ones', f'{command} --answers FOLDER\n'
     if _second_ai_can_try(gym):
-        steps += f'Or let Claude Code write them, {_SECOND_AI}: {command} --second-ai claude\n'
-    return f'{steps}Then '
+        score += f'Or let Claude Code write them, {_SECOND_AI}: {command} --second-ai claude\n'
+    if mode == 'local':
+        return (
+            f'Next, before you open the grader: write {own}, into a folder.\n'
+            f'Then read {verifier}{excused}, since --mode local runs the grader on your own '
+            'machine as you.\n'
+            f'Then score your answers: {score}Then {approve}'
+        )
+    return (
+        f'Next, before you open the grader: try it with {own}: {score}'
+        f'Then read {verifier}{excused}, and {approve}'
+    )
 
 
 def _after_repair(own: str, gym: str, command: str, excused: str) -> str:

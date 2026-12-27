@@ -61,6 +61,10 @@ from Codex. DeepGym sets no turn limit or wall-clock timeout on the authoring se
 The agent writes the gym under `envs/<name>/` and records the historical evidence
 in `SOURCE.md` at the workspace root, beside `envs/`. For a repo task, review
 the before revision, the later human fix and what the solver could see at the time.
+`SOURCE.md` ends with what you have to check before you approve the gym: what the agent decided
+where the request leaves something open, what it asks for beyond the request's words, and what no
+case checks. The build shows you this list above its verdict, in the agent's words. If the agent
+wrote none, a `--headless` build shows what it said last.
 
 The CLI runs in its own process group, and DeepGym kills that group when the CLI exits.
 That does not stop a shell command that is still running: both CLIs start each command
@@ -186,8 +190,8 @@ A passing gate means the automated checks passed. A verifier can recognize near-
 mutants by their text and grade them more strictly than other answers. Mutants are a
 finite set. A verifier that checks only a sum, a count, or a key set can still pass
 while accepting the wrong values. The builder never approves a gym. A person must
-read `verifier.py`, and the reasons in any `equivalent_mutants.json`, before running
-`deepgym qa --approve`.
+read `verifier.py`, the list that ends `SOURCE.md`, and the reasons in any
+`equivalent_mutants.json`, before running `deepgym qa --approve`.
 
 Before you open `verifier.py` or `controls/`, write a few wrong answers of your own from the gym's
 `task.md`, and from the code in `repo/` if it has any. Once you know the grader, you no longer see

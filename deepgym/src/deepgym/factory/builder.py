@@ -36,6 +36,7 @@ from deepgym.factory.builder_workspace import (
     only_gym,
 )
 from deepgym.factory.host_cli import host_cli
+from deepgym.factory.open_points import open_points
 
 _LABEL = re.compile(r'(?!-)[a-z0-9-]{1,63}(?<!-)')
 
@@ -184,11 +185,16 @@ def build(
         for name, why in aside.items():
             print(f'Set aside: {name}: {why}')
         log.update(gym=gym.name)
-        check_delivered(
-            new,
-            gym.name,
-            lambda made: gate_build(
-                made, mode, made.parent.parent / 'SOURCE.md', fix=fix, repo=repo, image=image
-            ),
-        )
+        try:
+            check_delivered(
+                new,
+                gym.name,
+                lambda made: gate_build(
+                    made, mode, made.parent.parent / 'SOURCE.md', fix=fix, repo=repo, image=image
+                ),
+            )
+        finally:  # Behind the long table, and also if the gate could not run.
+            if delivered := log.record.gym_path:
+                note = Path(delivered).parent.parent / 'SOURCE.md'
+                print(f'\n{open_points(note, new.scrub, last_words)}')
     return log.record

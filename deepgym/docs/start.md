@@ -39,8 +39,8 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
    Needs Docker.
 4. **See how hard it is:** `deepgym screen ./my_gym --mode docker --agent anthropic-completion --model MODEL`\
    Needs an API key, `deepgym[anthropic]` and Docker. MODEL is a model's ID, such as `claude-opus-5-6`.
-5. **Read `verifier.py`, and approve:** `deepgym qa ./my_gym --mode docker --mutants --approve --by NAME`\
-   Needs Docker, and your judgement.
+5. **Read `verifier.py` and the end of `SOURCE.md`, and approve:** `deepgym qa ./my_gym --mode docker --mutants --approve --by NAME`\
+   Needs Docker, and your judgement. The build shows that end above its verdict, with the file's path.
 
 **How to write a wrong answer.** It is usually a diff. Copy the gym's `repo/` to a place beside the gym,
 and make a folder `mine` there too. In the copy, run `git init` and `git add .`, change the code, and run

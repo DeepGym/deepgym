@@ -34,6 +34,11 @@ def _key(value: str) -> str:
     return _KEY_ALIASES.get(value.lower(), value.lower() if len(value) > 1 else value)
 
 
+def _object(value: object) -> None:
+    if not isinstance(value, Mapping):  # the model writes this JSON, which can be any value
+        raise ValueError('the input must be a JSON object')
+
+
 def _integer(value: object, label: str) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f'{label} must be an integer')
@@ -68,8 +73,7 @@ def anthropic_actions(name: str, data: Mapping[str, Any]) -> list[Action]:
     Raises:
         ValueError: For unsupported operations, modifiers, or malformed arguments.
     """
-    if not isinstance(data, Mapping):  # the model writes this JSON, which can be any value
-        raise ValueError('the input must be a JSON object')
+    _object(data)
     if name == 'computer':
         name = str(data.get('action', ''))
     pointer = {
@@ -140,6 +144,7 @@ def openai_actions(data: Mapping[str, Any]) -> list[Action]:
     Raises:
         ValueError: For unsupported actions, modifiers, malformed inputs, or curved drags.
     """
+    _object(data)
     name = data.get('type')
     if data.get('keys') and name != 'keypress':
         raise ValueError('mouse modifier keys are unsupported by Session')

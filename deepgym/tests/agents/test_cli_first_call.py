@@ -129,6 +129,16 @@ def test_the_end_of_a_first_reply_is_the_policys_though_the_cli_shows_none_of_it
     assert events.finish(1, None, first_action=True) == 'error'
 
 
+def test_a_reply_that_was_cut_after_a_failed_request_is_an_output() -> None:
+    events = parser('anthropic')
+    lost, _ = _failed('anthropic', CLI_FAILURES['a-lost-connection'][1], 'server_error')
+    cut = 'API Error: The model has reached its context window limit.'
+    for event in [lost, *_failed('anthropic', cut, 'max_output_tokens')]:
+        events.consume(event)
+
+    assert events.finish(1, None, first_action=True) == 'error'
+
+
 @pytest.mark.parametrize(
     'marks,reason',
     [

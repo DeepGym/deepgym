@@ -104,6 +104,8 @@ def test_openai_mapping(data, kind):
         {'type': 'unknown'},
         {'type': 'click', 'x': 1, 'y': HUGE},
         {'type': 'scroll', 'x': 1, 'y': 2, 'scroll_y': -HUGE},
+        5,
+        ['click', 1, 2],
     ],
 )
 def test_openai_rejects_unsupported(data):

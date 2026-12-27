@@ -3,13 +3,14 @@ the answer may be why. E2B can take minutes before its code starts."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import functools
 import math
 import sys
 import threading
 import types
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 
 import pytest
 from fastapi import FastAPI
@@ -142,17 +143,57 @@ def test_an_answer_that_hangs_on_this_machine_scores_zero(monkeypatch: pytest.Mo
     assert graded == (0.0, 'deadline_exceeded')
 
 
+class Clock:
+    """The time of an endpoint whose runs only wait. Once each run that has a slot waits, it moves
+    to the next moment that one waits for, or to the end of the endpoint's own wait. So the machine
+    can be as slow as it likes."""
+
+    def __init__(self, slots: int) -> None:
+        self._now, self._slots, self._over = 0.0, slots, False
+        self._awaited: list[float] = []
+        self._moved = threading.Condition()
+
+    def monotonic(self) -> float:
+        return self._now
+
+    def sleep(self, seconds: float) -> None:
+        """Wait in a run, until the test is over at most."""
+        with self._moved:
+            moment = self._now + seconds
+            self._awaited.append(moment)
+            self._moved.wait_for(lambda: self._now >= moment or self._over)
+            self._awaited.remove(moment)
+
+    async def wait(self, runs: Collection[asyncio.Future], timeout: float) -> None:
+        """What the endpoint takes for ``asyncio.wait``."""
+        end, turns = self._now + timeout, 0
+        while self._now < end and (going := sum(not run.done() for run in runs)):
+            with self._moved:
+                if len(self._awaited) >= min(going, self._slots):
+                    # One that is awake again but not yet out of `sleep` holds the clock.
+                    self._now = max(self._now, min(end, *self._awaited))
+                    self._moved.notify_all()
+            await asyncio.sleep(0.001)
+            turns += 1  # and no seconds, which a machine that stands still would use up
+            assert turns < 100_000, 'fewer runs go on than have a slot'
+
+    def stop(self) -> None:
+        with self._moved:
+            self._over = True
+            self._moved.notify_all()
+
+
 class Timed(DeepGym):
     """Grades an answer such as ``0.5, 1``: it starts 0.5 s after its run did, takes 1 s and is
     right."""
 
-    over: threading.Event
+    clock: Clock
 
     def run(self, env: Environment, model_output: str, **options: object) -> RunResult:
         starts, takes = (float(part) for part in model_output.split(','))
-        self.over.wait(starts)
+        self.clock.sleep(starts)
         answer_next()
-        self.over.wait(takes)
+        self.clock.sleep(takes)
         right = {'score': 1.0, 'error_type': None}
         return error_result(Exception('x')).model_copy(update=right)
 
@@ -173,13 +214,19 @@ def test_an_answer_scores_zero_only_for_time_it_had_to_itself(
     monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 3.0)
     monkeypatch.setattr(answer_clock, 'SLOW_S', 1.0)
     dg, app = Timed(mode='local'), FastAPI()
-    dg.over = threading.Event()
+    dg.clock = clock = Clock(slots)
+    monkeypatch.setattr(answer_clock, 'time', clock)
+    monkeypatch.setattr(openrlhf, 'time', clock)
+    waits = types.SimpleNamespace(**{**vars(asyncio), 'wait': clock.wait})
+    monkeypatch.setattr(openrlhf, 'asyncio', waits)
     router = openrlhf.create_openrlhf_router(
         _ENV, dg, infra_failure_score='nan', max_parallel=slots
     )
     app.include_router(router)
-    reply = TestClient(app).post('/reward/score', json={'prompts': outputs, 'outputs': outputs})
-    dg.over.set()
+    try:
+        reply = TestClient(app).post('/reward/score', json={'prompts': outputs, 'outputs': outputs})
+    finally:
+        clock.stop()
 
     rewards = reply.json()['rewards']
     assert ['none' if math.isnan(reward) else reward for reward in rewards] == said

@@ -2,6 +2,68 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.21 (2026-12-27)
+
+- **Some earlier 0s have to be run or scored again.** Some failures of a model provider were graded as the agent's own, such as an account that ran out of credit. And three of the bundled gyms gave right answers a 0 on Linux, in Docker and on E2B, because one of their tests needs more time there than it had. Points 1 and 2 say which.
+- `deepgym run`, `run-batch` and `eval` take `--mode`, so you can score an answer in Docker or in a cloud sandbox. And `deepgym run` warns before it runs an agent's grader on your own machine.
+- DeepGym says beforehand when the tests of a Harbor task may not reach a service that they need on E2B, such as a Postgres in the image (point 4).
+
+**Upgrading from 0.8.20.** The QA rules version stays 9, so your approvals stay valid. What you may have to do:
+
+1. **Run again** what a failure of the model provider ended, where it was graded as the agent's own. Look for runs without full marks whose `error` has one of these texts. For `deepgym screen` it stands in the trace of the attempt, in `~/.deepgym/traces`, and not in the report:
+   - "API returned an empty or malformed response", "Invalid OpenAI response" or "Response stream failed"
+   - "Your credit balance is too low" or "You have reached your specified"
+   - "APIStatusError 408", "RequestTimeoutError 408" or "ConflictError 409"
+   - "Unsupported value: 'ultra'", in a screen or batch with an OpenAI model
+   - With Codex: "Access blocked by Cloudflare", "Policy-restricted capacity is unavailable", "Flex capacity unavailable" or "stream disconnected before completion: An error occurred"
+2. **Score again** the 0s that the bundled gyms `range_equality`, `empty_range` and `inexact_range` gave on Linux, in Docker or on E2B, with any version from 0.7.0 to 0.8.20.
+   - One of their upstream tests passes a lock between threads. On a machine with several free CPUs that takes about 20 seconds, whatever the answer is, and the limit was 10. On a free machine with four CPUs every right answer got a 0, on E2B's two CPUs some did.
+   - Such a 0 names the test in its `output`: `TestSerialize.test_concurrent_calls`. On a busy machine it can also be `TestConcurrentTee.test_concurrent_consumers` or `DiscreteFourierTransformTests.test_roundtrip`, and the last one is in `distinct_permutations` too.
+   - If you exported one of these four gyms as a Harbor task, export it again first: the task holds a copy of the old tests.
+3. **Score again** the 0s that 0.8.20 gave to a patch with a heading such as `--- in short ---` behind the diff. Their `error_type` is `patch_apply_failed`, and their `output` says "but its header counts" or "follows neither a file header nor another hunk". 0.8.19 took such a patch, and 0.8.21 does again. It still refuses one with changed lines right below the heading, without their `@@` line.
+4. **Look at your Harbor tasks** whose tests ask a service on `localhost`, if E2B graded them. With `no-network` for the verifier, no `artifacts` and no separate verifier environment, a service that the image starts does not answer the tests there, nor does a server that an agent with internet left running. So a right answer can score 0, with 0.8.21 as before. `deepgym harbor import` names such tasks now. Change them as the guide says under [Tests that need a service](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md#tests-that-need-a-service), and score their 0s again.
+5. **Add `sandbox_failure` to your own rewards,** or training with verl can stop with `KeyError: 'sandbox_failure'`. This concerns you if you mix reward dictionaries of your own with DeepGym's in one batch: verl takes the keys of the first row and reads them in every row. `0.0` is right for a reward of yours.
+
+Good to know:
+
+- If a script of yours calls `deepgym run`: a file for `--solution` that is not there ends it with exit code 2, and `--json` prints nothing then. It was graded as code before, with exit code 1. If an environment can't be run, the error stands on stderr. Before, it stood on stdout, in an empty result.
+- When a required case of the six gyms in `oss_python_fixes` runs out of time, the result has the `error_type` `solution_timeout`. An answer still gets its 0. `deepgym qa` is undecided about such a gym (exit code 2) and says that a slow machine can be the reason. It called the right answer wrong before (exit code 1).
+- Programs that read your traces need no upgrade: 0.8.21 still writes trace schema 1.7, with no new `error_type`.
+
+What looks different:
+
+- `deepgym qa` ends with "Cases that each answer failed, and why", as the list comes after a pass, too. For a set, and with `--all`, it names one of the lists, that of a broken environment first, and says how many have one.
+- `deepgym check` with the name of a set says how many checks each environment passed.
+
+### Added
+
+- `deepgym run`, `run-batch` and `eval` take `--mode`, as `check` and `qa` do: `deepgym run ./my_gym --solution wrong.py --mode docker` scores an answer in Docker, and with `--mode e2b` you can score a script on a Harbor task: `deepgym run ./my_task --solution solve.sh --mode e2b`. Without `--mode` they run where they did, in Daytona if `DAYTONA_API_KEY` is set and otherwise on your machine.
+- Before `deepgym run` runs the grader of a gym from `deepgym build` on your own machine, it says that an agent wrote that grader and that it can read and change your files there. It says nothing about a gym from another machine, nor about one that you changed, once the folders that the build left are gone.
+- `deepgym harbor import` warns when the tests of a Harbor task name `localhost` and may get no answer there on E2B (point 4), and says what works. `deepgym run` and `deepgym screen` print the warning too, and `deepgym check --mode e2b` does when the reference does not get full marks.
+- A 0 that a failed step or a failed sandbox led to, not the verifier, names the error in `metrics['failure_kind']`, such as `SandboxDiedError` or `HTTP 502`. Until now only some of them did. In verl, `sandbox_failure` in `reward_extra_info` is 1.0 for such a 0, and the log has the line `DeepGym scored 0 for a failed step or sandbox` with the error. If many rollouts have it, read the errors: your machine may be why.
+
+### Changed
+
+- `deepgym build` asks its agent for a case beyond the examples wherever the task speaks in general, such as "all else stays as it is" or "a folder such as `/tmp`". It also tells the agent to leave out a case that a right answer could fail.
+- The examples in the docs use `oss_python_fixes/range_equality` in place of `split_after`. The page of the Python bug fixes says where its gyms work: `setuptools` brings a copy of `more-itertools` that has the fix of `zip_broadcast`, and newer versions have those of `split_after` and `distinct_permutations` too. Where it is installed, these gyms can't tell a repair from the copy.
+
+### Fixed
+
+- The bundled gyms `range_equality`, `empty_range` and `inexact_range` no longer give right answers a 0 on Linux (point 2). Their three slow tests are quick now, also the one in `distinct_permutations`, and a whole run takes about 3 seconds.
+- Some failures of a model provider were graded as the agent's own. They have no verdict now (`provider_error`):
+  - An answer that is not the API's: the page of a proxy or gateway, a broken body, or a response without its token usage, `id` or `output`. This concerns the tool and computer agents, single-turn replies and Claude Code. `OpenAIToolAgent` and `OpenAIComputerAgent` crashed on such a page ("'str' object has no attribute 'model_dump'").
+  - An account out of credit or over a spend limit, which a provider can report as an HTTP 400, and an HTTP 408 or 409 that stays after the SDK's own retries. Both concern the tool and computer agents for OpenAI and Anthropic.
+  - An error that comes inside a stream. In a single-turn OpenAI reply that is an overloaded model, a rate limit or an account out of credit. With Anthropic's API it is a refused key, payment or permission.
+  - With Codex, a server error inside a stream, capacity that is not available, and access that Cloudflare blocks, for a region for example.
+- A gateway's page in answer to the first request of a screen no longer spoils the attempts after it. The attempts with an OpenAI model share the highest effort it takes, and the page settled that on one the model refuses ("Unsupported value: 'ultra'"). Each later attempt of the tool and computer agents was graded 0, and a single-turn one had no verdict.
+- In sessions and in verl's tool, an error of DeepGym's own while it prepares a verifier gives no verdict. Before, a step verifier's was a judged 0, and in verl's tool the final verifier's too.
+- A patch answer is no longer refused because a heading like `--- in short ---` stands behind the diff, with a quote of one of its hunks below or without. 0.8.20 refused it, 0.8.19 did not.
+- `deepgym run ./my_gym --solution wrong.py` says that there is no file `wrong.py`, and exits with 2. Before, it graded the name as code and said `FAIL`. The same holds for `--task` and `--verifier`, and in `run-batch`, `create` and `audit`.
+- Code or a text of more than 255 characters can be given in place of a file with Python 3.11 to 3.13 too. It ended in "File name too long".
+- `deepgym run` prints the error alone when there is no environment to run: the name is unknown or stands for a set, or the environment does not load. An empty result stood above it. The exit code is still 2, and `--json` prints the whole result as before.
+- When the agent's CLI ends a headless `deepgym build` with an error, the build gives the reason that the CLI names, such as a refused login or a reached limit. It gave only the exit code. If the build had a copy of this machine's Claude Code login, the error also says that a build cannot renew it: when Claude Code renews that login while a build runs, the build ends.
+- The advice to install `bubblewrap` on Debian and Ubuntu starts with `sudo apt update`. Without it, a fresh system or container does not find the package. The Quickstart names `python3-venv` too, which `python3 -m venv` needs there.
+
 ## 0.8.20 (2026-12-27)
 
 - **Some earlier results have to be scored or run again.** A patch that counted its lines wrong was graded without its rest, so a right one could get a 0 and a wrong one full marks. A run that OpenAI had blocked at its start got a 0. A set of gyms read `PASS` though only its first gym was checked. 0.8.20 gets all three right, and points 1 to 3 say what to run again.

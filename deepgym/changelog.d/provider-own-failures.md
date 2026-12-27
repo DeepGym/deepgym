@@ -1,9 +1,0 @@
-### Fixed
-
-- Some failures of a model provider were graded as the agent's own. They have no verdict now (`provider_error`):
-  - An answer that is not the API's: the page of a proxy or gateway, a broken body, or a response without its token usage, `id` or `output`. This concerns the tool and computer agents, single-turn replies and Claude Code. `OpenAIToolAgent` and `OpenAIComputerAgent` crashed on such a page ("'str' object has no attribute 'model_dump'").
-  - An account out of credit or over a spend limit, which a provider can report as an HTTP 400, and an HTTP 408 or 409 that stays after the SDK's own retries. Both concern the tool and computer agents for OpenAI and Anthropic.
-  - An error that comes inside a stream. In a single-turn OpenAI reply that is an overloaded model, a rate limit or an account out of credit. With Anthropic's API it is a refused key, payment or permission.
-  - With Codex, a server error inside a stream, capacity that is not available, and access that Cloudflare blocks, for a region for example.
-- A gateway's page in answer to the first request of a screen no longer spoils the attempts after it. The attempts with an OpenAI model share the highest effort it takes, and the page settled that on one the model refuses ("Unsupported value: 'ultra'"). Each later attempt of the tool and computer agents was graded 0, and a single-turn one had no verdict.
-- To find such runs, look for one without full marks whose error has one of these texts, and repeat it: "API returned an empty or malformed response", "Invalid OpenAI response", "Response stream failed", "Unsupported value: 'ultra'", "Your credit balance is too low", "You have reached your specified", "APIStatusError 408", "ConflictError 409", "Access blocked by Cloudflare" or "stream disconnected before completion: An error occurred".

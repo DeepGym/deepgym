@@ -35,8 +35,8 @@ def bwrap_help() -> str:
     """
     if shutil.which(BWRAP_PROBE[0]) is None:
         return (
-            'Install bubblewrap (on Debian and Ubuntu: sudo apt install bubblewrap; on Fedora and '
-            'Arch the package has the same name)'
+            'Install bubblewrap (on Debian and Ubuntu: sudo apt update && sudo apt install '
+            'bubblewrap; on Fedora and Arch the package has the same name)'
         )
     try:
         probe = subprocess.run(

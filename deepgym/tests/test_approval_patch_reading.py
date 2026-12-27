@@ -47,14 +47,21 @@ def _approved(
     *,
     made_with: str = '0.8.19',
     own_reader: bool = False,
+    helper: str = '',
     **patches: str,
 ) -> Path:
     """A repo-patch gym that deepgym *made_with* approved, with these *patches*: its reference, or
-    controls by their kind. With its *own_reader*, its verifier does not call apply_patch."""
+    controls by their kind. With its *own_reader*, its verifier does not call apply_patch. A
+    *helper* is the source of one more support file."""
     gym = scaffold('gym', 'repo-patch', tmp_path)
     if own_reader:
         source = (gym / 'verifier.py').read_text(encoding='utf-8')
         (gym / 'verifier.py').write_text(source.replace('apply_patch', 'recount'), encoding='utf-8')
+    if helper:
+        metadata = json.loads((gym / 'metadata.json').read_text(encoding='utf-8'))
+        metadata['support_files'].append('helper.py')
+        (gym / 'metadata.json').write_text(json.dumps(metadata), encoding='utf-8')
+        (gym / 'helper.py').write_text(helper, encoding='utf-8')
     (gym / 'repo' / 'amounts.py').write_text(_FILE, encoding='utf-8')
     for old in gym.glob('controls/*/*.diff'):
         old.unlink()
@@ -178,6 +185,17 @@ def test_an_older_approval_holds_where_every_patch_counts_right(
     ]
     approve(other, QAReport.from_run('other', checks), 'Jane', content_hashes(other), [])
     assert approval_check(other).status == 'pass'
+
+
+@pytest.mark.parametrize(
+    ('helper', 'status'),
+    [('from deepgym_solution import apply_patch\n', 'fail'), ('def recount(diff): ...\n', 'pass')],
+)
+def test_a_verifier_may_call_apply_patch_through_a_support_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, helper: str, status: str
+) -> None:
+    gym = _approved(tmp_path, monkeypatch, own_reader=True, helper=helper, reference=_FEW)
+    assert approval_check(gym).status == status
 
 
 def test_a_gym_that_does_not_load_is_left_to_the_other_checks(

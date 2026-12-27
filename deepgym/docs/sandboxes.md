@@ -40,8 +40,8 @@ dg = DeepGym(mode='docker')
 
 ### Local runs on Linux
 
-Install `bubblewrap` with your package manager, such as `sudo apt install bubblewrap`. It
-works when this command prints nothing:
+Install `bubblewrap` with your package manager. On Debian and Ubuntu that is
+`sudo apt update && sudo apt install bubblewrap`. It works when this command prints nothing:
 
 ```bash
 bwrap --ro-bind / / --unshare-all true

@@ -22,8 +22,8 @@ NOT_PERMITTED = 'bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted'
 TOO_OLD = 'bwrap: Unknown option --unshare-all'
 
 INSTALL = (
-    'Install bubblewrap (on Debian and Ubuntu: sudo apt install bubblewrap; on Fedora and Arch '
-    'the package has the same name)'
+    'Install bubblewrap (on Debian and Ubuntu: sudo apt update && sudo apt install bubblewrap; on '
+    'Fedora and Arch the package has the same name)'
 )
 STOPPED = (
     f'bwrap is installed, but AppArmor stops it ({DENIED}). Give it an AppArmor profile '

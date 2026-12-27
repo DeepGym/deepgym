@@ -243,8 +243,8 @@ def _claude_sandbox() -> None:
     if missing:
         raise NotReadyError(
             f"Claude Code's sandbox needs {' and '.join(missing)} on Linux. Install "
-            f'{"it" if len(missing) == 1 else "them"} first, with sudo apt-get install '
-            f'{" ".join(missing)} on Debian or Ubuntu.'
+            f'{"it" if len(missing) == 1 else "them"} first, with sudo apt update && sudo apt '
+            f'install {" ".join(missing)} on Debian or Ubuntu.'
         )
     if local_isolation_kind() != 'bwrap':
         raise NotReadyError(f'Claude Code cannot confine its commands here. {bwrap_help()}.')

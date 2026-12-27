@@ -12,7 +12,9 @@ from deepgym.factory import builder_path
 from deepgym.factory.builder import build
 from deepgym.factory.builder_path import cli_program, is_script_in_front
 from deepgym.factory.builder_reads import readable_paths, unreadable_paths
+from deepgym.factory.builder_sandbox import AgentName
 from tests import test_builder
+from tests.test_builder_commands import _launch
 from tests.test_builder_reads import codex_profile
 from tests.test_builder_reads_links import _cli_reads
 
@@ -114,6 +116,24 @@ def test_a_script_that_leads_back_to_itself_ends_the_search(
 
     monkeypatch.setattr(builder_path, '_behind', counted)
     assert cli_program('codex', str(paths[0])) == str(paths[0])
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root may list every folder')
+@pytest.mark.usefixtures('builds_dir')
+@pytest.mark.parametrize('agent', ['claude', 'codex'])
+def test_a_build_starts_in_a_home_folder_that_may_not_be_listed(
+    agent: AgentName, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The source, the workspace and the CLI are in it too."""
+    home = tmp_path / 'home'
+    home.mkdir()
+    monkeypatch.setenv('HOME', str(home))
+    source = _file(home / 'source.py')
+    home.chmod(0o311)
+    try:
+        assert _launch(agent, str(source), home, monkeypatch, headless=True)
+    finally:
+        home.chmod(0o755)
 
 
 def test_a_build_starts_a_cli_by_its_real_path(

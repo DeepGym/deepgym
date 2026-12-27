@@ -49,8 +49,9 @@ eight broken versions of the fix fail.
 
 You need Python 3.10 or later: check with `python3 --version`. A Mac's own is 3.9, and `pip`
 then says only `No matching distribution found`. [python.org](https://www.python.org/downloads/)
-has a newer one. On Linux you also need `bubblewrap` ([how to set it up][local-on-linux]). You
-need no account and no API key.
+has a newer one. On Linux you also need `bubblewrap` ([how to set it up][local-on-linux]), and on
+Debian and Ubuntu `python3-venv`:
+`sudo apt update && sudo apt install bubblewrap python3-venv`. You need no account and no API key.
 
 ```bash
 python3 -m venv .venv

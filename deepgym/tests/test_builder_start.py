@@ -260,13 +260,13 @@ def test_a_build_with_nobody_at_a_terminal_waits_for_no_key(
             (),
             'none',
             "Claude Code's sandbox needs bubblewrap and socat on Linux. Install them first, with "
-            'sudo apt-get install bubblewrap socat on Debian or Ubuntu.',
+            'sudo apt update && sudo apt install bubblewrap socat on Debian or Ubuntu.',
         ),
         (
             ('bwrap',),
             'bwrap',
-            "Claude Code's sandbox needs socat on Linux. Install it first, with sudo apt-get "
-            'install socat on Debian or Ubuntu.',
+            "Claude Code's sandbox needs socat on Linux. Install it first, with sudo apt update "
+            '&& sudo apt install socat on Debian or Ubuntu.',
         ),
         (('bwrap', 'socat'), 'none', 'Claude Code cannot confine its commands here. AppArmor.'),
         (('bwrap', 'socat'), 'bwrap', None),

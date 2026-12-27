@@ -1,8 +1,8 @@
 """``deepgym screen`` says why it measured nothing: before it starts when the key or the SDK is
 missing, and below its table when no attempt got a verdict."""
 
-import importlib.util
 import json
+import sys
 import time
 from pathlib import Path
 from unittest.mock import Mock
@@ -33,13 +33,9 @@ def in_a_temporary_folder(bare_host: Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 @pytest.fixture
 def no_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A host without the providers' SDKs."""
-    real = importlib.util.find_spec
-    monkeypatch.setattr(
-        importlib.util,
-        'find_spec',
-        lambda name, *rest: None if name in ('anthropic', 'openai') else real(name, *rest),
-    )
+    """A host without the providers' SDKs: an import of one fails."""
+    for name in ('anthropic', 'openai'):
+        monkeypatch.setitem(sys.modules, name, None)
 
 
 def screen(*arguments: str, model: str = 'some-model') -> int:
@@ -194,6 +190,17 @@ def test_the_host_relay_needs_the_login_of_the_hosts_cli(
     assert lacking('claude-code', host_relay=True) == (NO_ANTHROPIC_SDK, None)
 
 
+def test_the_check_before_the_start_knows_of_the_host_relay(
+    no_sdk: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Without the relay, the missing SDK ends the screen here, with exit code 2.
+    assert screen('fizzbuzz', '--agent', 'claude-code', '--host-relay') == 1
+
+    told, _ = capsys.readouterr().err.splitlines()  # the second line is about the gym
+    assert told.startswith('Warning: --agent claude-code may fail to call some-model: ')
+    assert 'CLAUDE_CODE_OAUTH_TOKEN' in told
+
+
 def test_a_refused_key_is_told_once_below_the_table(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -270,8 +277,19 @@ def test_a_screen_that_measured_something_keeps_its_output_and_exit_code(
     assert err == 'No verdict in 1 of 3 attempts: OpenAI InternalServerError 500: try again\n'
 
 
-def test_a_gate_goes_on_without_the_key_of_its_second_model(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ('has_sdk', 'lacks'),
+    [
+        (True, 'may fail to call other-model: '),
+        (False, f"can't call other-model: {NO_ANTHROPIC_SDK}. "),
+    ],
+    ids=['no key', 'no SDK either'],
+)
+def test_a_gate_goes_on_without_the_key_or_the_sdk_of_its_second_model(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    has_sdk: bool,
+    lacks: str,
 ) -> None:
     answer = (ENVS_DIR / 'fizzbuzz' / 'reference_solution.py').read_text(encoding='utf-8')
     replies = [answer, 'def fizzbuzz(n, rules):\n    return []']  # solves the first gym only
@@ -280,14 +298,15 @@ def test_a_gate_goes_on_without_the_key_of_its_second_model(
         'openai',
         lambda httpx, index: httpx.Response(200, content=openai_sse(replies[index])),
     )
+    if not has_sdk:
+        monkeypatch.setitem(sys.modules, 'anthropic', None)
     second = ('--gate', '--second-model', 'other-model', '--second-agent', 'anthropic-completion')
 
     assert screen('fizzbuzz', 'reverse_string', *second) == 0
 
-    lacks = 'anthropic-completion may fail to call other-model: ANTHROPIC_API_KEY is not set'
-    advice = 'For an OpenAI model, use --second-agent openai-completion'
+    told = f'Warning: --second-agent anthropic-completion {lacks}ANTHROPIC_API_KEY is not set'
     first, last = capsys.readouterr().err.splitlines()
-    assert first == f'Warning: --second-agent {lacks}. {advice}'
+    assert first == f'{told}. For an OpenAI model, use --second-agent openai-completion'
     assert last.startswith('No verdict in 1 of 3 attempts: ')
 
 

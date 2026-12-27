@@ -4,6 +4,7 @@ or words. A `|` stands before and after the value in question. Every value here 
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -311,31 +312,38 @@ def test_a_private_key_ends_at_the_first_end_after_it() -> None:
 
 
 LONG_LINES = """
+import resource
 from deepgym.secret_finding import secret_values
-many = 3 * 10**5
-values = ('a' * many, 'ab-' * many, 'KeyAuth' * many, 'f' + '(' * many + ')' * many, 'alt+' * many)
-for value in values:
-    secret_values([f'cache_key: {value}!', f'token = {value}', f'auth: {value}', f'x: A1{value}'])
-for name in ('token_' * many, 'KeyAuth' * many, 'cursor_' * many):
-    secret_values([f'{name}type: orchidlantern'])
-secret_values(['eyJaaaaaaaaaaaa-' * many, '\u00f1eyJaaaaaaaaaaaa' * many])
-secret_values(['eyJaaaaaaaaaaaa.' * many, 'eyJaaaaaaaaaaaa.' + '-eyJaaaaaaaaaaaa' * many])
-secret_values(['figd_-' * many, 'hvs.-' * many])
-keys = ('aB3' * 13 + 'c ') * (many // 10)
-secret_values(['x' * many, 'aB3+' * many, keys.replace(' ', '.'), keys, keys + 'aws'])
-secret_values([ '-----BEGIN PRIVATE KEY-----\\n' * many])
-secret_values(['token: ' + '\\\\' * many + '!', 'token: ' + '\\\\n' * many + '!', 'bearer ' * many])
-secret_values(['token: your' + 'key' * many + '!', 'token: your' + '-key' * many + '!'])
-secret_values(['authorization: ' + 'a' * many, 'bearer' + '\\n' * many, 'a://' * many])
-secret_values(['a-' * many + '://', '-+' * many + 'a://', 'bearer\\n' * many])
+from tests.linear_time import assert_linear_time
+resource.setrlimit(resource.RLIMIT_CPU, (300, 300))  # a text that is never read ends here
+
+def texts(many):
+    brackets = 'f' + '(' * many + ')' * many
+    for value in ('a' * many, 'ab-' * many, 'KeyAuth' * many, brackets, 'alt+' * many):
+        yield [f'cache_key: {value}!', f'token = {value}', f'auth: {value}', f'x: A1{value}']
+    for name in ('token_' * many, 'KeyAuth' * many, 'cursor_' * many):
+        yield [f'{name}type: orchidlantern']
+    yield ['eyJaaaaaaaaaaaa-' * many, 'eyJaaaaaaaaaaaa' * many, '\u00f1eyJaaaaaaaaaaaa' * many]
+    yield ['eyJaaaaaaaaaaaa.' * many, 'eyJaaaaaaaaaaaa.' + '-eyJaaaaaaaaaaaa' * many]
+    yield ['figd_-' * many, 'hvs.-' * many]
+    keys = ('aB3' * 13 + 'c ') * (many // 10)
+    yield ['x' * many, 'aB3+' * many, keys.replace(' ', '.'), keys, keys + 'aws']
+    yield ['-----BEGIN PRIVATE KEY-----\\n' * many]
+    yield ['token: ' + '\\\\' * many + '!', 'token: ' + '\\\\n' * many + '!', 'bearer ' * many]
+    yield ['token: your' + 'key' * many + '!', 'token: your' + '-key' * many + '!']
+    yield ['authorization: ' + 'a' * many, 'bearer' + '\\n' * many, 'a://' * many]
+    yield ['a-' * many + '://', '-+' * many + 'a://', 'bearer\\n' * many]
+
+for short, long in zip(texts(2_500), texts(40_000)):
+    assert_linear_time(secret_values, short, long)
 print('read')
 """
 
 
 def test_a_long_line_is_read_at_once() -> None:
     # A pattern that can split a run of letters in many ways would try them all, and never end.
-    command = [sys.executable, '-c', LONG_LINES]
-    run = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    command, here = [sys.executable, '-c', LONG_LINES], Path(__file__).parents[1]
+    run = subprocess.run(command, capture_output=True, text=True, cwd=here)
     assert run.stdout == 'read\n', run.stderr
 
 

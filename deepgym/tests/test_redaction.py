@@ -4,12 +4,12 @@ import base64
 import itertools
 import json
 import random
-import time
 
 import pytest
 
 from deepgym.json_redaction import redact_json, redact_output
 from deepgym.redaction import redact_text, redactor
+from tests.linear_time import assert_linear_time
 
 _KEY = 'sk-ant-api03-FAKE0fake1FAKE2fake3FAKE4fake5FAKE6fake7-xyzAA'
 _ENCODED = {
@@ -117,9 +117,8 @@ def test_ordinary_values_stay_readable(text: str) -> None:
 
 @pytest.mark.parametrize('gap', [' ', '\t'])
 def test_a_long_gap_in_a_line_takes_no_time(gap: str) -> None:
-    started = time.perf_counter()
-    redact_text(f'name=x{gap * 100_000}y', [])
-    assert time.perf_counter() - started < 10  # seconds: its square would take twice that
+    short, long = (f'name=x{gap * length}y' for length in (6_250, 100_000))
+    assert assert_linear_time(lambda text: redact_text(text, []), short, long) == long
 
 
 def test_raw_output_keeps_json_lines_valid() -> None:

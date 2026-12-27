@@ -4,6 +4,7 @@ here."""
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -190,14 +191,16 @@ def test_ordinary_code_and_words_in_these_forms_are_no_credential(line: str) -> 
 
 # For each pattern a line in which the next try can start inside what the last one read in vain.
 HOSTILE = """
-import re
+import re, resource
 from deepgym.named_values import named_values
-many = 2 * 10**5
-for text in (
+from tests.linear_time import assert_linear_time
+resource.setrlimit(resource.RLIMIT_CPU, (300, 300))  # a text that is never read ends here
+texts = lambda many: (
     'a=' + ',' * many + 'x', 'a=' + ':' * many + 'x', 'a=b' + ' ' * many + 'c # d',  # whole lines
+    ' ' * many + '!',
     'a:1:' * many, 'a-1-' * many, '1\\t' * many,  # after a file and a line
     'a.' * many + '!', 'sk-.' * many + '!', '"a":' * many, '`' * many, 'a:' * many,  # in quotes
-    'a="' + 'b ' * many, 'a="b ' * many, 'a="b' + ' ' * many + "'",  # in quotes, with blanks
+    'a="' + 'b' * many, 'a="' + 'b ' * many, 'a="b ' * many, 'a="b' + ' ' * many + "'",  # in quotes
     'a=' + '(' * many, 'a=' + '[' * many, '?a=b' * many + '(', ',a=b' * many + '(',  # without
     '{a=b' * many + '(', '#a=b' * many + '(',
     '--a=' * many + '(', 'a=a' * many + '(',  # as the value of another
@@ -216,13 +219,14 @@ for text in (
     '<a>' * many, '<a.' * many,  # XML
     'cookie: ' * many, 'cookie: a' + '.' * many, '-b a=b ' * many,  # cookies
     '\\x1b[' * many, '\\x1b[' + '1' * many,
-):
-    list(named_values(text, re.compile('.')))
+)
+for short, long in zip(texts(2_500), texts(40_000)):
+    assert_linear_time(lambda text: list(named_values(text, re.compile('.'))), short, long)
 print('read')
 """
 
 
 def test_a_hostile_text_is_read_at_once() -> None:
-    command = [sys.executable, '-c', HOSTILE]
-    run = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    command, here = [sys.executable, '-c', HOSTILE], Path(__file__).parents[1]
+    run = subprocess.run(command, capture_output=True, text=True, cwd=here)
     assert run.stdout == 'read\n', run.stderr

@@ -5,7 +5,6 @@ not read is hidden whole or ends the run, and none may leave a key readable. All
 import base64
 import json
 import random
-import time
 from pathlib import Path
 
 import pytest
@@ -15,6 +14,7 @@ from deepgym.json_redaction import redact_run
 from deepgym.models import Action
 from deepgym.redaction import MARK, redact_text, redactor
 from deepgym.traces import AgentMeta, load_trace
+from tests.linear_time import assert_linear_time
 from tests.trace_samples import ENV
 
 # As `cat /proc/1/environ` prints it. From the port to the @ it could be read as a URL password.
@@ -126,12 +126,11 @@ def test_each_value_of_a_long_log_is_hidden_in_its_place() -> None:
 
 
 def test_many_values_in_a_long_text_are_hidden_in_a_time_that_grows_with_its_length() -> None:
-    # 9 MB with 80,000 marks take seconds. With a copy of the text for each mark it was a minute.
-    text, count = f'{"x" * 100}q7kz3mvn2xw8trp4', 80_000
-    started = time.process_time()
-    (hidden,) = redactor(['q7kz3mvn2xw8trp4'], detect=False)([text * count])
-    assert time.process_time() - started < 12
-    assert hidden == f'{"x" * 100}{MARK}' * count
+    # With a copy of the text for each mark 9 MB with 80,000 marks took a minute.
+    text, count = f'{"x" * 100} q7kz3mvn2xw8trp4\n', 2_500
+    hide = redactor(['q7kz3mvn2xw8trp4'], detect=False)
+    (hidden,) = assert_linear_time(hide, [text * count], [text * 16 * count])
+    assert hidden == f'{"x" * 100} {MARK}\n' * 16 * count
 
 
 def test_many_different_values_are_hidden_in_every_spelling_and_over_two_texts() -> None:

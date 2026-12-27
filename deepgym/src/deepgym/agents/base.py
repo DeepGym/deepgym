@@ -63,9 +63,9 @@ CUT_SHORT: frozenset[TerminationReason] = frozenset(
 TASK_TRIGGERS_SAFETY = 'Task triggers provider safety'
 """Starts the error of an episode the provider's safety system stopped before the first
 model output: any reasoning, message or action. The task itself set it off, so the episode
-gets no verdict and the gym's owner should look at the task. A CLI run a reroute stopped so
-keeps that only on the agent's first action; on a later one it ends as ``error``, scored
-(see :meth:`~deepgym.agents.cli_events.CliEvents.finish`)."""
+gets no verdict and the gym's owner should look at the task. A Codex run a reroute or a block
+stopped so keeps that only on the agent's first action; on a later one it ends as ``error``,
+scored (see :meth:`~deepgym.agents.cli_events.CliEvents.finish`)."""
 
 # Error types a provider names in an error body, mid-stream too (sent under the stream's 200).
 _PROVIDER_ERROR_TYPES = frozenset(

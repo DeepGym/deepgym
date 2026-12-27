@@ -1,0 +1,3 @@
+### Fixed
+
+- When OpenAI's safety system blocks the first request of a Codex run as a cybersecurity risk, the run ends with no verdict (`provider_error`), as an API agent's does. Its error starts with "Task triggers provider safety", so you can find the task and change it. Such a run was graded as the agent's own failure: Codex prints only the words of the block, and DeepGym looked for its error code. If you run Codex agents, repeat the runs that have 0 turns and an error that starts with "This content was flagged for possible cybersecurity risk" or "This request has been flagged for possible cybersecurity risk". A block after the agent's first turn, or after an earlier step in the same session, is graded as before.

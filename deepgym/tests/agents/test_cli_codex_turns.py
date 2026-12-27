@@ -9,7 +9,6 @@ prints as 26 items. The ``PROVENANCE.md`` beside each says how it was made.
 
 from __future__ import annotations
 
-import json
 from typing import cast
 
 import pytest
@@ -94,6 +93,10 @@ NOT_THE_MODELS = [
     {'type': 'hook_prompt'},
     {'type': 'function_call_output', 'name': 'progress'},
 ]
+BLOCKED: dict[str, JsonValue] = {
+    'type': 'turn.failed',
+    'error': {'message': 'This request has been flagged for possible cybersecurity risk.'},
+}
 
 
 def _name(item: dict[str, JsonValue]) -> str:
@@ -129,7 +132,12 @@ def test_only_an_item_of_the_models_own_decides_that_a_blocked_run_is_scored(
     run is scored as it stands; before that the task set the block off, and there is no verdict."""
     events = parser('openai')
     assert events.consume({'type': kind, 'item': {'id': 'item_0', **item}}) is None
-    blocked = {'type': 'invalid_request_error', 'code': 'cyber_policy', 'message': 'Flagged.'}
-    failed = {'type': 'turn.failed', 'error': {'message': json.dumps({'error': blocked})}}
-    assert events.consume(failed) == reason
-    assert events.finish(1, None) == reason
+    assert events.consume(BLOCKED) == reason
+    assert events.finish(1, None, first_action=True) == reason
+
+
+def test_a_stop_already_requested_outranks_a_safety_block() -> None:
+    events = parser('openai', max_seconds=1e-100)
+    assert events.consume({'type': 'turn.started'}) == 'time_budget'
+    assert events.consume(BLOCKED) == 'time_budget'
+    assert events.finish(-9, 'time_budget') == 'time_budget'

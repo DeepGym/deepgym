@@ -42,8 +42,7 @@ OpenAIEffort = Literal['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max
 ANTHROPIC_HOST = 'api.anthropic.com'
 
 SAFETY_BLOCK_CODE = 'cyber_policy'
-"""The error code OpenAI gives a request its safety system blocked, in a failed response
-and in the error body Codex prints for an HTTP 400."""
+"""The error code OpenAI gives a request its safety system blocked, in a failed response."""
 
 # The date a dated snapshot of a model ends in: 'claude-x-20260101', 'gpt-x-2026-01-01'.
 SNAPSHOT_DATE = re.compile(r'-\d{4}(?:-\d{2}-\d{2}|\d{4})$')

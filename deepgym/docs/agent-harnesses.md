@@ -55,11 +55,15 @@ Claude Code in `api_error_status` of its result, Codex in the message of `turn.f
 failed call gets no verdict for (`deepgym.exceptions.is_provider_fault_status`). Any
 other status before the model's first output, such as the 400 for a bad header, is a
 `setup_error`; after it the run is scored, because the conversation the policy built may
-be what the provider turned down. The one exception is a 400 whose error body has the
-code `cyber_policy`, a request the provider's safety system blocked. It follows the rule
-for an API agent's safety block: before the model's first output it is a
-`provider_error` whose `error` starts with `Task triggers provider safety`, and after it
-the run ends as `safety_check` and is scored.
+be what the provider turned down. The one exception is a request OpenAI's safety system
+blocked with the code `cyber_policy`. Codex prints neither the code nor the status, only
+the provider's words (`This content was flagged for possible cybersecurity risk. ...`) or,
+if it sent none, `This request has been flagged for possible cybersecurity risk.` Before
+Codex has printed any output of the model, such a run ends as `provider_error` on the
+agent's first action, with no verdict and an `error` that starts with
+`Task triggers provider safety`, and on a later one as `error`, scored. After such output
+it ends as `safety_check` and is scored. Codex does not print what a block cuts off in its
+first answer, so such a run has no verdict either, where an API agent's is scored.
 
 Codex words four failures without the number, and each is read as the status it came
 with: an HTTP 500 (`We’re currently experiencing high demand, which may cause temporary

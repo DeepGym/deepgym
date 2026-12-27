@@ -2,8 +2,9 @@
 
 The provider's own failures, refused credentials and an account the provider turned down
 (out of credit, over a spend limit) are never the policy's, whenever they come: the run
-gets no verdict. So does a request the provider's safety system blocked before the model's
-first output, since the task itself set it off. Anything else is scored.
+gets no verdict. So does, on the agent's first action, a request the provider's safety system
+blocked before the model's first output, since the task itself set it off. Anything else is
+scored.
 """
 
 from __future__ import annotations
@@ -14,7 +15,6 @@ from typing import Literal
 from pydantic import JsonValue
 
 from deepgym.agents.base import TASK_TRIGGERS_SAFETY
-from deepgym.agents.providers import SAFETY_BLOCK_CODE
 from deepgym.exceptions import is_provider_fault_status
 from deepgym.json_reading import read_json
 
@@ -89,6 +89,14 @@ _ACCOUNT_REFUSAL = re.compile(
     r'|API Error: 400 You have reached your specified (?:workspace )?API usage limits'
 )
 
+# A safety block (error code `cyber_policy`) comes out with no status or code either: Codex
+# prints the provider's words, of which only the first sentence stays the same, or a sentence of
+# its own when the provider sent none (codex-api/src/api_bridge.rs).
+_SAFETY_BLOCKS = (
+    'This content was flagged for possible cybersecurity risk.',
+    'This request has been flagged for possible cybersecurity risk.',
+)
+
 
 def codex_error_reason(detail: dict[str, JsonValue]) -> Literal['error', 'provider_error']:
     """Classify the explicit provider codes; a message alone says nothing here."""
@@ -128,7 +136,8 @@ def failed_call(
     of credit, over a spend limit, or *out_of_credit* as the CLI said earlier) are never
     the policy's, whenever they come. A request the provider's safety system blocked is
     scored as it stands (``safety_check``) once the model's first output arrived
-    (*answered*); before it the task itself set the block off, so it gets no verdict and
+    (*answered*); before it the task itself set the block off, so it gets no verdict on the
+    agent's first action (see :meth:`~deepgym.agents.cli_events.CliEvents.finish`) and
     its error starts with :data:`~deepgym.agents.base.TASK_TRIGGERS_SAFETY`. Another
     status before the model's first output is a request the provider turned down as it
     was set up (a bad model name or header); after it, the conversation the policy built
@@ -136,7 +145,7 @@ def failed_call(
     """
     if out_of_credit or _provider_status(status) or _account_refused(message):
         return 'provider_error', message
-    if _safety_blocked(message):
+    if message.startswith(_SAFETY_BLOCKS):
         if answered:
             return 'safety_check', message
         return 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {message}'
@@ -169,10 +178,3 @@ def _account_refused(message: str) -> bool:
         isinstance(name, str) and name in _ACCOUNT_CODES
         for name in (error.get('type'), error.get('code'))
     )
-
-
-def _safety_blocked(message: str) -> bool:
-    """Whether *message* is an error body for a request the provider's safety system
-    blocked."""
-    error = _error_body(message)
-    return error is not None and error.get('code') == SAFETY_BLOCK_CODE

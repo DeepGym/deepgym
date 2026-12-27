@@ -100,6 +100,13 @@ CODEX_PLAIN_400 = (
     '\'medium\' and \'high\'.", "type": "invalid_request_error", "param": '
     '"reasoning.effort", "code": "invalid_value"}}'
 )
+# A request the provider's safety system blocked, as Codex 0.180.0 printed it for an HTTP 400
+# and inside a stream: the stand-in's words, or Codex's own when it sent none.
+CODEX_SAFETY_BLOCKS = [
+    'This content was flagged for possible cybersecurity risk. If this seems wrong, try '
+    'rephrasing your request.',
+    'This request has been flagged for possible cybersecurity risk.',
+]
 
 
 @pytest.mark.parametrize('answered', [False, True])
@@ -152,6 +159,7 @@ def test_codex_400_whose_body_names_an_account_refusal_is_a_provider_error(
         # A sentence of the CLI's own, but not at the start of what it said.
         'The tool printed: Quota exceeded. Check your plan and billing details.',
         'The tool printed: Selected model is at capacity. Please try a different model.',
+        'The tool printed: This content was flagged for possible cybersecurity risk.',
         # A model the provider does not know (HTTP 404, code model_not_found), as Codex
         # 0.173.0 printed it: the stand-in's message, with no status and no code.
         'The model `gpt-6-astra` does not exist or you do not have access to it.',
@@ -177,26 +185,22 @@ def test_codex_400_before_the_first_output_is_a_setup_error() -> None:
     assert events.finish(1, None) == 'setup_error'
 
 
-@pytest.mark.parametrize('answered,reason', [(False, 'provider_error'), (True, 'safety_check')])
-def test_codex_400_the_safety_system_blocked_turns_on_the_first_output(
-    answered: bool, reason: str
+@pytest.mark.parametrize('message', CODEX_SAFETY_BLOCKS)
+@pytest.mark.parametrize(
+    'answered,first_action,reason',
+    [(False, True, 'provider_error'), (False, False, 'error'), (True, False, 'safety_check')],
+)
+def test_codex_call_the_safety_system_blocked_turns_on_the_first_output(
+    answered: bool, first_action: bool, reason: str, message: str
 ) -> None:
-    """Before the model's first output the task set the block off: no verdict, and the error
-    says so for the gym's owner. After it the conversation did, and the state is scored."""
-    error = {
-        'message': 'This request has been flagged for possible cybersecurity risk.',
-        'type': 'invalid_request_error',
-        'param': None,
-        'code': 'cyber_policy',
-    }
+    """Before the model's first output the task set the block off: no verdict on the agent's first
+    action, and the error says so for the gym's owner. After it the conversation did: scored."""
     events = parser('openai')
     if answered:
         assert events.consume(stream('codex')[3]) is None
-    failed = {'type': 'turn.failed', 'error': {'message': json.dumps({'error': error})}}
-    assert events.consume(failed) == reason
-    assert events.finish(1, None) == reason
-    assert events.error is not None
-    assert events.error.startswith(TASK_TRIGGERS_SAFETY) is not answered
+    assert events.consume({'type': 'turn.failed', 'error': {'message': message}}) is not None
+    assert events.finish(1, None, first_action=first_action) == reason
+    assert events.error == (message if answered else f'{TASK_TRIGGERS_SAFETY}: {message}')
 
 
 class _StatusError(Exception):

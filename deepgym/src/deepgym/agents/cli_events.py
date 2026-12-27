@@ -149,6 +149,7 @@ class CliEvents:
         self._error: _Error | None = None
         self._error_reason: CallFailure = 'error'
         self._answered = False  # the model's own output arrived in this run
+        self._task_blocked = False  # the safety system blocked a call before any such output
         self._out_of_credit = False  # Claude Code said the account could not pay for a call
         self.stop_reason: TerminationReason | None = None
         self._seen: set[str] = set()
@@ -212,7 +213,9 @@ class CliEvents:
         policy runs can print it then, and none of its content is in the conversation. Later
         a real swap may be one its content set off (a provider's safety reroute, say), and
         where a wrapper starts the CLI the line may be the agent's own, written into the CLI's
-        output: the run ends as ``error``, scored, whatever the host relay saw.
+        output: the run ends as ``error``, scored, whatever the host relay saw. A Codex run
+        that the provider's safety system blocked before any model output keeps its
+        ``provider_error`` only on the *first_action* too, and ends as ``error`` on a later one.
 
         Args:
             exit_code: Supervised process exit code.
@@ -224,6 +227,8 @@ class CliEvents:
         """
         reason = self.stop_reason or stop_reason
         if reason == 'model_mismatch' and not (first_action and self._unprompted):
+            reason = 'error'
+        if reason == 'provider_error' and self._task_blocked and not first_action:
             reason = 'error'
         passthrough = ('turn_budget', 'time_budget', 'cost_budget', 'output_limit')
         decided = (
@@ -486,4 +491,5 @@ class CliEvents:
             message, status, answered=self._answered, out_of_credit=self._out_of_credit
         )
         head = error.removesuffix(message)
+        self._task_blocked = head.startswith(TASK_TRIGGERS_SAFETY)
         self._error = words._replace(head=head) if isinstance(words, _Said) else error

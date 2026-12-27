@@ -76,8 +76,12 @@ A desktop failure is one under a click, key, type or screenshot that something i
 sandbox could have caused:
 
 - On E2B, a display command that fails or doesn't finish in time, or a screenshot that
-  prints no whole PNG. E2B's own failures (the sandbox unreachable, a connection error, a
-  refused key or rate) are the provider's.
+  prints no whole PNG. E2B's own failures (a connection error, a refused key or rate, a
+  sandbox it can't reach) are the provider's. A sandbox that is
+  [measured to be broken](../training/reward-contract.md#infrastructure-or-policy), such as
+  one that gives no answer for 10 minutes and still none once a fresh one works, counts as
+  one that died: once an action of the agent's has run in it, that is its judged 0 too,
+  `policy_sandbox_failure`.
 - On Daytona, a computer-use call that fails or doesn't finish in time: a 502, a read that
   timed out, a stopped sandbox, an error from its daemon. A connection never made, and
   Daytona refusing our key, payment or rate (401, 402, 403, 429), are the provider's.

@@ -122,8 +122,10 @@ class E2BDesktop:
     screenshot that prints no whole PNG, raises an :class:`~deepgym.exceptions.AgentReachableError`,
     as a Daytona desktop call does: no verdict while the session starts, and its judged 0
     (``desktop_action_failure``) once the agent's first action is sent. E2B's own failures
-    (the sandbox unreachable, a connection that failed, a refused key or rate) are raised as
-    they are, with no verdict.
+    (a connection that failed, a refused key or rate, a sandbox it can't reach) are raised as
+    they are, with no verdict. A sandbox that is measured to be broken
+    (:class:`~deepgym.exceptions.SandboxUnresponsiveError`) is raised as it is too, and counts as
+    one that died: the agent's judged 0 once an action of its has run in it.
     """
 
     default_template = Sandbox.default_template

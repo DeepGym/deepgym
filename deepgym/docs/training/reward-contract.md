@@ -132,8 +132,9 @@ finish in time, or a screenshot that prints no whole PNG; on Daytona or Windows 
 computer-use call that fails or doesn't finish in time, a 502 or a read timeout included.
 An action is sent once its call reaches the sandbox, so a first click whose own pointer
 move fails or hangs is the agent's 0 too: the rule doesn't split an action into its parts.
-The provider's own failures have no verdict: E2B's (the sandbox unreachable, a connection
-error, a refused key or rate), a connection to Daytona never made, and Daytona refusing
+The provider's own failures have no verdict: E2B's (a connection error, a refused key or
+rate, a sandbox it can't reach, unless that is measured to be broken, as above), a
+connection to Daytona never made, and Daytona refusing
 our key, payment or rate (401, 402, 403 or 429), which on Windows holds only until an
 action of the agent's was delivered, since an administrator can answer with those statuses
 from a toolbox of its own. Before the first action is sent, while the session starts or

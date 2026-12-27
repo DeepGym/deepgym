@@ -619,7 +619,7 @@ it. It builds the task's image once. In fresh sandboxes from that build it runs
 answer, an empty script: that must score 0.0. It prints one line with both scores, each
 check that did not pass, and where the logs are, then the ids of what it deleted:
 
-```
+```console
 $ deepgym check my-tasks/hello-world --mode e2b
 hello-world: PASS  reference 1.00, empty 0.00
   approval: not approved yet: deepgym qa ./my-tasks/hello-world --approve --by NAME once it passes; for a reference in Python or JSON add --mutants, which also tries broken versions of it
@@ -769,8 +769,10 @@ per Daytona account, with `DAYTONA_API_KEY` set, then import the tasks to
 pip install -e '.[daytona]'
 python scripts/import_osworld.py --build-snapshot
 python scripts/import_osworld.py
-deepgym qa --mode daytona ~/.deepgym/environments/osworld/<task id>
+deepgym qa --mode daytona ~/.deepgym/environments/osworld/42e0a640-4f19-4b28-973d-729602b5a4a7
 ```
+
+The last command checks one of the 16, which sums revenue and expenses in Calc.
 
 - A rule the starting file already holds, or holds once an empty sheet is added, is a
   guard rather than progress, so saving the untouched file or adding a blank sheet

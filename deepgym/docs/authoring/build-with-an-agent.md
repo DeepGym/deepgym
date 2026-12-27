@@ -170,7 +170,8 @@ read `verifier.py`, and the reasons in any `equivalent_mutants.json`, before run
 ### The request
 
 The agent looks for a request and the fix that settled it. A Git history often holds only the
-fix, and then the agent has to write the request itself. It can say too much, such as which line
+fix. Then the agent writes the request itself, as somebody would who sees the fault and not the
+fix, and says in `SOURCE.md` that it did. Such a request can still say too much, such as which line
 is wrong, or leave out something that the grader checks. If you have the words of an issue that is
 fixed in the repository, give them to the build:
 

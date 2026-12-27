@@ -35,8 +35,12 @@ verify_dataset(Path('notes-v1'), sha256=sha256)
 ```bash
 deepgym dataset build --spec spec.json --name notes --version 1.0.0 --out notes-v1 \
     --format jsonl parquet
-deepgym dataset verify notes-v1 --sha256 <the sha256 build printed>
+deepgym dataset verify notes-v1 \
+    --sha256 3b1f0c9a6e5d48f27a90b1c4d8e6f35721ac04be98d7f6135e2b7c80a94d1f6e
 ```
+
+The last line that `build` prints gives the sha256 of your dataset. That is the one to give to
+`verify`. Parquet needs `pip install "deepgym[traces]"`.
 
 The spec (`DatasetSpec`) is JSON, and an unknown key is refused:
 

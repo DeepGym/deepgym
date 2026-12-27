@@ -189,7 +189,7 @@ deepgym run ./my_gym --solution my_gym/reference_solution.py
 When an answer fails, the command says why, with one line for each case that failed. The answer
 here turns the amount into a float, which is not exact for a large amount:
 
-```text
+```console
 $ deepgym run ./my_gym --solution solution.py
 ...
   Output:

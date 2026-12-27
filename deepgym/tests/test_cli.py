@@ -814,7 +814,7 @@ class TestCLIQASubcommand:
         digest = hashlib.sha256(str(folder).encode('utf-8')).hexdigest()[:12]
         saved = {
             path.name: json.loads(path.read_text(encoding='utf-8'))['folder']
-            for path in (tmp_path / 'reports').iterdir()
+            for path in (tmp_path / 'reports').glob('*.json')
         }
         assert saved == {'reverse_string.json': None, f'reverse_string-{digest}.json': str(folder)}
         assert f'Report saved: {tmp_path / "reports" / f"reverse_string-{digest}.json"}\n' in mine

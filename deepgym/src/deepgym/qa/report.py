@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, computed_field
 
 from deepgym.file_writing import write_atomically
+from deepgym.models import RunResult
 from deepgym.traces.redacted import redact_error
 
 QAStatus = Literal['pass', 'fail', 'inconclusive', 'skip']
@@ -144,6 +145,9 @@ class QACheck(BaseModel):
     """Why an inconclusive check could not decide, short enough for a line of a list: *details*
     without what the runs printed. None where *details* are short themselves, and on a check
     that decided."""
+    graded: dict[str, RunResult] = Field(default_factory=dict, exclude=True, repr=False)
+    """The first run of each answer that the check graded, by the answer's name, for
+    :func:`~deepgym.qa.failed_cases.failed_cases`. No saved or served report holds it."""
 
     @computed_field
     @property

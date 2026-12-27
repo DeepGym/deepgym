@@ -79,9 +79,11 @@ if config['kind'] != 'empty':
     if config['kind'] != 'missing_source':
         Path('SOURCE.md').write_text(config['note'])
     if config['kind'] == 'good':
-        subprocess.run(['deepgym', 'qa', 'envs/pass_at_k', '--mode', 'local'],
-                       stdout=subprocess.PIPE, check=True)
+        qa = subprocess.run(['deepgym', 'qa', 'envs/pass_at_k', '--mode', 'local'],
+                            stdout=subprocess.PIPE, check=True, text=True)
         (saved,) = Path('qa').glob('pass_at_k-*.json')  # A folder's report, by its folder.
+        failed = saved.with_suffix('.cases.txt')
+        assert qa.stdout.endswith(f'{failed.resolve()}\\n') and 'pass_at_2' in failed.read_text()
         preview = json.loads(saved.read_text())
         assert preview['status'] == 'pass'
         assert preview['folder'] == str(Path('envs/pass_at_k').resolve())

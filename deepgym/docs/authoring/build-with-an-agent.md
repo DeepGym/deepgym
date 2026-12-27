@@ -534,8 +534,9 @@ wildcard or user info.
 
 Inside the CLI, in a terminal too, `deepgym qa envs/NAME --mode MODE` asks the parent
 builder to check that gym with the selected backend. The child saves preview
-reports in `qa/` in the workspace. The parent holds the backend credentials and
-reruns the gate after the CLI exits. Any build with `--mode local`, headless or
+reports in `qa/` in the workspace, each with the
+[cases that failed](qa-gate.md#the-cases-that-failed). The parent holds the backend
+credentials and reruns the gate after the CLI exits. Any build with `--mode local`, headless or
 interactive, requires `--unsafe-local-qa`. This runs the agent-written verifier and
 multi-turn actions as your host user, during authoring and in final QA, with
 access to your files and credentials. Use this option only with trusted code.

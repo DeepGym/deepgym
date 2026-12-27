@@ -45,7 +45,7 @@ def test_an_approval_without_the_mutation_check_says_so(
     _approve(gym, monkeypatch)
 
     printed = capsys.readouterr()
-    result, unasked = printed.out.splitlines()[-3:-1]
+    result, unasked, *_paths = printed.out.splitlines()[-4:]
     assert result == 'Environments: 1 passed, 0 failed, 0 inconclusive, 0 skipped'
     assert unasked == NOT_ASKED_FOR
     assert printed.err.splitlines() == [

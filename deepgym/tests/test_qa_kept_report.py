@@ -39,10 +39,12 @@ def test_a_report_stays_and_says_that_the_last_run_could_not_finish(
     gym = scaffold('gym', 'function', tmp_path)
     assert qa(gym) == 0
     passed = _only(reports)
+    (listed,) = reports.glob('*.cases.txt')  # It is of that report, so it stays with it.
     capsys.readouterr()
 
     provider.fails = DOWN
     assert qa(gym) == 2  # by this run, whatever the report before it said
+    assert listed.is_file()
 
     kept, out = _only(reports), capsys.readouterr().out
     assert kept.model_copy(update={'outage': None}) == passed

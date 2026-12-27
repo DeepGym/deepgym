@@ -22,6 +22,7 @@ from deepgym.factory.builder_gate import (
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.judge import local_runs_root
 from deepgym.qa import QAReport
+from deepgym.qa.failed_cases import failed_cases
 from deepgym.sandboxes import PROVIDERS
 
 PREVIEW_DIR = '.deepgym-preview'
@@ -94,7 +95,10 @@ def _serve(
             if requested != mode:
                 raise ValueError(f'Preview requires the build backend {mode!r}')
             report = _grade(workspace, root, envs, name, mode, fix)
-            message = {'report': report.model_dump(mode='json', round_trip=True)}
+            message = {
+                'report': report.model_dump(mode='json', round_trip=True),
+                'failed_cases': failed_cases(report),
+            }
         except (ValueError, OSError) as exc:
             message = {'error': error_text(exc)}
         except Exception as exc:
@@ -161,8 +165,9 @@ def preview_channel(
                 os.unlink('request', dir_fd=directory)
 
 
-def request_preview(channel: Path, gym: Path, mode: str) -> QAReport:
-    """Request QA on one workspace gym and wait while the parent owns the live lock."""
+def request_preview(channel: Path, gym: Path, mode: str) -> tuple[QAReport, str]:
+    """Request QA on one workspace gym and wait while the parent owns the live lock. Return the
+    report and what :func:`~deepgym.qa.failed_cases.failed_cases` lists of it."""
     import fcntl
 
     if '..' in gym.parts or gym.absolute().parent.resolve() != channel.parent / 'envs':
@@ -187,4 +192,4 @@ def request_preview(channel: Path, gym: Path, mode: str) -> QAReport:
         message = json.load(reply)
     if 'error' in message:
         raise ValueError(message['error'])
-    return QAReport.model_validate(message['report'])
+    return QAReport.model_validate(message['report']), message['failed_cases']

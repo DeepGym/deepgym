@@ -138,7 +138,7 @@ def test_a_graders_own_path_reaches_the_saved_report_but_not_the_approval(
 
     _approve(gym, monkeypatch)
 
-    (saved,) = (gym.parent / 'reports').iterdir()
+    (saved,) = (gym.parent / 'reports').glob('*.json')
     here, shared = (
         {check['name']: check['details'] for check in report['checks']}
         for report in (

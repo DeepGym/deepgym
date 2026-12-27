@@ -94,7 +94,9 @@
    `deepgym_hunk_` and `deepgym_scaffold_` prefixes for these controls. A full score
    requires every reported case to pass.
    Read the checks. Fix the gym and rerun until the reference earns 1 on every
-   run and the empty answer and shortcut each earn 0 with a verdict. Keep
+   run and the empty answer and shortcut each earn 0 with a verdict. The file that QA
+   names at the end lists the cases that each answer failed, and why: see there that each
+   control fails for the reason you meant. Keep
    failures and unavailable checks visible. Report completion only after QA
    passes. If blocked, leave the workspace and explain why. Never create
    `approval.json` or run `qa --approve`. A reviewer owns approval. Passing

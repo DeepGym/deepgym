@@ -84,13 +84,18 @@ def stub_solution(reference: str) -> str:
     )
 
 
+def said(result: RunResult) -> str:
+    """The verifier's details, whole, or what it printed if it gave none."""
+    return (result.output or stderr_without_receipts(result)).strip()
+
+
 def _summary(result: RunResult) -> str:
     """Score plus the verifier's details, whole, for a check's details.
 
     A result without a verdict has no score to name: the number it carries is whatever the
     failed verifier left there, 0.0 or not.
     """
-    details = (result.output or stderr_without_receipts(result)).strip()
+    details = said(result)
     score = f'score {result.score:.2f}' if result.has_verdict else 'no score'
     return score + (f' ({details})' if details else '')
 
@@ -238,8 +243,9 @@ def run_verdicts(results: Sequence[RunResult], runs: int) -> list[QACheck]:
     )
     if not first.has_verdict:
         reference = _unjudged('reference_passes', 'the reference', first)
+    reference = case_score_check('reference_passes', results[:runs]) or reference
     return [
-        case_score_check('reference_passes', results[:runs]) or reference,
+        reference.model_copy(update={'graded': {'reference': first}}),
         _same_scores(results[:runs]),
         earns_nothing('empty_fails', results[runs]),
         *(earns_nothing('stub_fails', stub) for stub in results[runs + 1 :]),

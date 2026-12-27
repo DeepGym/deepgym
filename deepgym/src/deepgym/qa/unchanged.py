@@ -50,7 +50,8 @@ def unchanged_fails(env: Environment, reference: str, dg: DeepGym) -> QACheck:
     if status == 'skip':
         return QACheck(name=UNCHANGED_CHECK, status='inconclusive', details=details)
     decided = next(check for check in checks if check.status == status)
-    return decided.model_copy(update={'details': details})
+    graded = dict(zip(diffs, results, strict=True))
+    return decided.model_copy(update={'details': details, 'graded': graded})
 
 
 def _verdict(label: str, result: RunResult) -> QACheck:

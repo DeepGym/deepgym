@@ -298,6 +298,7 @@ def controls_check(
     settling = max(runs, STARTING_RUNS) if unsettled(starting) else runs
     counts = [settling if needed else runs for needed in compared]
     scores = []
+    graded: dict[str, RunResult] = {}
 
     def judge(
         control: Control,
@@ -307,6 +308,7 @@ def controls_check(
         must_pass = control.kind == 'must_pass'
         replays = [(taken, as_evidence(run, must_pass=must_pass)) for taken, run in replays]
         scores.append(_scored(control, replays))
+        graded.update((control.label, run) for _, run in replays[:1])
         broken = _broken(control, replays) if reference_judged else None
         if problem := broken or _problem(control, answer, replays, starting, unnamed):
             problems.append(problem)
@@ -341,10 +343,11 @@ def controls_check(
             status=status,
             details='; '.join(_reasons(problems)),
             reason=_first_reason(problems) if status == 'inconclusive' else None,
+            graded=graded,
         )
     passing = sum(control.kind == 'must_pass' for control in controls)
     if missing and not zeros:
-        return missing
+        return missing.model_copy(update={'graded': graded})
     failing = len(controls) - passing - zeros
     zero_count = f' and {zeros} must_zero' if zeros else ''
     more = f' ({settling} for a must_zero control)' if settling != runs else ''
@@ -355,7 +358,7 @@ def controls_check(
         f'{runs} runs each{more}: every run as stated ({"; ".join(scores)})'
         + (f'; {changed}' if changed else '')
     )
-    return QACheck(name=CONTROLS_CHECK, status='pass', details=details)
+    return QACheck(name=CONTROLS_CHECK, status='pass', details=details, graded=graded)
 
 
 def _reasons(problems: Sequence[QACheck]) -> Iterator[str]:

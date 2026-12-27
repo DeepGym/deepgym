@@ -727,7 +727,7 @@ def test_qa_approve_names_the_folder_in_the_saved_report_but_never_in_the_approv
 
     assert _cli('qa', str(path), '--reruns', '1', '--approve', '--by', 'Jane Doe') == 0
 
-    (saved,) = (tmp_path / 'reports').iterdir()
+    (saved,) = (tmp_path / 'reports').glob('*.json')
     assert json.loads(saved.read_text(encoding='utf-8'))['folder'] == str(path.resolve())
     approval = (path / APPROVAL_FILE).read_text(encoding='utf-8')
     assert json.loads(approval)['report']['folder'] is None

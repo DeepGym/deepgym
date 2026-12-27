@@ -39,8 +39,9 @@ def test_preview_uses_pinned_backend_and_private_input(
         channel = Path(location)
         with ThreadPoolExecutor(2) as pool:
             requests = [pool.submit(request_preview, channel, gym, 'docker') for _ in range(2)]
-            reports = [f.result() for f in requests]
-        assert all(r.environment == 'task' and r.passed for r in reports)
+            answers = [f.result() for f in requests]
+        assert all(r.environment == 'task' and r.passed for r, _ in answers)
+        assert [listed for _, listed in answers] == ['', '']  # The stand-in graded no answer.
         with pytest.raises(ValueError, match='build backend'):
             request_preview(channel, gym, 'local')
         with pytest.raises(ValueError, match='direct child'):

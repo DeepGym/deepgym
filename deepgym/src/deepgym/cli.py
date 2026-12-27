@@ -758,6 +758,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
     from deepgym.factory.check import lint_env
     from deepgym.qa import QAOptions, client_from_env, format_table, run_qa, write_report
+    from deepgym.qa.failed_cases import FAILED_CASES, failed_cases, write_failed_cases
     from deepgym.qa.outage import QAClient
     from deepgym.qa.report import overall
     from deepgym.registry import entry_label, list_environments
@@ -776,10 +777,14 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             or args.allow_local_exec
         ):
             raise ValueError(_IN_A_BUILD)
-        report = request_preview(Path(channel), Path(args.envs[0]), args.mode)
+        report, listed = request_preview(Path(channel), Path(args.envs[0]), args.mode)
         # Saved by the folder it tested, as a folder's report is below; printed without it.
-        write_report(report.model_copy(update={'folder': str(Path(args.envs[0]).resolve())}))
+        folder = str(Path(args.envs[0]).resolve())
+        path = write_report(report.model_copy(update={'folder': folder}))
+        cases = write_failed_cases(listed, path)
         print(json.dumps([report.model_dump(mode='json')]) if args.json else format_table([report]))
+        if cases and not args.json:
+            print(f'{FAILED_CASES}: {cases}')
         _exit_for_build(report)
         return
 
@@ -824,7 +829,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             # QA runs on a private copy, so the approval names exactly the files tested.
             targets = [stack.enter_context(snapshot(folder))]
             tested = content_hashes(targets[0])
-        reports, saved = [], []
+        reports, saved, cases = [], [], []
         for target, origin in zip(targets, named):
             asking = QAClient(dg)
             report = run_qa(target, asking, options)
@@ -834,6 +839,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
                 # approval, which is shared, hold no local path.
                 report = report.model_copy(update={'folder': str(origin.resolve())})
             saved.append(write_report(report))
+            if not report.outage:  # it graded nothing, and an earlier report may still stand
+                cases.append(write_failed_cases(failed_cases(report), saved[-1]))
             if asking.provider_down:
                 break
         unproven = missing_evidence(reports[0])
@@ -854,6 +861,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             for path in saved:
                 if path not in kept:
                     print(f'Report saved: {path}')
+            for path in filter(None, cases):
+                print(f'{FAILED_CASES}: {path}')
     for path, earlier in kept.items():
         what = f'{earlier.status} of {earlier.created_at:%Y-%m-%d %H:%M %Z}'
         why = 'since this run could not decide for want of a sandbox'
@@ -1587,7 +1596,7 @@ def _print_benchmark_audit(report) -> None:
 
 
 def _indent(text: str, prefix: str = '    ') -> str:
-    from deepgym.cli_cases import written_out
+    from deepgym.case_text import written_out
 
     return '\n'.join(prefix + written_out(line.expandtabs()) for line in text.splitlines())
 

@@ -728,6 +728,16 @@ failed or was skipped, and in a report saved before the field. It changes no QA 
 To record that a folder passed, see [approvals](approvals.md). From Python, use
 `deepgym.qa.run_qa(target, dg, QAOptions(...))`.
 
+### The cases that failed
+
+The report says what a control scored, not which cases it failed. Those are in a file beside
+it, `<env>.cases.txt` or `<name>-<digest>.cases.txt`, and the command prints its path. It lists
+every case that the reference, the unfixed code of a patch and each control failed, with the
+reason, as the first run of each answer had them. Read there that a wrong answer fails for the
+reason you meant. One that failed before any case ran, such as a diff that does not apply, is
+listed with what the verifier said. No report, `--json` output or approval holds these cases, and
+if no answer failed there is no file.
+
 ## Auditing one verifier
 
 `deepgym audit` runs the reward-hack attacks alone against one task and verifier:

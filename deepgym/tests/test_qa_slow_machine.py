@@ -14,6 +14,7 @@ import pytest
 
 from deepgym.core import DeepGym, build_batch_result
 from deepgym.factory.scaffold import KINDS, scaffold
+from deepgym.judge import judges_at_once
 from deepgym.models import BatchResult, CaseResult, Environment, RunResult
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.checks import run_verdicts
@@ -243,7 +244,7 @@ def test_a_mutant_that_hangs_is_caught(
 
 @pytest.mark.parametrize(('cpus', 'most'), [(1, 2), (3, 6), (64, 10)])
 def test_qa_has_at_most_two_runs_for_each_cpu_going_at_once(
-    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, cpus: int, most: int
+    tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, cpus: int, most: int
 ) -> None:
     reference = 'def f(x):\n    return x + 1\n'
     asked = []
@@ -254,6 +255,7 @@ def test_qa_has_at_most_two_runs_for_each_cpu_going_at_once(
         return build_batch_result(grades, 0.0)
 
     monkeypatch.setattr('os.sched_getaffinity', lambda pid: {*range(cpus)}, raising=False)
+    monkeypatch.setattr('deepgym.judge._CPU_QUOTA', tmp_path / 'no container')
     monkeypatch.setattr('deepgym.qa.mutants.mutation_runner', lambda dg, name: dg)
     monkeypatch.setattr(local_dg, 'run_batch', run_batch)
 
@@ -261,6 +263,27 @@ def test_qa_has_at_most_two_runs_for_each_cpu_going_at_once(
     assert mutation_check(_ENV, reference, local_dg).status == 'pass'
 
     assert asked == [most, min(most, 4)]
+
+
+@pytest.mark.parametrize(
+    ('said', 'most'),
+    [
+        ('100000 100000', 2),
+        ('150000 100000', 3),
+        ('5000 100000', 1),
+        ('600000 100000', 8),  # more than the machine has, as Kubernetes allows
+        ('max 100000', 8),
+        (None, 8),
+    ],
+)
+def test_a_container_has_as_many_cpus_as_its_limit_says(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, said: str | None, most: int
+) -> None:
+    if said:
+        (tmp_path / 'cpu.max').write_text(f'{said}\n')
+    monkeypatch.setattr('deepgym.judge._CPU_QUOTA', tmp_path / 'cpu.max')
+    monkeypatch.setattr('os.sched_getaffinity', lambda pid: {*range(4)}, raising=False)
+    assert judges_at_once(10) == most
 
 
 def test_sandboxes_do_not_run_on_the_cpus_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:

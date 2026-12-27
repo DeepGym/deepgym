@@ -20,6 +20,7 @@ import contextlib
 import functools
 import json
 import logging
+import math
 import os
 import re
 import shlex
@@ -198,13 +199,27 @@ def local_isolation_kind() -> Literal['macos', 'bwrap', 'none']:
     return 'none'
 
 
+_CPU_QUOTA = Path('/sys/fs/cgroup/cpu.max')
+"""What Linux tells a container of its limit, as ``docker run --cpus`` sets one: the time that it
+may use in each period, or ``max``."""
+
+
+def _cpus() -> float:
+    """How many CPUs this process may use: how many it may run on, or its container's limit."""
+    usable = getattr(os, 'sched_getaffinity', None)  # not on macOS
+    cpus = len(usable(0)) if usable else os.cpu_count() or 1
+    with contextlib.suppress(OSError, ValueError):  # no container, or one without a limit
+        used, period = map(int, _CPU_QUOTA.read_text().split())
+        return min(cpus, used / period)
+    return cpus
+
+
 def judges_at_once(most: int) -> int:
     """How many judges to start at once on this machine: two for each CPU that this process may
     use, and *most* at the most. An answer that shares a CPU with others takes longer, and its time
     limit does not wait for it. One judge for each would leave a CPU idle whenever an answer
     sleeps or a process starts, and QA took up to 40% longer."""
-    usable = getattr(os, 'sched_getaffinity', None)  # not on macOS
-    return min(most, 2 * (len(usable(0)) if usable else os.cpu_count() or 1))
+    return min(most, math.ceil(2 * _cpus()))
 
 
 ALLOW_UNSANDBOXED_ENV = 'DEEPGYM_ALLOW_UNSANDBOXED'

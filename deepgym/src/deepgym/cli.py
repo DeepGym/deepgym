@@ -314,10 +314,12 @@ def _build_parser() -> argparse.ArgumentParser:
         'grade',
         help='Grade patch files on one build of a Harbor task',
         description='Build the task image once, then apply each patch with git apply in a '
-        'fresh sandbox from that build and grade it as a run does. Deletes every sandbox and '
-        'template it started, also on an error or Ctrl-C, and prints their ids. Exits 1 when '
-        'a patch did not apply or got no verdict, the reference did not score 1, or something '
-        'could not be deleted.',
+        'fresh sandbox from that build and grade it in another, as a run does. For most tasks '
+        'the second one starts from a snapshot of the first, a copy of its disk and memory, '
+        'which E2B keeps as a template. Deletes every sandbox, snapshot and template it made, '
+        'also on an error or Ctrl-C, and prints their ids. Exits 1 when a patch did not apply '
+        'or got no verdict, the reference did not score 1, or something could not be deleted, '
+        "and 2 when E2B can't be used at all.",
     )
     harbor_grade_p.add_argument('task', help='Harbor task folder')
     harbor_grade_p.add_argument(

@@ -62,7 +62,8 @@ def test_an_agent_does_not_begin_there(local_dg: DeepGym, monkeypatch: pytest.Mo
 
     (result,) = local_dg.run_batch(HarborEnvironment.from_dir(HELLO), ['true']).results
 
-    assert not result.has_verdict and SAID in result.output
+    assert not result.has_verdict
+    assert result.output.startswith(f'Could not prepare the sandbox: {SAID}')
     assert box.deleted and box.uploads == []
 
 

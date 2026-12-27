@@ -716,9 +716,7 @@ class SandboxBackend:
                 timeout=_TRANSFER_TIMEOUT_S,
             )
             if users.exit_code != 0:
-                raise SandboxError(
-                    f'Could not create the session users: {setup_failure(users.output)}'
-                )
+                raise SandboxError(f'Could not prepare the sandbox: {setup_failure(users.output)}')
             if not (found := [*_SETUP_SAID.finditer(users.output)]):
                 raise SandboxError(f'The session setup gave no users: {users.output}')
             ids, real = found[-1].groups()

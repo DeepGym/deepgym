@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock
@@ -44,7 +45,10 @@ def test_without_claude_code_the_command_says_so_and_exits_2(
     gym: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Exit code 1 is that of a gym that failed."""
-    monkeypatch.setenv('PATH', '/usr/bin:/bin')
+    which = shutil.which
+    monkeypatch.setattr(
+        shutil, 'which', lambda name, **more: None if name == 'claude' else which(name, **more)
+    )
 
     code, said = qa(gym, capsys, '--second-ai', 'claude')
 

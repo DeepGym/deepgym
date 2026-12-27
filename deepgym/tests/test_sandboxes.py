@@ -1198,7 +1198,7 @@ def test_session_refuses_the_sandbox_unless_the_check_passes_cleanly(
 def test_session_closes_sandbox_when_setup_fails() -> None:
     box = FakeSandbox(network_blocked=True, answers=[])
     box.exec = lambda command, **kw: ExecResult(1, 'setpriv missing')  # type: ignore[method-assign]
-    with pytest.raises(SandboxError, match='session users'):
+    with pytest.raises(SandboxError, match='^Could not prepare the sandbox: '):
         SandboxBackend(box)
     assert box.deleted
 

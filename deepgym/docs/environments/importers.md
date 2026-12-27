@@ -591,7 +591,8 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   off the network.
 - The grader's image needs `tar` and `gzip`, besides
   [what every image needs](../sandboxes.md#per-environment-images). The agent works in that image
-  too, unless the grader has one of its own. Some small images lack them, such as
+  too, unless the grader has one of its own. Then the agent's image needs them for the reference
+  alone: its script unpacks `solution/` with `tar`. Some small images lack them, such as
   `amazonlinux:2023`, `rockylinux:9-minimal` and `opensuse/leap:15.6`. On Amazon Linux,
   `RUN dnf install -y tar gzip util-linux shadow-utils` installs all that is missing. Without
   them a run ends without a score and says so.
@@ -741,7 +742,8 @@ a template.
 it. It builds the task's image once. In fresh sandboxes from that build it runs
 `solution/solve.sh` as a run's agent script and grades what it leaves with
 `tests/test.sh`, as a run is graded: that must score 1.0. Then it grades the empty
-answer, an empty script: that must score 0.0. It prints one line with both scores, each
+answer, an empty script: that must score 0.0. Each of the two takes the same sandboxes and
+snapshot as [a patch](#grade-patches) does. It prints one line with both scores, each
 check that did not pass, and where the logs are, then the ids of what it deleted. If the
 reference did not score 1.0, it also says when the tests may not reach
 [a service they need](#tests-that-need-a-service):
@@ -844,6 +846,14 @@ directory, as a run's agent script would, and grades the result as a run does: i
 grader sandbox, with the task's `tests/test.sh`. An empty patch file is the empty answer.
 The image itself needs no git, as E2B's build of it has one.
 
+So a patch that applies takes two sandboxes: one where it is applied, and one for the grader. For
+most tasks the second one starts from a snapshot of the first, a copy of its disk and memory. E2B
+keeps a snapshot as a template, so the command lists it as one: two patches make three templates,
+the build and two snapshots. A task that declares `artifacts` or has a separate verifier
+environment hands over files instead and needs no snapshot. If the grader has an image of its own,
+that is built as well. The sandboxes and the snapshot are deleted once their patch is graded, and
+the builds at the end.
+
 ```bash
 deepgym harbor grade ./my-task --reference fix.diff --patch partial.diff --patch empty.diff
 deepgym harbor grade ./my-task --reference fix.diff --concurrency 8 --json
@@ -871,7 +881,7 @@ the command prints the `task` name; under `patches`, for each patch, `patch`,
 `reference`, `applied`, `verdict`, `reward`, `reward_written` (null when that isn't
 known), `reward_components`, `error_type`, `reason`, `details` (all the grader said) and
 `stderr` (what `tests/test.sh` printed); and the ids in `deleted_sandboxes`,
-`deleted_templates`, `kept_templates` and `not_deleted`.
+`deleted_templates` (snapshots too), `kept_templates` and `not_deleted`.
 
 The command runs on E2B. It builds the task's image under a template name of its own,
 which no other run uses; when the image already has a ready template, which other runs may

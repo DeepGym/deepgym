@@ -1,9 +1,19 @@
-"""The lines ``deepgym screen`` prints: one per finished task, then what the screen cost."""
+"""The lines ``deepgym screen`` prints: one per finished task, then what the screen cost and how
+hard the tasks are."""
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Sequence
+
+_DIFFICULTY = {
+    'solved': 'easy',
+    'learnable': 'medium',
+    'flat_partial': 'hard',
+    'out_of_reach': 'hard',
+}
+"""Which word for its difficulty fits a task in each band that was measured."""
 
 
 def _usd(cost: float | None) -> str:
@@ -73,6 +83,23 @@ def cost_lines(summary: dict, *, priced: bool, max_spend: float | None) -> list[
             why = f'{limit} was reached at {reached}; {running}'
         lines.append(f'Not run (spend limit): {summary["not_run"]} ({why})')
     return lines
+
+
+def difficulty_line(rows: Sequence[dict], model: str, *, harbor: bool = False) -> str | None:
+    """Say which word for its difficulty each of the finished tasks *rows* earned with *model*, None
+    if none was measured. A person puts it into a gym's metadata: no program writes it there. With
+    *harbor* some of them are tasks of Harbor's, which have none."""
+    bands = Counter(row['band'] for row in rows if row['band'] in _DIFFICULTY)
+    if not bands:
+        return None
+    words = [
+        f'{word} where it says {band} ({bands[band]})' if len(bands) > 1 else word
+        for band, word in _DIFFICULTY.items()
+        if bands[band]
+    ]
+    said = f'Difficulty, going by {model}: {", ".join(words)}.'
+    how = 'To let a gym say so, put the word into its metadata.json before you approve it.'
+    return said if harbor else f'{said} {how}'
 
 
 def no_verdict_lines(rows: Sequence[dict]) -> list[str]:

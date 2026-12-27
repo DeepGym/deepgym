@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from deepgym.sandboxes import PROVIDERS
-from deepgym.screen_table import cost_lines, no_verdict_lines, task_line
+from deepgym.screen_table import cost_lines, difficulty_line, no_verdict_lines, task_line
 
 if TYPE_CHECKING:
     from deepgym.agents import TokenPrices
@@ -274,6 +274,11 @@ def run(args: argparse.Namespace) -> None:
             print(json.dumps(summary, allow_nan=False), file=report, flush=True)
         finally:  # a screen that stopped early has spent money too
             print(*cost_lines(spend.summary(), priced=priced, max_spend=args.max_spend), sep='\n')
+            # What a gate shows is provisional.
+            if not args.gate and (
+                difficulty := difficulty_line(rows, args.model, harbor=bool(harbor))
+            ):
+                print(difficulty)
             sys.stdout.flush()
             for line in no_verdict_lines(rows):
                 print(line, file=sys.stderr)

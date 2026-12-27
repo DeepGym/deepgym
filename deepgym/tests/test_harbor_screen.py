@@ -97,9 +97,9 @@ def test_harbor_screen_runs_one_relayed_session(
     ((task_id, settings),) = header['harbor_settings'].items()
     assert task_id in header['tasks'] and settings['agent_network'] == 'no-network'
     assert settings['verifier_network_set'] and not settings['unknown_keys']
-    assert f'{task_id}\n  agent: network=no-network (set), timeout=none (default)\n' in (
-        capsys.readouterr().out
-    )
+    out = capsys.readouterr().out
+    assert f'{task_id}\n  agent: network=no-network (set), timeout=none (default)\n' in out
+    assert out.endswith(': easy.\n') and 'metadata.json' not in out  # which it does not have
     assert summary['attempts'] == row['valid'] == 1
     (attempt,) = row['attempts']
     assert attempt['score'] == 1 and service.config['relay']

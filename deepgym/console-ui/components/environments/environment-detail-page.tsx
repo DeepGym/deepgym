@@ -10,6 +10,7 @@ import { envPath, useApi } from '@/lib/api';
 import { plural } from '@/lib/format';
 import type { EnvironmentDetail, EnvironmentSummary, QAReport } from '@/lib/types';
 import { useQueryParam, useUrlTab } from '@/lib/use-query-param';
+import { difficultyFact } from './difficulty';
 import { idsByName, latestReports, sampleTrace } from './evidence';
 import { FilesTab } from './files-tab';
 import { OverviewTab } from './overview-tab';
@@ -79,7 +80,7 @@ export function EnvironmentDetailPage() {
   const facts = [
     env.kind,
     plural(env.variants, 'task'),
-    env.difficulty,
+    difficultyFact(env.difficulty),
     env.domain,
     env.family !== env.kind ? env.family : '',
   ]

@@ -295,7 +295,7 @@ class EnvMetadata(BaseModel):
     id: str | None = None
     name: str = Field(min_length=1)
     type: Literal['coding', 'computer-use', 'tool-use', 'multi-turn'] = 'coding'
-    difficulty: Difficulty = 'medium'
+    difficulty: Difficulty = 'unmeasured'
     domain: str = 'coding'
     family: str | None = None
     language: str = 'python'

@@ -271,9 +271,10 @@ def test_a_screen_that_measured_something_keeps_its_output_and_exit_code(
     assert screen('fizzbuzz', '--attempts', '3', '--min-valid', '2') == 0
 
     out, err = capsys.readouterr()
-    row, cost = out.splitlines()
+    row, cost, difficulty = out.splitlines()
     assert row.startswith('fizzbuzz\tsolved\t2 valid\t1 without verdict\tpass_rate=1.0\t')
     assert cost == 'Total cost: unknown (attempts: 3, no --prices file)'
+    assert difficulty.startswith('Difficulty, going by some-model: easy. ')
     assert err == 'No verdict in 1 of 3 attempts: OpenAI InternalServerError 500: try again\n'
 
 
@@ -308,6 +309,19 @@ def test_a_gate_goes_on_without_the_key_or_the_sdk_of_its_second_model(
     first, last = capsys.readouterr().err.splitlines()
     assert first == f'{told}. For an OpenAI model, use --second-agent openai-completion'
     assert last.startswith('No verdict in 1 of 3 attempts: ')
+
+
+def test_a_gate_says_no_difficulty(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Three misses are what it looks for, and provisional."""
+    wrong = openai_sse('def fizzbuzz(n, rules):\n    return []')
+    _install(monkeypatch, 'openai', lambda httpx, index: httpx.Response(200, content=wrong))
+
+    assert screen('fizzbuzz', '--gate') == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith('fizzbuzz\tout_of_reach\t3 valid') and 'Difficulty' not in out
 
 
 def test_reasons_that_differ_in_an_id_only_are_one() -> None:

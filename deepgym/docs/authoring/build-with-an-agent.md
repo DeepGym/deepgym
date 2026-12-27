@@ -149,7 +149,9 @@ before QA copies the gym or writes to it.
 During the build, `deepgym qa` also refuses it in `envs/` and the workspace root, except for
 an empty folder, which is no repository. At the end only the delivered copy is checked, so
 run no Git command in the workspace.
-Review the citations to confirm they support the task. QA does not measure difficulty.
+Review the citations to confirm they support the task. QA does not measure difficulty, so a built
+gym says `unmeasured` in its `metadata.json`. If a word such as `easy` stands there, it is the
+agent's guess. [`deepgym screen`](../screen.md) measures it.
 For a multi-turn delivery that writes data and no code, the builder grades wrong
 versions of each data file the reference writes, if `write_file` is all it uses to act.
 For example, a ledger report can preserve the grand total while assigning amounts to the

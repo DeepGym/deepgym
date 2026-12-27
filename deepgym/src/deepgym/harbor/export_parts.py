@@ -90,10 +90,13 @@ status=0"""
 
 def task_toml(env: Environment | MultiTurnEnvironment, artifact: str, timeout: int) -> str:
     """task.toml: separate offline verifier, non-root offline agent, and *artifact*, all the
-    verifier gets of the agent's sandbox. *timeout* is the verifier's own budget in seconds."""
+    verifier gets of the agent's sandbox. *timeout* is the verifier's own budget in seconds. It
+    has a difficulty only if the maker of *env* stated one: Harbor knows easy, medium and hard."""
 
     def text(value: str) -> str:
         return json.dumps(value, ensure_ascii=False)
+
+    stated = 'difficulty' in env.model_fields_set and env.difficulty != 'unmeasured'
 
     return '\n'.join(
         [
@@ -104,7 +107,7 @@ def task_toml(env: Environment | MultiTurnEnvironment, artifact: str, timeout: i
             f'name = {text(f"deepgym/{env.name}")}',
             '',
             '[metadata]',
-            f'difficulty = {text(env.difficulty)}',
+            *([f'difficulty = {text(env.difficulty)}'] if stated else []),
             f'category = {text(env.domain)}',
             f'tags = [{", ".join(map(text, env.tags))}]',
             '',

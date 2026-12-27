@@ -2,9 +2,11 @@
 
 import type { ColumnDef } from '@tanstack/react-table';
 import { useRouter } from 'next/navigation';
+import { DIFFICULTY_TIP } from '@/components/environments/difficulty';
 import { envHref } from '@/components/environments/link';
 import { AllLink } from '@/components/ui/all-link';
 import { Card } from '@/components/ui/card';
+import { ColumnHead } from '@/components/ui/column-head';
 import { DataTable, NAME_CELL } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Loading } from '@/components/ui/loading';
@@ -47,7 +49,7 @@ const columns: ColumnDef<EnvironmentSummary>[] = [
   {
     id: 'difficulty',
     accessorKey: 'difficulty',
-    header: 'Difficulty',
+    header: () => <ColumnHead label="Difficulty" tip={DIFFICULTY_TIP} />,
     meta: { className: 'min-w-28 whitespace-nowrap text-text-secondary', hideBelow: '40rem' },
   },
   {

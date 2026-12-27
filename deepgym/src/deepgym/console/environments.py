@@ -14,7 +14,7 @@ from deepgym.console.schemas import EnvironmentDetail, EnvironmentSummary, EnvKi
 from deepgym.console.yours import is_yours, one_list, ran
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.registry import (
-    ENTRY_FIELDS,
+    entry_fields,
     entry_label,
     list_environments,
     load_environment,
@@ -55,7 +55,7 @@ def summarize(entry: dict, recorded: Sequence[str]) -> EnvironmentSummary:
         recorded_names=list(recorded),
         kind=_KINDS.get(env_type, 'single-turn'),
         type=env_type,
-        difficulty=str(entry.get('difficulty', 'medium')),
+        difficulty=str(entry.get('difficulty', 'unmeasured')),
         domain=str(entry.get('domain', 'coding')),
         family=str(entry.get('family', '')),
         tags=[str(tag) for tag in entry.get('tags', [])],
@@ -84,7 +84,7 @@ def _row(
     entry names, a row from its own fields, named among the registered ones as one more."""
     registered = [entry_label(listed) for listed in list_environments()]
     if entry is None:
-        entry = {'path': name, **env.model_dump(include=ENTRY_FIELDS)}
+        entry = {'path': name, **entry_fields(env)}
         registered.append(entry_label(entry))
     return summarize(entry, recorded_names(registered)[entry_label(entry)])
 

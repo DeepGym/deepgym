@@ -811,13 +811,14 @@ def _load_env_from_dir(
     if metadata is None and metadata_path.exists():
         metadata = _read_metadata(metadata_path)
 
-    difficulty = 'medium'
+    stated: dict[str, str] = {}  # the difficulty, if the metadata gives one
     domain = 'coding'
     tags: list[str] = []
     env_type = 'coding'
 
     if metadata is not None:
-        difficulty = metadata.get('difficulty', difficulty)
+        if 'difficulty' in metadata:
+            stated['difficulty'] = metadata['difficulty']
         domain = metadata.get('domain', domain)
         tags = metadata.get('tags', tags)
         env_type = metadata.get('type', env_type)
@@ -837,10 +838,10 @@ def _load_env_from_dir(
         task=read_task_prompt(env_dir, file_metadata),
         type=env_type,
         verifier_path=verifier_path,
-        difficulty=difficulty,
         domain=domain,
         tags=tags,
         support_files=read_support_files(env_dir, settings.get('support_files', [])),
+        **stated,
         **{
             key: settings[key]
             for key in ('language', 'verifier_mode', 'timeout', 'case_timeout', 'image')
@@ -1109,7 +1110,7 @@ def suite_entries(suite_name: str) -> list[dict]:
     if suite_name == 'all':
         entries = registry
     elif suite_name in DIFFICULTIES:
-        entries = [e for e in registry if e.get('difficulty') == suite_name]
+        entries = [e for e in registry if e.get('difficulty', 'unmeasured') == suite_name]
     elif suite_name in _TYPE_SUITES:
         entries = [e for e in registry if e.get('type', 'coding') == suite_name]
     else:
@@ -1158,9 +1159,13 @@ def load_suite(suite_name: str) -> list[Environment | MultiTurnEnvironment]:
     return environments
 
 
-ENTRY_FIELDS = frozenset({'name', 'type', 'difficulty', 'domain', 'tags'})
-"""The fields of an environment that its registry entry gives: ``deepgym register`` copies
-them into the entry, and they stand in for one for an environment no entry lists."""
+def entry_fields(env: Environment | MultiTurnEnvironment) -> dict[str, object]:
+    """The fields of *env* that its registry entry gives: ``deepgym register`` copies them into
+    the entry, and they stand in for one for an environment no entry lists. A difficulty that its
+    maker did not state is not among them, for its default is nobody's word."""
+    fields = {'name', 'type', 'difficulty', 'domain', 'tags'}
+    unstated = {'difficulty'} - env.model_fields_set
+    return env.model_dump(include=fields - unstated)
 
 
 def register_benchmark(

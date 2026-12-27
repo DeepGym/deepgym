@@ -305,6 +305,20 @@ For smaller batches the default minimum is the number requested.
 | `flat_partial` | Every valid attempt earned the same score between 0 and 1 |
 | `unmeasured` | Fewer than the requested minimum valid verdicts |
 
+The last line that the command prints turns the band into a word for the `difficulty` of the gym,
+going by this model: `easy` for `solved`, `medium` for `learnable`, and `hard` for `out_of_reach` and
+`flat_partial`.
+
+```
+Difficulty, going by claude-opus-5-6: medium. To let a gym say so, put the word into its metadata.json before you approve it.
+```
+
+Whether a gym says so is your decision, and no command writes it. An approval covers `metadata.json`,
+so do it before. And don't do it between two screens that you want to [compare](compare.md): with
+another `metadata.json` it counts as another gym. For Harbor tasks, which have no such file, the line
+ends after the word. After a [gate](#stage-a-difficulty-gate) there is no such line, since what a
+gate shows is provisional.
+
 For example, rewards of 0.25 and 0.75 plus a provider failure yield two valid
 attempts, one no-verdict attempt, a full-credit rate of 0 and variance of 0.0625.
 With `--min-valid 2`, the task is learnable for this model. `--keep FILE` writes

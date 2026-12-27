@@ -16,6 +16,7 @@ import { TextLink } from '@/components/ui/text-link';
 import { plural, timeAgo } from '@/lib/format';
 import type { EnvironmentSummary, QAReport } from '@/lib/types';
 import { cx } from '@/utils/cx';
+import { DIFFICULTY_TIP } from './difficulty';
 import { type Attempt, agentRuns, lastJudged, sampleTrace, solverLabel } from './evidence';
 import { GateTicks } from './gate-ticks';
 
@@ -150,7 +151,7 @@ const columns: ColumnDef<EnvRow>[] = [
     id: 'level',
     accessorFn: (row) => row.env?.difficulty,
     sortUndefined: 'last',
-    header: 'Level',
+    header: () => <ColumnHead label="Level" tip={DIFFICULTY_TIP} />,
     cell: ({ getValue }) => getValue<string | undefined>() ?? <Dash />,
     meta: { className: 'whitespace-nowrap text-text-secondary', hideBelow: '40rem' },
   },

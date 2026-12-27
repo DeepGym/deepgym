@@ -7,7 +7,7 @@ import shlex
 from pathlib import Path
 
 from deepgym.registry import (
-    ENTRY_FIELDS,
+    entry_fields,
     load_environment_dir,
     register_benchmark,
     unlisted_folders,
@@ -45,7 +45,7 @@ def run(args: argparse.Namespace) -> None:
         return
     # Resolved once, before anything reads or names them: `.` is the folder it stands for.
     folders = [folder.resolve() for folder in args.folders]
-    fields = [load_environment_dir(folder).model_dump(include=ENTRY_FIELDS) for folder in folders]
+    fields = [entry_fields(load_environment_dir(folder)) for folder in folders]
     register_benchmark(args.benchmark, folders, fields, replace=False)
     for folder in folders:
         print(f'Registered {args.benchmark}/{folder.name}')

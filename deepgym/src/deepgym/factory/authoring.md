@@ -132,4 +132,5 @@
    failures and unavailable checks visible. Report completion only after QA
    passes. If blocked, leave the workspace and explain why. Never create
    `approval.json` or run `qa --approve`. A reviewer owns approval. Passing
-   these controls checks the verifier. Task difficulty needs separate evidence.
+   these controls checks the verifier. Task difficulty needs separate evidence: leave
+   `difficulty` in `metadata.json` at `unmeasured`.

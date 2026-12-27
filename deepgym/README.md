@@ -157,10 +157,12 @@ Then put the gym to use:
    `local/<folder name>`. The folder is linked, not copied.
 2. `deepgym console` shows its files, its QA report, each graded attempt of `deepgym screen` step
    by step, and the runs that you start there. What you try with `deepgym run` is not among them.
-3. `deepgym screen FOLDER` measures how hard it is, by the attempts of a model.
+3. `deepgym screen FOLDER` measures how hard it is, by the attempts of a model. Until then the
+   `difficulty` in its `metadata.json` is `unmeasured`, or a guess of whoever built it.
 
 The third needs an API key in `ANTHROPIC_API_KEY`, the SDK for it, and Docker or a cloud sandbox
-such as `--mode e2b` ([sandboxes][sandboxes]). The model's provider bills the attempts:
+such as `--mode e2b` ([sandboxes][sandboxes]). A Claude Code login is not enough for a gym that
+grades a single answer. The model's provider bills the attempts:
 
 ```bash
 pip install "deepgym[anthropic]"

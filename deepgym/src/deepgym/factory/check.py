@@ -111,8 +111,15 @@ def _metadata_check(env_dir: Path) -> tuple[EnvMetadata | None, QACheck]:
     except ValueError as exc:
         details = f'metadata.json is not valid JSON: {exc}'
         return None, QACheck(name='metadata', status='fail', details=details)
-    details = f'{metadata.type} env {metadata.name!r}, difficulty {metadata.difficulty}'
+    details = f'{metadata.type} env {metadata.name!r}, {_difficulty(metadata)}'
     return metadata, QACheck(name='metadata', status='pass', details=details)
+
+
+def _difficulty(metadata: EnvMetadata) -> str:
+    """What the metadata says of the difficulty, and what measures it: a check does not."""
+    if metadata.difficulty == 'unmeasured':
+        return 'difficulty unmeasured (deepgym screen measures it)'
+    return f'difficulty {metadata.difficulty} (a guess unless deepgym screen measured it)'
 
 
 def _files_check(env_dir: Path, metadata: EnvMetadata | None) -> QACheck:

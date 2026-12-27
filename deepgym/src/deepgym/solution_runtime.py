@@ -1089,6 +1089,8 @@ _HUNK_START = re.compile(r'@@(?: |\Z)')
 _HUNK_OVER = re.compile(rf'{_HUNK_START.pattern}|diff |Index: |```|~~~')
 # A changed line. Text behind a diff can look like one: a list's item, a rule, a mail's end.
 _CHANGED = re.compile(r'(?![-+] \S|--+ ?\Z)[-+]')
+# A heading like "--- in short ---". The removed line of a table can look the same.
+_HEADING = re.compile(r'(--+)[^-].*[^-]\1\Z')
 # Git's extended headers for the file operations apply_patch refuses.
 _FILE_OPS = re.compile(r'(?:new|deleted) file mode |(?:rename|copy) (?:from|to) ')
 # str.splitlines also breaks at U+2028 and other separators a string literal may contain.
@@ -1337,7 +1339,9 @@ def _hunk_ends(lines: list[str], body: int, counts: tuple[int, int]) -> Iterator
             yield last, f'{listed[0]!r} can be one of its lines or text'
         if end > begin and (begin == counted or end == last):
             yield end, doubt
-        if win:
+        # A heading behind them looks like a removed line. It is text if no end with it fits.
+        beyond = [line for line in lines[begin:end] if line.strip(' ')]
+        if win or (begin == counted and len(beyond) == 1 and _HEADING.match(beyond[0])):
             yield counted, ''
 
 
@@ -1567,7 +1571,8 @@ def _patched(patch: str, files: dict[str, str]) -> tuple[dict[str, str], list[st
         known = read.get(lines[index])
         # Right behind a hunk, a "--- text" above that names no file is a line of the hunk.
         above = lines[index - 1]
-        if index - 1 in ends and _starts_file(lines, index - 1) and _diff_path(above) not in files:
+        half = _starts_file(lines, index - 1) and not _HEADING.match(above)
+        if index - 1 in ends and half and _diff_path(above) not in files:
             known = None
         if known is None or any(line[:1] in ('+', '-') and line not in known for line in below):
             lost = f'the hunk {lines[index]!r}'

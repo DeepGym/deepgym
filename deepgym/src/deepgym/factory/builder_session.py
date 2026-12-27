@@ -10,6 +10,7 @@ import shlex
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -27,6 +28,17 @@ from deepgym.traces.checkout import deepgym_checkout
 from deepgym.traces.cli_turns import cli_turns
 
 
+def _own_error(events: Sequence[Mapping[str, JsonValue]]) -> str:
+    """Why the session failed in the CLI's own words, '' if it gives no reason: Claude Code's are in
+    its result, Codex's in the event of the failed turn."""
+    for event in reversed(events):
+        if event.get('type') == 'result' and event.get('is_error') is True:
+            return str(event.get('result') or '')
+        if event.get('type') == 'turn.failed' and isinstance(error := event.get('error'), dict):
+            return str(error.get('message') or '')
+    return ''
+
+
 class Session:
     """Keep what a headless agent CLI prints: in the build record, then as a trace too."""
 
@@ -36,6 +48,8 @@ class Session:
         self.last_words = ''
         """The agent's last message, redacted and :func:`printable`, once :meth:`store` has it:
         '' before, and if it wrote none."""
+        self.error = ''
+        """Why the CLI says that the session failed, made like :attr:`last_words`."""
         self._model = ''
 
     def line(self, line: str) -> None:
@@ -91,6 +105,7 @@ class Session:
             events = redact_json(session_events(result.stdout), self._scrub)
             said = [turn.text for turn in cli_turns(events) if turn.kind in ('said', 'reply')]
             self.last_words = printable(''.join(said[-1:]))
+            self.error = printable(_own_error(events))
             self._log.session(events)
             trace = self._trace(env, initial, result, events, started)
             record_episode(trace)

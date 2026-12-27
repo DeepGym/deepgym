@@ -89,8 +89,7 @@ def _snapshot(home: Path) -> dict[str, tuple[int, bytes]]:
 def _build_env(agent: str, source: Path, tmp_path: Path, headless: bool = True) -> dict:
     """Run a build with the installed stand-in, which exits 17, and return the CLI's env."""
     workspace = tmp_path / 'output'
-    # The CLI ran, and with no login to renew the error ends there.
-    with pytest.raises(ValueError, match=r'exited with code 17\. QA did not run\.$'):
+    with pytest.raises(ValueError, match=r'exited with code 17\. QA did not run\.'):  # It ran.
         build(str(source), agent, workspace, headless=headless, mode='docker')
     return json.loads((workspace / 'env.json').read_text())
 

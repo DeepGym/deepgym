@@ -262,7 +262,9 @@ def build(
             raise KeyboardInterrupt
         if result.returncode:
             exited = f'{agent} exited with code {result.returncode}. QA did not run.'
-            raise NoGymError(' '.join(filter(None, (exited, credential.renew))), ending(log.record))
+            said = f'It said: {session.error.rstrip(".")}.' if session and session.error else ''
+            why = ' '.join(filter(None, (exited, said, credential.renew)))
+            raise NoGymError(why, ending(log.record))
         try:
             gym, aside = only_gym(envs)
         except SeveralGymsError as exc:

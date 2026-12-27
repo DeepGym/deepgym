@@ -484,7 +484,8 @@ signed. It passes none of your proxy settings, such as `HTTPS_PROXY`, whose URL 
 password, so a host that reaches its model only through a proxy cannot build yet.
 A stored login is passed
 as its current access token, which the build's Claude Code cannot renew: a build that runs
-past its expiry stops with an authentication error. For a long build, set
+past its expiry, or after your own Claude Code has renewed the login, stops with an
+authentication error. For a long build, set
 `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or an API key. In a terminal, Claude Code
 starts as on a first run, so it asks you to choose a theme and, if `ANTHROPIC_API_KEY` is set,
 whether to use it. Choose Yes: No is marked. Its security notes then wait for Enter.

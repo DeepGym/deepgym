@@ -94,7 +94,13 @@ _VERTEX = (
     'CLOUD_ML_REGION',
     'GOOGLE_APPLICATION_CREDENTIALS',
 )
-_RENEW = (
+_RENEW_CLAUDE = (
+    "It signed in with a copy of this machine's Claude Code login, which it cannot renew. If that "
+    'login was refused, Claude Code renewed it here meanwhile, or it was revoked: start the build '
+    'again. For long builds, set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or '
+    'ANTHROPIC_API_KEY.'
+)
+_RENEW_CODEX = (
     "It signed in with a copy of Codex's saved ChatGPT login on this machine, which it cannot "
     'renew. If that login was refused, it is expired or revoked: run `codex login`, or set '
     'OPENAI_API_KEY for builds.'
@@ -134,7 +140,9 @@ def host_credential(agent: Literal['claude', 'codex']) -> HostCredential:
         env = _claude_variables()
     except ValueError as exc:
         raise ValueError(f"The build cannot use the host's Claude Code login: {exc}") from exc
-    return HostCredential(env, {}, frozenset(_secrets(env)))
+    token = 'CLAUDE_CODE_OAUTH_TOKEN'
+    copied = token in env and not claude_env().get(token)  # The saved login, not one you set.
+    return HostCredential(env, {}, frozenset(_secrets(env)), _RENEW_CLAUDE if copied else '')
 
 
 def _claude_variables() -> dict[str, str]:
@@ -186,7 +194,7 @@ def _codex_credential() -> HostCredential:
             auth, secrets = chatgpt_login(folder)
         except ValueError as exc:
             raise ValueError(f"The build cannot use the host's Codex login: {exc}") from exc
-        return HostCredential({}, {_LOGIN: auth}, secrets, _RENEW)
+        return HostCredential({}, {_LOGIN: auth}, secrets, _RENEW_CODEX)
     return HostCredential({'CODEX_API_KEY': key}, {}, frozenset({key}))
 
 

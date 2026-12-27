@@ -18,6 +18,7 @@ from deepgym.factory.builder_git import (
     COMMANDS,
     DENIED,
     HISTORY,
+    _own_safe_directories,
     allowed_git,
     git_prefix,
     git_prompt,
@@ -147,6 +148,64 @@ def test_local_history_is_a_fresh_copy_that_runs_nothing(tmp_path: Path) -> None
         _run_allowed(git_prefix(history), workspace, env, ['--submodule=log'])
     assert not _ran(tmp_path)
     assert not history.exists()
+
+
+@pytest.mark.parametrize('linked', [False, True])
+def test_a_repository_of_another_user_is_read_only_if_the_person_allows_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, linked: bool
+) -> None:
+    project, home, own = tmp_path / 'their "project"', tmp_path / 'home', tmp_path / 'bin' / 'git'
+    for folder in (project, home, own.parent):
+        folder.mkdir()
+    # With git's own switch for its tests, what it clones is another user's.
+    switch = '[ "$1" = clone ] && export GIT_TEST_ASSUME_DIFFERENT_OWNER=1'
+    own.write_text(f'#!/bin/sh\n{switch}\nexec {shutil.which("git")} "$@"\n')
+    own.chmod(0o755)
+    for name in [name for name in os.environ if name.startswith('GIT_')]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
+    monkeypatch.setenv('HOME', str(home))
+    _git(project, 'init', '-q')
+    _git(project, 'commit', '-q', '--allow-empty', '-m', 'one')
+    _git(project, 'config', 'safe.directory', '*')  # A repository cannot vouch for itself.
+    repo = tmp_path / 'tree' if linked else project
+    if linked:
+        _git(project, 'worktree', 'add', '-q', str(repo))
+    monkeypatch.setenv('PATH', f'{own.parent}{os.pathsep}{os.environ["PATH"]}')
+    monkeypatch.chdir(repo)
+    plain = ['git', 'clone', '-q', '--no-local', '--', str(repo), str(home / 'plain')]
+    # Git 2.54 does not look at the owner for such a clone.
+    refuses = subprocess.run(plain, capture_output=True).returncode != 0
+    hook = f'touch {shlex.quote(str(tmp_path / "ran"))}; exec "$@"'
+    _git(repo, 'config', '--global', 'uploadpack.packObjectsHook', f"sh -c '{hook}' -")
+    before = set(tmp_path.iterdir())
+
+    if refuses:
+        with pytest.raises(ValueError, match='another user owns it') as refused:
+            with source_history(repo, tmp_path):
+                pass
+        _, _, advice = str(refused.value).partition('If you trust it, run: ')
+        subprocess.run(shlex.split(advice), check=True)
+    with source_history(repo, tmp_path) as history:
+        assert _git(history, 'log', '--format=%s') == 'one'
+
+    assert not _ran(tmp_path), 'no other setting of the person is taken over'
+    assert set(tmp_path.iterdir()) == before
+
+
+def test_an_empty_entry_takes_back_the_ones_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(tmp_path / 'config'))
+    for entry in ('/w/one', '', '/w/two'):
+        _git(tmp_path, 'config', '--global', '--add', 'safe.directory', entry)
+    (tmp_path / 'handed on').write_bytes(_own_safe_directories())
+
+    listed = _git(tmp_path, 'config', '--file', 'handed on', '--list').splitlines()
+
+    entries = ['/w/one', '/w/one/.git', '', '/w/two', '/w/two/.git']
+    assert listed == [f'safe.directory={entry}' for entry in entries]
 
 
 def test_a_star_in_the_path_of_the_history_copy_matches_only_itself_in_a_rule(

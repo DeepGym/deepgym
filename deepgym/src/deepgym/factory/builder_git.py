@@ -10,6 +10,7 @@ settings and deny rules also cover what a clone the agent makes itself could add
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import subprocess
 import tempfile
@@ -20,6 +21,9 @@ from urllib.parse import urlsplit
 
 HISTORY = 'deepgym-history-'
 """How the name of the folder with the copy of the source's history starts."""
+_ALLOW = re.compile(r'git config --global --add safe\.directory .+')
+"""What git advises for a repository of another user, whatever its language. The folder is the one
+that it looks at, quoted for a shell."""
 # Git reads config only from the repository and never fetches a missing object.
 ENV = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_NO_LAZY_FETCH': '1'}
 # A build agent's commits name the builder, never the host user (whose account name git
@@ -77,6 +81,29 @@ def repository(source: str) -> Path | None:
     return next((folder for folder in folders if (folder / '.git').exists()), None)
 
 
+def _own_safe_directories() -> bytes:
+    """A git config with the person's own ``safe.directory`` entries and none of their other
+    settings: which repositories of another user git may read is for them to say.
+
+    An entry names a repository, and a clone looks at the ``.git`` in it, so both are listed. An
+    empty entry takes back the ones before it.
+    """
+    asked = ['git', 'config', '--show-scope', '-z', '--get-all', 'safe.directory']
+    said = subprocess.run(asked, capture_output=True, check=False).stdout.split(b'\0')
+    own = [
+        value
+        for scope, value in zip(said[::2], said[1::2])
+        if scope in (b'system', b'global', b'command')  # A repository cannot vouch for itself.
+    ]
+    lines = [b'[safe]']
+    for entry in own:
+        quoted = entry.replace(b'\\', b'\\\\').replace(b'"', b'\\"').replace(b'\n', b'\\n')
+        lines.append(b'directory = "%s"' % quoted)
+        if entry:
+            lines.append(b'directory = "%s/.git"' % quoted)
+    return b'\n'.join(lines) + b'\n'
+
+
 @contextmanager
 def source_history(repo: Path | None, folder: Path) -> Iterator[Path | None]:
     """Clone the source's Git repository *repo* into *folder*, the build's own; None without one.
@@ -95,15 +122,23 @@ def source_history(repo: Path | None, folder: Path) -> Iterator[Path | None]:
     ) as copy:
         clone = ['clone', '--quiet', '--no-local', '--no-hardlinks', '--no-recurse-submodules']
         try:
-            done = subprocess.run(
-                ['git', *clone, '--no-checkout', '--', str(repo), copy],
-                env={**env, **ENV},
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            with tempfile.NamedTemporaryFile(dir=folder) as config:
+                config.write(_own_safe_directories())
+                config.flush()
+                done = subprocess.run(
+                    ['git', *clone, '--no-checkout', '--', str(repo), copy],
+                    env={**env, **ENV, 'GIT_CONFIG_GLOBAL': config.name},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
         except OSError as exc:
             raise ValueError(f'Could not run git to copy the history of {repo}: {exc}') from exc
+        if allow := _ALLOW.search(done.stderr):
+            raise ValueError(
+                f'Could not copy the Git history of {repo}: another user owns it, and Git reads '
+                f'such a repository only if you allow it. If you trust it, run: {allow[0]}'
+            )
         if done.returncode:
             raise ValueError(f'Could not copy the Git history of {repo}: {done.stderr.strip()}')
         yield Path(copy)

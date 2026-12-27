@@ -2,7 +2,7 @@
 
 This page covers `approval.json`: how `deepgym qa --approve` records that an environment
 folder passed, what the file holds, and how `deepgym check` tells when the folder has
-changed since.
+changed since. For a whole set of environments, see [freeze a set](#freeze-a-set).
 
 ```bash
 deepgym qa ./my_gym --mutants --mode docker --approve --by "Jane Doe"
@@ -72,3 +72,52 @@ patch without a word, for example if a hunk's header counted its lines wrong or 
 before a hunk. If the reference or a control of a gym is a patch that today's reader reads
 otherwise, an approval made with 0.8.19 or older no longer counts: `deepgym check` fails and names
 the patch and the hunk. Other approvals hold.
+
+## Freeze a set
+
+An approval covers one environment. For a whole set, such as one that you hand to a customer,
+`deepgym freeze` writes down what each file is now, so that both of you can see later whether it is
+still that set. It locks nothing: the files can still be changed, and the check names them then.
+
+1. Approve the environments first. Then the list covers their approvals too.
+2. Freeze the folder around them:
+
+   ```bash
+   deepgym freeze ./my-tasks
+   ```
+
+   That writes `my-tasks/frozen.sha256`, with a line for each file and a fingerprint of what it holds
+   (SHA-256). If one letter of the file changes, so does its fingerprint. The command prints the
+   fingerprint of the list itself, too.
+3. Hand over the folder, and send that last fingerprint in another way, such as by mail. Whoever can
+   change the files can also change the list, but not your mail.
+4. Later, each of you can compare, from any folder:
+
+   ```bash
+   deepgym freeze ./my-tasks --check
+   ```
+
+   That names each file that was changed, added or removed since. So it also finds an environment that
+   came or went, and a `.pyc` file that a test run left behind. It exits 1 if there is such a file, and
+   2 if it could not compare, for example because the list is gone.
+
+   Then **compare the fingerprint that it prints with the one from the mail.** If it is another, the
+   list was changed too.
+
+The lines are those of `shasum`, so nobody needs DeepGym to check them. That way names no files that
+were added, and it leaves out links. On Linux it is `sha256sum -c frozen.sha256`:
+
+```bash
+cd my-tasks && shasum -a 256 -c frozen.sha256
+```
+
+What the list does not say:
+
+- Who made it. It is no signature.
+- That the environments are good, only that they are still the same. Their approvals say what was
+  tested.
+- What lies outside the folder. An image can change while its name stays the same.
+- Who may read, write or run a file, and that an empty folder came or went.
+
+The folder's own `.git` is left out, so you can keep a frozen set in git. DeepGym never replaces a
+list: delete it to freeze the folder again.

@@ -466,6 +466,7 @@ _MULTI_TURN_SPEC_FILES = frozenset(
         'setup.sh',
         REFERENCE_ACTIONS,
         'approval.json',
+        'frozen.sha256',
         *REFERENCE_FILES,
     }
 )

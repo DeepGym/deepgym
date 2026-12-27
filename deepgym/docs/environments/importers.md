@@ -223,6 +223,7 @@ FOLDER is the one that holds the tasks, and TASK the folder of one task:
 | score one script as the agent's answer | `deepgym run TASK --solution script.sh --mode e2b` |
 | grade several answers, each a patch or a script, on one build of the image | `deepgym harbor grade TASK --patch fix.diff --patch script.sh` |
 | measure how often an agent solves it | `deepgym screen TASK --agent claude-code --model MODEL --mode e2b --host-relay` |
+| hand a set of tasks to somebody, and see later whether it is still the same | `deepgym freeze FOLDER`, then `deepgym freeze FOLDER --check` ([freeze a set](../authoring/approvals.md#freeze-a-set)) |
 
 After `--register`, `check`, `qa` and `screen` take NAME for all tasks of the folder, or
 `NAME/TASK` for one. `run` takes `NAME/TASK`, and `harbor grade` only a task's folder.

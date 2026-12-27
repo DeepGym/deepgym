@@ -12,7 +12,6 @@ they inform the reader and are never evidence that the verifier isolates the sol
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import os
 import re
 import shlex
@@ -30,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from deepgym import __version__
 from deepgym.case_text import some
 from deepgym.exceptions import DeepGymError
+from deepgym.file_hashing import changes, file_sha256
 from deepgym.file_writing import write_atomically
 from deepgym.json_reading import read_json
 from deepgym.json_walk import map_json
@@ -47,6 +47,8 @@ from deepgym.solution_runtime import _patched
 from deepgym.verifier_lint import ADVISORY_NOTE
 
 APPROVAL_FILE = 'approval.json'
+FROZEN_FILE = 'frozen.sha256'
+"""The list of ``deepgym freeze``. It holds the approval too, so no approval counts it."""
 
 _REQUIRED = ('reference_passes', 'deterministic')
 """Checks every approval needs passed: a working reference that scores the same each run."""
@@ -202,11 +204,7 @@ def _remark(path: Path, files: dict[str, str]) -> str:
 
 def _digest(path: Path) -> str:
     """sha256 of *path*'s bytes and its permission bits in octal (a build copies both)."""
-    digest = hashlib.sha256()
-    with path.open('rb') as file:
-        while part := file.read(1 << 20):  # A gym can hold a large file, and memory cannot.
-            digest.update(part)
-    return f'{digest.hexdigest()} {stat.S_IMODE(path.stat().st_mode):o}'
+    return f'{file_sha256(path)} {stat.S_IMODE(path.stat().st_mode):o}'
 
 
 def content_hashes(env_dir: Path) -> dict[str, str]:
@@ -399,17 +397,12 @@ def _check_approval(env_dir: Path, approval: Approval) -> QACheck:
         return QACheck(name='approval', status='fail', details=f'{APPROVAL_FILE}: {problem}')
     files = content_hashes(env_dir)
     now, then = (
-        {name: _anywhere(entry) for name, entry in hashes.items()}
+        {name: _anywhere(entry) for name, entry in hashes.items() if name != FROZEN_FILE}
         for hashes in (files, approval.hashes)
     )
-    changes = {
-        'changed': sorted(name for name in then.keys() & now.keys() if then[name] != now[name]),
-        'added': sorted(now.keys() - then.keys()),
-        # Not a folder: its files are named, and a clone has none that was empty.
-        'removed': sorted(name for name in then.keys() - now.keys() if then[name] != 'directory'),
-    }
-    if any(changes.values()):
-        listed = '; '.join(f'{kind}: {", ".join(rels)}' for kind, rels in changes.items() if rels)
+    found = changes(then, now)
+    if any(found.values()):
+        listed = '; '.join(f'{kind}: {", ".join(rels)}' for kind, rels in found.items() if rels)
         details = (
             f'{APPROVAL_FILE} no longer matches the files ({listed}); re-run QA, delete '
             f'{APPROVAL_FILE} and approve again'

@@ -35,6 +35,7 @@ from pydantic import (
     model_validator,
 )
 
+from deepgym.file_hashing import file_sha256
 from deepgym.folder_links import refuse_link_outside
 from deepgym.harbor.resources import ResourceTable
 from deepgym.models import fingerprinting, stays_inside
@@ -501,22 +502,13 @@ def _tree_sha256(root: Path) -> str:
         if stat.S_ISLNK(mode):
             content = hashlib.sha256(os.fsencode(os.readlink(path))).hexdigest()
         elif stat.S_ISREG(mode):
-            content = _file_sha256(path)
+            content = file_sha256(path)
         else:
             content = ''
         # A path never holds NUL, and content is empty or 64 hex digits: entries can't run together.
         kept = stat.S_IFMT(mode) | (mode & _HASHED_MODE)
         entry = f'{path.relative_to(root).as_posix()}\0{kept:o}\0{content}\n'
         digest.update(entry.encode('utf-8', 'surrogateescape'))  # any file name hashes
-    return digest.hexdigest()
-
-
-def _file_sha256(path: Path) -> str:
-    """Hash the file at *path*, a megabyte at a time."""
-    digest = hashlib.sha256()
-    with path.open('rb') as file:
-        while chunk := file.read(1 << 20):
-            digest.update(chunk)
     return digest.hexdigest()
 
 

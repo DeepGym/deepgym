@@ -19,6 +19,7 @@ from deepgym import (
     __version__,
     cli_build,
     cli_compare,
+    cli_freeze,
     cli_list,
     cli_mode,
     cli_new,
@@ -224,6 +225,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     qa_p.add_argument('--by', default=None, metavar='NAME', help='Who approves, for --approve')
 
+    cli_freeze.add_arguments(
+        sub.add_parser(
+            'freeze',
+            help='List the files of a folder, and say later which of them were changed',
+            description='List every file in a folder, such as a set of environments that goes to a '
+            'customer, in its frozen.sha256, with a fingerprint of what the file holds (SHA-256). '
+            'With --check, name each file that was changed, added or removed since, and exit 1 if '
+            'there is one, or 2 if it could not compare them. It locks nothing.',
+        )
+    )
     cli_settle.add_arguments(
         sub.add_parser(
             'settle', help='Say what an answer is where its author and the verifier disagree'
@@ -1765,6 +1776,7 @@ _COMMANDS = {
     'build': cli_build.run,
     'check': _cmd_check,
     'compare': cli_compare.run,
+    'freeze': cli_freeze.run,
     'harbor': _cmd_harbor,
     'list': cli_list.run,
     'new': cli_new.run,

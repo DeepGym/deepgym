@@ -36,6 +36,7 @@ from deepgym.dataset.build import (
     trace_failure,
 )
 from deepgym.exceptions import DeepGymError
+from deepgym.file_hashing import file_sha256
 from deepgym.json_reading import read_json
 from deepgym.labels import Name
 from deepgym.passk import task_difficulty
@@ -189,7 +190,7 @@ def manifest_sha256(folder: Path) -> str:
         DeepGymError: If there is no ``manifest.json`` or it isn't a regular file (a
             symlink is never followed).
     """
-    return _file_sha256(_manifest_path(folder))
+    return file_sha256(_manifest_path(folder))
 
 
 def _manifest_path(folder: Path) -> Path:
@@ -304,7 +305,7 @@ def _write(
         'dropped': dataset.dropped,
         'duplicates': dataset.duplicates,
         'bands': dataset.bands,
-        'files': {path: _file_sha256(folder / path) for path in files},
+        'files': {path: file_sha256(folder / path) for path in files},
     }
     data = json.loads(json_text(fields))
     # An absent Harbor session must not change a dataset's bytes or digest.
@@ -432,7 +433,7 @@ def _file_problems(folder: Path, manifest: DatasetManifest, present: set[str]) -
     problems += [
         f'changed: {name}'
         for name in sorted(listed & present)
-        if _file_sha256(folder / name) != manifest.files[name]
+        if file_sha256(folder / name) != manifest.files[name]
     ]
     for split in ids:
         for fmt in ('jsonl', 'parquet'):
@@ -626,14 +627,6 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as file:
-        for chunk in iter(lambda: file.read(1 << 20), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _content_sha256(data: Mapping[str, object]) -> str:

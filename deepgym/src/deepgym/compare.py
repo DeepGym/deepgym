@@ -302,11 +302,11 @@ def _trace_attempt(trace: Trace) -> Attempt:
         solved=result is not None and trace.has_verdict and result.passed,
         error_type='incomplete' if result is None else result.error_type,
         fingerprint=env.environment_sha256,
-        by_old_rule=not from_score and _by_old_rule(trace.provenance.deepgym_version),
+        by_old_rule=not from_score and by_old_rule(trace.provenance.deepgym_version),
     )
 
 
-def _by_old_rule(version: str) -> bool:
+def by_old_rule(version: str) -> bool:
     """Whether DeepGym *version* failed every answer whose verifier returned no ``passed``, or can
     have: a version that cannot be read may be one of those."""
     numbers = re.match(r'(\d+)\.(\d+)\.(\d+)', version)

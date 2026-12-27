@@ -265,7 +265,10 @@ verdict.
 
 `deepgym screen` measures how often a model earns full credit on each gym and how much its
 rewards vary, and `--keep` writes out the gyms where the model's results are mixed, the
-ones it can learn from ([screen][screen]). For open-ended answers with no code to run, a
+ones it can learn from ([screen][screen]). `deepgym compare` takes the reports of two models
+and says which one solved more, and whether that may be chance ([compare][compare]).
+
+For open-ended answers with no code to run, a
 [rubric judge][rubric] has a model mark each check of a rubric as met or unmet, and you can
 measure its agreement with expert labels before you train on it.
 

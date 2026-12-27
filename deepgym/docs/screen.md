@@ -311,6 +311,9 @@ With `--min-valid 2`, the task is learnable for this model. `--keep FILE` writes
 one such task ID per line. An interrupted screen retains the completed task rows
 and has no summary record.
 
+To see whether one model beats another, screen the same tasks with each and run
+[`deepgym compare`](compare.md#with-one-command) on the two reports.
+
 ## Stage a difficulty gate
 
 ```bash

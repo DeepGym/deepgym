@@ -1,8 +1,57 @@
 # Compare two runs
 
-This page covers comparing two runs of the same tasks from their recorded
-[traces](traces.md): how attempts are keyed per task, which tasks improved or regressed,
-pass@k and pass^k per side, the gain with its interval, and the significance test.
+This page covers comparing two runs of the same tasks: with one command, from two reports of
+[`deepgym screen`](screen.md) or from recorded [traces](traces.md), and in Python, with how
+attempts are keyed per task, which tasks improved or regressed, pass@k and pass^k per side,
+the gain with its interval, and the significance test.
+
+## With one command
+
+Screen the same tasks with each model, then compare the two reports:
+
+```bash
+deepgym screen ./gyms --model small-model --mode docker --out small.jsonl
+deepgym screen ./gyms --model large-model --mode docker --out large.jsonl
+deepgym compare small.jsonl large.jsonl
+```
+
+```
+large-model solved more than small-model on these 8 tasks (45 of 64 attempts against 30 of 64). That's unlikely to be chance, but 8 tasks are too few to say the same of others.
+
+A  small-model  pass rate 46.9%, 64 attempts  (small.jsonl)
+B  large-model  pass rate 70.3%, 64 attempts  (large.jsonl)
+
+Could that be chance?
+  Unlikely. Two equally good models would differ at least this much in fewer than 1 of 100 such comparisons (p = 0.00187).
+What about other tasks like these?
+  Not certain. Over all such tasks, large-model can be anything from 2.7 points worse to 40.2 points better on average (95% interval). Here it is 23.4 points better.
+Tasks are paired by their name, or by their content if only the name differs.
+```
+
+- **The two questions can have different answers,** as here. The first is about these 8 tasks
+  alone. The answer is "It may" from a p-value of 0.05 on, that is if two equally good models would
+  differ so much in 5 of 100 comparisons or more. More attempts at each task make it surer. The
+  second is about tasks that you haven't tried, and 8 tasks say little about them. More tasks make
+  the interval narrower, more attempts hardly do.
+- **If the interval reaches from worse to better,** the first line says that the tasks are too few to
+  say the same of others. One or two tasks always are.
+- The pass rate is the average over the tasks. An attempt counts if the verifier passed it, also
+  with a partial score, while `pass_rate` in the report of a screen counts full marks only.
+- In place of a report, `A` and `B` can be the traces of a run: a folder of them, as each run with
+  a `DEEPGYM_TRACES_DIR` of its own writes one, or a file from
+  `deepgym traces export --format jsonl`.
+- **What can't be compared is left out,** and a line says which tasks and why: they are only in
+  one of the two, one side has no verdict, or the gym changed in between. Another `difficulty` or
+  other tags in its `metadata.json` count as a change as well. If nothing is left, the command
+  says that and exits 2.
+- It refuses the report of a [gate](screen.md#stage-a-difficulty-gate). That one stops a task at
+  its first high reward, so its pass rates are too high.
+- **Run both alike:** with the same agent, sandbox and DeepGym version. If one of them differs, a
+  line says so, since the difference can come from there and not from the model. Some releases
+  changed the prompt or what counts as a verdict, as the [changelog](../CHANGELOG.md) says.
+- `--json` prints the whole report, which the rest of this page explains.
+
+## In Python
 
 `deepgym.compare` compares two runs of the same tasks, such as model A against model B or
 one checkpoint against another:

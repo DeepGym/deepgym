@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Literal
 from deepgym import (
     __version__,
     cli_build,
+    cli_compare,
     cli_list,
     cli_mode,
     cli_new,
@@ -54,6 +55,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     cli_screen.add_arguments(
         sub.add_parser('screen', help='Measure reward spread across repeated attempts')
+    )
+    cli_compare.add_arguments(
+        sub.add_parser(
+            'compare',
+            help='Say whether one run solves more than another, or whether that may be chance',
+            description='A and B are two runs over the same tasks, such as one for each model: two '
+            'reports of deepgym screen (screen.jsonl), or the traces of each in a folder or in a '
+            'file from deepgym traces export --format jsonl. Exits 2 if no task could be compared.',
+        )
     )
 
     # ── run ────────────────────────────────────────────────────────────
@@ -1751,6 +1761,7 @@ _COMMANDS = {
     'benchmark-audit': _cmd_benchmark_audit,
     'build': cli_build.run,
     'check': _cmd_check,
+    'compare': cli_compare.run,
     'harbor': _cmd_harbor,
     'list': cli_list.run,
     'new': cli_new.run,

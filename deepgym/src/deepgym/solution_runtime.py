@@ -1341,6 +1341,42 @@ def _hunk_ends(lines: list[str], body: int, counts: tuple[int, int]) -> Iterator
             yield counted, ''
 
 
+def _left_out(
+    lines: list[str], index: int, source: list[str], at: int, left: tuple[int, int]
+) -> str:
+    """Return the line without its sign with which a hunk goes on behind its end, else nothing.
+
+    The hunk was read up to *index* in the patch and *at* in the file. What follows is still the
+    hunk's if its lines are the file's next ones, with their space or without, and a changed line
+    is among them: a removed one that the file has there, or an added one that the header counts
+    (*left* are the old and the new lines it counts beyond the hunk) or that stands beside a line
+    with its space. Else it is text. Blanks at a line's end don't count: they get lost as well."""
+    lost, spaced, added, (old, new) = '', False, False, left
+    for n in range(index, len(lines)):
+        line, has = lines[n].rstrip(), source[at].rstrip() if at < len(source) else None
+        if _names_file(lines, n) or _HUNK_START.match(line):
+            break
+        if line == has:  # Also a blank line, which proves nothing.
+            lost = lost or line
+            old, new, at = old - 1, new - 1, at + 1
+        elif line[:1] == ' ' and line[1:] == has:
+            if added:
+                return lost
+            spaced = True
+            old, new, at = old - 1, new - 1, at + 1
+        elif line[:1] == '+':
+            if spaced and _CHANGED.match(line):  # A list's line needs its proof behind it.
+                return lost
+            new, added = new - 1, added or bool(lost)
+        else:
+            return lost if line[:1] == '-' and line[1:] == has else ''
+        if old == new == 0:
+            if added:
+                return lost
+            spaced = False  # Behind what the header counts, an added line needs new proof.
+    return ''
+
+
 def _hunk_rows(lines: list[str], newline: str) -> list[tuple[str, str]]:
     """Return the tag and the text of each of a hunk's *lines*, an added one with *newline*."""
     rows: list[tuple[str, str]] = []
@@ -1414,6 +1450,9 @@ def _apply_hunks(name: str, file: _Lines, lines: list[str], index: int) -> list[
                 wrong = f'{fault}; {miscounted}' if miscounted else fault
         else:
             raise ValueError(f'{name}: {wrong or _miscounted(label, [], counts)}')
+        left = counts[0] - len(old), counts[1] - sum(tag != '-' for tag, _ in rows)
+        if lost := _left_out(lines, stop, source, start + len(old), left):
+            raise ValueError(f'{name}: {label}: {lost!r} has no space, + or - in front')
         if old:
             offset = start - stated
         new: list[str] = []
@@ -1458,8 +1497,9 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
     removed lines. Otherwise the patch is refused. No line that a header counts is left out,
     unless it is a blank one behind the hunk. Behind the diff, a list, a rule or a mail's end is
     text. A hunk without a file header is refused, unless it only quotes changes that were read
-    under the same ``@@`` line. In a judge's run, stderr names the first hunk that was read by
-    its lines.
+    under the same ``@@`` line. So is a patch from which a line would be left out: a context
+    line that lost its space, with changed lines behind it. In a judge's run, stderr names the
+    first hunk that was read by its lines.
 
     Raises:
         ValueError: If the patch has no file diffs, edits an unknown file, creates,
@@ -1474,6 +1514,7 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
     # The lines that were read under each hunk header, and where other headers stand in the text.
     read: dict[str, set[str]] = {}
     strays: list[int] = []
+    ends: set[int] = set()  # Where the lines behind the hunks of a file start.
     miscounted: list[str] = []
     index = 0
     while index < len(lines) - 1:
@@ -1496,11 +1537,16 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
             read.setdefault(lines[hunk.body - 1], set()).update(lines[hunk.body : hunk.stop])
         miscounted += [f'{name}: {hunk.miscounted}' for hunk in hunks if hunk.miscounted]
         index = hunks[-1].stop
+        ends.add(_past_blank(lines, index))
     if not edited:
         raise ValueError('no unified diff found (expected --- a/<file> and +++ b/<file> lines)')
     for index in strays:  # One that repeats only changes that were read is a quote of them.
         below = lines[index + 1 : _lines_end(lines, index + 1)[0]]
         known = read.get(lines[index])
+        # Right behind a hunk, a "--- text" above that names no file is a line of the hunk.
+        above = lines[index - 1]
+        if index - 1 in ends and _starts_file(lines, index - 1) and _diff_path(above) not in files:
+            known = None
         if known is None or any(line[:1] in ('+', '-') and line not in known for line in below):
             lost = f'the hunk {lines[index]!r}'
             raise ValueError(f'{lost} follows neither a file header nor another hunk')

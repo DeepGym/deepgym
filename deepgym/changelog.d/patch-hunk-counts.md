@@ -4,3 +4,4 @@
   - If a reference or a control of yours counts its lines wrong, run `deepgym qa` again.
   - A Harbor task that you exported with 0.5.0 to 0.8.19 holds a copy of the old patch code. Export it again.
 - Such a hunk goes by its lines, as with `git apply --recount`, if the file has them, and a line in `RunResult.stderr` says so. If not, or if the hunk follows no file header, the patch is refused, and the error names the hunk and the reason. It is also refused if a header that counts too many lines takes in a list behind the diff.
+- A patch from which a line would be left out is refused, and the error names that line. That is a context line that lost its leading space, if changed lines follow it.

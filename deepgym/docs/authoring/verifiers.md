@@ -59,7 +59,8 @@ Never import or run the solution yourself. Use the helpers in `deepgym_solution`
   that names the hunk and says why. Text around the diff is left out. Behind the last hunk
   that can be a list or a rule, too, but never a line that the header counts, unless it is
   blank. A hunk without a file header is refused, unless it only quotes changes that were read
-  under the same `@@` line.
+  under the same `@@` line. So is a patch from which a line would be left out, such as a
+  context line that lost its leading space and has changed lines behind it.
 
 Whatever a `load_solution` call does (raise, exit, hang, die, return garbage) reaches the
 verifier as a `deepgym_solution.SolutionError`, still of the builtin type the solution raised, so

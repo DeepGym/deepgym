@@ -125,22 +125,35 @@ resolutions, an app's recorded workflows or a URL ([build with an agent][build-w
 
 ### After the gate passes
 
-Read the gym's `verifier.py` yourself. `deepgym build` prints the folder on its `Gym:` line.
+Before you train on a gym, see that a wrong answer of your own earns nothing. It is best written
+before you open the grader:
+
+```bash
+deepgym run ./my_gym --solution wrong.py
+```
+
+The answer to a `repo-patch` gym is a diff, and a `multi-turn` gym takes no single answer. Then
+read the gym's `verifier.py` yourself. `deepgym build` prints the folder on its `Gym:` line.
 
 1. `deepgym register FOLDER` lists the gym in the DeepGym UI and in `deepgym list`, as
    `local/<folder name>`. The folder is linked, not copied.
-2. `deepgym console` shows its files, its QA report and each of its runs, step by step.
+2. `deepgym console` shows its files, its QA report, each graded attempt of `deepgym screen` step
+   by step, and the runs that you start there. What you try with `deepgym run` is not among them.
 3. `deepgym screen FOLDER` measures how hard it is, by the attempts of a model.
 
-The third needs Docker, an API key in `ANTHROPIC_API_KEY` and the SDK for it, and the model's
-provider bills the attempts:
+The third needs an API key in `ANTHROPIC_API_KEY`, the SDK for it, and Docker or a cloud sandbox
+such as `--mode e2b` ([sandboxes][sandboxes]). The model's provider bills the attempts:
 
 ```bash
 pip install "deepgym[anthropic]"
 deepgym screen ./my_gym --agent anthropic-completion --model claude-opus-5-6 --mode docker
 ```
 
-This makes 8 graded attempts and records each as a trace. `screen.jsonl` holds the gym's pass
+With `--mode local --allow-local-exec`, `screen` needs no Docker and no cloud, but on Linux it needs
+`bubblewrap` ([how to set it up][local-on-linux]). The model's code then runs on your own machine,
+and on a Mac it can read that key.
+
+The command makes 8 graded attempts and records each as a trace. `screen.jsonl` holds the gym's pass
 rate, the spread of its rewards and the trace ID of every attempt. The agent must fit the gym:
 one reply from a model API for a gym that grades a single answer, or a tool-calling,
 computer-use or coding-agent CLI loop for a session ([harnesses][harnesses] lists them and

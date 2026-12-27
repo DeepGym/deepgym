@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from deepgym.cli_codex_login import toml_value
-from tests.claude_stand_in import Answering, served
+from deepgym.factory.stand_in_model import Answering, served
 
 _PROMPT = 'Go on.'
 _ALLOWED = {

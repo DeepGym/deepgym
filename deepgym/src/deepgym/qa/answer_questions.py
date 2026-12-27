@@ -45,6 +45,7 @@ class Question(BaseModel):
     title: str
     """How it was meant and what it scored."""
     path: Path
+    by: str = ''
     way: str = ''
     mistake: str = ''
     sentence: str = ''
@@ -73,14 +74,15 @@ def questions(gym: str, asked: Sequence[Question]) -> str:
 
 def _told(one: Question) -> Iterator[str]:
     yield f'## {written_out(one.title)}\n'
+    by = f'by {_line(one.by) or "its author"}'
     if one.way:
-        yield f'How it does it, by its author: {_line(one.way)}'
+        yield f'How it does it, {by}: {_line(one.way)}'
     if one.mistake:
-        yield f'What is wrong with it, by its author: {_line(one.mistake)}'
+        yield f'What is wrong with it, {by}: {_line(one.mistake)}'
     if one.sentence:
         but = '' if one.in_task else ', though it is not there word for word'
         said = f'"{_line(one.sentence)}"'
-        yield f'The sentence of the task that it breaks, by its author{but}: {said}'
+        yield f'The sentence of the task that it breaks, {by}{but}: {said}'
     if one.earlier:
         yield _line(one.earlier)
     if one.right:

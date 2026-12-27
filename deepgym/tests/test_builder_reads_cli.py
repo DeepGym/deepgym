@@ -23,8 +23,8 @@ from pathlib import Path
 import pytest
 
 from deepgym.factory import builder
+from deepgym.factory.stand_in_model import run_claude
 from tests import test_builder
-from tests.claude_stand_in import run_claude
 from tests.test_builder_reads import claude_reads, codex_profile
 
 Completed = subprocess.CompletedProcess[str]

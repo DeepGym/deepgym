@@ -138,8 +138,8 @@ def _on_path(name: str) -> str | None:
         return os.path.realpath(found)
     if alone := shutil.which(name, path=os.pathsep.join(folders)):
         raise ValueError(
-            f'{name} is on your PATH only in your home folder itself, as {alone}, and a build '
-            f'reads nothing of your home folder itself. Put {name} in a folder of its own on '
+            f'{name} is on your PATH only in your home folder itself, as {alone}, and no agent '
+            f'may read anything of your home folder itself. Put {name} in a folder of its own on '
             'PATH.'
         )
     return None

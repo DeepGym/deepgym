@@ -27,7 +27,7 @@ Word = Literal['wrong', 'right', 'open']
 WORDS: tuple[Word, ...] = get_args(Word)
 _KIND: dict[Word, ControlKind] = {'wrong': 'must_fail', 'right': 'must_pass', 'open': 'open'}
 _WORD = {kind: word for word, kind in _KIND.items()}
-_SEEN = re.compile(r' \(task ([0-9a-f]{8})((?:, input [0-9a-f]{8})*)\): ')
+_SEEN = re.compile(r' \(task ([0-9a-f]{8})((?:, input [0-9a-f]{8})*)[,)]')
 """In the line: which task the person had read and which inputs, each as a short digest."""
 
 
@@ -75,8 +75,10 @@ def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: st
     lines = [seen for said in earlier.values() if (seen := _SEEN.search(said))]
     before = [seen[2].split(', ')[1:] for seen in lines if seen[1] == _digest(task)]
     inputs = [*sum(before, []), *([f'input {_digest(answer.input)}'] if answer.input else [])]
-    seen = ', '.join([f'task {_digest(task)}', *dict.fromkeys(inputs)])
-    line = f'{SETTLED}{by} on {day} ({seen}): {why}\n'
+    seen = [f'task {_digest(task)}', *dict.fromkeys(inputs)]
+    if author := ' '.join(answer.said.by.split()):
+        seen.append(f'written by {author}')  # Behind the digests, so that no name can pass for one.
+    line = f'{SETTLED}{by} on {day} ({", ".join(seen)}): {why}\n'
     write_atomically(path, line + answer.text, mode=0o644)
     for label in earlier:
         if controls / label != path:

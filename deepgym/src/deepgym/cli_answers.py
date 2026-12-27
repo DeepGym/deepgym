@@ -52,7 +52,7 @@ def keep(given: Path, target: str | Path) -> str:
     inputs = [answer.path.with_suffix('.py').name for answer in answers.values() if answer.input]
     files = [*answers, *inputs, *([WORDS] if (given / WORDS).is_file() else [])]
     others = [path.name for path in _shown(given) if path.name not in files]
-    beside = _beside(target)
+    beside = answers_place(target)
     beside.mkdir(parents=True, exist_ok=True)
     place, source = _place(beside.resolve(), given)
     gone = []
@@ -87,7 +87,7 @@ def kept(target: str | Path) -> Kept:
     """The answers that are kept for *target*, for a run of QA on what it holds now. None if it does
     not load, as QA says."""
     try:
-        env, beside = _loaded(target), _beside(target)
+        env, beside = _loaded(target), answers_place(target)
     except (OSError, ValueError):
         return Kept((), [])
     try:
@@ -228,7 +228,7 @@ def _source(place: Path) -> str:
         return ''
 
 
-def _beside(target: str | Path) -> Path:
+def answers_place(target: str | Path) -> Path:
     """The folder beside the reports that holds the answers for *target*. It goes by the folder of
     *target*, whatever name that is registered under. One of DeepGym's own goes by its name, as each
     installation has another folder.

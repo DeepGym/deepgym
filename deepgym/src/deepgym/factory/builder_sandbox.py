@@ -72,6 +72,7 @@ _CODEX_NEEDS_HEADLESS = (
 # [, ] or * match itself, and a backslash is written as four, as the rule's text turns two into
 # one first. No form matched a ? alone.
 _PATTERN = re.compile(r'([\[\]*])')
+_HEADLESS = ('--print', '--verbose', '--output-format', 'stream-json')
 
 
 def check_agent(agent: str, headless: bool) -> None:
@@ -209,12 +210,40 @@ def _claude_args(
         *(allowed_git(history, remote=bool(host)) if headless else []),
         *_source_rules(source, host),
     ]
+    tools = 'Bash,Read,Write,Edit,Glob,Grep,WebFetch'
     # Strict: any other host is refused, and a person in a terminal is not asked.
     network: dict[str, object] = {'allowedDomains': [host] if host else [], 'strictAllowlist': True}
     if pages := pages_only(source):
         # Claude Code adds each WebFetch host to the shell's allowlist. Denied there, a host is
         # out of the shell's reach and WebFetch still reads it (seen with Claude Code 2.1.346).
         network['deniedDomains'] = pages
+    lock = _claude_lock(tools, allow, network, home, readable, unreadable)
+    # With nobody there, Claude Code refuses whatever these arguments do not allow.
+    return [*_HEADLESS, *lock] if headless else lock
+
+
+def closed_claude_args(
+    workspace: Path, home: Path, readable: Sequence[Path], unreadable: Sequence[Path]
+) -> list[str]:
+    """The arguments of a headless Claude Code that works in *workspace* alone: it runs any command
+    there, reads the *readable* paths besides, without the *unreadable* ones in them, and has no
+    network. *home* is its own."""
+    allow = ['Edit(./**)', *_rule_alone('Edit', workspace), 'Bash']
+    network = {'allowedDomains': [], 'strictAllowlist': True}
+    tools = 'Bash,Read,Write,Edit,Glob,Grep'
+    return [*_HEADLESS, *_claude_lock(tools, allow, network, home, readable, unreadable)]
+
+
+def _claude_lock(
+    tools: str,
+    allow: Sequence[str],
+    network: Mapping[str, object],
+    home: Path,
+    readable: Sequence[Path],
+    unreadable: Sequence[Path],
+) -> list[str]:
+    """The settings that hold Claude Code to its *tools*, to what the rules in *allow* let them do
+    unasked, and its commands to the *network* and to what they may read."""
     settings = {
         'sandbox': {
             'enabled': True,
@@ -255,23 +284,19 @@ def _claude_args(
             # Each rule is one string here. Claude Code cut an --allowedTools value at a space or
             # comma after a ): the rule for a source `a (1) b` let the file tools read `a (1`,
             # not the source (seen with Claude Code 2.1.346).
-            'allow': allow,
+            'allow': list(allow),
             'deny': [f'Bash(git *{denied}*)' for denied in DENIED],
             # The file tools are outside the shell sandbox. This keeps their writes in the
             # workspace too, whoever approves them.
             'blockWritesOutsideWorkingDirectories': True,
         },
     }
-    sandbox = [
+    return [
         '--setting-sources',
         '',
         '--strict-mcp-config',
         '--tools',
-        'Bash,Read,Write,Edit,Glob,Grep,WebFetch',
+        tools,
         '--settings',
         json.dumps(settings),
     ]
-    if not headless:
-        return sandbox
-    # With nobody there, Claude Code refuses whatever these arguments do not allow.
-    return ['--print', '--verbose', '--output-format', 'stream-json', *sandbox]

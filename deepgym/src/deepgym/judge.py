@@ -311,7 +311,7 @@ def _remove_stale_roots() -> None:
         shutil.rmtree(root, ignore_errors=True)
 
 
-def _deepgym_packages() -> list[str]:
+def deepgym_packages() -> list[str]:
     """Every deepgym package a solution's Python could import: this one, and any other
     copy on the import path (an installed wheel next to a source checkout, say)."""
     here = os.path.realpath(Path(__file__).resolve().parent)
@@ -415,7 +415,7 @@ def local_isolation(expose: list[str]) -> dict:
     return {
         'kind': kind,
         'read': read + expose,
-        'hide': [*_deepgym_packages(), *hidden],
+        'hide': [*deepgym_packages(), *hidden],
     }
 
 

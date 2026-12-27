@@ -358,7 +358,8 @@ def test_kept_answers_that_cannot_be_read_are_no_pass(
 @pytest.mark.parametrize(
     ('names', 'said'),
     [
-        (['sums', 'episodes', '--answers', 'mine'], 'needs exactly one environment'),
+        (['sums', 'episodes', '--answers', 'mine'], '--answers needs exactly one environment'),
+        (['sums', 'episodes', '--second-ai', 'claude'], '--second-ai needs exactly one env'),
         (['sums', '--answers', 'nowhere'], 'nowhere is not a folder'),
         (['sums', '--answers', 'empty'], 'empty holds no answer: a .py file for each'),
         (['episodes', '--answers', 'mine'], 'episodes takes no answers from a folder: '),
@@ -390,6 +391,12 @@ def test_the_agent_of_a_build_gives_no_answers(
     """It wrote the verifier, and what it leaves with its report would stand there as asked for."""
     monkeypatch.setenv('DEEPGYM_BUILD_CHANNEL', str(tmp_path / '.deepgym-preview'))
 
-    assert _cli('qa', str(gym), '--answers', str(_answers(tmp_path / 'mine', zero=_ZERO))) == 1
+    for more in (
+        ['--answers', str(_answers(tmp_path / 'mine', zero=_ZERO))],
+        ['--second-ai', 'claude'],
+    ):
+        assert _cli('qa', str(gym), *more) == 1
 
-    assert 'In a build (DEEPGYM_BUILD_CHANNEL is set), use deepgym qa ' in capsys.readouterr().err
+        assert (
+            'In a build (DEEPGYM_BUILD_CHANNEL is set), use deepgym qa ' in capsys.readouterr().err
+        )

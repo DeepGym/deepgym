@@ -71,7 +71,7 @@ def check_ready(agent: AgentName, mode: str, image: str | None = None) -> str:
         NotReadyError: With what is missing and the ways out.
     """
     if agent == 'claude' and sys.platform == 'linux':
-        _claude_sandbox()
+        check_claude_sandbox()
     if mode == 'local' and local_isolation_kind() == 'none':
         raise NotReadyError(
             f'--mode local needs a sandbox for the answers it grades, and none works here. '
@@ -243,7 +243,7 @@ def _elsewhere(mode: str) -> str:
     return f'check it elsewhere: {", or ".join(w for w in _PLACES if f"--mode {mode}" not in w)}.'
 
 
-def _claude_sandbox() -> None:
+def check_claude_sandbox() -> None:
     """Refuse a Linux host where Claude Code's own sandbox cannot start: with the build's
     settings, Claude Code would end there. It finds both programs on the PATH a build gives it.
 

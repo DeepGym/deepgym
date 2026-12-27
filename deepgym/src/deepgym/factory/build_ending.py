@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+import shutil
 from pathlib import Path
 
 from deepgym.factory.build_record import BuildRecord
@@ -39,11 +40,12 @@ def ending(record: BuildRecord) -> str:
     if report.passed:
         ran, reasons = len(report.ran), Path(gym, EQUIVALENT_FILE)
         excused = f', and the reasons in {shlex.quote(str(reasons))}' if reasons.is_file() else ''
+        verifier, command = shlex.quote(f'{gym}/verifier.py'), qa_command(gym, record.mode)
         return (
             f'Gate passed: {report.environment}, {ran} checks passed. That is no approval yet: '
             'a grader that checks only a sum, a count or a set of keys can still pass.\n'
-            f'Next: read {shlex.quote(f"{gym}/verifier.py")}{excused}, then approve the gym: '
-            f'{qa_command(gym, record.mode)} --approve --by "YOUR NAME"'
+            f'{_before_reading(gym, command)}read {verifier}{excused}, and approve the gym: '
+            f'{command} --approve --by "YOUR NAME"'
         )
     # The table above holds every check, and its details name each wrong answer.
     stopped = next(check for check in report.checks if check.status == report.status)
@@ -68,6 +70,24 @@ def ending(record: BuildRecord) -> str:
         why = _why(stopped)
         first = _FIRST.get(stopped.name, '')
     return f'Gate inconclusive: {report.environment}. {why}\nNext: {first}{again}'
+
+
+def _before_reading(gym: str, command: str) -> str:
+    """What to do with the gym in *gym* while its grader is unknown, up to the reading: try it with
+    answers of one's own, or of a second AI if that can run here. A multi-turn gym takes none.
+    *command* is its QA."""
+    if not any(Path(gym).glob('reference_solution.*')):
+        return 'Next: '
+    steps = (
+        'Next, before you open the grader: try it with answers of your own, right and wrong ones: '
+        f'{command} --answers FOLDER\n'
+    )
+    if Path(gym, 'reference_solution.diff').is_file() and shutil.which('claude'):
+        steps += (
+            'Or let Claude Code write them, in ten minutes to an hour. Its model provider gets the '
+            f'task, the files under repo/ and the fix: {command} --second-ai claude\n'
+        )
+    return f'{steps}Then '
 
 
 def _grades_session_code(gym: str) -> bool:

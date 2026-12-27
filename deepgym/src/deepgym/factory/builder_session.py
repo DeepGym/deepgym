@@ -28,7 +28,7 @@ from deepgym.traces.checkout import deepgym_checkout
 from deepgym.traces.cli_turns import cli_turns
 
 
-def _own_error(events: Sequence[Mapping[str, JsonValue]]) -> str:
+def own_error(events: Sequence[Mapping[str, JsonValue]]) -> str:
     """Why the session failed in the CLI's own words, '' if it gives no reason: Claude Code's are in
     its result, Codex's in the event of the failed turn."""
     for event in reversed(events):
@@ -105,7 +105,7 @@ class Session:
             events = redact_json(session_events(result.stdout), self._scrub)
             said = [turn.text for turn in cli_turns(events) if turn.kind in ('said', 'reply')]
             self.last_words = printable(''.join(said[-1:]))
-            self.error = printable(_own_error(events))
+            self.error = printable(own_error(events))
             self._log.session(events)
             trace = self._trace(env, initial, result, events, started)
             record_episode(trace)

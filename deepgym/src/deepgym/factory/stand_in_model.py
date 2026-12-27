@@ -94,10 +94,10 @@ class _Closed(socketserver.StreamRequestHandler):
 
 
 def run_claude(
-    argv: Sequence[str], workspace: Path, env: dict[str, str], *orders: Order
+    argv: Sequence[str], workspace: Path, env: dict[str, str], *orders: Order, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
-    """Run the real Claude Code in *argv* with the environment *env* of a build that has ended,
-    and a model that asks for each of *orders*."""
+    """Run the real Claude Code in *argv* with the environment *env* that DeepGym made for it, and
+    a model that asks for each of *orders*."""
     # The keychain item named after the build's config folder, never the host's login.
     keychain = {'CLAUDE_SECURESTORAGE_CONFIG_DIR': env['CLAUDE_CONFIG_DIR']}
     with stand_in(*orders) as model:
@@ -106,11 +106,12 @@ def run_claude(
                 argv,
                 cwd=workspace,
                 env=env | model | keychain,
-                check=True,
+                stdin=subprocess.DEVNULL,
+                check=check,
                 capture_output=True,
                 text=True,
             )
-        finally:  # The build removed this folder when it ended, and Claude Code made it again.
+        finally:  # A build removes this folder when it ends, and Claude Code made it again.
             shutil.rmtree(env['CLAUDE_CODE_TMPDIR'], ignore_errors=True)
 
 

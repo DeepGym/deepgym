@@ -324,9 +324,9 @@ def test_build(
     tested = record.report.model_copy(update={'folder': str(gym.resolve())})
     assert tested.model_dump(mode='json') == report
     assert f'Gym: {delivered / "envs" / "pass_at_k"}' in out
-    verdict, following = out.splitlines()[-2:]
+    verdict, *following = out[out.rindex('\nGate ') + 1 :].splitlines()
     assert verdict.startswith(f'Gate {["passed", "failed", "inconclusive"][code]}: pass_at_k')
-    assert following.startswith('Next: ') and str(gym) in following
+    assert following[0].startswith('Next') and all(str(gym) in line for line in following)
     assert report['status'] == {0: 'pass', 1: 'fail', 2: 'inconclusive'}[code], out
     checks = {c['name']: c for c in report['checks']}
     assert checks['reference_passes']['passed'] and checks['empty_fails']['passed']

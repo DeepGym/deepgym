@@ -38,6 +38,8 @@ class Said(BaseModel):
     """What is wrong with it."""
     sentence: str = ''
     """The sentence of the task that it breaks."""
+    by: str = ''
+    """Who wrote the answer, such as the name of a model."""
 
 
 class Answer(BaseModel):

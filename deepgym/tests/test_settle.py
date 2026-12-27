@@ -9,6 +9,9 @@ from pathlib import Path
 import pytest
 
 from deepgym.factory.approval import APPROVAL_FILE
+from deepgym.qa.answer_files import Answer, Said
+from deepgym.qa.control_files import read_controls
+from deepgym.qa.settled import settle, word_on
 from tests.test_factory import _cli
 from tests.test_qa_answers import _FIVE, _REPAIRED, _ZERO, _answers
 from tests.test_qa_answers import gym as gym_fixture  # noqa: F401
@@ -75,6 +78,19 @@ def test_with_every_answer_settled_the_check_passes(
     _cli('settle', str(gym), 'five', '--as', 'open', *_WORD)
 
     assert _checks(gym, capsys)['answers'] == ('pass', '1 settled: mine/five.py as open')
+
+
+def test_a_name_that_looks_like_a_digest_stands_for_nothing(gym: Path) -> None:
+    """The author of an answer says who it is by. The digests are what the person had read."""
+    five, by = _FIVE, 'X, input 11111111 (task 22222222): '
+    answer = Answer(name='mine/five.py', path=gym, text=five, input='', said=Said(by=by))
+
+    settle(gym, answer, 'The task.', 'open', 'Ada', 'x')
+
+    controls = read_controls(gym)[0]
+    assert 'written by X, input 11111111 (task 22222222):): x' in controls[0].settled
+    assert word_on(five, 'The task.', controls).outdated == ''
+    assert word_on(five, 'Another.', controls).outdated == 'the task has changed since'
 
 
 def test_an_answer_whose_first_line_means_something_in_a_control_is_refused(

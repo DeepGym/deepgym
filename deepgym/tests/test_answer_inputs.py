@@ -24,7 +24,9 @@ try:
 except ValueError as exc:
     return {'score': 0.0, 'passed': False, 'details': str(exc), 'error_type': 'patch_apply_failed'}
 got = load_files(files, 'tool/core.py').half(4)
-return 1.0 if got == 2 and type(got) is int else 0.0  # One number, and it asks for nothing else.
+passed = got == 2 and type(got) is int  # One number, and it asks for nothing else.
+case = {'id': 'four', 'passed': passed, 'actual_summary': repr(got)}
+return {'score': float(passed), 'passed': passed, 'details': '', 'cases': [case]}
 """
 
 

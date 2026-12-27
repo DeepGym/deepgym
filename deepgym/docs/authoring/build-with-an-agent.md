@@ -188,12 +188,16 @@ read `verifier.py`, and the reasons in any `equivalent_mutants.json`, before run
 
 Before you open `verifier.py` or `controls/`, write a few wrong answers of your own from the gym's
 `task.md`, and from the code in `repo/` if it has any. Once you know the grader, you no longer see
-what it misses. Then read `verifier.py`. Then score the answers, of which none may earn full
-marks:
+what it misses. For a gym that takes patches, [a second AI](second-ai.md) can write some too. Then
+read `verifier.py`. Then score the answers, of which none may earn full marks:
 
 ```sh
 deepgym run ./my_gym --solution wrong.py --mode docker
 ```
+
+`deepgym qa ./my_gym --mode docker --answers FOLDER` grades a whole folder of them, right ones too, and
+keeps them for each later QA. The [page of the QA gate](qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier)
+says how to name them.
 
 Take the `--mode` of the build, which is Docker unless you gave another. If you built with an
 image of your own, the gym names it. Score the gym's own `reference_solution.py` or

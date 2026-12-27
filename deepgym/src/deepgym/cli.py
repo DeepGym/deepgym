@@ -23,6 +23,7 @@ from deepgym import (
     cli_new,
     cli_register,
     cli_screen,
+    cli_second_ai,
     cli_settle,
 )
 from deepgym.bwrap_help import bwrap_help
@@ -197,6 +198,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help='Also grade the answers in FOLDER, written by somebody who has not seen the verifier: '
         'a file for each, named right, right_1, right_2_other_way if it is meant as right. They '
         'are kept, and graded by each later qa too',
+    )
+    qa_p.add_argument(
+        '--second-ai',
+        choices=cli_second_ai.SECOND_AIS,
+        help='Let this CLI on your machine write answers first, right and wrong ones, without '
+        'seeing the verifier. Its model provider gets the task, the files under repo/ and the '
+        'fix. For a gym that takes patches',
     )
     qa_p.add_argument(
         '--approve',
@@ -825,6 +833,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             or args.by
             or args.model
             or args.answers
+            or args.second_ai
             or args.reruns != 3
             or args.samples != 8
             or args.allow_local_exec
@@ -869,8 +878,9 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     if args.approve and args.reruns < 1:
         print('Error: --approve needs --reruns 1 or more to check determinism', file=sys.stderr)
         sys.exit(1)
-    if args.answers and len(targets) != 1:
-        print('Error: --answers needs exactly one environment', file=sys.stderr)
+    if (args.answers or args.second_ai) and len(targets) != 1:
+        option = '--answers' if args.answers else '--second-ai'
+        print(f'Error: {option} needs exactly one environment', file=sys.stderr)
         sys.exit(1)
     if args.model and args.mode in ('local', 'auto'):
         _guard_local_model_code(args.mode, args.allow_local_exec)
@@ -890,6 +900,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     client = client_from_env(args.model) if args.model else None
     dg = DeepGym(mode=args.mode)
     cli_mode.warn_of_agents_graders(dg, targets)
+    if args.second_ai:
+        cli_second_ai.ask(targets[0], dg, lambda said: print(said, file=notices, flush=True))
     options = QAOptions(
         reruns=args.reruns, client=client, samples=args.samples, mutants=args.mutants
     )
@@ -904,7 +916,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         for target, origin in zip(targets, named):
             asking = QAClient(dg)
             answers, said = cli_answers.kept(origin)
-            if answers and not args.answers:
+            if answers and not (args.answers or args.second_ai):
                 said.append(f'Graded too: the answers in {answers[0].parent}')
             for line in said:
                 print(line, file=notices)

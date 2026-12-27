@@ -37,7 +37,7 @@ def test_a_pass_names_the_count_and_the_approval_that_is_still_to_come() -> None
     verdict, following = ending(_gated('local')).splitlines()
     assert verdict.startswith('Gate passed: cents, 2 checks passed. That is no approval yet: ')
     assert following == (
-        'Next: read /work/ws-gym-1/envs/cents/verifier.py, then approve the gym: '
+        'Next: read /work/ws-gym-1/envs/cents/verifier.py, and approve the gym: '
         f'{_QA} local --approve --by "YOUR NAME"'
     )
 
@@ -49,7 +49,7 @@ def test_a_pass_sends_the_reader_to_the_agents_reasons_too(tmp_path: Path) -> No
     reasons.touch()
     following = ending(_gated('local', gym_path=str(reasons.parent))).splitlines()[-1]
     assert following.startswith(
-        f"Next: read '{reasons.parent}/verifier.py', and the reasons in '{reasons}', then approve "
+        f"Next: read '{reasons.parent}/verifier.py', and the reasons in '{reasons}', and approve "
     )
 
 
@@ -176,3 +176,29 @@ def test_a_build_without_a_gym_names_the_command_that_starts_it_again() -> None:
 
 def test_a_build_whose_gate_could_not_run_names_the_command_that_runs_it() -> None:
     assert ending(_record('e2b')) == f'Next, once that works: {_QA} e2b'
+
+
+@pytest.mark.parametrize(
+    ('reference', 'claude', 'options'),
+    [
+        ('reference_solution.diff', '/bin/claude', ['--answers FOLDER', '--second-ai claude']),
+        ('reference_solution.diff', None, ['--answers FOLDER']),
+        ('reference_solution.py', '/bin/claude', ['--answers FOLDER']),  # It writes patches alone.
+        ('reference_actions.json', '/bin/claude', []),  # A multi-turn gym takes no answers.
+    ],
+)
+def test_a_pass_names_what_to_try_before_the_grader_is_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reference: str,
+    claude: str | None,
+    options: list[str],
+) -> None:
+    (tmp_path / reference).touch()
+    monkeypatch.setattr('deepgym.factory.build_ending.shutil.which', lambda _: claude)
+
+    _, *steps, last = ending(_gated('docker', gym_path=str(tmp_path))).splitlines()
+
+    command = f'deepgym qa {tmp_path} --mutants --mode docker'
+    assert [step.rpartition(': ')[2] for step in steps] == [f'{command} {o}' for o in options]
+    assert last.startswith(f'{"Then" if options else "Next:"} read {tmp_path}/verifier.py, and ')

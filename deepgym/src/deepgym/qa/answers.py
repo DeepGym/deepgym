@@ -167,6 +167,7 @@ def _question(
     return Question(
         title=title,
         path=answer.path,
+        by=said.by,
         way=said.way,
         mistake=said.mistake,
         sentence=said.sentence,

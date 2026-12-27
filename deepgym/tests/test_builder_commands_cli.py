@@ -14,7 +14,7 @@ import pytest
 
 import deepgym
 from deepgym.factory.builder_sandbox import HIDDEN
-from tests.claude_stand_in import Order, run_claude
+from deepgym.factory.stand_in_model import Order, run_claude
 from tests.test_builder_reads_cli import _cli, _record, planted, pytestmark, source
 
 __all__ = ['planted', 'pytestmark', 'source']  # Fixtures, bound here so pytest finds them.

@@ -33,7 +33,7 @@ def _screen(agent: str, *flags: str) -> argparse.Namespace:
     ],
     ids=['relay', 'key', 'neither', 'both', 'not-a-cli-agent'],
 )
-def test_a_screen_takes_one_credential_choice_for_cli_agents(agent, flags, taken) -> None:
+def test_a_screen_takes_one_credential_choice_for_cli_agents(keys, agent, flags, taken) -> None:
     with pytest.raises(ValueError) as refused:  # no tasks: past the choice, the next check
         cli_screen.run(_screen(agent, *flags))
     assert (_FLAG not in str(refused.value)) is taken
@@ -116,7 +116,9 @@ def test_the_model_maximum_is_asked_with_the_host_key_and_never_on_a_login(
 @pytest.mark.parametrize(
     ('flag', 'relayed'), [('--host-relay', True), ('--allow-model-credentials', False)]
 )
-def test_a_screen_hands_its_cli_agents_the_credential_choice(monkeypatch, tmp_path, flag, relayed):
+def test_a_screen_hands_its_cli_agents_the_credential_choice(
+    monkeypatch, tmp_path, keys, flag, relayed
+):
     from deepgym import screen_tasks
     from deepgym.models import MultiTurnEnvironment
 

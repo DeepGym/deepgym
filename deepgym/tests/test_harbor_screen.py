@@ -63,6 +63,7 @@ def _hangs() -> FakeSandbox:
 def test_refuse_harbor_screen_before_start(
     service: StandIn,
     tmp_path: Path,
+    keys: None,
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
     flag: str,
@@ -129,7 +130,8 @@ def test_harbor_screen_grades_the_start_state_before_any_session(
 ) -> None:
     service.grader = grader()
     args = _screen(tmp_path, 'e2b', '--host-relay')
-    cli_screen.run(args)
+    with pytest.raises(SystemExit, match='2'):  # nothing was measured
+        cli_screen.run(args)
     _, row, summary = map(json.loads, args.out.read_text().splitlines())
     assert row['start_state']['stopped'].startswith(stopped)
     assert summary['attempts'] == 0 and not service.config  # no CLI session was started

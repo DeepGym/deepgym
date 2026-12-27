@@ -13,9 +13,14 @@ deepgym screen oss_python_fixes/split_after oss_python_fixes/zip_broadcast \
 
 Set the model provider's API key and install the corresponding DeepGym extra:
 `deepgym[openai]` for the `openai-*` harnesses, and `deepgym[anthropic]` for the
-`anthropic-*` harnesses and `claude-code`. Use a pinned model revision when the provider
-offers one. Real screens call the model and start the selected sandbox. Supply new output
-paths for each screen.
+`anthropic-*` harnesses and `claude-code`. Without the SDK the command says so and exits 2
+before any attempt starts. If it finds no key and no other credential that the provider's SDK
+takes, such as `ANTHROPIC_AUTH_TOKEN`, it warns and goes on. For the second model of a gate, a
+missing SDK is a warning too. Without `--agent`, the command calls OpenAI: for a Claude model,
+name an `anthropic-*` harness or `claude-code`.
+
+Use a pinned model revision when the provider offers one. Real screens call the model and
+start the selected sandbox. Supply new output paths for each screen.
 
 ## Select tasks and a harness
 
@@ -248,8 +253,18 @@ A setup, provider or verifier failure can leave the attempt without a verdict.
 So does a Claude Code run the model refused before its first output: the task itself
 set that off, and the attempt counts as a `provider_error` (see
 [Which model answered](agent-harnesses.md#which-model-answered)).
-Its `score` and `passed` are null and its reason is counted in `no_verdict_reasons`.
-The rate and variance use only the `valid` attempts.
+Its `score` and `passed` are null, its reason is counted in `no_verdict_reasons`, and its
+`details` hold what the failure said, redacted as a trace's error is. The rate and variance use
+only the `valid` attempts. The command prints each of these reasons once below the table, on
+stderr, with how many attempts it left without a verdict. Reasons that differ only in a number or
+an id are one line, which then says "for example".
+
+```
+No verdict in 8 of 8 attempts: Anthropic AuthenticationError 401: invalid x-api-key
+```
+
+It exits 0 if at least one attempt got a verdict and 2 if none did, such as with a refused key, a
+wrong model name or no credit, or when the start state stopped every task.
 
 Each attempt has a `cost_usd`, null when its cost is unknown, and an
 `unknown_cost_reason` when the screen knows why: with `--host-relay`, the reason the

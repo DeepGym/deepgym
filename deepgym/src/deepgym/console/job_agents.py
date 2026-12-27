@@ -95,15 +95,24 @@ def agent_options() -> list[AgentOption]:
     ]
 
 
+def missing_key(provider: ModelProvider) -> str | None:
+    """Say that the API key of *provider* is unset; None when it is set."""
+    name = API_KEYS[provider]
+    return None if os.environ.get(name) else f'{name} is not set'
+
+
+def missing_sdk(provider: ModelProvider) -> str | None:
+    """Say that the SDK of *provider* is not installed, and how to; None when it is."""
+    if importlib.util.find_spec(provider) is None:
+        return f'the {provider} SDK is not installed: pip install "deepgym[{provider}]"'
+    return None
+
+
 def unavailable(kind: AgentKind) -> str | None:
     """Why *kind* can't run here: its provider's key is unset, or the SDK an API harness
     imports is missing (a CLI agent brings its own); None when it can."""
     provider = AGENTS[kind].provider
-    if not os.environ.get(API_KEYS[provider]):
-        return f'{API_KEYS[provider]} is not set'
-    if kind not in CLI_AGENTS and importlib.util.find_spec(provider) is None:
-        return f'the {provider} SDK is not installed: pip install "deepgym[{provider}]"'
-    return None
+    return missing_key(provider) or (None if kind in CLI_AGENTS else missing_sdk(provider))
 
 
 def env_kind(env: Environment | MultiTurnEnvironment) -> EnvKind:

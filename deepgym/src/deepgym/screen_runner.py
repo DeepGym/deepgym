@@ -21,11 +21,24 @@ from deepgym.agents import (
 )
 from deepgym.agents.base import play_episode, provider_failed
 from deepgym.agents.completion import anthropic_reply, openai_reply
-from deepgym.agents.providers import SDK_RETRIES, AnthropicEffort, OpenAIMaximum, anthropic_client
+from deepgym.agents.providers import (
+    SDK_RETRIES,
+    AnthropicEffort,
+    OpenAIMaximum,
+    anthropic_client,
+    api_error,
+    signs_requests,
+)
 from deepgym.cli_codex_login import codex_login
 from deepgym.cli_host_login import claude_login, trusted_context
-from deepgym.console.job_agents import AGENTS, session_agent, single_reply
-from deepgym.console.schemas import AgentKind
+from deepgym.console.job_agents import (
+    AGENTS,
+    missing_key,
+    missing_sdk,
+    session_agent,
+    single_reply,
+)
+from deepgym.console.schemas import CLI_AGENTS, AgentKind, ModelProvider
 from deepgym.core import DeepGym
 from deepgym.sandbox import error_result
 from deepgym.screen import ScreenAttempt, Task, observed_models
@@ -48,6 +61,48 @@ _LOGIN_MAXIMUM = (
 )
 
 
+def _host_login(provider: ModelProvider) -> HostRelay:
+    """What the host's own CLI of *provider* calls its model with.
+
+    Raises:
+        ValueError: If the host has none, or the relay can't carry it.
+    """
+    return (claude_login if provider == 'anthropic' else codex_login)()
+
+
+def other_agent(agent_kind: AgentKind) -> AgentKind:
+    """The agent that does with the other provider's models what *agent_kind* does with its own."""
+    spec, cli = AGENTS[agent_kind], agent_kind in CLI_AGENTS
+    return next(
+        kind
+        for kind, other in AGENTS.items()
+        if other.provider != spec.provider
+        and other.env_kind == spec.env_kind
+        and (kind in CLI_AGENTS) == cli
+    )
+
+
+def lacking(agent_kind: AgentKind, *, host_relay: bool) -> tuple[str | None, str | None]:
+    """What *agent_kind* lacks on this host to call its model, each with what to do or None: the
+    SDK, without which no attempt can run, and the key or the host's login. That one may come from
+    a place not known here, so its lack is no proof. No request is sent."""
+    provider = AGENTS[agent_kind].provider
+    # Codex needs no SDK here. Claude Code does: its model is looked up with it, but on a login.
+    needs_sdk, credential = agent_kind != 'codex', None
+    if host_relay:
+        try:
+            login = _host_login(provider)
+            needs_sdk = needs_sdk and not login.billing
+        except ValueError as exc:
+            needs_sdk, credential = False, str(exc)  # the login still to come may need none
+    else:
+        credential = missing_key(provider)
+    sdk = missing_sdk(provider) if needs_sdk else None
+    if credential and not sdk and agent_kind not in CLI_AGENTS and signs_requests(provider):
+        credential = None
+    return sdk, credential
+
+
 def _anthropic_maximum(
     model: str, host_relay: bool = False
 ) -> tuple[str, AnthropicEffort, int] | None:
@@ -56,14 +111,19 @@ def _anthropic_maximum(
     (:func:`_as_host_claude_code`). None for a host with only a login: it carries Claude
     Code's own calls, never one of DeepGym's."""
     if host_relay:
-        relay = claude_login()
+        relay = _host_login('anthropic')
         if relay.billing:
             return None
         asking = _as_host_claude_code(relay)
     else:
         asking = anthropic_client(max_retries=SDK_RETRIES)
+    from anthropic import APIError
+
     with asking as client:
-        info = client.models.retrieve(model)
+        try:
+            info = client.models.retrieve(model)
+        except APIError as exc:
+            raise ValueError(f'Anthropic {api_error(exc)}') from exc
     efforts = info.capabilities.effort if info.capabilities else None
     if info.max_tokens and efforts and efforts.supported:
         for level in ('max', 'xhigh', 'high', 'medium', 'low'):
@@ -133,7 +193,7 @@ def make_runner(
         unknown_cost = None
         try:
             if host_relay:  # a host login has no per-token price: its relay says why
-                unknown_cost = (claude_login if provider == 'anthropic' else codex_login)().billing
+                unknown_cost = _host_login(provider).billing
             if unknown_cost:
                 update = {'sampling': {**meta.sampling, 'cost': f'unknown: {unknown_cost}'}}
                 meta = meta.model_copy(update=update)

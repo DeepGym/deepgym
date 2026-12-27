@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
+
 
 def _usd(cost: float | None) -> str:
     """Write a cost to the millionth of a dollar; an unknown cost never reads as 0."""
@@ -70,3 +73,25 @@ def cost_lines(summary: dict, *, priced: bool, max_spend: float | None) -> list[
             why = f'{limit} was reached at {reached}; {running}'
         lines.append(f'Not run (spend limit): {summary["not_run"]} ({why})')
     return lines
+
+
+def no_verdict_lines(rows: Sequence[dict]) -> list[str]:
+    """Say why attempts of the finished tasks *rows* got no verdict, each reason once with how
+    many it left without one. Reasons that differ only in words with a digit, such as an id or an
+    exit code, are one: the line gives the first and says so."""
+    # Imported here: every command loads this module.
+    from deepgym.case_text import written_out
+    from deepgym.qa.evidence import first_line
+
+    attempts = [attempt for row in rows for attempt in row['attempts']]
+    alike: dict[str, list[str]] = {}
+    for attempt in attempts:
+        if attempt['score'] is None:
+            said = first_line(attempt['details'] or '') or attempt['reason']
+            said = written_out(said.removeprefix('Not graded: '))
+            alike.setdefault(re.sub(r'\S*\d\S*', '#', said), []).append(said)
+    return [
+        f'No verdict in {len(said)} of {len(attempts)} attempts'
+        f'{", for example" if len(set(said)) > 1 else ""}: {said[0]}'
+        for said in alike.values()
+    ]

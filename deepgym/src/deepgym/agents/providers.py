@@ -101,6 +101,35 @@ def anthropic_client(**options: Any) -> Anthropic:
     return Anthropic(**options)
 
 
+def signs_requests(provider: Literal['anthropic', 'openai']) -> bool:
+    """Whether the *provider*'s SDK has something here to sign its requests with: the API key, or
+    another way it knows, such as ``ANTHROPIC_AUTH_TOKEN``, a header of one's own or a login
+    profile. False is certain: the SDK sends no request that nothing signs.
+
+    Raises:
+        ImportError: If the SDK is absent.
+    """
+    if provider == 'anthropic':
+        from anthropic import AnthropicError
+
+        try:
+            client = anthropic_client(max_retries=SDK_RETRIES)
+        except AnthropicError:  # a broken login profile, say: a request tells what is wrong
+            return True
+        with client:
+            headers = {name.lower() for name in client.default_headers}
+            # A login profile signs each request as it goes out. An older SDK knows none.
+            later = getattr(client, 'credentials', None)
+            return bool(headers & {'authorization', 'x-api-key'} or later)
+    import openai
+
+    try:
+        openai.OpenAI(max_retries=SDK_RETRIES).close()
+    except openai.OpenAIError:  # its client does not start without one
+        return False
+    return True
+
+
 class OpenAIMaximum:
     """Resolve the highest effort accepted by this model, once for this screen run."""
 

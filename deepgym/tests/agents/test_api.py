@@ -33,7 +33,8 @@ def _install(monkeypatch, sdk: str, respond) -> list:
     sent: list = []
 
     def handler(request):
-        sent.append({'body': json.loads(request.content), 'timeout': request.extensions['timeout']})
+        body = json.loads(request.content or 'null')  # a GET has none
+        sent.append({'body': body, 'timeout': request.extensions['timeout']})
         return respond(httpx, len(sent) - 1)
 
     name = 'Anthropic' if sdk == 'anthropic' else 'OpenAI'

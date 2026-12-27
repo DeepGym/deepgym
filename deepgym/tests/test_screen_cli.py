@@ -12,6 +12,8 @@ from deepgym.screen import ScreenAttempt, policy_outcomes
 from deepgym.traces import load_trace
 from tests.sdk_stubs import install, openai_sse
 
+pytestmark = pytest.mark.usefixtures('keys')
+
 
 def test_screen_cli_writes_graded_and_missing_attempts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -200,6 +202,7 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
             'effort',
             'cost_usd',
             'unknown_cost_reason',
+            'details',
             'truncated',
         }
     assert (first['model'], first['score'], first['passed'], first['truncated']) == (

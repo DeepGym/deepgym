@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from deepgym.agents.providers import SNAPSHOT_DATE
 from deepgym.models import CHARGED_PROVIDER_ERRORS, RunResult
+from deepgym.traces.redacted import redact_error
 from deepgym.traces.schema import Usd
 
 _POLICY_FAILURES = frozenset({'output_limit', 'refusal', 'safety_check', 'error'})
@@ -49,6 +50,8 @@ class ScreenAttempt(BaseModel):
     score: float | None = Field(ge=0, le=1)
     passed: bool | None
     reason: str | None = Field(default=None, min_length=1)
+    details: str | None = None
+    """What the failure said that left it without a verdict, redacted as its trace's error is."""
     truncated: bool = False
     served_models: tuple[str | None, ...] = ()
     model_identity: str = 'unreported'
@@ -92,7 +95,7 @@ class ScreenAttempt(BaseModel):
         provider failure charged to the policy (``CHARGED_PROVIDER_ERRORS``) is no miss here:
         the provider may have failed on its own, so the attempt counts as unknown.
         """
-        reason = None
+        reason = details = None
         if result is None:
             reason = (
                 termination_reason
@@ -101,6 +104,7 @@ class ScreenAttempt(BaseModel):
             )
         elif not result.has_verdict or result.error_type in CHARGED_PROVIDER_ERRORS:
             reason = result.error_type or 'verifier_error'
+            details = redact_error(result.output) or None
         elif termination_reason in ('provider_error', 'setup_error'):
             reason = termination_reason
         identity = _model_identity(requested_model, resolved_model, served_models)
@@ -117,6 +121,7 @@ class ScreenAttempt(BaseModel):
             score=score,
             passed=passed,
             reason=reason,
+            details=details,
             truncated=termination_reason == 'output_limit' or bool(result and result.truncated),
             served_models=served_models,
             model_identity=identity,

@@ -4,14 +4,12 @@ No model is called: the attempts are stand-ins, and the start states are graded 
 """
 
 import json
-import sys
 from functools import partial
 from pathlib import Path
 
 import pytest
 
 from deepgym import DeepGym
-from deepgym.cli import main
 from deepgym.factory.scaffold import scaffold
 from deepgym.models import Action, CaseResult, MultiTurnEnvironment, RunResult
 from deepgym.qa.checks import episode
@@ -19,6 +17,7 @@ from deepgym.registry import load_environment_dir
 from deepgym.screen import ScreenAttempt, Task
 from deepgym.screen_batch import Spend
 from deepgym.screen_start import StartState, grade_start_state
+from tests.test_factory import _cli
 from tests.test_qa_slow_machine import give_calls_a_second
 from tests.test_screen_batch import WAIT, closing, recorded, screen
 
@@ -26,6 +25,8 @@ FAILED = 'the verifier failed on the untouched start state'
 UNFINISHED = 'the verifier did not finish on the untouched start state'
 SOLVED = 'the task is solved before the agent acts'
 RELAY = ['--agent', 'claude-code', '--mode', 'e2b', '--host-relay']
+
+pytestmark = pytest.mark.usefixtures('keys')
 
 
 def _prints_details_as_a_dict(reads: str) -> str:
@@ -152,9 +153,8 @@ def _screen_cli(
 
     monkeypatch.setattr('deepgym.screen_runner.make_runner', lambda *a, **kw: attempt)
     tasks = [f'envs.py:{name}' for name in names]
-    command = ['deepgym', 'screen', *tasks, '--model', 'fake-model', '--attempts', '2', *options]
-    monkeypatch.setattr(sys, 'argv', command)
-    main()
+    code = _cli('screen', *tasks, '--model', 'fake-model', '--attempts', '2', *options)
+    assert code == (0 if calls else 2)  # each attempt has a score; without one nothing was measured
     header, *rows, summary = map(json.loads, Path('screen.jsonl').read_text().splitlines())
     assert (header['schema_version'], summary['attempts']) == (4, len(calls))
     return rows, calls

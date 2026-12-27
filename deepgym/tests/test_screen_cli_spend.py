@@ -6,6 +6,7 @@ The real SDK answers over an in-memory transport: no provider is called and no k
 import json
 import sys
 import threading
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -44,11 +45,13 @@ def solution() -> bytes:
     return openai_sse(load_environment('coin_change').reference_solution)
 
 
-def screen(monkeypatch: pytest.MonkeyPatch, *arguments: str) -> list[dict]:
-    """Run ``deepgym screen`` with *arguments* on this machine; return the report's records."""
+def screen(monkeypatch: pytest.MonkeyPatch, *arguments: str, code: int = 0) -> list[dict]:
+    """Run ``deepgym screen`` with *arguments* on this machine, which ends with exit *code*;
+    return the report's records."""
     command = ['deepgym', 'screen', '--mode', 'local', '--allow-local-exec']
     monkeypatch.setattr(sys, 'argv', [*command, '--model', 'fake-model', *arguments])
-    main()
+    with pytest.raises(SystemExit, match=str(code)) if code else nullcontext():
+        main()
     return [json.loads(line) for line in Path('screen.jsonl').read_text().splitlines()]
 
 
@@ -177,6 +180,7 @@ def test_screen_stops_at_an_attempt_of_unknown_cost_under_a_spend_limit(
         monkeypatch,
         *('coin_change', '--attempts', '3', '--min-valid', '1'),
         *('--concurrency', '1', '--prices', 'prices.json', '--max-spend', '5'),
+        code=2,
     )
 
     assert len(requests) == 1
@@ -249,7 +253,7 @@ def test_screen_names_no_other_cost_when_no_attempt_has_a_known_cost(
 ) -> None:
     install(monkeypatch, 'openai', 500, b'{"error": {"message": "x"}}')
 
-    screen(monkeypatch, 'coin_change', '--attempts', '3', '--min-valid', '1', *PRICED)
+    screen(monkeypatch, 'coin_change', '--attempts', '3', '--min-valid', '1', *PRICED, code=2)
 
     # No attempt has a known cost, so there are no others to cost $0.00.
     assert 'Total cost: unknown (attempts: 3, without a known cost: 3)\n' in capsys.readouterr().out

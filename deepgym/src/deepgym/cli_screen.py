@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Collection
 from contextlib import ExitStack
 from functools import partial
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from deepgym.sandboxes import PROVIDERS
-from deepgym.screen_table import cost_lines, task_line
+from deepgym.screen_table import cost_lines, no_verdict_lines, task_line
 
 if TYPE_CHECKING:
     from deepgym.agents import TokenPrices
@@ -30,7 +31,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument('--suite', help='Registered suite or family')
     parser.add_argument('--harbor', help='Harbor dataset directory or source')
-    parser.add_argument('--agent', default='openai-completion', help='DeepGym agent harness name')
+    parser.add_argument(
+        '--agent',
+        default='openai-completion',
+        help='What calls the model: openai-completion (default) or anthropic-completion for a '
+        'single answer, openai-tool or anthropic-tool for a session, openai-computer or '
+        'anthropic-computer for a desktop, codex or claude-code',
+    )
     parser.add_argument('--model', required=True, help='Model ID, preferably a pinned revision')
     parser.add_argument(
         '--mode', '--provider', required=True, choices=('local', 'daytona', *PROVIDERS)
@@ -115,7 +122,7 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.sandboxes.protocol import LIFETIMES_S
     from deepgym.screen import policy_outcomes, validate_screen_config
     from deepgym.screen_batch import Spend, screen_batch
-    from deepgym.screen_runner import make_runner
+    from deepgym.screen_runner import lacking, make_runner, other_agent
     from deepgym.screen_start import grade_start_state
     from deepgym.screen_tasks import resolve_screen_tasks
     from deepgym.traces.checkout import deepgym_checkout
@@ -154,6 +161,19 @@ def run(args: argparse.Namespace) -> None:
     if args.mode == 'local':
         _guard_local_model_code(args.mode, args.allow_local_exec)
     tasks = resolve_screen_tasks(args.tasks, suite=args.suite, harbor=args.harbor)
+    for model, kind in models.items():  # after the tasks: a task's Python file may load the key
+        first = model == args.model  # without its second model, a gate still measures the first
+        option = '--agent' if first else '--second-agent'
+        sdk, credential = lacking(kind, host_relay=kind in CLI_AGENTS and args.host_relay)
+        if sdk or credential:
+            whose = 'an OpenAI' if AGENTS[kind].provider == 'anthropic' else 'a Claude'
+            other = f'For {whose} model, use {option} {other_agent(kind)}'
+            lacks = '. '.join(filter(None, (sdk, credential, other)))
+            what = 'Error' if sdk and first else 'Warning'
+            can = "can't" if sdk else 'may fail to'  # a key can come from a place not known here
+            print(f'{what}: {option} {kind} {can} call {model}: {lacks}', file=sys.stderr)
+            if what == 'Error':
+                sys.exit(2)
     for kind in models.values():
         check_harbor_job(
             tasks.values(),
@@ -254,3 +274,8 @@ def run(args: argparse.Namespace) -> None:
             print(json.dumps(summary, allow_nan=False), file=report, flush=True)
         finally:  # a screen that stopped early has spent money too
             print(*cost_lines(spend.summary(), priced=priced, max_spend=args.max_spend), sep='\n')
+            sys.stdout.flush()
+            for line in no_verdict_lines(rows):
+                print(line, file=sys.stderr)
+    if all(attempt['score'] is None for row in rows for attempt in row['attempts']):
+        sys.exit(2)  # nothing was measured

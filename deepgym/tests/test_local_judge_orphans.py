@@ -137,6 +137,26 @@ def test_a_held_command_runs_only_once_its_group_is_watched(tmp_path: Path, rele
     assert mark.exists() == released
 
 
+def test_a_watcher_ends_with_the_judge_that_it_watches() -> None:
+    """Also with one that was killed, and has told it of nothing."""
+    judge = subprocess.Popen(
+        [
+            sys.executable,
+            '-c',
+            'import time\nfrom deepgym import solution_runtime\n'
+            'solution_runtime._start_watcher()\n'
+            'print(solution_runtime._watcher.pid, flush=True)\ntime.sleep(600)\n',
+        ],
+        env={**os.environ, 'PYTHONPATH': str(Path(deepgym.__file__).parents[1])},
+        stdout=subprocess.PIPE,
+    )
+    with judge:
+        watcher = int(judge.stdout.readline())
+        assert _alive([watcher])
+        judge.kill()
+    _assert_gone([watcher])
+
+
 def test_the_watcher_kills_no_group_it_was_not_given() -> None:
     # 0 is the watcher's own group, as is its pid: killing it would leave the rest alive.
     runtime = Path(deepgym.__file__).with_name('solution_runtime.py')

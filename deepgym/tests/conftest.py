@@ -43,13 +43,31 @@ STRING_DIR = ENVS_DIR / 'string_manipulation'
 
 
 @pytest.fixture(autouse=True)
-def fresh_solution_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+def fresh_solution_runtime(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Start each test as a fresh verifier: no solution code run yet, no preflight done,
-    no watcher started."""
+    no watcher started. Its watcher would live as long as this process, so it ends with the
+    test."""
     monkeypatch.setattr(solution_runtime, '_consulted', False)
     monkeypatch.setattr(solution_runtime, '_preflight_passed', False)
     monkeypatch.setattr(solution_runtime, '_watcher', None)
     monkeypatch.setattr(solution_runtime, '_announced', False)
+    yield
+    solution_runtime._stop_watcher()
+
+
+@pytest.fixture(scope='session')
+def limit_of_one_cpu(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The file in which Linux says to a container that it may use one CPU."""
+    limit = tmp_path_factory.mktemp('container') / 'cpu.max'
+    limit.write_text('100000 100000\n')
+    return limit
+
+
+@pytest.fixture(autouse=True)
+def two_judges_at_once(limit_of_one_cpu: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """QA starts two judges at once for each CPU. If all workers of a test run do so side by side,
+    the machine runs out of memory, and the kernel kills one of them."""
+    monkeypatch.setattr('deepgym.judge._CPU_QUOTA', limit_of_one_cpu)
 
 
 @pytest.fixture(autouse=True)

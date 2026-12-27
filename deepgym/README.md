@@ -51,7 +51,8 @@ eight broken versions of the fix fail.
 ## Quickstart
 
 On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there. Type the commands
-below in its terminal, not in PowerShell.
+below in its terminal, not in PowerShell, and `cd ~` before them: opened from PowerShell, that
+terminal starts in a Windows folder.
 
 You need Python 3.10 or later: check with `python3 --version`. A Mac's own is 3.9, and `pip`
 then says only `No matching distribution found`. [python.org](https://www.python.org/downloads/)

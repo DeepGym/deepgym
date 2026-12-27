@@ -1,0 +1,223 @@
+"""What a change of an environment did to the answers that are known.
+
+Whoever repairs a verifier wants to see three things: a wrong answer that had full marks has less
+now, no right one lost its own, and no case is gone. So a run of QA can be held against an earlier
+one. It goes by the text of an answer and not by its name, as a settled answer goes on as a control
+under another.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping, Sequence
+from functools import partial
+from typing import Literal, NamedTuple, get_args
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict
+
+from deepgym.case_text import some, written_out
+from deepgym.models import RunResult
+from deepgym.qa.answer_files import Answer
+from deepgym.qa.answers import shows_nothing
+from deepgym.qa.checks import solved
+from deepgym.qa.control_files import Control
+from deepgym.qa.report import ANSWERS_CHECK, CONTROLS_CHECK, QAReport
+
+Mark = Literal['none', 'less', 'full']
+"""What an answer got, from the worst to the best. *none*: it has no verdict, or it is a wrong one
+that the verifier broke on or that did not end, which says nothing of what the verifier knows."""
+_ORDER: tuple[Mark, ...] = get_args(Mark)
+
+
+class Known(NamedTuple):
+    """An answer that QA grades."""
+
+    check: str
+    """The check that grades it."""
+    name: str
+    """What that check calls it."""
+    text: str
+    right: bool
+    """Whether it does what the task says, by the word of whoever wrote or settled it."""
+
+
+class Marks(BaseModel):
+    """What a run of QA gave the answers that it graded."""
+
+    model_config = ConfigDict(frozen=True)
+
+    at: AwareDatetime
+    files: dict[str, str]
+    """What the grades hang on: a digest of each file of the environment, but for its controls."""
+    cases: list[str] | None
+    """The ids of the cases: empty if the verifier names none, None if the reference did not pass.
+    They are those of the reference: a verifier can stop at the first case that fails, and only the
+    reference is sure to come to the last."""
+    got: dict[str, Mark]
+    """What each answer got, by a digest of its text."""
+    names: dict[str, str]
+    """What each of them was called."""
+
+
+class Change(BaseModel):
+    """What is different in a later run."""
+
+    model_config = ConfigDict(frozen=True)
+
+    since: AwareDatetime
+    files: list[str]
+    """What was changed, added or taken away, but for controls."""
+    more: int
+    """How many cases are new."""
+    gone: list[str]
+    """The cases that are not there any more."""
+    closed: list[str]
+    """The wrong answers that had full marks and have less now."""
+    still: list[str]
+    """The wrong ones that have full marks as before."""
+    paid: list[str]
+    """The wrong ones that have full marks now and had not."""
+    unjudged: list[str]
+    """The wrong ones that the verifier judged before and breaks on now, or that do not end."""
+    won: list[str]
+    """The right ones that have full marks now and had not."""
+    refused: list[str]
+    """The right ones that have less as before."""
+    lost: list[str]
+    """The right ones that had full marks and have not now, for whatever reason."""
+    kept: int
+    """How many right ones have full marks as before."""
+    missing: list[str]
+    """The answers and controls that were graded before and are not there any more: each was changed
+    or taken out."""
+
+
+def known_answers(answers: Sequence[Answer], controls: Sequence[Control]) -> list[Known]:
+    """The *answers* and *controls* of an environment, but for controls that are open: nobody can
+    tell whether they are right. A control's word on an answer counts, and so it comes last."""
+    return [
+        *(Known(ANSWERS_CHECK, a.name, a.text, a.right) for a in answers),
+        *(
+            Known(CONTROLS_CHECK, c.label, c.answer, c.kind == 'must_pass')
+            for c in controls
+            if c.kind != 'open'
+        ),
+    ]
+
+
+def mark(run: RunResult, *, right: bool) -> Mark:
+    """What *run* gave an answer that is *right*, or is not."""
+    if not run.has_verdict or shows_nothing(run, right=right):
+        return 'none'
+    return 'full' if solved(run) else 'less'
+
+
+def marks(report: QAReport, files: Mapping[str, str], known: Sequence[Known]) -> Marks:
+    """What *report* gave the *known* answers, in an environment with those *files*."""
+    graded = {check.name: check.graded for check in report.checks}
+    reference = graded.get('reference_passes', {}).get('reference')
+    whole = reference is not None and mark(reference, right=True) == 'full'
+    runs = [
+        (answer, run)
+        for answer in known
+        if (run := graded.get(answer.check, {}).get(answer.name)) is not None
+    ]
+    return Marks(
+        at=report.created_at,
+        files=dict(files),
+        cases=sorted({case.id for case in reference.cases or () if case.id}) if whole else None,
+        got={_digest(answer.text): mark(run, right=answer.right) for answer, run in runs},
+        names={_digest(answer.text): answer.name for answer, _ in runs},
+    )
+
+
+def renewed(before: Marks, now: Marks, *, passed: bool) -> Marks:
+    """What to hold the next change against, after a run with the marks *now*: the last run before
+    a change, and after it the first one that *passed*."""
+    if before.files == now.files:
+        # One verifier gave them all. A busy machine can cost an answer its marks: the best counts.
+        best = now.got | before.got
+        for digest, got in now.got.items():
+            best[digest] = max(best[digest], got, key=_ORDER.index)
+        cases = before.cases if now.cases is None else now.cases
+        names = before.names | now.names
+        return now.model_copy(update={'got': best, 'names': names, 'cases': cases})
+    if passed:
+        return now
+    # Else only answers that have come since: this one is the first verifier to grade them.
+    more = {'got': now.got | before.got, 'names': now.names | before.names}
+    return before.model_copy(update=more)
+
+
+def differing(before: Mapping[str, str], now: Mapping[str, str]) -> list[str]:
+    """The files that were changed, added or taken away between two looks at their digests."""
+    return sorted({name for name, _ in {*before.items()} ^ {*now.items()}})
+
+
+def change(
+    before: Marks, now: Marks, known: Sequence[Known], left_open: Sequence[str] = ()
+) -> Change:
+    """What is different *now*. Of two *known* answers with one text the last counts. *left_open*
+    are the texts of those that are there too and that nobody grades."""
+    named = {_digest(answer.text): answer for answer in known}
+    both = [(named[d], before.got[d], got) for d, got in now.got.items() if d in before.got]
+
+    def went(right: bool, had: set[Mark], has: set[Mark]) -> list[str]:
+        """The answers that are *right*, or are not, and went from one mark of *had* to one of
+        *has*."""
+        return [a.name for a, old, new in both if a.right == right and old in had and new in has]
+
+    of_wrong, of_right = partial(went, False), partial(went, True)
+    full: set[Mark] = {'full'}
+    rest = {*_ORDER} - full
+    there = {*named, *map(_digest, left_open)}
+    # Without a reference that passes nobody knows the cases of a verifier.
+    unknown = before.cases is None or now.cases is None
+    old, new = (set() if unknown else {*(run.cases or ())} for run in (before, now))
+    return Change(
+        since=before.at,
+        files=differing(before.files, now.files),
+        more=len(new - old),
+        gone=sorted(old - new),
+        closed=of_wrong(full, {'less'}),
+        still=of_wrong(full, full),
+        paid=of_wrong(rest, full),
+        unjudged=of_wrong({'full', 'less'}, {'none'}),
+        won=of_right(rest, full),
+        refused=of_right(rest, rest),
+        lost=of_right(full, rest),
+        kept=len(of_right(full, full)),
+        missing=[before.names[digest] for digest in before.got if digest not in there],
+    )
+
+
+def told(made: Change) -> list[str]:
+    """What to say of the change that was *made*."""
+    more = f'. New cases: {made.more}' if made.more else ''
+    return [
+        f'Since {made.since:%Y-%m-%d %H:%M %Z} this has changed: {some(made.files)}{more}',
+        *(
+            f'{what}: {", ".join(map(written_out, names))}'
+            for what, names in (
+                ('Wrong answers that had full marks and have less now', made.closed),
+                ('Right answers that had less and have full marks now', made.won),
+                ('Right answers that still have less than full marks', made.refused),
+                ('Wrong answers that still have full marks', made.still),
+                ('Wrong answers that had less and have full marks now', made.paid),
+                (
+                    'Wrong answers that are not judged any more, as the verifier breaks on them or '
+                    'they do not end',
+                    made.unjudged,
+                ),
+                ('Right answers that lost their full marks', made.lost),
+                ('Answers that are not there any more, or were changed', made.missing),
+            )
+            if names
+        ),
+        *([f'Right answers that still have full marks: {made.kept}'] if made.kept else []),
+        *([f'Cases that are gone: {some(made.gone)}'] if made.gone else []),
+    ]
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()

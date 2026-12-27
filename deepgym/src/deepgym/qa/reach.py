@@ -19,6 +19,7 @@ from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from deepgym.case_text import some
 from deepgym.models import Environment, RunResult
 from deepgym.qa import reach_probe
 from deepgym.qa.checks import and_said, solved
@@ -56,8 +57,6 @@ nothing in that is ours to look at. An import lists each folder on the path, so 
 _SECONDS = 120
 """How long the probe may look. It took 1 s for the 35,000 files of a sandbox."""
 
-_NAMED = 5
-"""How many files a verdict names. It counts the others."""
 _TOO_SHORT = QACheck(
     name=HIDDEN_CHECK,
     status='skip',
@@ -149,27 +148,21 @@ def _hidden(
         details = f'found no copy of the solution in the {files:,} files where an answer runs'
         if left:
             details += (
-                f'. Without a sandbox an answer can also import from {_some(left)}, which this '
+                f'. Without a sandbox an answer can also import from {some(left)}, which this '
                 'check does not look into'
             )
         return QACheck(name=HIDDEN_CHECK, status='pass', details=details)
     if copies:
-        found = f'an answer can read the solution in {_some(copies)}, so the gym tests nothing here'
+        found = f'an answer can read the solution in {some(copies)}, so the gym tests nothing here'
         unwanted = 'the solution'
     else:
         found = (
             'the project itself is installed where an answer runs, in another version that may '
-            f'hold the solution too: {_some(versions)}'
+            f'hold the solution too: {some(versions)}'
         )
         unwanted = 'the project'
     details = f'{found}. Run it where the packages are that its code needs, but not {unwanted}'
     return QACheck(name=HIDDEN_CHECK, status='fail', details=details)
-
-
-def _some(paths: Sequence[str]) -> str:
-    """The first of *paths*, and how many more there are."""
-    more = f' and {len(paths) - _NAMED:,} more' if len(paths) > _NAMED else ''
-    return ', '.join(paths[:_NAMED]) + more
 
 
 def _missing(modules: Sequence[str], unused: str | None) -> QACheck:

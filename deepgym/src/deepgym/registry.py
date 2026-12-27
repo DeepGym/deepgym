@@ -476,20 +476,20 @@ _COMPUTER_USE_SPEC_FILES = _MULTI_TURN_SPEC_FILES | {'variants.json'}
 """The same for a computer-use folder, whose variants.json holds each variant's values."""
 
 
-_IGNORED_NAMES = frozenset({'__pycache__', '.git', '.DS_Store'})
+IGNORED_NAMES = frozenset({'__pycache__', '.git', '.DS_Store'})
 """File and directory names that are never part of an environment folder."""
 
 
 def _walk_files(root: Path) -> Iterator[str]:
-    """Yield the POSIX path below *root* of each file under it, skipping :data:`_IGNORED_NAMES`."""
+    """Yield the POSIX path below *root* of each file under it, skipping :data:`IGNORED_NAMES`."""
     for path in sorted(root.rglob('*')):
         rel = path.relative_to(root)
-        if path.is_file() and not _IGNORED_NAMES.intersection(rel.parts):
+        if path.is_file() and not IGNORED_NAMES.intersection(rel.parts):
             yield rel.as_posix()
 
 
 def _read_files(root: Path) -> dict[str, str | bytes]:
-    """Map every file under *root* (skipping :data:`_IGNORED_NAMES`) to its contents: its
+    """Map every file under *root* (skipping :data:`IGNORED_NAMES`) to its contents: its
     text, or its bytes, unchanged, if it is not UTF-8 text or holds a NUL byte (a binary
     file whose bytes happen to decode would lose its carriage returns as text).
 
@@ -1330,7 +1330,7 @@ def _benchmark_root(name: str) -> Path:
     if root.is_dir() and any(
         not path.is_symlink()
         and 'registry.json' not in path.name
-        and path.name not in _IGNORED_NAMES
+        and path.name not in IGNORED_NAMES
         for path in root.iterdir()
     ):
         raise ValueError(f'{root} already holds another benchmark; pick another name')

@@ -825,7 +825,7 @@ def _cmd_audit(args: argparse.Namespace) -> None:
 
 
 def _cmd_qa(args: argparse.Namespace) -> None:
-    from deepgym import cli_answers, cli_sets
+    from deepgym import cli_answers, cli_marks, cli_sets
     from deepgym.core import DeepGym
     from deepgym.exceptions import DeepGymError
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
@@ -935,6 +935,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
                 said.append(f'Graded too: the answers in {answers[0].parent}')
             for line in said:
                 print(line, file=notices)
+            held = cli_marks.files_of(origin) if answers else {}
             report = run_qa(target, asking, options.model_copy(update={'answers': answers}))
             reports.append(report)
             if isinstance(origin, Path):
@@ -947,6 +948,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             cases.append(listed)
             text = ''.join(check.questions for check in report.checks)
             asked.append(None if report.outage else write_questions(text, saved[-1]))
+            of = f'{report.environment}: ' if len(targets) > 1 else ''
+            after += [f'{of}{line}' for line in cli_marks.since(origin, held, report)]
             if asking.provider_down:
                 break
         unproven = missing_evidence(reports[0])
@@ -959,7 +962,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     kept = _kept_reports(reports, saved)
     if args.json:
         print(json.dumps([report.model_dump(mode='json') for report in reports], indent=2))
-        for line in after:
+        for line in after:  # Said here too, as a pass renews what the next change is held against.
             print(line, file=notices)
     else:
         print(format_table(reports))
@@ -972,13 +975,15 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             if waiting := [*filter(None, asked)]:
                 name, have = waiting[0].name, f'{len(waiting)} of {len(reports)}'
                 print(f'{QUESTIONS}: beside the reports, such as {name} ({have} have one)')
+            for line in after:
+                print(line)
         else:
             for path in saved:
                 if path not in kept:
                     print(f'Report saved: {path}')
             for path in filter(None, cases):
                 print(f'{FAILED_CASES}: {path}')
-            for line in after:  # Before what it left to settle, which it helps with.
+            for line in after:  # Before what is left to settle, which it helps with.
                 print(line)
             for path in filter(None, asked):
                 print(f'{QUESTIONS}: {path}')

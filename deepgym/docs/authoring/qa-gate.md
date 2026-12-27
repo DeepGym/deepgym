@@ -455,6 +455,22 @@ holds, and says where it was. If you change it as well before the next `deepgym 
 again. The answers stay on your machine: whoever gets the environment from you does not get its open
 questions. Nor does an earlier approval know of them: `deepgym check` still says that it holds.
 
+When you have changed the environment, such as to repair its verifier, the next `deepgym qa` says what
+that did:
+
+```text
+Since 2026-12-27 12:34 UTC this has changed: driver.py, verifier.py. New cases: 6
+Wrong answers that had full marks and have less now: must_fail/wrong_1-cc0ae7b1.diff
+Right answers that still have full marks: 4
+```
+
+It also names a wrong answer that still gets full marks or gets them now, a right one that still has less,
+gets them now or has lost them, and cases that are gone. It compares the kept answers and the environment's
+controls with the last run before the change, until a run passes. If a right answer has lost its marks,
+the verifier refuses too much now. The list of failed cases says where, so repair it again. If the
+verifier only breaks on a wrong answer, or never ends for it, that answer is named too: its 0 does not
+show that a case catches it. So is an answer or a control that was changed or taken out since.
+
 All this needs an environment that grades a single answer and has a reference solution.
 
 ### An input that shows the mistake

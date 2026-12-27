@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from deepgym.models import CaseResult
 
@@ -46,3 +46,13 @@ def written_out(text: str) -> str:
     """*text* with what does not print as Python writes it, such as ``\\n``. So nothing in it moves
     the cursor, and two texts that differ do not look alike."""
     return ''.join(char if char.isprintable() else repr(char)[1:-1] for char in text)
+
+
+_NAMED = 5
+"""How many names :func:`some` gives."""
+
+
+def some(names: Sequence[str]) -> str:
+    """The first of *names*, and how many more there are."""
+    more = f' and {len(names) - _NAMED:,} more' if len(names) > _NAMED else ''
+    return ', '.join(map(written_out, names[:_NAMED])) + more

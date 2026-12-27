@@ -36,17 +36,17 @@ if TYPE_CHECKING:
 
 def _disputed(name: str, run: RunResult) -> bool:
     """Whether the verifier judged the answer *name* in *run* and does not see it as meant."""
-    judged = run.has_verdict and not _shows_nothing(name, run)
-    return judged and solved(run) != meant_right(name)
+    right = meant_right(name)
+    return run.has_verdict and not shows_nothing(run, right=right) and solved(run) != right
 
 
-def _shows_nothing(name: str, run: RunResult) -> bool:
-    """Whether the answer *name*, meant as wrong, earned its 0 in *run* by an error, before it got
+def shows_nothing(run: RunResult, *, right: bool) -> bool:
+    """Whether an answer that is not *right* earned its 0 in *run* by an error, before it got
     through a case: a patch that does not apply, say. A typo would count as caught by the verifier
     otherwise, and so would a hang, which can be the machine's. The 0 of a right answer is always a
     question."""
     failed = run.score <= SCORE_TOLERANCE and run.error_type is not None
-    return failed and not meant_right(name) and not any(c.passed for c in run.cases or ())
+    return failed and not right and not any(c.passed for c in run.cases or ())
 
 
 def _failure(run: RunResult) -> str:
@@ -90,7 +90,7 @@ def answers_check(
         run = graded[answer.name]
         if not run.has_verdict:
             lost.append(f'{answer.name} ({short_why(run)})')
-        elif _shows_nothing(answer.name, run):
+        elif shows_nothing(run, right=answer.right):
             idle.append(f'{answer.name} ({_failure(run)})')
         elif _disputed(answer.name, run):
             meant = 'right' if answer.right else 'wrong'

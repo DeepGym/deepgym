@@ -19,6 +19,7 @@ from deepgym.qa.answer_files import (
     WORDS,
     Answer,
     answer_suffix,
+    meant_right,
     read_answers,
     words_for_none,
 )
@@ -129,7 +130,8 @@ def next_step(report: QAReport, target: str | Path) -> str:
     if not asked:
         return ''
     env = folder_argument(target) if isinstance(target, Path) else target
-    command = f'deepgym settle {env} {shlex.quote(asked[0])} --as wrong --by NAME --why TEXT'
+    meant = 'right' if meant_right(asked[0]) else 'wrong'
+    command = f'deepgym settle {env} {shlex.quote(asked[0])} --as {meant} --by NAME --why TEXT'
     return (
         'If the verifier is mistaken, repair it and run QA again.\n'
         f'To settle one for good, as wrong, right or open: {command}'

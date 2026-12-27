@@ -201,8 +201,11 @@ def _remark(path: Path, files: dict[str, str]) -> str:
 
 def _digest(path: Path) -> str:
     """sha256 of *path*'s bytes and its permission bits in octal (a build copies both)."""
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    return f'{digest} {stat.S_IMODE(path.stat().st_mode):o}'
+    digest = hashlib.sha256()
+    with path.open('rb') as file:
+        while part := file.read(1 << 20):  # A gym can hold a large file, and memory cannot.
+            digest.update(part)
+    return f'{digest.hexdigest()} {stat.S_IMODE(path.stat().st_mode):o}'
 
 
 def content_hashes(env_dir: Path) -> dict[str, str]:

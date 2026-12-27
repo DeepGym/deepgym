@@ -197,6 +197,19 @@ def test_qa_ends_with_the_command_and_settling_says_what_follows(
     assert 'deepgym settle' not in capsys.readouterr().out
 
 
+def test_the_command_for_an_answer_that_was_meant_as_right_says_so(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (gym / 'verifier.py').write_text("return {'score': 0.5, 'passed': False, 'details': ''}\n")
+    (gym / 'reference_solution.py').write_text(_ZERO)
+    capsys.readouterr()
+
+    _cli('qa', str(gym), '--reruns', '0', '--answers', str(_answers(tmp_path / 'a', right_1=_FIVE)))
+
+    said = f'deepgym settle {gym} a/right_1.py --as right --by NAME --why TEXT'
+    assert capsys.readouterr().out.splitlines()[-1].endswith(said)
+
+
 @pytest.mark.parametrize(
     ('answer', 'why', 'said'),
     [

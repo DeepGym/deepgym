@@ -1506,6 +1506,22 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
             deletes, renames or copies one, or a hunk doesn't match, belongs to no file or
             leaves in doubt which lines it has.
     """
+    patched, miscounted, _ = _patched(patch, files)
+    if __name__ == 'deepgym_solution':
+        # Identity hunks can revert a mutant to pristine bytes and still need a receipt.
+        _applied_files.update(
+            file_witness_id(name, text.encode()) for name, text in patched.items()
+        )
+        if miscounted:
+            said = f'Hunks read by their lines, as their header counts wrong: {len(miscounted)}.'
+            print(f'{said} The first: {miscounted[0]}.', file=sys.stderr)
+    return {**files, **patched}
+
+
+def _patched(patch: str, files: dict[str, str]) -> tuple[dict[str, str], list[str], list[str]]:
+    """Read *patch* as :func:`apply_patch` does. Return the files that it edits, as it leaves them,
+    how the header of each hunk that was read by its lines counts them wrong, and which hunks
+    stand behind a blank line. A reader that goes by the counts loses both, or what follows."""
     lines = [line.removesuffix('\n').removesuffix('\r') for line in _LINE.findall(patch)]
     if any(_FILE_OPS.match(line) for line in lines):
         raise ValueError('creating, deleting, renaming or copying files is not supported')
@@ -1516,6 +1532,7 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
     strays: list[int] = []
     ends: set[int] = set()  # Where the lines behind the hunks of a file start.
     miscounted: list[str] = []
+    apart: list[str] = []
     index = 0
     while index < len(lines) - 1:
         if not _names_file(lines, index):
@@ -1536,6 +1553,11 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
         for hunk in hunks:
             read.setdefault(lines[hunk.body - 1], set()).update(lines[hunk.body : hunk.stop])
         miscounted += [f'{name}: {hunk.miscounted}' for hunk in hunks if hunk.miscounted]
+        stop = index + 2
+        for hunk in hunks:
+            if stop < hunk.body - 1:
+                apart.append(f'{name}: the hunk {lines[hunk.body - 1]!r} is behind a blank line')
+            stop = hunk.stop
         index = hunks[-1].stop
         ends.add(_past_blank(lines, index))
     if not edited:
@@ -1550,16 +1572,7 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
         if known is None or any(line[:1] in ('+', '-') and line not in known for line in below):
             lost = f'the hunk {lines[index]!r}'
             raise ValueError(f'{lost} follows neither a file header nor another hunk')
-    patched = {name: ''.join(file.lines) for name, file in edited.items()}
-    if __name__ == 'deepgym_solution':
-        # Identity hunks can revert a mutant to pristine bytes and still need a receipt.
-        _applied_files.update(
-            file_witness_id(name, text.encode()) for name, text in patched.items()
-        )
-        if miscounted:
-            said = f'Hunks read by their lines, as their header counts wrong: {len(miscounted)}.'
-            print(f'{said} The first: {miscounted[0]}.', file=sys.stderr)
-    return {**files, **patched}
+    return {name: ''.join(file.lines) for name, file in edited.items()}, miscounted, apart
 
 
 # ---------------------------------------------------------------------------

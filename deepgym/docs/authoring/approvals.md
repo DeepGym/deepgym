@@ -62,3 +62,9 @@ fails and names the rules version in the approval and the one your build uses. D
 `approval.json`, then run QA and approve again. Two builds with the same deepgym version
 can have different rules, for example two checkouts of `main`. An approval made under
 newer rules than your build knows fails too, and the fix is to upgrade deepgym.
+
+One thing does depend on the deepgym version. Up to 0.8.19, deepgym could leave out a part of a
+patch without a word, for example if a hunk's header counted its lines wrong or a blank line stood
+before a hunk. If the reference or a control of a gym is a patch that today's reader reads
+otherwise, an approval made with 0.8.19 or older no longer counts: `deepgym check` fails and names
+the patch and the hunk. Other approvals hold.

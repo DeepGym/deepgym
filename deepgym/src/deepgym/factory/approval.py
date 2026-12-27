@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -40,7 +41,8 @@ from deepgym.qa.report import (
     QACheck,
     QAReport,
 )
-from deepgym.registry import support_file_paths
+from deepgym.registry import load_environment_dir, support_file_paths
+from deepgym.solution_runtime import _patched
 from deepgym.verifier_lint import ADVISORY_NOTE
 
 APPROVAL_FILE = 'approval.json'
@@ -132,6 +134,69 @@ def _rules_problem(found: int | None, rerun: str) -> str | None:
         f'stale QA rules: it {made}, and this build of deepgym uses version '
         f'{QA_RULES_VERSION}; {rerun}'
     )
+
+
+_READS_WHOLE = (0, 8, 20)
+"""The first version of deepgym that reads a patch whole if a hunk's header counts its lines wrong
+or a blank line stands before a hunk. One before it left out what follows, or refused the patch."""
+
+_REFUSED_BEFORE_TOO = (
+    'files is not supported',
+    'renaming is not supported',
+    'which is not one of ',
+    'no unified diff found ',
+    'no hunk follows the file header',
+)
+"""What the reader says of a patch that the versions before it refused for the same reason."""
+
+
+def _reading_problem(env_dir: Path, version: str, rerun: str) -> str | None:
+    """Say why a QA report by deepgym *version* is no evidence for the patches in *env_dir*, its
+    reference and its controls: that version may have read one otherwise than this one does. It
+    did not if this one has no remark on the patch, or refuses it for an old reason.
+
+    Args:
+        env_dir: The environment folder.
+        version: The deepgym version that made the report.
+        rerun: What to do about it.
+
+    Returns:
+        A message naming each such patch, its hunk and what to do, or None if there is none.
+    """
+    if tuple(map(int, re.findall(r'\d+', version)[:3])) >= _READS_WHOLE:
+        return None
+    patches = [env_dir / 'reference_solution.diff', *sorted(env_dir.glob('controls/must_*/*.diff'))]
+    try:
+        env = load_environment_dir(env_dir)
+        files = getattr(env, 'patch_files', {})
+        judge = [getattr(env, 'verifier_source', ''), *files.values()]
+        if not any('apply_patch' in source for source in judge):
+            return None  # its verifier takes no patch, or has a reader of its own
+        remarks = [
+            f'{path.relative_to(env_dir).as_posix()} ({said})'
+            for path in patches
+            if path.is_file() and (said := _remark(path, files))
+        ]
+    except (ValueError, OSError):  # the other checks say why the folder does not load
+        return None
+    if not remarks:
+        return None
+    return (
+        f'deepgym {version}, which made the QA report, did not read all of '
+        f'{" and of ".join(remarks)}; {rerun}'
+    )
+
+
+def _remark(path: Path, files: dict[str, str]) -> str:
+    """The reader's first remark on the patch at *path*, or why it refuses it. Empty if it reads the
+    patch plainly, if the versions before it refused the patch too, and for a refused must_fail
+    answer: it scores 0, as it may, however it was read before."""
+    try:
+        _, miscounted, apart = _patched(path.read_text(encoding='utf-8'), files)
+    except ValueError as exc:
+        said, may_fail = str(exc), path.parent.name == 'must_fail'
+        return '' if may_fail or any(old in said for old in _REFUSED_BEFORE_TOO) else said
+    return next(iter([*miscounted, *apart]), '')
 
 
 def _digest(path: Path) -> str:
@@ -321,6 +386,8 @@ def _check_approval(env_dir: Path, approval: Approval) -> QACheck:
             f'{APPROVAL_FILE} and approve again'
         )
         return QACheck(name='approval', status='fail', details=details)
+    if problem := _reading_problem(env_dir, approval.deepgym_version, rerun):
+        return QACheck(name='approval', status='fail', details=f'{APPROVAL_FILE}: {problem}')
     details = (
         f'approved by {approval.approved_by} on {approval.approved_at:%Y-%m-%d} with deepgym '
         f'{approval.deepgym_version} under QA rules version {approval.report.rules_version}; '

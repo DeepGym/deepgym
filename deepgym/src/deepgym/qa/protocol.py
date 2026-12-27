@@ -50,18 +50,19 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
         first = results[0]
         details = f'the verifier broke on every run: {why_unproven(first)}: {first.output.strip()}'
         return QACheck(name='protocol', status='fail', details=details)
+    missing = []
     if results[0].has_verdict and not results[0].cases and not witnessed_reference:
-        details = (
+        missing.append(
             "the reference run reports no per-case results; return a 'cases' list "
             '(id, passed, error) so every failure says why'
         )
-        return QACheck(name='protocol', status='fail', details=details)
     if results[0].passed_from_score:
-        details = (
+        missing.append(
             "the verifier returns no 'passed', so only an answer with full marks counts as solved; "
             "say it in the dict, as in {'score': score, 'passed': score > 0.999999}"
         )
-        return QACheck(name='protocol', status='fail', details=details)
+    if missing:
+        return QACheck(name='protocol', status='fail', details='. Also, '.join(missing))
     if solved(results[0]) and not results[0].passed:
         details = (
             f'the reference scores {results[0].score}, but the verifier does not say that it '

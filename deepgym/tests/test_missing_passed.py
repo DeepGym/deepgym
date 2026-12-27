@@ -12,6 +12,7 @@ from deepgym.exceptions import VerifierError
 from deepgym.factory.check import check_env
 from deepgym.factory.scaffold import scaffold
 from deepgym.models import Environment, RunResult
+from deepgym.qa.protocol import protocol_check
 from deepgym.qa.report import QACheck
 from deepgym.qa.trace_checks import suspicious_success
 from deepgym.sandbox import parse_verifier_output
@@ -108,6 +109,21 @@ def test_check_names_a_verifier_that_leaves_it_out(tmp_path: Path) -> None:
     printed = _protocol(gym)
     assert printed.status == 'fail' and 'JSON has no "passed", only score' in printed.details
     assert 'ran:' not in printed.details
+
+
+def test_one_that_leaves_out_both_is_told_of_both_at_once() -> None:
+    env = Environment(task='t', verifier_code='return {"score": 1.0}\n')
+    details = protocol_check([DeepGym(mode='local').run(env, 'x')]).details
+    first, _, second = details.partition('. Also, ')
+    assert first.startswith("the reference run reports no per-case results; return a 'cases' list")
+    assert second.startswith("the verifier returns no 'passed', so only") and "'passed': " in second
+
+
+def test_a_patch_whose_tests_ran_its_code_needs_no_cases() -> None:
+    env = Environment(task='t', verifier_code='return {"score": 1.0, "passed": True}\n')
+    run = DeepGym(mode='local').run(env, 'x')
+    assert protocol_check([run]).status == 'fail'
+    assert protocol_check([run], witnessed_reference=True).passed
 
 
 @needs_sandbox

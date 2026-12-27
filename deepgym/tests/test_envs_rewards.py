@@ -382,6 +382,14 @@ def _git(repo: Path, *args: str) -> None:
     subprocess.run(['git', *args], cwd=repo, env=env, check=True, capture_output=True)
 
 
+def test_cli_task_without_git_says_so_and_gives_no_score(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As in python:3.12-slim. A right answer would score 0 there."""
+    verifier = _cli_task_verifier()
+    monkeypatch.setattr(shutil, 'which', lambda program: None)
+    with pytest.raises(solution_runtime.LaunchError, match='git is not installed .*=python:3.12'):
+        verifier.verify('an answer that never runs')
+
+
 @pytest.mark.skipif(shutil.which('git') is None, reason='needs git to build the real repo')
 def test_cli_task_reads_a_real_commit_of_the_file(tmp_path: Path) -> None:
     verifier = _cli_task_verifier()

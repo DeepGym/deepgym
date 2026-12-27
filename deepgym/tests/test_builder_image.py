@@ -8,9 +8,10 @@ import pytest
 
 from deepgym.core import DeepGym
 from deepgym.factory import builder_start
+from deepgym.factory.build_record import NoGymError
 from deepgym.factory.build_store import load_builds
 from deepgym.factory.builder import build
-from deepgym.factory.builder_gate import gate_build
+from deepgym.factory.builder_gate import gate_build, name_image
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_start import NotReadyError, check_ready
 from deepgym.factory.scaffold import scaffold
@@ -84,6 +85,45 @@ def test_the_gate_and_the_record_get_the_image(
     (record,) = load_builds(builds_dir)
     again = record.arguments(headless=True)
     assert record.image == used and (['--image', used] == again[-2:]) == bool(used)
+
+
+@pytest.mark.usefixtures('bare_host')
+@pytest.mark.parametrize(
+    'leaves',
+    ["scaffold('pence', 'function', Path('envs'))", "Path('envs/cents/.git').mkdir()"],
+    ids=['two gyms', 'Git metadata'],
+)
+def test_a_gym_that_no_gate_comes_to_names_the_image_too(
+    leaves: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, builds_dir: Path
+) -> None:
+    """The build ends with the command that runs QA on it by hand."""
+    library = Path(__file__).resolve().parents[1] / 'src'
+    script = f'sys.path.insert(0, {str(library)!r}){_WRITES_A_GYM}{leaves}\n'
+    _agent_that(script, tmp_path, monkeypatch)
+
+    with pytest.raises(NoGymError) as ended:
+        build('source', 'claude', tmp_path / 'out', headless=True, mode='docker', image='mine')
+
+    assert 'run deepgym qa ' in ended.value.following and '--mode docker' in ended.value.following
+    gyms = list((tmp_path / 'out/envs').glob('*/metadata.json'))
+    assert len(gyms) == (2 if 'pence' in leaves else 1)
+    assert {json.loads(gym.read_text())['image'] for gym in gyms} == {'mine'}
+
+
+def test_the_image_is_written_into_folders_of_the_workspace_alone(tmp_path: Path) -> None:
+    """An agent can leave a link to something of the person's."""
+    theirs = scaffold('theirs', 'function', tmp_path / 'home') / 'metadata.json'
+    before, envs, linked = theirs.read_text(), tmp_path / 'envs', tmp_path / 'linked'
+    ours = scaffold('ours', 'function', envs) / 'metadata.json'
+    (envs / 'theirs').symlink_to(theirs.parent)
+    (envs / 'notes.txt').write_text('No gym.')
+    (envs / 'empty').mkdir()
+    linked.symlink_to(theirs.parent.parent)
+
+    for folder in (envs, linked, tmp_path / 'absent'):
+        name_image(folder, 'mine')
+
+    assert theirs.read_text() == before and json.loads(ours.read_text())['image'] == 'mine'
 
 
 @pytest.mark.parametrize(

@@ -4,12 +4,13 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import zlib
 
-from deepgym_solution import read_output, read_output_bytes, run_solution
+from deepgym_solution import LaunchError, read_output, read_output_bytes, run_solution
 
 _SHA = re.compile(r'[0-9a-f]{40}')
 # The most of one file the judge holds in memory, as deepgym_solution's read_output_bytes:
@@ -145,6 +146,11 @@ class _Repo:
 
 def verify(solution_path, test_cases_path=None):
     """Verify the solution creates a git repo with the correct state."""
+    if shutil.which('git') is None:  # A right answer would score 0.
+        raise LaunchError(
+            'git is not installed where the answer runs. Use an image that has it, for Docker with '
+            'DEEPGYM_CONTAINER_IMAGE=python:3.12'
+        )
     work_dir = tempfile.mkdtemp(prefix='deepgym_cli_task_')
     repo_dir = os.path.join(work_dir, 'my_repo')
 

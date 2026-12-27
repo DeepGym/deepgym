@@ -31,7 +31,7 @@ from deepgym.factory.builder_credentials import (
     signed_in,
     trace_scrubber,
 )
-from deepgym.factory.builder_gate import GateNotRunError, deliver, gate_build
+from deepgym.factory.builder_gate import GateNotRunError, deliver, gate_build, name_image
 from deepgym.factory.builder_git import HISTORY, HISTORY_ENV, repository, source_history
 from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
@@ -269,6 +269,8 @@ def build(
             said = f'It said: {session.error.rstrip(".")}.' if session and session.error else ''
             why = ' '.join(filter(None, (exited, said, credential.renew)))
             raise NoGymError(why, ending(log.record))
+        if image:
+            name_image(envs, image)
         try:
             gym, aside = only_gym(envs)
         except SeveralGymsError as exc:

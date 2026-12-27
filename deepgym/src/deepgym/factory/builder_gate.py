@@ -389,6 +389,15 @@ def _name_image(folder: int, image: str) -> None:
             file.write(text.encode())
 
 
+def name_image(envs: Path, image: str) -> None:
+    """Write *image* into every gym in *envs*, which a build can leave there without a gate: a
+    person then runs one by hand. What is no folder of a gym is left as it is."""
+    with contextlib.suppress(OSError), open_directory(envs) as root:
+        for name in os.listdir(root):
+            with contextlib.suppress(OSError), open_directory(name, root) as gym:
+                _name_image(gym, image)
+
+
 def gate_build(
     gym: Path,
     mode: str,

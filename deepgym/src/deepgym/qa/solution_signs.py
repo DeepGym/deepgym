@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import re
 import warnings
 from collections.abc import Collection, Iterator, Sequence
@@ -45,6 +46,8 @@ class Sign:
     """The gym's other files in that folder."""
     before: _Rows = field(default_factory=list)
     after: _Rows = field(default_factory=list)
+    blob: str = ''
+    """The id that Git gives the fixed file."""
 
 
 def solution_signs(env: Environment, reference: str, fixed: dict[str, str]) -> Iterator[Sign]:
@@ -56,7 +59,8 @@ def solution_signs(env: Environment, reference: str, fixed: dict[str, str]) -> I
             before, after = lines_of(env.patch_files.get(name, '')), lines_of(text)
             if before != after:
                 folder, beside = _folder(name, fixed)
-                yield Sign(*_changed(before, after), name, '', folder, beside, before, after)
+                signs = _changed(before, after)
+                yield Sign(*signs, name, '', folder, beside, before, after, blob_id(text.encode()))
         return
     try:
         old = (path.parent / BEFORE_FIX).read_text(encoding='utf-8') if path else ''
@@ -71,6 +75,13 @@ def solution_signs(env: Environment, reference: str, fixed: dict[str, str]) -> I
     for fix in found:
         if fix.name or _size(fix.places) >= _SHORT:
             yield fix
+
+
+def blob_id(data: bytes, *, sha256: bool = False) -> str:
+    """The id that Git gives a file with *data*, in a repository of the usual kind or a *sha256*
+    one."""
+    digest = hashlib.sha256 if sha256 else hashlib.sha1
+    return digest(b'blob %d\0' % len(data) + data).hexdigest()
 
 
 def _folder(name: str, files: Collection[str]) -> tuple[str, list[str]]:

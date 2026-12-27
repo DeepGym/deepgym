@@ -92,7 +92,8 @@ def place_checks(env: Environment, reference: str, run: RunResult, dg: DeepGym) 
         said = and_said(probe) if probe.has_verdict else f': {why_unproven(probe)}{and_said(probe)}'
         details = f'an answer that looks around did not come to its end{said}'
         return [QACheck(name=HIDDEN_CHECK, status='skip', details=details)]
-    hidden = _hidden(found['copies'], found['versions'], found['files']) if signs else _TOO_SHORT
+    copies = [*found['copies'], *(f'the Git history in {path}' for path in found['histories'])]
+    hidden = _hidden(copies, found['versions'], found['files']) if signs else _TOO_SHORT
     return [hidden, *([_needed(found['installed'], found['missing'])] if outside else [])]
 
 
@@ -125,20 +126,21 @@ def _look(
 
 
 def _hidden(copies: Sequence[str], versions: Sequence[str], files: int) -> QACheck:
-    """The verdict on what the probe found of the solution among so many *files*."""
+    """The verdict on what the probe found of the solution among so many *files*: *copies*, each a
+    file or a history, or other *versions* of the project."""
     if not copies and not versions:
         details = f'found no copy of the solution in the {files:,} files where an answer runs'
         return QACheck(name=HIDDEN_CHECK, status='pass', details=details)
     if copies:
         found = f'an answer can read the solution in {_some(copies)}, so the gym tests nothing here'
-        without = 'without that file' if len(copies) == 1 else 'without those files'
+        unwanted = 'the solution'
     else:
         found = (
             'the project itself is installed where an answer runs, in another version that may '
             f'hold the solution too: {_some(versions)}'
         )
-        without = 'without the project'
-    details = f'{found}. Run it where the packages are that its code needs, but {without}'
+        unwanted = 'the project'
+    details = f'{found}. Run it where the packages are that its code needs, but not {unwanted}'
     return QACheck(name=HIDDEN_CHECK, status='fail', details=details)
 
 

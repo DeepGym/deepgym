@@ -3,11 +3,13 @@ the gym came from is installed, and which modules are missing. :mod:`deepgym.qa.
 source of this file through a sandbox as an answer, so it needs nothing but Python, and an old one
 will do."""
 
+import glob
 import importlib.metadata
 import importlib.util
 import os
 import re
 import site
+import struct
 import sys
 import sysconfig
 from collections import Counter
@@ -44,8 +46,8 @@ def holds(rows, place):
 def look(fixes, modules, roots):
     """What an answer finds below *roots*, or where Python imports from if there are none: the files
     that hold one of the *fixes*, those that are another version of a fixed file and importable
-    under its name, how many files there are, which *modules* are missing, and by which packages the
-    others are installed."""
+    under its name, the Git repositories that keep a fixed file, how many files there are, which
+    *modules* are missing, and by which packages the others are installed."""
     importable = _folders(sys.path)
     # What runs in a virtual environment can read the packages of the Python that it was made with.
     readable = _folders(sys.path + site.getsitepackages([sys.base_prefix]))
@@ -54,11 +56,15 @@ def look(fixes, modules, roots):
     # Nobody installs Python's own library, so it is no version of a project.
     python = {os.path.realpath(sysconfig.get_path(name)) for name in ('stdlib', 'platstdlib')}
     packages = [folder for folder in importable if folder not in python]
-    found, seen = {'copies': [], 'versions': []}, 0
+    blobs = [bytes.fromhex(fix['blob']) for fix in fixes if fix['blob']]
+    found, seen = {'copies': [], 'versions': [], 'histories': []}, 0
     for root in roots or outer:
         for folder, inner, names in os.walk(root):
             inner[:] = [name for name in inner if os.path.join(folder, name) not in _NOT_FILES]
             seen += len(names)
+            if 'objects' in inner and 'HEAD' in names:
+                if any(_keeps(folder, blob) for blob in blobs):
+                    found['histories'].append(folder)
             for name in names:
                 path = os.path.join(folder, name)
                 kind = _kind(path, [fix for fix in fixes if _may_be(name, fix)], packages)
@@ -70,6 +76,30 @@ def look(fixes, modules, roots):
     missing = [name for name in modules if importlib.util.find_spec(name) is None]
     installed = [_package(name) for name in modules if name not in missing]
     return {**found, 'files': seen, 'missing': missing, 'installed': installed}
+
+
+def _keeps(folder, blob):
+    """Whether an answer can read the file with the id *blob* in the Git repository *folder*."""
+    objects, name = os.path.join(folder, 'objects'), blob.hex()
+    packs = glob.glob(os.path.join(glob.escape(objects), 'pack', '*.pack'))
+    alone = os.path.join(objects, name[:2], name[2:])
+    return os.access(alone, os.R_OK) or any(_pack_has(pack, blob) for pack in packs)
+
+
+def _pack_has(pack, blob):
+    """Whether the file *pack* holds the file with the id *blob*, by its index. That has the ids in
+    order, behind a table with how many begin with each byte or a lower one."""
+    try:
+        with open(pack[: -len('pack')] + 'idx', 'rb') as file:
+            if file.read(8) != b'\xfftOc\0\0\0\2' or not os.access(pack, os.R_OK):
+                return False
+            counts = struct.unpack('>256I', file.read(1024))
+            start = counts[blob[0] - 1] if blob[0] else 0
+            file.seek(start * len(blob), os.SEEK_CUR)
+            ids = file.read((counts[blob[0]] - start) * len(blob))
+    except (OSError, struct.error):
+        return False
+    return blob in (ids[at : at + len(blob)] for at in range(0, len(ids), len(blob)))
 
 
 def _folders(paths):

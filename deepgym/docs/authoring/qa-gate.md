@@ -126,6 +126,11 @@ Each single-turn environment must pass:
   - For a function or a script it reads every Python file, and looks for the functions and
     classes of the reference. If the environment ships `controls/must_fail/before_fix.py`, the
     changed places of a function with the same name are enough.
+  - A Git repository counts, such as `/app/.git`, if its history has a repaired file byte for
+    byte, whatever its working tree holds. An image with a clone of the project often has the
+    fix that way. We tried it on 19 environments that agents had built from fixes: with a clone
+    of the project beside them, 14 would be found. In the other five the agent had cut the file
+    down, or its reference was another fix than the project's.
 
   If something is found, the check fails with the file's path, and nothing else is run. It is
   skipped for a solution without a function or a class, or with less than 60 characters: such a
@@ -136,8 +141,9 @@ Each single-turn environment must pass:
   - It speaks only for the place where QA ran, so run `deepgym check` wherever the environment
     is used.
   - It does not see the solution in another form: under another file name, in a compiled or
-    packed file, in the history in a `.git` folder, or in a later version that has other lines
-    there and is not installed.
+    packed file, or in a later version that has other lines there and is not installed. In a
+    Git history it does not see it if the reference differs from the project's own fix, or if
+    the environment ships only a part of the file.
   - A function has to be the same line by line, its docstring too. So for a function or a script
     the check often passes although the project is installed. Look yourself, and ship
     `before_fix.py`.

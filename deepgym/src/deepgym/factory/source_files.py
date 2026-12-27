@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import ast
 import contextlib
-import hashlib
 import re
 import unicodedata
 from collections import Counter, defaultdict
@@ -16,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from deepgym.factory.builder_git import read_git
 from deepgym.models import stays_inside
 from deepgym.qa.report import SOURCE_CHECK, QACheck
+from deepgym.qa.solution_signs import blob_id
 
 _COMMIT = re.compile(r'\b[0-9a-f]{7,64}\b(?:[~^]\d*)*')
 """How a note names a commit: by its id, or as ``FIX^`` or ``FIX~3``, by one that comes later."""
@@ -120,8 +120,9 @@ def source_check(repo: Path | None, gym: Path, note: Path) -> QACheck | None:
 def _compared(repo: Path, trees: dict[str, dict[str, str]], files: dict[str, bytes]) -> str:
     """How many of *files* are those of the commit, and how the others differ. Of several commits,
     by their *trees*, the one that has the most of them counts."""
+    ids = {name: blob_id(data, sha256=len(next(iter(trees))) == 64) for name, data in files.items()}
     equal = {
-        commit: [name for name, data in files.items() if _blob(data, commit) in _found(tree, name)]
+        commit: [name for name, blob in ids.items() if blob in _found(tree, name)]
         for commit, tree in trees.items()
     }
     commit = max(trees, key=lambda commit: len(equal[commit]))
@@ -233,12 +234,6 @@ def _found(tree: dict[str, str], name: str) -> list[str]:
     """The blobs in *tree* that the file *name* of a gym may be: the one with that path, or else
     each whose first folders the gym may have dropped."""
     return [tree[name]] if name in tree else [tree[p] for p in tree if p.endswith(f'/{name}')]
-
-
-def _blob(data: bytes, commit: str) -> str:
-    """The id that Git gives a file with *data* in the repository of *commit*."""
-    digest = hashlib.sha1 if len(commit) == 40 else hashlib.sha256
-    return digest(b'blob %d\0' % len(data) + data).hexdigest()
 
 
 def _is_below(name: str, path: str) -> bool:

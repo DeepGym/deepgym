@@ -1306,7 +1306,7 @@ def _hunk_ends(lines: list[str], body: int, counts: tuple[int, int]) -> Iterator
     one. What the header counts is never text, but for blank lines behind the hunk.
 
     So where counts and lines disagree the file decides, and no line with a sign is left out
-    without a word, unless it can be a list's or a rule and the counts end before it.
+    without a word, unless the counts end before it and it can be a list's, a rule or a heading.
     """
     counted = _counted_end(lines, body, counts)
     # First what follows the counted lines. Then the hunk without its counts, as one that is too

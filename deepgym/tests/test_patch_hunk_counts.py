@@ -48,8 +48,11 @@ def test_a_changed_line_that_the_header_does_not_count_is_applied(line: str, aft
     assert apply_patch(patch, FILES) == {**fixed, 'f': fixed['f'].replace('f 4\nf 5\n', after)}
 
 
-def test_a_count_that_is_too_high_does_not_keep_a_hunk_from_the_nearest_place() -> None:
-    patch = f'{file_header("f")}@@ -2,3 +2,3 @@\n-a\n+A\n b\n'
+@pytest.mark.parametrize(('count', 'behind'), [(3, ''), (2, '\n')], ids=['count', 'blank line'])
+def test_a_high_count_or_a_blank_line_alone_does_not_keep_a_hunk_from_the_nearest_place(
+    count: int, behind: str
+) -> None:
+    patch = f'{file_header("f")}@@ -2,{count} +2,{count} @@\n-a\n+A\n b\n{behind}'
 
     assert apply_patch(patch, {'f': 'a\nb\n' * 3}) == {'f': 'a\nb\nA\nb\na\nb\n'}
 
@@ -125,6 +128,13 @@ _NO_FILE = 'follows neither a file header nor another hunk'
             + 'and\n'
             + hunk_at(12).replace('-11,3 +11,3', '-2,3 +2,3'),
             f"the hunk '@@ -2,3 +2,3 @@' {_NO_FILE}",
+        ),
+        *(
+            (
+                file_header('f') + hunk_at(3) + 'and\n' + hunk_at(3).replace(*other),
+                f"the hunk '@@ -2,3 +2,3 @@' {_NO_FILE}",
+            )
+            for other in [('-f 3', '-f 9'), ('+f 3', '+f 9')]
         ),
         (
             file_header('f') + hunk_at(3) + '+++ b/g\n' + hunk_at(7, name='g'),

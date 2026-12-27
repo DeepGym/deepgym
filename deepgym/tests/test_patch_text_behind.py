@@ -195,10 +195,16 @@ def test_a_removed_banner_that_the_file_lacks_is_no_heading() -> None:
 
 
 @pytest.mark.parametrize(
-    ('lines', 'file'), [('- b\n+ B\n', 'a\n b\n'), ('---\n', 'a\n--\n')], ids=['list', 'rule']
+    ('lines', 'file'),
+    [
+        ('- b\n+ B\n--- END ---\n', 'a\n b\n'),
+        ('---\n--- END ---\n', 'a\n--\n'),
+        ('--- END ---\n-b\n', 'a\nb\n'),
+    ],
+    ids=['list', 'rule', 'change behind it'],
 )
-def test_no_line_in_front_of_a_heading_is_left_out(lines: str, file: str) -> None:
-    """The header does not count them, and they can be text as well."""
-    patch = f'{file_header("f")}@@ -1 +1 @@\n a\n{lines}--- END ---\n'
+def test_no_line_beside_a_heading_is_left_out(lines: str, file: str) -> None:
+    """The header does not count them, and those in front can be text as well."""
+    patch = f'{file_header("f")}@@ -1 +1 @@\n a\n{lines}'
 
     assert refused(patch, {'f': file}).endswith('but its header counts 1 and 1')

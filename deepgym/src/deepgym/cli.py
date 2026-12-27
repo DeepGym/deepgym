@@ -249,7 +249,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     # ── harbor ────────────────────────────────────────────────────────
-    harbor_p = sub.add_parser('harbor', help='Import Harbor tasks, or export envs as Harbor tasks')
+    harbor_p = sub.add_parser(
+        'harbor',
+        help='Import Harbor tasks, or export envs as Harbor tasks',
+        epilog='To see whether a task works, run deepgym check TASK --mode e2b. Before you train '
+        'on it, run deepgym qa TASK --mode e2b.',
+    )
     harbor_sub = harbor_p.add_subparsers(dest='harbor_command', required=True)
     import_p = harbor_sub.add_parser(
         'import', help='List and parse Harbor tasks; no image is built'

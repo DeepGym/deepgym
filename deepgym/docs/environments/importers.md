@@ -212,12 +212,31 @@ deepgym check ./harbor-tasks/range_equality --mode e2b
 deepgym qa mine/range_equality --mode e2b
 ```
 
-The first command lists and parses five tasks of a dataset on the Hub. The second registers a
-folder of Harbor tasks. In `deepgym check` the task's `solve.sh` must score 1, and no change
-must score 0. In `deepgym qa` the reference `solve.sh` must pass, and a no-op must fail.
+FOLDER is the one that holds the tasks, and TASK the folder of one task:
 
-Remote datasets are shallow-cloned once into `~/.deepgym/benchmarks/harbor/`, one folder
-per URL, and reused only while git confirms the folder is a clone of that URL.
+| To | Run |
+|---|---|
+| see whether tasks can be read, and their settings | `deepgym harbor import FOLDER` |
+| use a folder of tasks by name | `deepgym harbor import FOLDER --register NAME` |
+| see whether a task works: `solve.sh` scores 1, no change scores 0 | `deepgym check TASK --mode e2b` |
+| check a task for training, with a wrong script of yours in `validation/canaries/` | `deepgym qa TASK --mode e2b`, and to approve it the same with `--approve --by "YOUR NAME"` |
+| score one script as the agent's answer | `deepgym run TASK --solution script.sh --mode e2b` |
+| grade patches on one build of the image | `deepgym harbor grade TASK --patch fix.diff` |
+| measure how often an agent solves it | `deepgym screen TASK --agent claude-code --model MODEL --mode e2b --host-relay` |
+
+After `--register`, `check`, `qa` and `screen` take NAME for all tasks of the folder, or
+`NAME/TASK` for one. `run` takes `NAME/TASK`, and `harbor grade` only a task's folder.
+`deepgym audit` takes a verifier in Python and no Harbor task.
+
+Without a wrong script, `deepgym qa` stays inconclusive. It also does if the tests give
+that script the same result as no change at all, as tests that write only 0 or 1 do.
+
+For an OpenAI model use `--agent codex`. Without `--agent`, the model writes one script
+from `instruction.md` alone and never sees the machine.
+
+The first command above lists and parses five tasks of a dataset on the Hub. Remote
+datasets are shallow-cloned once into `~/.deepgym/benchmarks/harbor/`, one folder per
+URL, and reused only while git confirms the folder is a clone of that URL.
 Each task is an environment whose model output is a bash script:
 
 ```python
@@ -660,6 +679,41 @@ there the rule holds from the verifier's first read.
 Import an exported task back and run `deepgym qa` on it, as above, to check that its
 `solve.sh` passes and a no-op fails.
 
+### One image for many tasks
+
+Tasks that share their code don't need a copy each. A link from `environment/` to a folder
+outside the task is refused, so put the code into one image and name it in every `task.toml`.
+The tasks then have no `environment/` folder:
+
+```toml
+[environment]
+docker_image = "my-shared-code"
+workdir = "/app"
+```
+
+That is a public image with its tag, or on E2B a template of your own that you build
+once. With the code in `shared/code/`, run this in the folder that holds `shared/`. It
+needs `deepgym[e2b]` and your `E2B_API_KEY`, as the commands above do:
+
+```python
+from e2b import Template
+
+shared = (
+    Template(file_context_path='shared')
+    .from_image('python:3.12-slim')
+    .set_user('root')
+    .set_workdir('/app')
+    .copy('code/', '/app/')
+)
+Template.build(shared, 'my-shared-code', cpu_count=2, memory_mb=1024)
+```
+
+DeepGym adds nothing to such a template. So its base image needs bash, python3, util-linux,
+`useradd` and GNU coreutils, which the `python` images on Debian have. Give it at least the `cpus`
+and `memory_mb` that a task names, or DeepGym refuses the task. If the code changes, build it under
+a new name and put that into the tasks: an approval holds the task's files, and can't see what is in
+a template.
+
 ### Check a Harbor task
 
 `deepgym check TASK --mode e2b` shows whether a Harbor task works before a model runs on
@@ -712,7 +766,7 @@ variants that should fail. It builds the task's image once. For each patch it st
 fresh sandbox from that build, applies the patch there with `git apply` in the task's work
 directory, as a run's agent script would, and grades the result as a run does: in a fresh
 grader sandbox, with the task's `tests/test.sh`. An empty patch file is the empty answer.
-The image needs git.
+The image itself needs no git, as E2B's build of it has one.
 
 ```bash
 deepgym harbor grade ./my-task --patch fix.diff --patch partial.diff --patch empty.diff

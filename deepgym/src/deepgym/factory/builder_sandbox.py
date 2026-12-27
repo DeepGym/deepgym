@@ -97,6 +97,8 @@ def sandbox_args(
     home: Path,
     readable: Sequence[Path],
     unreadable: Sequence[Path],
+    *,
+    workspace: Path,
 ) -> list[str]:
     """Allow workspace edits, source inspection and workspace-scoped QA requests.
 
@@ -109,7 +111,9 @@ def sandbox_args(
     host = urlsplit(source).hostname  # None for a local source.
     if agent == 'codex':
         return codex_args(host, home, readable, unreadable)
-    return _claude_args(source, host, mode, history, headless, home, readable, unreadable)
+    return _claude_args(
+        source, host, mode, history, headless, home, readable, unreadable, workspace=workspace
+    )
 
 
 def source_origin(source: str) -> str:
@@ -119,23 +123,38 @@ def source_origin(source: str) -> str:
     return f'{url.scheme}://{url.netloc}'
 
 
-def _read_rule(path: str) -> str:
-    """The rule that lets the file tools read the file or folder *path* unasked. Two leading
-    slashes mark an absolute path."""
+def _path_rule(tool: Literal['Read', 'Edit'], path: str) -> str:
+    """The rule that lets the file tools read or edit the file or folder *path* unasked. Two
+    leading slashes mark an absolute path."""
     named = _PATTERN.sub(r'\\\1', path.replace('\\', '\\' * 4))
-    return f'Read(/{named}/**)' if Path(path).is_dir() else f'Read(/{named})'
+    return f'{tool}(/{named}/**)' if Path(path).is_dir() else f'{tool}(/{named})'
+
+
+def _rule_alone(tool: Literal['Read', 'Edit'], folder: Path) -> list[str]:
+    """The rule for *folder*, or none for a folder no rule can name alone: with a ? in its path the
+    file tools would read a folder beside it too, for what they may edit they may read."""
+    try:
+        check_source('claude', str(folder))
+    except AgentRefusedError:
+        return []
+    return [] if _has_twin(folder) else [_path_rule(tool, str(folder))]
+
+
+def _has_twin(folder: Path) -> bool:
+    """Whether, as the build starts, a name in the path of *folder* stands beside one that differs
+    from it in letter case only, as Gym beside gym can on Linux. A rule for either names both (seen
+    with Claude Code 2.1.358)."""
+    return any(
+        sum(beside.name.casefold() == path.name.casefold() for beside in path.parent.glob('*')) > 1
+        for path in (folder, *folder.parents)
+    )
 
 
 def _package_rule() -> list[str]:
     """Let the file tools read the folder that holds the ``deepgym`` package, which every command
     reads already (see :func:`~deepgym.factory.builder_reads.readable_paths`): an agent searches
-    there for a module by its name. None for a folder no rule can name alone."""
-    folder = str(Path(__file__).resolve().parents[2])
-    try:
-        check_source('claude', folder)
-    except AgentRefusedError:
-        return []
-    return [_read_rule(folder)]
+    there for a module by its name."""
+    return _rule_alone('Read', Path(__file__).resolve().parents[2])
 
 
 def _listed_commands(mode: str) -> list[str]:
@@ -155,7 +174,7 @@ def _source_rules(source: str, host: str | None) -> list[str]:
     """What Claude Code may do with the source unasked: read a local one, fetch a remote one."""
     if host is None:
         # The file tools ask before a read outside the workspace. Headless, that is a refusal.
-        return [_read_rule(source)]
+        return [_path_rule('Read', source)]
     # Options end at `--`, so no --upload-pack, -c, --config or --output can follow.
     origin = source_origin(source)
     return [
@@ -174,11 +193,16 @@ def _claude_args(
     home: Path,
     readable: Sequence[Path],
     unreadable: Sequence[Path],
+    *,
+    workspace: Path,
 ) -> list[str]:
     """The shell sandbox with no way out of it, and the tool uses that need no prompt."""
     allow = [
-        # The file tools edit the workspace with nobody there to ask.
+        # The file tools edit the workspace with nobody there to ask. In a rule, ./ is the folder
+        # that the shell stands in, so after a cd only the second one holds (seen with Claude Code
+        # 2.1.358). The first is for a workspace that no rule can name alone.
         'Edit(./**)',
+        *_rule_alone('Edit', workspace),
         # The sandbox below holds every command. In a terminal a person sees each one, so none
         # asks. Headless nobody does, and a list of commands is a second lock.
         *(_listed_commands(mode) if headless else ['Bash', *_package_rule()]),

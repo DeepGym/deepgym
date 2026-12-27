@@ -225,7 +225,17 @@ def build(
             closed = unreadable_paths(home, binary)
             argv = [
                 binary,
-                *sandbox_args(agent, source, mode, history, headless, home, readable, closed),
+                *sandbox_args(
+                    agent,
+                    source,
+                    mode,
+                    history,
+                    headless,
+                    home,
+                    readable,
+                    closed,
+                    workspace=workspace,
+                ),
             ]
             if agent == 'claude':
                 argv.extend(['--effort', 'max'])

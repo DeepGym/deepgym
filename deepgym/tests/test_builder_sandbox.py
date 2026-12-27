@@ -29,10 +29,36 @@ def test_claude_code_may_read_a_local_source_and_nothing_else_outside(tmp_path: 
     record.write_text('{}\n')
     home = tmp_path / 'home'
     for source, rule in ((tmp_path, f'Read(/{tmp_path}/**)'), (record, f'Read(/{record})')):
-        claude = sandbox_args('claude', str(source), 'docker', None, True, home, (), ())
+        claude = sandbox_args(
+            'claude', str(source), 'docker', None, True, home, (), (), workspace=tmp_path
+        )
         rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
         # One rule names the source, and it lets the file tools read it. Nothing writes it.
-        assert [r for r in rules if not r.startswith(('Bash(deepgym ', 'Edit(./'))] == [rule]
+        assert [r for r in rules if not r.startswith(('Bash(deepgym ', 'Edit('))] == [rule]
+
+
+@pytest.mark.parametrize(
+    ('name', 'beside'),
+    [('gym?', 'gym1'), ('gym ', 'gym'), ('Gym', 'gym'), ('Gyms/new', 'gyms')],
+)
+def test_claude_code_gets_no_edit_rule_that_names_more_than_the_workspace(
+    name: str, beside: str, tmp_path: Path
+) -> None:
+    """Such a rule lets the file tools read what is *beside* it too, unasked."""
+    from deepgym.factory.builder_sandbox import sandbox_args
+
+    workspace, other = tmp_path / name, tmp_path / beside
+    workspace.mkdir(parents=True)
+    if other.exists():
+        pytest.skip('this disk takes the two names for one')
+    other.mkdir()
+
+    claude = sandbox_args(
+        'claude', str(tmp_path), 'docker', None, True, tmp_path, (), (), workspace=workspace
+    )
+
+    rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
+    assert [rule for rule in rules if rule.startswith('Edit(')] == ['Edit(./**)']
 
 
 def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
@@ -120,9 +146,10 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
     may_read = f'Read(/{source.resolve()}/**)'  # They may read the source, not write it.
     beside = Path(deepgym.__file__).resolve().parents[1]
     assert str(beside) in filesystem['allowRead']  # Every command reads that folder already.
-    assert rules[False] == ['Edit(./**)', 'Bash', f'Read(/{beside}/**)', may_read]
+    edits = ['Edit(./**)', 'Edit(/WORKSPACE/**)']  # In the shell's folder, and wherever a cd leads.
+    assert rules[False] == [*edits, 'Bash', f'Read(/{beside}/**)', may_read]
     assert [rule for rule in rules[True] if rule not in git] == [
-        'Edit(./**)',
+        *edits,
         'Bash(deepgym --help)',
         'Bash(deepgym qa --help)',
         'Bash(deepgym new *)',

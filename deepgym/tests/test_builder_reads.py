@@ -285,7 +285,9 @@ def test_claude_code_denies_each_path_as_it_is_written(name: str, tmp_path: Path
 
     home = tmp_path / name / ('b' * 32) / 'home'
     unreadable = (tmp_path / 'c[1]', home / 'auth.json')
-    claude = sandbox_args('claude', _REMOTE, 'docker', None, True, home, (), unreadable)
+    claude = sandbox_args(
+        'claude', _REMOTE, 'docker', None, True, home, (), unreadable, workspace=tmp_path
+    )
     expected = ['/', f'{tmp_path.resolve() / name}/*/home/auth.json', *map(str, unreadable)]
     assert claude_reads(claude)['denyRead'] == expected
 

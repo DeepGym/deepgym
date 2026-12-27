@@ -52,9 +52,11 @@ def _terminal_build(
     orders: dict[str, Order], source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[_Session, Path]:
     """Give the *orders* to the real Claude Code with the arguments and environment of a build
-    in a terminal, and return the session and its workspace."""
+    in a terminal, and return the session and its workspace, which an order calls WORKSPACE."""
     _cli('claude')
     workspace, argv, env = _record('claude', source, tmp_path, monkeypatch, headless=False)
+    named = json.dumps(orders).replace('WORKSPACE', str(workspace))
+    orders = {name: (tool, given) for name, (tool, given) in json.loads(named).items()}
     (workspace / 'own.py').write_text('import sys\nprint("own", sys.argv[1:])\n')
     # Printing is added, for there is no terminal, and the mode that a terminal starts in without
     # it: every rule is the build's.
@@ -99,6 +101,46 @@ def test_a_terminal_build_asks_nothing_about_its_own_work(
     assert 'Build one DeepGym environment' in session.said['read its guide']
     assert 'own' in session.said['code by the full path of python']
     assert not (workspace / 'old').exists()
+
+
+def _write(path: str) -> Order:
+    return 'Write', {'file_path': path, 'content': 'x'}
+
+
+def test_a_terminal_build_writes_in_its_workspace_wherever_a_cd_has_led(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And nowhere else, whatever a link in the workspace leads to."""
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    links = f'ln -s {outside} folder; ln -s {outside}/linked.md linked.md'
+    inside = {
+        'cd': _bash(f'mkdir -p envs/gym; {links}; cd envs/gym && pwd'),
+        'in the gym': _write('WORKSPACE/envs/gym/task.md'),
+        'at the top': _write('WORKSPACE/SOURCE.md'),
+    }
+    asked = {
+        'in the source': _write(f'{source}/new.md'),
+        'beside the workspace': _write('WORKSPACE.md'),
+        'through a linked folder': _write('WORKSPACE/folder/new.md'),
+        'through a linked file': _write('WORKSPACE/linked.md'),
+    }
+    session, workspace = _terminal_build(inside | asked, source, tmp_path, monkeypatch)
+    assert session.asked == asked.keys()
+    assert (workspace / 'SOURCE.md').read_text() == 'x' and not [*outside.iterdir()]
+
+
+def test_a_headless_build_from_a_url_writes_at_the_top_after_a_cd_into_its_clone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cli('claude')
+    workspace, argv, env = _record('claude', 'https://github.com/o/r', tmp_path, monkeypatch)
+    (workspace / 'clone').mkdir()
+    orders = {'cd': _bash('cd clone'), 'at the top': _write(f'{workspace}/SOURCE.md')}
+    options = [*argv[: argv.index('--')], '--', 'Go on.']
+    session = _Session(orders, run_claude(options, workspace, env, *orders.values()))
+    assert session.asked == set()
+    assert (workspace / 'SOURCE.md').read_text() == 'x'
 
 
 def test_what_a_terminal_build_runs_unasked_reaches_nothing_outside(

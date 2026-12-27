@@ -147,7 +147,7 @@ def planted(
 
 def _record(
     agent: str,
-    source: Path,
+    source: Path | str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,

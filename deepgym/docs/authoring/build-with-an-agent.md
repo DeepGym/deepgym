@@ -85,8 +85,9 @@ the agent asks for code in a function, script or repo-patch gym. With `daytona` 
 a multi-turn gym that writes data files gets a verdict.
 
 The gate begins with the checks of [`deepgym check`](new-check-qa.md) that run nothing: every
-file is there, `metadata.json` holds only keys that DeepGym knows, and `verifier.py` parses. If
-one fails, the gate ends there. Otherwise it runs QA, and the report also says whether the
+file is there, `metadata.json` holds only keys that DeepGym knows, and `verifier.py` parses. Nor
+may a control begin with a line on who settled it (see [controls](qa-gate.md#controls)): an agent
+can write that as well as a person can. If one fails, the gate ends there. Otherwise it runs QA, and the report also says whether the
 verifier's output has the form that DeepGym reads and gives a reason for each failed case.
 For coding deliveries, the builder exits 0 when QA passes with a deterministic reference,
 a zero-reward empty answer, a zero-reward shortcut in `controls/must_zero/` and a nonempty

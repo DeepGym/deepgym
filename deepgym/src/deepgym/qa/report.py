@@ -31,6 +31,9 @@ DIFFICULTY_CHECK = 'difficulty'
 CONTROLS_CHECK = 'controls'
 """Name of the check that runs an env's own controls (see :mod:`deepgym.qa.controls`)."""
 
+SETTLED_CHECK = 'settled'
+"""Name of the gate's check that no control of a build says who settled it."""
+
 QA_RULES_VERSION = 9
 """Approval evidence version. Advance when an older passing report stops proving the gate."""
 
@@ -46,6 +49,7 @@ CHECK_WORDS: dict[str, str] = {
         "the verifier's output has the form that DeepGym reads, and each failed case says why"
     ),
     SKIPPED: 'nothing: the gate cannot check this kind of environment',
+    SETTLED_CHECK: 'no control says who settled it, as an agent wrote them all',
     'reference_passes': 'the reference scores 1.0',
     'reference_execution': 'the verifier executed the reference implementation',
     'deterministic': 'the reference scores the same on every rerun',

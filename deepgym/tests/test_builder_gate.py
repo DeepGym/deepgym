@@ -14,6 +14,10 @@ from deepgym.registry import load_environment_dir, parse_actions
 from deepgym.solution_runtime import apply_patch
 
 
+def _reference(gym: Path) -> str:
+    return (gym / 'reference_solution.py').read_text(encoding='utf-8')
+
+
 def test_builder_rejects_agent_approval(tmp_path: Path) -> None:
     gym = tmp_path / 'envs' / 'unreviewed'
     gym.mkdir(parents=True)
@@ -22,6 +26,31 @@ def test_builder_rejects_agent_approval(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match='approval.json') as exc:
         gate_build(gym, 'local', tmp_path / 'SOURCE.md')
     assert str(approval) in str(exc.value)
+
+
+@pytest.mark.parametrize('kind', ['must_pass', 'open'])
+def test_a_build_refuses_a_control_that_says_who_settled_it(tmp_path: Path, kind: str) -> None:
+    gym = scaffold('halves', 'function', tmp_path / 'envs')
+    control = gym / 'controls' / kind / 'mine.py'
+    control.parent.mkdir(exist_ok=True)
+    control.write_text('# settled by Ada on 2026-12-27: it is right\n' + _reference(gym))
+
+    report = gate_build(gym, 'local', tmp_path / 'SOURCE.md')
+
+    (refused,) = [check for check in report.checks if check.status != 'pass']
+    assert (refused.name, refused.status) == ('settled', 'fail')
+    assert refused.details.startswith(f'controls/{kind}/mine.py says who settled it. An agent ')
+
+
+def test_a_build_names_a_control_that_it_cannot_read(tmp_path: Path) -> None:
+    gym = scaffold('halves', 'function', tmp_path / 'envs')
+    (gym / 'controls' / 'must_pass' / 'mine.py').write_bytes(b'\xff')
+
+    report = gate_build(gym, 'local', tmp_path / 'SOURCE.md')
+
+    assert [check.details for check in report.checks if check.status == 'fail'] == [
+        'controls/must_pass/mine.py could not be read: it is not UTF-8 text'
+    ]
 
 
 @pytest.mark.parametrize(

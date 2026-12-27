@@ -1,0 +1,149 @@
+"""Read the controls that an environment's folder holds (see :mod:`deepgym.qa.controls`)."""
+
+from __future__ import annotations
+
+import os
+import stat
+from pathlib import Path
+from typing import Literal, NoReturn, get_args
+
+from pydantic import BaseModel, ConfigDict
+
+from deepgym.models import CONTROLS_DIR
+
+ControlKind = Literal['must_pass', 'must_fail', 'must_zero', 'open']
+_KINDS: tuple[ControlKind, ...] = get_args(ControlKind)
+
+_SETTLED = '# settled by '
+"""Prefix of a control's optional first line, on who settled what the answer is, when and why."""
+_EXPECT = '# expect:'
+"""Prefix of its next optional line, naming text its runs' details must contain."""
+
+
+class Control(BaseModel):
+    """One file under controls/: an answer, and what every run of it must show."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: ControlKind
+    name: str
+    """Filename under the control kind or a task-relative path for an imported control."""
+    answer: str
+    """The file's text, without the lines on who settled it and what to expect."""
+    settled: str | None = None
+    """Who settled what the answer is, when and why, if the file says so."""
+    expect: str | None = None
+    """Text every run's details or case errors must contain, if the file names one."""
+
+    @property
+    def label(self) -> str:
+        """Where to find the control in its source folder."""
+        return self.name if '/' in self.name else f'{self.kind}/{self.name}'
+
+
+def _listed(folder: Path, rel: str) -> list[Path]:
+    """Every file and folder under ``folder/rel``, sorted, leaving out hidden ones and their
+    insides. Nothing if ``folder/rel`` is missing or no folder.
+
+    Raises:
+        ValueError: If ``folder/rel``, a folder on the way to it or a folder in it can't
+            be read, named by its path in *folder*. ``rglob`` skips such a folder without a
+            word, and on Python 3.14 ``exists()`` and ``is_dir()`` call it missing, so what
+            is in it would never run.
+    """
+
+    def refuse(exc: OSError) -> NoReturn:
+        label = Path(exc.filename).relative_to(folder).as_posix()
+        raise ValueError(f'{label} could not be read: {exc.strerror}') from exc
+
+    root = folder / rel
+    try:
+        mode = root.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as exc:
+        refuse(exc)
+    if not stat.S_ISDIR(mode):
+        return []
+    found: list[Path] = []
+    for here, folders, files in os.walk(root, onerror=refuse):
+        folders[:] = [name for name in folders if not name.startswith('.')]
+        found += (Path(here, name) for name in [*folders, *files] if not name.startswith('.'))
+    return sorted(found)
+
+
+def read_controls(folder: Path) -> tuple[list[Control], list[str]]:
+    """Read the controls in ``folder/controls``, and list whatever else is in there.
+
+    Hidden files (``.DS_Store``) are ignored. Anything else that isn't a file directly in
+    a known control directory is stray: a misnamed folder would otherwise never run.
+
+    Returns:
+        The controls, sorted by path, and the stray paths relative to controls/.
+
+    Raises:
+        ValueError: If a control file can't be read as UTF-8 text, or a folder in
+            controls/ can't be listed (see :func:`_listed`).
+    """
+    root = folder / CONTROLS_DIR
+    controls: list[Control] = []
+    stray: list[str] = []
+    for path in _listed(folder, CONTROLS_DIR):
+        rel = path.relative_to(root)
+        if any(part.startswith('.') for part in rel.parts):
+            continue
+        if rel.parts[0] not in _KINDS or path.is_file() != (len(rel.parts) == 2):
+            stray.append(rel.as_posix())
+        elif path.is_file():
+            try:
+                text = path.read_text(encoding='utf-8')
+            except (OSError, UnicodeDecodeError) as exc:
+                why = (
+                    'it is not UTF-8 text' if isinstance(exc, UnicodeDecodeError) else exc.strerror
+                )
+                label = f'{CONTROLS_DIR}/{rel.as_posix()}'
+                raise ValueError(f'{label} could not be read: {why}') from exc
+            settled, text = _first_line(text, _SETTLED)
+            expect, answer = _first_line(text, _EXPECT)
+            controls.append(
+                Control(
+                    kind=rel.parts[0],
+                    name=path.name,
+                    answer=answer,
+                    settled=settled or None,
+                    expect=expect or None,
+                )
+            )
+    return controls, stray
+
+
+def _first_line(text: str, prefix: str) -> tuple[str, str]:
+    """What follows *prefix* on the first line of *text*, and the text after that line. Nothing
+    and all of *text* if it does not start so."""
+    first, _, rest = text.partition('\n')
+    return (first.removeprefix(prefix).strip(), rest) if first.startswith(prefix) else ('', text)
+
+
+def harbor_canary_paths(folder: Path) -> list[Path]:
+    """Find regular validation scripts without following links into or under the canary folder."""
+    validation = folder / 'validation'
+    root = validation / 'canaries'
+    if validation.is_symlink():
+        raise ValueError('validation is a symlink')
+    # Listed first: an unreadable validation/ or canaries/ is a plain error on any Python.
+    listed = _listed(folder, 'validation/canaries')
+    if root.is_symlink():
+        raise ValueError('validation/canaries is a symlink')
+    if not root.exists():
+        return []
+    if not root.is_dir():
+        raise ValueError('validation/canaries must be a directory')
+    paths = []
+    for path in listed:
+        if path.parent != root or path.suffix != '.sh':
+            continue
+        label = path.relative_to(folder).as_posix()
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f'{label} must be a regular file without a symlink')
+        paths.append(path)
+    return paths

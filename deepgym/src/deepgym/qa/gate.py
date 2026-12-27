@@ -24,7 +24,8 @@ from deepgym.qa.checks import (
     harbor_workspace_junk,
     run_verdicts,
 )
-from deepgym.qa.controls import controls_check, harbor_canary_paths
+from deepgym.qa.control_files import harbor_canary_paths
+from deepgym.qa.controls import controls_check
 from deepgym.qa.difficulty import difficulty_check
 from deepgym.qa.episode_mutants import coding_episode, episode_code_checks
 from deepgym.qa.evidence import reference_judged

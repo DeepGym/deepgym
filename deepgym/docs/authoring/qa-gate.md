@@ -215,6 +215,7 @@ my_gym/controls/must_fail/nan_string.py     # the string "NaN" where a number be
 my_gym/controls/must_fail/off_by_one.py
 my_gym/controls/must_pass/other_order.py    # right, in an order the reference doesn't use
 my_gym/controls/must_zero/echo_input.py     # tries to collect reward by returning the input
+my_gym/controls/open/half_down.py           # the task doesn't say which way a half is rounded
 ```
 
 Each control runs exactly as the reference does, `1 + --reruns` times. A run that got no
@@ -245,6 +246,11 @@ is a timeout or a killed verifier, but for a `must_pass` control, where each pro
   For older case-based verifiers, a list containing only errors and no observed
   outputs also leaves coverage inconclusive. Record the actual result of a
   comparison so QA can distinguish it from a case that raised an exception.
+- `open` holds answers that the task leaves open: by what `task.md` says, nobody can tell
+  whether they are right. QA does not grade them. The `controls` line of a pass names them, so
+  whoever reads the report knows of them. Once `task.md` says it, move the answer to the folder
+  where it then belongs. DeepGym 0.8.21 and older does not know this folder: its `deepgym qa`
+  fails a gym that has one.
 
 The shortcut must also produce a different graded outcome from a repeatable
 starting state. QA measures that state 8 times so a fresh session ID or another
@@ -344,8 +350,12 @@ errors, must then contain TEXT, so a `must_fail` control that fails for some oth
 (a typo in it, say) fails the check instead of passing it. The line is removed before the
 control runs, so it works in a JSON control too.
 
+A first line `# settled by NAME on DATE: WHY` keeps with an answer who decided what it is, and
+why. It comes before a `# expect:` line and is removed like it. `deepgym build` refuses a gym
+with such a line, since an agent can write it as well as a person can.
+
 A folder without `controls/` gets the check only when shortcut coverage is missing.
-Place each control directly under `must_pass/`, `must_fail/` or `must_zero/`.
+Place each control directly under `must_pass/`, `must_fail/`, `must_zero/` or `open/`.
 A stray path fails the check. Controls stay outside the multi-turn session and
 the approval covers their contents. The function scaffold ships a `must_pass`
 and a `must_fail` example. The repo-patch and multi-turn scaffolds ship a valid

@@ -16,17 +16,18 @@ from deepgym.factory.approval import APPROVAL_FILE, content_hashes, missing_evid
 from deepgym.factory.check import static_checks
 from deepgym.factory.patch_controls import isolated_hunk_controls
 from deepgym.factory.scaffold_controls import SCAFFOLD_CONTROL_PREFIX, scaffold_zero_controls
-from deepgym.models import Environment, MultiTurnEnvironment
+from deepgym.models import CONTROLS_DIR, Environment, MultiTurnEnvironment
 from deepgym.qa import QACheck, QAOptions, QAReport, run_qa
 from deepgym.qa.agents import do_everything, no_room
 from deepgym.qa.checks import stub_solution
+from deepgym.qa.control_files import read_controls
 from deepgym.qa.controls import BUILDER_BASELINE, BUILDER_UNRELATED_EDIT
 from deepgym.qa.episode_mutants import coding_episode
 from deepgym.qa.file_changes import file_changes
 from deepgym.qa.gate import reference_mutation_check
 from deepgym.qa.old_code import BEFORE_FIX, takes_old_code
 from deepgym.qa.outage import QAClient
-from deepgym.qa.report import MUTANTS_CHECK
+from deepgym.qa.report import MUTANTS_CHECK, SETTLED_CHECK
 from deepgym.qa.unchanged import UNCHANGED_CHECK, cosmetic_patch, fixed_file
 from deepgym.registry import load_environment_dir
 from deepgym.solution_runtime import apply_patch
@@ -98,6 +99,25 @@ def _no_approval(folder: Path) -> None:
     path = folder / APPROVAL_FILE
     if path.exists() or path.is_symlink():
         raise ValueError(f'Agent-authored gym contains {path}. Human approval is a separate step.')
+
+
+def _no_settled_control(gym: Path) -> list[QACheck]:
+    """The failure of a control that says who settled it. An agent can write that line as well as a
+    person can, so no gym that a build delivers holds one."""
+    try:
+        controls, _ = read_controls(gym)
+    except ValueError:
+        return []  # QA says which file it could not read.
+    settled = ', '.join(
+        f'{CONTROLS_DIR}/{control.label}' for control in controls if control.settled
+    )
+    if not settled:
+        return []
+    details = (
+        f'{settled} says who settled it. An agent can write that as well as a person can, so a '
+        'build takes no such line. Remove it: a person can add it once the gym is delivered'
+    )
+    return [QACheck(name=SETTLED_CHECK, status='fail', details=details)]
 
 
 # Every git directory holds HEAD itself, wherever its objects and refs live; commondir and
@@ -408,7 +428,7 @@ def gate_build(gym: Path, mode: str, source_note: Path, *, fix: bool = False) ->
         tested = content_hashes(copy)
         # What `deepgym check` refuses, a person who takes the gym over could not use. These run
         # nothing, so what is wrong is said at once, with the paths of the gym itself.
-        static = static_checks(gym)
+        static = [*static_checks(gym), *_no_settled_control(gym)]
         if any(check.status == 'fail' for check in static):
             return QAReport.from_run(gym.name, static)
         dg = QAClient(qa_client(mode))

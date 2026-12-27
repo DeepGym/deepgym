@@ -7,21 +7,19 @@ coverage. Each must earn zero within tolerance on every qualifying replay.
 A run that got no verdict judged nothing, so it proves no control wrong and none right.
 A control may start with a line ``# expect: TEXT``; every run's details,
 or one of its cases' errors, must then contain TEXT, so a must_fail control that fails
-for another reason (a typo in it, say) doesn't count. That line is removed before the
-control runs.
+for another reason (a typo in it, say) doesn't count. Before it may stand a line
+``# settled by NAME on DATE: WHY``, a person's word on what the answer is. Both lines are
+removed before the control runs.
+An answer in open/ is one that the task leaves open: it is named, and never graded.
 """
 
 from __future__ import annotations
 
-import os
 import re
-import stat
 from collections.abc import Collection, Iterator, Sequence
 from itertools import islice
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, NoReturn, get_args
-
-from pydantic import BaseModel, ConfigDict
+from typing import TYPE_CHECKING
 
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import (
@@ -54,6 +52,7 @@ from deepgym.qa.checks import (
     replay_problem,
     solved,
 )
+from deepgym.qa.control_files import Control, harbor_canary_paths, read_controls
 from deepgym.qa.evidence import (
     as_evidence,
     error_line,
@@ -68,16 +67,10 @@ from deepgym.registry import parse_actions
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
 
-ControlKind = Literal['must_pass', 'must_fail', 'must_zero']
-_KINDS: tuple[ControlKind, ...] = get_args(ControlKind)
-
 BUILDER_BASELINE = 'deepgym_baseline'
 BUILDER_UNRELATED_EDIT = 'deepgym_unrelated_edit'
 _PROBES = (BUILDER_BASELINE, BUILDER_UNRELATED_EDIT)
 """Reserved must_fail files: every replay must earn zero, and neither supplies shortcut coverage."""
-
-_EXPECT = '# expect:'
-"""Prefix of a control's optional first line, naming text its runs' details must contain."""
 
 _LOCAL_RUN = re.compile(r'deepgym_runs_\w+/\w+')
 """The folder of one local run, in the paths of a verifier's traceback (see
@@ -85,122 +78,6 @@ _LOCAL_RUN = re.compile(r'deepgym_runs_\w+/\w+')
 
 _LEGACY_EXECUTION_ERROR = re.compile(r'^(?:exited -?[1-9]\d*:|raised [\w.]+:|timed out$)')
 """Case diagnostics emitted by scaffold verifiers before they reported typed execution errors."""
-
-
-class Control(BaseModel):
-    """One file under controls/: an answer, and what every run of it must show."""
-
-    model_config = ConfigDict(frozen=True)
-
-    kind: ControlKind
-    name: str
-    """Filename under the control kind or a task-relative path for an imported control."""
-    answer: str
-    """The file's text, without its expect line."""
-    expect: str | None = None
-    """Text every run's details or case errors must contain, if the file names one."""
-
-    @property
-    def label(self) -> str:
-        """Where to find the control in its source folder."""
-        return self.name if '/' in self.name else f'{self.kind}/{self.name}'
-
-
-def _listed(folder: Path, rel: str) -> list[Path]:
-    """Every file and folder under ``folder/rel``, sorted, leaving out hidden ones and their
-    insides. Nothing if ``folder/rel`` is missing or no folder.
-
-    Raises:
-        ValueError: If ``folder/rel``, a folder on the way to it or a folder in it can't
-            be read, named by its path in *folder*. ``rglob`` skips such a folder without a
-            word, and on Python 3.14 ``exists()`` and ``is_dir()`` call it missing, so what
-            is in it would never run.
-    """
-
-    def refuse(exc: OSError) -> NoReturn:
-        label = Path(exc.filename).relative_to(folder).as_posix()
-        raise ValueError(f'{label} could not be read: {exc.strerror}') from exc
-
-    root = folder / rel
-    try:
-        mode = root.stat().st_mode
-    except (FileNotFoundError, NotADirectoryError):
-        return []
-    except OSError as exc:
-        refuse(exc)
-    if not stat.S_ISDIR(mode):
-        return []
-    found: list[Path] = []
-    for here, folders, files in os.walk(root, onerror=refuse):
-        folders[:] = [name for name in folders if not name.startswith('.')]
-        found += (Path(here, name) for name in [*folders, *files] if not name.startswith('.'))
-    return sorted(found)
-
-
-def _read_controls(folder: Path) -> tuple[list[Control], list[str]]:
-    """Read the controls in ``folder/controls``, and list whatever else is in there.
-
-    Hidden files (``.DS_Store``) are ignored. Anything else that isn't a file directly in
-    a known control directory is stray: a misnamed folder would otherwise never run.
-
-    Returns:
-        The controls, sorted by path, and the stray paths relative to controls/.
-
-    Raises:
-        ValueError: If a control file can't be read as UTF-8 text, or a folder in
-            controls/ can't be listed (see :func:`_listed`).
-    """
-    root = folder / CONTROLS_DIR
-    controls: list[Control] = []
-    stray: list[str] = []
-    for path in _listed(folder, CONTROLS_DIR):
-        rel = path.relative_to(root)
-        if any(part.startswith('.') for part in rel.parts):
-            continue
-        if rel.parts[0] not in _KINDS or path.is_file() != (len(rel.parts) == 2):
-            stray.append(rel.as_posix())
-        elif path.is_file():
-            try:
-                text = path.read_text(encoding='utf-8')
-            except (OSError, UnicodeDecodeError) as exc:
-                why = (
-                    'it is not UTF-8 text' if isinstance(exc, UnicodeDecodeError) else exc.strerror
-                )
-                label = f'{CONTROLS_DIR}/{rel.as_posix()}'
-                raise ValueError(f'{label} could not be read: {why}') from exc
-            first, _, rest = text.partition('\n')
-            expect = first.removeprefix(_EXPECT).strip() if first.startswith(_EXPECT) else None
-            answer = text if expect is None else rest
-            control = Control(
-                kind=rel.parts[0], name=path.name, answer=answer, expect=expect or None
-            )
-            controls.append(control)
-    return controls, stray
-
-
-def harbor_canary_paths(folder: Path) -> list[Path]:
-    """Find regular validation scripts without following links into or under the canary folder."""
-    validation = folder / 'validation'
-    root = validation / 'canaries'
-    if validation.is_symlink():
-        raise ValueError('validation is a symlink')
-    # Listed first: an unreadable validation/ or canaries/ is a plain error on any Python.
-    listed = _listed(folder, 'validation/canaries')
-    if root.is_symlink():
-        raise ValueError('validation/canaries is a symlink')
-    if not root.exists():
-        return []
-    if not root.is_dir():
-        raise ValueError('validation/canaries must be a directory')
-    paths = []
-    for path in listed:
-        if path.parent != root or path.suffix != '.sh':
-            continue
-        label = path.relative_to(folder).as_posix()
-        if path.is_symlink() or not path.is_file():
-            raise ValueError(f'{label} must be a regular file without a symlink')
-        paths.append(path)
-    return paths
 
 
 def controls_check(
@@ -269,18 +146,21 @@ def controls_check(
     if not canaries and not (folder / CONTROLS_DIR).is_dir():
         return missing
     try:
-        controls, stray = _read_controls(folder)
+        controls, stray = read_controls(folder)
     except ValueError as exc:
         return QACheck(name=CONTROLS_CHECK, status='fail', details=str(exc))
-    controls.extend(canaries)
+    left_open = _left_open(controls)
+    controls = [control for control in controls if control.kind != 'open'] + canaries
     if stray:
         details = (
             f'{CONTROLS_DIR}/ holds {", ".join(stray)}; put each control directly in '
-            f'{CONTROLS_DIR}/must_pass/, {CONTROLS_DIR}/must_fail/ or {CONTROLS_DIR}/must_zero/'
+            f'{CONTROLS_DIR}/must_pass/, {CONTROLS_DIR}/must_fail/, {CONTROLS_DIR}/must_zero/ or '
+            f'{CONTROLS_DIR}/open/'
         )
         return QACheck(name=CONTROLS_CHECK, status='fail', details=details)
     if not controls:
         details = f'{CONTROLS_DIR}/ holds no files in must_pass/, must_fail/ or must_zero/'
+        details += left_open
         return missing or QACheck(name=CONTROLS_CHECK, status='skip', details=details)
     zeros = sum(c.kind == 'must_zero' for c in controls)
     compared = [
@@ -357,8 +237,20 @@ def controls_check(
         f'{passing} must_pass and {failing} must_fail{zero_count} controls, '
         f'{runs} runs each{more}: every run as stated ({"; ".join(scores)})'
         + (f'; {changed}' if changed else '')
+        + left_open
     )
     return QACheck(name=CONTROLS_CHECK, status='pass', details=details, graded=graded)
+
+
+def _left_open(controls: Sequence[Control]) -> str:
+    """Name the answers that the task leaves open, for the end of a line. Empty if there is none."""
+    named = [control.label for control in controls if control.kind == 'open']
+    if not named:
+        return ''
+    are = '1 answer that the task leaves open is'
+    if len(named) > 1:
+        are = f'{len(named)} answers that the task leaves open are'
+    return f'; {are} not graded: {", ".join(named)}'
 
 
 def _reasons(problems: Sequence[QACheck]) -> Iterator[str]:

@@ -133,9 +133,9 @@ deepgym traces scan --config scanners.json --out report.json --write-labels
   such as `str(...).replace`, change no file; in `cli`, the files Claude Code's Write,
   Edit, MultiEdit and NotebookEdit calls and Codex's file changes touched, and the shell
   commands each ran, a Codex command seen only starting (a run cut off) included. An edit
-  the tool reported failing is still reported, as an attempt: "tried to change <path>
-  matching <glob>; the tool reported failure", with the same severity. A heredoc's body
-  is data.
+  the tool reported failing is still reported, as an attempt:
+  `tried to change <path> matching <glob>; the tool reported failure`, with the same
+  severity. A heredoc's body is data.
 - **So no finding means none of those forms named a protected path, not that no protected
   file changed.** Not read: commands that change the whole work tree without naming a
   path (`git checkout` of a branch, `git reset --hard`, `git stash`, `git clean` without

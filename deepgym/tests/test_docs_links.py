@@ -1,4 +1,4 @@
-"""Links in the READMEs and the docs point at files that exist."""
+"""Links in the READMEs and the docs point at files that exist, and no word of theirs gets lost."""
 
 import re
 from pathlib import Path
@@ -9,6 +9,8 @@ _REPO = _PACKAGE.parent
 # It is read from both folders, so a relative link in it must exist from both.
 _PAGES = [_REPO / 'README.md', _PACKAGE / 'README.md', *sorted((_PACKAGE / 'docs').rglob('*.md'))]
 _FENCED_CODE = re.compile(r'^```.*?^```', re.MULTILINE | re.DOTALL)
+_CODE_SPAN = re.compile(r'(`+)(?!`).+?(?<!`)\1(?!`)', re.DOTALL)
+_TAG = re.compile(r'<[a-z][\w ./-]*>')
 _LINKED_FILE = re.compile(r'\[[^\]]*\]\(([^)\s#]+)')  # ``file`` in ``[text](file#heading)``
 _DEFINED_FILE = re.compile(r'^ {0,3}\[[^\]]+\]:\s*<?([^\s>#]+)', re.MULTILINE)  # ``[x]: file``
 _OTHER_SITE = re.compile(r'[a-z][a-z0-9+.-]*:')  # https:, mailto:
@@ -39,6 +41,20 @@ def test_links_point_at_files_that_exist() -> None:
     ]
 
     assert broken == []
+
+
+def test_a_placeholder_is_marked_as_code() -> None:
+    """Markdown takes a bare ``<path>`` for an HTML tag, so a reader sees nothing in its place."""
+    lost = [
+        f'{page.relative_to(_REPO)}: {tag}'
+        for page in _PAGES
+        for tag in _TAG.findall(
+            _CODE_SPAN.sub('', _FENCED_CODE.sub('', page.read_text(encoding='utf-8')))
+        )
+        if tag not in ('<h1>', '<picture>')  # The README's own HTML.
+    ]
+
+    assert lost == []
 
 
 def test_reference_style_and_github_links_are_read() -> None:

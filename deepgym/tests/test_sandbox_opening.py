@@ -87,6 +87,11 @@ _NOT_SENT = 'it holds a character that no key has'
             httpx.LocalProtocolError(f"Invalid header value '{FAKE_KEY}')"),
             'E2B got no valid key (E2B_API_KEY)',
         ),
+        (  # as h11 says it, on which E2B's client can run
+            'e2b',
+            httpx.LocalProtocolError(f"Illegal header value b'{FAKE_KEY}'"),
+            'E2B got no valid key (E2B_API_KEY)',
+        ),
         (
             'modal',
             ValueError(f"Invalid metadata value: '{FAKE_KEY}'"),
@@ -95,6 +100,14 @@ _NOT_SENT = 'it holds a character that no key has'
         (
             'daytona',
             Exception(f"Failed to create sandbox: Invalid header value b'Bearer {FAKE_KEY}'"),
+            'Daytona got no valid key (DAYTONA_API_KEY)',
+        ),
+        (
+            'daytona',
+            Exception(
+                "Failed to create sandbox: 'latin-1' codec can't encode character '\\u2019' in "
+                'position 21: ordinal not in range(256)'
+            ),
             'Daytona got no valid key (DAYTONA_API_KEY)',
         ),
     ],

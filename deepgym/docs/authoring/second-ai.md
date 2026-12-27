@@ -80,6 +80,9 @@ it lay at the top of `repo/`, your verifier finds it at the same place as before
 - Ten minutes to an hour. Small projects took us 7 to 27 minutes, large ones 10 to 57. You can leave
   it alone.
 
+If Claude Code is missing or signed out, or ends without an answer, the command says so and exits 2.
+That is no verdict on the gym.
+
 What it does is in the folder `*.second-ai/` beside the report as it goes, in one folder for each
 time, and the command names the file at the start. Ctrl-C stops it, and so does closing the terminal.
 Its answers are not kept then.

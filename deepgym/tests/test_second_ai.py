@@ -189,7 +189,7 @@ def test_answers_with_a_name_that_says_nothing_are_not_lost(
     code, said = qa(gym, capsys, '--second-ai', 'claude')
 
     (left,) = (tmp_path / 'reports').glob('*.second-ai/*/claude')
-    assert code == 1 and f'Mend it there, and give {left} with --answers\n' in said
+    assert code == 2 and f'Mend it there, and give {left} with --answers\n' in said
     (left / 'right_answer.diff').rename(left / 'right_2.diff')
     code, said = qa(gym, capsys, '--answers', str(left))
     assert code == 2 and '2 meant as right, with full marks: claude/right_1.diff, clau' in said
@@ -231,7 +231,7 @@ def test_one_that_writes_nothing_says_why(
 
     code, said = qa(gym, capsys, '--second-ai', 'claude')
 
-    assert code == 1 and f'Error: The second AI ended without an answer. {why}\n' in said
+    assert code == 2 and f'Error: The second AI ended without an answer. {why}\n' in said
     assert 'What it does, as it goes: ' in said
     assert not list((tmp_path / 'reports').glob('*.answers'))
 

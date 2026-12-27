@@ -130,7 +130,7 @@ class ProviderUnavailableError(SandboxUnreachableError):
     its image does not answer, the sandbox provider does not work, as QA found by asking it (see
     :class:`~deepgym.qa.outage.QAClient`), or what a provider needs on this machine is missing: its
     CLI with a daemon that answers, its SDK or a key that can be one. So is a model endpoint that
-    refuses QA's request."""
+    refuses QA's request, and a second AI that cannot start or leaves no answer to grade."""
 
 
 class SandboxExpiredError(SandboxError):

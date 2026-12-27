@@ -9,6 +9,7 @@ from pathlib import Path
 
 from deepgym.cli_answers import answers_place, keep, kept
 from deepgym.core import DeepGym
+from deepgym.exceptions import ProviderUnavailableError
 from deepgym.models import Environment
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.answers import to_settle
@@ -30,9 +31,11 @@ def ask(target: str | Path, dg: DeepGym, say: Callable[[str], None]) -> list[str
     to say once they are graded.
 
     Raises:
-        ValueError: If *target* is no gym that takes patches, or no answer came of it.
+        ValueError: If *target* is no gym that takes patches.
+        ProviderUnavailableError: If the second AI cannot start here, or no answer came of it.
     """
     # A tenth of a second that no other command has to wait for.
+    from deepgym.factory.builder_start import NotReadyError
     from deepgym.factory.second_ai import write_answers
 
     def tell(said: str) -> None:
@@ -53,11 +56,15 @@ def ask(target: str | Path, dg: DeepGym, say: Callable[[str], None]) -> list[str
         return []
     now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%SZ')
     place = answers_place(target).with_suffix('.second-ai') / now
-    answers, after = write_answers(folder, env, place, tell)
+    try:
+        answers, after = write_answers(folder, env, place, tell)
+    except NotReadyError as exc:
+        raise ProviderUnavailableError(str(exc)) from exc
     try:
         tell(keep(answers, target))
     except ValueError as exc:  # Such as a name that says neither right nor wrong.
-        raise ValueError(f'{exc}. Mend it there, and give {answers} with --answers') from exc
+        said = f'{exc}. Mend it there, and give {answers} with --answers'
+        raise ProviderUnavailableError(said) from exc
     return after
 
 

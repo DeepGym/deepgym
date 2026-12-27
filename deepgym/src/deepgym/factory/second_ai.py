@@ -21,6 +21,7 @@ from typing import NamedTuple
 from pydantic import JsonValue
 
 from deepgym.case_text import written_out
+from deepgym.exceptions import ProviderUnavailableError
 from deepgym.factory.build_store import session_events
 from deepgym.factory.builder_credentials import (
     HostCredential,
@@ -100,7 +101,8 @@ def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str],
 
     Raises:
         NotReadyError: If it cannot start here, or could read the verifier.
-        ValueError: If the fix is not one of the code under ``repo/``, or it wrote no answer.
+        ValueError: If the fix is not one of the code under ``repo/``.
+        ProviderUnavailableError: If it wrote no answer.
     """
     binary, credential = host_cli('claude', str(gym))
     if sys.platform == 'linux':
@@ -129,7 +131,7 @@ def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str],
     names = sorted(path.stem for path in answers.glob('*.diff'))
     why = f'{error} {credential.renew}'.strip() if error else 'It gave no reason.'
     if not names:
-        raise ValueError(f'The second AI ended without an answer. {why}')
+        raise ProviderUnavailableError(f'The second AI ended without an answer. {why}')
     if error:
         say(f'The second AI ended early, so some of its answers can be missing. {why}')
     _sign(answers / WORDS, names, model)

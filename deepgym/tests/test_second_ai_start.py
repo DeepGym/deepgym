@@ -35,9 +35,21 @@ def test_none_is_started_where_it_could_read_the_verifier(
 
     code, said = qa(gym, capsys, '--second-ai', 'claude')
 
-    assert code == 1 and said.endswith('\nError: It would not be blind here.\n')
+    assert code == 2 and said.endswith('\nError: It would not be blind here.\n')
     assert looked.call_args.args[1] == gym and 'Claude Code writes now' not in said
     assert not claude.ran() and not (tmp_path / 'reports').exists()
+
+
+def test_without_claude_code_the_command_says_so_and_exits_2(
+    gym: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Exit code 1 is that of a gym that failed."""
+    monkeypatch.setenv('PATH', '/usr/bin:/bin')
+
+    code, said = qa(gym, capsys, '--second-ai', 'claude')
+
+    missing = 'claude is not on PATH. Install and sign in to the CLI first.'
+    assert code == 2 and said.endswith(f'\nError: {missing}\n')
 
 
 @pytest.mark.parametrize(

@@ -31,8 +31,8 @@ _KEY_REFUSED = frozenset({'AuthenticationException', 'AuthError', 'DaytonaAuthen
 _NOT_CREATED = 'Failed to create sandbox: '
 """What Daytona's client puts before the answer of its API."""
 
-_NOT_SENT = re.compile('Invalid (?:header|metadata) value')
-"""What each client says of a key with a character that can't be sent. It goes on with the key."""
+_NOT_SENT = re.compile("(?:Invalid|Illegal) (?:header|metadata) value|'latin-1' codec can't encode")
+"""What each client says of a key with a character that can't be sent. Most go on with the key."""
 
 _PAGE = re.compile(r"(?:(\d{3}): b['\"])?\s*<(?:!doctype|html|head|body)\b", re.I)
 """A web page as all that a provider's API answered, with the status that E2B's client puts before

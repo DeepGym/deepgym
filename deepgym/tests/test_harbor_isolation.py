@@ -93,7 +93,7 @@ def test_agent_runs_unprivileged_and_hands_over_only_its_work_directory() -> Non
     )
     assert "--no-new-privs -- sh -c 'kill -9 -1'" in _inner(box.commands[packed])
     assert box.uploads == ['/opt/deepgym-harbor/agent.sh']
-    assert not [command for command in box.commands if '/tests' in command or '/logs' in command]
+    assert not [c for c in box.commands if '/tests' in c or '/logs/verifier' in c]
     assert box.deleted
 
 
@@ -409,7 +409,9 @@ def test_each_run_uses_a_fresh_grader_from_the_same_image() -> None:
 def test_skipped_artifact_reason_reaches_run_stderr(
     local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    notice = 'Skipping declared artifact /app/answer: link target outside its output directory'
+    notice = (
+        "Left by the agent: '/app/answer': not handed over, target is outside the output directory"
+    )
     agent = _box(_ENCODED, ('kill -9 -1', notice))
     grader = _box(_PASS, (_RUN_TESTS, 'test log'))
     boxes = iter((agent, grader))

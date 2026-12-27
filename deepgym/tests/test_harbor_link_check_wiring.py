@@ -28,7 +28,7 @@ _REASON = 'Refusing 1 link(s) the tests could follow from /app'
 
 def _command(workdir: str) -> str:
     """The check a Harbor grader runs on *workdir*."""
-    return _standalone('harbor/workdir_links.py', workdir, *HARNESS_PATHS)
+    return _standalone('harbor/workdir_links.py', workdir, workdir, *HARNESS_PATHS)
 
 
 def _checks(box: FakeSandbox) -> list[int]:
@@ -103,7 +103,9 @@ def test_a_shared_tmp_workdir_keeps_its_owner_but_not_its_links() -> None:
 
     take_over(backend)
 
-    assert _inner(box.commands[-1]) == _command('/tmp')
+    ran = _inner(box.commands[-1])
+    assert ran.startswith(f'{_command("/tmp")} && if [ -e /logs/artifacts ]')
+    assert 'chown -hR 0:0 /tmp' not in ran
 
 
 # Links Claude Code and Codex leave outside the work directory, owned by the agent's user.
@@ -120,10 +122,12 @@ def _snapshot_check(root: Path) -> subprocess.CompletedProcess[str]:
     box = _box(account)
     take_over(SandboxBackend(box, '/app', vm_user='worker'))
     words = shlex.split(_inner(box.commands[-1]))
-    source, workdir, *rest = words[words.index('-c') + 1 :]
+    source, checked, workdir, *rest = words[words.index('-c') + 1 : words.index('if') - 1]
+    assert checked == workdir
     moved = source.replace("\nROOT = '/'\n", f'\nROOT = {str(root)!r}\n')
     assert moved != source
-    command = [sys.executable, '-I', '-S', '-c', moved, f'{root}{workdir}', *rest]
+    app = f'{root}{workdir}'
+    command = [sys.executable, '-I', '-S', '-c', moved, app, app, *rest]
     return subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
 
 

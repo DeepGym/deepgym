@@ -42,9 +42,9 @@ def _link(root: Path, path: str, target: str) -> None:
     (root / path).symlink_to(target)
 
 
-def _refused(root: Path) -> list[str]:
-    """What the check refuses for root/app, with paths shown from the stand-in root."""
-    found = workdir_links.refused(f'{root}/app', GRADERS)
+def _refused(root: Path, folder: str = 'app', workdir: str = 'app') -> list[str]:
+    """What the check refuses for root/*folder*, with paths shown from the stand-in root."""
+    found = workdir_links.refused(f'{root}/{folder}', f'{root}/{workdir}', GRADERS)
     return [why.replace(f'{root}/', '/').replace(str(root), '/') for why in found]
 
 
@@ -295,3 +295,58 @@ def test_a_folder_link_out_of_the_work_directory_must_lead_into_a_system_folder(
     outside = 'outside the work directory and the system folders'
     expected = [f'/app/build leads to the folder {target}, {outside}'] if refused else []
     assert _refused(root) == expected
+
+
+OUTPUTS = 'logs/artifacts'
+
+
+@pytest.mark.parametrize(
+    ('target', 'why'),
+    [
+        ('/app/out', None),
+        ('/app', None),
+        ('../../app/real.txt', None),
+        ('/app/not/there', None),  # as inside the work directory
+        ('/logs/artifacts/v1', None),
+        ('/app/../tests/key', '/tests'),
+        ('/app/leak', '/tests'),
+        ('/app/leak/key', '/tests'),
+        ('/app/round/verifier/reward.txt', '/logs'),
+        ('/logs/verifier', '/logs'),
+        ('/solution/solve.sh', '/solution'),
+    ],
+)
+def test_a_link_in_the_folder_for_outputs_may_lead_into_the_work_directory(
+    root: Path, target: str, why: str | None
+) -> None:
+    """Each step counts, so not through it to a grader's folder."""
+    (root / 'app/out').mkdir()
+    _link(root, 'app/leak', '/tests')
+    _link(root, 'app/round', '../logs')
+    _link(root, f'{OUTPUTS}/result', target)
+
+    found = _refused(root, OUTPUTS)
+
+    assert found == ([f'/{OUTPUTS}/result leads into {why}'] if why else [])
+
+
+def test_a_link_from_the_work_directory_to_the_folder_for_outputs_is_refused(root: Path) -> None:
+    """The tests write there, too."""
+    _plant(root, f'{OUTPUTS}/report.json')
+    _link(root, 'app/answer.json', f'/{OUTPUTS}/report.json')
+
+    assert _refused(root) == ['/app/answer.json leads into /logs']
+
+
+def test_a_work_directory_in_a_shared_temp_folder_is_no_place_for_such_a_link(root: Path) -> None:
+    _link(root, f'{OUTPUTS}/result', '/tmp/key')
+
+    assert _refused(root, OUTPUTS, 'tmp') == [f'/{OUTPUTS}/result leads into /tmp']
+
+
+def test_the_folder_for_outputs_leads_to_no_other_folder_of_the_agents(root: Path) -> None:
+    (root / 'home/worker/results').mkdir(parents=True)
+    _link(root, f'{OUTPUTS}/result', '/home/worker/results')
+
+    (found,) = _refused(root, OUTPUTS)
+    assert found.startswith(f'/{OUTPUTS}/result leads to the folder /home/worker/results, outside ')

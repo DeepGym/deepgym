@@ -8,7 +8,7 @@ from typing import NamedTuple
 from deepgym.exceptions import DeepGymError, SandboxError
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask
 from deepgym.sandboxes import TRUSTED_PATH, Sandbox
-from deepgym.session import SandboxBackend, _standalone, _take_over
+from deepgym.session import OUTPUT_DIR, SandboxBackend, _standalone, _take_over
 
 TESTS_DIR = '/tests'
 
@@ -66,8 +66,19 @@ def reset(backend: SandboxBackend, image: dict[str, str]) -> None:
 
 def take_over(backend: SandboxBackend) -> None:
     """Match archive ownership, except for shared /tmp, then refuse a link there that the
-    tests must not follow (see :mod:`deepgym.harbor.workdir_links`)."""
-    workdir = backend.workdir
+    tests must not follow (see :mod:`deepgym.harbor.workdir_links`). The same holds for Harbor's
+    folder for outputs, which the tests read too, unless the agent removed it. A link there may
+    lead into the work directory."""
+    workdir, folder = backend.workdir, shlex.quote(backend.output_dir)
     owned = '' if workdir == '/tmp' else f'{_take_over(shlex.quote(workdir))} && '
-    links = _standalone('harbor/workdir_links.py', workdir, *HARNESS_PATHS)
-    backend._finish_restore(owned + links, workdir)
+    links, output_links = (
+        _standalone('harbor/workdir_links.py', path, workdir, *HARNESS_PATHS)
+        for path in (workdir, backend.output_dir)
+    )
+    backend._finish_restore(
+        f'{owned}{links} && if [ -e {OUTPUT_DIR} ] || [ -L {OUTPUT_DIR} ]; then '
+        f'[ "$(realpath {OUTPUT_DIR} 2>/dev/null)" = {folder} ] || '
+        f'{{ echo "{OUTPUT_DIR} was moved or replaced by a link"; exit 1; }}; '
+        f'{_take_over(folder)} && {output_links}; fi',
+        f'{workdir} and {OUTPUT_DIR}',
+    )

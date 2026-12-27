@@ -9,14 +9,24 @@ from contextlib import ExitStack
 from typing import NamedTuple
 
 from deepgym.answer_clock import answer_graded
-from deepgym.exceptions import DeepGymError, TimeoutError
+from deepgym.exceptions import (
+    DeepGymError,
+    TimeoutError,
+)
 from deepgym.harbor.grading import check_snapshot_start
 from deepgym.harbor.outcomes import failure_metrics, with_conditions
+from deepgym.harbor.output_folder import collect_undeclared, make_folder
 from deepgym.harbor.snapshot import Snapshot, check_snapshot_workdir
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask
 from deepgym.models import HarborConditions, RunResult
 from deepgym.sandboxes import Sandbox
-from deepgym.session import SandboxBackend, check_workdir, failure_result, ran_out_the_clock
+from deepgym.session import (
+    OUTPUT_DIR,
+    SandboxBackend,
+    check_workdir,
+    failure_result,
+    ran_out_the_clock,
+)
 
 ISOLATED = HarborConditions(agent_user='dgagent', agent_network=False, process_context='isolated')
 
@@ -43,7 +53,7 @@ class AgentRun(NamedTuple):
     """The solve script's exit status, or None when its timeout interrupted it."""
 
     artifact_diagnostics: str = ''
-    """Messages about declared outputs omitted during collection."""
+    """What there was of each output, and why one was not handed over."""
 
     conditions: HarborConditions = ISOLATED
 
@@ -52,6 +62,10 @@ class AgentRun(NamedTuple):
 
     output: str = ''
     """What the script printed, stdout and stderr together; empty when its timeout stopped it."""
+
+    outputs: bytes = b''
+    """What it left in Harbor's folder for outputs, as a gzipped tar; empty for nothing, for a
+    snapshot, or when the task declares that folder itself."""
 
 
 def agent_backend(
@@ -69,12 +83,13 @@ def agent_backend(
         public_network=conditions.agent_network,
         vm_user=conditions.agent_user if conditions.process_context == 'vm' else None,
     )
-    if conditions.snapshot_mode:
-        try:
+    try:
+        backend.output_dir = make_folder(backend, task.name)
+        if conditions.snapshot_mode:
             check_snapshot_start(sandbox, backend, task)
-        except BaseException:
-            backend.close()
-            raise
+    except BaseException:
+        backend.close()
+        raise
     return backend
 
 
@@ -88,8 +103,12 @@ def collect_submission(
     """Collect the declared transfer or snapshot the stopped agent for a fresh grader."""
     diagnostics: list[str] = []
     snapshot = None
+    outputs = b''
     if snapshots is None:
         workspace = backend.archive_workdir(artifacts=artifacts, diagnostics=diagnostics)
+        declared = [source for source, _ in artifacts or ()]
+        if OUTPUT_DIR not in declared:
+            outputs = collect_undeclared(backend, declared, diagnostics)
     else:
         if not backend.agent_stopped:
             raise DeepGymError('Cannot snapshot an active agent')
@@ -103,6 +122,7 @@ def collect_submission(
         '\n'.join(diagnostics),
         conditions,
         snapshot,
+        outputs=outputs,
     )
 
 

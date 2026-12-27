@@ -36,6 +36,7 @@ from deepgym.exceptions import (
     VerifierError,
 )
 from deepgym.harbor.outcomes import failure_metrics, grader_setup, setup_zero
+from deepgym.harbor.output_folder import place_undeclared
 from deepgym.harbor.reward_file import read_reward_command, reward_result
 from deepgym.harbor.snapshot import TESTS_DIR, Snapshot, check_snapshot_workdir, reset, take_over
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask, pack_files
@@ -46,7 +47,7 @@ from deepgym.sandbox import (
     solution_timeout,
 )
 from deepgym.sandboxes import TRUSTED_PATH, ExecResult, Sandbox
-from deepgym.session import SandboxBackend, resolve_outside
+from deepgym.session import OUTPUT_DIR, SandboxBackend, resolve_outside
 
 REWARD_DIR = '/logs/verifier'
 _TESTS_ARCHIVE = f'{STAGING_DIR}/tests.tgz'
@@ -122,6 +123,7 @@ def grade(
     workspace: bytes,
     workdir: str,
     *,
+    outputs: bytes = b'',
     snapshot: Snapshot | None = None,
 ) -> ExecutionResult:
     """Run *task*'s tests against the submitted archive or restored filesystem.
@@ -130,6 +132,7 @@ def grade(
         sandbox: A fresh verifier sandbox, deleted after grading.
         task: The task whose tests/test.sh grades.
         workspace: The archive to restore, empty for a snapshot.
+        outputs: The archive of Harbor's folder for outputs, empty for nothing.
         snapshot: The stopped session and its full VM snapshot, when applicable.
         workdir: The agent's resolved working directory, used to locate its outputs.
 
@@ -138,6 +141,7 @@ def grade(
 
     Raises:
         SandboxError: If setting up the sandbox fails.
+        OutputsNotPlacedError: If *outputs* can't be put in place: grade again without them.
         VerifierError: If tests/test.sh can't start on the clean grader: the task is broken.
     """
     try:
@@ -158,12 +162,13 @@ def grade(
         )
     try:
         dedicated = bool(task.verifier_docker_image or task.verifier_dockerfile)
-        env = _prepare_grader(
-            sandbox, backend, task, dedicated, workdir, *(source for source, _ in artifacts or ())
-        )
+        submitted = (backend.output_dir, *(source for source, _ in artifacts or ()))
+        env = _prepare_grader(sandbox, backend, task, dedicated, workdir, *submitted)
         offline = task.verifier_network == 'no-network'
         if not snapshot:
             backend.restore_workdir(workspace, artifacts=artifacts, artifact_workdir=workdir)
+        if outputs:
+            place_undeclared(backend, outputs, workdir)
         if not dedicated:
             _stage_tests(sandbox, backend, task, preserve_baked=False)
         return answer_graded(_run_tests(backend, task, env, offline=offline))
@@ -210,7 +215,8 @@ def _run_tests(
 ) -> ExecutionResult:
     """Run tests/test.sh on the restored submission, offline if *offline*, and read its reward.
 
-    Empty the reward folder so only what test.sh writes counts. A snapshot can
+    Empty the reward folder so only what test.sh writes counts, and have Harbor's folder for
+    outputs there, as some tests write to it. A snapshot can
     already have a full disk. Once the test starts on the submission, whose code it
     may run as root, what stops it or its reward is the agent's 0: a timeout, a sandbox
     that died, an exit but 0, 1 and 2 (a test.sh that can no longer start included, see
@@ -221,7 +227,11 @@ def _run_tests(
         SandboxError: If the reward folder can't be emptied, or the provider fails.
     """
     with grader_setup(backend.from_snapshot):
-        cleared = backend.exec_trusted(f'rm -rf {REWARD_DIR} && mkdir -p {REWARD_DIR}', timeout=60)
+        cleared = backend.exec_trusted(
+            f'rm -rf {REWARD_DIR} && mkdir -p {REWARD_DIR} && '
+            f'{{ mkdir -p {OUTPUT_DIR} 2>/dev/null || true; }}',
+            timeout=60,
+        )
         if cleared.exit_code != 0:
             raise SandboxError(f'Could not empty {REWARD_DIR}: {cleared.output}')
     timeout = math.ceil(task.verifier_timeout_sec)

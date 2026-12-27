@@ -110,7 +110,11 @@ def test_directory_artifacts_omit_links_preserving_regular_files(
         'node_modules/regular': b'package data',
     }
 
-    assert capsys.readouterr().err == ''
+    said = (
+        f'Left by the agent: {str(work)!r}: 3 files, 30 bytes; 7 links not handed over, the first '
+    )
+    said += f'{str(work / ".venv/bin/python")!r}\n'
+    assert capsys.readouterr().err == said
 
 
 def test_external_artifact_directory_omits_version_link(tmp_path: Path) -> None:
@@ -184,10 +188,11 @@ def test_uncollectable_declared_links_have_diagnostics(
     sources.append((str(outside), []))
     blob = io.BytesIO()
     pack(sources, blob)
-    notices = capsys.readouterr().err.splitlines()
+    *notices, handed_over = capsys.readouterr().err.splitlines()
+    assert handed_over == f'Left by the agent: {str(outside)!r}: 1 file, 19 bytes'
     assert len(notices) == len(names)
     for name, notice in zip(names, notices, strict=True):
-        assert notice.startswith(f'Skipping declared artifact {str(work / name)!r}: ')
+        assert notice.startswith(f'Left by the agent: {str(work / name)!r}: not handed over, ')
     assert 'outside the output directory' in notices[0]
     assert 'not a regular file' in notices[3]
     assert 'linked parent' in notices[4]

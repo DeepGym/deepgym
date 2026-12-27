@@ -28,8 +28,8 @@ def root(tmp_path: Path) -> Path:
 
 def _check(root: Path) -> subprocess.CompletedProcess[str]:
     """Check root/app as a grader builds the command, with this interpreter for python3."""
-    graders = [str(root / folder) for folder in GRADERS]
-    _, *args = shlex.split(_standalone('harbor/workdir_links.py', str(root / 'app'), *graders))
+    app, *graders = (str(root / folder) for folder in ('app', *GRADERS))
+    _, *args = shlex.split(_standalone('harbor/workdir_links.py', app, app, *graders))
     return subprocess.run(  # a hang fails the test instead of stopping the run
         [sys.executable, *args], capture_output=True, text=True, check=False, timeout=60
     )

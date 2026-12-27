@@ -108,7 +108,7 @@ class HarborArtifact(_Table):
         if '\0' in value or '..' in path.parts:
             raise ValueError('artifact source cannot contain NUL or a parent path component')
         if path.is_absolute():
-            return check_workdir(value, _ARTIFACT_RESERVED)
+            return check_workdir(value, _ARTIFACT_RESERVED, output=True)
         return str(path)
 
     @field_validator('destination')
@@ -135,7 +135,8 @@ class HarborArtifact(_Table):
 
     def resolved_source(self, workdir: str) -> str:
         """Resolve the declared path relative to the agent's workdir and guard the destination."""
-        return check_workdir(str(PurePosixPath(workdir) / self.source), _ARTIFACT_RESERVED)
+        path = str(PurePosixPath(workdir) / self.source)
+        return check_workdir(path, _ARTIFACT_RESERVED, output=True)
 
 
 class _EnvironmentTable(ResourceTable):

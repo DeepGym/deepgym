@@ -15,6 +15,7 @@ from deepgym.harbor.agent import ISOLATED, AgentRun, run_agent
 from deepgym.harbor.grading import grade
 from deepgym.harbor.images import agent_image, verifier_image
 from deepgym.harbor.outcomes import grader_setup, setup_zero, with_conditions
+from deepgym.harbor.output_folder import OutputsNotPlacedError
 from deepgym.harbor.snapshot import use_snapshot
 from deepgym.harbor.task import HarborTask, pack_files
 from deepgym.models import Environment, HarborConditions, RunResult
@@ -237,7 +238,22 @@ class HarborEnvironment(Environment):
             sandbox_id = agent.snapshot.source.sandbox_id
         else:
             sandbox_id = grader.id
-            result = grade(grader, task, agent.workspace, agent.workdir, snapshot=agent.snapshot)
+            try:
+                result = grade(
+                    grader,
+                    task,
+                    agent.workspace,
+                    agent.workdir,
+                    outputs=agent.outputs,
+                    snapshot=agent.snapshot,
+                )
+            except OutputsNotPlacedError as exc:
+                # The task did not declare them, so they may not cost the agent the grade.
+                lines = (agent.artifact_diagnostics, f'Not handed over to the tests: {exc}')
+                without = agent._replace(
+                    outputs=b'', artifact_diagnostics='\n'.join(filter(None, lines))
+                )
+                return self.grade_submission(dg, without, start)
         phase_metrics = {}
         if cloud:
             phase_metrics.update(grader_network=online, grading_mode=method)

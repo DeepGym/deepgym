@@ -241,6 +241,18 @@ Declare outputs with a top-level `artifacts` list or `[[artifacts]]` tables. Eac
 against the agent workdir. Matching `exclude` patterns leave files out of the transfer.
 The verifier receives the selected outputs at their original paths.
 
+Harbor has a folder of its own for outputs, `/logs/artifacts`. It is there when the
+agent starts, and the agent can write to it. The tests get what is in it, whether the
+task declares it or not. What a task declares in it goes over by its own rules, such as
+`exclude`. Nothing else in `/logs` can be an output.
+
+The run says what the agent left of each output, in `stderr` before the output of the
+tests: `Left by the agent: '/logs/artifacts': 2 files, 1840 bytes`, or `not there`. One
+transfer holds up to 256 MB, packed. A declared output that is larger scores 0. If the
+task did not declare `/logs/artifacts` and it can't be handed over, because it is too
+large or does not fit for instance, the tests run without it, and `stderr` has a line
+that starts with `Not handed over to the tests`.
+
 On E2B, a task with no artifact paths and no separate verifier environment uses
 a full VM snapshot, including memory and disk. This includes an explicit empty
 artifact list. DeepGym checks the working directory before capture. The fresh
@@ -268,33 +280,36 @@ the grader's folders (`/logs`, `/tests`, `/solution`, `/opt/deepgym-harbor`), in
 shared temp folder (`/tmp`, `/var/tmp`), or to something that doesn't exist outside the
 work directory. So does a link with more than one name, a loop, and a chain of more than
 40 links. A link to a folder outside the work directory must lead into a system folder
-(`/usr`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/libx32` or `/etc`). A link inside
-a system folder is part of the image, so its own missing target is allowed. Links to files
-may lead elsewhere too, such as a virtual environment's Python in a home folder or a tool
-in `/opt`. Links the tests can't reach through the work directory aren't checked, such as
-the ones CLI agents leave in `/tmp` and their home folder. So the check doesn't cover
-tests that read a file the agent left outside the work directory, or tests that write
-their answer key into the work directory. For such tests and an agent you don't trust,
-declare artifacts: they are graded on a fresh machine. A grader that restores the whole
-work directory from an archive checks the links in it the same way. DeepGym deletes the
-temporary snapshot after grading, including on errors. If deletion fails, it logs the ID
-and retries once.
+(`/usr`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/libx32` or `/etc`). A link
+inside a system folder is part of the image, so its own missing target is allowed. Links
+to files may lead elsewhere too, such as a virtual environment's Python in a home folder
+or a tool in `/opt`. `/logs/artifacts` is checked the same way, and a link in it may
+lead into the work directory too. Links the tests can't reach through these two folders
+aren't checked, such as the ones CLI agents leave in `/tmp` and their home folder. So
+the check doesn't cover tests that read a file the agent left outside them, or tests
+that write their answer key into one of them. For such tests and an agent you don't
+trust, declare artifacts: they are graded on a fresh machine. A grader that restores the
+whole work directory from an archive checks the links in it the same way. DeepGym
+deletes the temporary snapshot after grading, including on errors. If deletion fails, it
+logs the ID and retries once.
 
 **Modal can score a correct answer 0.** For a shared task with no output paths,
 including an empty artifact list, the fresh Modal grader receives only the work
-directory. If tests need a file outside it, use E2B for a full snapshot. Tests that
-need a running service start it themselves in `test.sh`: on E2B the grader stops a
-non-root agent's processes first.
+directory and `/logs/artifacts`. If tests need another file, use E2B for a full
+snapshot. Tests that need a running service start it themselves in `test.sh`: on E2B the
+grader stops a non-root agent's processes first.
 
-For separate verifiers an empty list transfers nothing and an omitted list
-transfers the work directory. E2B and Modal report `metrics['grading_mode']` as `snapshot`,
+For separate verifiers an empty list transfers only `/logs/artifacts`, and an omitted list
+the work directory too. E2B and Modal report `metrics['grading_mode']` as `snapshot`,
 `artifacts` or `workdir`.
 
-Collection skips every symlink encountered inside an artifact directory. For a
-separately declared answer file, such as `out/answer.json -> v1/result.json`,
-the verifier receives a regular file at `out/answer.json` if the target resolves
-to a regular file under `out/` and passes the declaration's exclusions. If the
-declared link cannot be collected, the run records the path and reason in `stderr`.
+Collection skips every symlink encountered inside an artifact directory, every file
+there that the agent can't read, sockets and devices, and what the task excludes.
+`stderr` says how many of each, and names the first. For a separately declared answer
+file, such as `out/answer.json -> v1/result.json`, the verifier receives a regular file
+at `out/answer.json` if the target resolves to a regular file under `out/` and passes
+the declaration's exclusions. If the declared link cannot be collected, the run records
+the path and reason in `stderr`.
 
 The grader stages the task's tests in `/tests`, where only root can read them, empties
 `/logs/verifier/` just before `test.sh` starts, so only what it writes counts, and reads

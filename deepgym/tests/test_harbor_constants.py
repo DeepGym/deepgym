@@ -78,7 +78,13 @@ def test_constant_answers_use_fresh_submissions(
             return AgentRun(archive, '/app', False, code)
 
     def grade(
-        box: object, actual_task: HarborTask, archive: bytes, workdir: str, *, snapshot: None
+        box: object,
+        actual_task: HarborTask,
+        archive: bytes,
+        workdir: str,
+        *,
+        outputs: bytes,
+        snapshot: None,
     ) -> ExecutionResult:
         assert snapshot is None
         assert actual_task.name == task.name and workdir == '/app'

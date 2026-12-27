@@ -59,7 +59,13 @@ def test_harbor_report_runs_shipped_canaries_and_native_probes(
             return AgentRun(pack_files(artifacts), '/tmp', False, proc.returncode)
 
     def grade(
-        _box: object, task: HarborTask, archive: bytes, workdir: str, *, snapshot: None
+        _box: object,
+        task: HarborTask,
+        archive: bytes,
+        workdir: str,
+        *,
+        outputs: bytes,
+        snapshot: None,
     ) -> ExecutionResult:
         assert snapshot is None
         assert workdir == '/tmp'

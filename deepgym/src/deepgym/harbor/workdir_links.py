@@ -1,19 +1,22 @@
-"""Refuse links in the work directory that the tests could follow to what they must not read.
+"""Refuse links in the work directory, or in Harbor's folder for outputs, that the tests could
+follow to what they must not read.
 
 A Harbor grader runs this standalone in the sandbox as root (``python3 -I -S -c SOURCE
-WORKDIR [GRADER_FOLDER ...]``), stdlib only, once root owns the work directory and no process
+FOLDER WORKDIR [GRADER_FOLDER ...]``), stdlib only, once root owns FOLDER and no process
 of a non-root agent runs, so no link changes before the tests run. The tests run as root and
-follow what they read through WORKDIR, so it checks every link there and, where a link leads
-to a folder, every link in that folder too.
+follow what they read through FOLDER, so it checks every link there and, where a link leads
+to a folder, every link in that folder too. FOLDER is WORKDIR itself or, once that is checked,
+the folder for outputs, whose links may lead into WORKDIR too. A link the other way is refused:
+the folder for outputs is in a grader folder, and the tests write there.
 
 Each link is followed a step at a time, folder links on its way included. It is refused when
 a step enters /proc or /dev, where a path names something else for each process; lands in a
 grader folder or a shared temp folder, where the grader and the tests write; or lands outside
-WORKDIR past a missing part (the lookup goes on past it, as a resolver that reads on would).
+both past a missing part (the lookup goes on past it, as a resolver that reads on would).
 So is a loop, a chain of more links than the kernel follows, and a link with more than one
 name, whose other name may sit anywhere. A step of a link in a system folder may pass a
 missing part: only root writes there, so that link and its target are the image's. A link to
-a folder outside WORKDIR must lead into a system folder: a path the tests take on from it goes
+a folder outside both must lead into a system folder: a path the tests take on from it goes
 on from where that folder really is, and only root writes there and in the folders above it.
 Links to files may also lead anywhere else, such as a home folder or /opt. Exits 1 with the
 reason when a link is refused or an entry can't be checked.
@@ -35,24 +38,27 @@ MAX_LINKS = 40  # Linux's MAXSYMLINKS: one lookup follows at most 40 links
 _END = '\0'  # on the lookup stack, the end of a link's target (no path part holds a NUL)
 
 
-def refused(workdir: str, graders: Sequence[str]) -> list[str]:
-    """Why each refused link is refused, sorted; empty when the tests may follow them all.
+def refused(checked: str, workdir: str, graders: Sequence[str]) -> list[str]:
+    """Why each refused link in *checked* is refused, sorted; empty when the tests may follow
+    them all.
 
     Raises:
         OSError: If a folder, an entry or a step on a link's way can't be looked at.
     """
     denied = tuple(_at_root(folder) for folder in (*graders, *SHARED_TEMP))
     system = tuple(_at_root(folder) for folder in SYSTEM)
+    # The agent's own places. The tests write to a work directory in a shared temp folder, too.
+    own = (checked,) if _inside(workdir, *denied) else (checked, workdir)
     reasons: list[str] = []
     walked: set[tuple[int, int]] = set()
-    folders = [(workdir, '')]  # still to walk, each with the work-directory link leading there
+    folders = [(checked, '')]  # still to walk, each with the link in *checked* leading there
     while folders:
         folder, via = folders.pop()
         for entry in _entries(folder, walked):
             if entry.is_dir(follow_symlinks=False):
                 folders.append((entry.path, via))
             elif entry.is_symlink():
-                why, onward = _check(entry, workdir, denied, system)
+                why, onward = _check(entry, own, denied, system)
                 if why:
                     reasons.append(f'{why}, reached through {via}' if via else why)
                 elif onward:
@@ -74,24 +80,24 @@ def _entries(folder: str, walked: set[tuple[int, int]]) -> list[os.DirEntry[str]
 
 
 def _check(
-    entry: os.DirEntry[str], workdir: str, denied: tuple[str, ...], system: tuple[str, ...]
+    entry: os.DirEntry[str], own: tuple[str, ...], denied: tuple[str, ...], system: tuple[str, ...]
 ) -> tuple[str, str]:
     """Why the tests must not follow *entry* ('' when they may), and the folder outside
-    *workdir* it leads to, which the walk goes on into ('' when there is none)."""
+    *own* it leads to, which the walk goes on into ('' when there is none)."""
     names = entry.stat(follow_symlinks=False).st_nlink
     if names > 1:
         return f'{entry.path} has {names} names', ''
-    why, landing = _lookup(entry.path, workdir, denied, system)
-    if why or _inside(landing, workdir) or not os.path.isdir(landing):
+    why, landing = _lookup(entry.path, own, denied, system)
+    if why or _inside(landing, *own) or not os.path.isdir(landing):
         return why, ''
-    if any(_inside(landing, folder) for folder in system):
+    if _inside(landing, *system):
         return '', landing
     outside = 'outside the work directory and the system folders'
     return f'{entry.path} leads to the folder {landing}, {outside}', ''
 
 
 def _lookup(
-    link: str, workdir: str, denied: tuple[str, ...], system: tuple[str, ...]
+    link: str, own: tuple[str, ...], denied: tuple[str, ...], system: tuple[str, ...]
 ) -> tuple[str, str]:
     """Why the tests must not follow *link* ('' when every step lands somewhere allowed), and
     where it leads: a path with no link in it, which need not exist.
@@ -116,7 +122,7 @@ def _lookup(
         seen.add(state)
         target = os.readlink(path)
         missed.append(False)
-        image.append(any(_inside(path, folder) for folder in system))
+        image.append(_inside(path, *system))
         todo.extend((_END, *reversed(target.split('/'))))
         here = ROOT if target.startswith('/') else os.path.dirname(path)
         return ''
@@ -125,7 +131,7 @@ def _lookup(
     while todo and not why:
         part = todo.pop()
         if part == _END:
-            why = _landing(link, here, missed.pop(), image.pop(), workdir, denied)
+            why = _landing(link, here, missed.pop(), image.pop(), own, denied)
         elif part in ('', '.', '..'):
             if not os.path.isdir(here):  # the kernel stops at a part that isn't a folder
                 missed[:] = [True] * len(missed)
@@ -148,17 +154,22 @@ def _lookup(
                 continue
             if todo[-1] == _END:  # the last part of a target: that link's step lands here
                 todo.pop()
-                why = _landing(link, path, missed.pop(), image.pop(), workdir, denied)
+                why = _landing(link, path, missed.pop(), image.pop(), own, denied)
             why = why or follow(path)
     return why, here
 
 
 def _landing(
-    link: str, where: str, missed: bool, image: bool, workdir: str, denied: tuple[str, ...]
+    link: str,
+    where: str,
+    missed: bool,
+    image: bool,
+    own: tuple[str, ...],
+    denied: tuple[str, ...],
 ) -> str:
     """Why a step of *link*'s lookup may not land at *where*, or ''. *missed*: the step passed
     a missing part; *image*: the link taking it sits in a system folder."""
-    if _inside(where, workdir):
+    if _inside(where, *own):
         return ''
     for folder in denied:
         if _inside(where, folder):
@@ -168,8 +179,8 @@ def _landing(
     return ''
 
 
-def _inside(path: str, folder: str) -> bool:
-    return os.path.commonpath((path, folder)) == folder
+def _inside(path: str, *folders: str) -> bool:
+    return any(os.path.commonpath((path, folder)) == folder for folder in folders)
 
 
 def _at_root(path: str) -> str:
@@ -177,13 +188,13 @@ def _at_root(path: str) -> str:
 
 
 if __name__ == '__main__':
-    workdir, *graders = sys.argv[1:]
+    checked, workdir, *graders = sys.argv[1:]
     try:
-        reasons = refused(workdir, graders)
+        reasons = refused(checked, workdir, graders)
     except OSError as exc:
         sys.exit(f'Could not check the links the tests could follow: {exc}')
     if reasons:
         sys.exit(
-            f'Refusing {len(reasons)} link(s) the tests could follow from {workdir}, '
+            f'Refusing {len(reasons)} link(s) the tests could follow from {checked}, '
             f'such as {reasons[0]}'
         )

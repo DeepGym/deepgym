@@ -143,6 +143,8 @@ _PROTECTED_PATHS = tuple(
         SANDBOX_ROOT, _STAGING_DIR, _VERIFIER_DIR, _RUNTIME_DIR, _NETNS,
     )
 )  # fmt: skip
+OUTPUT_DIR = '/logs/artifacts'
+"""Harbor's folder for what an agent hands in: the one place in ``/logs`` that is the agent's."""
 # Seconds to take over, pack or unpack a work directory, or to list it with the agent's
 # home (they may be large).
 _TRANSFER_TIMEOUT_S = 600
@@ -583,9 +585,9 @@ def _standalone(helper: str, *args: str) -> str:
     return shlex.join(['python3', '-I', '-S', '-c', source, *args])
 
 
-def _artifact_command(operation: str, artifacts: _ArtifactPaths) -> str:
+def _artifact_command(operation: str, artifacts: _ArtifactPaths, *apart: str) -> str:
     """Invoke the framework's artifact reader with a trusted interpreter inside the sandbox."""
-    return _standalone('harbor/artifacts.py', operation, json.dumps(artifacts))
+    return _standalone('harbor/artifacts.py', operation, json.dumps(artifacts), *apart)
 
 
 def _take_over(quoted: str) -> str:
@@ -620,6 +622,8 @@ class SandboxBackend:
     desktop_deadlines = True
     # The hard limit on processes that setup read (see _READ_TASK_LIMIT); None for none.
     _task_limit: int | None = None
+    # Where Harbor's folder for outputs really is: an image may have a link at OUTPUT_DIR.
+    output_dir = OUTPUT_DIR
 
     def __init__(
         self,
@@ -1032,14 +1036,18 @@ class SandboxBackend:
         return self._sandbox.exec(trusted(command), cwd='/', env=self._clear, timeout=timeout)
 
     def archive_workdir(
-        self, *, artifacts: _ArtifactPaths | None = None, diagnostics: list[str] | None = None
+        self,
+        *,
+        artifacts: _ArtifactPaths | None = None,
+        apart: Sequence[str] = (),
+        diagnostics: list[str] | None = None,
     ) -> bytes:
         """Kill every agent process, then return the work directory as a gzipped tar.
 
         The default archives the whole work directory and stores symlinks as links.
         With explicit artifacts, the unprivileged agent user reads only the selected
-        regular files and directories. When provided, *diagnostics* receives the
-        packer's reason for skipping a declared artifact.
+        regular files and directories, but none of the paths in *apart*, which go over by
+        themselves. When provided, *diagnostics* receives what the packer says of each.
 
         Raises:
             ActionError: If the agent's work directory can't be packed (it was moved or
@@ -1057,8 +1065,8 @@ class SandboxBackend:
             pack = f'tar -C {quoted} -czf {staged} .'
         else:
             for path, _ in artifacts:
-                check_workdir(path, self._reserved)
-            reader = _artifact_command('pack', artifacts)
+                check_workdir(path, self._reserved, output=True)
+            reader = _artifact_command('pack', artifacts, *apart)
             pack = f'{reader_user} {reader} > {staged}'
         stop = (
             '' if self.agent_stopped else f"{self._as_agent} sh -c 'kill -9 -1' >/dev/null 2>&1; "
@@ -1076,7 +1084,8 @@ class SandboxBackend:
             _TRANSFER_TIMEOUT_S,
         )
         if packed.exit_code != 0:
-            raise ActionError(f'Failed to archive {self._workdir}: {packed.output}')
+            what = self._workdir if artifacts is None else ', '.join(path for path, _ in artifacts)
+            raise ActionError(f'Failed to archive {what}: {packed.output}')
         if diagnostics is not None and artifacts is not None and packed.output.strip():
             diagnostics.append(packed.output.rstrip())
         encoded = self.exec_trusted(
@@ -1131,7 +1140,9 @@ class SandboxBackend:
             if limits is None
             else _standalone('workdir_unpack.py', *map(str, limits), self._workdir)
         )
-        links = _standalone('harbor/workdir_links.py', self._workdir, *self._reserved)
+        links = _standalone(
+            'harbor/workdir_links.py', self._workdir, self._workdir, *self._reserved
+        )
         self._restore_submission(
             f'rm -rf {quoted} && mkdir -p {quoted} && chown {_AGENT_USER}: {quoted}',
             (archive, staged),
@@ -1179,16 +1190,19 @@ class SandboxBackend:
         owned = []
         external = []
         for path, patterns in artifacts:
-            if check_workdir(path, self._reserved) != path:
+            if check_workdir(path, self._reserved, output=True) != path:
                 raise SandboxError(f'noncanonical artifact path: {path}')
-            if original != PurePosixPath('/tmp') and PurePosixPath(path).is_relative_to(original):
+            source = PurePosixPath(path)
+            in_workspace = original != PurePosixPath('/tmp') and source.is_relative_to(original)
+            if in_workspace or source.is_relative_to(OUTPUT_DIR):
                 owned.append((path, patterns))
             else:
                 external.append((path, patterns))
         stage = f'{_STAGING_DIR}/{uuid4().hex}'
         payload = stage + '.tgz'
-        # Only the original owned workspace may be updated with root privileges.
-        # Everywhere else (including shared /tmp) retains the solver's ordinary rights.
+        # Only the original owned workspace and Harbor's own folder for outputs may be updated
+        # with root privileges. Everywhere else (including shared /tmp) retains the solver's
+        # ordinary rights.
         commands = [
             'set -eu',
             f"trap 'rm -rf {stage} {payload}' EXIT",
@@ -1204,7 +1218,7 @@ class SandboxBackend:
             f'install -d -m 700 -o {_AGENT_USER} {stage}',
             (archive, payload),
             '\n'.join(commands),
-            'declared artifacts',
+            ', '.join(path for path, _ in artifacts),
         )
 
     def write_file(self, path: str, content: bytes) -> None:
@@ -1452,7 +1466,9 @@ def resolve_outside(backend: SandboxBackend, path: str, *writable: str) -> str:
     return ':'.join(dict.fromkeys(kept)) or TRUSTED_PATH
 
 
-def check_workdir(workdir: str, reserved: Sequence[str] = (), *, allow_tmp: bool = False) -> str:
+def check_workdir(
+    workdir: str, reserved: Sequence[str] = (), *, allow_tmp: bool = False, output: bool = False
+) -> str:
     """Return *workdir*, normalized, if suitable for a sandbox.
 
     ``.``, ``..`` and repeated slashes are resolved first (a leading ``//`` too), so no
@@ -1463,6 +1479,8 @@ def check_workdir(workdir: str, reserved: Sequence[str] = (), *, allow_tmp: bool
         workdir: The folder the agent will own, along with everything in it.
         reserved: More folders it must neither hold nor sit in.
         allow_tmp: Permit shared /tmp as a cwd for selected artifact transfer.
+        output: *workdir* is an output to hand over. It may be :data:`OUTPUT_DIR` or lie in it,
+            whatever *reserved* holds.
 
     Raises:
         ValueError: If it isn't absolute, holds /tmp, or holds or sits in a folder root
@@ -1476,6 +1494,8 @@ def check_workdir(workdir: str, reserved: Sequence[str] = (), *, allow_tmp: bool
         allow_tmp and path == PurePosixPath('/tmp')
     ):
         raise ValueError(f'Work directory {workdir!r} would hold /tmp')
+    if output and path.is_relative_to(OUTPUT_DIR):
+        return normal
     for other in (*_PROTECTED_PATHS, *map(PurePosixPath, reserved)):
         if other.is_relative_to(path) or path.is_relative_to(other):
             raise ValueError(f'Work directory {workdir!r} overlaps {other}')

@@ -20,6 +20,8 @@ class Service:
     """Two independent VMs and one snapshot. Record creation and deletion in order."""
 
     failure = ''
+    strict = True
+    """Whether the agent ran in a process namespace of its own, which a snapshot needs stopped."""
 
     def __init__(self) -> None:
         self.events: list[str] = []
@@ -32,7 +34,8 @@ class Service:
     def snapshot(self, name: str, *, mode: str, request_timeout: float) -> SimpleNamespace:
         self.snapshot_name = name
         self.snapshot_mode = mode
-        assert any('control.py stop' in command for command in self.agent.commands)
+        stopped = any('control.py stop' in command for command in self.agent.commands)
+        assert stopped is self.strict
         self.events.append('snapshot')
         if self.failure == 'snapshot':
             raise SandboxError('snapshot failed')
@@ -156,7 +159,7 @@ def test_snapshot_reset_and_test_upload_order(
     probe = commands.index('upload /opt/deepgym-harbor/test.sh-first-line')
     own = next(i for i, c in enumerate(commands) if 'chown -hR 0:0 /app' in c)
     staged = commands.index('upload /opt/deepgym-harbor/tests.tgz')
-    reward = commands.index('rm -rf /logs/verifier && mkdir -p /logs/verifier')
+    reward = next(i for i, c in enumerate(commands) if c.startswith('rm -rf /logs/verifier && '))
     assert reset < probe < own < staged < reward
 
 

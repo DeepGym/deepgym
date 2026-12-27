@@ -51,48 +51,95 @@ def _declared_file_target(link: Path, patterns: Sequence[str]) -> Path | None:
         if not target.is_file():
             raise ValueError('target is not a regular file')
     except (OSError, RuntimeError, ValueError) as exc:
-        print(f'Skipping declared artifact {str(link)!r}: {exc}', file=sys.stderr)
+        _say(link, f'not handed over, {exc}')
         return None
     return target
 
 
+def _say(path: Path, what: str) -> None:
+    """Tell the run what the agent left of *path*: it keeps what the packer prints on stderr. The
+    archive can still be too large for the tests to get it."""
+    print(f'Left by the agent: {str(path)!r}: {what}', file=sys.stderr)
+
+
+def _count(number: int, thing: str) -> str:
+    return f'{number} {thing}' if number == 1 else f'{number} {thing}s'
+
+
+class _Packed:
+    """What an archive holds, each path once: a file with its bytes, a folder with None. And what
+    stays out of it below a declared folder, with the kind of thing that it is. The paths *apart*
+    go over by themselves."""
+
+    def __init__(self, apart: Sequence[str]) -> None:
+        self.apart = {Path(path) for path in apart}
+        self.paths: dict[Path, int | None] = {}
+        self.left_out: dict[Path, str] = {}
+
+    def describe(self, root: Path) -> str:
+        """What *root* holds of it, and what of *root* stays out."""
+        below = [size for path, size in self.paths.items() if path.is_relative_to(root)]
+        sizes = [size for size in below if size is not None]
+        said = f'{_count(len(sizes), "file")}, {_count(sum(sizes), "byte")}'
+        if any(path.is_relative_to(root) for path in self.apart):
+            said += ' beside what the task declares there'
+        kinds: dict[str, list[Path]] = {}
+        for path, kind in self.left_out.items():
+            if path.is_relative_to(root):
+                kinds.setdefault(kind, []).append(path)
+        for kind, paths in kinds.items():
+            which = 'the first ' if len(paths) > 1 else ''
+            said += f'; {_count(len(paths), kind)} not handed over, {which}{str(paths[0])!r}'
+        return said
+
+
 def _pack(
-    archive: tarfile.TarFile, path: Path, root: Path, patterns: Sequence[str], seen: set[Path]
+    archive: tarfile.TarFile, path: Path, root: Path, patterns: Sequence[str], packed: _Packed
 ) -> None:
+    if path in packed.apart:
+        return
     if _excluded(path, root, patterns):
+        packed.left_out[path] = 'excluded path'  # by the task, though the agent left it
         return
     status = path.lstat()
     info = tarfile.TarInfo(path.relative_to('/').as_posix())
     source = path
     if stat.S_ISLNK(status.st_mode):
         if path != root:
+            packed.left_out[path] = 'link'
             return
         source = _declared_file_target(path, patterns)
         if source is None:
             return
         status = source.stat()
     if stat.S_ISDIR(status.st_mode):
-        if path not in seen:
+        if path not in packed.paths:
             info.type, info.mode = tarfile.DIRTYPE, 0o755
             archive.addfile(info)
-            seen.add(path)
+            packed.paths[path] = None
         for child in sorted(path.iterdir()):
-            _pack(archive, child, root, patterns, seen)
+            try:
+                _pack(archive, child, root, patterns, packed)
+            except PermissionError:  # root's own file, say
+                packed.left_out[child] = 'unreadable path'
     elif stat.S_ISREG(status.st_mode):
-        if path not in seen:
+        if path not in packed.paths:
             info.mode = 0o755 if status.st_mode & 0o111 else 0o644
             info.size = status.st_size
             with source.open('rb') as content:
                 archive.addfile(info, content)
-            seen.add(path)
+            packed.paths[path] = status.st_size
+    elif path != root:
+        packed.left_out[path] = 'special file'  # a socket that a server left there, say
     else:
         raise ValueError(f'artifact is not a regular file or directory: {path}')
 
 
-def pack(artifacts: Selections, stream: BinaryIO) -> None:
-    """Archive source paths as regular files and directories, after the agent has stopped."""
+def pack(artifacts: Selections, stream: BinaryIO, apart: Sequence[str] = ()) -> None:
+    """Archive source paths as regular files and directories, after the agent has stopped, and
+    say what there is of each. The paths *apart* go over by themselves, with their own patterns."""
     with tarfile.open(fileobj=stream, mode='w|gz') as archive:
-        seen: set[Path] = set()
+        packed = _Packed(apart)
         for name, patterns in artifacts:
             root = Path(name)
             if not root.is_absolute() or '..' in root.parts:
@@ -100,13 +147,13 @@ def pack(artifacts: Selections, stream: BinaryIO) -> None:
             # A declared file may lie under a linked directory. Never open it through that link.
             linked_parent = _linked_parent(root)
             if linked_parent is not None:
-                print(
-                    f'Skipping declared artifact {str(root)!r}: '
-                    f'linked parent {str(linked_parent)!r}',
-                    file=sys.stderr,
-                )
+                _say(root, f'not handed over, linked parent {str(linked_parent)!r}')
             elif root.is_symlink() or root.exists():
-                _pack(archive, root, root, patterns, seen)
+                _pack(archive, root, root, patterns, packed)
+                if root in packed.paths:
+                    _say(root, packed.describe(root))
+            else:
+                _say(root, 'not there')
 
 
 def unpack(artifacts: Selections, stream: BinaryIO, stage: Path) -> None:
@@ -188,17 +235,19 @@ def install(artifacts: Selections, stage: Path) -> None:
 
 
 if __name__ == '__main__':
-    operation, manifest = sys.argv[1:]
+    operation, manifest, *apart = sys.argv[1:]
     entries = json.loads(manifest)
-    if operation == 'pack':
-        pack(entries, sys.stdout.buffer)
-    elif operation == 'unpack':
-        unpack(entries, sys.stdin.buffer, Path('.'))
-    elif operation == 'install':
-        try:
+    try:
+        if operation == 'pack':
+            pack(entries, sys.stdout.buffer, apart)
+        elif operation == 'unpack':
+            unpack(entries, sys.stdin.buffer, Path('.'))
+        elif operation == 'install':
             install(entries, Path('.'))
-        except ArtifactConflictError as exc:
-            print(str(exc), file=sys.stderr)
-            sys.exit(CONFLICT_EXIT)
-    else:
-        raise ValueError(f'unknown artifact operation: {operation}')
+        else:
+            raise ValueError(f'unknown artifact operation: {operation}')
+    except ArtifactConflictError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(CONFLICT_EXIT)
+    except (OSError, ValueError) as exc:  # In one line, as the run shows it to a person.
+        sys.exit(str(exc))

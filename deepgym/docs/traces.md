@@ -211,11 +211,15 @@ cases. So read a trace before you pass it on, or keep secrets out of the sandbox
   constraint (a pattern or a length) is written as a placeholder that meets it.
 - **What is found:** a value of at least 8 characters, written whole in one text, read
   after its JSON escapes:
-  - A token of a known kind: `sk-` (OpenAI, Anthropic), `ghp_`, `gho_`, `ghu_`, `ghs_`,
-    `ghr_` and `github_pat_` (GitHub), `glpat-` (GitLab), `AKIA` and `ASIA` (AWS key
-    ids), `AIza` (Google), `xoxa-`, `xoxb-`, `xoxe-`, `xoxo-`, `xoxp-`, `xoxr-` and
-    `xoxs-` (Slack), `sk_live_` and `rk_live_` (Stripe), `hf_` (Hugging Face), `npm_`,
-    `e2b_`, `dtn_` (Daytona), `ak-` and `as-` (Modal), and a JWT.
+  - A token of a known kind, by its form alone, such as `ghp_...` or `sk_test_...`: of
+    OpenAI, Anthropic, Groq, xAI, Perplexity, Replicate, NVIDIA, LangSmith, ElevenLabs and
+    Hugging Face; of GitHub, GitLab, npm, PyPI, RubyGems and Docker; of AWS, Google, Azure,
+    Alibaba, Cloudflare, DigitalOcean, Heroku, Fly, Databricks, Supabase, PlanetScale,
+    Vault, Terraform, Pulumi, Doppler, OpenShift, Tailscale, 1Password, age, E2B, Daytona
+    and Modal; of Stripe, Shopify, Square, Slack, Telegram, Discord, SendGrid, Mailchimp,
+    Brevo, Notion, Linear, Airtable, Figma, Postman, Atlassian, Grafana and Sentry; and a
+    JWT. The forms are in `deepgym/known_tokens.py`. Some of these services have older tokens
+    without such a form.
   - An AWS secret access key, in a text that also names AWS or holds a key id. A URL
     password, a Bearer or Authorization token, and a private key in PEM form with its last
     line.
@@ -225,6 +229,17 @@ cases. So read a trace before you pass it on, or keep secrets out of the sandbox
     before one as well), in JSON and in code, after other words at the end of a line
     (`API key: ...`), and in a command: a variable, an option, a header, a cookie, a part
     of an address.
+  - The same in structured data: an observation's `metadata={"password": "..."}`, a verifier's
+    `metrics`, sampling settings. There only a name with a word for a secret in it counts, such
+    as `client_secret` or `API_KEY`, and under `token` alone only a random key. If your gym has
+    such a field for data of its own, say the `secret` word of a game, give it another name: its
+    value is hidden too.
+  - A quoted value with blanks in it, under a name that ends in a word for a secret, if it
+    can be no label: four groups of four, as app passwords have them (`"abcd efgh ijkl
+    mnop"`), or letters and digits mixed in a third of its words or more. On a line such as
+    `DB_PASSWORD="plum Orbit 7 kettle"` it is any, unless it has a word or a sign that a
+    placeholder, a message or a reference has: `your`, `change`, `here`, `password`, `$`,
+    `<` and the like.
 
   Once the values found are hidden, the text is read again: a token right after a hidden
   value (`[REDACTED]ghp_...`) is found then, and so is the whole value of a config line
@@ -240,14 +255,16 @@ cases. So read a trace before you pass it on, or keep secrets out of the sandbox
   - **An output that is the secret alone**, as after `printenv API_KEY` or
     `aws configure get aws_secret_access_key`, if it is no token of a known kind. Each
     text is read by itself, and the name stands in another one.
-  - **A name and its value in two strings**, as in an observation's
-    `metadata={"password": "..."}`, a verifier's `metrics` or sampling settings. In one
-    string they are found: in JSON that a command prints, or in a message whose content is
-    a JSON object.
-  - **A value with a blank in it**, in quotes or not: `password: "plum Orbit 7 kettle"`.
-    At most its first part is hidden.
-  - **A token of any other kind** with no name beside it, such as `pypi-`, `hvs.` or
-    `sk_test_`.
+  - **Most values with a blank in them.** In JSON, YAML and code
+    `password: "plum Orbit 7 kettle"` reads like a label ("at least 8 characters"), and so
+    does a passphrase of plain words. Without quotes at most the first part is hidden.
+  - **In structured data,** a list, an object or a number under a name, such as
+    `{"passwords": ["..."]}`, `{"password": {"value": "..."}}` or `{"password": 481516234299}`,
+    and any value under a name that says `key` but nothing of a secret, such as `key` alone or
+    `sort_key`, or that is for a page of results, such as `nextPageToken`.
+  - **A token of any other kind** with no name beside it: one of another service, or one
+    without letters of its own in front, such as an auth token of Twilio, or the last part of
+    a Slack webhook's address.
   - **In the middle of a line**, without quotes and with a blank beside the sign
     (`the file says token = ... and more`, `user: app, password: ..., host: db`): all but
     a random key under a name that ends in a word for a secret, such as `DB_PASSWORD` or

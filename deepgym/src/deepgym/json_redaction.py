@@ -10,9 +10,10 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from pydantic import JsonValue
 
 from deepgym.json_reading import json_container
-from deepgym.json_walk import KeyPath, map_json
+from deepgym.json_walk import KeyPath, map_json, object_lines
 from deepgym.redaction import GluedHider, Scrub, redactor
 from deepgym.secret_finding import MARK, Found, found_in, secret_values
+from deepgym.secret_names import tells_a_secret
 
 
 def redact_json(
@@ -30,7 +31,9 @@ def redact_json(
     value, or equals a found number of eight or more digits (see :mod:`deepgym.redaction`).
 
     Each field's values are also read as one stream across all *values*, so a key split
-    over consecutive events (two stdout lines, two text deltas) still matches.
+    over consecutive events (two stdout lines, two text deltas) still matches. And what stands
+    under a name for a secret is read once more with it, as JSON on a line: they are two strings
+    here, and neither tells that the other belongs to it.
     """
     leaves: list[str] = []
     fields: dict[KeyPath, list[int]] = {}
@@ -48,7 +51,15 @@ def redact_json(
 
     for value in values:
         map_json(value, collect, collect_key, lambda n, at: collect(json.dumps(n), at, numbers))
-    clean = iter(scrub(leaves, [group for group in fields.values() if len(group) > 1]))
+    named = [
+        line
+        for value in values
+        for line in object_lines(
+            value, lambda path, text: tells_a_secret(path[-1], text) and texts(path)
+        )
+    ]
+    groups = [group for group in fields.values() if len(group) > 1]
+    clean = iter(scrub([*leaves, '\n'.join(named)], groups))  # the last one is only read
 
     def number_back(number: int | float, field: KeyPath) -> JsonValue:
         changed = numbers(field) and next(clean) != json.dumps(number)

@@ -55,7 +55,11 @@ _BARE = (
 )
 # In quotes. A string of JavaScript that takes in others, `user-${id}`, is no value. If another
 # quote seems to end it, it goes on up to the next backtick, over lines too (see `lines_with`).
-_QUOTED = r'(?P<quote>["\']|`(?![^`]*\$\{))(?P<value>[^\s"\'`]+)["\'`]'
+# One with blanks in it is only looked at: another name with its value can begin in there.
+_QUOTED = (
+    r'(?P<quote>["\']|`(?![^`]*\$\{))(?:(?P<value>[^\s"\'`]+)["\'`]'
+    r'|(?=(?P<spaced>[^\s"\'`]+(?:[ \t]+[^\s"\'`]+)+)(?P=quote)))'
+)
 _HALF_QUOTED = re.compile(r'[=:>|?][ \t]*[bBuU]?`[^\s"\'`]+["\'][^`\n]*$', re.M)
 _DECIDES = re.compile(r'`|\$\{')  # whether that one is a value: it ends, or takes in another
 # On a part of a line. None of these reads over its end: each is looked for in some lines only.
@@ -202,13 +206,14 @@ def named_values(
                 continue
             name = part.get('name')  # Redis, `.netrc` and SQL have none but a word of their own
             whole_line = form in _WHOLE_LINES
-            value = part['value']
+            read = 'value' if part['value'] else 'spaced'
+            value = part[read]
             if '\\' in value and _LINE_END.fullmatch(value, value.index('\\')):
                 value = value[: value.index('\\')].removesuffix(',')
             yield NamedValue(
                 name=name or 'password',
                 value=value,
-                before=where[match.start('name') if name else match.start() : match.start('value')],
+                before=where[match.start('name') if name else match.start() : match.start(read)],
                 quoted=bool(part.get('quote')),
                 exported=bool(part.get('exported')),
                 comma=bool(part.get('comma')) or where.startswith(')', match.end()),

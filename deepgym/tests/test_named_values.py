@@ -72,6 +72,11 @@ def test_what_stands_around_the_two_is_told(text: str, before: str, what: str) -
         ('[code=maple-77]door', ('code', 'maple-77')),
         ('setenv("CODE", "-maple")', ('CODE', '-maple')),
         ('ENV CODE maple-77;', ('CODE', 'maple-77;')),
+        ('CODE="maple battery 77"', ('CODE', 'maple battery 77')),
+        ('{"code": "maple battery 77", "n": 1}', ('code', 'maple battery 77')),
+        ("open(door, code='maple  battery')", ('code', 'maple  battery')),
+        # In what is read with its blanks another name can begin.
+        ('{"say": "open the door, code="maple-77""}', ('code', 'maple-77')),
         ('proxy_set_header CODE maple-77;', ('CODE', 'maple-77')),
         ('code="maple\\\\tt"', ('code', 'maple\\\\tt')),
         ('sh -c \'print("code=maple-77\\nopen=yes")\'', ('code', 'maple-77')),
@@ -101,6 +106,8 @@ def test_a_value_is_read_whole(text: str, pair: tuple[str, str]) -> None:
         'sorted(doors, key=itemgetter(0, 1))',
         'if door_code == other_code:',
         '["door", "code", "maple-77"]',
+        'code="maple battery\'',
+        'code=" maple battery"',
         "run(['knock', '--door', '--wait'])",
         'const lock = `door-${number}`;',
         'grant the "door:open" right',
@@ -190,6 +197,7 @@ for text in (
     'a=' + ',' * many + 'x', 'a=' + ':' * many + 'x', 'a=b' + ' ' * many + 'c # d',  # whole lines
     'a:1:' * many, 'a-1-' * many, '1\\t' * many,  # after a file and a line
     'a.' * many + '!', 'sk-.' * many + '!', '"a":' * many, '`' * many, 'a:' * many,  # in quotes
+    'a="' + 'b ' * many, 'a="b ' * many, 'a="b' + ' ' * many + "'",  # in quotes, with blanks
     'a=' + '(' * many, 'a=' + '[' * many, '?a=b' * many + '(', ',a=b' * many + '(',  # without
     '{a=b' * many + '(', '#a=b' * many + '(',
     '--a=' * many + '(', 'a=a' * many + '(',  # as the value of another

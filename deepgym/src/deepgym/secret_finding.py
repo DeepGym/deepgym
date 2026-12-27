@@ -1,9 +1,10 @@
 """Find the values in a text that look like credentials.
 
-They are known token prefixes, URL passwords, Bearer and Authorization header tokens, private
-keys, AWS secret access keys, and values that stand with a name (see :mod:`deepgym.named_values`)
-when it says secret or, on a line of their own, they are high-entropy, unless the value is ordinary
-code or words (:func:`_ordinary`). Each value found is hidden wherever a run holds it, so a word
+They are tokens of a known form (see :mod:`deepgym.known_tokens`), URL passwords, Bearer and
+Authorization header tokens, private keys, AWS secret access keys, and values that stand with a name
+(see :mod:`deepgym.named_values`) when it says secret or, on a line of their own, they are
+high-entropy, unless the value is ordinary code or words (:func:`_ordinary`) or, with blanks in it,
+can be a label (:func:`_with_blanks`). Each value found is hidden wherever a run holds it, so a word
 taken for a credential makes the run hard to read; for some it is hidden beside its name only
 (:func:`_hidden`). A credential that stays readable is worse: where a value can be either, it is
 one. But in a sentence nearly every value is code or a word: there only a random key is one.
@@ -18,8 +19,21 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from typing import NamedTuple
 
-from deepgym.named_values import COLOUR, FORM_WORDS, NamedValue, lines_with, named_values
+from deepgym.known_tokens import KNOWN_TOKEN
+from deepgym.named_values import COLOUR, NamedValue, lines_with, named_values
 from deepgym.random_keys import WORD, aws_secrets, random_key
+from deepgym.secret_names import (
+    _ENDS_FOR_SECRET,
+    _ENDS_IN_ONE,
+    _ERROR,
+    _FOR_PASSWORD,
+    _LAST_FOR_SECRET,
+    _SECRET,
+    _SECRET_NAME,
+    _WORDS,
+    _for_secret,
+    _joined,
+)
 
 codecs.lookup('utf-16-le')  # decoded's, loaded now for the reason literal_spans loads its own
 
@@ -30,15 +44,6 @@ MIN_STREAM = 8
 U_HEX = r'[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|[0-9a-fA-F]{4}'
 _ESCAPE = re.compile(rf'\\u({U_HEX})|\\([nrt"\\/])')
 _ESCAPED = {'n': '\n', 'r': '\r', 't': '\t'}
-_TOKEN = re.compile(
-    r'(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}'
-    r'|github_pat_\w{30,}|glpat-[\w-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[\w-]{35}'
-    r'|(?:e2b|dtn|hf|npm)_[A-Za-z0-9]{20,}|a[ks]-[A-Za-z0-9]{22}(?![A-Za-z0-9])'
-    r'|xox[abeoprs]-[A-Za-z0-9-]{10,}'
-    r'|[rs]k_live_[A-Za-z0-9]{20,}'
-    # A JWT. An encrypted one has five parts, and its second can be empty.
-    r'|eyJ(?:(?![^A-Za-z0-9]eyJ)[\w-]){10,}\.[\w-]*\.[\w-]{10,}(?:\.[\w-]+){0,2})'
-)
 # Up to the first end, whatever lies between, or up to the text's: so each is read only once.
 _PRIVATE_KEY = re.compile(
     r'-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:(?P<end>-----END [A-Z ]*PRIVATE KEY-----)|\Z)', re.S
@@ -55,26 +60,6 @@ _CARRIED = re.compile(
 )
 # It starts on a line with one of these and goes on over three lines at most.
 _CARRIERS = re.compile('://|bearer|author')  # authorızatıon, in Turkish
-# Where a word starts in a name: db_pw, dbPw, but not in enclave.
-_START = r'(?-i:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))'
-# The words for a password, in other languages too, and with `_` for the letter that is not in a-z
-# (see WORD). The last ones stand inside other words as well.
-_PASSWORD = (
-    r'pass(?:w(?:or)?d|phrase|code)?|pwd|passwort|kennwort|contrase[nñ_]a|mot[_.-]?de[_.-]?passe'
-    r'|wachtwoord|passord|l[oö_]senord|adgangskode|salasana'
-    rf'|{_START}(?:clave|has[lł_]o|heslo|parola|senha)'
-)
-# A personal access token goes by PAT.
-_SECRET = rf'{_PASSWORD}|secrets?|token|credentials?|auth(?:orization)?|(?-i:_PAT)'
-# A name, its words joined with `_`, with one that ends in KEY, TOKEN, SECRET, PASS, PASSWD, PWD and
-# so on, or that is PW.
-_SECRET_NAME = re.compile(rf'(?i)(?:keys?|tokens|{_SECRET}|{_START}pw)(?:$|_)')
-# Every such name has one of these in it (see lines_with).
-_WORDS = re.compile(
-    'adgangskode|auth|clave|contrase|credential|heslo|kennwort|key|parola|pass|pw|salasana|secret'
-    rf'|senha|senord|token|wachtwoord|has[^a-z0-9\s]*o|haslo|\0|{FORM_WORDS}'
-)
-_ERROR = re.compile(r'[a-z](?:Error|Exception)$')  # KeyError: 'orders'
 # A key of data, in a table, a store or a cache. An id or an address under it is no secret, but any
 # other value can be one: AZURE_STORAGE_KEY.
 _ID = re.compile(r'(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|://')
@@ -108,25 +93,18 @@ _NAME = re.compile(
 # row, but for https, passphrase and nullptr: a third of random keys of 12 letters have no such
 # five.
 _NO_WORD = re.compile(r'(?i)[0-9]|(?!https:|ssphr|llptr)[b-df-hj-np-tv-xz]{5}')
-# Such a name under which plain words can be a credential too: one with a word for a secret in it,
-# unless it is about one, as `token_type` is. Under any other, such as
-# `cache_key` or `max_tokens`, words are only words.
-_SECRETS = (
-    rf'(?:{_SECRET}|(?<=_)pw|(?-i:^PW)'
-    r'|(?:access|admin|api|app|auth|backup|client|crypto?|(?:de|en)crypt(?:ion)?|deploy'
-    r'|hmac|jwt|licen[cs]e|master|mfa|otp|pairing|pass|private|psk|recovery|salt|secret'
-    r'|secur(?:e|ity)|session|shared|signing|ssh|totp|unseal|vault|webhook|wifi|wpa)_?keys?)'
+# What makes a value with blanks a label, a message or a placeholder: it names what it is about, or
+# what to put there. A reference takes in another value, a token is found by its scheme, and what
+# begins with the kind of an SSH key is a public one.
+_LABEL = re.compile(
+    rf'(?i)[$<{{%]|\b(?:{_SECRET}|auth\w*|keys?|passe|basic|bearer|ssh|ecdsa'
+    r'|change|enter|example|here|insert|replace|your)\b'
 )
-_FOR_SECRET = re.compile(rf'(?i){_SECRETS}(?:_|$)')
-_ABOUT = re.compile(r'(?i)_(?:count|endpoint|file|header|id|method|name|path|type|ur[il])s?$')
-# In the middle of a line much more is about a secret, `token_type_hint`: there the word for one is
-# the last in the name, but for a number or a word for its value, or is one for a password.
-_ENDS_FOR_SECRET = re.compile(
-    rf'(?i){_SECRETS}(?:_(?:\d+|bytes|str(?:ing)?|value))?$|(?:{_PASSWORD}|{_START}pw)(?:_|$)'
+# As app passwords and one-time secrets are given out: small letters, or digits among them.
+_IN_FOURS = re.compile(
+    r'[a-z]{4}(?: [a-z]{4}){3}$|(?=.*[0-9])[A-Za-z0-9]{4}(?: [A-Za-z0-9]{4}){3,}$'
 )
-_FOR_PASSWORD = re.compile(rf'(?i){_PASSWORD}|pw')
-# SecretStr and SecretBytes are the types of pydantic for one.
-_ENDS_IN_ONE = re.compile(rf'(?i)(?:^|_)(?:{_SECRET}|tokens|keys?|pw|secret_(?:str|bytes))$')
+_MIXED = re.compile(r'(?=[^\W\d_]*\d)(?=\w*[A-Za-z])\w+$')  # letters and digits, KLF200 as well
 # A call, an index or a tuple, whole or cut off at the end of its line.
 _CALL = re.compile(r'(?:[A-Za-z_][\w.]*(?:->\w+)*)?[(\[][\w.,:;=+*/|&<>@%~()\[\]{}-]*$')
 _CLOSES = {')': '(', ']': '[', '}': '{'}
@@ -167,15 +145,6 @@ def _high_entropy(value: str) -> bool:
         return False
     counts = Counter(value).values()
     return -sum(n / len(value) * math.log2(n / len(value)) for n in counts) >= 3.5
-
-
-def _joined(name: str) -> str:
-    return '_'.join(WORD.findall(name))
-
-
-def _for_secret(name: str) -> bool:
-    name = _joined(name)
-    return _FOR_SECRET.search(name) is not None and not _ABOUT.search(name)
 
 
 def _names(value: str) -> bool:
@@ -268,7 +237,24 @@ def _ordinary(given: NamedValue, value: str, named: bool) -> bool:
     return _for_secret(value) and (variable or bare and 1 < len(WORD.findall(value)) < 4)
 
 
+def _with_blanks(given: NamedValue) -> bool:
+    """Whether a quoted value with blanks in it is a credential. In JSON, YAML and code nearly every
+    one is a label or a message, in any language: "at least 8 characters". So only groups of four
+    are one there, and what mixes letters and digits in a third of its words or more. In a setting
+    of the environment, `DB_PASSWORD="..."`, any is that is no label."""
+    if not _LAST_FOR_SECRET.search(_joined(given.name)):
+        return False
+    words = re.findall(r'\w+', given.value)
+    mixed = [word for word in words if _MIXED.match(word) and not _NAME.match(word)]
+    setting = given.name.isupper() and given.before[:-1] == f'{given.name}='
+    if setting or _IN_FOURS.match(given.value) or 0 < len(words) <= 3 * len(mixed):
+        return not _LABEL.search(given.value)
+    return False
+
+
 def _credential(given: NamedValue) -> bool:
+    if re.search('[ \t]', given.value):
+        return _with_blanks(given)
     name, words = given.name, _joined(given.name)
     if given.in_a_sentence and not (_ENDS_FOR_SECRET.search(words) and random_key(given.value)):
         return False
@@ -314,7 +300,7 @@ def secret_values(texts: Iterable[str], *, joined: bool = False) -> set[Found]:
         # Read as it stands and without its colours: a code ends in a letter, so a token after it
         # looks like a part of a word. Without the code one before it can go on into the next word.
         for shown in {text, COLOUR.sub('', text)}:
-            found |= {match.group() for match in _TOKEN.finditer(shown)}
+            found |= {match.group() for match in KNOWN_TOKEN.finditer(shown)}
             found |= aws_secrets(shown)
             found |= {match.group() for match in _PRIVATE_KEY.finditer(shown) if match['end']}
             # NUL ends a variable in the environment of a process, and an address with it.

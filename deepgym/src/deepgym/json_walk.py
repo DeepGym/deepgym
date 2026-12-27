@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Iterator
 
 from pydantic import JsonValue
 
@@ -22,6 +23,28 @@ def nesting(value: JsonValue) -> int:
             children = node.values() if isinstance(node, dict) else node
             stack.extend((child, above + 1) for child in children)
     return deepest
+
+
+def object_lines(value: JsonValue, take: Callable[[KeyPath, str], bool]) -> Iterator[str]:
+    """Each object in *value* as a line of JSON, with the strings right under its keys that *take*
+    accepts by their path and their text, and that are one line themselves, whatever blanks and
+    line ends stand around it. A loop, as :func:`map_json` is."""
+    stack: list[tuple[JsonValue, KeyPath]] = [(value, ())]
+    while stack:
+        node, path = stack.pop()
+        if isinstance(node, list):
+            stack.extend((item, path) for item in node)
+        elif isinstance(node, dict):
+            stack.extend((item, (*path, name)) for name, item in node.items())
+            strings = {
+                name: line
+                for name, text in node.items()
+                if isinstance(text, str)
+                and '\n' not in (line := text.strip())
+                and take((*path, name), line)
+            }
+            if strings:
+                yield json.dumps(strings, ensure_ascii=False)
 
 
 def map_json(

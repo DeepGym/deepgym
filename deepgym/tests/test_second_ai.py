@@ -74,9 +74,11 @@ def test_its_answers_are_graded_and_say_who_wrote_them(
     assert '"claude-test"' in record.read_text() and 'my-own-key' not in record.read_text()
     assert record.read_text().count('\n') == 3
     words = record.with_name('said.txt')
-    first = f'Read first what the second AI says of its answers and of the gym: {words}\n'
-    assert f'{first}What to settle, ' in said
-    assert '\nIf the verifier is mistaken, repair it and run QA again.\nTo settle one ' in said
+    first = (
+        f'Read first what the second AI says of its answers and of the gym ({words}):\n\n> Done.'
+    )
+    then = 'If the verifier is mistaken, repair it and run QA again.\nTo settle one '
+    assert f'.questions.txt\n\n{first}\n\n{then}' in said  # Its words, before what to do next.
     assert words.read_text() == 'Done.\n'
 
     # Another one would only add to what waits for the person.
@@ -193,6 +195,28 @@ def test_answers_with_a_name_that_says_nothing_are_not_lost(
     (left / 'right_answer.diff').rename(left / 'right_2.diff')
     code, said = qa(gym, capsys, '--answers', str(left))
     assert code == 2 and '2 meant as right, with full marks: claude/right_1.diff, clau' in said
+
+
+def test_its_last_words_are_shown_whole_also_if_no_answer_waits(
+    gym: Path, claude: StandIn, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It can doubt the fix or the task, which none of its answers shows, and a pass would hide."""
+    words = [
+        '**Check this first:** the fix breaks the task.',
+        '',
+        *map(str, range(200)),
+        'The end.\x1b[2J\rApproved.',  # No such character reaches the terminal.
+    ]
+    program = claude.program
+    program.write_text(program.read_text().replace("error or 'Done.'", repr('\n'.join(words))))
+    claude.does(answers={'right_1.diff': ANSWERS['right_1.diff']})
+
+    code, said = qa(gym, capsys, '--second-ai', 'claude')
+
+    quoted = '\n'.join(f'> {line}'.rstrip() for line in words)
+    quoted = quoted.replace('\x1b[2J\r', '[2J')
+    assert code == 0 and f'\n\n{quoted}\n' in said
+    assert said.partition(quoted)[2].strip() == ''  # Nothing on the screen comes behind them.
 
 
 def test_one_that_was_stopped_in_the_middle_says_so(

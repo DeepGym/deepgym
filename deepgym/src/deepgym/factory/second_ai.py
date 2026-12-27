@@ -136,13 +136,16 @@ def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str],
         say(f'The second AI ended early, so some of its answers can be missing. {why}')
     _sign(answers / WORDS, names, model)
     after = []
-    if (said := place / SAID).is_file():
-        after.append(f'Read first what the second AI says of its answers and of the gym: {said}')
     if named:
         after.append(
             f'It could read {named}, so it knew part of the grader. If that shows how answers are '
             'graded, move it beside repo/ before you ask again.'
         )
+    if (said := place / SAID).is_file():
+        words = said.read_text(encoding='utf-8').splitlines()
+        quoted = '\n'.join(f'> {line}'.rstrip() for line in words)
+        first = 'Read first what the second AI says of its answers and of the gym'
+        after.append(f'\n{first} ({said}):\n\n{quoted}\n')
     return Written(answers, after)
 
 

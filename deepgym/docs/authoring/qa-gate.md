@@ -503,6 +503,8 @@ environment's files. The `answers` line then says what that shows:
 - `on its input the other right answers agree against the fix`: look at the fix.
 - `on its input it differs from the fix`: no other right answer is known that could tell more.
 - `on its input it does what the fix does`: the input does not show the mistake.
+- `on its input another right answer differs from the fix: look at the fix`: this one does what the fix
+  does there. The fix may break the task, or the task leaves it open.
 - `its input fails with the fix itself`: it ends in an error there, or does not end. On a Mac,
   `--mode local` lets no input start a process. If yours does, use `--mode docker`.
 - `its input prints something else from run to run`: a time, say, or the address of an object.

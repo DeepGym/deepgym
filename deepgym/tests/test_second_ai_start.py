@@ -135,9 +135,8 @@ def test_a_driver_of_the_verifier_under_repo_is_named(
     own = 'The verifier itself uses this, and the second AI can read it: repo/tool/driver.py. '
     assert own in said
     knew = '\nIt could read repo/tool/driver.py, so it knew part of the grader. If that shows '
-    assert (
-        f'{knew}how answers are graded, move it beside repo/ before you ask again.\nWhat to' in said
-    )
+    then = 'how answers are graded, move it beside repo/ before you ask again.\n\nRead first what'
+    assert f'{knew}{then}' in said
 
 
 def test_a_fix_of_files_that_are_not_under_repo_is_refused(

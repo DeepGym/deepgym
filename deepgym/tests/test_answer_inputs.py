@@ -13,6 +13,7 @@ from deepgym.core import DeepGym
 from deepgym.models import Environment
 from deepgym.qa import answer_inputs
 from deepgym.qa.answer_inputs import ANSWER, FIX, OLD, Printed, Shown, compare
+from deepgym.qa.answer_questions import Question, questions
 from deepgym.registry import load_environment_dir
 
 _OLD = 'import os\n\n\ndef half(n):\n    return n / 2\n'
@@ -111,7 +112,7 @@ def test_a_right_answer_that_is_called_wrong_never_looks_like_a_hole(
     """Each prints something of how the code is written, not of what it does."""
     shown = _show(env, local_dg, script, patch('n >> 1 if type(n) is int else n // 2'))
 
-    assert shown.meaning in ('question', 'changed', 'nothing'), shown
+    assert shown.meaning in ('question', 'changed', 'nothing', 'against'), shown
 
 
 def test_each_run_has_a_fresh_copy_and_its_files_beside_it(
@@ -164,6 +165,27 @@ def test_the_other_right_answers_decide(others: dict[str, str], old: str, meanin
     printed = {name: Printed(text=text, ended=True, steady=True) for name, text in said.items()}
 
     assert Shown(printed=printed).meaning == meaning
+
+
+@pytest.mark.parametrize(
+    ('others', 'said'),
+    [
+        ({'a': '1'}, 'So this input does not show what is wrong with the answer.\n'),
+        ({'controls/open/x.diff': '3'}, 'So this input does not show what is wrong with the an'),
+        ({'a': '1', 'b': '3'}, 'and another right answer does not. Look at the fix: it may br'),
+        ({'a': '3', 'b': '3'}, 'and another right answer does not. Look at the fix: it may br'),
+    ],
+)
+def test_an_answer_that_does_what_the_fix_does_can_show_a_fault_of_the_fix(
+    others: dict[str, str], said: str
+) -> None:
+    """As the fix itself does, given as a wrong answer."""
+    texts = {OLD: '3', FIX: '1', ANSWER: '1', **others}
+    printed = {name: Printed(text=text, ended=True, steady=True) for name, text in texts.items()}
+
+    text = questions('halves', [Question(title='x', path=Path('x'), shown=Shown(printed=printed))])
+
+    assert said in text
 
 
 @pytest.mark.parametrize(

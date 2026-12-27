@@ -37,10 +37,11 @@ _SECONDS = 120
 _COPYING_SECONDS = 60
 """For one fresh copy of the code."""
 
-Meaning = Literal['nothing', 'unclear', 'alone', 'hole', 'changed', 'fix', 'question']
+Meaning = Literal['nothing', 'against', 'unclear', 'alone', 'hole', 'changed', 'fix', 'question']
 """What an input shows of a wrong answer that got full marks.
 
 * nothing: it prints the same with the fix.
+* against: the same, but another right answer prints something else.
 * unclear: it prints something else from run to run, fails with the fix itself, or did not run.
 * alone: no other right answer is known that could tell.
 * hole: only this answer differs. The old code and every other right answer print what the fix does.
@@ -52,6 +53,7 @@ Meaning = Literal['nothing', 'unclear', 'alone', 'hole', 'changed', 'fix', 'ques
 
 _IN_SHORT: dict[Meaning, str] = {
     'nothing': 'on its input it does what the fix does',
+    'against': 'on its input another right answer differs from the fix: look at the fix',
     'alone': 'on its input it differs from the fix',
     'hole': 'looks like a hole in the verifier',
     'changed': 'a hole in the verifier, if the task asks for what its input shows',
@@ -101,9 +103,10 @@ class Shown(BaseModel):
         fix, answer = self.printed[FIX], self.printed[ANSWER]
         if not (fix.ended and fix.steady and answer.steady):
             return 'unclear'
-        if answer == fix:
-            return 'nothing'
         others = list(self.others.values())
+        if answer == fix:
+            against = any(seen.steady and seen != fix for seen in others)
+            return 'against' if against else 'nothing'
         if not others:
             return 'alone'
         if not self.differing:

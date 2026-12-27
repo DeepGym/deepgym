@@ -923,8 +923,9 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     dg = DeepGym(mode=args.mode)
     cli_mode.warn_of_agents_graders(dg, targets)
     after: list[str] = []
+    last: list[str] = []
     if args.second_ai:
-        after = cli_second_ai.ask(targets[0], dg, lambda s: print(s, file=notices, flush=True))
+        last = cli_second_ai.ask(targets[0], dg, lambda s: print(s, file=notices, flush=True))
     options = QAOptions(
         reruns=args.reruns, client=client, samples=args.samples, mutants=args.mutants
     )
@@ -970,7 +971,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     kept = _kept_reports(reports, saved)
     if args.json:
         print(json.dumps([report.model_dump(mode='json') for report in reports], indent=2))
-        for line in after:  # Said here too, as a pass renews what the next change is held against.
+        # Said here too, as a pass renews what the next change is held against.
+        for line in [*after, *last]:
             print(line, file=notices)
     else:
         print(format_table(reports))
@@ -995,6 +997,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
                 print(line)
             for path in filter(None, asked):
                 print(f'{QUESTIONS}: {path}')
+            for line in last:  # What to read before anything else is done.
+                print(line)
             for step in filter(None, map(cli_answers.next_step, reports, named)):
                 print(step)
     for path, earlier in kept.items():

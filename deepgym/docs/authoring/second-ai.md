@@ -88,9 +88,9 @@ What it does is in the folder `*.second-ai/` beside the report as it goes, in on
 time, and the command names the file at the start. Ctrl-C stops it, and so does closing the terminal.
 Its answers are not kept then.
 
-Its last words are there too, in `said.txt`, which the command names at the end. Read them also if no
-answer waits for you: they tell what it did not try, which cases it would add, and often where the fix
-does more or less than the task asks.
+The command ends with its last words, which are there too, in `said.txt`. Read them first, also if QA
+passes and no answer waits for you: they tell what it did not try, which cases it would add, and often
+where the fix does more or less than the task asks.
 
 ## What it does not tell you
 

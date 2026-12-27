@@ -24,6 +24,8 @@ QUESTIONS = 'What to settle, with what each input prints'
 
 _AT_LENGTH: dict[Meaning, str] = {
     'nothing': 'So this input does not show what is wrong with the answer.',
+    'against': 'This answer does here what the fix does, and another right answer does not. Look '
+    'at the fix: it may break the task, or the task leaves this open.',
     'unclear': 'So this input shows nothing here.',
     'alone': 'No other right answer is known that could tell more.',
     'hole': 'Only this answer differs, so it looks like a hole in the verifier.',

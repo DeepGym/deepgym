@@ -57,11 +57,14 @@ class Machine:
     packages: Path
 
     def look(
-        self, gym: Path, modules: str = '', store: str = '/nix/store'
+        self, gym: Path, modules: str = '', store: tuple[str, str] = ('', '')
     ) -> tuple[dict, list[str], list[str]]:
         """What QA's answer finds here for *gym*, whose code imports *modules*, the folders that it
-        lists and the files that it opens. Nix keeps its packages in *store*."""
-        sent = _sent(gym, modules).replace('/nix/store', store)
+        lists and the files that it opens. The first *store* lies in the second folder here."""
+        sent = _sent(gym, modules)
+        if store[0]:
+            assert sent.count(store[0]) == 2, 'a place that knows the stores is missing'
+            sent = sent.replace(*store)
         answer = self.home.parent / 'run/solution.py'
         answer.parent.mkdir(exist_ok=True)
         answer.write_text(f'{_LOG}{sent}\nprint(json.dumps(_touched))\n')
@@ -146,6 +149,31 @@ def test_no_folder_but_pythons_own_is_listed(machine: Machine, gym: Path) -> Non
     assert found['left'] == [str(machine.home), str(machine.project)]
 
 
+def test_a_project_that_comes_first_on_the_path_runs_nothing_of_its_own(
+    machine: Machine, gym: Path
+) -> None:
+    """``setup.py develop`` puts it there, so each import of the look would ask it first."""
+    first = f'import sys; sys.path.insert(0, {str(machine.project)!r})\n'
+    (machine.packages / 'first.pth').write_text(first)
+    for name in ('glob', 'json', 'struct'):
+        (machine.project / f'{name}.py').write_text('raise SystemExit("this is the person\'s")\n')
+
+    _, _, opened = machine.look(gym)
+
+    assert [file for file in opened if file.startswith(str(machine.home))] == []
+
+
+def test_only_a_folder_with_a_like_name_is_left_and_not_the_packages_below(
+    machine: Machine, gym: Path
+) -> None:
+    mine = machine.packages.with_name('site-packages-of-mine')
+    mine.mkdir()
+    below = site.getsitepackages([sys.base_prefix])
+    (machine.packages / 'editable.pth').write_text('\n'.join([str(mine), *below]))
+
+    assert machine.look(gym)[0]['left'] == [str(mine)]
+
+
 def test_a_package_that_is_a_link_to_a_project_is_not_followed(machine: Machine, gym: Path) -> None:
     (machine.packages / 'pay').symlink_to(machine.project / 'pay')
 
@@ -184,7 +212,10 @@ def test_a_git_folder_whose_objects_lie_in_a_project_is_not_followed(
     assert [folder for folder in listed if folder.startswith(str(machine.project / '.git'))] == []
 
 
-def test_the_store_of_nix_belongs_to_python(machine: Machine, gym: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize('name', ['/nix/store', '/gnu/store'])
+def test_the_stores_of_nix_and_guix_belong_to_python(
+    machine: Machine, gym: Path, tmp_path: Path, name: str
+) -> None:
     """There a link leads to each package, and to the part of Python's library that is in C."""
     store = tmp_path.resolve() / 'store'
     for file in ('pay-1.0/pay/__init__.py', 'python3/lib-dynload/thing.py'):
@@ -194,7 +225,7 @@ def test_the_store_of_nix_belongs_to_python(machine: Machine, gym: Path, tmp_pat
     (machine.packages / 'lib-dynload').symlink_to(store / 'python3/lib-dynload')
     (machine.packages / 'python.pth').write_text('lib-dynload')
 
-    found, _, opened = machine.look(gym, 'absent, thing', str(store))
+    found, _, opened = machine.look(gym, 'absent, thing', (name, str(store)))
 
     assert (found['versions'], found['missing']) == ([str(machine.packages / 'pay')], ['absent'])
     assert [file for file in opened if file.startswith(str(machine.home))] == []

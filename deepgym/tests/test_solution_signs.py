@@ -1,5 +1,6 @@
 """What tells a copy of a gym's solution, or the project itself, from other code."""
 
+import os
 import textwrap
 from pathlib import Path
 from textwrap import indent
@@ -130,6 +131,20 @@ def test_the_project_is_known_by_the_package_of_the_file(
     assert hidden.status == status, hidden.details
     if status == 'fail':
         assert f'hold the solution too: {site / "pay/core"}. ' in hidden.details
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root reads any file')
+def test_a_project_that_answers_cannot_read_is_not_installed_for_them(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    """As DeepGym's own package, which its sandbox closes to them, for a gym made from DeepGym."""
+    gym, site = patch_gym(tmp_path, OLD, FIXES['two lines']), tmp_path / 'site'
+    files = {'pay/__init__.py': '', 'pay/plan.py': f'{OLD}{TWO}'}
+    assert look_around(gym, site, local_dg, files)['reference_hidden'].status == 'fail'
+    for name in files:
+        (site / name).chmod(0)
+
+    assert look_around(gym, site, local_dg, {})['reference_hidden'].status == 'pass'
 
 
 @pytest.mark.parametrize(

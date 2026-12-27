@@ -2,11 +2,13 @@
 can overwrite such a file but not delete it, so it stayed in the finished gym."""
 
 import json
+import shutil
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
+from deepgym.factory.builder_preview import preview_channel
 from deepgym.factory.scaffold import KINDS, scaffold
 from tests.test_builder_gate_check import _gate
 from tests.test_factory import _FILES, _cli, _files
@@ -49,8 +51,33 @@ def test_a_build_is_told_what_is_left_out_and_the_one_command_it_may_run(
     assert said == (
         "The example's own code and controls are left out. Rewrite each file for your task, and "
         'add the code and the controls/ that it needs.\n'
-        'During authoring, use deepgym qa envs/NAME --mode MODE. It runs every check.\n'
+        'In a build (DEEPGYM_BUILD_CHANNEL is set), use deepgym qa envs/NAME --mode MODE. It runs '
+        'every check.\n'
     )
+
+
+@pytest.mark.parametrize('left', ['a build that ended', 'a workspace that is gone', 'another'])
+@pytest.mark.parametrize('command', [['check'], ['qa'], ['qa', '--approve']])
+def test_a_variable_left_in_a_shell_is_named_by_what_it_changes(
+    command: list[str],
+    left: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    gym = scaffold('cents', 'function', tmp_path / 'envs')
+    workspace = tmp_path if left == 'a build that ended' else tmp_path / 'other'
+    (workspace / 'envs').mkdir(parents=True, exist_ok=True)
+    with preview_channel(workspace, 'docker') as channel:
+        monkeypatch.setenv('DEEPGYM_BUILD_CHANNEL', channel)
+    if left == 'a workspace that is gone':
+        shutil.move(gym, workspace / 'envs')
+        gym = workspace / 'envs' / 'cents'
+        shutil.rmtree(channel)
+
+    assert _cli(command[0], str(gym), '--mode', 'docker', *command[1:]) == 1
+
+    assert 'DEEPGYM_BUILD_CHANNEL' in capsys.readouterr().err
 
 
 def test_qa_on_the_untouched_scaffold_ends_with_one_line(

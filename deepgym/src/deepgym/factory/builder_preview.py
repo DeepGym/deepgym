@@ -26,6 +26,9 @@ from deepgym.sandboxes import PROVIDERS
 
 PREVIEW_DIR = '.deepgym-preview'
 """The folder at the top of a headless build's workspace that carries QA preview requests."""
+_ENDED = (
+    'The authoring session has ended. To run deepgym qa by itself, unset DEEPGYM_BUILD_CHANNEL.'
+)
 
 
 def _grade(workspace: Path, root: int, envs: int, name: str, mode: str, fix: bool) -> QAReport:
@@ -163,7 +166,10 @@ def request_preview(channel: Path, gym: Path, mode: str) -> QAReport:
     import fcntl
 
     if '..' in gym.parts or gym.absolute().parent.resolve() != channel.parent / 'envs':
-        raise ValueError(f'Preview needs a direct child of {channel.parent / "envs"}')
+        envs = channel.parent / 'envs'
+        raise ValueError(f'QA needs a direct child of {envs}, as DEEPGYM_BUILD_CHANNEL is set')
+    if not channel.is_dir():
+        raise ValueError(_ENDED)
     token = uuid4().hex
     with (channel / 'live').open('rb') as live, (channel / 'reply').open('rb') as reply:
         fcntl.flock(reply, fcntl.LOCK_EX)  # Concurrent CLI requests each get their own response.
@@ -176,7 +182,7 @@ def request_preview(channel: Path, gym: Path, mode: str) -> QAReport:
             except BlockingIOError:
                 time.sleep(0.05)
             else:
-                raise ValueError('The authoring session has ended. Preview is unavailable.')
+                raise ValueError(_ENDED)
         reply.seek(len(token))
         message = json.load(reply)
     if 'error' in message:

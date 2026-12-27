@@ -324,6 +324,21 @@ def test_a_prompt_file_may_sit_under_a_listed_support_folder(tmp_path: Path) -> 
         registry_module.load_environment_dir(tmp_path)
 
 
+def test_a_prompt_file_that_is_only_missing_is_called_missing(tmp_path: Path) -> None:
+    gym = tmp_path / 'cents'
+    (gym / 'repo').mkdir(parents=True)
+    (gym / 'task.md').write_text('Fix the bug.')
+    (gym / 'verifier.py').write_text('return 1.0')
+    metadata = {'support_files': ['repo'], 'prompt_files': ['repo/lost.py']}
+    (gym / 'metadata.json').write_text(json.dumps(metadata))
+    with pytest.raises(ValueError) as said:
+        registry_module.load_environment_dir(gym)
+    assert str(said.value) == (
+        "prompt file 'repo/lost.py' for cents is missing: add it, or take it out of prompt_files "
+        'in metadata.json'
+    )
+
+
 def _folder(folder: Path, metadata: str) -> Path:
     """Make *folder* an environment folder whose metadata.json holds the text *metadata*."""
     (folder / 'task.md').write_text('Fix the bug.')

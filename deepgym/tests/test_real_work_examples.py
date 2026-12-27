@@ -140,6 +140,19 @@ def test_the_verifier_pays_the_reference_and_nothing_for_a_wrong_parser(
     assert len(failed) == len(LOST_CENTS) + (20 if kind == 'script' else 40) // 2
 
 
+def test_a_fix_with_a_new_file_earns_nothing_and_the_repo_patch_task_says_so(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    path = scaffold('amounts', 'repo-patch', tmp_path)
+    fix = _reference(path)
+    new_test = '--- /dev/null\n+++ b/test_amounts.py\n@@ -0,0 +1 @@\n+import amounts\n'
+
+    alone, with_a_test = _grade('repo-patch', path, [fix, fix + new_test], local_dg)
+
+    assert (alone.score, with_a_test.score) == (1.0, 0.0)
+    assert load_environment_dir(path).task.endswith('Change no other file and add none.\n')
+
+
 @pytest.mark.parametrize('kind', KINDS)
 def test_two_builds_of_a_gym_run_the_same_cases(
     kind: Kind, tmp_path: Path, local_dg: DeepGym

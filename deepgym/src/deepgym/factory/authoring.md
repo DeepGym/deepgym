@@ -8,9 +8,10 @@
    outcome, with the docs in force at the time. If there is no such pair, explain
    what evidence is missing and stop. Never invent tasks, records or outcomes.
 2. Write the source identifiers, dates, before-state and later answer key in
-   `SOURCE.md` at the workspace root. Give the solver the original request and
-   only the inputs and tools available at the time. Keep later records, the
-   reference and hidden checks out of the solver's files.
+   `SOURCE.md` at the workspace root. It goes along with the gym, so name no folder of
+   this computer in it. Give the solver the original request and only the inputs and
+   tools available at the time. Keep later records, the reference and hidden checks out
+   of the solver's files.
 3. Run `deepgym new NAME --kind KIND --dir envs`. Choose function, script,
    repo-patch or multi-turn. A multi-turn gym whose solver writes code gets a
    verdict only with `--mode e2b`. With `docker`, `modal` or `local` in your launch
@@ -18,13 +19,15 @@
    `apple`, only a multi-turn gym that writes data files gets a verdict: build one of
    those. If the source allows none of that, stop and ask for a new build with
    `--mode e2b`.
-   `deepgym new` writes the text files of an example. Rewrite each one for your gym, and
-   add its own code or data and its controls. Keep everything the gym needs inside
-   `envs/NAME/`.
+   `deepgym new` writes the files of an example, without its code and controls. Rewrite
+   each one for your gym, and add its own code or data and its controls. Keep everything
+   the gym needs inside `envs/NAME/`.
    Use `task.md` for the request. Keep the request's own words, and add what a case
    checks and they leave out: an answer that does all that the task asks for must earn
    full marks. In what you add, say what has to hold, never which line is wrong or why.
-   Finding that out is the task.
+   Finding that out is the task. For a repo patch, name the files that it may change,
+   then write: "Change no other file and add none." A patch with a new file, such as a
+   test, earns 0.
    List verifier support files in `metadata.json`. In a function, script or repo-patch
    gym, name the ones under `repo/` that the solver has to read as `prompt_files` too:
    DeepGym adds their text to the task, so `task.md` needs no copy. In a multi-turn gym,
@@ -34,9 +37,16 @@
    `envs/NAME/SET_ASIDE.md` and leave its folder there. The build then checks the
    other gym.
 4. Write the historical solution as `reference_solution.py`, a unified diff in
-   `reference_solution.diff`, or an episode in `reference_actions.json`. In
-   `verifier.py`, check the resulting values, files or app state independently.
-   Accept other solutions with the same outcome. Run submitted code through the
+   `reference_solution.diff`, or an episode in `reference_actions.json`. It holds only the
+   part of a fix that changes behavior: what only tidies up stays out. In `verifier.py`,
+   check the resulting values, files or app state independently. Accept other solutions
+   with the same outcome. Let the task say that all else stays as it is, and test that next
+   to the change, where a hasty fix breaks what the old code got right. For each check
+   in the fix, think of one that is a little too loose, and add an input that only the
+   loose one lets through. If the index `01` has to be refused now, `1a` begins like an
+   index and must still be refused with the same error, while `0` and `10` must still
+   work. If the check is for a class, take an object of another class with the same
+   attributes. Run submitted code through the
    scaffold's `deepgym_solution` helper. Report a reason for each failed case. If the bug
    is a crash or a hang, report it as that case's error, and grade cases that worked before
    the fix too: only they show QA that the verifier ran the unfixed code. Where every call of
@@ -58,7 +68,8 @@
    changes a measured outcome from the starting state. Record the actual outputs
    or case results so QA can verify the change. Every run must return a verdict
    with zero reward and no `error_type`. Use a first line of `# expect: TEXT` to check the specific
-   failure reason when possible.
+   failure reason when possible. Put a right answer that is written another way than the
+   reference in `controls/must_pass/`: it must earn 1.
 6. Run `deepgym qa envs/NAME --mode MODE`, using the mode in your launch prompt.
    For Python functions, scripts and native repo patches, add `--mutants`.
    Each mutation should lose full credit. Add it for a task whose answer is data

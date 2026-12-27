@@ -256,7 +256,7 @@ def start_note(agent: AgentName, source: str, headless: bool, limits: str) -> st
     alone or watch one. *limits* is what :func:`check_ready` returned."""
     label = _LABELS[agent]
     took = (
-        'Sixteen builds with Claude Code took us 10 to 41 minutes, 15 of them under half an hour.'
+        'Twenty-one builds with Claude Code took us 8 to 41 minutes, 20 of them under half an hour.'
     )
     if limits:
         limits += ' For any other gym, stop here and use --mode docker, e2b or modal.\n'

@@ -726,12 +726,10 @@ def read_task_prompt(env_dir: Path, metadata: dict | None = None) -> str:
     listed = {rel for _, rel in support_file_paths(env_dir, metadata.get('support_files', []))}
     for rel in prompt_files:
         path = env_dir.resolve() / rel
-        if (
-            rel not in listed
-            or not Path(rel).is_relative_to('repo')
-            or path != path.resolve()
-            or not path.is_file()
-        ):
+        plain = Path(rel).is_relative_to('repo') and path == path.resolve()
+        if plain and not path.exists():
+            raise _missing(env_dir, 'prompt_files', rel)
+        if not plain or rel not in listed or not path.is_file():
             raise ValueError(f'prompt file {rel!r} must be a plain support file under repo/')
         source = path.read_bytes().decode('utf-8')
         task += f'\n### {rel}\n\n````\n{source}\n````\n'
@@ -870,6 +868,15 @@ def support_file_paths(env_dir: Path, entries: list[str]) -> list[tuple[str, str
     return pairs
 
 
+def _missing(env_dir: Path, key: str, rel: str) -> ValueError:
+    """The error over *rel*, which metadata.json lists under *key* and *env_dir* does not have."""
+    kind = key.removesuffix('s').replace('_', ' ')
+    return ValueError(
+        f'{kind} {rel!r} for {env_dir.name} is missing: add it, or take it out of {key} in '
+        'metadata.json'
+    )
+
+
 def read_support_files(env_dir: Path, paths: list[str]) -> dict[str, str]:
     """Load the support files listed in metadata, keyed by their place next to the verifier.
 
@@ -889,10 +896,7 @@ def read_support_files(env_dir: Path, paths: list[str]) -> dict[str, str]:
         if not path.is_relative_to(root):
             raise ValueError(f'support file {rel!r} for {env_dir.name} is not a file under {root}')
         if not path.is_file():
-            raise ValueError(
-                f'support file {rel!r} for {env_dir.name} is missing: add it, or take it out of '
-                'support_files in metadata.json'
-            )
+            raise _missing(env_dir, 'support_files', rel)
         if place in files:
             raise ValueError(
                 f'two support files for {env_dir.name} are named {place!r}; list their folder '

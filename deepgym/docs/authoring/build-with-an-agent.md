@@ -40,7 +40,7 @@ it also looks for `bubblewrap` and `socat`, which the sandbox of Claude Code nee
 has to be release 2.1.352 or a later 2.x.
 The builder then says how long builds took us, what the agent asks and may do without asking,
 and when the gate starts. In a terminal it waits for Enter before it makes the workspace and
-starts the CLI. Sixteen builds with Claude Code took us 10 to 41 minutes, 15 of them under half
+starts the CLI. Twenty-one builds with Claude Code took us 8 to 41 minutes, 20 of them under half
 an hour.
 The CLI's default model for your login or key writes the gym: a build takes no model from your
 own settings. A headless build with Claude Code names it, and in a terminal the top of Claude

@@ -744,8 +744,12 @@ def _cmd_audit(args: argparse.Namespace) -> None:
     _exit_for(qa_status[report.status])
 
 
-_IN_A_BUILD = 'During authoring, use deepgym qa envs/NAME --mode MODE. It runs every check.'
-"""What a build's agent is told: only the builder outside its sandbox can grade a gym."""
+_IN_A_BUILD = (
+    'In a build (DEEPGYM_BUILD_CHANNEL is set), use deepgym qa envs/NAME --mode MODE. It runs '
+    'every check.'
+)
+"""What a build's agent is told: only the builder outside its sandbox can grade a gym. It names the
+variable for a person who has it in a shell of their own."""
 
 
 def _cmd_qa(args: argparse.Namespace) -> None:

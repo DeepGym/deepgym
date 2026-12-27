@@ -92,6 +92,10 @@ class BuildRecord(BaseModel):
     headless: bool
     mode: str
     unsafe_local_qa: bool
+    request: str | None = None
+    """The file in the build's own folder that keeps the words given as ``--request``, if any."""
+    request_file: str | None = None
+    """The person's own file that those words came from, if they gave one."""
     guide: str
     """The file at the top of the workspace that the builder wrote for the agent."""
     workspace: str
@@ -119,6 +123,8 @@ class BuildRecord(BaseModel):
         flags += ['--mode', self.mode]
         if self.unsafe_local_qa:
             flags.append('--unsafe-local-qa')
+        if self.request:
+            flags += ['--request', self.request]
         return ['build', self.source, '--agent', self.agent, *flags]
 
     def gated(self, report: QAReport, environment_sha256: str | None, at: datetime) -> BuildRecord:

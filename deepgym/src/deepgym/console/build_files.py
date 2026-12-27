@@ -19,6 +19,7 @@ from deepgym.console.build_schemas import BuildFile, BuildFileContent
 from deepgym.factory.build_record import BuildRecord
 from deepgym.factory.builder_gate import is_single_regular_file, open_directory, open_regular_file
 from deepgym.factory.builder_preview import PREVIEW_DIR
+from deepgym.factory.builder_request import REQUEST_FILE
 from deepgym.factory.builder_temp import TMP_DIR
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,8 @@ def _files_below(top: int, record: BuildRecord) -> Iterator[BuildFile]:
     logged.
     """
     own = {record.guide, PREVIEW_DIR, TMP_DIR}
+    if record.request:
+        own.add(REQUEST_FILE)
     logged: set[str] = set()
 
     def left_out(exc: OSError | RecursionError) -> None:
@@ -75,8 +78,9 @@ def _files_below(top: int, record: BuildRecord) -> Iterator[BuildFile]:
 def list_files(record: BuildRecord) -> list[BuildFile]:
     """List every file in the workspace of *record*'s build, by path.
 
-    The builder's own files at the top are left out: its guide for the agent, the QA preview
-    folder and Codex's temporary folder. A link is neither listed nor followed.
+    The builder's own files at the top are left out: its guide for the agent, the words of its
+    request, the QA preview folder and Codex's temporary folder. A link is neither listed nor
+    followed.
     """
     try:
         with open_directory(record.workspace) as top:

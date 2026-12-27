@@ -1,8 +1,9 @@
 # Build one DeepGym environment
 
 1. Read the supplied source as evidence. Leave it intact. Find a real request and
-   a later human action that settled it. In a repository, pair an issue or change
-   request with its merged fix and parent revision. In a dataset, pair a dated
+   a later human action that settled it. If `REQUEST.md` is at the workspace root, it
+   holds the request: find what settled that one. In a repository, pair an issue or
+   change request with its merged fix and parent revision. In a dataset, pair a dated
    record with its later resolution. For an app, use a recorded workflow and its
    outcome, with the docs in force at the time. If there is no such pair, explain
    what evidence is missing and stop. Never invent tasks, records or outcomes.

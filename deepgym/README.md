@@ -87,9 +87,10 @@ deepgym build ./repo --agent claude
 
 Put the path of your own repository in place of `./repo`. Claude Code picks a fix from its
 history and writes a gym from it: the task, the grader, the reference solution and wrong
-answers that must fail. Then DeepGym runs the QA gate on the gym. In place of a repository you
-can give a dataset with its resolutions, an app's recorded workflows or a URL
-([build with an agent][build-with-an-agent]).
+answers that must fail. Then DeepGym runs the QA gate on the gym. With `--request issue.md`,
+a file with the words of an issue that is fixed there, Claude Code looks for that fix, and the
+task keeps the issue's words. In place of a repository you can give a dataset with its
+resolutions, an app's recorded workflows or a URL ([build with an agent][build-with-an-agent]).
 
 - **Claude Code** 2.1.352 or later must be installed and signed in, or have an API key. On
   Linux its sandbox needs `bubblewrap` and `socat`. For Codex, use `--agent codex --headless`.

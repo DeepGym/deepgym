@@ -98,4 +98,6 @@ def _run_again(record: BuildRecord) -> str:
     """The last line of a build that ended before its gate: how to start it again."""
     if record.source_redacted:  # The record does not hold the source as it was typed.
         return 'Next: run the same command again'
-    return f'Next: {shlex.join(["deepgym", *record.arguments(headless=record.headless)])}'
+    # The person's own file, which they may have corrected since, and not the copy of its old words.
+    again = record.model_copy(update={'request': record.request_file or record.request})
+    return f'Next: {shlex.join(["deepgym", *again.arguments(headless=record.headless)])}'

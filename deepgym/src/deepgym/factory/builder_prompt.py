@@ -7,8 +7,10 @@ from urllib.parse import urlsplit
 
 from deepgym.factory.builder_git import git_prompt
 from deepgym.factory.builder_github import github_repository
+from deepgym.factory.builder_request import REQUEST_FILE
 from deepgym.factory.builder_sandbox import CURL, AgentName, source_origin
 
+_REQUESTED = f'The request to build it from is in {REQUEST_FILE}. '
 CODEX_NOTE = ' Delete with rm or rm -r: Codex runs no rm with -f.'
 _LAST_WORDS = (
     ' Once the gym passes, or if you cannot finish, end your last message by asking the person to '
@@ -24,16 +26,20 @@ def launch_prompt(
     history: Path | None,
     headless: bool,
     limits: str,
+    *,
+    requested: bool,
 ) -> str:
     """The prompt that starts the *agent* on *source*, with the file *guide* to read first.
 
     *limits* is what the gate cannot decide with *mode* (see
-    :func:`~deepgym.factory.builder_start.check_ready`).
+    :func:`~deepgym.factory.builder_start.check_ready`). With *requested*, the workspace holds the
+    words of a request.
     """
     remote = urlsplit(source).scheme in {'http', 'https'}
     prompt = (
         f'Read {guide}. Build one gym under envs/ from this source: {source!r}. '
-        f'Run deepgym qa envs/<name> --mode {mode} for every QA check.'
+        + (_REQUESTED if requested else '')
+        + f'Run deepgym qa envs/<name> --mode {mode} for every QA check.'
         + git_prompt(history, remote)
     )
     if remote:

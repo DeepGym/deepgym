@@ -71,6 +71,17 @@ def test_no_path_leaves_the_workspace(tmp_path: Path, path: str) -> None:
     assert f'Build {build.id} has no file' in response.json()['detail']
 
 
+@pytest.mark.parametrize('given', [True, False])
+def test_a_request_is_the_builders_file_only_in_a_build_that_was_given_one(
+    given: bool, tmp_path: Path
+) -> None:
+    workspace = a_workspace(tmp_path)
+    (workspace / 'REQUEST.md').write_text('The words of an issue')
+    kept = str(tmp_path / 'kept' / 'REQUEST.md') if given else None
+    build = a_build(a_report('pass'), workspace=str(workspace), request=kept)
+    assert ('REQUEST.md' in [file.path for file in list_files(build)]) is not given
+
+
 def test_a_workspace_that_is_a_link_shows_no_files(tmp_path: Path) -> None:
     real = a_workspace(tmp_path)
     link = tmp_path / 'link'

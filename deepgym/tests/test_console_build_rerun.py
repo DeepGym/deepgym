@@ -1,5 +1,6 @@
 """POST /api/builds/{id}/rerun: the same build again, headless, as a process of its own."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -43,12 +44,14 @@ def _first_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     monkeypatch.setenv('HOME', str(tmp_path / 'home'))  # Nor can its trace reach a real home.
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'qa'))
     monkeypatch.setenv('CODEX_API_KEY', 'not-a-real-key')  # The host login the build passes on.
+    (tmp_path / 'asked.md').write_text('Dates before 1970 fail.')
     first = a_build(
         AGENT_CRASH,
         source=str(tmp_path / 'repo'),
         agent='codex',
         mode='local',
         unsafe_local_qa=True,
+        request=str(tmp_path / 'asked.md'),
         headless=False,
         workspace=str(tmp_path / 'work' / 'deepgym-build-1'),
     )
@@ -94,7 +97,11 @@ def test_run_again_starts_the_same_build_headless_in_its_own_process(
     assert ended['session']['trace_id'] is not None
     beside = tmp_path / 'work' / f'deepgym-build-{started["id"][:8]}'
     assert Path(ended['workspace']) == beside
-    assert ended['command'].endswith('--agent codex --headless --mode local --unsafe-local-qa')
+    asked = Path(os.path.realpath(builds_dir)) / started['id'] / 'REQUEST.md'
+    assert ended['command'].endswith(
+        f'--agent codex --headless --mode local --unsafe-local-qa --request {asked}'
+    )
+    assert asked.read_text() == (beside / 'REQUEST.md').read_text() == 'Dates before 1970 fail.'
     assert 'Workspace: ' in build_file(builds_dir, started['id'], '.log').read_text()
     assert client.get('/api/builds').json()['total'] == 2
 

@@ -41,6 +41,7 @@ from deepgym.factory.builder_reads import (
     readable_paths,
     unreadable_paths,
 )
+from deepgym.factory.builder_request import REQUEST_FILE, read_request
 from deepgym.factory.builder_sandbox import AgentName, check_agent, check_source, sandbox_args
 from deepgym.factory.builder_session import Session
 from deepgym.factory.builder_start import (
@@ -125,13 +126,16 @@ def build(
     headless: bool,
     mode: str,
     unsafe_local_qa: bool = False,
+    request: str | None = None,
 ) -> BuildRecord:
-    """Create a fresh workspace, run the selected CLI and print the gym path and QA verdict.
+    """Create a fresh workspace, run the selected CLI and print the gym path and QA verdict. The
+    agent gets the words of *request*, or of the file it names.
 
     The build keeps a record of itself as it runs, for the DeepGym UI to show, and returns it
     once the gate has reported.
 
     Raises:
+        RequestError: If *request* holds no words.
         NotReadyError: If the gate or the CLI's sandbox cannot run here, or the CLI is missing,
             signed out or too old. Nothing was started.
         NoGymError: If the CLI failed or did not leave one gym that the gate can take.
@@ -156,9 +160,12 @@ def build(
         check_claude(version)
     if out is not None:
         check_out(source, out)
+    asked = read_request(request) if request is not None else None
     limits = check_ready(agent, mode)
     if mode == 'local':
         print(UNSAFE_LOCAL_QA, file=sys.stderr, flush=True)
+    if asked:
+        print(asked.note())
     print(start_note(agent, source, headless, limits), flush=True)
     if not headless:
         wait_for_enter()
@@ -172,6 +179,8 @@ def build(
     guide_name = 'CLAUDE.md' if agent == 'claude' else 'AGENTS.md'
     guide = _GUIDE.read_text(encoding='utf-8')
     (workspace / guide_name).write_text(guide, encoding='utf-8')
+    if asked:
+        (workspace / REQUEST_FILE).write_bytes(asked.words.encode())
     repo = repository(source)
     fix = repo is not None or github_repository(source) is not None
     scrub = trace_scrubber(source, credential)
@@ -184,12 +193,17 @@ def build(
         headless=headless,
         mode=mode,
         unsafe_local_qa=unsafe_local_qa,
+        request_file=asked.file if asked else None,
         guide=guide_name,
         workspace=str(workspace),
         started_at=datetime.now(timezone.utc),
     )
     with BuildLog.start(record, scrub) as log:
         home = log.agent_home()
+        if asked:  # A copy outside the agent's workspace, to start this build again.
+            kept = home.parent / REQUEST_FILE
+            kept.write_bytes(asked.words.encode())
+            log.update(request=str(kept))
         child_env = authoring_env(agent, workspace, home, credential.env, binary)
         session = Session(log, scrub) if headless else None
         # The history copy lives only while the CLI runs. The sandboxed CLI cannot reach a QA
@@ -199,7 +213,9 @@ def build(
             preview_channel(workspace, mode, unsafe_local_qa=unsafe_local_qa, fix=fix) as channel,
             claude_temp() if agent == 'claude' else nullcontext() as temp,
         ):
-            prompt = launch_prompt(guide_name, agent, source, mode, history, headless, limits)
+            prompt = launch_prompt(
+                guide_name, agent, source, mode, history, headless, limits, requested=bool(asked)
+            )
             readable = readable_paths(workspace, home, source, history, binary, child_env)
             if agent == 'codex':  # Claude Code follows a link's own entry, Codex does not.
                 readable += python_folders()

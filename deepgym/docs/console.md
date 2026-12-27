@@ -501,8 +501,8 @@ holds and what each status means.
   name, and no registry holds this folder. `session` is null for an interactive build. For
   a headless one it is `{"trace_id", "events"}` with every stdout line so far, in order: a
   JSON object as it is, any other line as `{"stdout": line}`. `files` lists every file in
-  the workspace as `{"path", "bytes"}`, without the guide the builder wrote and without
-  its `.deepgym-preview/` and `.tmp/` folders. A file is a regular file with one name: a
+  the workspace as `{"path", "bytes"}`, without what the builder wrote there: the guide,
+  `REQUEST.md`, `.deepgym-preview/` and `.tmp/`. A file is a regular file with one name: a
   symbolic link, a hard link and a pipe are left out, and no link is followed. `gate` is
   null until the gate has reported, then `{"status", "checks", "mode", "checked_at",
   "environment_sha256"}`. `checks` are the report's checks as `GET /api/qa` sends them,

@@ -29,6 +29,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument('--out', type=Path, help='New workspace outside the source directory')
     parser.add_argument(
+        '--request',
+        metavar='FILE_OR_TEXT',
+        help='The request that the gym is about, such as the text of an issue: a file that holds '
+        'its words, or the words themselves',
+    )
+    parser.add_argument(
         '--mode',
         choices=['local', 'daytona', *PROVIDERS],
         default='docker',
@@ -48,6 +54,7 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.factory.build_record import EXIT_ERROR
     from deepgym.factory.builder import build
     from deepgym.factory.builder_gate import GateNotRunError
+    from deepgym.factory.builder_request import RequestError
     from deepgym.factory.builder_sandbox import AgentRefusedError
     from deepgym.factory.builder_start import NotReadyError
 
@@ -59,10 +66,11 @@ def run(args: argparse.Namespace) -> None:
             headless=args.headless,
             mode=args.mode,
             unsafe_local_qa=args.unsafe_local_qa,
+            request=args.request,
         )
-    except (AgentRefusedError, NotReadyError) as exc:
+    except (AgentRefusedError, RequestError, NotReadyError) as exc:
         print(f'Error: {exc}', file=sys.stderr)
-        sys.exit(64 if isinstance(exc, AgentRefusedError) else 2)  # 64 is EX_USAGE.
+        sys.exit(2 if isinstance(exc, NotReadyError) else 64)  # 64 is EX_USAGE.
     except (NoGymError, GateNotRunError) as exc:
         print(f'Error: {error_text(exc)}\n{exc.following}', file=sys.stderr)
         sys.exit(EXIT_ERROR)

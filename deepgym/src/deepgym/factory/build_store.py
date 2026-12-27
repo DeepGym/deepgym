@@ -10,8 +10,8 @@ A build keeps up to three files in :func:`builds_dir`, each named by the build's
   the lock when that process ends, however it ends, so a record that still says running
   while nobody holds the lock was left by a build that was stopped.
 
-Beside them, the folder ``<id>/`` holds ``home/``, the agent CLI's own home for that build, and
-while that CLI runs the copy of the source's Git history.
+Beside them, the folder ``<id>/`` holds ``home/``, the agent CLI's own home for that build, the
+words of its request if it got one, and while that CLI runs the copy of the source's Git history.
 
 The record and the session are ASCII JSON: text an agent printed that is not valid Unicode
 (half of an emoji) is kept as its escape, where UTF-8 could not hold it.

@@ -51,6 +51,7 @@ The default opens Claude Code in your terminal. Codex builds only with `--headle
 and not before. The builder creates a new workspace outside
 the source. From inside the source directory, the default is a new sibling.
 The agent receives the source path or HTTP(S) URL and a packaged authoring guide.
+With `--request` it also gets the words of an issue (see [The request](#the-request)).
 Builds request `max` effort from Claude Code and `ultra`
 from Codex. DeepGym sets no turn limit or wall-clock timeout on the authoring session.
 The agent writes the gym under `envs/<name>/` and records the historical evidence
@@ -147,7 +148,7 @@ next.
 The command exits 1 for a failed gate or agent error, 2 for other skipped or inconclusive
 evidence or when something is missing before the CLI starts, such as a sandbox, the CLI or its
 login, and 64 for invalid command-line usage, which includes an agent or build mode the
-builder refuses. The workspace remains available after failure.
+builder refuses and a `--request` without words. The workspace remains available after failure.
 
 Stopping a `--headless` build stops its agent. Ctrl-C, SIGTERM, SIGHUP (a closed terminal) and
 SIGQUIT each kill the CLI's process group and end the command with exit code 130. A signal
@@ -164,6 +165,34 @@ finite set. A verifier that checks only a sum, a count, or a key set can still p
 while accepting the wrong values. The builder never approves a gym. A person must
 read `verifier.py`, and the reasons in any `equivalent_mutants.json`, before running
 `deepgym qa --approve`.
+
+### The request
+
+The agent looks for a request and the fix that settled it. A Git history often holds only the
+fix, and then the agent has to write the request itself. It can say too much, such as which line
+is wrong, or leave out something that the grader checks. If you have the words of an issue that is
+fixed in the repository, give them to the build:
+
+1. Write them into a file. For an issue on GitHub, this command does it, with the address of your
+   issue in it. It needs GitHub's tool `gh`, signed in. You can also copy the text out of your
+   browser.
+
+   `gh issue view https://github.com/OWNER/REPO/issues/142 --json title,body --jq '.title, .body' > issue.md`
+2. Open the file and delete whatever tells the fix: the cause, the line that is wrong, a patch, a
+   link to the pull request. The task shows these words to the model that has to find the fix, and
+   the gate does not notice if they give it away.
+3. Start the build:
+
+   ```sh
+   deepgym build ./repo --agent claude --request issue.md
+   ```
+
+In place of a file, `--request` also takes the words themselves.
+
+Before the CLI starts, the builder says how many words it read, from where, and how they begin. It
+puts them into the workspace as `REQUEST.md`, and a copy into the
+[build record](#the-build-record). "Run again" in the DeepGym UI starts from that copy. The command
+that a build without a gym prints at its end names your own file, with what it holds by then.
 
 ### Agent sandbox
 
@@ -558,8 +587,8 @@ choose another folder). The DeepGym UI reads the records through its
 as it goes on: the source, agent and mode, the workspace, the gym the agent left, the copy
 the gate checked and the gate's report. A headless build also keeps the CLI's stdout events
 there as they arrive. The folder `<id>/` beside the record holds the CLI's own home for that
-build (see [Agent home](#agent-home)) and, while the CLI runs, the copy of the source's Git
-history.
+build (see [Agent home](#agent-home)), the words of its [request](#the-request) and, while the
+CLI runs, the copy of the source's Git history.
 
 | Status | Meaning | Exit code |
 |---|---|---|
@@ -589,11 +618,12 @@ the CLI printed over two lines is in the record, and it stays there if the build
 stopped first. What the agent, the gate or an error wrote in the record is redacted the
 same way, read as one stream: the gym's name and the path to it, the gate's report and the
 error that ended the build. The report's statuses, scores and time are DeepGym's and stay
-whole, as do the source, agent, mode and workspace that a rerun reads. Two copies are not
-redacted: the `<id>.log` of a build started from the DeepGym UI, which holds what the
-command printed and what the agent CLI printed on stderr, and from which a rerun reads why
-a build did not start; and the gate's report as the build also saves it with the QA
-reports in `~/.deepgym/qa/`, which `deepgym qa` writes whole and the QA pages read.
+whole, as do the source, agent, mode and workspace that a rerun reads. Three copies are not
+redacted: the words of the request, as you gave them; the `<id>.log` of a build started from
+the DeepGym UI, which holds what the command printed and what the agent CLI printed on stderr,
+and from which a rerun reads why a build did not start; and the gate's report as the build also
+saves it with the QA reports in `~/.deepgym/qa/`, which `deepgym qa` writes whole and the QA
+pages read.
 
 If the record cannot be written when the build starts, the build stops before the agent
 starts. A later write that fails is reported once on stderr and the build goes on.

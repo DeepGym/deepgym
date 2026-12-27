@@ -115,6 +115,7 @@ def test_scored_sample_keeps_its_mask(verl: types.ModuleType, use_v1: bool) -> N
         'score': 1.0,
         'passed': 1.0,
         'error': 0.0,
+        'sandbox_failure': 0.0,
         'invalid_actions': 0.0,
     }
     assert set(output.response_mask) == {1}
@@ -189,12 +190,14 @@ def test_the_loop_scores_with_the_configured_reward_function(
         'score': 1.0,
         'passed': 1.0,
         'error': 0.0,
+        'sandbox_failure': 0.0,
         'invalid_actions': 0.0,
     }
     assert masked.extra_fields['reward_extra_info'] == {
         'score': 0.0,
         'passed': 0.0,
         'error': 1.0,
+        'sandbox_failure': 0.0,
         'invalid_actions': 0.0,
     }
     assert masked.response_mask == [0] * len('anything')
@@ -207,14 +210,18 @@ async def _async_reward(**kwargs: object) -> dict:
     return {'score': 1.0, 'passed': True}
 
 
+_BROKEN = {'score': 0.0, 'passed': 0.0, 'error': 0.0, 'sandbox_failure': 1.0}
+
+
 @pytest.mark.parametrize(
     ('reward_fn', 'expected'),
     [
         (lambda **kwargs: 0.5, {'score': 0.5, 'passed': 0.0, 'error': 0.0}),
         (lambda **kwargs: {'score': 1.0, 'acc': 1.0}, {'score': 1.0, 'passed': 1.0, 'error': 0.0}),
         (_async_reward, {'score': 1.0, 'passed': 1.0, 'error': 0.0}),
+        (lambda **kwargs: _BROKEN, _BROKEN),  # as compute_score gives it
     ],
-    ids=['float', 'other_keys', 'async'],
+    ids=['float', 'other_keys', 'async', 'a_failed_sandbox'],
 )
 def test_every_reward_function_verl_allows_gives_one_schema(
     verl: types.ModuleType, reward_fn: Callable, expected: dict
@@ -227,7 +234,8 @@ def test_every_reward_function_verl_allows_gives_one_schema(
     output = _rollout(verl, 'anything', reward_fn=reward_fn)
 
     assert output.reward_score == expected['score']
-    assert output.extra_fields['reward_extra_info'] == {**expected, 'invalid_actions': 0.0}
+    rest = {'sandbox_failure': 0.0, 'invalid_actions': 0.0}
+    assert output.extra_fields['reward_extra_info'] == {**rest, **expected}
 
 
 def test_generated_dapo_config_scores_with_this_loop(verl: types.ModuleType) -> None:

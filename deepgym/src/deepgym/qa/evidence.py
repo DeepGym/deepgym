@@ -84,7 +84,7 @@ def as_evidence(result: RunResult, *, must_pass: bool = False) -> RunResult:
         return result
     cause = _stopped(result) if must_pass else None
     if cause is None and result.score <= SCORE_TOLERANCE:
-        cause = _provider_cause(result) or (machine_cause(result) if must_pass else None)
+        cause = provider_cause(result) or (machine_cause(result) if must_pass else None)
     if cause is None:
         return result
     return _Unproven(**result.model_dump(exclude={'has_verdict'}), cause=cause)
@@ -100,7 +100,9 @@ def _stopped(result: RunResult) -> str | None:
     return 'It was stopped at its time limit, which a slow machine can cause too'
 
 
-def _provider_cause(result: RunResult) -> str | None:
+def provider_cause(result: RunResult) -> str | None:
+    """Why a failed step or sandbox may have led to *result*'s 0, and not its verifier or tests,
+    if one may have."""
     if result.error_type not in AMBIGUOUS_FAULT_ERRORS or _graded_by_tests(result):
         return None
     return f'It ended with {result.error_type}, which a sandbox provider can cause too'

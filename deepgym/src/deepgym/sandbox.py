@@ -21,6 +21,7 @@ from deepgym.answer_clock import answer_graded, answer_next
 from deepgym.error_text import error_text
 from deepgym.exceptions import (
     InvalidScoreError,
+    PolicyProviderError,
     ProviderUnavailableError,
     SandboxError,
     SandboxUnresponsiveError,
@@ -300,18 +301,23 @@ def policy_sandbox_failure(exc: BaseException) -> ExecutionResult:
     with no verdict.
     """
     details = f'The sandbox died while the solution ran: {error_text(exc)}'
-    return _judged_zero(details, 'policy_sandbox_failure', broken_sandbox(exc))
+    return _judged_zero(details, 'policy_sandbox_failure', {'failure_kind': failure_kind(exc)})
 
 
-def broken_sandbox(exc: BaseException | None) -> dict[str, int | str] | None:
-    """The metrics that tell the judged 0 of a sandbox that broke, but that its provider still
-    calls running, from any other: ``failure_kind``. None if neither *exc* nor a cause of it says
-    so."""
-    while exc is not None:
-        if isinstance(exc, SandboxUnresponsiveError):
-            return {'failure_kind': SandboxUnresponsiveError.__name__}
-        exc = exc.__cause__
-    return None
+def failure_kind(exc: BaseException) -> str:
+    """The name of the error behind a judged 0, for its ``metrics['failure_kind']``: the type of
+    *exc*. A sandbox that broke, but that its provider still calls running, keeps the name
+    ``SandboxUnresponsiveError`` also where that is only a cause of *exc*. A provider failure
+    that was charged to the agent (:class:`~deepgym.exceptions.PolicyProviderError`) goes by
+    the name of that failure, such as ``HTTP 502``."""
+    if isinstance(exc, PolicyProviderError) and exc.behind:
+        return exc.behind
+    cause: BaseException | None = exc
+    while cause is not None:
+        if isinstance(cause, SandboxUnresponsiveError):
+            return SandboxUnresponsiveError.__name__
+        cause = cause.__cause__
+    return type(exc).__name__
 
 
 def solution_timeout(timeout: int) -> ExecutionResult:

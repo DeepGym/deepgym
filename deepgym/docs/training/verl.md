@@ -29,10 +29,10 @@ reward:
   `reward_model`, `extra_info`); repeat rows to train on an environment more often.
 - `compute_score` runs the [code picked from each
   response](reward-contract.md#which-code-runs) (end-of-turn tokens such as `<|im_end|>`
-  are dropped first) and logs `score`, `passed`, `error` and
+  are dropped first) and logs `score`, `passed`, `error`, `sandbox_failure` and
   `invalid_actions`. Single-turn scores report `invalid_actions: 0.0`. When mixing
   custom reward dictionaries with DeepGym scores in one batch, give every row all
-  four keys. verl uses the first row's keys to batch the rest.
+  five keys. verl uses the first row's keys to batch the rest.
 - For one fixed environment in your own module, use `make_verl_compute_score(env)`. For a
   custom training loop, `make_verl_reward_fn(env)` scores a batch and returns `None` for
   a run without a verdict.
@@ -146,6 +146,10 @@ is scored:
   A disallowed opening action earns zero before sandbox startup. If one parallel
   call is rejected and another hits a provider error in the same turn, the rejection
   still gives the episode a judged zero.
+- `reward_extra_info.sandbox_failure` is 1.0 for a 0 that a failed step or a failed sandbox
+  led to, not the verifier, and the log has a line with the error behind it (`DeepGym scored 0
+  for a failed step or sandbox`). The agent can bring such an error about, so it is scored.
+  Your machine can too: if many rollouts have it, read those lines.
 - `reward_extra_info.invalid_actions` counts invalid calls delivered to the loop,
   including unknown tool names, malformed actions and disallowed actions. In
   verl 0.9.1 the `gpt-oss` parser forwards invalid JSON arguments, so the loop

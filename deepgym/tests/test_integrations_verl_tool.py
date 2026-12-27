@@ -190,6 +190,7 @@ def test_state_carries_across_calls_and_reward_is_set(verl: types.ModuleType) ->
         'score': 1.0,
         'passed': 1.0,
         'error': 0.0,
+        'sandbox_failure': 0.0,
         'invalid_actions': 0.0,
     }
     assert output.response_mask == [1, 1, 1]
@@ -223,6 +224,7 @@ def test_a_rollout_without_tool_calls_scores_zero(verl: types.ModuleType) -> Non
         'score': 0.0,
         'passed': 0.0,
         'error': 0.0,
+        'sandbox_failure': 0.0,
         'invalid_actions': 0.0,
     }
     assert output.response_mask == [1, 1, 1]
@@ -507,6 +509,7 @@ def test_strict_rejection_on_the_first_turn(
         'score': 0.0,
         'passed': 0.0,
         'error': 0.0,
+        'sandbox_failure': 0.0,
         'invalid_actions': 1.0,
     }
     assert output.response_mask == [1, 1, 1]
@@ -540,6 +543,7 @@ def test_strict_invalid_action_and_provider_outage_in_one_turn(
         'score': 0.0,
         'passed': 0.0,
         'error': 0.0,
+        'sandbox_failure': 0.0,
         'invalid_actions': 1.0,
     }
     assert not tool._sessions and not tool._failed and not tool._envs

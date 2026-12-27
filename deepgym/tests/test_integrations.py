@@ -169,6 +169,7 @@ class TestVerlIntegration:
             'score': 1.0,
             'passed': 1.0,
             'error': 0.0,
+            'sandbox_failure': 0.0,
             'invalid_actions': 0.0,
         }
 
@@ -183,7 +184,13 @@ class TestVerlIntegration:
         monkeypatch.setattr(verl_module, '_client', lambda mode: local_dg)
         fixed = make_verl_compute_score(MIXED, local_dg)
 
-        judged_zero = {'score': 0.0, 'passed': 0.0, 'error': 0.0, 'invalid_actions': 0.0}
+        judged_zero = {
+            'score': 0.0,
+            'passed': 0.0,
+            'error': 0.0,
+            'sandbox_failure': 0.0,
+            'invalid_actions': 0.0,
+        }
         assert fixed('ds', 'wrong') == compute_score('ds', 'wrong') == judged_zero
         for score in (fixed, compute_score):
             with pytest.raises(NoVerdictError, match='runtime_error') as raised:
@@ -217,7 +224,13 @@ class TestVerlIntegration:
         monkeypatch.setattr(verl_module, '_environment', lambda name, variant: hangs)
         monkeypatch.setattr(verl_module, '_client', lambda mode: local_dg)
         solution = 'def solve():\n    while True:\n        pass\n'
-        judged_zero = {'score': 0.0, 'passed': 0.0, 'error': 0.0, 'invalid_actions': 0.0}
+        judged_zero = {
+            'score': 0.0,
+            'passed': 0.0,
+            'error': 0.0,
+            'sandbox_failure': 0.0,
+            'invalid_actions': 0.0,
+        }
 
         assert compute_score('ds', solution) == judged_zero
         assert make_verl_compute_score(hangs, local_dg)('ds', solution) == judged_zero
@@ -311,7 +324,13 @@ class TestVerlIntegration:
         }
         good = compute_score(solution_str=f'```python\n{reference}```', **kwargs)
         bad = compute_score(solution_str='nothing useful', **kwargs)
-        assert good == {'score': 1.0, 'passed': 1.0, 'error': 0.0, 'invalid_actions': 0.0}
+        assert good == {
+            'score': 1.0,
+            'passed': 1.0,
+            'error': 0.0,
+            'sandbox_failure': 0.0,
+            'invalid_actions': 0.0,
+        }
         assert bad.keys() == good.keys()
         assert bad['score'] < 1.0
 

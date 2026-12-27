@@ -27,7 +27,8 @@ text. With ``end_on_invalid_action``, the first rejection ends the rollout with 
 Any other failed action, or failed step (a sandbox the policy killed, a write that
 failed in it), comes back as tool-error text and ends the episode (see
 :meth:`deepgym.session.Session.step`) with a 0, ``error_type`` ``policy_sandbox_failure``,
-as does a sandbox that dies under the final verifier; a verifier that times out after
+as does a sandbox that dies under the final verifier. Such a 0 has ``sandbox_failure`` 1.0 in
+``reward_extra_info``, and the log names its error. A verifier that times out after
 reading the policy's output scores 0 with ``solution_timeout``. A rollout where the model
 never called the tool scores 0.0. With ``reward: passed`` the reward is 1.0 when the
 final verifier passes and 0.0 otherwise, so partial credit (a stub that passes some
@@ -81,7 +82,7 @@ from deepgym.core import DeepGym
 from deepgym.error_text import error_text
 from deepgym.exceptions import ActionError, DeepGymError, SandboxError
 from deepgym.integrations.reward import MaskedRate
-from deepgym.integrations.verl import reward_metrics
+from deepgym.integrations.verl import log_sandbox_failures, reward_metrics
 from deepgym.integrations.verl_mask import exclude_unscored
 from deepgym.json_reading import read_json
 from deepgym.models import Action, ActionType, MultiTurnEnvironment, Observation, RunResult
@@ -453,6 +454,7 @@ class DeepGymAgentLoop(ToolAgentLoop):
             score,
             passed,
             error=bool(failed),
+            sandbox_failure=log_sandbox_failures(results),
             invalid_actions=rejections.count,
         )
         if failed:

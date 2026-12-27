@@ -1337,6 +1337,7 @@ class TestFinalReply:
             result = session.score()
 
         assert (result.has_verdict, result.error_type) == (True, 'policy_sandbox_failure')
+        assert result.metrics == {'failure_kind': 'SandboxTimeoutError'}
 
 
 class TestSessionGuards:

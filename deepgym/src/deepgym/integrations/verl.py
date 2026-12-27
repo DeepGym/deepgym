@@ -32,8 +32,9 @@ Sources:
 from __future__ import annotations
 
 import functools
+import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Literal
 
 from deepgym.adversarial import defined_names, loaded_names, public_names
@@ -42,6 +43,8 @@ from deepgym.exceptions import NoVerdictError
 from deepgym.models import Environment, RunResult
 from deepgym.registry import load_environment
 from deepgym.sandboxes import Provider
+
+logger = logging.getLogger(__name__)
 
 _FENCED_BLOCK = re.compile(r'```[\w+-]*\n(.*?)```', re.DOTALL)
 # End-of-turn/EOS tokens a decoder leaves when it keeps special tokens: <|im_end|>,
@@ -128,15 +131,34 @@ def _score_one(dg: DeepGym, env: Environment, response: str) -> RunResult:
 
 
 def reward_metrics(
-    score: float, passed: bool | float, *, error: bool = False, invalid_actions: int = 0
+    score: float,
+    passed: bool | float,
+    *,
+    error: bool = False,
+    sandbox_failure: bool | float = False,
+    invalid_actions: int = 0,
 ) -> dict[str, float]:
     """Build the common metric fields verl batches across single-turn and multi-turn rows."""
     return {
         'score': score,
         'passed': float(passed),
         'error': float(error),
+        'sandbox_failure': float(sandbox_failure),
         'invalid_actions': float(invalid_actions),
     }
+
+
+def log_sandbox_failures(results: Iterable[RunResult]) -> bool:
+    """Log each judged 0 that a failed step or sandbox led to, not the verifier or a Harbor
+    task's tests (:func:`~deepgym.qa.evidence.provider_cause`), with the error behind it. Return
+    whether there was one: what verl's rows call ``sandbox_failure``."""
+    from deepgym.qa.evidence import provider_cause  # QA imports this module
+
+    failed = [result for result in results if provider_cause(result)]
+    for result in failed:
+        kind = (result.metrics or {}).get('failure_kind', result.error_type)
+        logger.warning('DeepGym scored 0 for a failed step or sandbox: %s: %s', kind, result.output)
+    return bool(failed)
 
 
 def _reward(result: RunResult) -> dict[str, float]:
@@ -148,7 +170,8 @@ def _reward(result: RunResult) -> dict[str, float]:
     if not result.has_verdict:
         reason = f'No verdict ({result.error_type}): {result.output}'
         raise NoVerdictError(reason, _NO_VERDICT_ADVICE)
-    return reward_metrics(result.score, result.passed)
+    failed = log_sandbox_failures([result])
+    return reward_metrics(result.score, result.passed, sandbox_failure=failed)
 
 
 def compute_score(
@@ -177,7 +200,8 @@ def compute_score(
     Returns:
         The same keys for every row, as verl requires to batch them: ``score``,
         ``passed`` (1.0 or 0.0), and ``error``: 0.0 here, and 1.0 where DeepGym's agent
-        loops keep a sample without a verdict out of training. ``invalid_actions`` is zero
+        loops keep a sample without a verdict out of training. ``sandbox_failure`` is 1.0 for
+        a 0 that a failed sandbox led to, not the verifier. ``invalid_actions`` is zero
         for single-turn answers. A patch that is malformed,
         doesn't apply or touches test infrastructure is the model's fault
         (``MODEL_FAULT_ERRORS``), so it scores 0.0 and is trained on.

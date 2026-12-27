@@ -11,7 +11,7 @@ from deepgym.exceptions import (
     is_infrastructure_failure,
 )
 from deepgym.models import HarborConditions, RunResult
-from deepgym.sandbox import ExecutionResult, _judged_zero
+from deepgym.sandbox import ExecutionResult, _judged_zero, failure_kind
 
 
 def with_conditions(result: RunResult, conditions: HarborConditions) -> RunResult:
@@ -27,7 +27,7 @@ def failure_metrics(phase: str, exc: Exception) -> dict[str, str]:
         cause = cause.__cause__
     return {
         'failure_phase': phase,
-        'failure_kind': infrastructure_failure_kind(cause) or type(cause).__name__,
+        'failure_kind': infrastructure_failure_kind(cause) or failure_kind(cause),
     }
 
 

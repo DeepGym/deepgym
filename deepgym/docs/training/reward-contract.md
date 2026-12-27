@@ -41,7 +41,7 @@ They are listed in `deepgym.models.MODEL_FAULT_ERRORS`:
 | `test_infra_tampering` | The diff touches tests or test infrastructure. |
 | `solution_error` | The verifier crashed, gave no verdict it can report (an invalid score included), or returned a result it can't report, after the solution's output came into play. If it was killed or ended abnormally, `metrics['verifier_exit_code']` holds its exit code. |
 | `solution_timeout` | The solution, or the verifier handling its output, ran past the time limit. |
-| `policy_sandbox_failure` | The policy broke its own grading: code its patch added stopped the test run, the sandbox died after the solution started, or a session's agent broke its sandbox or a step. |
+| `policy_sandbox_failure` | The policy broke its own grading: code its patch added stopped the test run, the sandbox died after the solution started, or a session's agent broke its sandbox or a step. If an error led to it, `metrics['failure_kind']` names that error. |
 | `desktop_action_failure` | A click, key, type or screenshot failed on a desktop once the agent's first action was sent (any action but `wait`, `screenshot` or `done`, which send nothing), in a way something in the sandbox could cause: on E2B the display command behind it failed or didn't finish in time or, for a screenshot, printed no whole PNG; on Daytona or Windows the computer-use call failed or didn't finish in time. What the agent types or starts can hang or break the desktop (an administrator on Windows can break Daytona's toolbox, and on E2B the agent's own user runs the display), so it is scored. The difficulty gate of `deepgym screen` counts it as unknown, not as a miss. |
 | `capture_provider_failure` | On a Windows desktop, the provider failed once the agent had acted, while its work directory was captured, which the administrator agent can break, or while the grader took or unpacked the archive of it, which is the agent's. The difficulty gate counts it as unknown too. |
 
@@ -115,16 +115,17 @@ agent has acted. Only a failure that is ours for certain has no verdict: what
 `deepgym.exceptions.is_infrastructure_failure(exc)` calls infrastructure (a connection or
 transport error, a provider call timing out, a provider HTTP 5xx or 429, the provider
 refusing our credentials with 401 or 403 or our payment with 402, or the provider evicting
-the sandbox), a
-verifier that couldn't run or timed out before it read the agent's output, or the
-provider retiring the sandbox at the end of its lifetime (`SandboxExpiredError`), unless the
-agent's own actions took at least half the session's time (then it is the agent's 0, marked
-`truncated`: its run was cut short). Anything else, a
-`SandboxDiedError` or a failed write included, is the agent's 0, and so is a failure the
-rule can't read. So is a final verifier that can't be put in place or started, or can't
+the sandbox), a verifier that couldn't run (one that DeepGym couldn't prepare included) or
+timed out before it read the agent's output, or the provider retiring the sandbox at the end
+of its lifetime (`SandboxExpiredError`), unless the agent's own actions took at least half the
+session's time (then it is the agent's 0, marked `truncated`: its run was cut short). Anything
+else, a `SandboxDiedError` or a failed write included, is the agent's 0, and so is a failure
+the rule can't read. So is a final verifier that can't be put in place or started, or can't
 start the agent's code, because the agent left the disk with too little free space or
 inodes, a provider 5xx while its code or the agent's reply is uploaded to such a disk
-included. On a [desktop](../environments/computer-use.md#desktop-failures), once
+included. Each such 0 names the error in `metrics['failure_kind']`, since your own machine or
+DeepGym can be behind one as well. On a
+[desktop](../environments/computer-use.md#desktop-failures), once
 the agent's first action is sent (any action but `wait`, `screenshot` or `done`), a failure
 under a desktop action or a screenshot that something in the sandbox could cause is the
 agent's 0 too (`desktop_action_failure`): on E2B a display command that fails or doesn't

@@ -123,13 +123,15 @@ def test_a_capture_that_fails_after_the_agent_acted_is_its_judged_0(
 
     assert (result.score, result.has_verdict) == (0.0, True), result.output
     assert (result.error_type, result.truncated) == (kind, truncated)
+    assert (result.metrics == {'failure_kind': 'HTTP 502'}) is (kind == PROVIDER)
 
 
 def test_a_charged_failure_survives_pickling() -> None:
-    charged = PolicyProviderError('pack failed: down', 'capture_provider_failure')
+    charged = PolicyProviderError('pack failed: down', 'capture_provider_failure', 'HTTP 502')
     copy = pickle.loads(pickle.dumps(charged))  # made here, never data from elsewhere
 
     assert (str(copy), copy.kind) == ('pack failed: down', 'capture_provider_failure')
+    assert copy.behind == 'HTTP 502'
 
 
 def test_a_grader_that_cannot_start_is_the_providers_failure(

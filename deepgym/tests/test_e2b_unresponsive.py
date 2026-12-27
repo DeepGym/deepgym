@@ -142,12 +142,13 @@ def test_the_policy_ran_once_a_command_of_its_own_started(
 def test_it_is_a_judged_0_of_its_own_once_the_policy_acted() -> None:
     broke, stopped = SandboxUnresponsiveError('no answer'), SandboxDiedError('stopped')
     told = {'failure_kind': 'SandboxUnresponsiveError'}
+    died = {'failure_kind': 'SandboxDiedError'}
 
     for acted, metrics in (
         (failure_result(broke, 'box'), told),
         (policy_sandbox_failure(broke).verifier_result, told),
-        (failure_result(stopped, 'box'), None),
-        (policy_sandbox_failure(stopped).verifier_result, None),
+        (failure_result(stopped, 'box'), died),
+        (policy_sandbox_failure(stopped).verifier_result, died),
     ):
         assert (acted.score, acted.error_type) == (0, 'policy_sandbox_failure')
         assert acted.metrics == metrics

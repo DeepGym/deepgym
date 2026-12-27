@@ -157,11 +157,15 @@ class AgentReachableError(SandboxError):
 class PolicyProviderError(SandboxError):
     """Raise when a provider failure under an :class:`AgentReachableError` is charged to the
     agent: its judged 0, named ``kind``. No cause is chained to it, so neither
-    :func:`is_infrastructure_failure` nor the agents read it as the provider's."""
+    :func:`is_infrastructure_failure` nor the agents read it as the provider's: *behind* is
+    only the name of that failure (see :func:`infrastructure_failure_kind`)."""
 
-    def __init__(self, message: str, kind: str = AgentReachableError.kind) -> None:
+    def __init__(
+        self, message: str, kind: str = AgentReachableError.kind, behind: str | None = None
+    ) -> None:
         super().__init__(message)
-        self.kind = kind  # pickle sets it back after building one from the message alone
+        # Pickle sets both back after building one from the message alone.
+        self.kind, self.behind = kind, behind
 
 
 class TimeoutError(DeepGymError):

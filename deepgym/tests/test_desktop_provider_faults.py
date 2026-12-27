@@ -52,6 +52,8 @@ FAULTS = {
         transport.ReadTimeoutError(None, '/computeruse', 'read timed out'),
     ),
 }
+# What a judged 0 calls each: the status of an answer, else the SDK's error.
+NAMES = {'read_timeout': 'DaytonaConnectionTimeoutError'}
 NEVER_CONNECTED = ('retries_out', 'refused', 'connect_timeout')
 REFUSALS = ('401', '402', '403', '429')
 # When the call fails: under the screen after a first wait (nothing sent), under the first
@@ -79,3 +81,5 @@ def test_a_daytona_failure_is_the_agents_only_where_it_may_cause_it(
     judged = moment != 'nothing_sent' and fault not in NEVER_CONNECTED and agents
     assert (result.has_verdict, provider_failed(raised.value)) == (judged, not judged)
     assert result.error_type == ('desktop_action_failure' if judged else 'sandbox_error')
+    if judged:
+        assert result.metrics == {'failure_kind': NAMES.get(fault, f'HTTP {fault}')}

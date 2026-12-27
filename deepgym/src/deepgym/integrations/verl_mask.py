@@ -136,7 +136,8 @@ class DeepGymSingleTurnAgentLoop(SingleTurnAgentLoop):
         Returns:
             The same keys for every sample, kept out or not, since verl batches
             ``reward_extra_info`` by the first sample's keys: ``score``, ``passed`` (the
-            result's own, else whether the score is full), ``error`` 0.0 and
+            result's own, else whether the score is full), ``error`` 0.0,
+            ``sandbox_failure`` (the result's own, else 0.0) and
             ``invalid_actions`` 0.0. A reward function
             may return a float or a dict and may be async, as verl allows; other keys it
             returns are dropped.
@@ -156,4 +157,5 @@ class DeepGymSingleTurnAgentLoop(SingleTurnAgentLoop):
         if not isinstance(result, Mapping):
             result = {'score': result}
         value = float(result['score'])
-        return reward_metrics(value, result.get('passed', value == 1.0))
+        broken = result.get('sandbox_failure', 0.0)
+        return reward_metrics(value, result.get('passed', value == 1.0), sandbox_failure=broken)

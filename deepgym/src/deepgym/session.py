@@ -41,7 +41,7 @@ from deepgym.cli_runtime import (
     execute_cli,
     without_web_search,
 )
-from deepgym.error_text import error_trace
+from deepgym.error_text import error_text, error_trace
 from deepgym.exceptions import (
     ActionError,
     AgentReachableError,
@@ -54,6 +54,7 @@ from deepgym.exceptions import (
     SessionClosedError,
     TimeoutError,
     VerifierError,
+    infrastructure_failure_kind,
     is_infrastructure_failure,
     provider_proven,
 )
@@ -85,10 +86,10 @@ from deepgym.sandbox import (
     ExecutionResult,
     _extract_json_line,
     _judged_zero,
-    broken_sandbox,
     build_run_result,
     check_exit,
     error_result,
+    failure_kind,
     parse_verifier_output,
     solution_timeout,
     split_wrapped_output,
@@ -2404,9 +2405,9 @@ class Session:
             What the verifier printed, and whether it read the agent's output.
 
         Raises:
-            VerifierError: If the verifier timed out before the mark, failed in any of these
-                ways before the agent acted or replied, or timed out with its output lost
-                before the agent acted.
+            VerifierError: If DeepGym couldn't prepare the verifier (see :func:`_guarded`), or
+                it timed out before the mark, failed in any of these ways before the agent
+                acted or replied, or timed out with its output lost before the agent acted.
         """
         consulted, started = f'\n{mark}\n', f'\n{mark}:start\n'
         timeout = self._env.timeout_per_step
@@ -2423,7 +2424,10 @@ class Session:
                 ) from exc
             if started not in exc.output:
                 details = f'The verifier timed out and nothing it printed came back: {exc}'
-                return _reported(_judged_zero(details, 'policy_sandbox_failure')), True
+                lost = _judged_zero(
+                    details, 'policy_sandbox_failure', {'failure_kind': failure_kind(exc)}
+                )
+                return _reported(lost), True
             raise VerifierError(
                 f"The verifier timed out before it read the agent's output: {exc}"
             ) from exc
@@ -2475,7 +2479,7 @@ class Session:
             and is_infrastructure_failure(exc)
             and not provider_proven(exc)
         ):
-            return PolicyProviderError(str(exc), exc.kind)
+            return PolicyProviderError(str(exc), exc.kind, infrastructure_failure_kind(exc))
         return exc
 
     def _ran_out_the_clock(self, exc: BaseException) -> bool:
@@ -2536,7 +2540,8 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
 
     * a network or provider failure, or the provider refusing our credentials (see
       :func:`~deepgym.exceptions.is_infrastructure_failure`);
-    * a verifier that couldn't run (its launch failed), failed, or timed out
+    * a verifier that couldn't run (DeepGym couldn't prepare it, see :func:`_guarded`, or its
+      launch failed), failed, or timed out
       before it read the agent's output (:class:`~deepgym.exceptions.VerifierError`; after,
       the verifier reports the agent's 0 itself, see :meth:`Session._verify`);
     * a grader that failed on its own, before it took the agent's files or for want of a
@@ -2551,7 +2556,8 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
     hung): a judged 0 (``policy_sandbox_failure``), or breaking the sandbox would dodge the
     score. So is a failure the rule can't read. A failure that names its own judged 0 keeps
     that name (a :class:`~deepgym.exceptions.PolicyProviderError`). A lifetime the agent ran
-    out (*exhausted*) cut its run short, so that 0 is marked ``truncated``.
+    out (*exhausted*) cut its run short, so that 0 is marked ``truncated``. Each such 0 names
+    the error in ``metrics['failure_kind']``: the rule may have read one of ours as the agent's.
     """
     if not isinstance(exc, Exception):
         return error_result(exc, sandbox_id)
@@ -2565,7 +2571,8 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
     if ours:
         return result
     kind = result.error_type if result.has_verdict else 'policy_sandbox_failure'
-    judged = {'error_type': kind, 'truncated': exhausted, 'metrics': broken_sandbox(exc)}
+    metrics = {'failure_kind': failure_kind(exc)}
+    judged = {'error_type': kind, 'truncated': exhausted, 'metrics': metrics}
     return result.model_copy(update=judged)
 
 
@@ -2599,12 +2606,23 @@ def _guarded(code: str, mark: str) -> str:
 
     The mark goes in the code, which only the verifier user reads, not in a variable on a
     command line any process in the sandbox can list.
+
+    Raises:
+        VerifierError: If that fails. Only the environment's code and the mark go in, so it is
+            never the agent's doing: no verdict. What the agent printed can fill our memory,
+            though, so a MemoryError is raised as it is.
     """
     prelude = (
         f'{_RUNTIME_ON_PATH}_dg_os.environ["DEEPGYM_CONSULTED"] = {mark!r}\n'
         f'_dg_os.write(1, b"\\n{mark}:start\\n")\n'
     )
-    return guard_crashes(code, prelude)
+    try:
+        return guard_crashes(code, prelude)
+    except MemoryError:
+        raise
+    except Exception as exc:
+        said = f'{type(exc).__name__}: {error_text(exc)}'
+        raise VerifierError(f'Could not prepare the verifier: {said}') from exc
 
 
 def _launch_failed(stdout: str) -> bool:

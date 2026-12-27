@@ -54,13 +54,13 @@ def _from_builds(gyms: Sequence[str | Path]) -> list[str | Path]:
     return [
         gym
         for gym in gyms
-        if (folder := _folder(gym))
+        if (folder := folder_of(gym))
         and (grader := _grader(folder))
         and (grader in graders or _is_one_of(folder, delivered))
     ]
 
 
-def _folder(gym: str | Path) -> Path | None:
+def folder_of(gym: str | Path) -> Path | None:
     """The folder of *gym*, or None: it is built in code, or its name does not load, which is for
     the command to say."""
     from deepgym.registry import environment_dir

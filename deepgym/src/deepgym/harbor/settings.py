@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from deepgym.case_text import some, written_out
 from deepgym.harbor.task import HarborTask, NetworkMode, _TaskToml, read_config
 from deepgym.harbor.task_keys import unknown_keys
 
@@ -93,6 +96,23 @@ class TaskSettings(BaseModel):
         ]
 
 
+def ignored_keys(folders: Mapping[str, Path]) -> list[str]:
+    """A warning for each unknown key in the task.toml of *folders*, which are by name. Several get
+    one together, as whole sets have the same one."""
+    having: dict[str, list[str]] = {}
+    for name, folder in folders.items():
+        try:
+            written = read_config(folder)
+            _TaskToml.model_validate(written)
+        except (OSError, ValueError):  # no such file, or it does not load: the command says that
+            continue
+        for key, close in unknown_keys(written).items():
+            having.setdefault(_ignored(key, close), []).append(name)
+    if len(folders) == 1:
+        return list(having)
+    return [f'{warning} ({some(names)})' for warning, names in having.items()]
+
+
 def tests_apart(task: HarborTask) -> bool:
     """Whether E2B runs *task*'s tests in a network of their own, where a service that the
     image starts does not answer: offline tests on a copy of the agent's machine. A task with
@@ -103,7 +123,7 @@ def tests_apart(task: HarborTask) -> bool:
 
 def _ignored(key: str, close: str | None) -> str:
     hint = f': did you mean {close}?' if close else ''
-    return f'warning: ignored unknown key {key}{hint}'
+    return f'warning: ignored unknown key {written_out(key)}{hint}'
 
 
 def _source(set_by_task: bool) -> str:

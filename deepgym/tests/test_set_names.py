@@ -9,6 +9,7 @@ import pytest
 
 from deepgym import cli_sets
 from deepgym.core import DeepGym
+from deepgym.qa.report import QACheck, QAReport
 from deepgym.registry import load_environment
 from tests.conftest import ENVS_DIR
 from tests.harbor_grade_support import E2B, e2b_fixture, stub_registry  # noqa: F401
@@ -194,7 +195,23 @@ def test_a_gym_that_qa_skips_leaves_its_set_undecided(
     out, err = capsys.readouterr()
     told = [(r['environment'], r['status']) for r in json.loads(out)]
     assert told == [('mixed/quiz', 'pass'), ('mixed/desk', 'skip')]
-    assert ('Skipped, so the set is undecided: mixed/desk, computer-use env' in err) == (code == 2)
+    so = ', so the set is undecided' if code == 2 else ''
+    assert f'Skipped{so}: mixed/desk, computer-use env needs ' in err
+
+
+def test_qa_of_all_environments_does_not_explain_each_skip(
+    reports: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """There can be many of them, and the table and the reports have each."""
+    skip = QACheck(name='skipped', status='skip', details='it needs an agent')
+    entries = [{'path': 'environments/one'}]
+    monkeypatch.setattr('deepgym.registry.list_environments', lambda: entries)
+    monkeypatch.setattr(
+        'deepgym.qa.run_qa', lambda name, *args: QAReport(environment=name, checks=[skip])
+    )
+    assert _cli('qa', '--all') == 2
+    out = capsys.readouterr().out
+    assert '1 skipped' in out and 'it needs an agent' not in out
 
 
 def test_qa_of_a_set_says_first_how_many_and_last_what_failed(

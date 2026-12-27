@@ -831,6 +831,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym.exceptions import DeepGymError
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
     from deepgym.factory.check import lint_env
+    from deepgym.harbor.settings import ignored_keys
     from deepgym.qa import QAOptions, client_from_env, format_table, run_qa, write_report
     from deepgym.qa.answer_questions import QUESTIONS, write_questions
     from deepgym.qa.failed_cases import FAILED_CASES, failed_cases, write_failed_cases
@@ -906,6 +907,9 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     for target in targets:
         if isinstance(target, Path):
             print(f'Using the folder {target.resolve()}', file=notices)
+    folders = {str(gym): found for gym in targets if (found := cli_mode.folder_of(gym))}
+    for warning in ignored_keys(folders):
+        print(warning, file=notices)
     whole_sets = args.all or len(targets) > len(args.envs)
     if whole_sets:
         print(
@@ -995,9 +999,10 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         why = 'since this run could not decide for want of a sandbox'
         print(f'Report kept: {path} ({what}), {why}', file=notices)
     for report, target in zip(reports, named):
-        if report.status == 'skip' and target in of_sets:
+        if report.status == 'skip' and not args.all:
+            so = ', so the set is undecided' if target in of_sets else ''
             why = report.checks[0].details
-            print(f'Skipped, so the set is undecided: {report.environment}, {why}', file=notices)
+            print(f'Skipped{so}: {report.environment}, {why}', file=notices)
     if unrun := named[len(reports) :]:
         print(cli_sets.not_run(unrun), file=notices)
     if approval is not None:

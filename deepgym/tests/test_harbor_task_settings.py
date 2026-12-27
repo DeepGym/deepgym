@@ -2,6 +2,7 @@
 checked against the sandbox's lifetime before anything runs."""
 
 import argparse
+import json
 from pathlib import Path
 
 import pytest
@@ -162,6 +163,67 @@ def test_run_shows_the_settings_before_it_runs(
     out = capsys.readouterr().out
     assert 'agent: network=public (default), timeout=none (default)\n' in out
     assert 'warning: ignored unknown key agent.timout_sec: did you mean timeout_sec?\n' in out
+
+
+def test_qa_names_the_keys_that_it_ignores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    """Such as artifacts behind a table, where the tests get no machine of their own by it."""
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    keys = 'artifacts = ["/app/cart.py"]\n"a\\nb" = 1\n'
+    folder = task_folder(tmp_path / 'last', IMAGE + keys)
+    assert _cli('qa', str(folder), '--mode', 'local') == 2  # it has no solution, so QA skips it
+    told = capsys.readouterr().out.splitlines()
+    assert told[0] == f'Using the folder {folder.resolve()}'
+    assert told[1].startswith('warning: ignored unknown key environment.artifacts')
+    assert told[2] == 'warning: ignored unknown key environment.a\\nb'
+
+
+@pytest.mark.parametrize(
+    'config', ['artifacts = ', 'artifacts = 3', 'agent = 3', '[[environment]]']
+)
+def test_a_task_that_does_not_load_is_for_qa_to_judge_and_stops_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, config: str
+) -> None:
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    folders = [task_folder(tmp_path / 'good', IMAGE), task_folder(tmp_path / 'broken', config)]
+    assert _cli('qa', *map(str, folders), '--mode', 'local', '--json') == 1
+    told = [
+        (report['environment'], report['status']) for report in json.loads(capsys.readouterr().out)
+    ]
+    assert told == [('good', 'skip'), ('broken', 'fail')]
+
+
+def test_qa_names_a_key_once_for_a_whole_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    misplaced = IMAGE + 'artifacts = ["/app/cart.py"]\n'
+    for name, config in {'a': misplaced, 'b': misplaced, 'c': IMAGE + 'gpuz = 1\n'}.items():
+        task_folder(tmp_path / 'tasks' / name, config)
+    assert _cli('harbor', 'import', str(tmp_path / 'tasks'), '--register', 'mine') == 0
+    capsys.readouterr()
+    artifacts = 'warning: ignored unknown key environment.artifacts'
+    gpus = 'warning: ignored unknown key environment.gpuz: did you mean gpus?'
+    for name, told in {
+        'mine/b': [artifacts],
+        'mine': [f'{artifacts} (mine/a, mine/b)', f'{gpus} (mine/c)'],
+    }.items():
+        assert _cli('qa', name, '--mode', 'local') == 2
+        lines = capsys.readouterr().out.splitlines()
+        assert [line for line in lines if line.startswith('warning: ')] == told
+
+
+def test_qa_says_what_a_task_without_a_solution_lacks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    folder = task_folder(tmp_path / 'bare', IMAGE)
+    _cli('qa', str(folder), '--mode', 'local')
+    said = (
+        f'Skipped: {folder.name}, it has no solution/solve.sh, so QA has no right answer to check'
+    )
+    assert f'{said} its tests with; add one\n' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize('provider', ['e2b', 'modal'])

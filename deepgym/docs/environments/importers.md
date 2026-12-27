@@ -452,9 +452,10 @@ agent's network is Harbor's default and one when the tests may not reach
         warning: the task sets no agent network, so on E2B and Modal outside strict mode the agent gets public internet, Harbor's default
 ```
 
-`deepgym run` prints the same lines before it runs a Harbor task. `deepgym screen` prints
-them for each Harbor task before the first attempt and keeps them in the report's header
-(see [Read the report](../screen.md#read-the-report)).
+`deepgym run` prints the same lines before it runs a Harbor task. `deepgym qa` names the
+keys that it ignores, each key once for a whole set. `deepgym screen` prints all the
+lines for each Harbor task before the first attempt and keeps them in the report's
+header (see [Read the report](../screen.md#read-the-report)).
 
 - Harbor loads a task.toml without the keys it doesn't know, and its linter reports
   each one. DeepGym loads it the same way and names each such key in the top level,
@@ -836,6 +837,12 @@ echo "{\"reward\": $reward, \"adds_up\": $adds_up, \"one_price\": $one_price}" >
 not enough: a shortcut can pass as many as the untouched task, but others. Without a
 `reward` in the file the score is the mean of all its numbers. See
 [controls](../authoring/qa-gate.md#controls) for more.
+
+DeepGym takes `reward.json` as the task's own word: the reward in it, and for QA the
+other numbers. It can't tell who wrote the file. So leave it out of your shortcuts, or
+their 0 can count though no test looked at them. Something that a root script leaves
+running on the tests' machine could change it too. For an agent that you do not trust,
+use strict mode or give the tests a machine of their own.
 
 ### Grade patches
 

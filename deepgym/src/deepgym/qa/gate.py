@@ -177,6 +177,9 @@ def _judge(
                 return QAReport.from_run(label, [missing, broken])
             if canaries:
                 return QAReport.from_run(label, _with_controls([missing], target, env, dg, options))
+            why = 'it has no solution/solve.sh, so QA has no right answer to check its tests with'
+            skipped = QACheck(name=SKIPPED, status='skip', details=f'{why}; add one')
+            return QAReport.from_run(label, [skipped])
         # A self-contained patch task (e.g. mimo_code) has no reference patch to check,
         # but its runner must still refuse diffs that add test infrastructure.
         if 'patch' in env.tags and not hasattr(env, 'prepare_batch_requests'):

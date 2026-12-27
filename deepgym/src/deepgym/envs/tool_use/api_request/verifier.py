@@ -98,13 +98,14 @@ def verify(solution_path, test_cases_path=None):
     try:
         for i, (path, title, _) in enumerate(served):
             url = f'http://127.0.0.1:{port}{path}'
-            case = {'id': f'document_{i}', 'input_summary': path, 'expected_summary': title}
+            case = {'id': f'document_{i}', 'input_summary': path, 'expected_summary': repr(title)}
             try:
                 proc = run_solution(solution_path, [url], loopback_port=port)
                 printed = proc.stdout.strip()
-                case['actual_summary'] = printed[:200]
+                if printed or proc.returncode == 0:  # a crash with no output shows none
+                    case['actual_summary'] = repr(printed)[:200]
                 if proc.returncode != 0:
-                    case['error'] = proc.stderr.strip()[-500:]
+                    case['error'] = f'exited {proc.returncode}: {proc.stderr.strip()[-500:]}'
             except subprocess.TimeoutExpired:
                 printed = None
                 case['error'] = 'timed out'

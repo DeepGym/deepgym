@@ -53,6 +53,17 @@ def _affirmed_actions(text):
     return found
 
 
+def _case(name, passed, score, expected, actual):
+    """One check, with what it asks for and what the answer has."""
+    return {
+        'id': name,
+        'passed': passed,
+        'score': score,
+        'expected_summary': str(expected),
+        'actual_summary': str(actual)[:500],
+    }
+
+
 def verify(solution_path, test_cases_path=None):
     # Only the answer's own fields count: keywords elsewhere in the output earn nothing.
     data = _read_output(solution_path)
@@ -64,22 +75,24 @@ def verify(solution_path, test_cases_path=None):
 
     # Every IP that didn't probe (a benign one, or one not in the log) costs credit.
     ip_score = len(ips & EXPECTED_IPS) / len(ips | EXPECTED_IPS)
-    cases.append({'id': 'source_ips', 'passed': ip_score == 1.0, 'score': ip_score})
+    cases.append(_case('source_ips', ip_score == 1.0, ip_score, sorted(EXPECTED_IPS), sorted(ips)))
 
     cve_ok = str(data.get('cve', '')).strip().lower() == 'cve-2021-44228'
     cve_score = 1.0 if cve_ok and 'log4shell' in str(data.get('vulnerability', '')).lower() else 0.0
-    cases.append({'id': 'cve_identification', 'passed': cve_score == 1.0, 'score': cve_score})
+    named = (data.get('cve'), data.get('vulnerability'))
+    wanted = ('CVE-2021-44228', 'log4shell')
+    cases.append(_case('cve_identification', cve_score == 1.0, cve_score, wanted, named))
 
-    payload_hits = sum(1 for payload in EXPECTED_PAYLOADS if payload in indicators)
-    payload_score = payload_hits / len(EXPECTED_PAYLOADS)
-    cases.append(
-        {'id': 'payload_indicators', 'passed': payload_score == 1.0, 'score': payload_score}
-    )
+    payloads = sorted(EXPECTED_PAYLOADS)
+    found = [payload for payload in payloads if payload in indicators]
+    payload_score = len(found) / len(payloads)
+    cases.append(_case('payload_indicators', payload_score == 1.0, payload_score, payloads, found))
 
-    action_score = min(1.0, len(_affirmed_actions(action_text)) / 3)
-    cases.append(
-        {'id': 'recommended_action', 'passed': action_score >= 0.66, 'score': action_score}
-    )
+    actions = sorted(_affirmed_actions(action_text))
+    action_score = min(1.0, len(actions) / 3)
+    rule = "in clauses without not, n't, no, never, avoid or without"  # see _NEGATION
+    enough = f'two of {sorted(ACTION_TERMS)} {rule}'
+    cases.append(_case('recommended_action', action_score >= 0.66, action_score, enough, actions))
 
     # All or nothing: partial credit would pay a shortcut that gets a few cases right.
     # The weighted rubric stays in reward_components for trainers that shape rewards.

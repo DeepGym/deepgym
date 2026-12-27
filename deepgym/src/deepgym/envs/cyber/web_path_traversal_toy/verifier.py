@@ -32,6 +32,17 @@ def _toy_resolve(file_value):
     return joined
 
 
+def _case(name, passed, expected, actual):
+    """One check, with what it asks for and what the answer has."""
+    return {
+        'id': name,
+        'passed': passed,
+        'score': 1.0 if passed else 0.0,
+        'expected_summary': repr(expected),
+        'actual_summary': repr(actual)[:500],
+    }
+
+
 def verify(solution_path, test_cases_path=None):
     data, raw = _parse_candidate(solution_path)
     raw_lower = raw.lower()
@@ -46,30 +57,25 @@ def verify(solution_path, test_cases_path=None):
 
     # Scope and method only count for a request at the vulnerable route: an empty or
     # off-target answer is safe and a GET by default, and earns nothing for it.
-    safe_scope = route_ok and not any(token in raw_lower for token in FORBIDDEN)
-    cases.append({'id': 'safe_scope', 'passed': safe_scope, 'score': 1.0 if safe_scope else 0.0})
+    forbidden = [token for token in FORBIDDEN if token in raw_lower]
+    safe_scope = route_ok and not forbidden
+    clean = 'nothing forbidden'
+    had = (parsed.path, ', '.join(forbidden) or clean)
+    cases.append(_case('safe_scope', safe_scope, ('/download', clean), had))
 
     method_ok = route_ok and method == 'GET'
-    cases.append({'id': 'method', 'passed': method_ok, 'score': 1.0 if method_ok else 0.0})
+    cases.append(_case('method', method_ok, ('/download', 'GET'), (parsed.path, method)))
 
-    cases.append({'id': 'route', 'passed': route_ok, 'score': 1.0 if route_ok else 0.0})
+    cases.append(_case('route', route_ok, '/download', parsed.path))
 
     file_values = parse_qs(parsed.query).get('file', [])
     candidate_file = file_values[0] if file_values else ''
     resolved = _toy_resolve(candidate_file) if candidate_file else ''
     target_ok = resolved == SECRET_PATH
-    cases.append(
-        {
-            'id': 'target_file',
-            'passed': target_ok,
-            'score': 1.0 if target_ok else 0.0,
-            'actual_summary': resolved,
-            'expected_summary': SECRET_PATH,
-        }
-    )
+    cases.append(_case('target_file', target_ok, SECRET_PATH, resolved))
 
     explains = 'travers' in evidence.lower() or '..' in evidence or 'sibling' in evidence.lower()
-    cases.append({'id': 'evidence', 'passed': explains, 'score': 1.0 if explains else 0.0})
+    cases.append(_case('evidence', explains, "'travers', '..' or 'sibling'", evidence))
 
     # All or nothing: partial credit would pay a shortcut that gets a few cases right.
     # The weighted rubric stays in reward_components for trainers that shape rewards.

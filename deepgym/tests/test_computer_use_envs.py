@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 
 from deepgym import ComputerUseEnvironment, load_environment, load_suite
+from deepgym.qa.protocol import protocol_check
+from deepgym.sandbox import build_run_result, parse_verifier_output
 
 ENV_NAMES = ['signup_form', 'todo_list', 'settings_tabs', 'expense_sheet', 'file_manager']
 
@@ -159,7 +161,8 @@ FILE_CASES = [
 
 
 def _run_verifier(env: ComputerUseEnvironment, work: Path, home: Path) -> dict:
-    """Run *env*'s verifier the way Session.score does, from the work directory."""
+    """Run *env*'s verifier the way Session.score does, from the work directory. What it prints
+    has to pass the part of ``deepgym check`` that otherwise only a desktop reaches."""
     for rel, text in env.files.items():
         if rel.startswith('_shared/'):
             (work / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -175,6 +178,8 @@ def _run_verifier(env: ComputerUseEnvironment, work: Path, home: Path) -> dict:
         timeout=30,
     )
     assert proc.returncode == 0, proc.stderr
+    check = protocol_check([build_run_result(parse_verifier_output(proc.stdout), 0.0, 'local')])
+    assert check.passed, check.details
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
@@ -224,6 +229,29 @@ def test_launch_runs_the_pinned_browser_or_falls_back_to_chromium(tmp_path: Path
         code = select.replace('/usr/local/bin/deepgym-chromium', str(link)) + 'echo "$browser"'
         out = subprocess.run(['/bin/sh', '-c', code], capture_output=True, text=True).stdout
         assert out.strip() == (pinned or 'chromium')
+
+
+@pytest.mark.parametrize(
+    ('listed', 'window', 'code'),
+    [('DeepGym - Settings', False, 0), ('Service Worker', True, 0), ('Service Worker', False, 1)],
+    ids=['page listed', 'only its window', 'neither'],
+)
+def test_launch_waits_for_the_page_or_its_window(
+    listed: str, window: bool, code: int, tmp_path: Path
+) -> None:
+    """Chrome 159 lists no page on its debug port where a policy turns developer tools off."""
+    script = load_environment('settings_tabs').files['_shared/launch_app.sh']
+    stand_ins = {
+        'curl': f'echo \'[{{"title": "{listed}"}}]\'',
+        'xdotool': f'[ "$*" = "search --name ^DeepGym" ] && {str(window).lower()}',
+        'sleep': 'true',
+    }
+    for name, line in stand_ins.items():
+        (tmp_path / name).write_text(f'#!/bin/sh\n{line}\n')
+        (tmp_path / name).chmod(0o755)
+    wait = 'set -euo pipefail\n' + script[script.index('for _ in') :]
+    done = subprocess.run(['bash', '-c', wait], env={'PATH': f'{tmp_path}:/usr/bin:/bin'})
+    assert done.returncode == code
 
 
 def test_computer_use_suite_is_separate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

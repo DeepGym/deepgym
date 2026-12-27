@@ -21,8 +21,11 @@ if [ -L /usr/local/bin/deepgym-chromium ]; then browser=$(readlink /usr/local/bi
   --disable-features=Translate --password-store=basic --kiosk --no-sandbox \
   --remote-debugging-port=9222 --user-data-dir=/tmp/deepgym_chrome \
   http://127.0.0.1:8000/ >/tmp/deepgym_chrome.log 2>&1 &)
+# Chrome 159 lists no page on that port, since the policy turns developer tools off. Then the
+# window's title says that the page is there.
 for _ in $(seq 60); do
-  if curl -sf http://127.0.0.1:9222/json | grep -q '"title": "DeepGym'; then
+  if curl -sf http://127.0.0.1:9222/json | grep -q '"title": "DeepGym' ||
+    xdotool search --name '^DeepGym' >/dev/null 2>&1; then
     sleep 1
     exit 0
   fi

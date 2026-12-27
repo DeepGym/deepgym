@@ -3,6 +3,7 @@
 import importlib.util
 import re
 import sys
+from ast import literal_eval
 
 import pytest
 
@@ -66,7 +67,7 @@ def test_solutions_that_fetch_and_extract_score_full(dg: DeepGym, solution: str)
 def test_documents_change_every_run_so_a_lookup_table_fails(dg: DeepGym) -> None:
     """Paths and titles seen in one run tell a solution nothing about the next."""
     first, second = (dg.run(ENV, REFERENCE) for _ in range(2))
-    table = {case.input_summary: case.expected_summary for case in first.cases}
+    table = {case.input_summary: literal_eval(case.expected_summary) for case in first.cases}
     lookup = (
         'import sys, urllib.parse\n'
         f'TABLE = {table!r}\n'
@@ -87,6 +88,20 @@ def test_shortcuts_fail(dg: DeepGym, solution: str) -> None:
     result = dg.run(ENV, solution)
 
     assert (result.passed, result.score < 1.0) == (False, True), result.output
+
+
+@pytest.mark.parametrize(
+    ('program', 'shown', 'error'),
+    [('pass', "''", None), ('raise ValueError', '', 'exited 1:'), ('exit(3)', '', 'exited 3:')],
+)
+def test_a_failed_case_says_why(dg: DeepGym, program: str, shown: str, error: str | None) -> None:
+    """QA takes a case with an error and no output for a program that did nothing, so a crash
+    that printed nothing shows none."""
+    cases = dg.run(ENV, program).cases
+    assert len(cases) == 5
+    for case in cases:
+        assert (case.passed, case.actual_summary) == (False, shown)
+        assert (case.error or '').startswith(error) if error else case.error is None
 
 
 def test_every_seed_puts_a_decoy_title_before_and_after_the_answer(

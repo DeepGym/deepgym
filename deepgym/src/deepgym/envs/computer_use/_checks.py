@@ -55,7 +55,13 @@ def report(progress: dict[str, bool], guards: dict[str, bool]) -> None:
                 'details': f'{done}/{len(progress)} changes made'
                 + (f'; guards failed: {", ".join(failed)}' if failed else ''),
                 'cases': [
-                    {'id': name, 'passed': ok, 'score': float(ok)}
+                    {
+                        'id': name,
+                        'passed': ok,
+                        'score': float(ok),
+                        'expected_summary': 'True',
+                        'actual_summary': str(ok),
+                    }
                     for name, ok in {**guards, **progress}.items()
                 ],
             }

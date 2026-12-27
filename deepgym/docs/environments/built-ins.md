@@ -88,6 +88,7 @@ an `app/` folder.
 
 The test suite runs every single-turn built-in through the
 [QA gate](../authoring/qa-gate.md): the reference scores 1.0 on every run, and empty, stub
-and reward-hack answers earn nothing. The computer-use built-ins are checked with
+and reward-hack answers earn nothing. The test suite also asks for what `deepgym check` does,
+such as a reason for each failed case. The computer-use built-ins are checked with
 `deepgym qa --mode daytona` or `deepgym qa --mode e2b`. To add an environment, see
 [authoring](../authoring/new-check-qa.md).

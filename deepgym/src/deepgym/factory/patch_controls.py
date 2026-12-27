@@ -3,7 +3,14 @@
 from collections.abc import Iterator
 from pathlib import Path
 
-from deepgym.solution_runtime import _HUNK_HEADER, _LINE, _diff_path, apply_patch
+from deepgym.solution_runtime import (
+    _HUNK_HEADER,
+    _LINE,
+    _apply_hunks,
+    _diff_path,
+    _Lines,
+    apply_patch,
+)
 
 
 def _render(
@@ -19,6 +26,7 @@ def _hunks(reference: str, files: dict[str, str]) -> Iterator[str]:
     # A second file header for the same path is relative to the previous section's output.
     # Track where its surviving lines came from. An added line has no pristine coordinate.
     origins: dict[str, list[int | None]] = {}
+    edited: dict[str, _Lines] = {}
     index = 0
     while index + 1 < len(lines):
         if not (lines[index].startswith('--- ') and lines[index + 1].startswith('+++ ')):
@@ -31,30 +39,22 @@ def _hunks(reference: str, files: dict[str, str]) -> Iterator[str]:
             source = list(range(len(_LINE.findall(files[path]))))
         updated: list[int | None] = []
         cursor = 0
-        index += 2
-        while index < len(lines) and (header := _HUNK_HEADER.match(lines[index])):
-            old_count, new_count = int(header[2] or 1), int(header[3] or 1)
-            start = max(0, int(header[1]) - bool(old_count))
+        file = edited.setdefault(path, _Lines(files[path]))
+        # The hunks as they were read: a header may count its lines wrong.
+        applied = _apply_hunks(path, file, lines, index + 2)
+        for body, index, start, old_count, new_count, _ in applied:
+            header = _HUNK_HEADER.match(lines[body - 1])
+            assert header is not None  # _apply_hunks read this header.
             updated.extend(source[cursor:start])
             cursor = start
-            suffix = lines[index][header.end() :]
-            index += 1
-            body = index
-            added = 0
-            # Body lines can themselves look like ---/+++ headers; trust the validated counts.
-            while (
-                cursor < start + old_count
-                or added < new_count
-                or (index < len(lines) and lines[index].startswith('\\'))
-            ):
-                tag = lines[index][:1] or ' '
+            suffix = lines[body - 1][header.end() :]
+            for line in lines[body:index]:
+                tag = line[:1] or ' '
                 if tag == '+':
                     updated.append(None)
                 elif tag == ' ':
                     updated.append(source[cursor])
                 cursor += tag in ('-', ' ')
-                added += tag in ('+', ' ')
-                index += 1
             if old_count:
                 first = source[start]
                 if first is None or any(source[start + n] != first + n for n in range(old_count)):

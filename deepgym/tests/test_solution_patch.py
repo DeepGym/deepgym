@@ -115,7 +115,6 @@ def test_apply_patch_keeps_unicode_line_separators_inside_lines() -> None:
         (_FIX.replace('a/calc.py', '/dev/null', 1), 'not supported'),
         (_FIX.replace(' def add', ' def plus'), 'does not match line 1'),
         (_FIX.replace('-    return a - b', '-    return a * b'), 'does not match line 2'),
-        (_FIX.replace('@@ -1,2 +1,2 @@', '@@ -1,3 +1,3 @@'), 'patch ends inside a hunk'),
         (_FIX + '@@ -1,1 +1,1 @@\n-def add(a, b):\n+def add(a, c):\n', 'out of order'),
         ('--- a/calc.py\n+++ b/calc.py\n@@ -999,0 +999,1 @@\n+X = 1\n', 'past the end'),
         (_FIX.replace('a/calc.py', 'a/missing.py'), "renames 'missing.py' to 'calc.py'"),

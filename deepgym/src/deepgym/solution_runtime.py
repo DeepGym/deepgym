@@ -80,7 +80,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from types import CodeType, FrameType
-from typing import Any
+from typing import Any, NamedTuple
 
 _PATH = '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin'
 # Huge ints (e.g. EvalPlus inputs) must survive json round trips on both sides.
@@ -1081,6 +1081,14 @@ def solution_source(solution_path: str, name: str | None = None) -> str:
 
 
 _HUNK_HEADER = re.compile(r'@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@')
+# How a hunk's lines start. A blank one is blank context whose leading space was stripped.
+_HUNK_TAGS = frozenset(('', ' ', '+', '-', '\\'))
+# Also a header without numbers, but not Ruby's @@name.
+_HUNK_START = re.compile(r'@@(?: |\Z)')
+# Where a diff goes on behind a hunk, or the fence around the diff ends.
+_HUNK_OVER = re.compile(rf'{_HUNK_START.pattern}|diff |Index: |```|~~~')
+# A changed line. Text behind a diff can look like one: a list's item, a rule, a mail's end.
+_CHANGED = re.compile(r'(?![-+] \S|--+ ?\Z)[-+]')
 # Git's extended headers for the file operations apply_patch refuses.
 _FILE_OPS = re.compile(r'(?:new|deleted) file mode |(?:rename|copy) (?:from|to) ')
 # str.splitlines also breaks at U+2028 and other separators a string literal may contain.
@@ -1150,13 +1158,16 @@ class _Lines:
             sign = self._signs[body] = chr(number % _HALF) + chr(_HALF + number // _HALF)
         return sign
 
-    def place(self, old: list[str], stated: int, floor: int, offset: int) -> int | None:
+    def place(
+        self, old: list[str], stated: int, floor: int, offset: int, *, alone: bool = False
+    ) -> int | None:
         """Return the index of the line where a hunk's *old* lines all match, or None if nowhere.
 
         That is *stated*, the line the hunk's header names, when they match there. Otherwise
         it is the nearest line at or after *floor* (where the hunk before ends) where they
         do, counted from *stated* plus *offset* (how far the hunk before sat from its own
-        header), the later line first at equal distance, as ``patch`` searches.
+        header), the later line first at equal distance, as ``patch`` searches. With *alone*
+        it is None if there are several such lines.
         """
         if _first_mismatch(self.lines, old, stated) is None:
             return stated
@@ -1176,6 +1187,8 @@ class _Lines:
             # from the hunk before passes each line once for all the hunks of a block.
             at = self._index.find(sought, 2 * floor)
             return at // 2 if at >= 0 else None
+        if alone and self._index.find(sought, 2 * floor) != self._index.rfind(sought, 2 * floor):
+            return None
         # A header can name any line. Starting from the nearest line the hunk can take gives
         # the same order as starting from a line outside them, without counting up to it.
         center = 2 * min(max(stated + offset, floor), last)
@@ -1218,19 +1231,147 @@ class _Lines:
             self._index = ''.join([*signs, index[2 * pos :]])
 
 
-def _apply_hunks(name: str, file: _Lines, lines: list[str], index: int) -> tuple[int, list[int]]:
-    """Apply the hunks starting at ``lines[index]`` to *file*.
+class _Applied(NamedTuple):
+    """A hunk that was applied: its lines in the patch are those from *body* to *stop*. It took
+    *removed* lines of the file from the index *start* on, and put *added* lines there.
+    *miscounted* says how its header counts them wrong, or nothing."""
+
+    body: int
+    stop: int
+    start: int
+    removed: int
+    added: int
+    miscounted: str
+
+
+def _names_file(lines: list[str], index: int) -> bool:
+    """Whether the ``---`` and ``+++`` lines of a file are at *index*."""
+    following = ''.join(lines[index + 1 : index + 2])
+    return lines[index].startswith('--- ') and following.startswith('+++ ')
+
+
+def _starts_file(lines: list[str], index: int) -> bool:
+    """Whether a file's header is at *index*, or one half of it and then a hunk."""
+    half = lines[index].startswith(('--- ', '+++ '))
+    following = ''.join(lines[index + 1 : index + 2])
+    return _names_file(lines, index) or bool(half and _HUNK_START.match(following))
+
+
+def _counted_end(lines: list[str], body: int, counts: tuple[int, int]) -> int | None:
+    """Return the index after the lines from *body* that a header's *counts* cover, or None if
+    the counts end behind none of them."""
+    (old, new), index = counts, body
+    while (old > 0 or new > 0) and index < len(lines) and lines[index][:1] in _HUNK_TAGS:
+        tag = lines[index][:1] or ' '
+        old, new, index = old - (tag in ' -'), new - (tag in ' +'), index + 1
+    # A "\ No newline" marker may follow the last line that counts.
+    while index < len(lines) and lines[index].startswith('\\'):
+        index += 1
+    return index if old == new == 0 else None
+
+
+def _lines_end(lines: list[str], index: int) -> tuple[int, int]:
+    """Return the index after the lines from *index* on that belong to one hunk, and the one
+    after those that can also be text behind the diff: a list or a rule."""
+    end = last = index
+    while index < len(lines) and lines[index][:1] in _HUNK_TAGS and not _starts_file(lines, index):
+        line, beside = lines[index], index == end
+        index += 1
+        if line.strip(' '):
+            last = index
+            # Beside the hunk's lines "+ * text" is a block comment's, and "+ text" a list's.
+            belongs = beside and (line.startswith('\\') or line[1:3] == ' *')
+            if line.startswith(' ') or _CHANGED.match(line) or belongs:
+                end = index
+    return end, last
+
+
+def _past_blank(lines: list[str], index: int) -> int:
+    """Return the index of the first line from *index* on that is not blank."""
+    while index < len(lines) and not lines[index].strip(' '):
+        index += 1
+    return index
+
+
+def _hunk_ends(lines: list[str], body: int, counts: tuple[int, int]) -> Iterator[tuple[int, str]]:
+    """Yield the indexes where the hunk whose lines start at *body* can end, the best first,
+    and with each one why it is in doubt that the hunk ends there, or nothing.
+
+    A hunk ends where its header's *counts* say, unless more of its lines seem to follow: a
+    header that counts wrong would lose them. Such a hunk goes by its lines, as ``git apply
+    --recount`` reads it, if the file has its context and removed lines. If it doesn't, what
+    follows can still be text behind the diff, unless one of its lines is certainly a changed
+    one. What the header counts is never text, but for blank lines behind the hunk.
+
+    So where counts and lines disagree the file decides, and no line with a sign is left out
+    without a word, unless it can be a list's or a rule and the counts end before it.
+    """
+    counted = _counted_end(lines, body, counts)
+    # First what follows the counted lines. Then the hunk without its counts, as one that is too
+    # high can take in blank lines or the next file's header. All else it counts is the hunk's.
+    for begin in [body] if counted is None else [counted, body]:
+        end, last = _lines_end(lines, begin)
+        ahead = _past_blank(lines, last)
+        if counted is not None and begin < counted <= ahead:
+            for stop in dict.fromkeys((last, end)):
+                if stop < counted <= _past_blank(lines, stop):
+                    yield stop, ''
+            return
+        behind = []  # What stands there until the diff goes on, or its fence ends.
+        for index in range(last, len(lines)):
+            if _HUNK_OVER.match(lines[index]) or _starts_file(lines, index):
+                break
+            behind.append(lines[index])
+        doubt, text = '', next((line for line in behind if line.strip(' ')), '')
+        # A line without a sign may be the hunk's if changed lines follow it, or if it stands
+        # right behind the hunk and the header doesn't count without it.
+        if any(map(_CHANGED.match, behind)) or (text and begin == body and lines[end] == text):
+            doubt = f'{text!r} has no space, + or - in front'
+        listed = lines[_past_blank(lines, end) : last]
+        inside = ahead < len(lines) and _HUNK_START.match(lines[ahead])
+        # The counts win over what can be text, unless they leave out a changed line before it.
+        win = begin == counted and not any(map(_CHANGED.match, lines[begin:end]))
+        if listed and (inside or any(line.startswith('-') for line in listed)):
+            yield last, doubt  # Another hunk follows, or the file has the lines, or it is text.
+        elif listed and not win:
+            yield last, f'{listed[0]!r} can be one of its lines or text'
+        if end > begin and (begin == counted or end == last):
+            yield end, doubt
+        if win:
+            yield counted, ''
+
+
+def _hunk_rows(lines: list[str], newline: str) -> list[tuple[str, str]]:
+    """Return the tag and the text of each of a hunk's *lines*, an added one with *newline*."""
+    rows: list[tuple[str, str]] = []
+    for line in lines:
+        if not line.startswith('\\'):
+            tag, body = (line[0], line[1:]) if line else (' ', '')
+            rows.append((tag, body + newline if tag == '+' else body))
+        elif rows and rows[-1][0] == '+':  # "\ No newline at end of file" for the line before
+            rows[-1] = ('+', rows[-1][1].removesuffix(newline))
+    return rows
+
+
+def _miscounted(label: str, rows: list[tuple[str, str]], counts: tuple[int, int]) -> str:
+    """Say how a hunk's *rows* differ from its header's *counts*, or nothing if they don't."""
+    has = sum(tag != '+' for tag, _ in rows), sum(tag != '-' for tag, _ in rows)
+    if has == counts:
+        return ''
+    said = f'{label} has {has[0]} old and {has[1]} new lines'
+    return f'{said}, but its header counts {counts[0]} and {counts[1]}'
+
+
+def _apply_hunks(name: str, file: _Lines, lines: list[str], index: int) -> list[_Applied]:
+    """Apply the hunks starting at ``lines[index]`` to *file* and return them.
 
     A hunk goes where :meth:`_Lines.place` finds its context and removed lines: the line its
     header names, or the nearest line where they match when they don't match there. A hunk
-    that only adds lines has nothing to find and stays at the line its header names.
+    that only adds lines has nothing to find and stays at the line its header names. Which
+    lines are the hunk's says :func:`_hunk_ends`.
 
-    As ``git apply`` does, text after the last hunk is left alone unless it starts like
-    a hunk header (``@@ -``), which makes the patch corrupt.
-
-    Returns:
-        The next index, and for each hunk the index of the line of *file* it went to,
-        counted before any of them applied.
+    Blank lines may stand around hunks. Text after the last hunk is left alone unless it
+    starts like a hunk header (``@@``), which makes the patch corrupt.
 
     Raises:
         ValueError: If no hunk follows the file header, or a hunk is malformed or
@@ -1240,65 +1381,60 @@ def _apply_hunks(name: str, file: _Lines, lines: list[str], index: int) -> tuple
     # Added lines take the file's line ending; the patch's own was stripped with its \r.
     newline = '\r\n' if source and source[0].endswith('\r\n') else '\n'
     edits: list[tuple[int, int, list[str]]] = []
-    pos, first, offset = 0, index, 0
+    hunks: list[_Applied] = []
+    pos, offset = 0, 0
+    index = _past_blank(lines, index)
     while index < len(lines) and (header := _HUNK_HEADER.match(lines[index])):
-        old_left, new_left = int(header[2] or 1), int(header[3] or 1)
-        # A pure insertion (-N,0) goes after line N; any other hunk starts at line N.
-        start = int(header[1]) if old_left == 0 else max(int(header[1]) - 1, 0)
-        # The whole hunk is read before it is placed: each line's tag and text.
-        hunk: list[tuple[str, str]] = []
-        index, tag = index + 1, ' '
-        # Counts cover the hunk's lines; a "\ No newline" marker may follow the last one.
-        while (
-            old_left > 0 or new_left > 0 or (index < len(lines) and lines[index].startswith('\\'))
-        ):
-            if index >= len(lines):
-                raise ValueError(f'{name}: patch ends inside a hunk')
-            line = lines[index]
-            index += 1
-            if line.startswith('\\'):  # "\ No newline at end of file" for the line before
-                if tag == '+':
-                    hunk[-1] = (tag, hunk[-1][1].removesuffix(newline))
-                continue
-            # A blank line inside a hunk is blank context whose leading space was stripped.
-            tag, body = (line[0], line[1:]) if line else (' ', '')
-            if tag == '+':
-                hunk.append((tag, body + newline))
-                new_left -= 1
-                continue
-            if tag not in ' -':
-                raise ValueError(f'{name}: unexpected line in hunk: {line!r}')
-            hunk.append((tag, body))
-            if tag == ' ':
-                new_left -= 1
-            old_left -= 1
-        if old_left < 0 or new_left < 0:
-            raise ValueError(f'{name}: hunk line counts do not match its header')
-        old = [body for tag, body in hunk if tag != '+']
-        if old and (found := file.place(old, start, pos, offset)) is not None:
-            start, offset = found, found - start
-        if start < pos:
-            raise ValueError(f'{name}: hunks overlap or are out of order')
-        if start > len(source):
-            raise ValueError(f'{name}: hunk starts at line {header[1]}, past the end of the file')
-        if (missed := _first_mismatch(source, old, start)) is not None:
-            raise ValueError(f'{name}: hunk does not match line {missed + 1}')
+        counts, body = (int(header[2] or 1), int(header[3] or 1)), index + 1
+        label = f'hunk {len(hunks) + 1} ({header[0]})'
+        wrong = ''
+        for stop, doubt in _hunk_ends(lines, body, counts):
+            rows = _hunk_rows(lines[body:stop], newline)
+            old = [text for tag, text in rows if tag != '+']
+            # A pure insertion (-N,0) goes after line N; any other hunk starts at line N.
+            stated = start = max(int(header[1]) - bool(old), 0)
+            # Blank lines that the header counts can tell apart the places where the rest fits.
+            alone = len(old) < counts[0] and _past_blank(lines, stop) > stop
+            if old and (found := file.place(old, stated, pos, offset, alone=alone)) is not None:
+                start = found
+            if start < pos:
+                fault = 'hunks overlap or are out of order'
+            elif start > len(source):
+                fault = f'hunk starts at line {header[1]}, past the end of the file'
+            elif (missed := _first_mismatch(source, old, start)) is not None:
+                fault = f'hunk does not match line {missed + 1}'
+            elif not old and counts[0]:
+                fault = 'hunk only adds lines, and its header does not say after which line'
+            elif doubt:
+                raise ValueError(f'{name}: {label}: {doubt}')
+            else:
+                break
+            if not wrong:
+                miscounted = _miscounted(label, rows, counts)
+                wrong = f'{fault}; {miscounted}' if miscounted else fault
+        else:
+            raise ValueError(f'{name}: {wrong or _miscounted(label, [], counts)}')
+        if old:
+            offset = start - stated
         new: list[str] = []
         pos = start
-        for tag, body in hunk:
+        for tag, text in rows:
             if tag == '+':
-                new.append(body)
+                new.append(text)
                 continue
             if tag == ' ':
                 new.append(source[pos])
             pos += 1
         edits.append((start, len(old), new))
-    if index < len(lines) and lines[index].startswith('@@ -'):
+        miscounted = _miscounted(label, rows, counts)
+        hunks.append(_Applied(body, stop, start, len(old), len(new), miscounted))
+        index = _past_blank(lines, stop)
+    if index < len(lines) and _HUNK_START.match(lines[index]):
         raise ValueError(f'{name}: malformed hunk header {lines[index]!r}')
-    if index == first:
+    if not hunks:
         raise ValueError(f'{name}: no hunk follows the file header')
     file.replace(edits)
-    return index, [start for start, _, _ in edits]
+    return hunks
 
 
 _applied_files: set[str] = set()
@@ -1317,18 +1453,33 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
     as ``patch`` does, so a miscounted line number doesn't fail a correct diff. Hunks stay
     in order, and one that only adds lines always goes where its header says.
 
+    A header that counts its lines wrong doesn't fail a correct diff either: the hunk then has
+    the lines that follow it, as with ``git apply --recount``, if the file has its context and
+    removed lines. Otherwise the patch is refused. No line that a header counts is left out,
+    unless it is a blank one behind the hunk. Behind the diff, a list, a rule or a mail's end is
+    text. A hunk without a file header is refused, unless it only quotes changes that were read
+    under the same ``@@`` line. In a judge's run, stderr names the first hunk that was read by
+    its lines.
+
     Raises:
         ValueError: If the patch has no file diffs, edits an unknown file, creates,
-            deletes, renames or copies one, or a hunk doesn't match.
+            deletes, renames or copies one, or a hunk doesn't match, belongs to no file or
+            leaves in doubt which lines it has.
     """
     lines = [line.removesuffix('\n').removesuffix('\r') for line in _LINE.findall(patch)]
     if any(_FILE_OPS.match(line) for line in lines):
         raise ValueError('creating, deleting, renaming or copying files is not supported')
     # One for each file the patch edits, kept for all of its blocks for that file.
     edited: dict[str, _Lines] = {}
+    # The lines that were read under each hunk header, and where other headers stand in the text.
+    read: dict[str, set[str]] = {}
+    strays: list[int] = []
+    miscounted: list[str] = []
     index = 0
     while index < len(lines) - 1:
-        if not (lines[index].startswith('--- ') and lines[index + 1].startswith('+++ ')):
+        if not _names_file(lines, index):
+            if _HUNK_START.match(lines[index]):
+                strays.append(index)
             index += 1
             continue
         old, name = _diff_path(lines[index]), _diff_path(lines[index + 1])
@@ -1340,15 +1491,28 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
             raise ValueError(f'patch edits {name!r}, which is not one of {sorted(files)}')
         if name not in edited:
             edited[name] = _Lines(files[name])
-        index, _ = _apply_hunks(name, edited[name], lines, index + 2)
+        hunks = _apply_hunks(name, edited[name], lines, index + 2)
+        for hunk in hunks:
+            read.setdefault(lines[hunk.body - 1], set()).update(lines[hunk.body : hunk.stop])
+        miscounted += [f'{name}: {hunk.miscounted}' for hunk in hunks if hunk.miscounted]
+        index = hunks[-1].stop
     if not edited:
         raise ValueError('no unified diff found (expected --- a/<file> and +++ b/<file> lines)')
+    for index in strays:  # One that repeats only changes that were read is a quote of them.
+        below = lines[index + 1 : _lines_end(lines, index + 1)[0]]
+        known = read.get(lines[index])
+        if known is None or any(line[:1] in ('+', '-') and line not in known for line in below):
+            lost = f'the hunk {lines[index]!r}'
+            raise ValueError(f'{lost} follows neither a file header nor another hunk')
     patched = {name: ''.join(file.lines) for name, file in edited.items()}
     if __name__ == 'deepgym_solution':
         # Identity hunks can revert a mutant to pristine bytes and still need a receipt.
         _applied_files.update(
             file_witness_id(name, text.encode()) for name, text in patched.items()
         )
+        if miscounted:
+            said = f'Hunks read by their lines, as their header counts wrong: {len(miscounted)}.'
+            print(f'{said} The first: {miscounted[0]}.', file=sys.stderr)
     return {**files, **patched}
 
 

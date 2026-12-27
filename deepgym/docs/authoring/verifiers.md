@@ -53,6 +53,13 @@ Never import or run the solution yourself. Use the helpers in `deepgym_solution`
   removed lines match there. When they don't, it applies at the nearest line where they
   all match exactly, as `patch` does, so a miscounted line number doesn't fail a correct
   diff. Hunks stay in order, and a hunk that only adds lines goes where its header says.
+  A header can also count the lines of its hunk wrong. The hunk then has the lines that
+  follow it, as with `git apply --recount`, if the file has its context and removed lines,
+  and a line in `RunResult.stderr` says so. Otherwise `apply_patch` raises a `ValueError`
+  that names the hunk and says why. Text around the diff is left out. Behind the last hunk
+  that can be a list or a rule, too, but never a line that the header counts, unless it is
+  blank. A hunk without a file header is refused, unless it only quotes changes that were read
+  under the same `@@` line.
 
 Whatever a `load_solution` call does (raise, exit, hang, die, return garbage) reaches the
 verifier as a `deepgym_solution.SolutionError`, still of the builtin type the solution raised, so

@@ -76,27 +76,6 @@ def git_prefix(history: Path | None) -> str:
     return shlex.join(['git', '--no-pager', *where, *(arg for pin in _PINS for arg in ('-c', pin))])
 
 
-def read_git(repo: Path, *args: str, stdin: bytes | None = None) -> bytes:
-    """What a git command that only reads says of *repo*. It starts no program that the config of
-    *repo* names, and takes a path as it is written.
-
-    Raises:
-        ValueError: If git fails, with what it says, or is not there.
-    """
-    pins = [arg for pin in _PINS for arg in ('-c', pin)]
-    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
-    argv = ['git', '-C', str(repo), '--no-pager', '--literal-pathspecs', *pins, *args]
-    try:
-        done = subprocess.run(
-            argv, env={**env, **ENV}, input=stdin, capture_output=True, check=False
-        )
-    except OSError as exc:
-        raise ValueError(f'could not run git: {exc}') from exc
-    if done.returncode:
-        raise ValueError(done.stderr.decode('utf-8', 'replace').strip() or f'git {args[0]} failed')
-    return done.stdout
-
-
 def repository(source: str) -> Path | None:
     """The Git repository around a local *source*; None for a web source or an untracked one."""
     path = Path(source)
@@ -128,6 +107,46 @@ def _own_safe_directories() -> bytes:
 
 
 @contextmanager
+def _own_env(folder: Path | None = None) -> Iterator[dict[str, str]]:
+    """The environment for a git command of the builder's own, which reads none of the person's
+    settings but ``safe.directory``. A file in *folder* holds that one meanwhile."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    with tempfile.NamedTemporaryFile(dir=folder) as config:
+        config.write(_own_safe_directories())
+        config.flush()
+        yield {**env, **ENV, 'GIT_CONFIG_GLOBAL': config.name}
+
+
+def _why(said: str) -> str:
+    """Why git failed, from what it *said*."""
+    if allow := _ALLOW.search(said):
+        return (
+            'another user owns it, and Git reads such a repository only if you allow it. If you '
+            f'trust it, run: {allow[0]}'
+        )
+    return said.strip()
+
+
+def read_git(repo: Path, *args: str, stdin: bytes | None = None) -> bytes:
+    """What a git command that only reads says of *repo*. It starts no program that the config of
+    *repo* names, and takes a path as it is written.
+
+    Raises:
+        ValueError: If git fails, with the reason, or is not there.
+    """
+    pins = [arg for pin in _PINS for arg in ('-c', pin)]
+    argv = ['git', '-C', str(repo), '--no-pager', '--literal-pathspecs', *pins, *args]
+    try:
+        with _own_env() as env:
+            done = subprocess.run(argv, env=env, input=stdin, capture_output=True, check=False)
+    except OSError as exc:
+        raise ValueError(f'could not run git: {exc}') from exc
+    if done.returncode:
+        raise ValueError(_why(done.stderr.decode('utf-8', 'replace')) or f'git {args[0]} failed')
+    return done.stdout
+
+
+@contextmanager
 def source_history(repo: Path | None, folder: Path) -> Iterator[Path | None]:
     """Clone the source's Git repository *repo* into *folder*, the build's own; None without one.
 
@@ -139,31 +158,23 @@ def source_history(repo: Path | None, folder: Path) -> Iterator[Path | None]:
     if repo is None:
         yield None
         return
-    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
     with tempfile.TemporaryDirectory(
         prefix=HISTORY, dir=folder, ignore_cleanup_errors=True
     ) as copy:
         clone = ['clone', '--quiet', '--no-local', '--no-hardlinks', '--no-recurse-submodules']
         try:
-            with tempfile.NamedTemporaryFile(dir=folder) as config:
-                config.write(_own_safe_directories())
-                config.flush()
+            with _own_env(folder) as env:
                 done = subprocess.run(
                     ['git', *clone, '--no-checkout', '--', str(repo), copy],
-                    env={**env, **ENV, 'GIT_CONFIG_GLOBAL': config.name},
+                    env=env,
                     capture_output=True,
                     text=True,
                     check=False,
                 )
         except OSError as exc:
             raise ValueError(f'Could not run git to copy the history of {repo}: {exc}') from exc
-        if allow := _ALLOW.search(done.stderr):
-            raise ValueError(
-                f'Could not copy the Git history of {repo}: another user owns it, and Git reads '
-                f'such a repository only if you allow it. If you trust it, run: {allow[0]}'
-            )
         if done.returncode:
-            raise ValueError(f'Could not copy the Git history of {repo}: {done.stderr.strip()}')
+            raise ValueError(f'Could not copy the Git history of {repo}: {_why(done.stderr)}')
         yield Path(copy)
 
 

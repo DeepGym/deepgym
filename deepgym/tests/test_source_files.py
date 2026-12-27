@@ -1,5 +1,9 @@
 """``deepgym new --from COMMIT --files``: files of a Git repository in a new gym."""
 
+import os
+import shlex
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -79,13 +83,21 @@ def test_a_name_that_is_no_text_is_left_out(
     assert 'Git LFS: f\ufffdr.txt\n' in capsys.readouterr().out
 
 
-@pytest.mark.parametrize('pair', [('Readme.txt', 'readme.txt'), ('\u00fc.txt', 'u\u0308.txt')])
+@pytest.mark.parametrize(
+    'pair',
+    [('Readme.txt', 'readme.txt'), ('\u00fc.txt', 'u\u0308.txt'), ('Docs/a.md', 'docs/b.md')],
+)
 def test_two_names_that_a_disk_takes_for_one_are_refused(
     fixed_project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], pair: tuple[str, str]
 ) -> None:
-    """On such a disk one would be written over the other, and the gym would be wrong."""
+    """On such a disk one would be written over the other, or into the other folder."""
     blob = git(fixed_project, 'rev-parse', 'HEAD:LICENSE')
-    rows = ''.join(f'100644 blob {blob}\t{name}\n' for name in pair)
+    rows = ''
+    for name in pair:  # A folder is a tree of its own.
+        folder, _, file = name.rpartition('/')
+        row = f'100644 blob {blob}\t{file}\n'
+        inner = git(fixed_project, 'mktree', stdin=row.encode())
+        rows += f'040000 tree {inner}\t{folder}\n' if folder else row
     tree = git(fixed_project, 'mktree', stdin=rows.encode())
     made = git(fixed_project, 'commit-tree', tree, '-m', 'a pair')
 
@@ -111,6 +123,15 @@ def test_nothing_is_written_through_a_link_out_of_the_gym(
     assert 'leads out of the gym through a link' in capsys.readouterr().err
     assert (mine / 'pay/plan.py').read_text() == 'my own work'
     assert not (mine / 'LICENSE').exists() and not (gym / 'repo/LICENSE').exists()
+
+
+def test_a_gym_may_lie_below_a_linked_folder(fixed_project: Path, tmp_path: Path) -> None:
+    """As below /tmp on a Mac: that link leads to the gym, and not out of it."""
+    (tmp_path / 'gyms').mkdir()
+    (tmp_path / 'linked').symlink_to('gyms')
+    asked = ('--from', 'HEAD^', '--files', 'pay/plan.py')
+    assert [new(fixed_project, tmp_path / 'linked', *asked) for _ in range(2)] == [0, 0]
+    assert copied(tmp_path / 'gyms/due') == {'pay/plan.py': OLD}
 
 
 def test_a_file_can_be_added_to_a_gym_that_is_there(
@@ -180,6 +201,32 @@ def test_a_path_that_git_does_not_check_out_is_refused(
 
     assert 'holds what git does not check out' in capsys.readouterr().err
     assert not (tmp_path / 'due').exists()
+
+
+def test_a_repository_of_another_user_is_read_once_the_person_allows_it(
+    fixed_project: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    own = tmp_path / 'bin' / 'git'
+    own.parent.mkdir()
+    # With git's own switch for its tests, every repository is another user's.
+    switch = 'GIT_TEST_ASSUME_DIFFERENT_OWNER=1'
+    own.write_text(f'#!/bin/sh\n{switch} exec {shutil.which("git")} "$@"\n')
+    own.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{own.parent}{os.pathsep}{os.environ["PATH"]}')
+    monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(tmp_path / 'config'))
+    asked = ('--from', 'HEAD^', '--files', 'pay/plan.py')
+
+    assert new(fixed_project, tmp_path, *asked) != 0
+    said = capsys.readouterr().err
+    subprocess.run(shlex.split(said.partition('If you trust it, run: ')[2]), check=True)
+
+    assert 'another user owns it' in said and not (tmp_path / 'due').exists()
+    assert new(fixed_project, tmp_path, *asked) == 0
+    assert copied(tmp_path / 'due') == {'pay/plan.py': OLD}
 
 
 @pytest.mark.usefixtures('bare_host')

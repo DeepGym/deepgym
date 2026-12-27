@@ -74,13 +74,15 @@ def commit_files(repo: Path, revision: str, paths: Sequence[str]) -> CommitFiles
     left_out = tuple(name for name in tree if name not in files)
     if not files:
         raise ValueError(
-            f'A gym can hold only text files, and none of these is one: {", ".join(left_out)}'
+            'A gym can hold only text files that are not in Git LFS, and none of these is one: '
+            f'{", ".join(left_out)}'
         )
-    alike = defaultdict(list)
+    alike = defaultdict(set)
     for name in files:
-        alike[unicodedata.normalize('NFC', name).casefold()].append(name)
-    if several := [names for names in alike.values() if len(names) > 1]:
-        both = ' and '.join(map(repr, several[0]))
+        for path in (name, *map(str, PurePosixPath(name).parents)):
+            alike[unicodedata.normalize('NFC', path).casefold()].add(path)
+    if several := [paths for paths in alike.values() if len(paths) > 1]:
+        both = ' and '.join(map(repr, sorted(several[0])))
         raise ValueError(f'A gym cannot hold {both}: many a disk takes them for one')
     return CommitFiles(commit, files, left_out)
 

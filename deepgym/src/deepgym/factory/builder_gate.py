@@ -13,6 +13,7 @@ from typing import BinaryIO
 from deepgym.core import DeepGym
 from deepgym.exceptions import SandboxDiedError, SandboxError, is_infrastructure_failure
 from deepgym.factory.approval import APPROVAL_FILE, content_hashes, missing_evidence, snapshot
+from deepgym.factory.check import static_checks
 from deepgym.factory.patch_controls import isolated_hunk_controls
 from deepgym.factory.scaffold_controls import SCAFFOLD_CONTROL_PREFIX, scaffold_zero_controls
 from deepgym.models import Environment, MultiTurnEnvironment
@@ -405,10 +406,17 @@ def gate_build(gym: Path, mode: str, source_note: Path, *, fix: bool = False) ->
                     _persist(private, answer, path)
                     _persist(output, answer, path)
         tested = content_hashes(copy)
+        # What `deepgym check` refuses, a person who takes the gym over could not use. These run
+        # nothing, so what is wrong is said at once, with the paths of the gym itself.
+        static = static_checks(gym)
+        if any(check.status == 'fail' for check in static):
+            return QAReport.from_run(gym.name, static)
         dg = QAClient(qa_client(mode))
         with _qa_backend():
             # An episode that writes code has its code mutated, one that writes data its data.
-            report = run_qa(copy, dg, QAOptions(mutants=episode))
+            report = run_qa(copy, dg, QAOptions(mutants=episode, protocol=True))
+        if report.status != 'skip':
+            report = report.model_copy(update={'checks': [*static, *report.checks]})
         if report.passed:
             if not shortcuts:
                 checks = [*report.checks, unavailable]

@@ -40,7 +40,11 @@ it also looks for `bubblewrap` and `socat`, which the sandbox of Claude Code nee
 has to be release 2.1.352 or a later 2.x.
 The builder then says how long builds took us, what the agent asks and may do without asking,
 and when the gate starts. In a terminal it waits for Enter before it makes the workspace and
-starts the CLI.
+starts the CLI. Sixteen builds with Claude Code took us 10 to 41 minutes, 15 of them under half
+an hour.
+The CLI's default model for your login or key writes the gym: a build takes no model from your
+own settings. A headless build with Claude Code names it, and in a terminal the top of Claude
+Code's screen does.
 
 The default opens Claude Code in your terminal. Codex builds only with `--headless`
 (see [Agent sandbox](#agent-sandbox)). In a terminal the gate starts once you type `/exit`,
@@ -48,8 +52,7 @@ and not before. The builder creates a new workspace outside
 the source. From inside the source directory, the default is a new sibling.
 The agent receives the source path or HTTP(S) URL and a packaged authoring guide.
 Builds request `max` effort from Claude Code and `ultra`
-from Codex. Choose a Codex model that supports `ultra`. DeepGym
-sets no turn limit or wall-clock timeout on the authoring session.
+from Codex. DeepGym sets no turn limit or wall-clock timeout on the authoring session.
 The agent writes the gym under `envs/<name>/` and records the historical evidence
 in `SOURCE.md` at the workspace root, beside `envs/`. For a repo task, review
 the before revision, the later human fix and what the solver could see at the time.
@@ -76,6 +79,10 @@ sandboxes DeepGym starts by default, only E2B's has both. With `docker`, `modal`
 the agent asks for code in a function, script or repo-patch gym. With `daytona` or `apple`, only
 a multi-turn gym that writes data files gets a verdict.
 
+The gate begins with the checks of [`deepgym check`](new-check-qa.md) that run nothing: every
+file is there, `metadata.json` holds only keys that DeepGym knows, and `verifier.py` parses. If
+one fails, the gate ends there. Otherwise it runs QA, and the report also says whether the
+verifier's output has the form that DeepGym reads and gives a reason for each failed case.
 For coding deliveries, the builder exits 0 when QA passes with a deterministic reference,
 a zero-reward empty answer, a zero-reward shortcut in `controls/must_zero/` and a nonempty
 `SOURCE.md`. Core QA requires the authored `must_zero` shortcut to change a
@@ -406,7 +413,8 @@ out. The copy works until its access token expires or is revoked. Then run `code
 or set `OPENAI_API_KEY` for builds: a build stops before it starts when the token has
 expired or its expiry cannot be read, and when the CLI exits with an error the build says
 what to do if the login was refused. The build stops before it starts when there is no
-credential it can pass.
+credential it can pass. Claude Code's login is looked for under `HOME`. If that is not your own
+home folder, the message says so.
 
 - **Claude Code** gets the same sandbox in a terminal and headless. It starts without
   your user, project and local settings, so their hooks, permission rules and MCP

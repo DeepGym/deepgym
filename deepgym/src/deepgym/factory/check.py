@@ -14,7 +14,6 @@ change the result.
 from __future__ import annotations
 
 import ast
-from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -28,11 +27,10 @@ from deepgym.models import (
     REFERENCE_FILES,
     EnvMetadata,
     MultiTurnEnvironment,
-    RunResult,
 )
 from deepgym.qa.checks import episode_results, run_verdicts
-from deepgym.qa.evidence import as_evidence, error_names, verifier_broke, why_unproven
 from deepgym.qa.outage import QAClient
+from deepgym.qa.protocol import answer_protocol_check, protocol_check
 from deepgym.qa.report import QACheck
 from deepgym.qa.single_turn import single_turn_checks_with_results
 from deepgym.registry import load_environment_dir, read_support_files, support_file_paths
@@ -44,9 +42,6 @@ if TYPE_CHECKING:
 
 _RERUNS = 1
 """One extra reference run: enough to catch nondeterminism while authoring."""
-
-_PROTOCOL_ERRORS = frozenset({'verifier_error', 'invalid_score'})
-"""error_type values meaning the verifier's output broke the protocol."""
 
 
 def check_env(env_dir: Path, dg: DeepGym) -> list[QACheck]:
@@ -71,13 +66,17 @@ def check_env(env_dir: Path, dg: DeepGym) -> list[QACheck]:
             'deepgym check covers verifier.py folders such as deepgym new --kind repo-patch'
         )
         return [QACheck(name='files', status='skip', details=details), approval_check(env_dir)]
-    metadata, metadata_check = _metadata_check(env_dir)
-    files_check = _files_check(env_dir, metadata)
-    checks = [files_check, metadata_check, _verifier_check(env_dir)]
+    checks = static_checks(env_dir)
     if all(check.status == 'pass' for check in checks):
         client = QAClient(dg)
         checks += client.told(_run_checks(env_dir, client))
     return [*checks, approval_check(env_dir)]
+
+
+def static_checks(env_dir: Path) -> list[QACheck]:
+    """The checks of a verifier.py folder that run nothing: files, metadata, verifier_source."""
+    metadata, metadata_check = _metadata_check(env_dir)
+    return [_files_check(env_dir, metadata), metadata_check, _verifier_check(env_dir)]
 
 
 def _harbor_check(env_dir: Path) -> QACheck:
@@ -122,7 +121,13 @@ def _files_check(env_dir: Path, metadata: EnvMetadata | None) -> QACheck:
         problems.append('task.md is missing or empty (it is the prompt the model sees)')
     if not (env_dir / 'verifier.py').is_file():
         problems.append('verifier.py is missing (it scores every solution)')
-    if metadata is not None and metadata.type in ('multi-turn', 'computer-use'):
+    # A metadata.json that cannot be read names no type, but an episode in the folder tells it.
+    episode = (
+        metadata.type in ('multi-turn', 'computer-use')
+        if metadata
+        else (env_dir / REFERENCE_ACTIONS).is_file()
+    )
+    if episode:
         if not (env_dir / REFERENCE_ACTIONS).is_file():
             problems.append(f'{REFERENCE_ACTIONS} is missing (the episode that must score 1.0)')
     elif not any((env_dir / name).is_file() for name in REFERENCE_FILES):
@@ -255,60 +260,4 @@ def _run_checks(env_dir: Path, dg: DeepGym) -> list[QACheck]:
         results = episode_results(env, env.reference_actions or [], dg, _RERUNS)
         return [*run_verdicts(results, runs), protocol_check(results)]
     checks, results = single_turn_checks_with_results(env, env.reference_solution, dg, _RERUNS)
-    # Only a patch's execution check asks for grading evidence, so only it stands in for cases.
-    path = env.reference_solution_path
-    patch = path is not None and path.suffix == '.diff'
-    witnessed = patch and any(c.name == 'reference_execution' and c.passed for c in checks)
-    return [*checks, protocol_check(results, witnessed_reference=witnessed)]
-
-
-def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = False) -> QACheck:
-    """Check the verifier's output: valid protocol, per-case results, reasons on failures.
-
-    *results* starts with a reference run. Every run must parse as protocol JSON
-    with a matching exit code, the reference run must report its cases, and every
-    failed case must say why (``error`` or ``actual_summary``). A verifier that breaks by
-    itself on every run fails. Any other run without a verdict shows nothing of this, so
-    unless another run breaks a rule the check is inconclusive.
-    """
-    reference, *others = results
-    results = [as_evidence(reference, must_pass=True), *map(as_evidence, others)]
-    broken = [result for result in results if result.error_type in _PROTOCOL_ERRORS]
-    if broken:
-        details = f'verifier output breaks the protocol: {broken[0].output.strip()}'
-        return QACheck(name='protocol', status='fail', details=details)
-    if all(map(verifier_broke, results)):
-        first = results[0]
-        details = f'the verifier broke on every run: {why_unproven(first)}: {first.output.strip()}'
-        return QACheck(name='protocol', status='fail', details=details)
-    if results[0].has_verdict and not results[0].cases and not witnessed_reference:
-        details = (
-            "the reference run reports no per-case results; return a 'cases' list "
-            '(id, passed, error) so every failure says why'
-        )
-        return QACheck(name='protocol', status='fail', details=details)
-    # Keyed by id, so a case that several runs failed without a reason is named once.
-    silent = dict.fromkeys(
-        case.id or '?'
-        for result in results
-        for case in result.cases or []
-        if not case.passed and not (case.error or case.actual_summary)
-    )
-    if silent:
-        details = (
-            f'failed cases without a reason: {", ".join(silent)}; '
-            "set 'error' (or 'actual_summary') on every failed case"
-        )
-        return QACheck(name='protocol', status='fail', details=details)
-    if lost := sum(not result.has_verdict for result in results):
-        details = (
-            f'{lost} of {len(results)} runs got no verdict ({error_names(results)}), '
-            'so what they report is unknown'
-        )
-        return QACheck(name='protocol', status='inconclusive', details=details)
-    details = (
-        f'{len(results[0].cases)} cases per run; every failed case says why'
-        if results[0].cases
-        else 'the reference test driver executed patched code and exited successfully'
-    )
-    return QACheck(name='protocol', status='pass', details=details)
+    return [*checks, answer_protocol_check(env, checks, results)]

@@ -1,5 +1,5 @@
-"""An agent that leaves no gym, or one that the gate cannot take: the build says why, and ends
-with the command that comes next."""
+"""What a build says of its agent's session: the model, and why there is no gym or one that the
+gate cannot take, with the command that comes next."""
 
 import json
 import sys
@@ -26,6 +26,20 @@ _CODEX = [
 ]
 
 
+def _stand_in(
+    agent: str, events: list[dict], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Put a CLI on the PATH that prints *events* and ends, and keep its trace in the test."""
+    fake = tmp_path / 'bin' / agent
+    fake.parent.mkdir()
+    lines = '\n'.join(map(json.dumps, events))
+    fake.write_text(f'#!{sys.executable}\nprint({lines!r})\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv('PATH', str(fake.parent))
+    monkeypatch.setenv('ANTHROPIC_API_KEY' if agent == 'claude' else 'OPENAI_API_KEY', _KEY)
+    monkeypatch.setattr('deepgym.console.episode_store.DEFAULT_DB_PATH', tmp_path / 'console.db')
+
+
 @pytest.mark.parametrize(
     ('agent', 'headless', 'events', 'said'),
     [
@@ -45,14 +59,7 @@ def test_a_build_without_a_gym_repeats_what_the_agent_said_last(
     monkeypatch: pytest.MonkeyPatch,
     builds_dir: Path,
 ) -> None:
-    fake = tmp_path / 'bin' / agent
-    fake.parent.mkdir()
-    lines = '\n'.join(map(json.dumps, events))
-    fake.write_text(f'#!{sys.executable}\nprint({lines!r})\n')
-    fake.chmod(0o755)
-    monkeypatch.setenv('PATH', str(fake.parent))
-    monkeypatch.setenv('ANTHROPIC_API_KEY' if agent == 'claude' else 'OPENAI_API_KEY', _KEY)
-    monkeypatch.setattr('deepgym.console.episode_store.DEFAULT_DB_PATH', tmp_path / 'console.db')
+    _stand_in(agent, events, tmp_path, monkeypatch)
     source, out = tmp_path / 'source.py', tmp_path / 'out'
     source.touch()
 
@@ -105,3 +112,39 @@ def test_a_gym_that_holds_what_none_may_ends_with_the_command_to_check_it_again(
     assert ended.value.following == (
         f'Next: correct the gym, then run deepgym qa {folder} --mutants --mode docker'
     )
+
+
+_STARTS = {'type': 'system', 'subtype': 'init', 'model': 'claude-stand-in-9\x1b[2J'}
+
+
+@pytest.mark.parametrize(
+    ('agent', 'headless', 'events', 'named'),
+    [
+        ('claude', True, [_STARTS, _FIRST, _STARTS], ['claude-stand-in-9[2J']),  # Said once.
+        ('claude', True, [_FIRST], []),
+        ('codex', True, _CODEX, []),  # The first note says that it takes its default.
+        ('claude', False, [_STARTS], []),  # Its own screen names it.
+    ],
+    ids=['named', 'not-named', 'codex', 'terminal'],
+)
+def test_a_headless_build_says_which_model_writes_the_gym(
+    agent: str,
+    headless: bool,
+    events: list[dict],
+    named: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    builds_dir: Path,
+) -> None:
+    _stand_in(agent, events, tmp_path, monkeypatch)
+    source = tmp_path / 'source.py'
+    source.touch()
+    with pytest.raises(NoGymError):
+        build(str(source), agent, tmp_path / 'out', headless=headless, mode='docker')
+    said = [line for line in capsys.readouterr().out.splitlines() if line.startswith('Model: ')]
+    assert said == [
+        f'Model: {name}, the default for your login or key. A build takes no model from your '
+        'settings.'
+        for name in named
+    ]

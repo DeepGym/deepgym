@@ -314,6 +314,11 @@ class EnvMetadata(BaseModel):
     """Multi-turn and computer-use envs: the Daytona snapshot their sessions boot."""
     max_steps: int | None = Field(default=None, ge=1)  # None: no step limit
     timeout_per_step: int = Field(default=30, ge=1)
+    allowed_actions: list[str] | None = None
+    """This key and the next two are a multi-turn env's (see :class:`MultiTurnEnvironment`), which
+    checks what they hold as it loads."""
+    tools: list[dict[str, JsonValue]] = Field(default_factory=list)
+    root_tool_settle: str = ''
     repo_dir: str | None = None
     """Image-based repo patch envs (test_patch.diff): where the repo lives in the image."""
     test_command: str | None = None

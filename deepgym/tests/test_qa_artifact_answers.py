@@ -60,6 +60,7 @@ def _answer_gym(gym: Path, answer: str, verifier: str) -> Environment:
     controls = gym / 'controls' / 'must_zero'
     controls.mkdir(parents=True)
     (gym / 'task.md').write_text('Total the ledger by account, as JSON.')
+    (gym / 'metadata.json').write_text('{"name": "ledger_answer"}')
     (gym / 'verifier.py').write_text(verifier)
     (gym / 'reference_solution.py').write_text(answer)
     (controls / 'negative_totals.py').write_text('{"A": -1, "B": -1}')

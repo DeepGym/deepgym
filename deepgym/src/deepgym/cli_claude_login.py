@@ -85,14 +85,38 @@ def _keychain_item(environ: Mapping[str, str]) -> tuple[str, str]:
     return (user if _KEYCHAIN_ACCOUNT.fullmatch(user) else 'claude-code-user'), service
 
 
+def _no_login(environ: Mapping[str, str]) -> str:
+    """What to say when the host has no credential. A login may be there all the same: it is
+    looked for under ``HOME``, which can be another folder than the user's own, unless
+    ``CLAUDE_CONFIG_DIR`` names its place. macOS finds the keychain by ``HOME`` even then."""
+    said = 'No Claude Code credential on the host'
+    ways = 'set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN'
+    elsewhere = sys.platform != 'darwin' and environ.get('CLAUDE_CONFIG_DIR')
+    home, own = Path.home(), _own_home()
+    if elsewhere or own is None or os.path.realpath(home) == os.path.realpath(own):
+        return f'{said}: {ways}, or log in with claude'
+    return (
+        f'{said}: HOME is {home}, and a login is looked for there, not in your home folder {own}. '
+        f'Run the command again with HOME={own} in front of it, or {ways}'
+    )
+
+
+def _own_home() -> str | None:
+    """The home folder that the system names for this user, or None where it names none."""
+    if os.name != 'posix':
+        return None
+    import pwd
+
+    try:
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:  # a container started with a user id of its own
+        return None
+
+
 def _stored_login(config: Path, environ: Mapping[str, str]) -> tuple[str, float | None]:
     """The access token of the login the host's ``claude`` keeps, and when it expires: in the
     login keychain on macOS (see :func:`_keychain_item`), else in ``.credentials.json`` in its
     config folder."""
-    missing = (
-        'No Claude Code credential on the host: set ANTHROPIC_API_KEY or '
-        'CLAUDE_CODE_OAUTH_TOKEN, or log in with claude'
-    )
     if sys.platform == 'darwin':
         account, service = _keychain_item(environ)
         found = subprocess.run(
@@ -106,14 +130,14 @@ def _stored_login(config: Path, environ: Mapping[str, str]) -> tuple[str, float 
         path = config / '.credentials.json'
         text = path.read_text(encoding='utf-8') if path.is_file() else ''
     if not text.strip():
-        raise ValueError(missing)
+        raise ValueError(_no_login(environ))
     try:
         login = json.loads(text)['claudeAiOauth']
         token, expires = login['accessToken'], login.get('expiresAt')
     except (ValueError, TypeError, KeyError):  # the message never quotes the file
         raise ValueError("The host's stored Claude Code login cannot be read") from None
     if not isinstance(token, str) or not token:
-        raise ValueError(missing)
+        raise ValueError(_no_login(environ))
     if not isinstance(expires, int | float):
         return token, None
     if expires / 1000 <= time.time():

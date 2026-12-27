@@ -39,6 +39,7 @@ def test_builder_requires_behavioral_episode_mutations(
     (gym / 'metadata.json').write_text(
         json.dumps(
             {
+                'name': 'sorter',
                 'type': 'multi-turn',
                 'allowed_actions': ['write_file', 'done'],
             }
@@ -100,7 +101,8 @@ def test_wrapped_ledger_rejects_a_verifier_that_only_checks_the_grand_total(
     controls = gym / 'controls' / 'must_zero'
     controls.mkdir(parents=True)
     (gym / 'metadata.json').write_text(
-        '{"type":"multi-turn","domain":"data-analysis","allowed_actions":["write_file","done"]}'
+        '{"name":"ledger","type":"multi-turn","domain":"data-analysis",'
+        '"allowed_actions":["write_file","done"]}'
     )
     (gym / 'task.md').write_text('Return the per-account ledger totals from totals.py:read_totals.')
     (gym / 'ledger.json').write_text('[["A",3],["B",11],["A",4]]')

@@ -342,14 +342,14 @@ def test_every_build_with_claude_code_asks_for_its_version(
 def test_a_terminal_build_says_how_long_what_runs_unasked_and_when_the_gate_starts() -> None:
     note = start_note('claude', '/code/repo', headless=False, limits='')
     assert note.splitlines() == [
-        'Claude Code opens now and writes the gym. Five builds with Claude Code took us 10 to '
-        '16 minutes.',
+        'Claude Code opens now and writes the gym. Sixteen builds with Claude Code took us 10 to '
+        '41 minutes, 15 of them under half an hour.',
         'First it asks for a color theme, whether to use your API key if you have set one, and '
         'whether you trust the folder. Choose Yes for the key and the folder: No is marked both '
         'times. Its security notes in between wait for Enter.',
-        "After that it runs commands without asking. They can read only the build's workspace, "
-        'your source and the programs they run on, write only in the workspace and reach no '
-        'network.',
+        'After that the top of its screen names the model, and it runs commands without asking. '
+        "They can read only the build's workspace, your source and the programs they run on, write "
+        'only in the workspace and reach no network.',
         'When it says that it is done, type /exit. The gym is checked after that, not before.',
         'Press Enter to start it. Ctrl-C stops the build; with --headless it needs nobody.',
     ]
@@ -360,6 +360,7 @@ def test_a_terminal_build_says_how_long_what_runs_unasked_and_when_the_gate_star
 def test_a_headless_build_says_how_long_and_where_to_watch() -> None:
     note = start_note('codex', '/code/repo', headless=True, limits='')
     assert note == (
-        'Codex writes the gym now, on its own. Five builds with Claude Code took us 10 to 16 '
-        'minutes. To watch it, run deepgym console in another terminal.'
+        'Codex writes the gym now, on its own, with its default model. Sixteen builds with Claude '
+        'Code took us 10 to 41 minutes, 15 of them under half an hour. To watch it, run deepgym '
+        'console in another terminal.'
     )

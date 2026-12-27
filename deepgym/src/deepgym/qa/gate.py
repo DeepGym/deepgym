@@ -32,6 +32,7 @@ from deepgym.qa.mutants import mutation_check
 from deepgym.qa.old_code import old_code_check
 from deepgym.qa.outage import QAClient
 from deepgym.qa.patch_mutants import patch_mutation_check
+from deepgym.qa.protocol import answer_protocol_check, protocol_check
 from deepgym.qa.report import DIFFICULTY_CHECK, SKIPPED, QACheck, QAReport
 from deepgym.qa.single_turn import single_turn_checks_with_results
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
@@ -53,6 +54,8 @@ class QAOptions(BaseModel):
     """Completions to sample for the difficulty probe."""
     mutants: bool = False
     """Add the mutation check (see :mod:`deepgym.qa.mutants`)."""
+    protocol: bool = False
+    """Add the check of what the verifier prints (see :mod:`deepgym.qa.protocol`)."""
 
 
 def reference_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
@@ -129,6 +132,8 @@ def _judge(
         if flags := desktop_requirement(env, dg.backend):
             return _skipped(label, f'computer-use env needs {flags} for its desktop')
         checks, results = _multi_turn_checks(env, dg, options)
+        if options.protocol:
+            checks.append(protocol_check(results))
         runs = 1 + options.reruns
         checks = _with_controls(checks, target, env, dg, options, results[:runs], results[runs])
         return QAReport.from_run(label, checks)
@@ -159,6 +164,8 @@ def _judge(
         return _skipped(label, 'benchmark-backed env scores through its own runner')
 
     checks, results = single_turn_checks_with_results(env, reference, dg, options.reruns)
+    if options.protocol:
+        checks.append(answer_protocol_check(env, checks, results))
     runs = 0 if reference is None else 1 + options.reruns
     # The heuristic attacks and the mutants are Python solutions. A runner for another
     # language (a Harbor task's bash) would reject them for the wrong reason, so both

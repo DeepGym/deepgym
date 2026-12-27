@@ -18,8 +18,16 @@
    those. If the source allows none of that, stop and ask for a new build with
    `--mode e2b`.
    Replace the example task, data, variants, controls
-   and metadata. Keep everything the gym needs inside `envs/NAME/`. Use
-   `task.md` for the request and list verifier support files in `metadata.json`.
+   and metadata. Keep everything the gym needs inside `envs/NAME/`.
+   Use `task.md` for the request. Keep the request's own words, and add what a case
+   checks and they leave out: an answer that does all that the task asks for must earn
+   full marks. In what you add, say what has to hold, never which line is wrong or why.
+   Finding that out is the task.
+   List verifier support files in `metadata.json`. In a function, script or repo-patch
+   gym, name the ones under `repo/` that the solver has to read as `prompt_files` too:
+   DeepGym adds their text to the task, so `task.md` needs no copy. In a multi-turn gym,
+   leave such a file out of `support_files`: then it lies in the solver's work folder.
+   The gate refuses a key that DeepGym does not know.
    The build takes one gym. To give one up, write the reason in the first line of
    `envs/NAME/SET_ASIDE.md` and leave its folder there. The build then checks the
    other gym.

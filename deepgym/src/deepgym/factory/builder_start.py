@@ -251,17 +251,21 @@ def _claude_sandbox() -> None:
 
 
 def start_note(agent: AgentName, source: str, headless: bool, limits: str) -> str:
-    """What the person should know before the CLI starts: how long that takes, what it asks and
-    does without asking, when the gate starts, and how to leave a build alone or watch one.
-    *limits* is what :func:`check_ready` returned."""
+    """What the person should know before the CLI starts: how long that takes, where the model is
+    named, what it asks and does without asking, when the gate starts, and how to leave a build
+    alone or watch one. *limits* is what :func:`check_ready` returned."""
     label = _LABELS[agent]
-    took = 'Five builds with Claude Code took us 10 to 16 minutes.'
+    took = (
+        'Sixteen builds with Claude Code took us 10 to 41 minutes, 15 of them under half an hour.'
+    )
     if limits:
         limits += ' For any other gym, stop here and use --mode docker, e2b or modal.\n'
     if headless:
+        # Claude Code names the model once it runs (see Session). No event of Codex does.
+        model = ', with its default model' if agent == 'codex' else ''
         return (
-            f'{limits}{label} writes the gym now, on its own. {took} To watch it, run deepgym '
-            'console in another terminal.'
+            f'{limits}{label} writes the gym now, on its own{model}. {took} To watch it, run '
+            'deepgym console in another terminal.'
         )
     host = urlsplit(source).hostname
     network = f'reach only {host}' if host else 'reach no network'
@@ -270,9 +274,9 @@ def start_note(agent: AgentName, source: str, headless: bool, limits: str) -> st
         'First it asks for a color theme, whether to use your API key if you have set one, and '
         'whether you trust the folder. Choose Yes for the key and the folder: No is marked both '
         'times. Its security notes in between wait for Enter.\n'
-        "After that it runs commands without asking. They can read only the build's workspace, "
-        'your source and the programs they run on, write only in the workspace and '
-        f'{network}.\n'
+        'After that the top of its screen names the model, and it runs commands without asking. '
+        "They can read only the build's workspace, your source and the programs they run on, write "
+        f'only in the workspace and {network}.\n'
         'When it says that it is done, type /exit. The gym is checked after that, not before.\n'
         'Press Enter to start it. Ctrl-C stops the build; with --headless it needs nobody.'
     )

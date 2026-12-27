@@ -36,6 +36,7 @@ class Session:
         self.last_words = ''
         """The agent's last message, redacted and :func:`printable`, once :meth:`store` has it:
         '' before, and if it wrote none."""
+        self._model = ''
 
     def line(self, line: str) -> None:
         """Append one stdout line's event to the build record as it arrives.
@@ -51,8 +52,21 @@ class Session:
         try:
             for event in redact_json(session_events(line), self._scrub):
                 self._log.event(event)
+                self._name_model(event)
         except Exception as exc:
             self._log.failed(exc)
+
+    def _name_model(self, event: JsonValue) -> None:
+        """Say once which model writes the gym, as Claude Code's first event names it."""
+        if self._model or not isinstance(event, dict) or event.get('subtype') != 'init':
+            return
+        if isinstance(model := event.get('model'), str) and model:
+            self._model = printable(model)
+            print(
+                f'Model: {self._model}, the default for your login or key. A build takes no model '
+                'from your settings.',
+                flush=True,
+            )
 
     def store(
         self,

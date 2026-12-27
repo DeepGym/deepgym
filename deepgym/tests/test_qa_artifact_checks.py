@@ -65,7 +65,7 @@ def _ledger(
     controls = gym / 'controls' / 'must_zero'
     controls.mkdir(parents=True)
     kinds = {action['action_type'] for action in reference} | {'write_file'}
-    metadata = {'type': 'multi-turn', 'domain': 'data-analysis', 'allowed_actions': sorted(kinds)}
+    metadata = {'name': 'ledger', 'type': 'multi-turn', 'allowed_actions': sorted(kinds)}
     (gym / 'task.md').write_text('Sum the ledger amounts by account in report.json.')
     (gym / 'metadata.json').write_text(json.dumps(metadata))
     (gym / 'ledger.json').write_text('[["A", 3], ["B", 11], ["A", 4]]')

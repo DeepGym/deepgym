@@ -38,6 +38,12 @@ _ALWAYS_NOTED = frozenset({CONTROLS_CHECK, DIFFICULTY_CHECK, MUTANTS_CHECK})
 
 CHECK_WORDS: dict[str, str] = {
     'load': 'the environment loads',
+    'files': 'the folder has every file that an environment of its type needs',
+    'metadata': 'metadata.json has only keys that DeepGym knows, each with a value that fits',
+    'verifier_source': 'verifier.py is Python that parses',
+    'protocol': (
+        "the verifier's output has the form that DeepGym reads, and each failed case says why"
+    ),
     SKIPPED: 'nothing: the gate cannot check this kind of environment',
     'reference_passes': 'the reference scores 1.0',
     'reference_execution': 'the verifier executed the reference implementation',

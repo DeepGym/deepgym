@@ -116,6 +116,18 @@ def test_an_undecided_gate_says_why_and_the_one_thing_to_do(
     assert lines == [f'Gate inconclusive: cents. {why}', following]
 
 
+def test_what_only_check_finds_is_checked_again_with_check() -> None:
+    """`deepgym qa` alone would pass the gym as it is."""
+    unknown = QACheck(name='metadata', status='fail', details='metadata.json: colour: Extra inputs')
+    verdict, following = ending(_gated('local', unknown)).splitlines()
+    assert verdict == (
+        'Gate failed: cents. This does not hold: metadata.json has only keys that DeepGym knows, '
+        'each with a value that fits (metadata, details above).'
+    )
+    check = 'deepgym check /work/ws-gym-1/envs/cents --mode local'
+    assert following == f'Next: correct the gym, then run {check} && {_QA} local'
+
+
 def test_a_multi_turn_gym_whose_solver_writes_code_is_sent_to_e2b(tmp_path: Path) -> None:
     """The same command would end undecided again. One that writes data needs no such mode."""
     undecided = QACheck(name='reference_passes', status='inconclusive', details='no user to run it')

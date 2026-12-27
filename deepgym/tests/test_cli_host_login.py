@@ -103,9 +103,48 @@ def test_a_credential_no_header_can_carry_is_refused_without_showing_it(
     assert token.split()[0] not in str(refused.value)
 
 
-def test_no_claude_credential_on_the_host_is_refused(tmp_path, linux) -> None:
-    with pytest.raises(ValueError, match='No Claude Code credential'):
-        claude_login(environ={}, home=tmp_path)
+_WAYS = 'set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN'
+_LOG_IN = f'{_WAYS}, or log in with claude'
+_ANOTHER_HOME = (
+    'HOME is {home}, and a login is looked for there, not in your home folder /home/someone. '
+    f'Run the command again with HOME=/home/someone in front of it, or {_WAYS}'
+)
+_CONFIG_DIR = {'CLAUDE_CONFIG_DIR': '/home/someone/.claude-work'}
+
+
+@pytest.mark.parametrize(
+    ('platform', 'environ', 'own', 'said'),
+    [
+        ('linux', {}, '{home}', _LOG_IN),
+        ('linux', {}, '{home}/link', _LOG_IN),  # The same folder.
+        ('linux', {}, None, _LOG_IN),  # The system knows no such user.
+        ('linux', {}, '/home/someone', _ANOTHER_HOME),
+        ('linux', _CONFIG_DIR, '/home/someone', _LOG_IN),  # The login is looked for in there.
+        ('darwin', _CONFIG_DIR, '/home/someone', _ANOTHER_HOME),  # HOME has the keychain.
+    ],
+    ids=['own-home', 'a-link-to-it', 'no-such-user', 'another-home', 'config-dir', 'keychain'],
+)
+def test_no_claude_credential_is_refused_with_the_ways_that_help(
+    platform: str, environ: dict, own: str | None, said: str, tmp_path, monkeypatch
+) -> None:
+    """With another HOME the person is logged in, and to log in again would not help."""
+    (tmp_path / 'link').symlink_to(tmp_path)
+    own = own and own.format(home=tmp_path)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setattr(cli_claude_login, '_own_home', lambda: own)
+    monkeypatch.setattr(cli_claude_login.sys, 'platform', platform)
+    no_item = subprocess.CompletedProcess(['security'], 44, stdout='')
+    monkeypatch.setattr(cli_claude_login.subprocess, 'run', lambda *_args, **_options: no_item)
+    with pytest.raises(ValueError) as refused:
+        claude_login(environ=environ, home=tmp_path)
+    expected = f'No Claude Code credential on the host: {said.format(home=tmp_path)}'
+    assert str(refused.value) == expected
+
+
+def test_a_user_id_that_the_system_does_not_know_has_no_home(monkeypatch) -> None:
+    """A container can be started with any."""
+    monkeypatch.setattr('pwd.getpwuid', {}.__getitem__)
+    assert cli_claude_login._own_home() is None
 
 
 # As Claude Code 2.1.337 names its keychain item: the SHA-256 of its config folder when one is

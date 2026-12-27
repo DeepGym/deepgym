@@ -18,6 +18,8 @@ from deepgym.registry import load_environment_dir
 
 _FIRST = {EVIDENCE_CHECK: 'add that, then run ', UNCHANGED_CHECK: 'change that, then run '}
 """What comes before the same command again, by the check that could not decide."""
+_CHECK_ONLY = frozenset({'files', 'metadata', 'verifier_source', 'protocol'})
+"""The checks of the gate that ``deepgym check`` makes too, and ``deepgym qa`` alone does not."""
 
 
 class NoGymError(ValueError):
@@ -54,6 +56,8 @@ def ending(record: BuildRecord) -> str:
     else:
         mode = record.mode if judge_stays_offline(record.mode) else 'docker'
     again = qa_command(gym, mode)
+    if stopped.name in _CHECK_ONLY:
+        again = f'{shlex.join(["deepgym", "check", gym, "--mode", mode])} && {again}'
     if report.status == 'fail':
         held = CHECK_WORDS.get(stopped.name, stopped.details)
         return (

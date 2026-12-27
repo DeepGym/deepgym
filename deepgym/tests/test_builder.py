@@ -115,7 +115,8 @@ def source(tmp_path: Path) -> Path:
     controls = folder / 'controls' / 'must_zero'
     controls.mkdir(parents=True)
     (folder / 'task.md').write_text('Implement pass_at_k for valid counts.')
-    (folder / 'metadata.json').write_text('{"type":"coding","support_files":["repo/estimator.py"]}')
+    metadata = {'name': 'pass_at_k', 'type': 'coding', 'support_files': ['repo/estimator.py']}
+    (folder / 'metadata.json').write_text(json.dumps(metadata))
     (folder / 'repo').mkdir()
     baseline = '# No estimator yet.\n'
     (folder / 'repo' / 'estimator.py').write_text(baseline)

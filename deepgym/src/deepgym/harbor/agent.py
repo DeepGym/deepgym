@@ -67,9 +67,15 @@ class AgentRun(NamedTuple):
 
 
 def agent_backend(
-    sandbox: Sandbox, task: HarborTask, conditions: HarborConditions, *, isolate_processes: bool
+    sandbox: Sandbox,
+    task: HarborTask,
+    conditions: HarborConditions,
+    *,
+    isolate_processes: bool,
+    packs: bool = False,
 ) -> SandboxBackend:
-    """Prepare the task's work directory and execution user for either agent path."""
+    """Prepare the task's work directory and execution user for either agent path. With *packs*,
+    what the agent runs needs tar and gzip itself."""
     has_manifest = task.artifacts is not None
     workdir = task.workdir or _image_workdir(sandbox, task.name, allow_tmp=has_manifest)
     backend = SandboxBackend(
@@ -80,6 +86,8 @@ def agent_backend(
         isolate_processes=isolate_processes,
         public_network=conditions.agent_network,
         vm_user=conditions.agent_user if conditions.process_context == 'vm' else None,
+        # A grader with this image unpacks the tests in it. For one of its own, Python packs here.
+        packs=packs or not task.has_own_grader,
     )
     try:
         backend.output_dir = make_folder(backend, task.name)
@@ -163,7 +171,11 @@ def run_agent(
     """
     opened = time.monotonic()
     backend = agent_backend(
-        sandbox, task, conditions, isolate_processes=isolate_processes or snapshots is not None
+        sandbox,
+        task,
+        conditions,
+        isolate_processes=isolate_processes or snapshots is not None,
+        packs=prepare_solution,
     )
     if not backend.vm_context and not backend._agent_namespace:
         conditions = conditions.model_copy(update={'process_context': 'sandbox'})

@@ -575,6 +575,12 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   Daytona run the tests online unless the verifier requests `no-network`.
 - On Apple container and Daytona the image needs python3 and util-linux to cut the agent
   off the network.
+- The grader's image needs `tar` and `gzip`, besides
+  [what every image needs](../sandboxes.md#per-environment-images). The agent works in that image
+  too, unless the grader has one of its own. Some small images lack them, such as
+  `amazonlinux:2023`, `rockylinux:9-minimal` and `opensuse/leap:15.6`. On Amazon Linux,
+  `RUN dnf install -y tar gzip util-linux shadow-utils` installs all that is missing. Without
+  them a run ends without a score and says so.
 - The agent owns its work directory (`[environment].workdir`, else the image's WORKDIR).
   With an explicit artifact list it can work in the shared `/tmp` and submit individual
   paths there, such as `/tmp/answer.json`. Shared `/tmp` keeps its original ownership.

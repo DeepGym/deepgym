@@ -83,7 +83,7 @@ def test_agent_runs_unprivileged_and_hands_over_only_its_work_directory() -> Non
     assert run.workspace == _WORKSPACE and run.workdir == '/app' and not run.timed_out
     script = _index(box, 'bash /opt/deepgym-harbor/agent.sh')
     assert box.commands[script].startswith(_AS_AGENT)
-    packed = _index(box, '-czf')
+    packed = _index(box, '-C /app -czf')
     assert packed > script
     assert box.commands[packed].startswith('/usr/bin/env -i ')
     assert _inner(box.commands[packed]).startswith(_AS_AGENT)
@@ -140,7 +140,7 @@ def test_after_the_script_starts_only_a_failure_that_is_ours_for_certain_is_mask
     }
 
     def exec_(command: str, **kwargs: object) -> object:
-        if '-czf' in command and archive in errors:
+        if '-C /app -czf' in command and archive in errors:
             raise errors[archive]
         return real_exec(command, **kwargs)
 
@@ -190,9 +190,9 @@ def test_an_agent_that_breaks_its_archive_or_sandbox_scores_zero(breaks: str) ->
         if 'agent.sh' in command and breaks == 'the_provider_lifetime':
             time.sleep(0.3)  # the script stalls until the provider retires the sandbox
             raise SandboxExpiredError('the sandbox reached its provider lifetime')
-        if '-czf' in command and breaks == 'packing_time':
+        if '-C /app -czf' in command and breaks == 'packing_time':
             raise SandboxTimeoutError('command exceeded 600s')
-        if '-czf' in command:
+        if '-C /app -czf' in command:
             return real_exec(command, **kwargs)._replace(exit_code=1)
         return real_exec(command, **kwargs)
 

@@ -535,6 +535,14 @@ _HARDEN_DIR = (
 # useradd warns of an image without /usr/sbin/nologin, such as Alpine's.
 _SETUP_SAID = re.compile(r'^((?:\d+ ){4}[01](?: \S+){5})\n(/.*)$', re.MULTILINE)
 
+# Some small images lack tar or gzip, and no agent may get a 0 for that, so setup packs the staging
+# directory, which is empty then.
+_CAN_PACK = (
+    f'why=$(tar -C {_STAGING_DIR} -czf /dev/null . 2>&1) || '
+    '{ echo "the image cannot pack files, as a Harbor task needs it to. '
+    'Install tar and gzip in it: $why"; exit 1; }\n'
+)
+
 # Run in the sandbox at setup to prove only root can change what TRUSTED_PATH finds.
 _SEALED_PATH_CHECK = Path(sealed_path.__file__).read_text(encoding='utf-8')
 
@@ -619,6 +627,8 @@ class SandboxBackend:
     one loopback-only network namespace, so servers started during setup stay reachable
     across steps while the internet and the host are not.
 
+    With *packs*, setup also requires tar and gzip, with which Harbor's files are handed over.
+
     The agent owns the work directory, *workdir* (``/tmp/deepgym`` unless given), and
     everything already in it. Every command root runs here resolves binaries through
     :data:`~deepgym.sandboxes.TRUSTED_PATH` with an empty environment (:func:`trusted`), or
@@ -644,6 +654,7 @@ class SandboxBackend:
         public_network: bool = False,
         vm_user: str | None = None,
         reserved: Sequence[str] = (),
+        packs: bool = False,
     ) -> None:
         self._sandbox = sandbox
         self.from_snapshot = False
@@ -675,6 +686,7 @@ class SandboxBackend:
                     f'chmod 755 {_AGENT_HOME}\n'
                     f'{_ADD_USER} {_VERIFIER_USER}\n'
                     f'harden {_STAGING_DIR} 700\n'
+                    f'{_CAN_PACK if packs else ""}'
                     f'harden {_VERIFIER_DIR} 750\n'
                     f'chgrp {_VERIFIER_USER} {_VERIFIER_DIR}\n'
                     'solver=0; solver_uid=-; solver_gid=-\n'

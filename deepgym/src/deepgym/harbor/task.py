@@ -370,11 +370,7 @@ class HarborTask(BaseModel):
         """Resolve the transfer roots. A different grader gets an overlay at the original path."""
         if self.artifacts is not None:
             return tuple((a.resolved_source(workdir), a.exclude) for a in self.artifacts)
-        if (
-            self.verifier_docker_image
-            or self.verifier_dockerfile
-            or (self.verifier_workdir and self.verifier_workdir != workdir)
-        ):
+        if self.has_own_grader or (self.verifier_workdir and self.verifier_workdir != workdir):
             return ((check_workdir(workdir, HARNESS_PATHS), ()),)
         return None
 
@@ -392,6 +388,11 @@ class HarborTask(BaseModel):
             ValueError: If ``environment/`` is a link, or a link inside it leads outside it.
         """
         return _build_context(self.path)
+
+    @property
+    def has_own_grader(self) -> bool:
+        """Whether the grader has an image of its own, and not the agent's."""
+        return bool(self.verifier_docker_image or self.verifier_dockerfile)
 
     @property
     def verifier_dockerfile(self) -> Path | None:

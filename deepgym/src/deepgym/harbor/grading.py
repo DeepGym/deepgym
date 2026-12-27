@@ -159,9 +159,10 @@ def grade(
             own_workdir=artifacts is None,
             public_network=task.verifier_network == 'public',
             reserved=HARNESS_PATHS,
+            packs=True,
         )
     try:
-        dedicated = bool(task.verifier_docker_image or task.verifier_dockerfile)
+        dedicated = task.has_own_grader
         submitted = (backend.output_dir, *(source for source, _ in artifacts or ()))
         env = _prepare_grader(sandbox, backend, task, dedicated, workdir, *submitted)
         offline = task.verifier_network == 'no-network'

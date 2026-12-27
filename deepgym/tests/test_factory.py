@@ -973,7 +973,7 @@ def test_permissions_and_directories_are_part_of_the_approval(tmp_path: Path) ->
     path = scaffold('env', 'function', tmp_path)
     approve(path, _passing_report(), 'Jane', content_hashes(path), [])
 
-    (path / 'variants.py').chmod(0o600)  # a build copies modes: another user can't read it
+    (path / 'variants.py').chmod(0o755)  # a build copies that: a script starts by its name
     (path / 'data').mkdir()  # a build copies an empty directory too
 
     check = approval_check(path)

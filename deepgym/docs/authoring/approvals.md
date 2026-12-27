@@ -54,7 +54,11 @@ multi-turn or computer-use session leaves it out of the files the agent starts w
 ## Checking an approved folder
 
 `deepgym check` fails when the files no longer match the approval, Harbor task folders
-included.
+included. It compares the names of all files and folders, the content of each file, and whether
+it can be executed. Two differences are no reason to fail, as git does not keep them: who may read
+or write a file, and an empty folder that is gone. The check only names what other users could not
+read when it was approved, and can read here. If your image copies such a file, set its rights in
+the Dockerfile.
 
 An approval is tied to the QA rules version, not to the deepgym version. When the rules
 change, older approvals stop counting, even if the file hashes still match: `deepgym check`

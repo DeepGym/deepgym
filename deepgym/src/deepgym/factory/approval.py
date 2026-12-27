@@ -28,6 +28,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from deepgym import __version__
+from deepgym.case_text import some
 from deepgym.exceptions import DeepGymError
 from deepgym.file_writing import write_atomically
 from deepgym.json_reading import read_json
@@ -239,6 +240,26 @@ def content_hashes(env_dir: Path) -> dict[str, str]:
     return hashes
 
 
+_WITH_BITS = re.compile(r'(directory|[0-9a-f]{64}) ([0-7]+)')
+"""What :func:`content_hashes` gives for a directory or a file, with its permission bits."""
+
+
+def _anywhere(entry: str) -> str:
+    """*entry*, one of :func:`content_hashes`, as it is on every machine. Who may read or write a
+    file, or enter a directory, depends on the umask of whoever cloned the folder. Whether a file
+    can be executed does not, and it changes what a script does."""
+    if not (found := _WITH_BITS.fullmatch(entry)):
+        return entry
+    what, bits = found[1], int(found[2], 8)
+    return what if what == 'directory' else f'{what} {bits & 0o7000:o} {bool(bits & 0o111)}'
+
+
+def _closed(hashes: dict[str, str]) -> set[str]:
+    """What of :func:`content_hashes` other users may not read."""
+    found = ((name, _WITH_BITS.fullmatch(entry)) for name, entry in hashes.items())
+    return {name for name, bits in found if bits and not int(bits[2], 8) & 0o004}
+
+
 @contextlib.contextmanager
 def snapshot(env_dir: Path) -> Iterator[Path]:
     """Yield a private copy of *env_dir* (same folder name) for QA to run on.
@@ -376,11 +397,16 @@ def _check_approval(env_dir: Path, approval: Approval) -> QACheck:
     rerun = f'delete {APPROVAL_FILE}, then run {_approve_command(env_dir)}'
     if problem := _rules_problem(approval.report.rules_version, rerun):
         return QACheck(name='approval', status='fail', details=f'{APPROVAL_FILE}: {problem}')
-    now, then = content_hashes(env_dir), approval.hashes
+    files = content_hashes(env_dir)
+    now, then = (
+        {name: _anywhere(entry) for name, entry in hashes.items()}
+        for hashes in (files, approval.hashes)
+    )
     changes = {
         'changed': sorted(name for name in then.keys() & now.keys() if then[name] != now[name]),
         'added': sorted(now.keys() - then.keys()),
-        'removed': sorted(then.keys() - now.keys()),
+        # Not a folder: its files are named, and a clone has none that was empty.
+        'removed': sorted(name for name in then.keys() - now.keys() if then[name] != 'directory'),
     }
     if any(changes.values()):
         listed = '; '.join(f'{kind}: {", ".join(rels)}' for kind, rels in changes.items() if rels)
@@ -398,4 +424,9 @@ def _check_approval(env_dir: Path, approval: Approval) -> QACheck:
     )
     if approval.report.not_run:
         details += f'; checks that did not run: {", ".join(approval.report.not_run)}'
+    if opened := sorted(_closed(approval.hashes) & (files.keys() - _closed(files))):
+        details += (
+            f'; other users could not read these then, and can here: {some(opened)}. If your '
+            'image copies them, set their rights in the Dockerfile'
+        )
     return QACheck(name='approval', status='pass', details=details)

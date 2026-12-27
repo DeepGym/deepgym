@@ -98,12 +98,13 @@ The builder also runs independently applicable partial reference hunks as
 within it are tested when they produce a partial fix. Partial fixes may earn
 partial credit and must score below full marks.
 
-For a matching scaffold interface, the builder gets its standard wrong answers
-from the installed package and runs them as `must_zero` controls. For example,
-it still tries `return len(amount)` on the stock repo-patch task if the
-workspace's copy has been replaced. The author must supply a qualifying shortcut
-of their own or retain the matching scaffold control. A package-generated fallback
-alone cannot satisfy that requirement.
+In a build, `deepgym new` leaves out the example's own code and controls, such as
+`repo/amounts.py` of a repo-patch gym. A headless Claude Code can delete no file, so they
+would stay in the finished gym. The author must supply a qualifying shortcut of their own.
+For a gym with the example's interface, the builder also gets its standard wrong answers
+from the installed package and runs them as `must_zero` controls. For example, it tries
+`return len(amount)` on the stock repo-patch task. A package-generated answer alone cannot
+satisfy the requirement of a shortcut.
 The answer of a function or script gym is the fixed code alone, so nothing in it shows what
 the code did before. If the source is a Git repository, the agent has to ship the old version
 as `controls/must_fail/before_fix.py`, or only a comment that says why there is none, as for a

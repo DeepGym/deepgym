@@ -12,6 +12,9 @@ KINDS: tuple[Kind, ...] = get_args(Kind)
 
 _TEMPLATES = Path(__file__).with_name('templates')
 _NAME = re.compile(r'[a-z][a-z0-9_]*')
+_EXAMPLES_OWN = frozenset({'amounts.py', 'controls', 'repo'})
+"""The entries of a scaffold that hold the example's code to fix and its controls. No other gym has
+a use for them, whatever is written into them: they are named after the example."""
 
 
 def render_templates(name: str, kind: Kind) -> dict[Path, str]:
@@ -27,7 +30,7 @@ def render_templates(name: str, kind: Kind) -> dict[Path, str]:
     }
 
 
-def scaffold(name: str, kind: Kind, parent: Path) -> Path:
+def scaffold(name: str, kind: Kind, parent: Path, *, example: bool = True) -> Path:
     """Create the environment folder ``parent / name`` for *kind* and return it.
 
     Every ``*.tmpl`` file under templates/common/ and templates/<kind>/ is rendered
@@ -41,6 +44,8 @@ def scaffold(name: str, kind: Kind, parent: Path) -> Path:
             repo-patch (a diff applied to fixture files) or multi-turn (an agent
             episode with a final verifier).
         parent: Directory to create the folder in.
+        example: Whether to write the example's own code and controls too, with which the
+            folder passes every check.
 
     Returns:
         The new folder.
@@ -58,6 +63,8 @@ def scaffold(name: str, kind: Kind, parent: Path) -> Path:
     except FileExistsError as exc:
         raise ValueError(f'{target} already exists') from exc
     for rel, text in rendered.items():
+        if rel.parts[0] in _EXAMPLES_OWN and not example:
+            continue
         (target / rel).parent.mkdir(parents=True, exist_ok=True)
         (target / rel).write_text(text, encoding='utf-8')
     return target

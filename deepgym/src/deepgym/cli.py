@@ -877,10 +877,18 @@ def _cmd_new(args: argparse.Namespace) -> None:
     from deepgym.factory.approval import folder_argument
     from deepgym.factory.scaffold import scaffold
 
-    path = scaffold(args.name, args.kind, Path(args.dir))
+    # A headless agent could not delete what its gym has no use for.
+    in_a_build = bool(os.environ.get('DEEPGYM_BUILD_CHANNEL'))
+    path = scaffold(args.name, args.kind, Path(args.dir), example=not in_a_build)
     print(f'Created {path} from the to_cents example (--kind {args.kind}):')
     for file in sorted(p.relative_to(path).as_posix() for p in path.rglob('*') if p.is_file()):
         print(f'  {file}')
+    if in_a_build:
+        print(
+            "\nThe example's own code and controls are left out. Rewrite each file for your task, "
+            f'and add the code and the controls/ that it needs.\n{_IN_A_BUILD}'
+        )
+        return
     print(
         '\nIt is a working example. Rewrite task.md, the reference, expected() in '
         f'verifier.py, variants.py and any controls/ for your task, then run:\n'

@@ -886,8 +886,13 @@ def read_support_files(env_dir: Path, paths: list[str]) -> dict[str, str]:
     files: dict[str, str] = {}
     for place, rel in support_file_paths(env_dir, paths):
         path = (env_dir / rel).resolve()
-        if not path.is_relative_to(root) or not path.is_file():
+        if not path.is_relative_to(root):
             raise ValueError(f'support file {rel!r} for {env_dir.name} is not a file under {root}')
+        if not path.is_file():
+            raise ValueError(
+                f'support file {rel!r} for {env_dir.name} is missing: add it, or take it out of '
+                'support_files in metadata.json'
+            )
         if place in files:
             raise ValueError(
                 f'two support files for {env_dir.name} are named {place!r}; list their folder '

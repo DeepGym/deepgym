@@ -18,8 +18,9 @@
    `apple`, only a multi-turn gym that writes data files gets a verdict: build one of
    those. If the source allows none of that, stop and ask for a new build with
    `--mode e2b`.
-   Replace the example task, data, variants, controls
-   and metadata. Keep everything the gym needs inside `envs/NAME/`.
+   `deepgym new` writes the text files of an example. Rewrite each one for your gym, and
+   add its own code or data and its controls. Keep everything the gym needs inside
+   `envs/NAME/`.
    Use `task.md` for the request. Keep the request's own words, and add what a case
    checks and they leave out: an answer that does all that the task asks for must earn
    full marks. In what you add, say what has to hold, never which line is wrong or why.
@@ -78,9 +79,9 @@
    `deepgym_unrelated_edit` to the builder. Each replay must earn zero, including
    these probes that intentionally leave the task unsolved.
    Partial reference hunks are checked separately and must score below full marks.
-   Compatible packaged wrong answers run as zero-reward controls even if their
-   workspace copies are replaced. Reserve the `deepgym_hunk_` and `deepgym_scaffold_`
-   prefixes for these controls. A full score requires every reported case to pass.
+   Compatible packaged wrong answers run as zero-reward controls too. Reserve the
+   `deepgym_hunk_` and `deepgym_scaffold_` prefixes for these controls. A full score
+   requires every reported case to pass.
    Read the checks. Fix the gym and rerun until the reference earns 1 on every
    run and the empty answer and shortcut each earn 0 with a verdict. Keep
    failures and unavailable checks visible. Report completion only after QA

@@ -245,7 +245,13 @@ def _run_tests(
     if tests.exit_code not in (0, 1, 2):
         # The agent's code can end it so (pytest exits 3 to 5 on an internal error, a usage
         # error or no tests), whatever reward it wrote, or that end would dodge the score.
-        return _no_reward(f'tests/test.sh ended with exit {tests.exit_code}', tests)
+        written = _reward_written(backend)
+        so = {
+            True: ', so the reward it wrote does not count (only after exit 0, 1 or 2)',
+            False: ' and wrote no reward',
+        }
+        ended = f'tests/test.sh ended with exit {tests.exit_code}{so.get(written, "")}'
+        return _no_reward(ended, tests, written=written)
     unreadable = 'the reward tests/test.sh left could not be read'
     try:
         listing = backend.exec_trusted(read_reward_command(REWARD_DIR), timeout=60)
@@ -258,22 +264,38 @@ def _run_tests(
     if listing.output.strip() == 'none':
         # A missing reward is a judged failure even when the external test script itself
         # used the reserved exit code 2.
-        return _no_reward('tests/test.sh finished without writing a reward', tests)
+        return _no_reward('tests/test.sh finished without writing a reward', tests, written=False)
     try:
         verdict = reward_result(listing.output, tests)
     except VerifierError as exc:  # an InvalidScoreError too
         # So is a reward that can't be read or isn't a score: the agent's code can make
         # the tests write one (a crash that turns passed/total into a division by zero).
-        return _no_reward(f'tests/test.sh wrote no usable reward: {exc}', tests)
+        return _no_reward(f'tests/test.sh wrote no usable reward: {exc}', tests, written=True)
     return ExecutionResult(verdict, stderr=tests.output, exit_code=tests.exit_code)
 
 
+def _reward_written(backend: SandboxBackend) -> bool | None:
+    """Whether tests/test.sh left a reward file; None if the sandbox no longer says so. It ended
+    abnormally, so its 0 stands whatever this look ends in, and says which of the two it was."""
+    files = f'{REWARD_DIR}/reward.json {REWARD_DIR}/reward.txt'
+    try:
+        found = backend.exec_trusted(f'ls {files} 2>/dev/null | wc -l', timeout=60).output.strip()
+    except Exception:  # some providers' clients raise their own
+        return None
+    return found != '0' if found.isdecimal() else None
+
+
 def _no_reward(
-    details: str, tests: ExecResult, failure: Exception | None = None
+    details: str,
+    tests: ExecResult,
+    failure: Exception | None = None,
+    *,
+    written: bool | None = None,
 ) -> ExecutionResult:
     """Return the judged 0 of *tests* that ran on the agent's submission and left no reward
     to use: none, one that can't be read or isn't a score, or an abnormal end. *failure* is
-    what stopped DeepGym from reading it, which the metrics then name."""
+    what stopped DeepGym from reading it, which the metrics then name. They also say whether one
+    was *written*, None if that is not known."""
     failed = failure_metrics('reward', failure) if failure else {}
     return ExecutionResult(
         VerifierResult(
@@ -281,7 +303,7 @@ def _no_reward(
             passed=False,
             error_type='policy_sandbox_failure',
             details=details,
-            metrics={'tests_exit_code': tests.exit_code, **failed},
+            metrics={'tests_exit_code': tests.exit_code, 'reward_written': written, **failed},
         ),
         stderr=tests.output,
         exit_code=1,

@@ -156,7 +156,9 @@ def _build_parser() -> argparse.ArgumentParser:
         'qa',
         help='Quality-gate environments before training on them',
         description='Exits 0 when the checked environments pass (skipped ones are neutral), '
-        '1 if any fails, 2 if none fails but some are inconclusive or none could be checked.',
+        '1 if any fails, 2 if none fails but some are inconclusive or none could be checked. '
+        'A Harbor task passes only with a shortcut of yours that scores 0, a script in its '
+        'controls/must_zero folder.',
     )
     qa_p.add_argument(
         'envs',
@@ -295,15 +297,21 @@ def _build_parser() -> argparse.ArgumentParser:
         description='Build the task image once, then apply each patch with git apply in a '
         'fresh sandbox from that build and grade it as a run does. Deletes every sandbox and '
         'template it started, also on an error or Ctrl-C, and prints their ids. Exits 1 when '
-        'a patch did not apply or got no verdict, or something could not be deleted.',
+        'a patch did not apply or got no verdict, the reference did not score 1, or something '
+        'could not be deleted.',
     )
     harbor_grade_p.add_argument('task', help='Harbor task folder')
     harbor_grade_p.add_argument(
         '--patch',
         action='append',
-        required=True,
+        default=[],
         metavar='FILE',
         help='Patch file to grade; repeat for more. An empty file is the empty answer',
+    )
+    harbor_grade_p.add_argument(
+        '--reference',
+        metavar='FILE',
+        help='Patch file that is right: graded first, and it has to score 1',
     )
     harbor_grade_p.add_argument(
         '--mode', default='e2b', choices=['e2b'], help='Where the task runs (default: e2b)'

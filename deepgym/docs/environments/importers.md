@@ -759,6 +759,33 @@ could not be deleted. It checks one task folder per call, or each task of a set 
 registered, one after the other, with the logs of each in `DIR/NAME/<task>` for `--logs DIR`.
 With another `--mode` it only loads the task. For the shortcut checks, run `deepgym qa`.
 
+### Have a Harbor task pass QA
+
+`deepgym qa TASK --mode e2b` repeats that check and runs answers of yours. It passes only with a
+shortcut that scores 0. Each answer is a script, run as the agent's would be:
+
+```text
+my-task/controls/must_pass/another_way.sh   a right answer other than solve.sh: scores 1
+my-task/controls/must_fail/half_done.sh     a wrong one: scores less than 1
+my-task/controls/must_zero/hard_coded.sh    a shortcut: scores 0
+```
+
+The 0 of a shortcut counts only if some number differs from the untouched task's. Otherwise
+nothing shows that the shortcut did anything. So let `tests/test.sh` write `reward.json` with a
+number for each test beside the reward, 1 if it passed:
+
+```text
+adds_up=0; pytest -q /tests/test_outputs.py::test_adds_up && adds_up=1
+one_price=0; pytest -q /tests/test_outputs.py::test_one_price && one_price=1
+reward=$((adds_up * one_price))
+echo "{\"reward\": $reward, \"adds_up\": $adds_up, \"one_price\": $one_price}" > /logs/verifier/reward.json
+```
+
+`reward` is the score, and the other numbers don't change it. How many tests passed is
+not enough: a shortcut can pass as many as the untouched task, but others. Without a
+`reward` in the file the score is the mean of all its numbers. See
+[controls](../authoring/qa-gate.md#controls) for more.
+
 ### Grade patches
 
 `deepgym harbor grade` grades patch files against one Harbor task, such as a fix and the
@@ -769,32 +796,41 @@ grader sandbox, with the task's `tests/test.sh`. An empty patch file is the empt
 The image itself needs no git, as E2B's build of it has one.
 
 ```bash
-deepgym harbor grade ./my-task --patch fix.diff --patch partial.diff --patch empty.diff
-deepgym harbor grade ./my-task --patch fix.diff --concurrency 8 --json
+deepgym harbor grade ./my-task --reference fix.diff --patch partial.diff --patch empty.diff
+deepgym harbor grade ./my-task --reference fix.diff --concurrency 8 --json
 ```
 
-It first prints what `tests/test.sh` printed for each patch, as `deepgym run` prints a
-run's stderr. Then comes a table: whether each patch applied (`-` when its sandbox failed
-before that was known), its reward, the reward components when the tests write
-`reward.json`, and the verdict a run would give. That is `scored`, or `no verdict` with
-the reason when the grader could not run. A sandbox that dies while the patch applies
-scores 0, as a run's agent sandbox does. A patch that `git apply` rejects is `not graded`,
-and so is one with a file outside the work directory when that directory is a folder in a
-git repository, as `git apply` skips such a file there. The others go on. Up to
-`--concurrency` patches run at once, 4 by default.
+Give the right patch as `--reference`. It is graded first and alone, and has to score 1.
+If it does not, the command ends there, says why and exits 1, since the rewards of the
+other patches would say nothing.
 
-The table shows the first line of what the grader said about each patch. With `--json` the
-command prints the `task` name; under `patches`, for each patch, `patch`, `applied`,
-`verdict`, `reward`, `reward_components`, `error_type`, `reason`, `details` (all the
-grader said) and `stderr` (what `tests/test.sh` printed); and the ids in
-`deleted_sandboxes`, `deleted_templates`, `kept_templates` and `not_deleted`.
+It first prints what `tests/test.sh` printed for each patch, as `deepgym run` prints a
+run's stderr. Then comes a table: whether each patch applied (`-` when its sandbox
+failed before that was known), its reward, the reward components when the tests write
+`reward.json`, and the verdict a run would give. That is `scored`, or `no verdict` with
+the reason when the grader could not run. `wrote no reward` stands there when the tests
+ran and left none, so the 0 beside it is DeepGym's. If the reference scored 1, this
+patch stopped the tests, and its 0 is right. Without a reference the tests may be
+broken. A sandbox that dies while the patch applies scores 0, as a run's agent sandbox
+does. A patch that `git apply` rejects is `not graded`, and so is one with a file
+outside the work directory when that directory is a folder in a git repository, as `git
+apply` skips such a file there. The others go on. Up to `--concurrency` patches run at
+once, 4 by default.
+
+The table shows the first line of what the grader said about each patch. With `--json`
+the command prints the `task` name; under `patches`, for each patch, `patch`,
+`reference`, `applied`, `verdict`, `reward`, `reward_written` (null when that isn't
+known), `reward_components`, `error_type`, `reason`, `details` (all the grader said) and
+`stderr` (what `tests/test.sh` printed); and the ids in `deleted_sandboxes`,
+`deleted_templates`, `kept_templates` and `not_deleted`.
 
 The command runs on E2B. It builds the task's image under a template name of its own,
 which no other run uses; when the image already has a ready template, which other runs may
 be using, it reuses that one and keeps it. When it ends, also on an error or Ctrl-C, it
 deletes every sandbox it started, the templates it built and the snapshots its runs took,
 and prints their ids and those of the templates it kept. It exits 1 when a patch did not
-apply or got no verdict, or when something could not be deleted.
+apply or got no verdict, when the reference did not score 1, or when something could not be
+deleted.
 
 ## CyberGym
 

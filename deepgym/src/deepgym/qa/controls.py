@@ -394,10 +394,23 @@ def _shortcut_result(
     elif unsteady := unsettled(starting):
         reason = unsteady
     elif graded_difference(starting, result) is not True:
-        reason = 'no graded outcome differs from the starting state'
+        reason = f'no graded outcome differs from the starting state{_more_numbers(result)}'
     else:
         return check
     return QACheck(name=name, status='inconclusive', details=f'no shortcut check: {reason}')
+
+
+def _more_numbers(result: RunResult) -> str:
+    """What to do where the tests of a Harbor task give the reward alone, or none of their numbers
+    tells a shortcut's 0 from the untouched task's. Empty for any other verifier."""
+    if 'process_context' not in (result.metrics or {}):
+        return ''
+    if len(result.reward_components or {}) > 1:
+        return ' (if tests/test.sh counts the tests that passed, let it write a number for each)'
+    return (
+        ' (tests/test.sh gives the reward alone, and both are 0; let it write reward.json with a '
+        'number for each test too, 1 if it passed)'
+    )
 
 
 def _zero_reward_replay(

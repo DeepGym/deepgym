@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict
 
 from deepgym.glossary import no_verdict_reason
-from deepgym.models import RunResult
+from deepgym.models import SCORE_TOLERANCE, RunResult
 from deepgym.sandbox import error_result
 
 if TYPE_CHECKING:
@@ -31,6 +31,7 @@ _NOT_FOUND = 127
 # when that is below the top of a git repository, which git apply skips with exit 0. Git
 # apply itself exits 0, 1 or 128.
 _SKIPPED = 3
+_AFTER_REFERENCE = 'the reference did not score 1'
 
 
 class PatchGrade(BaseModel):
@@ -41,15 +42,23 @@ class PatchGrade(BaseModel):
     patch: str
     """The patch file, as named on the command line."""
 
+    reference: bool = False
+    """Whether it is the right answer, given with ``--reference``."""
+
     applied: bool | None
     """Whether ``git apply`` applied it; None when its sandbox failed before that was known."""
 
     verdict: Literal['scored', 'no verdict', 'not graded']
     """``scored`` when a run would count the reward, ``no verdict`` when it would not (see
-    ``RunResult.has_verdict``), ``not graded`` when the patch did not apply."""
+    ``RunResult.has_verdict``), ``not graded`` when the patch did not apply, or when the reference
+    did not score 1 before it."""
 
     reward: float | None
     """The reward when scored, else None."""
+
+    reward_written: bool | None
+    """Whether tests/test.sh wrote a reward file. If not, the reward is DeepGym's 0 for that: the
+    patch stopped the tests, or they are broken. None when that is not known, or no test ran."""
 
     reward_components: dict[str, float] | None
     """The run's reward components, one per number in the reward.json tests/test.sh wrote."""
@@ -66,6 +75,10 @@ class PatchGrade(BaseModel):
     stderr: str
     """The run's ``stderr``, for a graded patch what tests/test.sh printed; empty when not
     graded."""
+
+    @property
+    def full_marks(self) -> bool:
+        return (self.reward or 0) >= 1 - SCORE_TOLERANCE
 
 
 def apply_script(diff: bytes) -> str:
@@ -84,9 +97,16 @@ def apply_script(diff: bytes) -> str:
 
 
 def grade_patches(
-    env: HarborEnvironment, diffs: list[tuple[str, bytes]], gym: GradeGym, concurrency: int
+    env: HarborEnvironment,
+    diffs: list[tuple[str, bytes]],
+    gym: GradeGym,
+    concurrency: int,
+    reference: tuple[str, bytes] | None = None,
 ) -> list[PatchGrade]:
     """Build *env*'s images once, then grade each named diff, up to *concurrency* at a time.
+
+    The *reference* is graded before them, alone. If it does not score 1, the tests or that patch
+    is broken and other rewards would say nothing, so no other diff is graded.
 
     On any exception, Ctrl-C included, *gym* is stopped and the running grades are waited
     for before it propagates; :meth:`GradeGym.clean_up` deletes what they started.
@@ -96,9 +116,15 @@ def grade_patches(
     """
     phases = gym.build(env)
     pool = ThreadPoolExecutor(max_workers=concurrency)
+    grades: list[PatchGrade] = []
     try:
+        if reference is not None:
+            right = pool.submit(_grade_patch, gym, phases, *reference).result()
+            grades.append(right.model_copy(update={'reference': True}))
+            if not right.full_marks:
+                return grades + [_not_graded(patch, None, _AFTER_REFERENCE) for patch, _ in diffs]
         futures = [pool.submit(_grade_patch, gym, phases, patch, diff) for patch, diff in diffs]
-        return [future.result() for future in futures]
+        return grades + [future.result() for future in futures]
     except BaseException:
         gym.stop()
         raise
@@ -125,11 +151,14 @@ def _grade_patch(gym: GradeGym, phases: Phases, patch: str, diff: bytes) -> Patc
 
 def _graded(patch: str, applied: bool | None, result: RunResult) -> PatchGrade:
     scored = result.has_verdict
+    metrics = result.metrics or {}
+    ran = 'tests_exit_code' in metrics and 'failure_kind' not in metrics
     return PatchGrade(
         patch=patch,
         applied=applied,
         verdict='scored' if scored else 'no verdict',
         reward=result.score if scored else None,
+        reward_written=metrics.get('reward_written', True) if ran else None,
         reward_components=result.reward_components,
         error_type=result.error_type,
         reason=None if scored else no_verdict_reason(result.error_type),
@@ -147,11 +176,16 @@ def _not_applied(patch: str, exit_code: int | None) -> PatchGrade:
         reason = 'git apply skipped a file outside the work directory, a folder in a git repository'
     else:
         reason = f'git apply exited {exit_code}'
+    return _not_graded(patch, False, reason)
+
+
+def _not_graded(patch: str, applied: bool | None, reason: str) -> PatchGrade:
     return PatchGrade(
         patch=patch,
-        applied=False,
+        applied=applied,
         verdict='not graded',
         reward=None,
+        reward_written=None,
         reward_components=None,
         error_type=None,
         reason=reason,

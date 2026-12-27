@@ -174,6 +174,7 @@ def test_the_other_right_answers_decide(others: dict[str, str], old: str, meanin
         ({'controls/open/x.diff': '3'}, 'So this input does not show what is wrong with the an'),
         ({'a': '1', 'b': '3'}, 'and another right answer does not. Look at the fix: it may br'),
         ({'a': '3', 'b': '3'}, 'and another right answer does not. Look at the fix: it may br'),
+        ({'a': 'never the same'}, 'So this input does not show what is wrong with the answer.\n'),
     ],
 )
 def test_an_answer_that_does_what_the_fix_does_can_show_a_fault_of_the_fix(
@@ -181,7 +182,10 @@ def test_an_answer_that_does_what_the_fix_does_can_show_a_fault_of_the_fix(
 ) -> None:
     """As the fix itself does, given as a wrong answer."""
     texts = {OLD: '3', FIX: '1', ANSWER: '1', **others}
-    printed = {name: Printed(text=text, ended=True, steady=True) for name, text in texts.items()}
+    printed = {
+        name: Printed(text=text, ended=True, steady=text != 'never the same')
+        for name, text in texts.items()
+    }
 
     text = questions('halves', [Question(title='x', path=Path('x'), shown=Shown(printed=printed))])
 

@@ -136,7 +136,7 @@ def test_a_claude_code_build_on_linux_names_no_link_that_a_folder_shows(
     (venv / 'bin').mkdir(parents=True)
     link = venv / 'bin' / 'python'
     link.symlink_to('/usr/bin/env')
-    monkeypatch.setattr('deepgym.factory.builder.readable_paths', lambda *_: (venv, link))
+    monkeypatch.setattr('deepgym.factory.builder_steps.readable_paths', lambda *_: (venv, link))
     (tmp_path / 'source.py').touch()
     argv = _launch('claude', str(tmp_path / 'source.py'), tmp_path, monkeypatch, headless=True)
     allowed = claude_reads(argv)['allowRead']

@@ -110,13 +110,15 @@ class BuildRecord(BaseModel):
     id: str = Field(pattern=BUILD_ID_PATTERN)
     source: str
     """The resolved source as the authoring trace stores it: a URL without its query and
-    fragment, and no value that looks like a credential."""
+    fragment, and no value that looks like a credential. For a *repair* it is the gym's folder."""
     source_redacted: bool
     """True when *source* is not the one that was typed, so it cannot start the build again."""
     agent: AgentName
     headless: bool
     mode: str
     unsafe_local_qa: bool
+    repair: bool = False
+    """True when the agent repaired a gym in a copy, and wrote none from a source."""
     request: str | None = None
     """The file in the build's own folder that keeps the words given as ``--request``, if any."""
     request_file: str | None = None
@@ -154,7 +156,8 @@ class BuildRecord(BaseModel):
             flags += ['--request', self.request]
         if self.image:
             flags += ['--image', self.image]
-        return ['build', self.source, '--agent', self.agent, *flags]
+        source = ['--repair', self.source] if self.repair else [self.source]
+        return ['build', *source, '--agent', self.agent, *flags]
 
     def gated(self, report: QAReport, environment_sha256: str | None, at: datetime) -> BuildRecord:
         """Return this record ended by the gate's *report* on the gym with that hash."""

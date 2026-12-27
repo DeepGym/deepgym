@@ -1,0 +1,220 @@
+"""The steps that every build takes, whether its agent writes a gym or repairs one: open the
+workspace, run the agent's CLI in it, and check the gym that it leaves."""
+
+from __future__ import annotations
+
+import signal
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from deepgym.factory.build_ending import ending, unchecked
+from deepgym.factory.build_record import EXIT_INTERRUPTED, BuildRecord, NoGymError
+from deepgym.factory.build_store import BuildLog, builds_dir, new_build_id, remove_left_folders
+from deepgym.factory.builder_credentials import (
+    HostCredential,
+    authoring_env,
+    remove_left_logins,
+    signed_in,
+    trace_scrubber,
+)
+from deepgym.factory.builder_gate import GateNotRunError, deliver
+from deepgym.factory.builder_git import HISTORY, HISTORY_ENV
+from deepgym.factory.builder_process import run_cli
+from deepgym.factory.builder_reads import (
+    mounted,
+    python_folders,
+    readable_paths,
+    unreadable_paths,
+)
+from deepgym.factory.builder_sandbox import AgentName, sandbox_args
+from deepgym.factory.builder_session import Session
+from deepgym.factory.builder_temp import claude_temp
+from deepgym.factory.builder_workspace import new_workspace
+from deepgym.qa import QAReport, format_table, write_report
+from deepgym.redaction import Scrub
+from deepgym.registry import load_environment_dir
+from deepgym.traces.schema import environment_sha256
+
+_GUIDE = Path(__file__).with_name('authoring.md')
+# How an agent CLI ends when it is interrupted: killed by SIGINT, or exiting for one itself.
+_INTERRUPTED_EXITS = (-signal.SIGINT, EXIT_INTERRUPTED)
+
+
+@dataclass(frozen=True)
+class Opened:
+    """A build that has its workspace and keeps its record."""
+
+    log: BuildLog
+    source: str
+    """What its agent works from, whole: the record holds it redacted."""
+    guide: str
+    """What the file at the top of its workspace says."""
+    home: Path
+    """The home of its CLI."""
+    cli: tuple[str, HostCredential]
+    """The CLI's program and what it signs in with."""
+    scrub: Scrub
+    """Takes out of what is kept of the session what nobody may read there."""
+
+    @property
+    def workspace(self) -> Path:
+        """The folder that its agent works in."""
+        return Path(self.log.record.workspace)
+
+
+@contextmanager
+def opened(
+    source: str,
+    cli: tuple[str, HostCredential],
+    out: Path | None,
+    *,
+    agent: AgentName,
+    **asked: str | bool | None,
+) -> Iterator[Opened]:
+    """Make the workspace of a new build from *source*, at *out* if it names a folder, with the
+    guide for its *agent* and an empty ``envs/``. Keep the build's record while it is open: *asked*
+    are the fields of :class:`~deepgym.factory.build_record.BuildRecord` that say what was asked."""
+    remove_left_logins()
+    remove_left_folders(builds_dir(), f'{HISTORY}*')
+    build_id = new_build_id()
+    workspace = new_workspace(source, out)
+    print(f'Workspace: {workspace}', flush=True)
+    (workspace / 'envs').mkdir()
+    name = 'CLAUDE.md' if agent == 'claude' else 'AGENTS.md'
+    guide = _GUIDE.read_text(encoding='utf-8')
+    (workspace / name).write_text(guide, encoding='utf-8')
+    scrub = trace_scrubber(source, cli[1])
+    shown = scrub([source])[0]
+    record = BuildRecord(
+        id=build_id,
+        source=shown,
+        source_redacted=shown != source,
+        agent=agent,
+        guide=name,
+        workspace=str(workspace),
+        started_at=datetime.now(timezone.utc),
+        **asked,
+    )
+    with BuildLog.start(record, scrub) as log:
+        yield Opened(log, source, guide, log.agent_home(), cli, scrub)
+
+
+def run_agent(
+    build: Opened,
+    prompt: Callable[[Path | None], str],
+    history: AbstractContextManager[Path | None],
+    channel: AbstractContextManager[str],
+) -> str:
+    """Run the CLI of *build* in its workspace until it ends. Return what the agent said last, ''
+    for one in a terminal.
+
+    Args:
+        build: The build. Its record says which agent runs, and how.
+        prompt: The first message, for a *history* of the source that lies there.
+        history: The copy of the source's history, if it has one.
+        channel: Takes the ``deepgym qa`` of the session. Both live only while the CLI runs: the
+            sandboxed CLI cannot reach a QA backend, so its QA requests go to this process.
+
+    Raises:
+        NoGymError: If the CLI failed.
+        KeyboardInterrupt: If Ctrl-C stopped it.
+    """
+    log, home, workspace, (binary, credential) = build.log, build.home, build.workspace, build.cli
+    agent, headless = log.record.agent, log.record.headless
+    child_env = authoring_env(agent, workspace, home, credential.env, binary)
+    session = Session(log, build.scrub) if headless else None
+    with (
+        history as past,
+        channel as place,
+        claude_temp() if agent == 'claude' else nullcontext() as temp,
+    ):
+        words = prompt(past)
+        readable = readable_paths(workspace, home, build.source, past, binary, child_env)
+        if agent == 'codex':  # Claude Code follows a link's own entry, Codex does not.
+            readable += python_folders()
+        else:
+            readable = (*mounted(readable), temp)
+            child_env['CLAUDE_CODE_TMPDIR'] = str(temp)
+        argv = [
+            binary,
+            *sandbox_args(
+                agent,
+                build.source,
+                log.record.mode,
+                past,
+                headless,
+                home,
+                readable,
+                unreadable_paths(home, binary),
+                workspace=workspace,
+            ),
+        ]
+        if agent == 'claude':
+            argv.extend(['--effort', 'max'])
+        else:
+            argv.extend(['-c', 'model_reasoning_effort="ultra"'])
+        argv.extend(['--', words])
+        started = datetime.now(timezone.utc)
+        child_env['DEEPGYM_BUILD_CHANNEL'] = place
+        if past:
+            child_env[HISTORY_ENV] = str(past)
+        # A login file is written last, and kept only while the CLI runs.
+        result = run_cli(
+            argv,
+            workspace,
+            child_env,
+            headless=headless,
+            on_line=session.line if session else None,
+            while_running=signed_in(home, credential),
+        )
+    if session:
+        session.store(result, started, words, build.source, build.guide)
+    if result.returncode in _INTERRUPTED_EXITS:
+        # Ctrl-C in an interactive build reaches only the CLI, which has the terminal,
+        # so its ending on an interrupt is the build being stopped.
+        raise KeyboardInterrupt
+    if result.returncode:
+        exited = f'{agent} exited with code {result.returncode}. QA did not run.'
+        said = f'It said: {session.error.rstrip(".")}.' if session and session.error else ''
+        why = ' '.join(filter(None, (exited, said, credential.renew)))
+        raise NoGymError(why, ending(log.record))
+    return session.last_words if session else ''
+
+
+def check_delivered(build: Opened, name: str, gate: Callable[[Path], QAReport]) -> QAReport:
+    """Copy the gym *name* out of the workspace of *build*, let *gate* check the copy, and record,
+    save and print its report. The build ends with it.
+
+    Raises:
+        NoGymError: If the gym holds what no gym may, such as a link or an approval.
+        GateNotRunError: If the QA backend stopped working.
+    """
+    log = build.log
+    try:
+        delivered = deliver(build.workspace, name)
+        print(f'Gym: {delivered}', flush=True)
+        log.update(gym_path=str(delivered))
+        report = gate(delivered)
+    except GateNotRunError as exc:
+        exc.following = ending(log.record)
+        raise
+    except ValueError as exc:
+        gym = log.record.gym_path or str(build.workspace / 'envs' / name)
+        raise NoGymError(str(exc), unchecked(log.record, gym)) from exc
+    # Recorded first, so an error saving the report leaves the gate's own status.
+    log.gated(report, _environment_hash(delivered))
+    # Saved as `deepgym qa FOLDER` saves a folder's report: by the folder that was tested.
+    write_report(report.model_copy(update={'folder': str(delivered.resolve())}))
+    print(format_table([report]))
+    return report
+
+
+def _environment_hash(gym: Path) -> str | None:
+    """Return the hash a run or a trace of the gym at *gym* carries, or None if it cannot load."""
+    try:
+        return environment_sha256(load_environment_dir(gym))
+    except (OSError, ValueError):
+        return None

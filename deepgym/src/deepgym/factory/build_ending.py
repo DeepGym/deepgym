@@ -21,6 +21,15 @@ _FIRST = {EVIDENCE_CHECK: 'add that, then run ', UNCHANGED_CHECK: 'change that, 
 """What comes before the same command again, by the check that could not decide."""
 _NOT_THE_GYM = {HIDDEN_CHECK: 'take that away there', PACKAGES_CHECK: 'install it there'}
 """What to do about a check that the place failed where the gym ran, and not the gym."""
+_READ_FIRST = (
+    'First read what the agent said last. Where the task leaves something open, only you can '
+    'decide it.\n'
+)
+"""What a repair leaves to its person before all else, since its agent names what it met."""
+_SECOND_AI = (
+    'in ten minutes to an hour. Its model provider gets the task, the files under repo/ and the fix'
+)
+"""What it takes to let a second AI write answers, and what that sends."""
 _CHECK_ONLY = frozenset({'files', 'metadata', 'verifier_source', 'protocol'})
 """The checks of the gate that ``deepgym check`` makes too, and ``deepgym qa`` alone does not."""
 _PACKAGES_PAGE = (
@@ -34,15 +43,19 @@ def ending(record: BuildRecord) -> str:
     command that comes next."""
     report, gym = record.report, record.gym_path or ''
     if report is None:
-        if gym:
-            return f'Next, once that works: {qa_command(gym, record.mode)}'
-        return f'Next: {_again(record)}'
+        if not gym:
+            return f'Next: {_again(record)}'
+        follows = _again(record) if record.repair else qa_command(gym, record.mode)
+        return f'Next, once that works: {follows}'
     if report.passed:
         ran, reasons = len(report.ran), Path(gym, EQUIVALENT_FILE)
         excused = f', and the reasons in {shlex.quote(str(reasons))}' if reasons.is_file() else ''
         verifier, command = shlex.quote(f'{gym}/verifier.py'), qa_command(gym, record.mode)
+        passed = f'Gate passed: {report.environment}, {ran} checks passed. '
+        if record.repair:
+            return f'{passed}{_after_repair(record.source, gym, command, excused)}'
         return (
-            f'Gate passed: {report.environment}, {ran} checks passed. That is no approval yet: '
+            f'{passed}That is no approval yet: '
             'a grader that checks only a sum, a count or a set of keys can still pass.\n'
             f'{_before_reading(gym, command)}read {verifier}{excused}, and approve the gym: '
             f'{command} --approve --by "YOUR NAME"'
@@ -57,19 +70,38 @@ def ending(record: BuildRecord) -> str:
     again = qa_command(gym, mode)
     if stopped.name in _CHECK_ONLY:
         again = f'{shlex.join(["deepgym", "check", gym, "--mode", mode])} && {again}'
+    kept = f' {_kept(record)}\n{_READ_FIRST}' if record.repair else '\n'
     if report.status == 'fail':
         held = CHECK_WORDS.get(stopped.name, stopped.details)
         first = _NOT_THE_GYM.get(stopped.name, 'correct the gym')
+        follows = f'{first}, then run {again}'
+        if record.repair:
+            follows = (
+                f'{_again(record)}\nOr correct {gym} yourself. deepgym qa can pass it even if a '
+                'case is gone or the verifier breaks on an answer, so compare it with your gym: '
+                f'{_what_changed(record.source, gym)}'
+            )
         return (
             f'Gate failed: {report.environment}. This does not hold: {held} ({stopped.name}, '
-            f'details above).\nNext: {first}, then run {again}'
+            f'details above).{kept}Next: {follows}'
         )
     if session_code and record.mode != mode:
         why, first = 'A multi-turn gym whose solver writes code needs --mode e2b.', ''
     else:
         why = _why(stopped)
         first = _FIRST.get(stopped.name, '')
-    return f'Gate inconclusive: {report.environment}. {why}\nNext: {first}{again}'
+    return f'Gate inconclusive: {report.environment}. {why}{kept}Next: {first}{again}'
+
+
+def unchecked(record: BuildRecord, gym: str) -> str:
+    """The last lines of the build *record* whose *gym* could not be checked at all."""
+    if record.repair:  # Its QA alone would not compare it with the person's own.
+        return f'{_kept(record)}\nNext: {_again(record)}'
+    return f'Next: correct the gym, then run {qa_command(gym, record.mode)}'
+
+
+def _kept(record: BuildRecord) -> str:
+    return f'Your gym is as it was: {record.source}'
 
 
 def _before_reading(gym: str, command: str) -> str:
@@ -82,12 +114,34 @@ def _before_reading(gym: str, command: str) -> str:
         'Next, before you open the grader: try it with answers of your own, right and wrong ones: '
         f'{command} --answers FOLDER\n'
     )
-    if Path(gym, 'reference_solution.diff').is_file() and shutil.which('claude'):
-        steps += (
-            'Or let Claude Code write them, in ten minutes to an hour. Its model provider gets the '
-            f'task, the files under repo/ and the fix: {command} --second-ai claude\n'
-        )
+    if _second_ai_can_try(gym):
+        steps += f'Or let Claude Code write them, {_SECOND_AI}: {command} --second-ai claude\n'
     return f'{steps}Then '
+
+
+def _after_repair(own: str, gym: str, command: str, excused: str) -> str:
+    """What to do with the repaired *gym*, in the order of doing, until it has taken the place of
+    the person's *own*. They know the grader by now, so nothing here comes before its reading.
+    *command* is its QA, and *excused* names the reasons for the mutants that do not count."""
+    more = ''
+    if _second_ai_can_try(gym):
+        look = 'Let Claude Code look for holes that nobody has found yet'
+        more = f'{look}, {_SECOND_AI}: {command} --second-ai claude\n'
+    return (
+        f'The repaired gym is {gym}, and your own is as it was: {own}\n{_READ_FIRST}'
+        f'Then see what it changed: {_what_changed(own, gym)}\n{more}'
+        f'If you agree with all of it{excused}, approve it: {command} --approve --by "YOUR NAME"\n'
+        # With -f, since an approval that lies there already is read-only.
+        f'Then copy it over your own: {shlex.join(["cp", "-Rf", f"{gym}/.", f"{own}/"])}'
+    )
+
+
+def _what_changed(own: str, gym: str) -> str:
+    return shlex.join(['diff', '-r', own, gym])
+
+
+def _second_ai_can_try(gym: str) -> bool:
+    return Path(gym, 'reference_solution.diff').is_file() and shutil.which('claude') is not None
 
 
 def _grades_session_code(gym: str) -> bool:

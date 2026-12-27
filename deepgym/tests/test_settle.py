@@ -100,10 +100,10 @@ def test_an_answer_whose_first_line_means_something_in_a_control_is_refused(
     hers = _answers(tmp_path / 'hers', six=f'# expect: 6\n{_FIVE}')
     _cli('qa', str(gym), '--reruns', '0', '--answers', str(hers))
 
-    assert _cli('settle', str(gym), 'six', '--as', 'right', *_WORD) == 1
+    assert _cli('settle', str(gym), 'five', 'six', '--as', 'right', *_WORD) == 1
 
     assert 'hers/six.py begins with "# expect:"' in capsys.readouterr().err
-    assert not (gym / 'controls').exists()
+    assert not (gym / 'controls').exists()  # Not the first one either.
 
 
 def test_a_changed_task_asks_again_and_the_last_word_counts(
@@ -195,6 +195,27 @@ def test_qa_ends_with_the_command_and_settling_says_what_follows(
     assert f'{APPROVAL_FILE} does not fit the environment any more' in capsys.readouterr().out
     _cli('qa', str(gym), '--reruns', '0')
     assert 'deepgym settle' not in capsys.readouterr().out
+
+
+def test_several_are_settled_at_once_and_the_last_line_names_the_repair(
+    gym: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr('deepgym.cli_settle.shutil.which', lambda name: f'/bin/{name}')
+    capsys.readouterr()
+
+    assert _cli('settle', str(gym), 'five', 'six', '--as', 'wrong', *_WORD) == 1
+    assert not (gym / 'controls').exists()  # With a slip in one name, none is settled.
+    assert capsys.readouterr().err.endswith('. Nothing was settled\n')
+    assert _cli('settle', str(gym), 'five', 'mine/zero.py', '--as', 'wrong', *_WORD) == 0
+
+    said = capsys.readouterr().out
+    assert said.count(' is settled as wrong: ') == len([*(gym / 'controls/must_fail').iterdir()])
+    # QA comes first: they may have repaired it before they settled the answer.
+    assert f'\nNext: deepgym qa {gym}\nIf that fails, repair the verifier.\nOr let Claude' in said
+    assert 'Its model provider gets the gym for this, with its verifier: ' in said
+    assert said.endswith(f': deepgym build --repair {gym} --agent claude --headless\n')
+    _cli('settle', str(gym), 'five', '--as', 'open', *_WORD)
+    assert capsys.readouterr().out.endswith(f'\nNext: deepgym qa {gym}\n')  # Nobody is mistaken.
 
 
 def test_the_command_for_an_answer_that_was_meant_as_right_says_so(

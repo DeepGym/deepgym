@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from deepgym.factory import builder
+from deepgym.factory import builder, builder_steps
 from deepgym.factory.stand_in_model import run_claude
 from tests import test_builder
 from tests.test_builder_reads import claude_reads, codex_profile
@@ -161,7 +161,7 @@ def _record(
         started.append((argv, env))
         return Completed(argv, 17, '', '')
 
-    monkeypatch.setattr(builder, 'run_cli', run_cli)
+    monkeypatch.setattr(builder_steps, 'run_cli', run_cli)
     monkeypatch.setattr('sys.platform', _PLATFORM)
     monkeypatch.setattr('deepgym.console.episode_store.DEFAULT_DB_PATH', tmp_path / 'console.db')
     monkeypatch.setenv('ANTHROPIC_API_KEY' if agent == 'claude' else 'CODEX_API_KEY', 'made-up')

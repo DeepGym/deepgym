@@ -532,6 +532,8 @@ deepgym settle ./my_gym mine/off_by_one.diff --as wrong --by "Jane Doe" --why "i
 - `--as open` puts it into `open/`: by what the task says, nobody can tell. QA names it and does not
   grade it.
 
+You can name several answers at once, if one word and one reason fit them all.
+
 The file begins with who settled it, when and why (see [controls](#controls)), so whoever gets the
 environment gets that too. That first line also holds a digest of the task as it was, and of each
 input of the answer that was seen. If the task changes, an answer that was settled as right or open is

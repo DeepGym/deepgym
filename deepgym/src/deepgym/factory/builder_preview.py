@@ -135,9 +135,11 @@ def preview_channel(
     fix: bool = False,
     repo: Path | None = None,
     image: str | None = None,
+    gate: Callable[..., QAReport] | None = None,
 ) -> Iterator[str]:
-    """Serve only the selected backend and the fresh workspace's original envs directory. *fix*,
-    *repo* and *image* are :func:`~deepgym.factory.builder_gate.gate_build`'s."""
+    """Serve only the selected backend and the fresh workspace's original envs directory. *gate*
+    checks a copy of the gym there. Without one that is
+    :func:`~deepgym.factory.builder_gate.gate_build`, which *fix*, *repo* and *image* are for."""
     validate_preview_mode(mode, unsafe_local_qa)
     if os.name != 'posix':
         raise ValueError('QA preview requires POSIX file descriptors and file locks')
@@ -155,7 +157,7 @@ def preview_channel(
     ):
         fcntl.flock(live, fcntl.LOCK_EX)
         stop = threading.Event()
-        gate = functools.partial(gate_build, mode=mode, fix=fix, repo=repo, image=image)
+        gate = gate or functools.partial(gate_build, mode=mode, fix=fix, repo=repo, image=image)
 
         def serve() -> None:
             try:

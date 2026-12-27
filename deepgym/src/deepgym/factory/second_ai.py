@@ -44,7 +44,7 @@ from deepgym.json_redaction import redact_json
 from deepgym.judge import deepgym_packages
 from deepgym.models import Environment
 from deepgym.qa.answer_files import WORDS
-from deepgym.qa.evidence import printable
+from deepgym.qa.evidence import printable, quoted
 from deepgym.registry import support_file_paths
 from deepgym.solution_runtime import apply_patch
 
@@ -142,10 +142,8 @@ def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str],
             'graded, move it beside repo/ before you ask again.'
         )
     if (said := place / SAID).is_file():
-        words = said.read_text(encoding='utf-8').splitlines()
-        quoted = '\n'.join(f'> {line}'.rstrip() for line in words)
         first = 'Read first what the second AI says of its answers and of the gym'
-        after.append(f'\n{first} ({said}):\n\n{quoted}\n')
+        after.append(f'\n{first} ({said}):\n\n{quoted(said.read_text(encoding="utf-8"))}\n')
     return Written(answers, after)
 
 

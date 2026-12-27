@@ -10,6 +10,7 @@ from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_request import REQUEST_FILE
 from deepgym.factory.builder_sandbox import CURL, AgentName, source_origin
 
+_REPAIRING = Path(__file__).with_name('repairing.md')
 _REQUESTED = f'The request to build it from is in {REQUEST_FILE}. '
 CODEX_NOTE = ' Delete with rm or rm -r: Codex runs no rm with -f.'
 _LAST_WORDS = (
@@ -54,6 +55,14 @@ def launch_prompt(
         prompt += CODEX_NOTE
     if limits:
         prompt += f' {limits}'
+    return prompt if headless else prompt + _LAST_WORDS
+
+
+def repair_prompt(guide: str, agent: AgentName, gym: str, mode: str, headless: bool) -> str:
+    """The prompt that starts the *agent* on the repair of the gym *gym* in its workspace, where the
+    file *guide* says how a gym is made."""
+    prompt = _REPAIRING.read_text(encoding='utf-8').format(guide=guide, gym=gym, mode=mode)
+    prompt += _claude_notes('', headless) if agent == 'claude' else CODEX_NOTE
     return prompt if headless else prompt + _LAST_WORDS
 
 

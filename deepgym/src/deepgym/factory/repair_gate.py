@@ -1,0 +1,288 @@
+"""Find the holes of a gym, and decide whether a repair closed them and did no harm.
+
+The verifier has to grade each answer of a hole as the person said who settled it. No right answer
+may have lost its full marks, no wrong one may have got them, and no case may be gone. The agent
+asks the same gate during its session, so it hears which hole is still open.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+
+from deepgym.case_text import some, written_out
+from deepgym.core import DeepGym
+from deepgym.factory.approval import grading_files
+from deepgym.factory.builder_gate import GateNotRunError, qa_backend
+from deepgym.factory.builder_start import NotReadyError
+from deepgym.factory.check import static_checks
+from deepgym.factory.repair_work import Hole, take
+from deepgym.glossary import NO_VERDICT_REASONS
+from deepgym.models import MODEL_FAULT_ERRORS, Environment, RunResult
+from deepgym.qa import QACheck, QAOptions, QAReport, run_qa
+from deepgym.qa.answer_files import Said, answer_suffix, read_answers
+from deepgym.qa.answer_inputs import Shown, compare
+from deepgym.qa.answers import failure, to_settle
+from deepgym.qa.checks import solved
+from deepgym.qa.control_files import Control, read_controls
+from deepgym.qa.marks import Known, Marks, change, known_answers, mark, marks
+from deepgym.qa.outage import QAClient
+from deepgym.qa.reach import wrong_place
+from deepgym.qa.report import ANSWERS_CHECK, CONTROLS_CHECK, REPAIR_CHECK
+from deepgym.qa.settled import word_on
+from deepgym.registry import load_environment_dir
+
+_LEFT_OUT = 'You do not get this answer, so what the verifier said of it is left out.'
+_NUMBERED = re.compile(r'\D*\d+')
+"""The id of a case that has no name of its own, such as ``case_12``."""
+
+
+@dataclass(frozen=True)
+class Before:
+    """A gym before its repair."""
+
+    gym: Path
+    holes: tuple[Hole, ...]
+    answers: tuple[Path, ...]
+    """The folders of the answers that are kept for it."""
+    known: tuple[Known, ...]
+    """Those answers and its controls."""
+    marks: Marks
+    """What each of them got."""
+    tried: Counter[str]
+    """The inputs of the cases that its verifier only numbers. Empty if they differ from run to
+    run, as those do that are drawn without a seed: then nobody can say what a repair has lost."""
+    refused: tuple[QACheck, ...]
+    """What ``deepgym check`` has against it already, which its verifier cannot change."""
+
+
+def look(gym: Path, folders: Sequence[Path], dg: DeepGym) -> Before:
+    """Run QA on *gym* with the answers in *folders*, and find its holes.
+
+    Raises:
+        NotReadyError: If it has none, an answer still waits for a person to settle it, or the gym
+            does not even accept its own fix here.
+        ValueError: If it takes no answers.
+        GateNotRunError: If the QA backend stopped working.
+    """
+    env = load_environment_dir(gym)
+    suffix = answer_suffix(env)
+    client = QAClient(dg)
+    with qa_backend():
+        report = run_qa(gym, client, QAOptions(reruns=0, answers=tuple(folders)))
+    if report.outage:
+        raise GateNotRunError(report.outage.why)
+    checks = {check.name: check for check in report.checks}
+    if not checks['reference_passes'].passed or wrong_place(report.checks):
+        first = next(c for c in report.checks if c.status not in ('pass', 'skip'))
+        raise NotReadyError(
+            f'QA of {gym.name} does not get as far as its answers here. {first.name}: '
+            f'{first.details}'
+        )
+    if ANSWERS_CHECK in checks and (waiting := to_settle(checks[ANSWERS_CHECK])):
+        raise NotReadyError(
+            f'These answers still wait for you to settle them: {", ".join(waiting)}. A repair '
+            'closes only what a person has settled'
+        )
+    controls = read_controls(gym)[0]
+    runs = checks[CONTROLS_CHECK].graded if CONTROLS_CHECK in checks else {}
+    found = [c for c in controls if c.label in runs and _is_hole(c, runs[c.label], env.task)]
+    if not found:
+        raise NotReadyError(
+            f'{gym.name} has nothing to repair: no answer that a person has settled gets other '
+            'marks than they said'
+        )
+    answers = [answer for folder in folders for answer in read_answers(folder, suffix)]
+    said = {answer.text: answer.said for answer in answers}
+    with qa_backend():
+        shown = _shown(env, [c for c in found if c.input], client)
+    known = known_answers(answers, controls)
+    return Before(
+        gym=gym,
+        holes=tuple(
+            Hole(c, runs[c.label], said.get(c.answer, Said()), shown.get(c.label)) for c in found
+        ),
+        answers=tuple(folders),
+        known=tuple(known),
+        marks=marks(report, grading_files(gym), known),
+        tried=_steady(report),
+        refused=tuple(check for check in static_checks(gym) if check.status == 'fail'),
+    )
+
+
+def _is_hole(control: Control, run: RunResult, task: str) -> bool:
+    """Whether a person has settled the *control* and *run* says otherwise."""
+    word = word_on(control.answer, task, [control])
+    settled = word is not None and not word.outdated
+    return settled and run.has_verdict and solved(run) != (control.kind == 'must_pass')
+
+
+def _shown(env: Environment, asked: Sequence[Control], dg: DeepGym) -> dict[str, Shown]:
+    """What the input of each control in *asked* prints, by the control's label."""
+    if not asked:
+        return {}
+    shown = compare(env, dg, [(control.input, control.answer) for control in asked], {})
+    return {control.label: seen for control, seen in zip(asked, shown, strict=True)}
+
+
+class _Silent(QAClient):
+    """One that grades the answers in *held*, and says nothing of what the verifier said of them: it
+    can repeat what it was given. *held* has the ``# expect:`` texts of each one's controls."""
+
+    def __init__(self, dg: DeepGym, held: Mapping[str, Sequence[str]]) -> None:
+        super().__init__(dg)
+        self._held = held
+
+    def run_batch(
+        self, env: Environment, outputs: Sequence[str], **options: object
+    ) -> SimpleNamespace:
+        results = super().run_batch(env, outputs, **options).results
+        return SimpleNamespace(results=list(map(self._heard, outputs, results)))
+
+    def run(self, env: Environment, output: str) -> RunResult:
+        return self._heard(output, super().run(env, output))
+
+    def _heard(self, answer: str, run: RunResult) -> RunResult:
+        if answer not in self._held:
+            return run
+        got, known = mark(run, right=False), run.error_type
+        said = '\n'.join([run.output, *(case.error or '' for case in run.cases or [])])
+        if known not in {None, *NO_VERDICT_REASONS, *MODEL_FAULT_ERRORS}:
+            known = 'verifier_error'  # A verifier can give any text as that.
+        return RunResult(
+            score=float(got == 'full'),
+            passed=got == 'full',
+            output='\n'.join([_LEFT_OUT, *(text for text in self._held[answer] if text in said)]),
+            stderr='',
+            exit_code=0 if run.has_verdict else 2,
+            execution_time_ms=0.0,
+            sandbox_id='',
+            error_type=known if got == 'none' else None,
+        )
+
+
+def gate_repair(before: Before, made: Path, dg: DeepGym, *, for_agent: bool = False) -> QAReport:
+    """Make *made*, the copy that the agent worked on, the repaired gym, and run QA on it, with a
+    check of the repair itself. A report *for_agent* does not say what the verifier said of the
+    answers that the agent does not get.
+
+    Raises:
+        ValueError: If its metadata.json is none.
+        GateNotRunError: If the QA backend stopped working.
+    """
+    besides = take(made, before.gym)
+    # What `deepgym check` refuses, a person who takes the gym over could not use.
+    known = {(check.name, check.details) for check in before.refused}
+    static = [check for check in static_checks(made) if (check.name, check.details) not in known]
+    if any(check.status == 'fail' for check in static):
+        details = f'not decided, as deepgym check refuses the gym{_left_as_it_was(besides)}'
+        repair = QACheck(name=REPAIR_CHECK, status='inconclusive', details=details)
+        return QAReport.from_run(made.name, [repair, *static])
+    controls = read_controls(before.gym)[0]
+    held = {
+        hole.control.answer: [
+            c.expect for c in controls if c.expect and c.answer == hole.control.answer
+        ]
+        for hole in before.holes
+        if hole.held_back
+    }
+    client = _Silent(dg, held) if for_agent else QAClient(dg)
+    options = QAOptions(mutants=True, protocol=True, answers=before.answers)
+    with qa_backend():
+        report = run_qa(made, client, options)
+    if report.outage:
+        raise GateNotRunError(report.outage.why)
+    checks = [_repair_check(before, made, report, besides), *static, *report.checks]
+    return client.noted(QAReport.from_run(made.name, checks))
+
+
+def _repair_check(before: Before, made: Path, report: QAReport, besides: Sequence[str]) -> QACheck:
+    """Whether each hole is closed and nothing is lost. *besides* is what was not taken."""
+    now = marks(report, grading_files(made), before.known)
+    did = change(before.marks, now, before.known)
+    runs = next((c.graded for c in report.checks if c.name == CONTROLS_CHECK), {})
+    holes = [hole.control for hole in before.holes]
+    labels = {control.label for control in holes}
+    still = [why for control in holes if (why := _still_open(control, runs.get(control.label)))]
+    harm = [
+        f'{what}: {", ".join(map(written_out, names))}'
+        for what, names in (
+            ('still open', still),
+            ('right answers that lost their full marks', did.lost),
+            ('wrong answers that get full marks now', did.paid),
+            (
+                'wrong answers on which the verifier breaks now, or that do not end',
+                [name for name in did.unjudged if name not in labels],
+            ),
+        )
+        if names
+    ]
+    # Nobody knows the cases of a verifier that breaks on its own reference.
+    lost = Counter() if now.cases is None else before.tried - _tried(report)
+    if lost:
+        such = f'{lost.total()}, such as {written_out(next(iter(lost)))}'
+        what = 'inputs that are gone from the numbered cases, or have another text there now'
+        harm.append(f'{what}: {such}')
+    # A number alone does not tell which of its inputs a verifier has lost.
+    if gone := [case for case in did.gone if not (lost and _NUMBERED.fullmatch(case))]:
+        harm.append(f'cases that are gone: {some(gone)}')
+    more = f'. New cases: {did.more}' if did.more else ''
+    kept = f'. Right answers that still have full marks: {did.kept}' if did.kept else ''
+    details = '; '.join(harm) or f'holes closed: {len(holes)}{more}{kept}'
+    if lost or gone:
+        details += '. Keep the old cases as they are, and add new ones beside them'
+    details += _other_words(before.gym, made) + _left_as_it_was(besides)
+    return QACheck(name=REPAIR_CHECK, status='fail' if harm else 'pass', details=details)
+
+
+def _tried(report: QAReport) -> Counter[str]:
+    """The inputs of the cases that a verifier only numbers, as it tells those of the reference. A
+    new case can have the number of one that is gone."""
+    graded = next((c.graded for c in report.checks if c.name == 'reference_passes'), {})
+    return _inputs(graded.get('reference'))
+
+
+def _steady(report: QAReport) -> Counter[str]:
+    """What :func:`_tried` finds, if every other run of *report* names no input besides."""
+    tried = _tried(report)
+    runs = (run for check in report.checks for run in check.graded.values())
+    return tried if all(_inputs(run) <= tried for run in runs) else Counter()
+
+
+def _inputs(run: RunResult | None) -> Counter[str]:
+    cases = (run.cases if run else None) or ()
+    return Counter(c.input_summary for c in cases if c.input_summary and _NUMBERED.fullmatch(c.id))
+
+
+def _other_words(gym: Path, made: Path) -> str:
+    """Name each control of *gym* whose runs have to say something else in *made*, for the end of a
+    line. The new text can be right, or say nothing any more: a person has to see it."""
+    now = {control.label: control.expect for control in read_controls(made)[0]}
+    other = [
+        f'{written_out(control.label)} {now[control.label]!r}, before {control.expect!r}'
+        for control in read_controls(gym)[0]
+        if control.expect != now[control.label]
+    ]
+    return f'. Changed "# expect:" lines: {"; ".join(other)}' if other else ''
+
+
+def _left_as_it_was(besides: Sequence[str]) -> str:
+    """Name what was not taken of the agent's work, for the end of a line."""
+    return f'. Not taken, as a repair leaves it as it was: {some(besides)}' if besides else ''
+
+
+def _still_open(control: Control, run: RunResult | None) -> str:
+    """Name the *control*, and why its hole is open after *run*. Nothing if it is closed."""
+    right = control.kind == 'must_pass'
+    if run is None:
+        return f'{control.label} (it was not graded)'
+    got = mark(run, right=right)
+    if got == ('full' if right else 'less'):
+        return ''
+    if got == 'none':
+        return f'{control.label} (the verifier breaks on it, or it does not end: {failure(run)})'
+    return f'{control.label} ({"less than " if right else ""}full marks)'

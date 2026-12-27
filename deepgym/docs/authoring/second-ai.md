@@ -46,13 +46,57 @@ QA is inconclusive as long as one of them waits for you. Nothing is decided with
   --solution ANSWER.diff` tells in seconds what one answer scores now. The file beside the report names
   the path of each. Try the right ones too: they show if the repair goes too far. The next `deepgym qa`
   grades them all again. Then settle the answer as wrong: the kept ones lie on your machine alone, and a
-  settled one goes with the gym as a control.
+  settled one goes with the gym as a control. Or settle it first, and
+  [let an agent repair the verifier](#let-an-agent-repair-the-verifier).
 - **You know what the answer is.** Say so with [`deepgym settle`](qa-gate.md#settle-an-answer). It
   becomes a control of the gym, with your name and your reason.
 - **The task leaves it open.** Settle it as open, or better, let the task say it.
 
 How the answers are kept, compared and settled is on the page of [the QA gate][gate]. It is the same
 for answers that a person wrote.
+
+## Let an agent repair the verifier
+
+Once you have settled the answers that the verifier grades wrongly, the agent of a
+[build](build-with-an-agent.md) can repair it:
+
+```bash
+deepgym settle ./my_gym wrong_2 wrong_5 --as wrong --by "Jane Doe" --why "wrong for negative numbers"
+deepgym build --repair ./my_gym --agent claude --headless
+```
+
+**The provider of its model gets the gym for this, with its verifier.** That is the difference to
+`--second-ai`, which sends no verifier. What is hidden at the top of the gym's folder, such as an `.env`
+with your keys, stays with you. Like a build, a repair needs Docker running, or another `--mode`. Repairs
+took us 8 to 43 minutes. Without `--headless`, Claude Code works in your terminal.
+
+It works on a copy, and `./my_gym` stays as it is. Of a wrong answer with full marks the agent gets the
+input, what that prints, the sentence of the task and your reason. It gets neither the answer itself nor
+what the verifier says of it, so that it writes cases for the rule. If the verifier refuses a right
+answer, the agent gets that answer, and is told to let others through as well that are right in another
+way. Where the verifier judges a text, such as an error message, some of those may still be refused. It
+helps more if the task says what the text has to hold.
+
+It can change the verifier, its helper files and its time limits, add [controls](qa-gate.md#controls),
+and let the `# expect:` line of one follow the verifier. It can also say why
+[a mutant](qa-gate.md#mutation-testing) behaves like the fix. Nothing else of its work is taken.
+
+If an answer came without an input, the agent gets the answer itself, and the command says so. Look then
+whether the new cases are for the rule, or for this one answer. The command also says if an input shows
+nothing where QA runs. Then your reason has to tell the mistake.
+
+The repair counts only if it does no harm. For this, QA runs with every answer that is kept for the gym.
+Each settled one has to score as you said, no right one may lose its full marks, no wrong one may get
+them, and no case may be gone. Otherwise the command says what is wrong, and you still have your gym.
+
+If it counts, you have two gyms: your own as it was, and the repaired one in a folder of its own. The
+command ends with what to do then, in this order:
+
+1. Read what the agent said last. It names what the task leaves open, which is for you to decide.
+2. See what it changed.
+3. Let a second AI try the repaired gym. The holes that the repair was given are closed. Others can
+   still be open, also of the same kind.
+4. Approve it, and copy it over your own. The approval holds there too.
 
 ## What it sees, and what it does not
 

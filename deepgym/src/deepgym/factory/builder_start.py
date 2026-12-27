@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from deepgym._cli_worker import cli_version_supported, parse_cli_version
 from deepgym.agents.versions import SUPPORTED_CLIS
-from deepgym.bwrap_help import bwrap_help
+from deepgym.bwrap_help import ON_WINDOWS, bwrap_help
 from deepgym.core import DeepGym
 from deepgym.factory.build_store import builds_dir
 from deepgym.factory.builder_codex import codex_args, in_sandbox
@@ -57,6 +57,16 @@ _ERROR = re.compile(r'\w*error: ', re.IGNORECASE)
 
 class NotReadyError(ValueError):
     """Something the build needs does not work on this machine, so it started no CLI."""
+
+
+def check_system() -> None:
+    """Refuse Windows, where no build can start. A build asks this before anything else.
+
+    Raises:
+        NotReadyError: With what to do there.
+    """
+    if sys.platform == 'win32':
+        raise NotReadyError(f'A build needs macOS or Linux. {ON_WINDOWS}.')
 
 
 def check_ready(agent: AgentName, mode: str, image: str | None = None) -> str:
@@ -259,33 +269,40 @@ def check_claude_sandbox() -> None:
         raise NotReadyError(f'Claude Code cannot confine its commands here. {bwrap_help()}.')
 
 
-def start_note(agent: AgentName, source: str, headless: bool, limits: str) -> str:
+def start_note(
+    agent: AgentName, source: str, headless: bool, limits: str, *, repair: bool = False
+) -> str:
     """What the person should know before the CLI starts: how long that takes, where the model is
     named, what it asks and does without asking, when the gate starts, and how to leave a build
-    alone or watch one. *limits* is what :func:`check_ready` returned."""
+    alone or watch one. *limits* is what :func:`check_ready` returned. In a *repair* it reads no
+    source."""
     label = _LABELS[agent]
+    does, reads = 'writes the gym', "the build's workspace, your source"
     took = (
         'Twenty-one builds with Claude Code took us 8 to 41 minutes, 20 of them under half an hour.'
     )
+    if repair:
+        does, reads = 'repairs the verifier in a copy of the gym', "the build's workspace"
+        took = 'Repairs with Claude Code took us 8 to 43 minutes.'
     if limits:
         limits += ' For any other gym, stop here and use --mode docker, e2b or modal.\n'
     if headless:
         # Claude Code names the model once it runs (see Session). No event of Codex does.
         model = ', with its default model' if agent == 'codex' else ''
         return (
-            f'{limits}{label} writes the gym now, on its own{model}. {took} To watch it, run '
+            f'{limits}{label} {does} now, on its own{model}. {took} To watch it, run '
             'deepgym console in another terminal.'
         )
     host = urlsplit(source).hostname
     network = f'reach only {host}' if host else 'reach no network'
     return (
-        f'{limits}{label} opens now and writes the gym. {took}\n'
+        f'{limits}{label} opens now and {does}. {took}\n'
         'First it asks for a color theme, whether to use your API key if you have set one, and '
         'whether you trust the folder. Choose Yes for the key and the folder: No is marked both '
         'times. Its security notes in between wait for Enter.\n'
         'After that the top of its screen names the model, and it runs commands without asking. '
-        "They can read only the build's workspace, your source and the programs they run on, write "
-        f'only in the workspace and {network}.\n'
+        f'They can read only {reads} and the programs they run on, write only in the workspace and '
+        f'{network}.\n'
         'When it says that it is done, type /exit. The gym is checked after that, not before.\n'
         'Press Enter to start it. Ctrl-C stops the build; with --headless it needs nobody.'
     )

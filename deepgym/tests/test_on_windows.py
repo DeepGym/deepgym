@@ -91,6 +91,7 @@ def test_what_runs_nothing_works(gym: Path, command: str) -> None:
         'run fizzbuzz --solution x --mode local',
         'qa ./my_gym --model m --allow-local-exec',
         'build . --agent claude --headless',
+        'build --repair ./my_gym --agent claude --headless',
     ],
 )
 def test_what_needs_macos_or_linux_says_to_use_wsl_and_nothing_untried(

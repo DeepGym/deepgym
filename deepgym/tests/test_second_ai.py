@@ -217,6 +217,9 @@ def test_its_last_words_are_shown_whole_also_if_no_answer_waits(
     quoted = quoted.replace('\x1b[2J\r', '[2J')
     assert code == 0 and f'\n\n{quoted}\n' in said
     assert said.partition(quoted)[2].strip() == ''  # Nothing on the screen comes behind them.
+    _cli('qa', str(gym), '--reruns', '0', '--second-ai', 'claude', '--json')
+    told = capsys.readouterr()
+    assert json.loads(told.out)[0]['status'] == 'pass' and quoted in told.err
 
 
 def test_one_that_was_stopped_in_the_middle_says_so(

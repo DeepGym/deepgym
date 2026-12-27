@@ -6,7 +6,7 @@ from __future__ import annotations
 import shlex
 import shutil
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from itertools import count
 from pathlib import Path
 from typing import NamedTuple
@@ -110,6 +110,15 @@ def kept(target: str | Path) -> Kept:
         now = f'{_digest(env)}\n{folder and folder.resolve()}'
         (beside / _GYM).write_text(now, encoding='utf-8')
     return Kept(folders, said)
+
+
+def bring(folders: Sequence[Path], target: Path) -> None:
+    """Keep the answers in *folders*, those of a gym, for its repaired copy *target* too."""
+    beside = answers_place(target)
+    beside.mkdir(parents=True, exist_ok=True)
+    for folder in folders:
+        _copy(folder, beside)
+    kept(target)
 
 
 def kept_answers(target: str | Path) -> tuple[Environment | MultiTurnEnvironment, list[Answer]]:

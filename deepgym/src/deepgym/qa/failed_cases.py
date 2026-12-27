@@ -29,14 +29,15 @@ def failed_cases(report: QAReport) -> str:
         return ''
     answers: dict[str, list[str]] = {}
     for name, run in runs.items():
-        answers.setdefault(_told(run), []).append(written_out(name))
+        answers.setdefault(told_run(run), []).append(written_out(name))
     gym = written_out(report.environment)
     title = f'The cases that each answer of {gym} failed in QA, and why.\n'
     listed = (f'{", ".join(names)}: {told}\n' for told, names in answers.items())
     return redact_error('\n'.join([title, *listed]))
 
 
-def _told(run: RunResult) -> str:
+def told_run(run: RunResult) -> str:
+    """What an answer got in *run*, with every case that it failed, and why."""
     score = f'score {run.score:g}' if run.has_verdict else 'no verdict'
     if not run.cases:
         return f'{score}, no case reported: {written_out(said(run))}'

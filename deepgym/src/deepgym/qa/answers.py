@@ -49,7 +49,7 @@ def shows_nothing(run: RunResult, *, right: bool) -> bool:
     return failed and not right and not any(c.passed for c in run.cases or ())
 
 
-def _failure(run: RunResult) -> str:
+def failure(run: RunResult) -> str:
     """What *run* ended with, in a line."""
     error = next((case.error for case in run.cases or () if case.error), run.output)
     return first_line(error) or f'{run.error_type}'
@@ -91,10 +91,10 @@ def answers_check(
         if not run.has_verdict:
             lost.append(f'{answer.name} ({short_why(run)})')
         elif shows_nothing(run, right=answer.right):
-            idle.append(f'{answer.name} ({_failure(run)})')
+            idle.append(f'{answer.name} ({failure(run)})')
         elif _disputed(answer.name, run):
             meant = 'right' if answer.right else 'wrong'
-            why = f' ({_failure(run)})' if run.error_type else ''
+            why = f' ({failure(run)})' if run.error_type else ''
             question = f'{answer.name} is meant as {meant} and scored {run.score:g}{why}'
             old = words.get(answer.name)
             told.append(_question(question, answer, env.task, shown.get(answer.name), old))

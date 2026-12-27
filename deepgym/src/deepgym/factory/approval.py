@@ -21,7 +21,7 @@ import tempfile
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timezone
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -34,6 +34,7 @@ from deepgym.file_writing import write_atomically
 from deepgym.json_reading import read_json
 from deepgym.json_walk import map_json
 from deepgym.judge import local_runs_root
+from deepgym.models import is_control
 from deepgym.qa.local_paths import folders_of_this_run, without_local_paths
 from deepgym.qa.report import (
     DIFFICULTY_CHECK,
@@ -42,7 +43,12 @@ from deepgym.qa.report import (
     QACheck,
     QAReport,
 )
-from deepgym.registry import load_environment_dir, support_file_paths
+from deepgym.registry import (
+    IGNORED_NAMES,
+    listed_support_files,
+    load_environment_dir,
+    support_file_paths,
+)
 from deepgym.solution_runtime import _patched
 from deepgym.verifier_lint import ADVISORY_NOTE
 
@@ -95,11 +101,11 @@ class Approval(BaseModel):
 def _support_files(env_dir: Path) -> list[str]:
     """The support_files metadata.json lists, or none if it can't be read."""
     try:
-        metadata = read_json((env_dir / 'metadata.json').read_text(encoding='utf-8'))
+        return listed_support_files(
+            read_json((env_dir / 'metadata.json').read_text(encoding='utf-8'))
+        )
     except (OSError, ValueError):
         return []
-    listed = metadata.get('support_files', []) if isinstance(metadata, dict) else []
-    return [rel for rel in listed if isinstance(rel, str)] if isinstance(listed, list) else []
 
 
 def missing_evidence(report: QAReport) -> list[str]:
@@ -238,6 +244,18 @@ def content_hashes(env_dir: Path) -> dict[str, str]:
     return hashes
 
 
+def grading_files(env_dir: Path) -> dict[str, str]:
+    """Hash each file of *env_dir* that its grades can hang on, as :func:`content_hashes` does: all
+    but its controls, and what Python and a Mac's Finder leave behind."""
+    return {
+        name: digest
+        for name, digest in content_hashes(env_dir).items()
+        if not is_control(name)
+        and not digest.startswith('directory ')
+        and IGNORED_NAMES.isdisjoint(PurePosixPath(name).parts)
+    }
+
+
 _WITH_BITS = re.compile(r'(directory|[0-9a-f]{64}) ([0-7]+)')
 """What :func:`content_hashes` gives for a directory or a file, with its permission bits."""
 
@@ -259,8 +277,9 @@ def _closed(hashes: dict[str, str]) -> set[str]:
 
 
 @contextlib.contextmanager
-def snapshot(env_dir: Path) -> Iterator[Path]:
-    """Yield a private copy of *env_dir* (same folder name) for QA to run on.
+def snapshot(env_dir: Path, what: str = 'approval') -> Iterator[Path]:
+    """Yield a private copy of *env_dir* (same folder name) for QA to run on. An error says that
+    *what* needs it.
 
     Approval hashes come from this copy, so they describe exactly the files QA tested,
     even if the folder itself changes while QA runs. The copy is what gets checked, so
@@ -280,7 +299,7 @@ def snapshot(env_dir: Path) -> Iterator[Path]:
         links = sorted(p.relative_to(copy).as_posix() for p in copy.rglob('*') if p.is_symlink())
         if links:
             raise DeepGymError(
-                f'approval needs a self-contained folder without symlinks, but {env_dir} has '
+                f'{what} needs a self-contained folder without symlinks, but {env_dir} has '
                 f'{links}; replace them with the files'
             )
         root = copy.resolve()
@@ -288,7 +307,7 @@ def snapshot(env_dir: Path) -> Iterator[Path]:
         outside = [rel for rel in support if not (copy / rel).resolve().is_relative_to(root)]
         if outside:
             raise DeepGymError(
-                f'approval needs a self-contained folder, but support files {outside} are '
+                f'{what} needs a self-contained folder, but support files {outside} are '
                 f'outside {env_dir}; move them in'
             )
         yield copy

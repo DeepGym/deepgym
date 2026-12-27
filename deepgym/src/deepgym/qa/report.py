@@ -38,6 +38,9 @@ CONTROLS_CHECK = 'controls'
 SETTLED_CHECK = 'settled'
 """Name of the gate's check that no control of a build says who settled it."""
 
+REPAIR_CHECK = 'repair'
+"""Name of the check of what a repair did (see :mod:`deepgym.factory.repair_gate`)."""
+
 HIDDEN_CHECK = 'reference_hidden'
 PACKAGES_CHECK = 'packages_installed'
 """Names of the checks of the place where an answer runs (see :mod:`deepgym.qa.reach`)."""
@@ -56,6 +59,7 @@ _ALWAYS_NOTED = frozenset(
         DIFFICULTY_CHECK,
         MUTANTS_CHECK,
         PACKAGES_CHECK,
+        REPAIR_CHECK,
         SOURCE_CHECK,
     }
 )
@@ -73,6 +77,7 @@ CHECK_WORDS: dict[str, str] = {
     SOURCE_CHECK: 'each file under repo/ was compared with the commit that SOURCE.md names',
     SKIPPED: 'nothing: the gate cannot check this kind of environment',
     SETTLED_CHECK: 'no control says who settled it, as an agent wrote them all',
+    REPAIR_CHECK: 'the repair closed every hole, and cost no right answer and no case',
     HIDDEN_CHECK: 'where an answer runs, no file holds the solution or the project it is from',
     PACKAGES_CHECK: "the packages that the gym's code needs are installed where it runs",
     'reference_passes': 'the reference scores 1.0',

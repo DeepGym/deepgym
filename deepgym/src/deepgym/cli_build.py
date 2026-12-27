@@ -10,7 +10,16 @@ from deepgym.sandboxes import PROVIDERS
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument('source', help='Local source file or directory, or an HTTP(S) source URL')
+    parser.add_argument(
+        'source', nargs='?', help='Local source file or directory, or an HTTP(S) source URL'
+    )
+    parser.add_argument(
+        '--repair',
+        type=Path,
+        metavar='GYM',
+        help='In place of a source: the folder of a gym whose verifier does not grade answers as '
+        'you settled them with deepgym settle. The agent repairs it in a copy',
+    )
     parser.add_argument(
         '--agent',
         metavar='{claude,codex}',  # The builder checks the name, to say why it refuses one.
@@ -57,6 +66,7 @@ def run(args: argparse.Namespace) -> None:
     build starts and for --mode local without --unsafe-local-qa, and 2 when something it needs is
     missing here, before anything started.
     """
+    from deepgym import cli_repair
     from deepgym.error_text import error_text
     from deepgym.factory.build_ending import ending
     from deepgym.factory.build_record import AgentStoppedError, NoGymError, error_exit_code
@@ -67,16 +77,21 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.factory.builder_start import NotReadyError
 
     try:
-        record = build(
-            args.source,
-            args.agent,
-            args.out,
-            headless=args.headless,
-            mode=args.mode,
-            unsafe_local_qa=args.unsafe_local_qa,
-            request=args.request,
-            image=args.image,
-        )
+        if args.repair is not None:
+            record = cli_repair.run(args)
+        elif args.source is None:
+            raise AgentRefusedError('Give a source, or a gym with --repair')
+        else:
+            record = build(
+                args.source,
+                args.agent,
+                args.out,
+                headless=args.headless,
+                mode=args.mode,
+                unsafe_local_qa=args.unsafe_local_qa,
+                request=args.request,
+                image=args.image,
+            )
     except (AgentRefusedError, RequestError, NotReadyError) as exc:
         print(f'Error: {exc}', file=sys.stderr)
         sys.exit(2 if isinstance(exc, NotReadyError) else 64)  # 64 is EX_USAGE.

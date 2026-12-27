@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from deepgym.factory import builder, builder_credentials
+from deepgym.factory import builder_credentials, builder_steps
 from deepgym.factory.builder import build
 from deepgym.factory.builder_credentials import remove_left_logins
 from tests import test_builder
@@ -39,13 +39,13 @@ def test_a_killed_builds_copy_is_gone_before_the_next_cli_starts(
     _install('codex', source, 'crash', tmp_path, monkeypatch)
     left = _left(builds_dir)
     there: list[bool] = []
-    run = builder.run_cli
+    run = builder_steps.run_cli
 
     def starting(*args: object, **kwargs: object) -> object:
         there.append(left.exists())
         return run(*args, **kwargs)
 
-    monkeypatch.setattr(builder, 'run_cli', starting)
+    monkeypatch.setattr(builder_steps, 'run_cli', starting)
     _built('codex', source, tmp_path)
     assert there == [False]
 

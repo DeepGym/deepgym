@@ -210,7 +210,7 @@ def test_build(
 ) -> None:
     _install(agent, source, kind, tmp_path, monkeypatch)
     launch = Mock(wraps=run_cli)
-    monkeypatch.setattr('deepgym.factory.builder.run_cli', launch)
+    monkeypatch.setattr('deepgym.factory.builder_steps.run_cli', launch)
     if kind == 'bad':
         path = source / 'verifier.py'
         path.write_text(
@@ -431,7 +431,7 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
         (
             {
                 'builder.gate_build': Mock(return_value=a_report('pass')),
-                'builder.write_report': Mock(side_effect=OSError(_DISK_FULL)),
+                'builder_steps.write_report': Mock(side_effect=OSError(_DISK_FULL)),
             },
             _DISK_FULL,
             'gate_passed',

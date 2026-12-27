@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
@@ -12,20 +13,24 @@ from deepgym.factory.approval import APPROVAL_FILE, folder_argument
 from deepgym.models import CONTROLS_DIR
 from deepgym.qa.answer_files import Answer
 from deepgym.qa.control_files import read_controls
-from deepgym.qa.settled import WORDS, Word, settle
+from deepgym.qa.settled import WORDS, Word, check_word, settle
 from deepgym.registry import environment_dir
 
 _FOLLOWS: dict[Word, str] = {
-    'wrong': 'deepgym qa fails now as long as the verifier gives it full marks.',
-    'right': 'deepgym qa fails now as long as the verifier gives it less than full marks.',
-    'open': 'deepgym qa names it now and does not grade it.',
+    'wrong': 'deepgym qa fails as long as the verifier gives such an answer full marks.',
+    'right': 'deepgym qa fails as long as the verifier gives such an answer less than full marks.',
+    'open': 'deepgym qa names such an answer and does not grade it.',
 }
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('env', metavar='ENV', help='The environment, as for deepgym qa')
     parser.add_argument(
-        'answer', metavar='ANSWER', help='As deepgym qa names it, such as mine/off_by_one.diff'
+        'answers',
+        nargs='+',
+        metavar='ANSWER',
+        help='As deepgym qa names it, such as mine/off_by_one.diff. All that you name get the same '
+        'word and reason',
     )
     parser.add_argument(
         '--as',
@@ -40,11 +45,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(args: argparse.Namespace, target: str | Path) -> None:
-    """Make the answer of *args* a control of *target* and say what follows from it.
+    """Make each answer that *args* name a control of *target*, and say what follows from it.
 
     Raises:
-        ValueError: If no answer or more than one goes by that name, or *target* has no folder of
-            its own.
+        ValueError: If no answer or more than one goes by one of the names, or *target* has no
+            folder of its own.
     """
     env, answers = kept_answers(target)
     folder = target if isinstance(target, Path) else environment_dir(target)
@@ -61,17 +66,23 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
         for c in controls
         if c.settled
     ]
-    answer = _named(args.answer, [*answers, *settled], env.name)
-    if answer not in answers:
-        # Named as a control, it is the kept answer all the same, which may have an input.
-        answer = next((kept for kept in answers if kept.text == answer.text), answer)
-    path = settle(folder, answer, env.task, args.word, args.by, args.why)
-    beside = ''
-    if answer.input or any(c.input for c in controls if c.answer == answer.text):
-        # One from an earlier word stays there too. An answer that is right has none.
-        shown = path.with_suffix('.py').is_file()
-        beside = ', with its input beside it' if shown else ', without the input that it had'
-    print(f'{answer.name} is settled as {args.word}: {path}{beside}')
+    # All are looked up first: with a slip in one of them, nothing is settled yet.
+    try:
+        chosen = [_named(name, [*answers, *settled], env.name) for name in args.answers]
+        check_word(chosen, args.by, args.why)
+    except ValueError as exc:
+        raise ValueError(f'{exc}. Nothing was settled') from exc
+    for answer in chosen:
+        if answer not in answers:
+            # Named as a control, it is the kept answer all the same, which may have an input.
+            answer = next((kept for kept in answers if kept.text == answer.text), answer)
+        path = settle(folder, answer, env.task, args.word, args.by, args.why)
+        beside = ''
+        if answer.input or any(c.input for c in controls if c.answer == answer.text):
+            # One from an earlier word stays there too. An answer that is right has none.
+            shown = path.with_suffix('.py').is_file()
+            beside = ', with its input beside it' if shown else ', without the input that it had'
+        print(f'{answer.name} is settled as {args.word}: {path}{beside}')
     print(_FOLLOWS[args.word])
     if (folder / APPROVAL_FILE).exists():
         print(
@@ -79,6 +90,16 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
         )
     asked = folder_argument(target) if isinstance(target, Path) else target
     print(f'Next: deepgym qa {asked}')
+    if args.word == 'open' or all(answer.right != (args.word == 'right') for answer in chosen):
+        return
+    # Its author was right about it, so the verifier is not, unless it has been repaired since.
+    print('If that fails, repair the verifier.')
+    if shutil.which('claude'):
+        repair = f'deepgym build --repair {folder_argument(folder)} --agent claude --headless'
+        print(
+            'Or let Claude Code repair a copy, which took us 8 to 43 minutes. Its model provider '
+            f'gets the gym for this, with its verifier: {repair}'
+        )
 
 
 def _named(name: str, answers: Sequence[Answer], env: str) -> Answer:

@@ -882,6 +882,13 @@ def _load_repo_patch_env(
     )
 
 
+def listed_support_files(metadata: object) -> list[str]:
+    """The ``support_files`` that a metadata.json with *metadata* lists, as far as they are names:
+    ``deepgym check`` says what is wrong with anything else."""
+    listed = metadata.get('support_files') if isinstance(metadata, dict) else None
+    return [name for name in listed if isinstance(name, str)] if isinstance(listed, list) else []
+
+
 def support_file_paths(env_dir: Path, entries: list[str]) -> list[tuple[str, str]]:
     """Expand metadata.json ``support_files`` *entries* to a (place, path) pair per file.
 

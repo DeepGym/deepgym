@@ -203,6 +203,12 @@ def printable(text: str) -> str:
     return ''.join(c for c in text if c == '\n' or c.isprintable())
 
 
+def quoted(said: str) -> str:
+    """What somebody else *said*, whole, with a mark before each line: so a person sees where it
+    ends among DeepGym's own words."""
+    return '\n'.join(f'> {line}'.rstrip() for line in said.splitlines())
+
+
 def first_line(said: str) -> str:
     """The first line of what an error *said*."""
     return next(iter(said.strip().splitlines()), '')

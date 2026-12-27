@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 
 from deepgym.case_text import written_out
 from deepgym.file_writing import write_atomically
+from deepgym.qa.answer_files import Said
 from deepgym.qa.answer_inputs import ANSWER, FIX, OLD, Meaning, Shown
 from deepgym.traces.redacted import redact_error
 
@@ -79,12 +80,7 @@ def _told(one: Question) -> Iterator[str]:
     by = f'by {_line(one.by) or "its author"}'
     if one.way:
         yield f'How it does it, {by}: {_line(one.way)}'
-    if one.mistake:
-        yield f'What is wrong with it, {by}: {_line(one.mistake)}'
-    if one.sentence:
-        but = '' if one.in_task else ', though it is not there word for word'
-        said = f'"{_line(one.sentence)}"'
-        yield f'The sentence of the task that it breaks, {by}{but}: {said}'
+    yield from mistake(one, '' if one.in_task else ', though it is not there word for word')
     if one.earlier:
         yield _line(one.earlier)
     if one.right:
@@ -96,14 +92,22 @@ def _told(one: Question) -> Iterator[str]:
         yield f'Its input: {one.path.with_suffix(".py")}'
 
 
+def mistake(said: Said | Question, but: str = '') -> Iterator[str]:
+    """What the author of a wrong answer says is wrong with it, and *but* on the sentence."""
+    by = f'by {_line(said.by) or "its author"}'
+    if said.mistake:
+        yield f'What is wrong with it, {by}: {_line(said.mistake)}'
+    if said.sentence:
+        sentence = f'"{_line(said.sentence)}"'
+        yield f'The sentence of the task that it breaks, {by}{but}: {sentence}'
+
+
 def _line(text: str) -> str:
     return written_out(' '.join(text.split()))
 
 
-def _evidence(shown: Shown) -> Iterator[str]:
-    if shown.problem:
-        yield f'Its input did not run: {written_out(shown.problem)}. {_AT_LENGTH["unclear"]}'
-        return
+def printed(shown: Shown) -> Iterator[str]:
+    """What an input that ran prints with the fix and with the answer, whole."""
     fix, answer = shown.printed[FIX], shown.printed[ANSWER]
     # Not splitlines: two outputs can differ in their line ends alone. And every line is shown.
     fixed, answered = fix.text.split('\n'), answer.text.split('\n')
@@ -118,6 +122,14 @@ def _evidence(shown: Shown) -> Iterator[str]:
         yield ''
     if not (fix.steady and answer.steady):
         yield 'It prints something else from run to run.'
+
+
+def _evidence(shown: Shown) -> Iterator[str]:
+    if shown.problem:
+        yield f'Its input did not run: {written_out(shown.problem)}. {_AT_LENGTH["unclear"]}'
+        return
+    yield from printed(shown)
+    fix, answer = shown.printed[FIX], shown.printed[ANSWER]
     groups: dict[str, list[str]] = {}
     for name, seen in shown.printed.items():
         if name not in (FIX, ANSWER):

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from deepgym.factory import builder, builder_credentials
+from deepgym.factory import builder, builder_credentials, builder_steps
 from tests import test_builder
 from tests.test_builder import _install
 
@@ -27,7 +27,7 @@ def _error(agent: str, last: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPat
     def ends(argv: list[str], *_: object, **__: object) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(argv, 1, json.dumps(last) + '\n', '')
 
-    monkeypatch.setattr(builder, 'run_cli', ends)
+    monkeypatch.setattr(builder_steps, 'run_cli', ends)
     source = tmp_path / 'source'
     source.mkdir()
     with pytest.raises(ValueError) as ended:

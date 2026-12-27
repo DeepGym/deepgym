@@ -295,7 +295,7 @@ def test_a_cli_the_builder_cannot_confine_is_refused_and_never_started(
     # Only the fake CLI is on PATH, so no real one can start if the refusal is ever lost.
     monkeypatch.setenv('PATH', str(tmp_path))
     launch = Mock(wraps=run_cli)
-    monkeypatch.setattr('deepgym.factory.builder.run_cli', launch)
+    monkeypatch.setattr('deepgym.factory.builder_steps.run_cli', launch)
     workspace = tmp_path / 'output'
     args = ['deepgym', 'build', str(source), '--agent', agent, '--mode', 'local']
     args += ['--unsafe-local-qa', '--out', str(workspace), *(['--headless'] if headless else [])]

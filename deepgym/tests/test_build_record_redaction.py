@@ -32,12 +32,14 @@ def test_a_record_keeps_what_the_gate_and_an_error_said_redacted(
     checks = [QACheck(name='reference_passes', status='fail', details=REVEALED)]
     monkeypatch.setattr('deepgym.factory.host_cli.check_cli', Mock(return_value='2.1.352'))
     stand_ins = {
-        'gate_build': Mock(return_value=QAReport(environment='pass_at_k', checks=checks)),
+        'builder.gate_build': Mock(return_value=QAReport(environment='pass_at_k', checks=checks)),
         # Only the report's NAME=value line shows the password is one.
-        'write_report': Mock(side_effect=OSError(f'{KEY} refused {provider} for {PASSWORD}')),
+        'builder_steps.write_report': Mock(
+            side_effect=OSError(f'{KEY} refused {provider} for {PASSWORD}')
+        ),
     }
     for name, stand_in in stand_ins.items():
-        monkeypatch.setattr(f'deepgym.factory.builder.{name}', stand_in)
+        monkeypatch.setattr(f'deepgym.factory.{name}', stand_in)
     args = ['deepgym', 'build', str(source), '--agent', 'claude', '--headless', '--mode', 'local']
     monkeypatch.setattr(sys, 'argv', [*args, '--unsafe-local-qa', '--out', str(tmp_path / 'out')])
 

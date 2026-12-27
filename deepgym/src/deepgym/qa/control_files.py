@@ -102,8 +102,7 @@ def read_controls(folder: Path) -> tuple[list[Control], list[str]]:
         if rel.parts[0] not in _KINDS or path.is_file() != (len(rel.parts) == 2):
             stray.append(rel.as_posix())
         elif path.is_file():
-            settled, text = _first_line(_read(path, folder), SETTLED)
-            expect, answer = _first_line(text, EXPECT)
+            settled, expect, answer = parts(_read(path, folder))
             controls.append(
                 Control(
                     kind=rel.parts[0],
@@ -129,6 +128,12 @@ def _read(path: Path, folder: Path) -> str:
         why = 'it is not UTF-8 text' if isinstance(exc, UnicodeDecodeError) else exc.strerror
         label = path.relative_to(folder).as_posix()
         raise ValueError(f'{label} could not be read: {why}') from exc
+
+
+def parts(text: str) -> tuple[str, str, str]:
+    """What the *text* of a control says of who settled it and of what to expect, and its answer."""
+    settled, rest = _first_line(text, SETTLED)
+    return settled, *_first_line(rest, EXPECT)
 
 
 def _first_line(text: str, prefix: str) -> tuple[str, str]:

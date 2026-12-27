@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from deepgym.case_text import some
 from deepgym.cli_answers import answers_place, kept_answers
-from deepgym.factory.approval import content_hashes
+from deepgym.factory.approval import grading_files
 from deepgym.file_writing import write_atomically
-from deepgym.models import is_control
 from deepgym.qa.control_files import read_controls
 from deepgym.qa.marks import (
     Marks,
@@ -21,7 +20,7 @@ from deepgym.qa.marks import (
     told,
 )
 from deepgym.qa.report import QAReport
-from deepgym.registry import IGNORED_NAMES, environment_dir
+from deepgym.registry import environment_dir
 
 _BEFORE = '.marks'
 """Beside the folders of kept answers: the :class:`~deepgym.qa.marks.Marks` that a changed
@@ -33,7 +32,7 @@ def files_of(target: str | Path) -> dict[str, str]:
     Nothing if one of them cannot be read, or *target* has no folder."""
     folder = target if isinstance(target, Path) else environment_dir(target)
     try:
-        return _grading_files(folder) if folder else {}
+        return grading_files(folder) if folder else {}
     except OSError:
         return {}
 
@@ -52,7 +51,7 @@ def since(target: str | Path, held: Mapping[str, str], report: QAReport) -> list
     if not answers:
         return []
     try:
-        files = _grading_files(folder)
+        files = grading_files(folder)
     except OSError as exc:
         return [f'What a change does to the answers stays unknown: {exc.filename} is not readable']
     if files != held:  # Nobody knows which of the two verifiers graded which answer.
@@ -68,15 +67,3 @@ def since(target: str | Path, held: Mapping[str, str], report: QAReport) -> list
     left_open = [control.answer for control in controls if control.kind == 'open']
     did = change(before, now, known, left_open)
     return told(did) if did.files else []
-
-
-def _grading_files(folder: Path) -> dict[str, str]:
-    """A digest of each file in *folder*, but for its controls and for what Python and a Mac's
-    Finder leave behind."""
-    return {
-        name: digest
-        for name, digest in content_hashes(folder).items()
-        if not is_control(name)
-        and not digest.startswith('directory ')
-        and IGNORED_NAMES.isdisjoint(PurePosixPath(name).parts)
-    }

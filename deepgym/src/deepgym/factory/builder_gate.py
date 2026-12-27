@@ -67,7 +67,7 @@ def qa_client(mode: str) -> DeepGym:
 
 
 @contextlib.contextmanager
-def _qa_backend() -> Iterator[None]:
+def qa_backend() -> Iterator[None]:
     """Raise a failure of the QA backend inside as a :class:`GateNotRunError`: an SDK it
     imports when first used, a sandbox that could not start or answer (but not one the
     gym's own code stopped, :class:`SandboxDiedError`), or what
@@ -225,8 +225,8 @@ def _empty(path: Path) -> bool:
         return False
 
 
-def reject_repository_data(gym: Path) -> None:
-    """Refuse a gym where git could find a repository: in it, or in envs/ or the workspace.
+def repository_data(gym: Path) -> list[Path]:
+    """Find where git could see a repository in *gym*, or beside it in envs/ or the workspace.
 
     Any entry named .git, HEAD, commondir or config.worktree (any case, any type), or a
     gitdir: pointer file, would let a later git command or a git-aware shell prompt run
@@ -240,8 +240,13 @@ def reject_repository_data(gym: Path) -> None:
         here = Path(folder)
         found += _git_entries(here, dirs + files)
         found += [here / name for name in files if _gitdir_pointer(here / name)]
-    if found:
-        listed = ', '.join(sorted({str(path) for path in found}))
+    return sorted({*found})
+
+
+def reject_repository_data(gym: Path) -> None:
+    """Refuse a gym with :func:`repository_data`."""
+    if found := repository_data(gym):
+        listed = ', '.join(map(str, found))
         raise ValueError(
             f'Agent-authored gym holds what looks like Git metadata: {listed}. A git command '
             'or git-aware shell prompt there could run its config. Remove it and rerun the build.'
@@ -357,7 +362,7 @@ def _evidence(
         if not patch:
             required.add('hack_resistant')
         if patch or (path is not None and env.language == 'python'):
-            with _qa_backend():
+            with qa_backend():
                 mutants = reference_mutation_check(env, dg)
             checks.append(mutants)
             if mutants.status == 'skip':
@@ -479,7 +484,7 @@ def gate_build(
             return QAReport.from_run(gym.name, static)
         static += filter(None, [source_check(repo, copy, source_note)])
         dg = QAClient(qa_client(mode))
-        with _qa_backend():
+        with qa_backend():
             # An episode that writes code has its code mutated, one that writes data its data.
             report = run_qa(copy, dg, QAOptions(mutants=episode, protocol=True))
         if report.status != 'skip':

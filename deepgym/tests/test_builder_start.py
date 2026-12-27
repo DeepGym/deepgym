@@ -67,7 +67,7 @@ def test_a_build_that_lacks_something_starts_nothing_and_exits_2(
     monkeypatch.setattr(builder_start, 'qa_client', qa_client)
     monkeypatch.setattr('sys.platform', 'darwin')
     launch = Mock()
-    monkeypatch.setattr('deepgym.factory.builder.run_cli', launch)
+    monkeypatch.setattr('deepgym.factory.builder_steps.run_cli', launch)
     fake = tmp_path / 'bin' / 'claude'
     fake.parent.mkdir()
     fake.touch(0o755)

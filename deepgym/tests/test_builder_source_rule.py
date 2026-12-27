@@ -103,7 +103,7 @@ def test_claude_code_is_refused_a_local_source_that_no_read_rule_names_alone(
     _install('claude', odd, 'good', tmp_path, monkeypatch)  # Installed, and it would build.
     monkeypatch.setenv('PATH', str(tmp_path))
     launch = Mock(wraps=run_cli)
-    monkeypatch.setattr('deepgym.factory.builder.run_cli', launch)
+    monkeypatch.setattr('deepgym.factory.builder_steps.run_cli', launch)
     workspace = tmp_path / 'output'
     args = ['deepgym', 'build', str(odd), '--agent', 'claude', '--mode', 'local']
     monkeypatch.setattr(sys, 'argv', [*args, '--unsafe-local-qa', '--out', str(workspace)])

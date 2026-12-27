@@ -46,6 +46,18 @@ class Settled(BaseModel):
     does not say what they had seen, and holds."""
 
 
+def check_word(answers: Sequence[Answer], by: str, why: str) -> None:
+    """Raise what :func:`settle` would for one of the *answers*, before any of them is settled."""
+    if not (by.split() and why.split()):
+        raise ValueError('--by and --why need a name and a reason')
+    for answer in answers:
+        if answer.text.startswith(EXPECT):
+            raise ValueError(
+                f'{answer.name} begins with "{EXPECT}", which has a meaning in a control. Take '
+                'that line out and give the folder again'
+            )
+
+
 def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: str) -> Path:
     """Make *answer* a control of the environment in *folder*, in the place of any earlier word on
     it, with its input beside it if it has one and is not right, so that there is a mistake to show.
@@ -58,14 +70,8 @@ def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: st
             of *answer* would be taken for one of a control's own.
         OSError: If the file cannot be written.
     """
+    check_word([answer], by, why)
     by, why = (' '.join(said.split()) for said in (by, why))
-    if not (by and why):
-        raise ValueError('--by and --why need a name and a reason')
-    if answer.text.startswith(EXPECT):
-        raise ValueError(
-            f'{answer.name} begins with "{EXPECT}", which has a meaning in a control. Take '
-            'that line out and give the folder again'
-        )
     controls = folder / CONTROLS_DIR
     held = [c for c in read_controls(folder)[0] if c.settled and c.answer == answer.text]
     file, mark = PurePosixPath(answer.name), f'-{_digest(answer.text)}'

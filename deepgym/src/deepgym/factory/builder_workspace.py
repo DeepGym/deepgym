@@ -28,7 +28,7 @@ def check_out(source: str, out: Path) -> Path:
     """
     workspace = out.expanduser().absolute()
     if (local := _local(source)) and workspace.resolve().is_relative_to(local):
-        raise ValueError('--out must be outside the source. Choose a new sibling directory.')
+        raise ValueError(f'--out must be outside {local}. Choose a new sibling directory.')
     if os.path.lexists(workspace):
         raise ValueError(_NO_WORKSPACE.format(workspace))
     return workspace

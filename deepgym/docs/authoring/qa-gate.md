@@ -128,8 +128,7 @@ Each single-turn environment must pass:
     changed places of a function with the same name are enough.
   - A Git repository counts, such as `/app/.git`, if its history has a repaired file byte for
     byte, whatever its working tree holds. An image with a clone of the project often has the
-    fix that way. The check does not find it if the file in the environment was cut down, or if
-    the reference is another fix than the project's.
+    fix that way.
 
   If something is found, the check fails with the file's path, and nothing else is run. It is
   skipped for a solution without a function or a class, or with less than 60 characters: such a
@@ -152,9 +151,9 @@ Each single-turn environment must pass:
     `pydantic`, with `--mode docker`.
   - It never looks into a project of yours, also not into one that you have installed with
     `pip install -e`. The local sandbox keeps answers from reading it. Without a sandbox an answer
-    can read any file of yours. Then the check names each folder of yours that is on Python's path.
-    It does not name a project that Python finds in another way, such as through an import hook or a
-    link.
+    can read any file of yours. Then the check names the folders of yours that are on Python's path:
+    the first five, and how many more there are. It does not name a project that Python finds in
+    another way, such as through an import hook or a link.
   - Multi-turn environments and Harbor tasks do not have this check.
 
   It takes less than a second in a small environment. Beside 338 packages it took 3 to 6 seconds

@@ -8,9 +8,10 @@ _REPO = _PACKAGE.parent
 # README.md at the top of the repo is a symlink to the package's, which is also the PyPI page.
 # It is read from both folders, so a relative link in it must exist from both.
 _PAGES = [_REPO / 'README.md', _PACKAGE / 'README.md', *sorted((_PACKAGE / 'docs').rglob('*.md'))]
+_CHANGELOG = [_PACKAGE / 'CHANGELOG.md', *sorted((_PACKAGE / 'changelog.d').glob('*.md'))]
 _FENCED_CODE = re.compile(r'^```.*?^```', re.MULTILINE | re.DOTALL)
 _CODE_SPAN = re.compile(r'(`+)(?!`).+?(?<!`)\1(?!`)', re.DOTALL)
-_TAG = re.compile(r'<[a-z][\w ./-]*>')
+_TAG = re.compile(r'<[A-Za-z][\w ./-]*>')
 _LINKED_FILE = re.compile(r'\[[^\]]*\]\(([^)\s#]+)')  # ``file`` in ``[text](file#heading)``
 _DEFINED_FILE = re.compile(r'^ {0,3}\[[^\]]+\]:\s*<?([^\s>#]+)', re.MULTILINE)  # ``[x]: file``
 _OTHER_SITE = re.compile(r'[a-z][a-z0-9+.-]*:')  # https:, mailto:
@@ -47,7 +48,7 @@ def test_a_placeholder_is_marked_as_code() -> None:
     """Markdown takes a bare ``<path>`` for an HTML tag, so a reader sees nothing in its place."""
     lost = [
         f'{page.relative_to(_REPO)}: {tag}'
-        for page in _PAGES
+        for page in [*_PAGES, *_CHANGELOG]  # The page of a release shows it too.
         for tag in _TAG.findall(
             _CODE_SPAN.sub('', _FENCED_CODE.sub('', page.read_text(encoding='utf-8')))
         )

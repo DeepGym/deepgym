@@ -6,7 +6,7 @@ the difficulty probe, statuses and exit codes, and the report it writes. It ends
 `deepgym audit`, which runs only the reward-hack attacks against one verifier.
 
 ```bash
-deepgym qa oss_python_fixes/split_after oss_python_fixes/zip_broadcast
+deepgym qa oss_python_fixes/range_equality oss_python_fixes/inexact_range
 deepgym qa ./my_gym --mutants
 deepgym qa --all --mode daytona --reruns 5
 OPENAI_BASE_URL=http://localhost:8000/v1 OPENAI_API_KEY=EMPTY \
@@ -688,16 +688,16 @@ environment, in `--json` output and in an approval.
 
 ```json
 {
-  "environment": "oss_python_fixes/split_after",
+  "environment": "oss_python_fixes/range_equality",
   "status": "pass",
   "passed": true,
   "ran": ["reference_passes", "deterministic", "empty_fails", "reference_execution",
           "unchanged_fails", "controls"],
   "not_run": ["stub_fails", "hack_resistant", "mutants_killed"],
   "checks": [
-    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (47/47 hidden fail-to-pass cases passed)", "score": 1.0, "no_shortcut_control": false, "reason": null}
+    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (74/74 hidden fail-to-pass cases passed)", "score": 1.0, "no_shortcut_control": false, "reason": null}
   ],
-  "created_at": "2026-12-18T17:15:40.012202Z"
+  "created_at": "2026-12-27T06:23:45.887819Z"
 }
 ```
 

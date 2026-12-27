@@ -208,8 +208,8 @@ task's solution in it ([check a Harbor task](#check-a-harbor-task)):
 ```bash
 deepgym harbor import harborframework/terminal-bench-2.0 --limit 5
 deepgym harbor import ./harbor-tasks --register mine
-deepgym check ./harbor-tasks/split_after --mode e2b
-deepgym qa mine/split_after --mode e2b
+deepgym check ./harbor-tasks/range_equality --mode e2b
+deepgym qa mine/range_equality --mode e2b
 ```
 
 The first command lists and parses five tasks of a dataset on the Hub. The second registers a
@@ -443,7 +443,7 @@ from deepgym import DeepGym
 from deepgym.agents import CodexAgent
 from deepgym.harbor import HarborEnvironment
 
-task = HarborEnvironment.from_dir(Path("harbor-tasks/split_after"))
+task = HarborEnvironment.from_dir(Path("harbor-tasks/range_equality"))
 agent = CodexAgent(model="gpt-6-luna", host_relay=True)
 result, grade = DeepGym(mode="e2b").run_episode(task, agent)
 print(result.termination_reason, grade.has_verdict, grade.score)
@@ -558,7 +558,7 @@ the reference answer is a diff or a jq filter) and a separate offline verifier r
 DeepGym verifier on it:
 
 ```bash
-deepgym harbor export oss_python_fixes/split_after ./my_gym --out ./harbor-tasks
+deepgym harbor export oss_python_fixes/range_equality ./my_gym --out ./harbor-tasks
 ```
 
 A registered set such as `oss_python_fixes` exports every environment in it, and

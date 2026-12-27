@@ -6,7 +6,7 @@ them, run them as suites, and read their source.
 ```python
 from deepgym import list_environments, load_environment
 
-env = load_environment('oss_python_fixes/split_after')
+env = load_environment('oss_python_fixes/range_equality')
 for entry in list_environments():
     print(entry['path'], entry.get('type', 'coding'), entry.get('difficulty'))
 ```
@@ -52,7 +52,7 @@ After `pip install deepgym`, this runs locally with no account or API key (Linux
 from deepgym import DeepGym, load_environment
 
 dg = DeepGym(mode='local')
-env = load_environment('oss_python_fixes/split_after')
+env = load_environment('oss_python_fixes/range_equality')
 
 answers = [env.reference_solution, '']   # the upstream fix and an empty answer
 batch = dg.run_batch(env, answers)
@@ -71,7 +71,7 @@ cyber tasks. Computer-use environments need an agent, so they only appear in
 the `computer-use` suite, which `deepgym eval` can't run.
 
 `--solutions-dir` holds one answer file per environment, named after it: here
-`solutions/split_after.py` holds the diff for `split_after`.
+`solutions/range_equality.py` holds the diff for `range_equality`.
 
 ```bash
 deepgym eval --suite oss_python_fixes --solutions-dir solutions/

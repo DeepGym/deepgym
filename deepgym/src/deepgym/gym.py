@@ -109,7 +109,7 @@ class DeepGymEnv:
         from deepgym.gym import DeepGymEnv
         from deepgym import load_environment
 
-        env = DeepGymEnv(load_environment('oss_python_fixes/split_after'))
+        env = DeepGymEnv(load_environment('oss_python_fixes/range_equality'))
         obs = env.reset()
 
         # Agent generates code

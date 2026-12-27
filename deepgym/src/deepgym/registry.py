@@ -322,7 +322,7 @@ def _find_env_dir(name: str, places: _Places | None = None) -> Path | None:
         3. Each benchmark's folder in the cache
 
     Args:
-        name: Environment directory name (e.g. 'signup_form', 'oss_python_fixes/split_after').
+        name: Environment directory name (e.g. 'signup_form', 'oss_python_fixes/range_equality').
         places: Where to look, for a caller with many names; worked out here when not given.
 
     Returns:
@@ -931,7 +931,7 @@ def load_environment(name: str, variant: int = 0) -> Environment | MultiTurnEnvi
     Search order: registry.json entries, then built-in envs, then cache.
 
     Args:
-        name: Registered environment name (e.g. 'oss_python_fixes/split_after', 'local/my_gym'),
+        name: Registered environment name (e.g. 'oss_python_fixes/range_equality', 'local/my_gym'),
               not a path: no leading '/' or '.', and no '..' part.
         variant: Which parameter set of a computer-use env to load (see the
             'variants' count in list_environments()). Other envs only have 0.
@@ -1028,7 +1028,7 @@ def _resolve(name: str, registry: _Registry | None = None) -> tuple[Path, dict |
     ):
         raise UnknownEnvironmentError(
             f'Invalid environment name {name!r}. '
-            'Use a registered name like "oss_python_fixes/split_after", not a path.'
+            'Use a registered name like "oss_python_fixes/range_equality", not a path.'
         )
 
     # Reject environments that exist on disk but are not runnable.

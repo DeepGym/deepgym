@@ -88,7 +88,7 @@ class EnvironmentSummary(BaseModel):
     """One registry entry, as listed in the environments table."""
 
     id: str
-    """Name to pass to load_environment, e.g. 'oss_python_fixes/split_after'."""
+    """Name to pass to load_environment, e.g. 'oss_python_fixes/range_equality'."""
 
     name: str
     """Its title, for people: the registry entry's name, or the id when it has none."""

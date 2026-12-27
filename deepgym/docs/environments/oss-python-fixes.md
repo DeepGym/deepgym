@@ -32,6 +32,22 @@ print(result.score, result.cases)
 | `distinct_permutations` | L3 | [more-itertools #832](https://github.com/more-itertools/more-itertools/issues/832) |
 | `inexact_range` | L4 | [more-itertools #1247](https://github.com/more-itertools/more-itertools/issues/1247) |
 
+## Where they work
+
+The fixes have been released in `more-itertools` since. Where an answer can read a newer copy of
+that library, a gym can't tell a repair from the copy. `setuptools` brings such a copy:
+
+| `setuptools` | Has the fix of |
+|---|---|
+| 60.7 and later | `zip_broadcast` |
+| 68.0 and later | `split_after` too |
+| 80.10 and later | `distinct_permutations` too |
+
+The other three are in no version of it up to 84.2. Use those, or a place without
+`setuptools`. Docker's default image has none, so all six work there. E2B's default sandbox has
+version 65.5, so there `zip_broadcast` doesn't. With `--mode local`, an answer can also read the
+packages of the Python that you made your environment with.
+
 ## How scoring works
 
 The judge applies the diff to the pinned source and calls the patched library in an

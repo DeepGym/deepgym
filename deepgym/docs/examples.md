@@ -14,7 +14,7 @@ the upstream fix made pass, and the ones that passed before it. They run locally
 ```python
 from deepgym import DeepGym, load_environment
 
-env = load_environment('oss_python_fixes/split_after')
+env = load_environment('oss_python_fixes/range_equality')
 result = DeepGym(mode='local').run(env, model_output=env.reference_solution)
 print(result.score)   # 1.0: the upstream fix
 ```
@@ -50,13 +50,13 @@ tasks of a dataset on the Hub:
 deepgym harbor import harborframework/terminal-bench-2.0 --limit 5
 ```
 
-Export a gym as a Harbor task, import it back as `mine/split_after`, and run the QA gate on
+Export a gym as a Harbor task, import it back as `mine/range_equality`, and run the QA gate on
 it, where the reference `solve.sh` passes and a no-op fails:
 
 ```bash
-deepgym harbor export oss_python_fixes/split_after --out ./harbor-tasks
+deepgym harbor export oss_python_fixes/range_equality --out ./harbor-tasks
 deepgym harbor import ./harbor-tasks --register mine
-deepgym qa mine/split_after --mode docker
+deepgym qa mine/range_equality --mode docker
 ```
 
 The script runs as an unprivileged user with no network, and a fresh sandbox from the same
@@ -235,7 +235,7 @@ statistics:
 from deepgym import DeepGym, load_environment
 
 dg = DeepGym(mode='local')
-env = load_environment('oss_python_fixes/split_after')
+env = load_environment('oss_python_fixes/range_equality')
 
 completions = [env.reference_solution, '']   # the upstream fix and an empty answer
 batch = dg.run_batch(env, completions, max_parallel=8)

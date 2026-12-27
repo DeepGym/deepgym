@@ -3,7 +3,7 @@
 from deepgym import DeepGym, load_environment
 
 # A bug report from the history of more-itertools; the answer is a unified diff.
-env = load_environment('oss_python_fixes/split_after')
+env = load_environment('oss_python_fixes/range_equality')
 result = DeepGym(mode='local').run(env, model_output=env.reference_solution)
 
 print(f'Score: {result.score}')

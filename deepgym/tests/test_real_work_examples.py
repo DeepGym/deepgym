@@ -172,5 +172,5 @@ def test_an_invalid_environment_name_is_pointed_to_a_name_that_loads() -> None:
 
     suggested = str(raised.value).split('"')[1]
 
-    assert suggested == 'oss_python_fixes/split_after'
+    assert suggested == 'oss_python_fixes/range_equality'
     assert isinstance(load_environment(suggested), Environment)

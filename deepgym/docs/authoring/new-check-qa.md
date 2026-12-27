@@ -136,8 +136,8 @@ how many checks passed and how many cases a run has, and the number of its warni
 result is the exit code, and the last line says how to see every check and warning of one:
 
 ```
-ok    mine/split_after  9 checks passed; protocol: 842 cases per run; every failed case says why (warnings: 4)
-FAIL  mine/to_cents     reference_passes: score 0.00 (1/62 cases passed)
+ok    mine/cents_patch  9 checks passed; protocol: 62 cases per run; every failed case says why (warnings: 1)
+FAIL  mine/to_cents     reference_passes: score 0.00 (10/62 cases passed)
 
 result: FAIL
 Every check and warning of one: deepgym check mine/to_cents --mode local

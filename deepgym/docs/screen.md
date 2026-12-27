@@ -5,7 +5,7 @@ on the selected backend, and records the observed spread of rewards per task.
 To screen two registered tasks using an OpenAI completion on a Docker sandbox, run:
 
 ```bash
-deepgym screen oss_python_fixes/split_after oss_python_fixes/zip_broadcast \
+deepgym screen oss_python_fixes/range_equality oss_python_fixes/inexact_range \
   --model "$OPENAI_MODEL" \
   --agent openai-completion --mode docker --attempts 8 --min-valid 6 \
   --out screen.jsonl --keep keep.txt

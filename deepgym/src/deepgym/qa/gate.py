@@ -95,7 +95,7 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     an ``outage`` if only that kept QA from deciding.
 
     Args:
-        target: Registered environment name, e.g. 'oss_python_fixes/split_after', or a
+        target: Registered environment name, e.g. 'oss_python_fixes/range_equality', or a
             folder Path.
         dg: Client whose backend runs every verifier run, attacks included.
         options: Reruns, difficulty probe and mutation testing; defaults if None.

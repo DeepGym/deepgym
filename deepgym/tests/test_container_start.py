@@ -10,6 +10,7 @@ import pytest
 
 from deepgym.exceptions import ProviderUnavailableError, SandboxError
 from deepgym.sandboxes import open_sandbox
+from deepgym.sandboxes.docker import DockerContainer
 
 _HUB = 'docker: Error response from daemon: Get "https://registry-1.docker.io/v2/": '
 _NET = 'net/http: request canceled while waiting for connection (Client.Timeout exceeded)'
@@ -48,6 +49,28 @@ def test_why_a_container_does_not_start(
 
     assert str(failed.value).splitlines()[0] == f'Failed to start container: {said}'
     assert isinstance(failed.value, ProviderUnavailableError) is down
+
+
+@pytest.mark.parametrize('spelled', ['Range', 'range'], ids=['up to 26', 'since 27'])
+def test_a_machine_with_one_cpu_gives_each_container_that_one(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, spelled: str
+) -> None:
+    said = f'docker: Error response from daemon: {spelled} of CPUs is from 0.01 to 1.00, as there'
+    asked = []
+
+    def run(argv: list[str], **options: object) -> subprocess.CompletedProcess:
+        asked.append(argv[argv.index('--cpus') + 1])
+        code, error = (125, f'{said} are only 1 CPUs available') if asked[-1] == '2' else (0, '')
+        return subprocess.CompletedProcess(argv, code, b'', error.encode())
+
+    monkeypatch.setattr(DockerContainer, 'cpus', '2')
+    monkeypatch.setattr(subprocess, 'run', run)
+
+    for _ in range(3):
+        open_sandbox('docker', 'python:3.12')
+
+    assert asked == ['2', '1', '1', '1']
+    assert caplog.messages == ['docker has 1 CPU, so each sandbox gets 1 in place of 2.']
 
 
 @pytest.mark.parametrize(

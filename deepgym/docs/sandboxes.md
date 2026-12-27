@@ -74,7 +74,8 @@ the VM-based providers (Apple container, E2B, Daytona).
 
 - The default image is `python:3.12-slim`; override it with `DEEPGYM_CONTAINER_IMAGE` or
   per environment (below).
-- Each sandbox is capped at 2 CPUs and 2 GB, and Docker also at 512 processes.
+- Each sandbox is capped at 2 CPUs and 2 GB, and Docker also at 512 processes. If the machine
+  that runs Docker has only one CPU, a sandbox gets that one.
 - Sessions run offline; servers inside the sandbox still work on localhost.
 - Stop Apple's service with `container system stop`.
 

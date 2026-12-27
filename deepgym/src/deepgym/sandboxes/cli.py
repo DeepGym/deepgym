@@ -41,8 +41,9 @@ from deepgym.sandboxes.registry import is_public
 logger = logging.getLogger(__name__)
 
 DEFAULT_IMAGE = os.environ.get('DEEPGYM_CONTAINER_IMAGE', 'python:3.12-slim')
-# Caps per sandbox, so hostile code can't starve the machine running the containers.
-_LIMITS = ('--cpus', '2', '--memory', '2g')
+_TOO_MANY_CPUS = re.compile(r'range of CPUs is from [\d.]+ to ([\d.]+)', re.IGNORECASE)
+"""How Docker refuses more CPUs than its machine has, up to 26 with a capital letter. The group is
+how many it has."""
 _START_TIMEOUT_S = 300
 _BUILD_TIMEOUT_S = 1800
 _NO_REGISTRY = re.compile(
@@ -91,6 +92,10 @@ class CliContainer:
     """A running container, deleted by :meth:`delete`."""
 
     cli: ClassVar[str]
+    # Caps per sandbox, so hostile code can't starve the machine running the containers. The first
+    # start on a machine with fewer CPUs lowers theirs.
+    cpus: ClassVar[str] = '2'
+    memory: ClassVar[str] = '2g'
     run_flags: ClassVar[tuple[str, ...]] = ()
     delete_args: ClassVar[tuple[str, ...]]
     list_args: ClassVar[tuple[str, ...]]
@@ -102,16 +107,19 @@ class CliContainer:
         self.image = image or DEFAULT_IMAGE
         if self.image.startswith('-'):
             raise SandboxError('Container image names cannot start with a dash')
-        try:
-            started = self._cli(
-                'run', '--detach', '--rm', '--name', self.id, '--label', 'deepgym=1',
-                *_LIMITS, *self.run_flags, self.image, 'sleep', 'infinity',
-                timeout=_START_TIMEOUT_S,
-            )  # fmt: skip
-        except subprocess.TimeoutExpired as exc:
-            # The container may still come up after we stop waiting; don't leak it.
-            self.delete()
-            raise SandboxError(f'Container did not start within {_START_TIMEOUT_S}s') from exc
+        started = self._start()
+        if few := _TOO_MANY_CPUS.search(started.stderr.decode()):
+            asked, cpus = self.cpus, f'{float(few[1]):g}'
+            type(self).cpus = cpus
+            if asked != cpus:  # Another sandbox may have started meanwhile and found it out.
+                logger.warning(
+                    '%s has %s CPU, so each sandbox gets %s in place of %s.',
+                    self.cli,
+                    cpus,
+                    cpus,
+                    asked,
+                )
+            started = self._start()
         if started.returncode != 0:
             said = started.stderr.decode()
             if error := _ERROR.search(said):
@@ -120,6 +128,19 @@ class CliContainer:
             down = _NO_REGISTRY.search(said) and is_public(self.image)
             kind = ProviderUnavailableError if down else SandboxError
             raise kind(f'Failed to start container: {said}')
+
+    def _start(self) -> subprocess.CompletedProcess:
+        try:
+            return self._cli(
+                'run', '--detach', '--rm', '--name', self.id, '--label', 'deepgym=1',
+                '--cpus', self.cpus, '--memory', self.memory, *self.run_flags,
+                self.image, 'sleep', 'infinity',
+                timeout=_START_TIMEOUT_S,
+            )  # fmt: skip
+        except subprocess.TimeoutExpired as exc:
+            # The container may still come up after we stop waiting; don't leak it.
+            self.delete()
+            raise SandboxError(f'Container did not start within {_START_TIMEOUT_S}s') from exc
 
     @classmethod
     def build(cls, context: Path) -> str:

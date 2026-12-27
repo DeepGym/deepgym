@@ -318,6 +318,9 @@ for value in ('a' * many, 'ab-' * many, 'KeyAuth' * many, 'f' + '(' * many + ')'
 for name in ('token_' * many, 'KeyAuth' * many):
     secret_values([f'{name}type: orchidlantern'])
 secret_values(['eyJaaaaaaaaaaaa-' * many, '\u00f1eyJaaaaaaaaaaaa' * many])
+secret_values(['eyJaaaaaaaaaaaa.' * many, 'eyJaaaaaaaaaaaa.' + '-eyJaaaaaaaaaaaa' * many])
+keys = ('aB3' * 13 + 'c ') * (many // 10)
+secret_values(['x' * many, 'aB3+' * many, keys.replace(' ', '.'), keys, keys + 'aws'])
 secret_values([ '-----BEGIN PRIVATE KEY-----\\n' * many])
 secret_values(['token: ' + '\\\\' * many + '!', 'token: ' + '\\\\n' * many + '!', 'bearer ' * many])
 secret_values(['token: your' + 'key' * many + '!', 'token: your' + '-key' * many + '!'])

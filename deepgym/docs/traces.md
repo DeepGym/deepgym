@@ -181,13 +181,17 @@ Modal, E2B and the local backend give a `digest_unavailable` reason instead.
 A trace file is redacted in one place, as each event is written (by `dg.trace()` and by
 `write_trace`), with the redaction the CLI agents use (`deepgym.redaction`): every value
 that looks like a credential becomes `[REDACTED]` in every key and every string of the
-event, for every agent, except the trace schema's own. Those are the field names of its
-models, values it types as a literal, an enum, a number or a time (a role, an action
-type), and what the framework itself sets: an event's name, schema version and trace id,
-the provenance's hashes, the agent's name and model, and a grade's sandbox id. Everything
-else is redacted, a case's id and a weight version included. A free-form field (a
-verifier's `metrics`, a step verifier's output, observation `metadata`, sampling
-settings) is data: its keys are redacted as well as its strings.
+event, for every agent, except a step's action, which is written as the agent sent it,
+and the trace schema's own. Those are the field names of its models, values it types as a
+literal, an enum, a number or a time (a role, an action type), and what the framework
+itself sets: an event's name, schema version and trace id, the provenance's hashes, the
+agent's name and model, and a grade's sandbox id. Everything else is redacted, a case's
+id and a weight version included. A free-form field (a verifier's `metrics`, a step
+verifier's output, observation `metadata`, sampling settings) is data: its keys are
+redacted as well as its strings.
+
+This finds many credentials and not all: **What stays readable** below names the usual
+cases. So read a trace before you pass it on, or keep secrets out of the sandbox.
 
 - **Observation metadata:** the keys the session writes (`exit_code`, and for a CLI step
   `stop_reason`, `cli_version`, `reasoning_effort`, `version_source`, `version_error`
@@ -205,29 +209,59 @@ settings) is data: its keys are redacted as well as its strings.
   verdict a trace reads back is always the one graded.
 - **Every event validates:** a string that redaction would leave breaking its field's
   constraint (a pattern or a length) is written as a placeholder that meets it.
-- **What is found:** a value written whole in one text, read after its JSON escapes: a
-  known token prefix (`sk-`, `ghp_`, `AKIA` and others), a URL password, a Bearer or
-  Authorization token, a private key, or a value that stands with a name, when the name
-  says secret or, on a line of its own, the value looks random, unless it reads as
-  ordinary code or words. Name and value are read on a `.env` or config line (in a diff,
-  in what `grep` prints, as a comment and before one as well), in JSON and in code,
-  after other words at the end of a line (`API key: ...`), and in a command: a variable,
-  an option, a header, a cookie, a part of an address. Not every form is read, and in
-  the others a credential stays readable. Examples are a value that a command puts in
-  (`sed -i 's/DB_PASSWORD=.*/DB_PASSWORD=.../' .env`), words after the value
-  (`API key: ..., expires tomorrow`), YAML on one line without quotes
-  (`db: {password: ..., user: app}`), a table or columns (`| password | ... |`,
-  `vault kv get`), a list or a call in code (`("password", "...")`, `[]byte("...")`), a
-  value on the line after its name, a default in `${NAME:-...}`, a sentence
-  (`the password is ...`), and a value with no name beside it, as after `curl -u app:`
-  or `mysql -p`. A found value has at least 8 characters. A key written only in hex or
-  base64, percent-escaped, or split over lines is not found, unless it stands with such
-  a name. Once the values found are hidden, the text is read again: a token right after
-  a hidden value (`[REDACTED]ghp_...`) is found then, and so is the whole value of a
-  config line that holds `[REDACTED]` beside other text, whatever its name. It is read
-  again once, so a value glued three deep (a token glued to an AWS key that is glued to
-  a password found by its name) is hidden only when the trace is redacted again, as an
-  export or a dataset build does.
+- **What is found:** a value of at least 8 characters, written whole in one text, read
+  after its JSON escapes:
+  - A token of a known kind: `sk-` (OpenAI, Anthropic), `ghp_`, `gho_`, `ghu_`, `ghs_`,
+    `ghr_` and `github_pat_` (GitHub), `glpat-` (GitLab), `AKIA` and `ASIA` (AWS key
+    ids), `AIza` (Google), `xoxa-`, `xoxb-`, `xoxe-`, `xoxo-`, `xoxp-`, `xoxr-` and
+    `xoxs-` (Slack), `sk_live_` and `rk_live_` (Stripe), `hf_` (Hugging Face), `npm_`,
+    `e2b_`, `dtn_` (Daytona), `ak-` and `as-` (Modal), and a JWT.
+  - An AWS secret access key, in a text that also names AWS or holds a key id. A URL
+    password, a Bearer or Authorization token, and a private key in PEM form with its last
+    line.
+  - A value that stands with a name, when the name says secret or, on a line of its own,
+    the value looks random, unless it reads as ordinary code or words. Name and value are
+    read on a `.env` or config line (in a diff, in what `grep` prints, as a comment and
+    before one as well), in JSON and in code, after other words at the end of a line
+    (`API key: ...`), and in a command: a variable, an option, a header, a cookie, a part
+    of an address.
+
+  Once the values found are hidden, the text is read again: a token right after a hidden
+  value (`[REDACTED]ghp_...`) is found then, and so is the whole value of a config line
+  that holds `[REDACTED]` beside other text, whatever its name. It is read again once, so
+  a value glued three deep (a token glued to an AWS key that is glued to a password found
+  by its name) is hidden only when the trace is redacted again, as an export or a dataset
+  build does.
+- **What stays readable**, even if it is a secret:
+  - **A step's action, whole:** a command such as `export API_KEY=...`, the text of a file
+    it writes, what it types on a desktop, a tool's arguments, the final reply. The output
+    of the step and the messages beside it are redacted.
+  - **What a screenshot shows.** The picture is written as it is.
+  - **An output that is the secret alone**, as after `printenv API_KEY` or
+    `aws configure get aws_secret_access_key`, if it is no token of a known kind. Each
+    text is read by itself, and the name stands in another one.
+  - **A name and its value in two strings**, as in an observation's
+    `metadata={"password": "..."}`, a verifier's `metrics` or sampling settings. In one
+    string they are found: in JSON that a command prints, or in a message whose content is
+    a JSON object.
+  - **A value with a blank in it**, in quotes or not: `password: "plum Orbit 7 kettle"`.
+    At most its first part is hidden.
+  - **A token of any other kind** with no name beside it, such as `pypi-`, `hvs.` or
+    `sk_test_`.
+  - **In the middle of a line**, without quotes and with a blank beside the sign
+    (`the file says token = ... and more`, `user: app, password: ..., host: db`): all but
+    a random key under a name that ends in a word for a secret, such as `DB_PASSWORD` or
+    `API_KEY`. Most values there are variables, types or words. So a password made of
+    words, a key of letters alone and many a short password stay, and so does a random
+    key under a name such as `STRIPE_KEY` or `storage_key`, since a cache key looks the
+    same.
+  - **Many other forms**, for example: a value that a command puts in
+    (`sed -i 's/DB_PASSWORD=.*/DB_PASSWORD=.../' .env`), a table or columns
+    (`| password | ... |`, `vault kv get`), a list or a call in code
+    (`("password", "...")`, `[]byte("...")`), a value on the line after its name, a
+    default in `${NAME:-...}`, a sentence (`the password is ...`), a value with no name
+    beside it, as after `curl -u app:` or `mysql -p`, and a key written only in hex or
+    base64, percent-escaped or split over lines, unless it stands with such a name.
 - **Once a value is found:** it is replaced wherever it appears in the keys and strings
   of that event and of every event written after it, the schema's own aside: bare,
   inside a longer word, percent-escaped, in its hex and base64 forms, split over lines,

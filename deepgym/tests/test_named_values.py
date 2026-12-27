@@ -77,6 +77,14 @@ def test_what_stands_around_the_two_is_told(text: str, before: str, what: str) -
         ('sh -c \'print("code=maple-77\\nopen=yes")\'', ('code', 'maple-77')),
         ('sh -c \'print("code: maple-77\\n")\'', ('code', 'maple-77')),
         ('Knock twice (code: maple-77)', ('code', 'maple-77')),
+        ('It says code = maple,77... and more', ('code', 'maple,77')),
+        ('It says code =maple-77 and more', ('code', 'maple-77')),
+        ('It says code= maple-77, open=yes', ('code', 'maple-77')),
+        ('It says house: B, code : maple-77, open: yes', ('code', 'maple-77')),
+        ('The door key: maple-77, the code: 12', ('door key', 'maple-77')),
+        ('if knock: code = maple-77; open', ('code', 'maple-77')),
+        ('{house: B, code: maple-77}', ('code', 'maple-77')),
+        ('door = https://example.org/?code=maple-77 and more', ('code', 'maple-77')),
     ],
 )
 def test_a_value_is_read_whole(text: str, pair: tuple[str, str]) -> None:
@@ -100,10 +108,27 @@ def test_a_value_is_read_whole(text: str, pair: tuple[str, str]) -> None:
         'gcc -B /opt/doors -o maple main.c',
         'the weblogin needs password twice',
         '2026-12-01T23:59,maple,orchid,10,B7,1',
+        'It says code = find7(door) and more.',
+        'def open(code: DoorCode, slow: SlowDoor) -> None:',
+        'if knock: code = other_code; open',
+        'if knock and code == 77 or late:',
     ],
 )
 def test_this_is_no_name_with_its_value(text: str) -> None:
     assert _pairs(text) == set()
+
+
+def test_only_one_in_the_middle_of_a_line_is_told_to_be_in_a_sentence() -> None:
+    text = 'code = maple-77\nknock && code=maple-77 open door\nit says code = maple-77 and more'
+    told = {(given.before, given.in_a_sentence) for given in named_values(text, ANY_WORD)}
+    assert told == {('code = ', False), ('code=', False), ('code = ', True)}
+
+
+def test_the_lines_of_a_diff_that_are_read_as_one_are_no_sentence() -> None:
+    """Each is a string of its own in a recorded edit, and the next one's sign follows its value."""
+    text = '     code = maple-77+    door = orchid'
+    assert ('code', 'maple-77+') in _pairs(text)
+    assert set(named_values(text, ANY_WORD, joined=True)) == set()
 
 
 def test_what_a_browser_is_told_about_a_cookie_is_no_cookie() -> None:
@@ -169,6 +194,9 @@ for text in (
     '{a=b' * many + '(', '#a=b' * many + '(',
     '--a=' * many + '(', 'a=a' * many + '(',  # as the value of another
     'x a: ' * many + '"', 'x a: b' + ',' * many + '"', 'a: ' + 'b ' * many,  # after other words
+    ' a = ' * many, ' a' + ' ' * many + 'b', ' a =' + ' ' * many + '(',  # in a sentence
+    ' a = 1' + 'b,' * many + '(', ' a : 1' * many + '(', ' a: ' + 'b' * many, ' a = 1;' * many,
+    ' a ' * many, ' a key' * many, ' key ' * many, ' ' + 'a' * many + ' key',
     '"a: ' * many, '"a.' * many, '-H "' * many,  # a header
     'set(' * many, 'set' * many, 'header' * many, 'add( ' * many, '"--a", ' * many,  # arguments
     'name: x' + '\\n' * many + 'y', '"name":"a","x":"y",' * many, 'name' * many,  # apart

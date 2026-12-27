@@ -20,7 +20,8 @@ from typing import NamedTuple
 
 # A name is taken whole: a lookahead reads it once, and no shorter one is tried after it. None but
 # 2fa starts with a digit: in a table of times, 01T23 does.
-_NAME = r'(?=(?P<name>(?:2[Ff][Aa]|[A-Za-z_])[\w.-]*))(?P=name)'
+_ONE_NAME = r'(?:2[Ff][Aa]|[A-Za-z_])[\w.-]*'
+_NAME = rf'(?=(?P<name>{_ONE_NAME}))(?P=name)'
 # A line of a file as it is, `NAME=value` or `"name": "value"`, or as an agent reads it, with its
 # number.
 _PLAIN_LINE = re.compile(
@@ -100,6 +101,15 @@ _ANYWHERE = (
     ),
     re.compile(rf'<(?!(?i:key)>){_NAME}>(?P<value>[^\s<>"\'`]+)</'),  # an element of XML
 )
+# With a blank beside the sign: a line of a file in a sentence, `it says NAME = value and more`. But
+# far more often this is code, and the value a variable or a type, so only one with a digit is read.
+# The word before `key` belongs to the name: API key, primary key.
+_IN_A_SENTENCE = re.compile(
+    rf'[\s"\'`,;(\[{{](?=(?P<name>(?:[A-Za-z]+ (?=(?i:keys?)[ \t:=]))?{_ONE_NAME}))(?P=name)'
+    r'(?:[ \t]+=[ \t]*|=[ \t]+|[ \t]?:[ \t]+)'
+    r'(?=[^\s"\'`&;()\[\]]*[0-9])(?P<value>[^\s"\'`&;()\[\]]+?)(?P<comma>[,}:]{0,5})'
+    r'(?:[.]{3}|[.!?])?(?=[\s"\'`&;)\]]|\\[\\nrt]|$)'
+)
 # These can go on over the end of a line, so each is looked for in the whole text.
 _OVER_LINES = (
     # The arguments of setenv, set, addHeader and others, and an option in a list of arguments.
@@ -144,6 +154,7 @@ class NamedValue(NamedTuple):
     comma: bool  # or a bracket: it ends an argument
     whole_line: bool
     plain: bool  # nothing else on the line
+    in_a_sentence: bool = False  # or in a line of code
 
 
 def lines_with(words: re.Pattern[str], text: str, after: int = 0) -> str:
@@ -170,15 +181,20 @@ def lines_with(words: re.Pattern[str], text: str, after: int = 0) -> str:
     return ''.join(kept)
 
 
-def named_values(text: str, words: re.Pattern[str]) -> Iterator[NamedValue]:
+def named_values(
+    text: str, words: re.Pattern[str], *, joined: bool = False
+) -> Iterator[NamedValue]:
     """Each name with its value in *text*. The same two can come more than once. Where they are not
     all of a line, a name that has none of *words* in it (see :func:`lines_with`) can be left out:
-    to look for some words first costs much less than to look for every form."""
+    to look for some words first costs much less than to look for every form. A text *joined* from
+    pieces has no sentence: the lines of a diff follow each other there without a blank."""
     # A line can end in `\r` alone, in a progress bar, and in NUL, in a process's environment.
     text = '\n' + COLOUR.sub('', text.replace('\r', '\n').replace('\0', '\n'))
     forms = [*product(_WHOLE_LINES, [text])]
     if lines := lines_with(words, text):
         forms += [*product(_OVER_LINES, [text]), *product(_ANYWHERE, ['\n' + lines])]
+        if not joined:
+            forms.append((_IN_A_SENTENCE, '\n' + lines))
     for form, where in forms:
         for match in form.finditer(where):
             part = match.groupdict()
@@ -198,6 +214,7 @@ def named_values(text: str, words: re.Pattern[str]) -> Iterator[NamedValue]:
                 comma=bool(part.get('comma')) or where.startswith(')', match.end()),
                 whole_line=whole_line,
                 plain=form is _WHOLE_LINES[0] and _PLAIN_LINE.match(match.group()) is not None,
+                in_a_sentence=form is _IN_A_SENTENCE,
             )
     for header in _COOKIES.finditer(lines):
         for cookie in _COOKIE.finditer(header['all'] or header['given']):

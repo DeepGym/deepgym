@@ -122,7 +122,8 @@ def hide_found(
                 fields.setdefault((*stream, path), []).append(len(leaves))
             leaves.append(text)
     field_groups = {tuple(group) for group in fields.values() if len(group) > 1}
-    read: set[str] = set()  # most texts come more than once, and give the same each time
+    # Most texts come more than once, and give the same each time.
+    read: set[tuple[str, bool]] = set()
     found = {*secrets, *found_in(leaves, field_groups, read=read), *secret_values([printed])}
 
     def learn(texts: Sequence[str], groups: Iterable[Sequence[int]] = ()) -> list[str]:

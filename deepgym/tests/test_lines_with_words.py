@@ -83,9 +83,11 @@ def test_ordinary_lines_are_left_out() -> None:
 def test_at_the_end_of_a_run_no_text_is_searched_twice(monkeypatch: pytest.MonkeyPatch) -> None:
     searched: list[str] = []
 
-    def named_values(text: str, words: re.Pattern[str]) -> list[secret_finding.NamedValue]:
+    def named_values(
+        text: str, words: re.Pattern[str], *, joined: bool
+    ) -> list[secret_finding.NamedValue]:
         searched.append(text)
-        return [*values(text, words)]
+        return [*values(text, words, joined=joined)]
 
     values = secret_finding.named_values
     monkeypatch.setattr(secret_finding, 'named_values', named_values)

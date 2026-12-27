@@ -1,11 +1,12 @@
 """Find the values in a text that look like credentials.
 
 They are known token prefixes, URL passwords, Bearer and Authorization header tokens, private
-keys, and values that stand with a name (see :mod:`deepgym.named_values`) when it says secret or,
-on a line of their own, they are high-entropy, unless the value is ordinary code or words
-(:func:`_ordinary`). Each value found is hidden wherever a run holds it, so a word taken for a
-credential makes the run hard to read; for some it is hidden beside its name only (:func:`_hidden`).
-A credential that stays readable is worse: where a value can be either, it is one.
+keys, AWS secret access keys, and values that stand with a name (see :mod:`deepgym.named_values`)
+when it says secret or, on a line of their own, they are high-entropy, unless the value is ordinary
+code or words (:func:`_ordinary`). Each value found is hidden wherever a run holds it, so a word
+taken for a credential makes the run hard to read; for some it is hidden beside its name only
+(:func:`_hidden`). A credential that stays readable is worse: where a value can be either, it is
+one. But in a sentence nearly every value is code or a word: there only a random key is one.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from typing import NamedTuple
 
 from deepgym.named_values import COLOUR, FORM_WORDS, NamedValue, lines_with, named_values
+from deepgym.random_keys import WORD, aws_secrets, random_key
 
 codecs.lookup('utf-16-le')  # decoded's, loaded now for the reason literal_spans loads its own
 
@@ -33,7 +35,9 @@ _TOKEN = re.compile(
     r'|github_pat_\w{30,}|glpat-[\w-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[\w-]{35}'
     r'|(?:e2b|dtn|hf|npm)_[A-Za-z0-9]{20,}|a[ks]-[A-Za-z0-9]{22}(?![A-Za-z0-9])'
     r'|xox[abeoprs]-[A-Za-z0-9-]{10,}'
-    r'|[rs]k_live_[A-Za-z0-9]{20,}|eyJ(?:(?![^A-Za-z0-9]eyJ)[\w-]){10,}\.eyJ[\w-]{10,}\.[\w-]{10,})'
+    r'|[rs]k_live_[A-Za-z0-9]{20,}'
+    # A JWT. An encrypted one has five parts, and its second can be empty.
+    r'|eyJ(?:(?![^A-Za-z0-9]eyJ)[\w-]){10,}\.[\w-]*\.[\w-]{10,}(?:\.[\w-]+){0,2})'
 )
 # Up to the first end, whatever lies between, or up to the text's: so each is read only once.
 _PRIVATE_KEY = re.compile(
@@ -54,7 +58,7 @@ _CARRIERS = re.compile('://|bearer|author')  # authorızatıon, in Turkish
 # Where a word starts in a name: db_pw, dbPw, but not in enclave.
 _START = r'(?-i:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))'
 # The words for a password, in other languages too, and with `_` for the letter that is not in a-z
-# (see _WORD). The last ones stand inside other words as well.
+# (see WORD). The last ones stand inside other words as well.
 _PASSWORD = (
     r'pass(?:w(?:or)?d|phrase|code)?|pwd|passwort|kennwort|contrase[nñ_]a|mot[_.-]?de[_.-]?passe'
     r'|wachtwoord|passord|l[oö_]senord|adgangskode|salasana'
@@ -92,9 +96,6 @@ _REFERENCE = re.compile(
     rf'|your(?=(?:[a-z_-]*[_-])?(?:{_SECRET}|(?:api)?key)s?(?![a-z]))[a-z_-]*))$'
 )
 _DOTTED = re.compile(r'[A-Za-z_]\w*(?:\.\w+)+$')
-# The words of a name, as code and settings put them together: created_at, HTTPBearer, dot-atom.
-# Auth0 is a company.
-_WORD = re.compile(r'(?i:auth0)(?!\d)|[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+')
 # A name of small letters, of capitals or in camelCase, createdAt too, after up to four capitals
 # (OAuth) and with a short number at most (Uint8Array), or a short number and its unit (7B).
 # Letters and digits at random are none. Nor are 16 letters of one case: few words are so long, and
@@ -169,7 +170,7 @@ def _high_entropy(value: str) -> bool:
 
 
 def _joined(name: str) -> str:
-    return '_'.join(_WORD.findall(name))
+    return '_'.join(WORD.findall(name))
 
 
 def _for_secret(name: str) -> bool:
@@ -183,7 +184,7 @@ def _names(value: str) -> bool:
 
 def _dotted_name(value: str) -> bool:
     """config.auth.token stands for a value. A token can have a dot too, and a recovery phrase."""
-    return _names(value) and len(_WORD.findall(value)) < 12
+    return _names(value) and len(WORD.findall(value)) < 12
 
 
 def _grouped(value: str) -> bool:
@@ -203,7 +204,7 @@ def _words(value: str) -> bool:
 def _only_words(value: str) -> bool:
     """Whether *value* is words and nothing else: it has no digit, no random letters and not the 12
     words of a recovery phrase."""
-    return _words(value) and not _NO_WORD.search(value) and len(_WORD.findall(value)) < 12
+    return _words(value) and not _NO_WORD.search(value) and len(WORD.findall(value)) < 12
 
 
 def _code(value: str, cut: bool) -> bool:
@@ -239,7 +240,7 @@ def _ordinary(given: NamedValue, value: str, named: bool) -> bool:
         glued = _GLUED.search(value)
         if not named and not glued:
             return True
-        password = _BRACKETED.match(value) and len(_WORD.findall(value)) < 4
+        password = _BRACKETED.match(value) and len(WORD.findall(value)) < 4
         return _names(value) and not (for_secret and (glued or password))
     if _grouped(value):
         return False
@@ -264,11 +265,13 @@ def _ordinary(given: NamedValue, value: str, named: bool) -> bool:
     ends_in_one = _ENDS_IN_ONE.search(_joined(value))
     if (variable or _FOR_PASSWORD.search(name)) and not ends_in_one:
         return False
-    return _for_secret(value) and (variable or bare and 1 < len(_WORD.findall(value)) < 4)
+    return _for_secret(value) and (variable or bare and 1 < len(WORD.findall(value)) < 4)
 
 
 def _credential(given: NamedValue) -> bool:
     name, words = given.name, _joined(given.name)
+    if given.in_a_sentence and not (_ENDS_FOR_SECRET.search(words) and random_key(given.value)):
+        return False
     if _DATA_KEY.search(words) and _ID.search(given.value) and not given.plain:
         return False
     value = re.sub('^!!(?=[A-Za-z])', '', given.value)  # `!!apiKey` asks whether there is one
@@ -298,8 +301,9 @@ def _hidden(given: NamedValue) -> Iterator[Found]:
         yield Beside(given.name + between, given.value)
 
 
-def secret_values(texts: Iterable[str]) -> set[Found]:
-    """Return credential-looking values found in *texts* (JSON escapes are decoded first).
+def secret_values(texts: Iterable[str], *, joined: bool = False) -> set[Found]:
+    """Return credential-looking values found in *texts* (JSON escapes are decoded first), which are
+    *joined* from pieces or not (see :func:`~deepgym.named_values.named_values`).
 
     In a text that holds :data:`MARK` where a value was hidden, the value of a whole line that
     holds one is the rest of a value glued to the hidden one: it is taken whatever its name or
@@ -311,12 +315,13 @@ def secret_values(texts: Iterable[str]) -> set[Found]:
         # looks like a part of a word. Without the code one before it can go on into the next word.
         for shown in {text, COLOUR.sub('', text)}:
             found |= {match.group() for match in _TOKEN.finditer(shown)}
+            found |= aws_secrets(shown)
             found |= {match.group() for match in _PRIVATE_KEY.finditer(shown) if match['end']}
             # NUL ends a variable in the environment of a process, and an address with it.
             lines = lines_with(_CARRIERS, shown.replace('\0', '\n'), after=3)
             carried = _CARRIED.finditer(lines)
             found |= {value for match in carried for value in match.groups() if value}
-        for given in named_values(text, _WORDS):
+        for given in named_values(text, _WORDS, joined=joined):
             if len(given.value) < MIN_STREAM:
                 continue
             if MARK in given.value and given.whole_line:
@@ -335,14 +340,19 @@ def found_in(
     groups: Iterable[Sequence[int]] = (),
     *,
     marked: bool = False,
-    read: set[str] | None = None,
+    read: set[tuple[str, bool]] | None = None,
 ) -> set[Found]:
     """Return the credential-looking values in *texts*, and in each group of their indices
     joined, where a token split over them is whole; with *marked*, only where :data:`MARK` is.
-    With *read*, only in those that are not in it yet, and these are added to it."""
-    joined = (''.join(texts[index] for index in group) for group in groups)
-    new = {text for text in (*texts, *joined) if not marked or MARK in text}
-    if read is not None:
-        new -= read
-        read |= new
-    return secret_values(new)
+    With *read*, only in those that are not in it yet, and these are added to it, each with
+    whether it was joined: one that was read so is read again where it stands alone."""
+    alone = set(texts)
+    pieces = {''.join(texts[index] for index in group) for group in groups} - alone
+    found: set[Found] = set()
+    for joined, some in ((False, alone), (True, pieces)):
+        new = {text for text in some if not marked or MARK in text}
+        if read is not None:
+            new = {text for text in new if not read & {(text, False), (text, joined)}}
+            read |= {(text, joined) for text in new}
+        found |= secret_values(new, joined=joined)
+    return found

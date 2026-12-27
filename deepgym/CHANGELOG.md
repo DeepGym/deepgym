@@ -2,6 +2,79 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.22 (2026-12-27)
+
+- **Some earlier 0s have to be run again:** those of runs whose first model call failed, and those of Harbor tasks whose answer belongs in `/logs/artifacts`. The agent was not at fault. Points 1 and 2 say which.
+- `deepgym check` and `deepgym qa` now fail a gym if an answer can read the repair that it is asked for. Such a gym tests nothing in that place (point 3).
+- Making a gym from your own code takes less work. `deepgym new --from COMMIT` copies the code as it was before the fix, `deepgym build --image NAME` takes an image that has your packages, and `deepgym qa --answers FOLDER` grades answers that somebody wrote without seeing the verifier.
+
+**Upgrading from 0.8.21.** The QA rules version stays 9, so your approvals stay valid. What you may have to do:
+
+1. **Run again** what ended at its first model call, for example because the model's name was wrong or the prompt was too long for it. Such a run has no verdict now (`setup_error`), as the model had not said or done anything yet. The tool and computer agents and Codex graded it, mostly as a 0, and so did Claude Code after a lost connection. A wrong name was enough for `deepgym screen` to call a gym `out_of_reach`.
+   - In a report of `deepgym screen` these attempts have `"reason": "error"` and an empty `served_models`.
+   - Codex names a model there only if the provider switched it, so with Codex look into the trace: it shows whether the model had said anything.
+2. **Run again** what scored 0 in a Harbor task whose instructions or tests name `/logs/artifacts`, Harbor's own folder for what an agent hands in. With most settings and sandboxes the answer never reached the tests, and nothing said so. Now they get it, whether the task declares the folder or not.
+3. **Run `deepgym check` on each of your gyms,** with the `--mode` that you use, and look at those that it now fails with `reference_hidden` or `packages_installed`. Both look at the place where answers run, so a gym can fail with one `--mode` and pass with another.
+   - `reference_hidden` names a file with the repaired code that an answer can read. Mostly the project itself is installed there. Take it out, or run the gym in an image without it. What a model scored there says little about whether it can repair code.
+   - `packages_installed` names a package that the gym's code needs and that is missing. Install it wherever the gym runs.
+4. **Let your grader say `passed`** if it returns a dict with a `score` and without `passed`. `deepgym check` fails it now and says what to add. Until now every answer to such a gym counted as failed, also one with full marks. One with full marks passes now, so don't compare a pass rate from before with a new one. The rewards were right.
+
+Good to know:
+
+- If you count the zeros of a screen, for example to compare models, you will see fewer: `deepgym screen` counts an attempt whose first call failed as `without verdict`, and gives the error.
+- Three of the six gyms in `oss_python_fixes` fail `reference_hidden` in some places, since `setuptools` brings a newer copy of the library that they are from. The [page of the Python bug fixes](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/oss-python-fixes.md#where-they-work) says where each of them works.
+- `deepgym qa` of 0.8.21 and older fails a gym that has the new folder `controls/open/`.
+- Programs that read your traces need no upgrade: 0.8.22 still writes trace schema 1.7, with no new `error_type`.
+
+What looks different:
+
+- A build whose agent stops because it can't go on, for example since a package is missing, has the status `agent_stopped` and gives the agent's reason. It said "agent crashed" before.
+- `deepgym check` and `deepgym qa` say, as `deepgym run` does, that an agent wrote a grader which they are about to run on your own machine. It is one line on stderr for the whole command.
+- A run on a Harbor task says in `stderr` what the agent left of each output, before the output of the tests: `Left by the agent: '/app/out': 3 files, 1840 bytes`, or `not there`.
+
+### Added
+
+- `deepgym qa`, `deepgym check` and the gate of a build look at the place where an answer runs, for environments that take a function, a script or a patch. If the fix can be read there, for example because the project that the environment came from is installed, `reference_hidden` fails with the path of the file. It also looks into the Git repositories that an answer can read, as in an image with a clone of the project. With `--mode local` it looks only into Python's own folders, never into a project of yours.
+- `packages_installed` names the packages that an environment's code needs wherever it runs, and fails with the name of one that is missing. Until now that ended in "ModuleNotFoundError", and nothing said which packages a finished environment needs.
+- `deepgym build --image NAME` builds a gym whose code needs packages: they are in the image. The build tries the image before the agent starts and writes it into the gym, where `deepgym run`, `deepgym check` and `deepgym qa` find it with the same `--mode`. With `--mode e2b` the name is the id of a template.
+- `deepgym new NAME --kind repo-patch --from COMMIT --files PATH ...` copies files and folders of a Git repository into the gym, byte for byte, as they were at that commit. An agent of a build uses it too. Until now it typed the code out, and often cut it down. A repository that another user owns is read once you allow it with `git config --global --add safe.directory FOLDER`, as in `deepgym build`.
+- The gate of a build has the line `source_files`. It says how many files under `repo/` are those of the commit before the fix, byte for byte, and names the others.
+- `deepgym qa ENV --answers FOLDER` grades answers that somebody wrote without seeing the verifier, a file for each. One named `right`, `right_1`, `right_2_other_way` and so on is meant as right, and any other as wrong. If the verifier disagrees with one, QA is inconclusive and names it. DeepGym keeps the answers beside the report and grades them in each later `deepgym qa` of the environment, also after its folder was moved.
+- A wrong patch for `--answers` can bring an input that shows its mistake, a script with its name. If the patch gets full marks, QA runs the script with the fix, the patch, the code before the fix and every other right answer that it knows, and says what that shows, such as `looks like a hole in the verifier`.
+- `deepgym qa` writes what a person needs to settle such an answer into a file beside the report, `*.questions.txt`: what the answer's input prints with the fix and with the answer, which other right answers agree with whom, and what `answers.json` in the folder says of its mistake.
+- `deepgym settle ENV ANSWER --as wrong|right|open --by NAME --why TEXT` says what such an answer is, where the verifier does not see it as it was meant. The answer becomes a control of the environment, in `must_fail/`, `must_pass/` or `open/`, with a first line on who settled it and why. If the task changes, an answer that was settled as right or open is asked again.
+- `controls/open/` holds answers that the task leaves open. QA names them in the `controls` line and does not grade them. A first line `# settled by NAME on DATE: WHY` in a control keeps who decided what the answer is, and why. `deepgym build` refuses that line, since an agent can write it as well as a person can.
+- `deepgym harbor grade TASK --reference fix.diff --patch other.diff` grades the right patch first and alone. If it does not score 1, the command ends there, says why and exits with 1. Before, a task whose tests never ran gave every patch a 0, with exit code 0.
+
+### Changed
+
+- A run whose first model call fails has no verdict (`setup_error`), because the model has not said or done anything yet. Examples are a wrong model name, or a prompt that is too long for the model. Single-turn replies and most Claude Code runs worked like that already.
+  - Every failure after the model's first output is graded as before. So is a first reply that went wrong by itself, for example one that ran into its output limit.
+  - A single-turn reply or a Claude Code run is graded now if Anthropic answers the first call with an HTTP 400 that says "Output blocked by content filtering policy", because the model wrote something then. It had no verdict before, unlike the tool and computer agents.
+  - A second run of a CLI agent in the same session is graded now if its first call fails for one of these reasons. It had no verdict before, although the agent had acted in that session.
+- A build whose session ends without a gym to check, for example because a package is missing, has the status `agent_stopped`. The app and the terminal give the agent's reason, and the terminal says what comes next. Before, they said "agent crashed" and "Error". `agent_crashed` is left for a command that failed.
+- In local mode, `deepgym qa`, `deepgym check` and the gate of a build have at most two runs for each CPU going at once. Before, it was ten on any machine, and four mutants. On a machine with one CPU a right answer got a tenth of it then, and a heavy case could run out of time. From five CPUs on nothing changes.
+- Harbor tasks say where a reward comes from.
+  - `deepgym harbor grade` shows `wrote no reward` in place of `scored` when `tests/test.sh` ran and left none. The 0 beside it is DeepGym's: either this patch stopped the tests, or they are broken, which the reference shows. With `--json`, `reward_written` is false then, and `verdict` stays `scored`.
+  - After an exit code other than 0, 1 or 2 the run says whether there was a reward: "ended with exit 127 and wrote no reward", or "ended with exit 5, so the reward it wrote does not count (only after exit 0, 1 or 2)".
+  - If `reward.json` has no `reward`, the score is the mean of its numbers, as before. The run says so now, and of which numbers: "reward.json: 0.5, the mean of right, warnings, coverage".
+  - `deepgym qa` says what is missing when the 0 of a shortcut proves nothing, because the tests write the reward alone: a number for each test in `reward.json`.
+- A Harbor run says in `RunResult.stderr` what the agent left of each output, before the output of the tests. Before, it named only a link that it left out. A file that the agent can't read, a socket or a device in a declared folder is not handed over, and `stderr` says so. Before, the run was graded 0.
+- The Harbor guide says [which command does what](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md#harbor-tasks) with a Harbor task, and how [many tasks share one image](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md#one-image-for-many-tasks).
+
+### Fixed
+
+- The tests of a Harbor task get what the agent left in Harbor's own folder for outputs, `/logs/artifacts` (point 2). An agent that is not root can write to it now. A task that declares it under `artifacts` can be imported, which was refused ("overlaps /logs"). On E2B, a grader that goes on with the agent's machine checks the links in this folder as it checks those in the work directory. They may lead into the work directory too.
+- A grader that returns a dict with a `score` but no `passed` no longer fails every answer: one with full marks counts as passed. Any other stays failed, as before. `deepgym run` said `FAIL` with a score of 1.0, and batches, evals and pass@k counted no pass.
+  - `deepgym check` fails such a grader in its `protocol` check and says what to add. It also fails one that gives its reference full marks and does not say that it passed, as `score == 1.0` can do with added-up weights. A script that prints its JSON without `passed` still gets no verdict, or a 0 once it has read the answer, but the error now says what is missing.
+  - Verdicts recorded before stay as they are. A new one says `passed_from: score` in its `metrics`. `deepgym.compare` reports a task as `changed` if an attempt from before failed with full marks and another is from a later DeepGym.
+- `AnthropicComputerAgent` rejects an action whose input is no JSON object, such as a number or a list, and the model can go on, as with any other invalid action. So does `OpenAIComputerAgent` with an action that is none. Such an input crashed the agent ("'int' object has no attribute 'get'"), so the run was never graded.
+- `AnthropicComputerAgent` and `OpenAIComputerAgent` reject a number that does not fit in 64 bits, for example as a coordinate. With hundreds of digits it crashed the agent. With about twenty, the action was recorded, and exporting the traces as Parquet with `rows='rl'` failed later.
+- `--mode docker` works on a machine with one CPU. DeepGym asked Docker for two CPUs per sandbox, and Docker started none.
+- `deepgym build` can read a repository that another user owns, as in a Linux container with a mounted folder, once you allow it with `git config --global --add safe.directory FOLDER`. Git advised that before, but the build did not look at it. The build takes over no other setting of yours.
+- A build with `DEEPGYM_CONTAINER_IMAGE` did not write the image into the gym. Without the variable a later `deepgym qa --mode docker` ran the gym in the plain image, where its packages are missing.
+- Traces, build records, reports and error messages hide more of what looks like a credential. A random key is now found in the middle of a line too, as in `the file says token = ... and more` or `user: app, password: ..., host: db`. Most values in such a place are code or words, so a password made of words, a key of letters alone, many a short password and a value under a name such as `STRIPE_KEY` stay readable there, as before. An AWS secret access key is found without a name beside it, in a text that also names AWS or holds a key id. Encrypted JWTs and those with a short payload are found as well. `docs/traces.md` now lists what else stays readable, such as the action of a step, so read a trace before you pass it on. Runs recorded before stay as they were written. An export or a dataset build reads them again, with the new rules.
+
 ## 0.8.21 (2026-12-27)
 
 - **Some earlier 0s have to be run or scored again.** Some failures of a model provider were graded as the agent's own, such as an account that ran out of credit. And three of the bundled gyms gave right answers a 0 on Linux, in Docker and on E2B, because one of their tests needs more time there than it had. Points 1 and 2 say which.

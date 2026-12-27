@@ -31,6 +31,7 @@ from deepgym.agents.providers import (
     OWN_STOPS,
     SDK_RETRIES,
     AnthropicEffort,
+    NoResponseError,
     OpenAIEffort,
     OpenAIMaximum,
     account,
@@ -43,7 +44,7 @@ from deepgym.agents.providers import (
     api_error,
     openai_failed,
     openai_incomplete,
-    openai_response,
+    openai_message,
     unresolved_usage,
     validate_budget,
 )
@@ -277,7 +278,7 @@ class OpenAIComputerAgent:
                 if session.done:
                     return episode.result('session_done')
                 tracker.before_turn()
-                response = openai_response(
+                response = openai_message(
                     client,
                     self.effort,
                     summary=self.reasoning_summary,
@@ -287,7 +288,7 @@ class OpenAIComputerAgent:
                     input=items,
                     previous_response_id=previous,
                     timeout=tracker.request_timeout,
-                ).model_dump(exclude_none=True)
+                )
                 tracker.served_models.append(response.get('model'))
                 episode.say('assistant', response)
                 incomplete = openai_incomplete(response, answered=answered)
@@ -371,7 +372,7 @@ class OpenAIComputerAgent:
         except DeepGymError as exc:
             reason = tracker.failure(exc)
             return episode.result(reason, error=f'Session step failed: {type(exc).__name__}')
-        except openai.APIError as exc:
+        except (openai.APIError, NoResponseError) as exc:
             tracker.add_usage(None, Cost(provenance='OpenAI failed request; billing unknown'))
             reason, error = openai_failed(
                 exc, tracker, summary=self.reasoning_summary, answered=answered

@@ -169,6 +169,8 @@ def test_codex_400_whose_body_names_an_account_refusal_is_a_provider_error(
         'The model `gpt-6-astra` does not exist or you do not have access to it.',
         'stream disconnected before completion: Incomplete response returned, reason: '
         'content_filter',
+        # Codex's words for any stream that broke off, which the agent can bring about.
+        'stream disconnected before completion: stream closed before response.completed',
     ],
 )
 def test_codex_failure_after_the_first_output_that_names_no_provider_failure_is_scored(
@@ -210,12 +212,17 @@ def test_codex_call_the_safety_system_blocked_turns_on_the_first_output(
 class _StatusError(Exception):
     """A provider SDK's error for an HTTP status, as the API agents see one."""
 
+    __module__ = 'openai'
+
     def __init__(self, status_code: int) -> None:
         super().__init__(f'HTTP {status_code}')
         self.status_code = status_code
 
 
-def test_cli_and_api_agents_agree_on_whose_failure_a_status_is() -> None:
+def test_cli_and_api_agents_differ_only_on_a_408_and_a_409() -> None:
+    """An API agent's request leaves from the host, and its SDK sends one that met either again.
+    A CLI's leaves from the sandbox, where the agent runs."""
+
     def cli_says_provider(status: int) -> bool:
         reason, _ = failed_call('failed', status, answered=True, out_of_credit=False)
         return reason == 'provider_error'
@@ -225,7 +232,7 @@ def test_cli_and_api_agents_agree_on_whose_failure_a_status_is() -> None:
         for status in range(400, 600)
         if cli_says_provider(status) != provider_failed(_StatusError(status))
     ]
-    assert differ == []
+    assert differ == [408, 409]
     assert cli_says_provider(402) and not cli_says_provider(408)
 
 
@@ -291,6 +298,11 @@ def test_claude_account_refusal_is_a_provider_error_before_and_after_the_first_o
         ('API Error: 400 due to tool use concurrency issues.', 'invalid_request'),
         # The provider's words for a spend limit, but not at the start of what it said.
         ('API Error: 400 tool_result: You have reached your specified API usage limits', 'unknown'),
+        # Its own words for an answer that is none, quoted by the provider.
+        (
+            'API Error: 400 API Error: API returned an empty or malformed response (HTTP 200)',
+            'unknown',
+        ),
     ],
 )
 def test_claude_400_that_names_no_account_refusal_keeps_its_reason(

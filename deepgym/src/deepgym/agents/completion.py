@@ -31,6 +31,7 @@ from deepgym.agents.providers import (
     OWN_STOPS,
     SDK_RETRIES,
     AnthropicEffort,
+    NoResponseError,
     OpenAIEffort,
     OpenAIMaximum,
     anthropic_client,
@@ -39,6 +40,7 @@ from deepgym.agents.providers import (
     anthropic_stop,
     anthropic_thinking,
     api_error,
+    broke_the_stream,
     openai_blocked,
     openai_incomplete,
     openai_response,
@@ -150,6 +152,8 @@ def openai_reply(model: str, prompt: str, *, effort: OpenAIEffort | OpenAIMaximu
         # 2699; Codex's sse/responses.rs), not at its top level as the API reference shows it.
         except Exception as exc:  # noqa: BLE001
             failure = exc
+    if failure is None and response.get('status') == 'completed' and 'output' not in response:
+        failure = NoResponseError('the response lacks its output')
     answered = began or any(deltas)
     if failure is not None or response.get('status') not in _OPENAI_FINISHED:
         return _cut(response, ''.join(deltas), failure, answered=answered)
@@ -207,8 +211,9 @@ def _cut(
 ) -> Reply:
     """An OpenAI stream that ended before its response finished, as Anthropic's are marked.
 
-    It is the provider's failure if it just ended or a failure named one, else the policy's
-    (output the SDK can't read). One its safety system blocked turns on whether the model's
+    It is the provider's failure if it just ended or a failure tells so (see
+    :func:`~deepgym.agents.providers.broke_the_stream`), else the policy's (output the SDK
+    can't read). One its safety system blocked turns on whether the model's
     own output had begun (*answered*, see :func:`~deepgym.agents.base.safety_block`).
     """
     details: dict[str, JsonValue] = {
@@ -219,7 +224,7 @@ def _cut(
         details = {
             'reason': f'Response stream failed: {type(failure).__name__}',
             'detail': str(failure),
-            'provider': provider_failed(failure),
+            'provider': broke_the_stream(failure),
         }
     reason: TerminationReason = 'provider_error' if details['provider'] else 'error'
     error = details['reason']

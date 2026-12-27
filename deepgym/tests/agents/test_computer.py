@@ -608,17 +608,22 @@ def test_api_failure_cost_unknown_and_no_retry(sdk):
 
 
 @pytest.mark.parametrize(
-    'agent,provider,response',
+    'agent,provider,response,reason',
     [
-        (AnthropicComputerAgent, 'anthropic', anthropic_response([], usage=None)),
-        (OpenAIComputerAgent, 'openai', openai_response([], usage={'output_tokens': 1})),
+        (AnthropicComputerAgent, 'anthropic', anthropic_response([], usage=None), 'error'),
+        (
+            OpenAIComputerAgent,
+            'openai',
+            openai_response([], usage={'output_tokens': 1}),
+            'provider_error',
+        ),
     ],
 )
-def test_missing_provider_usage_never_reports_zero_cost(sdk, agent, provider, response):
+def test_missing_provider_usage_never_reports_zero_cost(sdk, agent, provider, response, reason):
     sdk(provider, [response])
     session = FakeSession()
     result = agent('test').run(session, session.observation, task='Task', budget=Budget())
-    assert result.termination_reason == 'error'
+    assert result.termination_reason == reason
     assert result.cost.usd is None
     assert 'billing unknown' in result.cost.provenance
 

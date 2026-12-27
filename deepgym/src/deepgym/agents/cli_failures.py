@@ -14,7 +14,12 @@ from typing import Literal
 
 from pydantic import JsonValue
 
-from deepgym.agents.base import safety_block
+from deepgym.agents.base import (
+    ACCOUNT_ERRORS,
+    SPEND_LIMIT_WORDS,
+    error_is_named,
+    safety_block,
+)
 from deepgym.exceptions import is_provider_fault_status
 from deepgym.json_reading import read_json
 
@@ -49,31 +54,27 @@ _PROVIDER_TRANSPORT_CODES = frozenset(
 _CODEX_HTTP_STATUS = re.compile(
     r'(?:unexpected status|exceeded retry limit, last status:) (\d{3})\b'
 )
-# Three failures it gives a sentence of its own in place of the status they came with
-# (codex-api/src/api_bridge.rs): an HTTP 500, a 503 whose code says the model is at
-# capacity, and a rate limit the provider sends as a 503 or inside a stream. The first
-# has a typographic apostrophe.
+# Failures it gives a sentence of its own in place of the status they came with
+# (codex-api/src/api_bridge.rs): an HTTP 500, a 503 or 429 whose code says which capacity is
+# missing, a rate limit the provider sends as a 503 or inside a stream, and a 403 with a page of
+# Cloudflare's. The first has a typographic apostrophe. The last one came inside a stream: OpenAI's
+# words for a server error, behind Codex's for any stream that ended early.
 _CODEX_STATUS_SENTENCES = (
     ('We’re currently experiencing high demand, which may cause temporary errors.', 500),
     ('Selected model is at capacity. Please try a different model.', 503),
+    ('Policy-restricted capacity is unavailable. ', 503),
+    ('Flex capacity unavailable.', 429),
     ('rate limit exceeded: ', 429),
+    ('Access blocked by Cloudflare. ', 403),
+    (
+        'stream disconnected before completion: '
+        'An error occurred while processing your request. You can retry your request',
+        500,
+    ),
 )
 
-# What the provider names a call refused for the account's credit or a spend limit, in the
-# `type` or `code` of the error body. Codex prints the body of an HTTP 400 as it came.
-_ACCOUNT_CODES = frozenset(
-    {
-        'insufficient_quota',
-        'credit_balance_exhausted',
-        'billing_hard_limit_reached',
-        'organization_usage_limit_exceeded',
-        'organization_spend_limit_exceeded',
-        'project_spend_limit_exceeded',
-        'api_key_spend_limit_exceeded',
-    }
-)
-# Where a pinned CLI gives such a refusal no status, category or code, its words are all
-# there is to read. Codex puts a sentence of its own in place of the codes it knows
+# Where a pinned CLI gives a refusal of the account no status, category or code, its words are
+# all there is to read. Codex puts a sentence of its own in place of the codes it knows
 # (protocol/src/error.rs), and `exec --json` drops the code: for an API key's account, for a
 # ChatGPT plan that is used up, out of credits, at its spend cap or without Codex, and for a
 # gateway's spend limit that came with no words. Claude Code prints a spend limit the
@@ -86,8 +87,11 @@ _ACCOUNT_REFUSAL = re.compile(
     r'|You hit your spend cap set (?:in|by the owner of) your workspace\.'
     r'|To use Codex with your ChatGPT plan, upgrade to Plus\b'
     r"|You've reached your spend limit\. Contact your administrator for more access\."
-    r'|API Error: 400 You have reached your specified (?:workspace )?API usage limits'
+    rf'|API Error: 400 {SPEND_LIMIT_WORDS}'
 )
+# What Claude Code says, with no status, of an answer under an HTTP 200 that is none of the
+# provider's, such as the page of a proxy or gateway. No reply of the model's makes it say so.
+_CLAUDE_NO_ANSWER = 'API Error: API returned an empty or malformed response (HTTP '
 
 # A safety block (deepgym.agents.providers.SAFETY_BLOCK_CODES) comes out with no status or code
 # either: Codex prints the provider's words, of which only the first sentence stays the same, or
@@ -149,6 +153,8 @@ def failed_call(
     """
     if out_of_credit or _provider_status(status) or _account_refused(message):
         return 'provider_error', message
+    if message.startswith(_CLAUDE_NO_ANSWER):
+        return 'provider_error', message
     if message.startswith(_SAFETY_BLOCKS):
         return safety_block(message, answered=answered)
     return ('setup_error' if type(status) is int and not answered else 'error'), message
@@ -175,8 +181,5 @@ def _account_refused(message: str) -> bool:
     refused the account: it is out of credit, or over a limit on what it may spend."""
     if _ACCOUNT_REFUSAL.match(message):
         return True
-    error = _error_body(message)
-    return error is not None and any(
-        isinstance(name, str) and name in _ACCOUNT_CODES
-        for name in (error.get('type'), error.get('code'))
-    )
+    error = _error_body(message)  # Codex prints the body of an HTTP 400 as it came
+    return error is not None and error_is_named(error, ACCOUNT_ERRORS)

@@ -20,8 +20,10 @@ leaves that file empty. See
 An episode that stops through nothing the policy did gets no verdict, never a 0 (but see
 the CLI `provider_error` rule below):
 `termination_reason` is `provider_error` when the model provider or the network failed (a
-dropped or cut stream, a 5xx, 429 or overloaded error, our credentials refused) or the
-provider refused the task before any model output of a Claude Code run,
+dropped or cut stream, a 5xx, 429 or overloaded error, an answer that is not the API's,
+such as a gateway's page or a response without its token usage), when the provider turned
+down the account (its key, its credit, a spend limit), or when it refused the task before
+any model output of a Claude Code run,
 `setup_error` when the harness never started the model (its CLI failed its version check, on
 the agent's first action: see [CLI isolation](#cli-isolation-and-its-exposure)) and
 `model_mismatch` when a CLI agent's reply came from another model than the one requested
@@ -53,9 +55,11 @@ Claude Code in `api_error_status` of its result, Codex in the message of `turn.f
 (`unexpected status 401 ...`, `exceeded retry limit, last status: 429 ...`). A 401, 402,
 403, 429 or 5xx is a `provider_error` at any point, the same statuses an API agent's
 failed call gets no verdict for (`deepgym.exceptions.is_provider_fault_status`), unless
-the error's code names a safety block. Any other status before the model's first output,
-such as the 400 for a bad header, is a `setup_error`; after it the run is scored, because
-the conversation the policy built may be what the provider turned down. The one exception
+the error's code names a safety block. An API agent's call that ended in a 408 or 409 gets
+none either, since both SDKs send such a call again, as after a rate limit. With a CLI,
+any other status before the model's first output, such as the 400 for a bad header, is a
+`setup_error`; after it the run is scored, because the conversation the policy built may
+be what the provider turned down. The one exception
 is a request OpenAI's safety system blocked, with one of the three codes below. Codex
 prints neither the code nor the status, only the provider's words or, if it sent none, its
 own. They start with `This content was flagged for possible cybersecurity risk.` or
@@ -68,14 +72,20 @@ with `Task triggers provider safety`, and on a later one as `error`, scored. Aft
 output it ends as `safety_check` and is scored. Codex does not print what a block cuts off
 in its first answer, so such a run has no verdict either, where an API agent's is scored.
 
-Codex words four failures without the number, and each is read as the status it came
+Codex words some failures without the number, and each is read as the status it came
 with: an HTTP 500 (`We’re currently experiencing high demand, which may cause temporary
 errors.`), a 503 whose code is `server_is_overloaded` (`Selected model is at capacity.
-Please try a different model.`), a rate limit the provider sends as a 503 or inside a
-stream (`rate limit exceeded: ...`), and an HTTP 400, which comes out as the provider's
+Please try a different model.`) or `policy_capacity_unavailable` (`Policy-restricted
+capacity is unavailable. ...`), a 429 whose code is `flex_unavailable` (`Flex capacity
+unavailable.`), a 403 with a page of Cloudflare's (`Access blocked by Cloudflare. ...`), a
+rate limit the provider sends as a 503 or inside a stream (`rate limit exceeded: ...`), a
+server error inside a stream (`stream disconnected before completion: An error occurred
+while processing your request. ...`), and an HTTP 400, which comes out as the provider's
 error body and nothing else. A model the provider does not know comes out as the
 provider's own message with no status, so a Codex run with a wrong model name is still
-scored.
+scored. Claude Code gives no status for an HTTP 200 that holds none of the provider's
+answers, such as a gateway's page. It says `API Error: API returned an empty or malformed
+response (HTTP 200) ...`, and the run ends as `provider_error`.
 
 One refusal is never the policy's, whatever its status and whenever it comes: the provider
 turned the account down, because it is out of credit or over a spend limit. Such a call

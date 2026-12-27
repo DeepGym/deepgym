@@ -9,6 +9,7 @@ must have status completed.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 from collections.abc import Callable
@@ -140,14 +141,17 @@ class OpenAIMaximum:
         self, create: Callable[..., Any], *, asked: dict[str, str] | None = None, **kwargs: Any
     ) -> Any:
         """Call *create* at the highest effort the model takes, with any other reasoning
-        settings *asked* beside it."""
+        settings *asked* beside it.
+
+        One that got an answer is where the next request starts, and can still be refused
+        then: a gateway's page answers a request at any effort.
+        """
         import openai
 
         asked = asked or {}
+        efforts = ('ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal')
 
-        if self.selected:
-            return create(**kwargs, reasoning={'effort': self.selected, **asked})
-        for effort in ('ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal'):
+        for effort in efforts[efforts.index(self.selected or 'ultra') :]:
             try:
                 response = create(**kwargs, reasoning={'effort': effort, **asked})
             except openai.BadRequestError as exc:
@@ -182,6 +186,50 @@ def openai_response(
     if effort or asked:
         kwargs['reasoning'] = {**({'effort': effort} if effort else {}), **asked}
     return client.responses.create(**kwargs)
+
+
+class NoResponseError(ConnectionError):
+    """A model call got an answer that is none of the API's, such as a gateway's page, or a
+    response without a part that the API always sends."""
+
+    def __init__(
+        self, why: str = 'the answer is not a response; check for a proxy or gateway in between'
+    ) -> None:
+        super().__init__(why)
+        self.body = {'message': why}  # where the SDKs' errors have theirs
+
+
+def openai_message(
+    client: Any, effort: OpenAIEffort | OpenAIMaximum | None, **request: Any
+) -> dict[str, Any]:
+    """Return the whole response OpenAI gives to *request* (see :func:`openai_response`).
+
+    Raises:
+        NoResponseError: Something else came back, under an HTTP 200, or a completed response
+            without its id, output or token usage. The model writes none of them, and an agent
+            can't go on without.
+    """
+    try:
+        answer = openai_response(client, effort, **request)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:  # an empty or broken body
+        raise NoResponseError from exc
+    if not hasattr(answer, 'model_dump'):  # the SDK hands on a page as its text, for one
+        raise NoResponseError
+    response = answer.model_dump(exclude_none=True)
+    lacks = [part for part in ('id', 'output') if part not in response]
+    if response_usage(response, 'openai') is None:
+        lacks.append('usage')
+    if lacks and response.get('status') == 'completed':
+        raise NoResponseError(f'the response lacks its {" and ".join(lacks)}')
+    return response
+
+
+def broke_the_stream(failure: Exception) -> bool:
+    """Whether *failure*, raised while a model's stream was read, is the provider's or a
+    gateway's: one that :func:`~deepgym.agents.base.provider_failed` names, bytes that are no
+    UTF-8 (a page in another encoding) or an event without its parts. The model writes none of
+    these. Its own is a tool call's input that the SDK can't parse, any other ValueError."""
+    return isinstance(failure, UnicodeDecodeError | AttributeError) or provider_failed(failure)
 
 
 def summary_refused(exc: BaseException) -> bool:
@@ -272,7 +320,7 @@ def anthropic_message(
     if failure is not None or not stopped or snapshot is None:
         unresolved_usage(tracker, message.get('usage'), 'anthropic')
         # A stream that just ended was cut on the way; one that failed is the provider's
-        # failure only if it names one (a delta the SDK can't parse is the model's output).
+        # failure only if it tells (a delta the SDK can't parse is the model's output).
         details = {'reason': 'Response stream ended before completion', 'provider': True}
         if failure is not None:
             # Its text too: the SDK's error for a delta it can't parse quotes that delta,
@@ -280,7 +328,7 @@ def anthropic_message(
             details = {
                 'reason': f'Response stream failed: {type(failure).__name__}',
                 'detail': str(failure),
-                'provider': provider_failed(failure),
+                'provider': broke_the_stream(failure),
             }
         return {**message, 'status': 'incomplete', 'incomplete_details': details}
     return message

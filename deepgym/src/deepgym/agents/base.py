@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import time
-from collections.abc import Sequence
-from typing import Annotated, Literal, Protocol, runtime_checkable
+from collections.abc import Collection, Mapping, Sequence
+from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -83,23 +84,72 @@ def safety_block(
     return 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {why}'
 
 
-# Error types a provider names in an error body, mid-stream too (sent under the stream's 200).
-_PROVIDER_ERROR_TYPES = frozenset(
-    {'api_error', 'overloaded_error', 'rate_limit_error', 'timeout_error', 'server_error'}
+ACCOUNT_ERRORS = frozenset(
+    {
+        'insufficient_quota',
+        'credit_balance_exhausted',
+        'billing_hard_limit_reached',
+        'organization_usage_limit_exceeded',
+        'organization_spend_limit_exceeded',
+        'project_spend_limit_exceeded',
+        'api_key_spend_limit_exceeded',
+    }
 )
+"""What OpenAI names a call it refused for the account's credit or a spend limit."""
+
+# What a provider names any other failure of its own, or a refusal of our key or payment. An
+# error inside a stream comes under the stream's 200, so its name is all there is.
+_PROVIDER_ERRORS = ACCOUNT_ERRORS | {
+    # Anthropic's types.
+    'api_error',
+    'authentication_error',
+    'billing_error',
+    'overloaded_error',
+    'permission_error',
+    'rate_limit_error',
+    'timeout_error',
+    # OpenAI's types and codes.
+    'rate_limit_exceeded',
+    'requests',
+    'server_error',
+    'server_is_overloaded',
+    'service_unavailable_error',
+    'slow_down',
+    'tokens',
+}
+SPEND_LIMIT_WORDS = r'You have reached your specified (?:workspace )?API usage limits'
+"""How Anthropic's message starts for an account over a spend limit its owner set (a pattern). It
+comes as an HTTP 400 of the type of any bad request, and so does one for an account with no
+credit."""
+
+_ACCOUNT_WORDS = re.compile(rf'Your credit balance is too low|{SPEND_LIMIT_WORDS}')
+
+
+def error_is_named(error: Mapping[str, Any], names: Collection[str]) -> bool:
+    """Whether the ``type`` or ``code`` of a provider's *error* is one of *names*."""
+    found = (error.get('type'), error.get('code'))
+    return any(isinstance(name, str) and name in names for name in found)
 
 
 def provider_failed(exc: BaseException) -> bool:
     """Whether *exc* is the provider's or the network's failure rather than the policy's.
 
     That is a failure :func:`~deepgym.exceptions.is_infrastructure_failure` names (transport,
-    5xx, 429, our credentials or payment refused), or a provider error body naming one of its own
-    failures (overloaded, say), which a stream reports mid-way under a 200 status.
+    5xx, 429, our credentials or payment refused), a provider error body naming one of its own
+    failures or refusing our account, which a stream reports mid-way under a 200 status, or a
+    model call that failed with an HTTP 408 or 409: both SDKs send that one again, as they do
+    one that met a rate limit.
     """
     body = getattr(exc, 'body', None)
     error = body.get('error', body) if isinstance(body, dict) else None
-    kind = error.get('type') if isinstance(error, dict) else None
-    return kind in _PROVIDER_ERROR_TYPES or is_infrastructure_failure(exc)
+    if isinstance(error, dict) and (
+        error_is_named(error, _PROVIDER_ERRORS) or _ACCOUNT_WORDS.match(str(error.get('message')))
+    ):
+        return True
+    of_a_model_call = type(exc).__module__.startswith(('openai', 'anthropic'))
+    if of_a_model_call and getattr(exc, 'status_code', None) in (408, 409):
+        return True
+    return is_infrastructure_failure(exc)
 
 
 class Budget(BaseModel):

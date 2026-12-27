@@ -11,12 +11,12 @@ from deepgym.qa.checks import case_score_check, solved
 from deepgym.qa.equivalent import EQUIVALENT_FILE, HOW_TO_MARK, equivalent_marks, mark_notes
 from deepgym.qa.evidence import error_line
 from deepgym.qa.mutants import (
-    MUTATION_WORKERS,
     OUT_OF_REACH,
     Mutant,
     mutant_id,
     mutants,
     mutation_runner,
+    run_mutants,
 )
 from deepgym.qa.patch_format import edit_patch, patch_sections
 from deepgym.qa.patch_reference import patch_execution_problem, patch_targets
@@ -44,8 +44,7 @@ def _replay(
 ) -> tuple[list[RunResult], list[set[str]]]:
     targets = [patch_targets(env, answer, path) for path, answer in patches]
     outputs = [answer for _, answer in patches]
-    graded = runner.run_batch(env, outputs, max_parallel=MUTATION_WORKERS)
-    return graded.results, targets
+    return run_mutants(env, outputs, runner), targets
 
 
 def patch_mutants(reference: str, files: dict[str, str]) -> PatchMutations:

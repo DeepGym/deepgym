@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterator
 from itertools import count
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,7 +18,8 @@ from deepgym.models import BatchResult, CaseResult, Environment, RunResult
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.checks import run_verdicts
 from deepgym.qa.controls import controls_check
-from deepgym.qa.mutants import mutants, mutation_check
+from deepgym.qa.mutants import mutants, mutation_check, run_mutants
+from deepgym.qa.outage import QAClient
 from deepgym.sandbox import ExecutionResult, build_run_result, judge_verdict, solution_timeout
 from deepgym.sandboxes import SandboxTimeoutError
 from deepgym.session import LocalBackend, VerifierOutput
@@ -237,3 +239,41 @@ def test_a_mutant_that_hangs_is_caught(
         'pass',
         'mutation score 4/4 (100%) of 4 mutants in local mode',
     )
+
+
+@pytest.mark.parametrize(('cpus', 'most'), [(1, 2), (3, 6), (64, 10)])
+def test_qa_has_at_most_two_runs_for_each_cpu_going_at_once(
+    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, cpus: int, most: int
+) -> None:
+    reference = 'def f(x):\n    return x + 1\n'
+    asked = []
+
+    def run_batch(env: Environment, outputs: list[str], max_parallel: int) -> BatchResult:
+        asked.append(max_parallel)
+        grades = [_FULL if output == reference else _SLOW for output in outputs]
+        return build_batch_result(grades, 0.0)
+
+    monkeypatch.setattr('os.sched_getaffinity', lambda pid: {*range(cpus)}, raising=False)
+    monkeypatch.setattr('deepgym.qa.mutants.mutation_runner', lambda dg, name: dg)
+    monkeypatch.setattr(local_dg, 'run_batch', run_batch)
+
+    QAClient(local_dg).run_batch(_ENV, [reference])
+    assert mutation_check(_ENV, reference, local_dg).status == 'pass'
+
+    assert asked == [most, min(most, 4)]
+
+
+def test_sandboxes_do_not_run_on_the_cpus_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = []
+
+    def run_batch(env: Environment, outputs: list[str], **options: int) -> BatchResult:
+        asked.append(options)
+        return build_batch_result([_FULL], 0.0)
+
+    monkeypatch.setattr('os.sched_getaffinity', lambda pid: {0}, raising=False)
+    dg = SimpleNamespace(backend='docker', run_batch=run_batch)
+
+    QAClient(dg).run_batch(_ENV, ['answer'])
+    run_mutants(_ENV, ['answer'], dg)
+
+    assert asked == [{}, {'max_parallel': 4}]

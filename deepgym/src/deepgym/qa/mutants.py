@@ -46,7 +46,7 @@ from pydantic import BaseModel, ConfigDict
 
 from deepgym.bwrap_help import bwrap_help
 from deepgym.core import DeepGym
-from deepgym.judge import local_isolation_kind
+from deepgym.judge import judges_at_once, local_isolation_kind
 from deepgym.models import Environment, RunResult
 from deepgym.qa.artifact_edits import Member, applied, trade
 from deepgym.qa.baselines import graded_difference
@@ -569,6 +569,13 @@ def mutation_runner(dg: DeepGym, name: str) -> DeepGym | QACheck:
     return dg
 
 
+def run_mutants(env: Environment, sources: Sequence[str], runner: DeepGym) -> list[RunResult]:
+    """The results of *sources* from the *runner* that :func:`mutation_runner` gave."""
+    local = runner.backend == 'local'
+    at_once = judges_at_once(MUTATION_WORKERS) if local else MUTATION_WORKERS
+    return runner.run_batch(env, sources, max_parallel=at_once).results
+
+
 def mutation_check(
     env: Environment, reference: str, dg: DeepGym, data: Sequence[Mutant] | None = None
 ) -> QACheck:
@@ -606,8 +613,7 @@ def mutation_check(
     if isinstance(runner, QACheck):
         return runner
     sources = [reference, *(mutant.source for mutant in found)]
-    runs = runner.run_batch(env, sources, max_parallel=MUTATION_WORKERS).results
-    graded = [as_evidence(run) for run in runs]
+    graded = [as_evidence(run) for run in run_mutants(env, sources, runner)]
     if inconsistent := case_score_check(MUTANTS_CHECK, graded):
         return inconsistent
     control, *results = graded

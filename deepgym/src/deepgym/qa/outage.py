@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, TypeVar
 
 from deepgym.exceptions import ProviderUnavailableError, SandboxError
-from deepgym.judge import local_isolation
+from deepgym.judge import judges_at_once, local_isolation
 from deepgym.models import Action, Environment, MultiTurnEnvironment, Observation, RunResult
 from deepgym.qa.evidence import first_line, lost_run, verifier_broke
 from deepgym.qa.report import Outage, QACheck, QAReport
@@ -28,6 +28,9 @@ _LOST = frozenset({'sandbox_error', 'unknown_error'})
 _PAUSE_S = 5.0
 """How long the provider has to fail before it counts as down: the network may be gone for a moment
 only."""
+
+_RUNS = 10
+"""How many runs QA makes at once where each has a sandbox of its own."""
 
 _ACTED = RunResult(
     score=1.0,
@@ -78,7 +81,11 @@ class QAClient:
     def run_batch(
         self, env: Environment, outputs: Sequence[str], **options: object
     ) -> SimpleNamespace:
-        """The ``results`` of *outputs*, as :meth:`~deepgym.core.DeepGym.run_batch` has them."""
+        """The ``results`` of *outputs*, as :meth:`~deepgym.core.DeepGym.run_batch` has them. In
+        local mode this machine may allow fewer at once (see
+        :func:`~deepgym.judge.judges_at_once`)."""
+        if self._dg.backend == 'local':
+            options = {'max_parallel': judges_at_once(_RUNS), **options}
 
         def make(some: Sequence[str]) -> list[RunResult]:
             return self._dg.run_batch(env, some, **options).results

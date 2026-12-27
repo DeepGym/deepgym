@@ -148,6 +148,34 @@ def test_a_lock_that_does_not_hold_fails_in_every_run(tmp_path: Path, version: s
     assert 'passed' not in _run_beside_adapter(change + _OUTCOMES, case, env, tmp_path)
 
 
+_SLOWDOWN = """
+import time
+
+def quick():
+    spent = []
+    for _ in range(5):
+        before = time.process_time()
+        observe(argument)
+        spent.append(time.process_time() - before)
+    return min(spent)
+
+before = quick()
+for case in {locked}:
+    observe(case)
+print(json.dumps(quick() / before))
+"""
+
+
+@pytest.mark.parametrize('name', ['empty_range', 'inexact_range', 'range_equality'])
+def test_the_lock_tests_do_not_slow_down_the_cases_after_them(tmp_path: Path, name: str) -> None:
+    # On Python 3.12, a thread that ends with a trace function set does: this case took five times
+    # as long then, and a whole run four times. Later versions lose less than this test sees.
+    env = load_environment(f'oss_python_fixes/{name}')
+    case = _case(env, 'InterleaveEvenlyTests.test_many_iters')
+    script = _SLOWDOWN.format(locked=[_case(env, _SERIALIZE), _case(env, _TEE)])
+    assert _run_beside_adapter(script, case, env, tmp_path) < 3
+
+
 _LENGTHS = """
 dft, lengths = mi.dft, set()
 mi.dft = lambda xarr: [lengths.add(len(xarr)), dft(xarr)][1]

@@ -198,6 +198,15 @@ def local_isolation_kind() -> Literal['macos', 'bwrap', 'none']:
     return 'none'
 
 
+def judges_at_once(most: int) -> int:
+    """How many judges to start at once on this machine: two for each CPU that this process may
+    use, and *most* at the most. An answer that shares a CPU with others takes longer, and its time
+    limit does not wait for it. One judge for each would leave a CPU idle whenever an answer
+    sleeps or a process starts, and QA took up to 40% longer."""
+    usable = getattr(os, 'sched_getaffinity', None)  # not on macOS
+    return min(most, 2 * (len(usable(0)) if usable else os.cpu_count() or 1))
+
+
 ALLOW_UNSANDBOXED_ENV = 'DEEPGYM_ALLOW_UNSANDBOXED'
 """Set to 1 to run local solutions with no sandbox, where none works; they can then read
 every file this user can, verifiers and answer keys included."""

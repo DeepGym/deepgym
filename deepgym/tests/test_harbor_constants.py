@@ -185,7 +185,7 @@ def test_constant_probes_need_clean_zeroes(
         judged.model_copy(update={'truncated': True}),
         judged.model_copy(update={'error_type': 'sandbox_error', 'exit_code': 2}),
     ]
-    monkeypatch.setattr(local_dg, 'run_batch', lambda *args: SimpleNamespace(results=results))
+    monkeypatch.setattr(local_dg, 'run_batch', lambda *args, **kw: SimpleNamespace(results=results))
     checks = harbor_constant_checks(env, QAClient(local_dg))
     assert [c.status for c in checks] == [
         'pass',

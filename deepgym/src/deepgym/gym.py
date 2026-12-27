@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from deepgym.async_core import AsyncDeepGym
 from deepgym.core import DeepGym
-from deepgym.models import CaseResult, Environment, RunResult
+from deepgym.models import CaseResult, Environment, RunResult, of_harbor
 
 
 class GymObservation(BaseModel):
@@ -46,7 +46,8 @@ class GymInfo(BaseModel):
     details: str = ''
     reward_components: dict[str, float] | None = None
     cases: list[CaseResult] | None = None
-    """Per-test-case breakdown for fine-grained reward shaping."""
+    """Per-test-case breakdown for fine-grained reward shaping. None for a Harbor task: its cases
+    are what the tests reported, and the answer's code could have written that."""
     error_type: str | None = None
     """Why the run failed, if it did (see ``RunResult.error_type``)."""
     has_verdict: bool = True
@@ -69,7 +70,7 @@ def _result_to_info(result: RunResult) -> GymInfo:
         execution_time_ms=result.execution_time_ms,
         details=result.output,
         reward_components=result.reward_components,
-        cases=result.cases,
+        cases=None if of_harbor(result) else result.cases,
         error_type=result.error_type,
         has_verdict=result.has_verdict,
     )

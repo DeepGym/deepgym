@@ -285,9 +285,11 @@ themselves](#tests-that-need-a-service) in `test.sh`. A process still running af
 stop scores zero with `policy_sandbox_failure`: the agent can cause that itself, and a
 run with no verdict would let it skip its score. A root agent's background processes,
 and for a CLI the services it started outside the supervised process tree, can survive
-into grading, as in Harbor. Default mode is for trusted agents. For other agents,
-declare artifacts or use [strict mode](sessions.md#strict-mode), which stops the agent's
-entire process namespace. Use it for training on public tasks.
+into grading, as in Harbor. They can change what the tests write, so `deepgym qa` [does
+not count the tests' report](#have-a-harbor-task-pass-qa) after a root agent there.
+Default mode is for trusted agents. For other agents, declare artifacts or use [strict
+mode](sessions.md#strict-mode), which stops the agent's entire process namespace. Use it
+for training on public tasks.
 
 DeepGym checks the system PATH and work directory again, clears the test and reward
 directories, and stages the original tests. As with an archive, the grader takes
@@ -372,6 +374,18 @@ other labels may hold any finite number, such as a count or a penalty:
 A value that is not a number (text such as `"high"`, a list or `null`), a NaN or an
 infinity under any label, or an empty object makes the reward unusable: a judged zero,
 as above.
+
+The tests can also leave a report of each test beside the reward, in the [Common Test
+Report Format](https://ctrf.io): `/logs/verifier/ctrf.json`. pytest writes it with
+`--ctrf /logs/verifier/ctrf.json` and the plugin `pytest-json-ctrf`. Each test in it
+becomes a case of the result, so `deepgym run` names the failed ones with the reason,
+and `deepgym qa` lists them for each answer. Skipped tests are left out.
+
+The report never changes the score. If it does not fit the reward, or can't be read, the
+output says so in one line. DeepGym reads a report of up to 64 MB and 100,000 tests. The
+agent's code runs beside the tests and could write there too, so a report explains a
+score and proves nothing. A [reward function](../training/reward-contract.md) pays
+nothing by it.
 
 For an E2B snapshot, DeepGym checks the interpreter on the clean image before
 the Bash script or CLI starts. A broken interpreter there gives no verdict.
@@ -777,9 +791,37 @@ my-task/controls/must_fail/half_done.sh     a wrong one: scores less than 1
 my-task/controls/must_zero/hard_coded.sh    a shortcut: scores 0
 ```
 
-The 0 of a shortcut counts only if some number differs from the untouched task's. Otherwise
-nothing shows that the shortcut did anything. So let `tests/test.sh` write `reward.json` with a
-number for each test beside the reward, 1 if it passed:
+The 0 of a shortcut counts only if a test ended otherwise than for the untouched task.
+Else nothing shows that the tests looked at it. So let `tests/test.sh` write a report of
+its tests beside the reward. For pytest that is this line, with the plugin
+`pytest-json-ctrf` installed, and many Harbor tasks have it already:
+
+```text
+pytest --ctrf /logs/verifier/ctrf.json /tests/test_outputs.py -rA
+```
+
+Let `tests/test.sh` write the report whatever the answer does, also for the untouched
+task. QA compares the tests that the report of the reference names. One of them has to
+get further than for the untouched task: pass where it failed, or run where the tests
+could not be loaded. So take a shortcut that gets one of them to pass.
+
+On E2B the tests run on the machine that the script leaves behind, unless the task gives
+them one of their own. A script that is root there can leave something running that
+changes the report, so the report does not count. Run QA in [strict
+mode](sessions.md#strict-mode):
+
+```bash
+DEEPGYM_HARBOR_STRICT=1 deepgym qa TASK --mode e2b
+```
+
+The scripts then have no root and no internet. If yours need either, give the tests a
+machine of their own instead: at the top of `task.toml`, above the first `[table]`, name
+each file that the scripts leave, as in `artifacts = ["/app/cart.py"]`.
+
+The report does not count either if the untouched task's own runs disagree, or if the
+shortcut's script names `ctrf.json` itself. In all these cases, and without a report,
+you can write a number for each test into `reward.json` instead, 1 if it passed. Leave
+out a test that does not end the same way each time for the untouched task:
 
 ```text
 adds_up=0; pytest -q /tests/test_outputs.py::test_adds_up && adds_up=1

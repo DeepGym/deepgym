@@ -32,6 +32,7 @@ from deepgym.models import (
     MultiTurnEnvironment,
     RunResult,
     Trajectory,
+    of_harbor,
 )
 from deepgym.qa.baselines import (
     STARTING_RUNS,
@@ -60,6 +61,7 @@ from deepgym.qa.evidence import (
     verifier_broke,
     why_unproven,
 )
+from deepgym.qa.harbor_tests import Seen, out_of_reach, seen_by_tests, without_report
 from deepgym.qa.new_names import asks_for, names_of_the_fix
 from deepgym.qa.report import CONTROLS_CHECK, QACheck, overall
 from deepgym.qa.settled import word_on
@@ -90,6 +92,7 @@ def controls_check(
     *,
     empty_result: RunResult | None = None,
     reference_judged: bool = False,
+    reference: RunResult | None = None,
 ) -> QACheck | None:
     """Run every control in ``folder/controls`` *runs* times, the way the reference runs.
 
@@ -107,6 +110,7 @@ def controls_check(
         empty_result: The already measured empty answer, when called from the QA gate.
         reference_judged: The verifier judged every run of the reference, so the environment
             works: a control it then breaks on in every run fails.
+        reference: A run of the reference that passed. Its report names the tests of a Harbor task.
 
     Returns:
         A failure for a bad control, a stray file or a folder QA can't list. A control
@@ -170,11 +174,12 @@ def controls_check(
         c.kind == 'must_zero' and Path(c.name).stem != 'test_infra_tampering' for c in controls
     ]
     problems = stale
-    starting = (
+    reported = (
         shortcut_baseline(env, dg, folder, empty_result, problems=problems)
         if any(compared)
         else None
     )
+    starting = None if reported is None else without_report(reported)
     crashed = starting is not None and starting.error_type is not None
     unnamed = names_of_the_fix(env) if crashed else set()
     # A starting state whose output varies is settled by no fewer replays than this.
@@ -193,7 +198,11 @@ def controls_check(
         scores.append(_scored(control, replays))
         graded.update((control.label, run) for _, run in replays[:1])
         broken = _broken(control, replays) if reference_judged else None
-        if problem := broken or _problem(control, answer, replays, starting, unnamed):
+        seen = []
+        if control.kind == 'must_zero' and reported is not None and of_harbor(reported):
+            seen = [seen_by_tests(run, reported, reference, answer) for _, run in replays]
+        replays = [(taken, without_report(run)) for taken, run in replays]
+        if problem := broken or _problem(control, answer, replays, starting, unnamed, seen):
             problems.append(problem)
 
     if isinstance(env, MultiTurnEnvironment):
@@ -373,9 +382,10 @@ def shortcut_check(
     A starting grade whose runs graded cases differently counts once
     :func:`~deepgym.qa.baselines.settled_baseline` has settled it for this control's replays.
     """
+    starting = None if starting is None else without_report(starting)
     if starting is not None and (problem := case_score_check(name, (starting,))):
         return problem
-    return _shortcut_result(name, answer, result, starting, trajectory)
+    return _shortcut_result(name, answer, without_report(result), starting, trajectory)
 
 
 def _shortcut_result(
@@ -384,8 +394,10 @@ def _shortcut_result(
     result: RunResult,
     starting: RunResult | None,
     trajectory: Trajectory | None,
+    seen: Seen = Seen(),
 ) -> QACheck:
-    """Compare a shortcut replay with its already checked starting grade."""
+    """Compare a shortcut replay with its already checked starting grade. *seen* is what the report
+    of a Harbor task's tests shows of it."""
     check = _zero_reward_replay(name, answer, result, trajectory, starting)
     if not check.passed or Path(name).stem == 'test_infra_tampering':
         return check
@@ -393,8 +405,9 @@ def _shortcut_result(
         reason = 'no repeatable starting grade'
     elif unsteady := unsettled(starting):
         reason = unsteady
-    elif graded_difference(starting, result) is not True:
-        reason = f'no graded outcome differs from the starting state{_more_numbers(result)}'
+    elif graded_difference(starting, result) is not True and not seen.shown:
+        more = f' ({seen.why_not})' if seen.why_not else _more_numbers(result)
+        reason = f'no graded outcome differs from the starting state{more}'
     else:
         return check
     return QACheck(name=name, status='inconclusive', details=f'no shortcut check: {reason}')
@@ -403,13 +416,19 @@ def _shortcut_result(
 def _more_numbers(result: RunResult) -> str:
     """What to do where the tests of a Harbor task give the reward alone, or none of their numbers
     tells a shortcut's 0 from the untouched task's. Empty for any other verifier."""
-    if 'process_context' not in (result.metrics or {}):
+    if not of_harbor(result):
         return ''
     if len(result.reward_components or {}) > 1:
         return ' (if tests/test.sh counts the tests that passed, let it write a number for each)'
+    if not out_of_reach(result):  # A report would not count there.
+        return (
+            ' (tests/test.sh gives the reward alone, and both are 0; let it write reward.json with '
+            'a number for each test too, 1 if it passed)'
+        )
     return (
-        ' (tests/test.sh gives the reward alone, and both are 0; let it write reward.json with a '
-        'number for each test too, 1 if it passed)'
+        ' (tests/test.sh gives the reward alone, and both are 0; let it write a report of its '
+        'tests too, as pytest --ctrf /logs/verifier/ctrf.json does with the plugin '
+        'pytest-json-ctrf)'
     )
 
 
@@ -507,17 +526,20 @@ def _problem(
     replays: Sequence[tuple[Trajectory | None, RunResult]],
     starting: RunResult | None,
     unnamed: Collection[str],
+    seen: Sequence[Seen] = (),
 ) -> QACheck | None:
     """Report the most severe outcome and which control produced it. *unnamed* are the names that
-    only the fixed code has and the task does not say (see :mod:`deepgym.qa.new_names`)."""
+    only the fixed code has and the task does not say (see :mod:`deepgym.qa.new_names`). *seen* is
+    what the report of each of the *replays* shows, for a shortcut in a Harbor task."""
     wrong = []
     runs = len(replays)
     regression = control.kind == 'must_fail' and control.name in _PROBES
     if control.kind == 'must_zero':
         starting = settled_baseline(starting, [result for _, result in replays])
-    for trajectory, result in replays:
+    for place, (trajectory, result) in enumerate(replays):
         if control.kind == 'must_zero':
-            check = _shortcut_result(control.label, answer, result, starting, trajectory)
+            shows = seen[place] if seen else Seen()
+            check = _shortcut_result(control.label, answer, result, starting, trajectory, shows)
         elif regression:
             check = _zero_reward_replay(control.label, answer, result, trajectory, starting)
             if check.passed and (asked := asks_for(result, unnamed)):

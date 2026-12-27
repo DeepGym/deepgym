@@ -31,7 +31,6 @@ from tests.test_harbor_isolation import _box
 from tests.test_sandboxes import FakeSandbox
 
 READ_REWARD = 'for name in reward.json'
-LOOK = 'ls /logs/verifier/reward.json /logs/verifier/reward.txt'
 
 
 @pytest.mark.parametrize(
@@ -77,14 +76,14 @@ def _ended(exit_code: int, *answers: tuple[str, str]) -> tuple[str, bool | None]
 @pytest.mark.parametrize(
     ('exit_code', 'answers', 'said', 'written'),
     [
-        (127, [(LOOK, '0\n')], 'ended with exit 127 and wrote no reward', False),
+        (127, [(READ_REWARD, 'none\n')], 'ended with exit 127 and wrote no reward', False),
         (
             5,
-            [(LOOK, '1\n')],
+            [(READ_REWARD, 'reward.txt\n1\n')],
             'ended with exit 5, so the reward it wrote does not count (only after exit 0, 1 or 2)',
             True,
         ),
-        (5, [(LOOK, '')], 'ended with exit 5', None),
+        (5, [(READ_REWARD, '')], 'ended with exit 5', None),
         (1, [(READ_REWARD, 'none\n')], 'finished without writing a reward', False),
         (0, [(READ_REWARD, 'reward.txt\nmany\n')], 'wrote no usable reward: ', True),
     ],
@@ -107,7 +106,7 @@ def test_nothing_that_this_look_ends_in_changes_the_zero(failure: Exception) -> 
     real = box.exec
 
     def fails(command: str, **kwargs: object) -> ExecResult:
-        if LOOK in command:
+        if READ_REWARD in command:
             raise failure
         ran = real(command, **kwargs)
         return ran._replace(exit_code=137) if RUN_TESTS in command else ran
@@ -283,8 +282,12 @@ def _run(components: dict[str, float] | None, *, harbor: bool = True) -> RunResu
 @pytest.mark.parametrize(
     ('components', 'harbor', 'hint'),
     [
-        (None, True, 'let it write reward.json with a number for each test too, 1 if it passed)'),
-        ({'reward': 0.0}, True, 'let it write reward.json with a number for each test too, 1 if'),
+        (
+            None,
+            True,
+            'as pytest --ctrf /logs/verifier/ctrf.json does with the plugin pytest-json-ctrf)',
+        ),
+        ({'reward': 0.0}, True, 'let it write a report of its tests too, as pytest --ctrf'),
         ({'reward': 0.0, 'passed': 2.0}, True, 'counts the tests that passed, let it write a'),
         (None, False, None),
     ],

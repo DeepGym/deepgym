@@ -14,8 +14,10 @@ from deepgym.models import (
     Environment,
     MultiTurnEnvironment,
     RunResult,
+    of_harbor,
 )
 from deepgym.qa.checks import case_score_check, episode
+from deepgym.qa.harbor_tests import same_report, without_report
 from deepgym.qa.report import QACheck
 from deepgym.solution_runtime import _diff_path
 
@@ -299,7 +301,8 @@ def shortcut_baseline(
 ) -> RunResult | None:
     """Return the starting grade when :data:`STARTING_RUNS` pristine runs bear each other out.
 
-    It is a :class:`StartingGrade` when the runs graded some cases differently.
+    It is a :class:`StartingGrade` when the runs graded some cases differently. That of a Harbor
+    task has the report of its tests as its cases, if each run left the same one.
     """
     graded = [] if empty_result is None else [empty_result]
     if isinstance(env, MultiTurnEnvironment):
@@ -325,12 +328,16 @@ def shortcut_baseline(
         )
         # As in single_turn_results, a provider error produces a no-verdict result.
         graded += dg.run_batch(env, [answer] * (STARTING_RUNS - len(graded))).results
-    if inconsistent := case_score_check('starting_state', graded):
+    judged = [without_report(run) for run in graded]
+    if inconsistent := case_score_check('starting_state', judged):
         if problems is not None:
             problems.append(inconsistent)
         return None
-    first = graded[0]
+    first = judged[0]
     missing = stateless and _missing_solution(first)
     if first.error_type is not None and not (missing or _observed(first)):
         return None
-    return _starting_grade(graded)
+    starting = _starting_grade(judged)
+    if starting is None or not of_harbor(starting):
+        return starting
+    return starting.model_copy(update={'cases': same_report(graded)})

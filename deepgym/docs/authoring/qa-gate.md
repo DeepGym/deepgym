@@ -313,6 +313,9 @@ the total score, and the verifier's test exit status when available. A different
 log message, an extra ungraded file or a comment alone supplies no evidence.
 If the grader exposes only the same scalar zero for both runs, coverage remains
 inconclusive. Report case outcomes for the behavior your test actually measures.
+For a Harbor task the report that its `tests/test.sh` can leave shows one thing more: that a
+test got further than for the untouched task (see [Have a Harbor task pass
+QA](../environments/importers.md#have-a-harbor-task-pass-qa)).
 
 The 8 runs of the starting state do not have to agree case by case. A bug can be
 output that changes from run to run, such as the order of a set. The score, the

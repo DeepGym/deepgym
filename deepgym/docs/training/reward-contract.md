@@ -308,6 +308,11 @@ per_test = reward_fn.per_test_rewards(completions)  # {'test_0': 1.0, ..., 'over
 
 `AsyncRewardFunction` is the same with an `AsyncDeepGym` client.
 
+For a Harbor task `per_test_rewards` gives `overall` alone. Its cases are the [report of
+its tests](../environments/importers.md#harbor-tasks), which the answer's code could
+have written. The numbers that the tests write into `reward.json` are in
+`shaped_rewards`.
+
 For a GRPO group sampled for one prompt, the leave-one-out baseline for each judged
 answer is the mean reward of its judged siblings. Including the answer in its own baseline
 scales its advantage by `1 - 1/G`, where `G` is the judged count, so groups that

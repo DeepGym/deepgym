@@ -25,6 +25,7 @@ from deepgym.models import (
     Trajectory,
 )
 from deepgym.qa.evidence import as_evidence, lost_run, short_why, why_unproven
+from deepgym.qa.harbor_tests import without_report
 from deepgym.qa.patch_reference import stderr_without_receipts
 from deepgym.qa.report import QACheck, verdict
 
@@ -44,7 +45,7 @@ def solved(result: RunResult) -> bool:
 def case_score_check(name: str, results: Iterable[RunResult]) -> QACheck | None:
     """Require every case for full credit and a named shortfall for a lower all-pass score."""
     problems = []
-    for index, result in enumerate(results, 1):
+    for index, result in enumerate(map(without_report, results), 1):
         if not result.has_verdict or not result.cases:
             continue
         passed = sum(case.passed for case in result.cases)

@@ -24,6 +24,7 @@ from deepgym.qa.checks import (
     harbor_constant_checks,
     harbor_workspace_junk,
     run_verdicts,
+    solved,
 )
 from deepgym.qa.control_files import Control, harbor_canary_paths, read_controls
 from deepgym.qa.controls import controls_check
@@ -284,6 +285,7 @@ def _with_controls(
         needs_shortcut,
         empty_result=empty_result,
         reference_judged=reference_judged(references),
+        reference=next((run for run in references if run.has_verdict and solved(run)), None),
     )
     witnessed = any(c.name == 'reference_execution' and c.passed for c in checks)
     reference = references[0] if references else None

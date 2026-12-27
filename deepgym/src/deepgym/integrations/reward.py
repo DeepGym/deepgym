@@ -27,7 +27,7 @@ from deepgym.async_core import AsyncDeepGym
 from deepgym.benchmark_envs import route_batch
 from deepgym.core import DeepGym
 from deepgym.integrations.verl import extract_code
-from deepgym.models import BatchResult, Environment, RunResult
+from deepgym.models import BatchResult, Environment, RunResult, of_harbor
 from deepgym.passk import hypergeometric_pmf
 
 logger = logging.getLogger(__name__)
@@ -158,10 +158,12 @@ def _shaped(result: RunResult) -> dict[str, float] | None:
 
 
 def _per_test(result: RunResult) -> dict[str, float] | None:
-    """Return *result*'s per-case scores plus 'overall'; None without a verdict."""
+    """Return *result*'s per-case scores plus 'overall'; None without a verdict. A Harbor run has
+    'overall' alone: its cases are a report that the answer's code could have written."""
     if not result.has_verdict:
         return None
-    rewards = {c.id or f'case_{i}': c.score for i, c in enumerate(result.cases or ())}
+    cases = () if of_harbor(result) else result.cases or ()
+    rewards = {c.id or f'case_{i}': c.score for i, c in enumerate(cases)}
     rewards['overall'] = result.score
     return rewards
 
@@ -227,7 +229,8 @@ class RewardFunction:
             List of dicts, one per output. Each dict contains per-test scores
             like ``{'test_0': 1.0, 'test_1': 0.0, 'overall': 0.5}``.
             Falls back to ``{'overall': <score>}`` when no per-test cases
-            are available, and is None for an output that got no verdict.
+            are available and for a Harbor task, whose cases are only a report,
+            and is None for an output that got no verdict.
         """
         return [_per_test(r) for r in self.call_with_details(outputs, **kwargs).results]
 

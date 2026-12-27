@@ -37,7 +37,8 @@ from deepgym.exceptions import (
 )
 from deepgym.harbor.outcomes import failure_metrics, grader_setup, setup_zero
 from deepgym.harbor.output_folder import place_undeclared
-from deepgym.harbor.reward_file import read_reward_command, reward_result
+from deepgym.harbor.report_file import Report, look_for_reward, read_left, with_remark
+from deepgym.harbor.reward_file import reward_result
 from deepgym.harbor.snapshot import TESTS_DIR, Snapshot, check_snapshot_workdir, reset, take_over
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask, pack_files
 from deepgym.models import VerifierResult
@@ -246,16 +247,16 @@ def _run_tests(
     if tests.exit_code not in (0, 1, 2):
         # The agent's code can end it so (pytest exits 3 to 5 on an internal error, a usage
         # error or no tests), whatever reward it wrote, or that end would dodge the score.
-        written = _reward_written(backend)
+        written, report = look_for_reward(backend, REWARD_DIR)
         so = {
             True: ', so the reward it wrote does not count (only after exit 0, 1 or 2)',
             False: ' and wrote no reward',
         }
         ended = f'tests/test.sh ended with exit {tests.exit_code}{so.get(written, "")}'
-        return _no_reward(ended, tests, written=written)
+        return _no_reward(ended, tests, written=written, report=report)
     unreadable = 'the reward tests/test.sh left could not be read'
     try:
-        listing = backend.exec_trusted(read_reward_command(REWARD_DIR), timeout=60)
+        listing, report = read_left(backend, REWARD_DIR)
     except (TimeoutError, SandboxDiedError) as exc:  # what it left there (a huge file, say)
         return _no_reward(f'{unreadable}: {error_text(exc)}', tests, exc)
     if listing.exit_code != 0 or not listing.output.strip():
@@ -265,25 +266,21 @@ def _run_tests(
     if listing.output.strip() == 'none':
         # A missing reward is a judged failure even when the external test script itself
         # used the reserved exit code 2.
-        return _no_reward('tests/test.sh finished without writing a reward', tests, written=False)
+        ended = 'tests/test.sh finished without writing a reward'
+        return _no_reward(ended, tests, written=False, report=report)
     try:
         verdict = reward_result(listing.output, tests)
     except VerifierError as exc:  # an InvalidScoreError too
         # So is a reward that can't be read or isn't a score: the agent's code can make
         # the tests write one (a crash that turns passed/total into a division by zero).
-        return _no_reward(f'tests/test.sh wrote no usable reward: {exc}', tests, written=True)
+        ended = f'tests/test.sh wrote no usable reward: {exc}'
+        return _no_reward(ended, tests, written=True, report=report)
+    update = {
+        'details': with_remark(verdict.details, report, verdict.score),
+        'cases': report.cases,
+    }
+    verdict = verdict.model_copy(update=update)
     return ExecutionResult(verdict, stderr=tests.output, exit_code=tests.exit_code)
-
-
-def _reward_written(backend: SandboxBackend) -> bool | None:
-    """Whether tests/test.sh left a reward file; None if the sandbox no longer says so. It ended
-    abnormally, so its 0 stands whatever this look ends in, and says which of the two it was."""
-    files = f'{REWARD_DIR}/reward.json {REWARD_DIR}/reward.txt'
-    try:
-        found = backend.exec_trusted(f'ls {files} 2>/dev/null | wc -l', timeout=60).output.strip()
-    except Exception:  # some providers' clients raise their own
-        return None
-    return found != '0' if found.isdecimal() else None
 
 
 def _no_reward(
@@ -292,6 +289,7 @@ def _no_reward(
     failure: Exception | None = None,
     *,
     written: bool | None = None,
+    report: Report = Report(),
 ) -> ExecutionResult:
     """Return the judged 0 of *tests* that ran on the agent's submission and left no reward
     to use: none, one that can't be read or isn't a score, or an abnormal end. *failure* is
@@ -303,7 +301,8 @@ def _no_reward(
             score=0.0,
             passed=False,
             error_type='policy_sandbox_failure',
-            details=details,
+            details=with_remark(details, report, 0.0),
+            cases=report.cases,
             metrics={'tests_exit_code': tests.exit_code, 'reward_written': written, **failed},
         ),
         stderr=tests.output,

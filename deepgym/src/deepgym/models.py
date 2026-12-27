@@ -484,7 +484,8 @@ class RunResult(_GradingRun, BaseModel):
     """Category of error if one occurred."""
 
     cases: list[CaseResult] | None = None
-    """Per-test-case breakdown passed through from the verifier."""
+    """Per-test-case breakdown passed through from the verifier. For a Harbor task it is what the
+    tests reported, to read only (see :func:`of_harbor`)."""
 
     isolation: Literal['macos', 'bwrap', 'none'] | None = None
     """How a local run isolated the solution: ``sandbox-exec``, ``bwrap``, or ``none`` when
@@ -645,6 +646,13 @@ class HarborConditions(BaseModel):
     snapshot_mode: Literal['full'] | None = None
     time_limit: Literal['agent.timeout_sec', 'Budget.max_seconds'] | None = None
     """The deadline that stopped a CLI run, if either deadline did."""
+
+
+def of_harbor(result: RunResult) -> bool:
+    """Whether *result* graded a Harbor task. Its reward is the one that the tests wrote. Its cases
+    only tell what they reported: the answer's code runs beside the tests and could write that
+    too, so nothing that pays or decides may take a case for more than that."""
+    return 'process_context' in (result.metrics or {})
 
 
 class Trajectory(HiddenKept):

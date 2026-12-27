@@ -57,10 +57,11 @@ def test_check_tells_the_broken_gym_of_a_set(
 
     *rows, _, result, more = capsys.readouterr().out.splitlines()
     assert [row.split()[:3] for row in rows] == [
-        ['ok', _GYMS[0], 'protocol:'],
+        ['ok', _GYMS[0], '9'],
         ['FAIL', _GYMS[1], 'reference_passes:'],
-        ['ok', _GYMS[2], 'protocol:'],
+        ['ok', _GYMS[2], '9'],
     ]
+    assert ' 9 checks passed; protocol: ' in rows[0]
     assert [row.endswith(' (warnings: 1)') for row in rows] == [True, False, False]
     assert result == 'result: FAIL'
     assert more == f'Every check and warning of one: deepgym check {_GYMS[1]} --mode local'
@@ -208,7 +209,8 @@ def test_qa_of_a_set_says_first_how_many_and_last_what_failed(
     assert end.startswith('Environments: 2 passed, 1 failed, ')
     assert end.endswith(
         f'\nReports saved in {reports}\n'
-        f'Failed cases, with the reason for each: {reports}/*.cases.txt\n'
+        'Cases that each answer failed, and why: beside the reports, such as '
+        'forsale_reverse_string.cases.txt (1 of 3 have one)\n'
     )
 
 
@@ -219,9 +221,13 @@ def test_run_scores_an_answer_on_no_gym_of_a_set_and_names_them(
 
     assert _cli('run', 'forsale', '--solution', solution) == 2  # as whenever nothing was judged
 
-    said = capsys.readouterr().out
-    assert 'forsale is a set of 3 environments' in said
-    assert f'Name one of them: {", ".join(_GYMS)}\n' in said
+    out, err = capsys.readouterr()
+    assert out == ''  # No result, so none is shown.
+    assert err.startswith('Error: forsale is a set of 3 environments')
+    assert err.endswith(f'Name one of them: {", ".join(_GYMS)}\n')
+
+    assert _cli('run', 'forsale', '--solution', solution, '--json') == 2
+    assert json.loads(capsys.readouterr().out)['output'].startswith('forsale is a set of 3 ')
 
 
 def test_an_error_names_the_first_gyms_of_a_large_set_and_how_to_see_all() -> None:
@@ -243,6 +249,20 @@ def test_a_set_of_one_gym_is_that_gym(
     assert _cli('run', 'solo', '--solution', str(gym / 'reference_solution.py')) == 0
 
     assert [path.name for path in reports.glob('*.json')] == ['solo_fizzbuzz.json']
+
+
+@pytest.mark.parametrize('command', ['check fizzbuzz', 'qa fizzbuzz --reruns 0'])
+def test_a_broken_gym_alone_in_a_set_is_not_taken_for_the_built_in_of_that_name(
+    tmp_path: Path, reports: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    gym = shutil.copytree(ENVS_DIR / 'fizzbuzz', tmp_path / 'mine')
+    wrong = 'def fizzbuzz(n, rules):\n    return []\n'
+    (gym / 'reference_solution.py').write_text(wrong, encoding='utf-8')
+    assert _cli('register', '--as', 'fizzbuzz', str(gym)) == 0
+
+    assert _cli(*command.split()) == 1
+
+    assert 'fizzbuzz/mine' in capsys.readouterr().out.partition('Registered')[2].partition('\n')[2]
 
 
 @pytest.mark.parametrize('command', ['check', 'qa', 'run --solution x', 'harbor export --out o'])

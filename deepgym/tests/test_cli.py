@@ -462,7 +462,7 @@ class TestCLIRunSubcommand:
         ./NAME selects it, and the bare name selects the registered one where no folder is.
 
         The folder's reference would pass the folder and fail the registered environment,
-        so an ERROR with exit 2 means that neither ran."""
+        so exit 2 means that neither ran."""
         folder = scaffold('reverse_string', 'function', tmp_path).resolve()
         mine = str(folder / 'reference_solution.py')
         registered = str(ENVS_DIR / 'reverse_string' / 'reference_solution.py')
@@ -470,14 +470,14 @@ class TestCLIRunSubcommand:
 
         monkeypatch.chdir(tmp_path)
         assert _cli('run', 'reverse_string', '--solution', mine) == 2
-        refused = capsys.readouterr().out
+        refused = capsys.readouterr().err
         assert _cli('run', './reverse_string', '--solution', mine) == 0
         from_folder = capsys.readouterr().out
         monkeypatch.chdir(tmp_path / 'elsewhere')
         assert _cli('run', 'reverse_string', '--solution', registered) == 0
         from_registry = capsys.readouterr().out
 
-        assert 'Result:  ERROR' in refused and _BOTH.format(name='reverse_string') in refused
+        assert f'Error: {_BOTH.format(name="reverse_string")}' in refused
         assert 'Result:  PASS' in from_folder and f'Using the folder {folder}\n' in from_folder
         assert 'Result:  PASS' in from_registry and 'Using the folder' not in from_registry
 
@@ -491,11 +491,28 @@ class TestCLIRunSubcommand:
 
         assert _cli('run', str(path), '--solution', reference) == 2
         broken = capsys.readouterr().out
-        assert _cli('run', 'no_such_env', '--solution', reference) == 2
-        missing = capsys.readouterr().out
 
         assert 'Result:  ERROR' in broken and 'RuntimeError: broken' in broken
-        assert 'Result:  ERROR' in missing and "Environment 'no_such_env' not found" in missing
+        (path / 'verifier.py').unlink()
+        for name, why in ((str(path), 'verifier.py'), ('no_such_env', "'no_such_env' not found")):
+            assert _cli('run', name, '--solution', reference) == 2
+            out, err = capsys.readouterr()
+            assert 'Result' not in out  # Nothing ran, so the error stands alone.
+            assert why in err.partition('Error: ')[2]
+            assert _cli('run', name, '--solution', reference, '--json') == 2
+            assert why in json.loads(capsys.readouterr().out)['output']
+
+    def test_run_names_the_kind_of_error_when_the_sandbox_failed(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        def no_sandbox(*args: object) -> None:
+            raise SandboxError('sandbox unreachable')
+
+        monkeypatch.setattr(DeepGym, 'run', no_sandbox)
+
+        assert _cli('run', 'reverse_string', '--solution', 'x') == 2
+        out = capsys.readouterr().out
+        assert 'Result:  ERROR (sandbox_error)' in out and 'sandbox unreachable' in out
 
     @pytest.mark.parametrize(
         'args',
@@ -761,7 +778,7 @@ class TestCLIQASubcommand:
         monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path))
         entries = [{'path': f'environments/{name}'} for name in ('one', 'two', 'three')]
         monkeypatch.setattr('deepgym.registry.list_environments', lambda: entries)
-        check = QACheck(name='empty_fails', status='pass', details='')
+        check = QACheck(name='controls', status='pass', details='', graded={'control': _FAILED})
         monkeypatch.setattr(
             'deepgym.qa.run_qa', lambda name, *args: QAReport(environment=name, checks=[check])
         )
@@ -769,8 +786,9 @@ class TestCLIQASubcommand:
         assert _cli('qa', '--all') == 0
 
         out = capsys.readouterr().out
-        assert out.endswith(f'Reports saved in {tmp_path}\n') and out.count('saved') == 1
-        assert len(list(tmp_path.glob('*.json'))) == 3
+        assert f'\nReports saved in {tmp_path}\n' in out and out.count('saved') == 1
+        assert out.endswith(': beside the reports, such as one.cases.txt (3 of 3 have one)\n')
+        assert len(list(tmp_path.glob('*.json'))) == len(list(tmp_path.glob('*.cases.txt'))) == 3
 
     @pytest.mark.parametrize('name', ['reverse_string', 'debug_fix'])
     def test_qa_refuses_a_name_that_is_both_a_folder_and_a_registered_environment(

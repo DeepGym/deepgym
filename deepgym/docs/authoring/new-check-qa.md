@@ -132,11 +132,11 @@ gives the answer in other words.
 
 The name of a set, such as `oss_python_fixes` or one you gave `deepgym register --as NAME`,
 checks every environment in it. Each gets one line, with the first check that did not pass, or
-how many cases a run has, and the number of its warnings. The worst result is the exit code,
-and the last line says how to see every check and warning of one:
+how many checks passed and how many cases a run has, and the number of its warnings. The worst
+result is the exit code, and the last line says how to see every check and warning of one:
 
 ```
-ok    mine/split_after  protocol: 47 cases per run; every failed case says why (warnings: 1)
+ok    mine/split_after  9 checks passed; protocol: 842 cases per run; every failed case says why (warnings: 4)
 FAIL  mine/to_cents     reference_passes: score 0.00 (1/62 cases passed)
 
 result: FAIL

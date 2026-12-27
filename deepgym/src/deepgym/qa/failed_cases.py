@@ -15,8 +15,9 @@ from deepgym.qa.checks import said, solved
 from deepgym.qa.report import QAReport
 from deepgym.traces.redacted import redact_error
 
-FAILED_CASES = 'Failed cases, with the reason for each'
-"""What ``deepgym qa`` prints before the path of the list."""
+FAILED_CASES = 'Cases that each answer failed, and why'
+"""What ``deepgym qa`` prints before the path of the list. It fits a gym that passes too: its wrong
+answers have to fail."""
 
 
 def failed_cases(report: QAReport) -> str:

@@ -301,7 +301,7 @@ def test_prompt_files_cannot_publish_judge_files(tmp_path: Path, rel: str) -> No
     (tmp_path / 'metadata.json').write_text(
         json.dumps({'support_files': [rel], 'prompt_files': [rel]})
     )
-    with pytest.raises(ValueError, match='prompt file'):
+    with pytest.raises(ValueError, match='must be a plain support file under repo/'):
         registry_module.load_environment_dir(tmp_path)
 
 
@@ -320,7 +320,7 @@ def test_a_prompt_file_may_sit_under_a_listed_support_folder(tmp_path: Path) -> 
     assert task.endswith('\n### repo/pkg/util.py\n\n````\nVALUE = 1\n\n````\n')
     metadata['prompt_files'] = ['repo/link.py']  # a link out of repo/ is still refused
     (tmp_path / 'metadata.json').write_text(json.dumps(metadata))
-    with pytest.raises(ValueError, match='prompt file'):
+    with pytest.raises(ValueError, match='must be a plain support file under repo/'):
         registry_module.load_environment_dir(tmp_path)
 
 

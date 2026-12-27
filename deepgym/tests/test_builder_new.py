@@ -77,7 +77,10 @@ def test_a_variable_left_in_a_shell_is_named_by_what_it_changes(
 
     assert _cli(command[0], str(gym), '--mode', 'docker', *command[1:]) == 1
 
-    assert 'DEEPGYM_BUILD_CHANNEL' in capsys.readouterr().err
+    told = capsys.readouterr().err
+    assert 'DEEPGYM_BUILD_CHANNEL' in told
+    if command == ['qa']:  # The others name the command that works in a build.
+        assert 'unset' in told
 
 
 def test_qa_on_the_untouched_scaffold_ends_with_one_line(

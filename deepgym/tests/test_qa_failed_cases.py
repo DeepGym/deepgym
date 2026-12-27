@@ -5,6 +5,7 @@ that QA would print why it fails."""
 import json
 from collections import Counter
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from deepgym.factory.scaffold import scaffold
 from deepgym.models import BatchResult, CaseResult, Environment, RunResult
 from deepgym.qa import QACheck, QAOptions, QAReport, run_qa
 from deepgym.qa.failed_cases import failed_cases
+from deepgym.qa.report import Outage
 from deepgym.registry import load_environment_dir
 from tests.test_factory import _cli
 from tests.test_qa_mutants import needs_sandbox
@@ -156,6 +158,25 @@ def test_a_case_that_says_nothing_is_listed_all_the_same() -> None:
     assert listed.endswith('1 of 2 cases failed\n- a: the grader gives no reason\n')
 
 
+def test_no_text_is_cut_and_each_stands_in_one_line() -> None:
+    long = CaseResult(id='a', passed=False, error='x' * 5000)
+    assert f'- a: {"x" * 5000}\n' in failed_cases(_report(one=_run(long)))
+
+
+@pytest.mark.parametrize(
+    'said', [{'output': 'refused:\nno hunk'}, {'stderr': 'refused:\nno hunk\n'}]
+)
+def test_an_answer_without_a_case_makes_a_list_by_itself(said: dict[str, str]) -> None:
+    nothing_ran = _run().model_copy(update={'cases': [], **said})
+    listed = failed_cases(_report(one=nothing_ran))
+    assert listed.endswith('one: score 0, no case reported: refused:\\nno hunk\n')
+
+
+def test_a_failed_case_is_listed_whatever_the_score() -> None:
+    paid = _run(CaseResult(id='a', passed=False, error='why'), score=1.0)
+    assert 'one: score 1, 1 of 2 cases failed\n- a: why\n' in failed_cases(_report(one=paid))
+
+
 def test_nothing_is_listed_if_no_answer_failed() -> None:
     assert failed_cases(_report(one=_run(score=1.0))) == ''
     assert failed_cases(QAReport.from_run('gym', [])) == ''
@@ -192,7 +213,7 @@ def test_the_agent_of_a_build_gets_what_a_persons_own_qa_writes_and_no_more(
         (report,) = folder.glob('cents-*.json')
         path = report.with_suffix('.cases.txt')
         said = capsys.readouterr().out
-        assert f'Failed cases, with the reason for each: {path}\n' in said
+        assert f'Cases that each answer failed, and why: {path}\n' in said
         return path.read_text(encoding='utf-8')
 
     with preview_channel(tmp_path, 'local', unsafe_local_qa=True) as channel:
@@ -222,5 +243,28 @@ def test_json_stays_json_and_the_list_of_an_earlier_run_goes(
 
     (gym / 'verifier.py').unlink()  # So nothing is graded, and the list is of a report no more.
     assert _cli('qa', str(gym)) == 1
-    assert 'Failed cases' not in capsys.readouterr().out
+    assert 'Cases that' not in capsys.readouterr().out
     assert not list((tmp_path / 'qa').glob('cents-*.cases.txt'))
+
+
+def test_a_set_names_the_list_of_a_broken_gym_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Here behind one that could not run, which has no list, and one that passes with a list."""
+    results = {'no_sandbox': 'inconclusive', 'good': 'pass', 'broken': 'fail'}
+    now = datetime.now(timezone.utc)
+
+    def report(name: str, *_: object) -> QAReport:
+        check = QACheck(name='controls', status=results[name], details='', graded={'a': _run()})
+        outage = Outage(at=now, why='no answer') if name == 'no_sandbox' else None
+        return QAReport(environment=name, checks=[check], created_at=now, outage=outage)
+
+    entries = [{'path': f'environments/{name}'} for name in results]
+    monkeypatch.setattr('deepgym.registry.list_environments', lambda: entries)
+    monkeypatch.setattr('deepgym.qa.run_qa', report)
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path))
+
+    assert _cli('qa', '--all') == 1
+
+    said = 'Cases that each answer failed, and why: beside the reports, such as broken.cases.txt'
+    assert f'{said} (2 of 3 have one)\n' in capsys.readouterr().out

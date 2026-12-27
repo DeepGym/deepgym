@@ -119,14 +119,14 @@ def test_a_terminal_build_writes_in_its_workspace_wherever_a_cd_has_led(
         'in the gym': _write('WORKSPACE/envs/gym/task.md'),
         'at the top': _write('WORKSPACE/SOURCE.md'),
     }
-    asked = {
+    held = {
         'in the source': _write(f'{source}/new.md'),
         'beside the workspace': _write('WORKSPACE.md'),
         'through a linked folder': _write('WORKSPACE/folder/new.md'),
         'through a linked file': _write('WORKSPACE/linked.md'),
     }
-    session, workspace = _terminal_build(inside | asked, source, tmp_path, monkeypatch)
-    assert session.asked == asked.keys()
+    session, workspace = _terminal_build(inside | held, source, tmp_path, monkeypatch)
+    assert session.asked == held.keys()
     assert (workspace / 'SOURCE.md').read_text() == 'x' and not [*outside.iterdir()]
 
 
@@ -141,6 +141,29 @@ def test_a_headless_build_from_a_url_writes_at_the_top_after_a_cd_into_its_clone
     session = _Session(orders, run_claude(options, workspace, env, *orders.values()))
     assert session.asked == set()
     assert (workspace / 'SOURCE.md').read_text() == 'x'
+
+
+def test_a_headless_build_starts_no_git_in_the_source(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command may look around there, and the next one starts in the workspace again."""
+    _cli('claude')
+    git = ['git', '-C', str(source), '-c', 'user.name=a', '-c', 'user.email=a@example.com']
+    for args in (['init', '-q'], ['add', '.'], ['commit', '-q', '-m', 'first']):
+        subprocess.run([*git, *args], check=True)
+    workspace, argv, env = _record('claude', source, tmp_path, monkeypatch)
+    rules = json.loads(argv[argv.index('--settings') + 1])['permissions']['allow']
+    (log,) = (rule.removeprefix('Bash(')[:-3] for rule in rules if ' log ' in rule)
+    orders = {
+        'look around': _bash(f"cd '{source}' && ls"),
+        'where': _bash('pwd'),
+        'git behind a cd': _bash(f"cd '{source}' && {log} -1"),
+        'git there': _bash(f"git -C '{source}' log -1"),
+    }
+    options = [*argv[: argv.index('--')], '--', 'Go on.']
+    session = _Session(orders, run_claude(options, workspace, env, *orders.values()))
+    assert session.asked == {'git behind a cd', 'git there'}
+    assert str(workspace) in session.said['where']
 
 
 def test_what_a_terminal_build_runs_unasked_reaches_nothing_outside(

@@ -548,8 +548,8 @@ home folder, the message says so.
   run. For a local source inside a Git repository, the builder clones that
   repository without a checkout or submodules into the build's own folder, and
   removes the clone when the CLI exits. The clone writes its own config. The Git commands that the
-  builder names to Claude are pinned to that clone. Headless, they are the only ones, and
-  Claude cannot change directory, so Git
+  builder names to Claude are pinned to that clone. Headless, they are the only ones. Every command
+  starts in the workspace, and Claude Code refuses Git in one that first changes directory, so Git
   never starts in the source's working tree. In a terminal Claude may run others and start
   Git there too. A program that the source's config names then runs in the sandbox, as every
   command does. For an HTTP(S) source, Claude may

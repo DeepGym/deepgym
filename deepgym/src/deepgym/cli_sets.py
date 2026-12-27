@@ -55,9 +55,9 @@ def check_set(names: Sequence[str], mode: str, logs: Path | None) -> QAStatus:
 
 def _row(name: str, dg: QAClient, logs: Path | None) -> QACheck:
     """The checks of environment *name* as one. It says the first that did not pass and how many
-    more did not, or else what the last says: how many cases a run has, or that a Harbor task
-    only loads here. Then how many warnings there are. One that can't be checked here is
-    undecided: a skip would leave the set's result a pass."""
+    more did not, or else how many passed and what the last says: how many cases a run has, or
+    that a Harbor task only loads here. Then how many warnings there are. One that can't be
+    checked here is undecided: a skip would leave the set's result a pass."""
     try:
         folder = environment_dir(name)
         if dg.backend == 'e2b' and (folder / 'task.toml').is_file():
@@ -74,6 +74,9 @@ def _row(name: str, dg: QAClient, logs: Path | None) -> QACheck:
     else:
         shown, more = checks[-2], []  # the last before the approval
     said = f'{shown.name}: {shown.reason or first_line(shown.details)}'
+    if status == 'pass':
+        passed = sum(check.passed for check in checks)
+        said = f'{passed} {"check" if passed == 1 else "checks"} passed; {said}'
     if more:
         said += f' (and {len(more)} more)'
     if warnings:

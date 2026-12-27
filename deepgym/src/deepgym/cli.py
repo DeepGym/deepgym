@@ -609,6 +609,7 @@ def _cmd_run(args: argparse.Namespace) -> None:
 
     notices = sys.stderr if args.json else sys.stdout  # --json keeps stdout pure JSON
     start = time.perf_counter()
+    env = None
     try:
         if has_env:
             targets = _set_members(args.env) or [_env_target(args.env)]
@@ -634,6 +635,9 @@ def _cmd_run(args: argparse.Namespace) -> None:
     except Exception as exc:
         # Nothing was judged, so this is an error and exit 2, never exit 1 like a FAIL.
         result = error_result(exc)
+        if env is None and not args.json:  # Nothing ran either, so there is no result to show.
+            print(f'Error: {result.output}', file=sys.stderr)
+            sys.exit(2)
     elapsed = time.perf_counter() - start
 
     if args.json:
@@ -864,8 +868,9 @@ def _cmd_qa(args: argparse.Namespace) -> None:
                 # approval, which is shared, hold no local path.
                 report = report.model_copy(update={'folder': str(origin.resolve())})
             saved.append(write_report(report))
-            if not report.outage:  # it graded nothing, and an earlier report may still stand
-                cases.append(write_failed_cases(failed_cases(report), saved[-1]))
+            # None after an outage: it graded nothing, and an earlier report may still stand.
+            listed = None if report.outage else write_failed_cases(failed_cases(report), saved[-1])
+            cases.append(listed)
             if asking.provider_down:
                 break
         unproven = missing_evidence(reports[0])
@@ -882,8 +887,10 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         print(format_table(reports))
         if whole_sets:
             print(f'Reports saved in {saved[0].parent}')
-            if any(cases):
-                print(f'{FAILED_CASES}: {saved[0].parent / "*.cases.txt"}')
+            if lists := [*filter(None, cases)]:  # The folder holds those of others too.
+                broken = [p for r, p in zip(reports, cases) if p and r.status == 'fail']
+                name, have = (broken or lists)[0].name, f'{len(lists)} of {len(reports)}'
+                print(f'{FAILED_CASES}: beside the reports, such as {name} ({have} have one)')
         else:
             for path in saved:
                 if path not in kept:

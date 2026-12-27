@@ -172,7 +172,10 @@ def request_preview(channel: Path, gym: Path, mode: str) -> tuple[QAReport, str]
 
     if '..' in gym.parts or gym.absolute().parent.resolve() != channel.parent / 'envs':
         envs = channel.parent / 'envs'
-        raise ValueError(f'QA needs a direct child of {envs}, as DEEPGYM_BUILD_CHANNEL is set')
+        raise ValueError(
+            f'QA needs a direct child of {envs}, as DEEPGYM_BUILD_CHANNEL is set. If no build is '
+            'running, unset it.'
+        )
     if not channel.is_dir():
         raise ValueError(_ENDED)
     token = uuid4().hex

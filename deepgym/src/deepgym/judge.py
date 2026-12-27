@@ -397,6 +397,19 @@ def _links(shown: Sequence[str], programs: Iterable[str]) -> list[str]:
     ]
 
 
+_in_turn = threading.RLock()
+"""Runs look up in turn what their sandboxes show and hide. That asks the system some 700 times, and
+at each of them Python may go on with another thread: 16 runs that started at once waited 0.2 s
+each. A fork takes its turn as well, or its child could wait for a thread that it does not have. A
+signal handler may fork in the middle of a look, so the same thread may take its turn twice."""
+if hasattr(os, 'register_at_fork'):  # not on Windows
+    os.register_at_fork(
+        before=_in_turn.acquire,
+        after_in_parent=_in_turn.release,
+        after_in_child=_in_turn.release,
+    )
+
+
 def local_isolation(expose: list[str], own: Sequence[str] = ()) -> dict:
     """Isolation spec for a local run: what its solution may read.
 
@@ -423,18 +436,16 @@ def local_isolation(expose: list[str], own: Sequence[str] = ()) -> dict:
         )
     if kind == 'macos':
         _warn_secrets_readable_on_macos()
-    read = system_trees(kind)
-    # Under sandbox-exec an answer starts no program.
-    programs = linked_programs(read, own) if kind == 'bwrap' else {}
-    read += dict.fromkeys(programs.values())
-    read += python_trees(read)
-    if kind == 'bwrap':
-        read += _links(read, programs)
-    return {
-        'kind': kind,
-        'read': read + expose,
-        'hide': [*deepgym_packages(), *out_of_sight(own, read)],
-    }
+    with _in_turn:
+        read = system_trees(kind)
+        # Under sandbox-exec an answer starts no program.
+        programs = linked_programs(read, own) if kind == 'bwrap' else {}
+        read += dict.fromkeys(programs.values())
+        read += python_trees(read)
+        if kind == 'bwrap':
+            read += _links(read, programs)
+        hide = [*deepgym_packages(), *out_of_sight(own, read)]
+    return {'kind': kind, 'read': read + expose, 'hide': hide}
 
 
 # What an unconfined local verifier keeps of the host's environment: where its tools are, its
@@ -481,21 +492,27 @@ def local_judge(
         solution_path = f'{solution_dir}/solution.py'
         Path(solution_path).write_text(job.solution, encoding='utf-8')
         judge = [sys.executable, *job.verifier_args(judge_dir, solution_path)]
-        deadline = {'DEEPGYM_DEADLINE': str(time.time() + job.timeout), 'TMPDIR': tmp_dir}
+        if confined and local_isolation_kind() == 'none':  # never unsandboxed, opt-in or not
+            raise SandboxError('confining the judge needs sandbox-exec or bwrap')
+        shown = [run_dir] if confined else [runtime_dir, solution_dir]
+        isolation = local_isolation(shown, job.own_folders)
+        # Only now: waiting until other runs have looked up theirs is not this run's time. Nor is
+        # what the judge takes to start, so it sets the deadline again by its limit.
+        deadline = {
+            'DEEPGYM_DEADLINE': str(time.time() + job.timeout),
+            'DEEPGYM_LIMIT': str(job.timeout),
+            'TMPDIR': tmp_dir,
+        }
         if confined:
-            if local_isolation_kind() == 'none':  # never unsandboxed, opt-in or not
-                raise SandboxError('confining the judge needs sandbox-exec or bwrap')
-            outer = local_isolation([run_dir], job.own_folders)
             python = sandbox_python()
             env = {
                 'PATH': os.environ.get('PATH', os.defpath),
-                **job.runtime_env(outer, runtime_path, python, solution_dir),
+                **job.runtime_env(isolation, runtime_path, python, solution_dir),
                 **deadline,
             }
             confine = [sys.executable, '-I', '-B', runtime_path, '--confine', tmp_dir]
             yield [*confine, python, *judge[1:]], env, judge_dir
             return
-        isolation = local_isolation([runtime_dir, solution_dir], job.own_folders)
         # Verifier temp files (and solution scratch dirs) stay inside this run.
         runtime_env = job.runtime_env(isolation, runtime_path, sandbox_python(), solution_dir)
         kept = {name: os.environ[name] for name in _LOCAL_JUDGE_KEEP if name in os.environ}

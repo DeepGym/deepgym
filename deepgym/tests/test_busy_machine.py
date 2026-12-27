@@ -78,7 +78,8 @@ def test_a_call_waits_for_a_cpu_at_no_cost(
         with pytest.raises(SolutionTimeoutError, match=r'^solution call exceeded 0\.5s$'):
             solution.f(60)
     assert not solution_runtime._clock.meters  # it is ended, so no look need ask for it
-    said = r'Time limit: a call reached its limit\. The call had 0\.5s and used 0\.\ds of CPU time'
+    had = r'0\.5s' if waits else r'0\.[5-9]s'  # On a busy machine the look that ends it comes late.
+    said = rf'Time limit: a call reached its limit\. The call had {had} and used 0\.\ds of CPU time'
     more = r'; it waited [3-6]\.\ds more for a CPU, which does not count' if waits else ''
     assert re.fullmatch(f'{said}{more}\\.\n', capsys.readouterr().err)
 

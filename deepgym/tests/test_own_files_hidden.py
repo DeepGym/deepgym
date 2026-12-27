@@ -227,6 +227,17 @@ def test_an_environment_around_what_an_answer_needs_is_not_graded(
         assert str(refused.value).endswith('Give the environment a folder of its own.')
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason='root may list every folder')
+def test_a_folder_that_may_not_be_listed_ends_no_run(tmp_path: Path) -> None:
+    gym = scaffold('gym', 'function', tmp_path.resolve() / 'envs')
+    gym.parent.chmod(0o300)
+    try:
+        hidden = local_reads.out_of_sight([str(gym)], [str(tmp_path.resolve())])
+    finally:
+        gym.parent.chmod(0o755)
+    assert hidden == [str(gym)]
+
+
 def test_the_folder_where_deepgym_is_started_is_not_needed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

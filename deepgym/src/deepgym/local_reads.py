@@ -8,6 +8,7 @@ import functools
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -25,6 +26,8 @@ _PYTHON_PARTS = (*_PARTS, 'ssl', 'openssl', 'readline', 'Python', 'Resources')
 beside it, and the library and the program of a framework on macOS. In the folder of a virtual
 environment these names are not its own."""
 
+_LOCAL = '/usr/local'
+"""Where people install programs for every user of a machine."""
 
 _MANY = 100
 """More environments than this are hidden with the folder that they lie in: each hidden folder takes
@@ -97,6 +100,27 @@ def loader_folders() -> tuple[str, ...]:
     libraries = re.findall(r' => (/.*)', os.fsdecode(listed.stdout))
     folders = dict.fromkeys(map(os.path.dirname, libraries))
     return tuple(folder for folder in folders if below(os.path.realpath(folder), '/usr'))
+
+
+def linked_programs(shown: Sequence[str], own: Sequence[str]) -> dict[str, str]:
+    """The links in /usr/local/bin and sbin that lead to a program elsewhere below /usr/local, each
+    with the folder there that holds all of it: /usr/local/go for /usr/local/bin/go. In src, where
+    projects lie as well, that is the folder of the program alone. A folder that lies in something
+    *shown* is left out. So is one that is somebody's own: with one of the folders *own*, the home
+    folder, this Python, or the script or the folder that DeepGym was started from."""
+    places = [sys.prefix, os.path.expanduser('~'), *sys.path[:1]]
+    with contextlib.suppress(OSError):  # one that is gone by now
+        places.append(os.getcwd())
+    private = [*own, *map(os.path.realpath, places)]
+    found: dict[str, str] = {}
+    top = os.path.realpath(_LOCAL)
+    links = glob.glob(f'{_LOCAL}/bin/*') + glob.glob(f'{_LOCAL}/sbin/*')
+    for link in filter(shutil.which, filter(os.path.islink, links)):
+        names = os.path.relpath(os.path.realpath(link), top).split('/')
+        folder = '/'.join([_LOCAL, *names[: 2 if names[0] == 'src' else 1]])
+        if names[0] != '..' and not any(below(p, os.path.realpath(folder)) for p in private):
+            found[link] = folder
+    return {link: f for link, f in found.items() if not any(below(f, tree) for tree in shown)}
 
 
 def python_trees(shown: Sequence[str]) -> list[str]:
@@ -175,9 +199,10 @@ def kept_by_repositories(folder: str) -> Iterator[str]:
 
 
 def _named_in(file: str) -> str:
-    """The paths in one of Git's files, or nothing if it can't be read."""
+    """The paths in one of Git's files, or nothing if it can't be read. A crash of the machine can
+    leave zero bytes there, which no path may hold."""
     with contextlib.suppress(OSError), open(file, 'rb') as handle:
-        return os.fsdecode(handle.read()).strip()
+        return os.fsdecode(handle.read()).partition('\0')[0].strip()
     return ''
 
 

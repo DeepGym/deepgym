@@ -99,6 +99,19 @@ def test_a_bwrap_that_cannot_be_run_at_all_gets_the_help_too(
     assert bwrap_help().startswith('bwrap is installed, but it does not start ([Errno 8] Exec')
 
 
+def test_a_bwrap_that_gets_no_proc_does_not_work(tmp_path: Path, machine: Machine) -> None:
+    """In some containers it starts, but every run asks for one: each answer failed there, and each
+    command of the agent that builds. The limit there is that of the machine around it."""
+    machine('', '1\n')
+    refused = "bwrap: Can't mount proc on /proc: Operation not permitted"
+    (tmp_path / 'bin' / 'bwrap').write_text(
+        f'#!/bin/sh\ncase "$*" in *"--proc /proc"*) echo "{refused}" >&2; exit 1;; esac\n'
+    )
+
+    assert local_isolation_kind() == 'none'
+    assert bwrap_help() == BROKEN.replace(DENIED, refused)
+
+
 @pytest.mark.parametrize('bwrap_says', [None, DENIED])
 def test_a_run_the_model_probe_and_the_mutation_check_all_give_the_help(
     bwrap_says: str | None,

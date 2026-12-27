@@ -65,6 +65,20 @@ def test_what_this_user_may_not_enter_ends_no_run(repository: Path, closed: str)
     assert not [path for path in job.own_folders if path.startswith(str(theirs))]
 
 
+@pytest.mark.parametrize('said', [b'', bytes(40), b'gitdir: \xff\xfe/nowhere', b'something else'])
+@pytest.mark.parametrize('file', ['second/.git', 'first/.git/worktrees/second/gitdir'])
+def test_a_broken_repository_ends_no_run(repository: Path, file: str, said: bytes) -> None:
+    """As a crash of the machine can leave one. It hides no folder around the environment."""
+    second = repository.with_name('second')
+    _git(repository, 'worktree', 'add', '-q', str(second))
+    (repository.parent / file).write_bytes(said)
+
+    for folder in (repository, second):
+        hidden = load_environment_dir(folder / 'gym').own_folders
+        assert hidden[0] == str(folder / 'gym')
+        assert not {str(repository), str(second), str(repository.parent)}.intersection(hidden)
+
+
 def test_what_is_gone_is_no_folder_to_hide(repository: Path) -> None:
     """A clone can name a repository that somebody has removed, and bwrap hides no folder that is
     not there: each run ended without a verdict."""

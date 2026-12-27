@@ -8,8 +8,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-BWRAP_PROBE = ('bwrap', '--ro-bind', '/', '/', '--unshare-all', 'true')
-"""A command that exits 0 where bwrap works."""
+BWRAP_PROBE = tuple('bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all true'.split())
+"""A command that exits 0 where bwrap works, with the /proc that each run asks for as well."""
 
 LINUX_GUIDE = (
     'https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md#local-runs-on-linux'
@@ -45,7 +45,9 @@ def bwrap_help() -> str:
         said = ' '.join(probe.stderr.split())
     except (OSError, subprocess.SubprocessError) as exc:
         said = str(exc)
-    if _apparmor_limits() and re.search('denied|not permitted', said):
+    # A container that gives no /proc is none of AppArmor's doing, and shows its machine's limit.
+    stopped = re.search('denied|not permitted', said) and 'mount proc' not in said
+    if stopped and _apparmor_limits():
         what, do = 'AppArmor stops it', 'Give it an AppArmor profile'
     else:
         what, do = 'it does not start', 'Make it work'

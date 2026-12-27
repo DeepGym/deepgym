@@ -1672,6 +1672,7 @@ def test_a_link_that_a_shown_folder_goes_through_is_left_out(
     monkeypatch.setitem(local_reads._SYSTEM, 'bwrap', (str(store),))
     monkeypatch.setattr(local_reads, 'loader_folders', tuple)
     monkeypatch.setattr(deepgym.judge, 'loader_folders', tuple)
+    monkeypatch.setattr(deepgym.judge, 'linked_programs', lambda *_: {})
     _run_from(venv, store / 'python', monkeypatch)
 
     read = deepgym.judge.local_isolation([])['read']

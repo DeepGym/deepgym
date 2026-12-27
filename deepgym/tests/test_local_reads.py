@@ -140,6 +140,23 @@ def test_nothing_is_named_twice(project: Path, monkeypatch: pytest.MonkeyPatch) 
     assert ours == [str(project.parent)]
 
 
+def test_a_python_that_has_a_link_is_named_once(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The link leads to its folder, so that is shown as a whole."""
+    (project.parent / 'bin').mkdir()
+    (project.parent / 'bin/python').symlink_to(project / 'bin/tool')
+    (project / 'bin/tool').touch(mode=0o755)
+    monkeypatch.setattr(sys, 'prefix', '/elsewhere')  # that of an environment made from it
+    monkeypatch.setattr(local_reads, '_LOCAL', str(project.parent))
+    monkeypatch.setattr(judge, 'local_isolation_kind', lambda: 'bwrap')
+
+    read = judge.local_isolation([])['read']
+
+    ours = [path for path in read if Path(path).is_relative_to(project.parent)]
+    assert ours == [str(project), str(project.parent / 'bin/python')]
+
+
 @pytest.mark.parametrize('kind', ['bwrap', 'macos'])
 @pytest.mark.parametrize('is_environment', [True, False])
 def test_a_python_is_shown_by_its_parts(

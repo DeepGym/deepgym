@@ -30,7 +30,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -43,6 +43,7 @@ from deepgym.exceptions import SandboxError
 from deepgym.folder_links import links_to
 from deepgym.local_reads import (
     below,
+    linked_programs,
     loader_folders,
     out_of_sight,
     python_trees,
@@ -370,16 +371,16 @@ def _warn_secrets_readable_on_macos() -> None:
         )
 
 
-def _links(shown: Sequence[str]) -> list[str]:
-    """The links on the way to this Python, and to the folders that libraries are loaded from, that
-    lie in none of the *shown* paths, such as uv's link of a minor version, which the python of an
-    environment from uv leads through. bwrap makes each one again as a link alone, so what lies
-    beside it stays hidden. Each is named once, as bwrap before 0.9 refuses a link that is there:
-    the way passes one twice where the home folder is a link, as uv's own links hold whole paths. A
-    link that a shown path goes through, such as a /nix above /nix/store, is left out: bwrap makes
-    a folder there."""
+def _links(shown: Sequence[str], programs: Iterable[str]) -> list[str]:
+    """The links on the way to this Python, to the folders that libraries are loaded from, and to
+    the *programs*, that lie in none of the *shown* paths, such as uv's link of a minor version,
+    which the python of an environment from uv leads through. bwrap makes each one again as a link
+    alone, so what lies beside it stays hidden. Each is named once, as bwrap before 0.9 refuses a
+    link that is there: the way passes one twice where the home folder is a link, as uv's own links
+    hold whole paths. A link that a shown path goes through, such as a /nix above /nix/store, is
+    left out: bwrap makes a folder there."""
     # The way as it was given too: a Python that pyenv built looks for its library there.
-    ways = sandbox_python(), os.path.abspath(sys.executable), *loader_folders()
+    ways = sandbox_python(), os.path.abspath(sys.executable), *loader_folders(), *programs
     way = dict.fromkeys(str(link) for path in ways for link in links_to(Path(path)))
     return [
         link for link in way if not any(below(link, path) or below(path, link) for path in shown)
@@ -411,10 +412,13 @@ def local_isolation(expose: list[str], own: Sequence[str] = ()) -> dict:
         )
     if kind == 'macos':
         _warn_secrets_readable_on_macos()
-    system = system_trees(kind)
-    read = [*system, *python_trees(system)]
+    read = system_trees(kind)
+    # Under sandbox-exec an answer starts no program.
+    programs = linked_programs(read, own) if kind == 'bwrap' else {}
+    read += dict.fromkeys(programs.values())
+    read += python_trees(read)
     if kind == 'bwrap':
-        read += _links(read)
+        read += _links(read, programs)
     return {
         'kind': kind,
         'read': read + expose,

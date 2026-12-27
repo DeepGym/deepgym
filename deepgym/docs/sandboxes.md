@@ -45,13 +45,21 @@ Install `bubblewrap` with your package manager. On Debian and Ubuntu that is
 `sudo apt update && sudo apt install bubblewrap`. It works when this command prints nothing:
 
 ```bash
-bwrap --ro-bind / / --unshare-all true
+bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all true
 ```
 
 On Ubuntu 24.04 and later, AppArmor can stop it. The command then ends with `Permission
 denied` or `Operation not permitted`, and DeepGym says that AppArmor stops it. Give `bwrap` an
 AppArmor profile, as [Claude Code's docs](https://code.claude.com/docs/en/sandbox-troubleshooting#add-an-apparmor-profile-for-bubblewrap)
 do for its own sandbox, or run the answers in Docker with `--mode docker`.
+
+A Docker container gives `bwrap` too few rights. If DeepGym itself runs in one, run the answers on
+[E2B](#e2b) or [Daytona](#daytona), or start the container with these options:
+
+```bash
+docker run --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+  --security-opt systempaths=unconfined IMAGE
+```
 
 ### Daytona
 
@@ -179,7 +187,11 @@ one for anything shared or untrusted.
   for the agent and grader.
 - **Locally:** the answer runs under `sandbox-exec` (macOS) or `bwrap` (Linux) and can
   read only its own run's files and what programs need: the parts of the operating system,
-  of Homebrew, MacPorts and Nix, and of the Python that runs DeepGym. It can't read the
+  of Homebrew, MacPorts and Nix, and of the Python that runs DeepGym, and on Linux the whole
+  folder of a program below `/usr/local`, such as `/usr/local/go`, if a link in
+  `/usr/local/bin` leads to the program. Such a folder stays hidden if the environment,
+  DeepGym's Python, your home directory, or the script or folder that you started DeepGym
+  from lies in it. The answer can't read the
   files of its own environment, wherever they lie, nor your home directory, temp directories
   (another run's verifier), daemon sockets or any deepgym package. On macOS it can't
   signal anything outside its sandbox, its judge included. macOS has no way to contain a

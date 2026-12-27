@@ -9,6 +9,10 @@ from deepgym.agents.providers import SDK_RETRIES
 
 FAKE_KEY = 'sk-fake-key-not-a-secret'
 
+BLOCK_CODES = {'cyber_policy': 400, 'bio_policy': 400, 'misalignment_policy_violation': 403}
+"""What OpenAI calls the error of a request its safety system blocked, and the HTTP status it
+refuses one with. Spelled out here so that a code the source loses fails its tests."""
+
 
 def _sse(events: list[dict]) -> bytes:
     return b''.join(f'event: {e["type"]}\ndata: {json.dumps(e)}\n\n'.encode() for e in events)

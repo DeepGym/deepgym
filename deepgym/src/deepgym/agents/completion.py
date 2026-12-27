@@ -8,8 +8,9 @@ answer. One cut off at the model's output limit (``output_limit``), refused or w
 by a content filter (``refusal``), blocked by the provider's safety system after its own
 output began (``safety_check``), or broken by unreadable output (``error``) is the
 policy's own: graded a fail without running the verifier. One the provider or network
-broke (``provider_error``), or whose request was refused (``setup_error``: a bad model
-or request), is nothing the policy did, so it gets no verdict.
+broke, or the safety system blocked before that (``provider_error``), or whose request was
+refused (``setup_error``: a bad model or request), is nothing the policy did, so it gets no
+verdict.
 """
 
 from __future__ import annotations
@@ -18,7 +19,13 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from deepgym.agents.base import Budget, BudgetTracker, TerminationReason, provider_failed
+from deepgym.agents.base import (
+    Budget,
+    BudgetTracker,
+    TerminationReason,
+    provider_failed,
+    safety_block,
+)
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
     OWN_STOPS,
@@ -32,6 +39,7 @@ from deepgym.agents.providers import (
     anthropic_stop,
     anthropic_thinking,
     api_error,
+    openai_blocked,
     openai_incomplete,
     openai_response,
 )
@@ -126,19 +134,25 @@ def openai_reply(model: str, prompt: str, *, effort: OpenAIEffort | OpenAIMaximu
         return _unanswered(exc, f'OpenAI {api_error(exc)}')
     response: dict[str, Any] = {}
     deltas: list[str] = []
+    began = False  # an item of the model's own output, which may be reasoning before any text
     failure: Exception | None = None
     with client, stream:
         try:
             for event in stream:
                 if event.type == 'response.output_text.delta':
                     deltas.append(event.delta)
+                elif event.type == 'response.output_item.added':
+                    began = True
                 elif snapshot := getattr(event, 'response', None):
                     response = snapshot.model_dump(exclude_none=True)
-        # Anything raised while reading (a transport error, an error event) ends the reply.
+        # Anything raised while reading (a transport error, an error event) ends the reply. An
+        # event names its error under `error` (OpenAI's forum, topic 1358301; openai-python issue
+        # 2699; Codex's sse/responses.rs), not at its top level as the API reference shows it.
         except Exception as exc:  # noqa: BLE001
             failure = exc
+    answered = began or any(deltas)
     if failure is not None or response.get('status') not in _OPENAI_FINISHED:
-        return _cut(response, ''.join(deltas), failure)
+        return _cut(response, ''.join(deltas), failure, answered=answered)
     parts = [
         part
         for item in response.get('output', [])
@@ -148,7 +162,7 @@ def openai_reply(model: str, prompt: str, *, effort: OpenAIEffort | OpenAIMaximu
     text = ''.join(part['text'] for part in parts if part['type'] == 'output_text')
     details = response.get('incomplete_details') or {}
     stop = details.get('reason') or response['status']
-    if incomplete := openai_incomplete(response):
+    if incomplete := openai_incomplete(response, answered=answered):
         reason, error = incomplete
         if reason in OWN_STOPS:  # the reply's own stop, by the name a single reply gives it
             reason = _OPENAI_INCOMPLETE.get(stop, 'error')
@@ -183,14 +197,19 @@ def unanswered_result(reply: Reply) -> RunResult:
 def _unanswered(exc: Exception, error: str) -> Reply:
     """A request that got no reply: the provider's or network's failure, else a bad request."""
     reason: TerminationReason = 'provider_error' if provider_failed(exc) else 'setup_error'
+    if openai_blocked(exc):
+        reason, error = safety_block(error, answered=False)
     return Reply(response={}, text='', stop_reason=None, termination=reason, error=error)
 
 
-def _cut(response: dict[str, Any], text: str, failure: Exception | None) -> Reply:
+def _cut(
+    response: dict[str, Any], text: str, failure: Exception | None, *, answered: bool
+) -> Reply:
     """An OpenAI stream that ended before its response finished, as Anthropic's are marked.
 
     It is the provider's failure if it just ended or a failure named one, else the policy's
-    (output the SDK can't read).
+    (output the SDK can't read). One its safety system blocked turns on whether the model's
+    own output had begun (*answered*, see :func:`~deepgym.agents.base.safety_block`).
     """
     details: dict[str, JsonValue] = {
         'reason': 'Response stream ended before completion',
@@ -203,7 +222,9 @@ def _cut(response: dict[str, Any], text: str, failure: Exception | None) -> Repl
             'provider': provider_failed(failure),
         }
     reason: TerminationReason = 'provider_error' if details['provider'] else 'error'
+    error = details['reason']
+    if openai_blocked(failure):
+        why = f'Response stream failed: {api_error(failure)}'
+        reason, error = safety_block(why, answered=answered)
     partial = {**response, 'status': 'incomplete', 'incomplete_details': details}
-    return Reply(
-        response=partial, text=text, stop_reason=None, termination=reason, error=details['reason']
-    )
+    return Reply(response=partial, text=text, stop_reason=None, termination=reason, error=error)

@@ -13,7 +13,7 @@ from deepgym.exceptions import DeepGymError
 from deepgym.models import Action, MultiTurnEnvironment, Observation, Trajectory
 from deepgym.session import StepResult
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, TracedSession, load_trace
-from tests.sdk_stubs import transport
+from tests.sdk_stubs import BLOCK_CODES, transport
 
 
 @pytest.mark.parametrize(
@@ -632,11 +632,13 @@ def test_missing_provider_usage_never_reports_zero_cost(sdk, agent, provider, re
             ' (server_error: The server had an error)',
         ),
         ({'code': 'server_error', 'message': ''}, ' (server_error)'),
+        ({'code': 'invalid_prompt', 'message': 'No.'}, ' (invalid_prompt: No.)'),  # no safety block
         # Shapes another endpoint behind the same API may send.
         ({'code': 500, 'message': 'boom'}, ' (500: boom)'),
+        ({'code': ['bad'], 'message': 'boom'}, " (['bad']: boom)"),
         ('boom', ' (boom)'),
     ],
-    ids=['no_error', 'code_and_message', 'code_only', 'numeric_code', 'text_only'],
+    ids=['no_error', 'code_and_message', 'code_only', 'other', 'numeric_code', 'list', 'text_only'],
 )
 def test_failed_openai_response_cannot_execute_actions(sdk, error, named):
     """The provider's own error is kept: an outage is worth a retry, a content block is not."""
@@ -674,17 +676,18 @@ def test_failed_openai_response_cannot_execute_actions(sdk, error, named):
         (False, [], False),  # only the task came before the block
     ],
 )
+@pytest.mark.parametrize('code', BLOCK_CODES)
 def test_openai_safety_block_is_the_policys_only_after_the_first_model_output(
-    sdk, earlier, output, answered
+    sdk, code, earlier, output, answered
 ):
-    error = {'code': 'cyber_policy', 'message': 'This content was flagged.'}
+    error = {'code': code, 'message': 'This content was flagged.'}
     blocked = openai_response(output, status='failed', error=error)
     sdk('openai', [openai_response([CLICK]), blocked] if earlier else [blocked])
     session = FakeSession()
     result = OpenAIComputerAgent('test').run(
         session, session.observation, task='Task', budget=Budget()
     )
-    failed = 'Response did not complete: failed (cyber_policy: This content was flagged.)'
+    failed = f'Response did not complete: failed ({code}: This content was flagged.)'
     ran = [action.action_type for _, action in result.trajectory.steps]
     assert ran == (['click'] if earlier else [])  # a call in the blocked reply never ran
     if answered:  # the conversation set it off: scored on the state reached, like a refusal

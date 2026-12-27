@@ -41,9 +41,9 @@ from deepgym.agents.providers import (
     anthropic_stop,
     anthropic_thinking,
     api_error,
+    openai_failed,
     openai_incomplete,
     openai_response,
-    summary_refused,
     unresolved_usage,
     validate_budget,
 )
@@ -270,6 +270,7 @@ class OpenAIComputerAgent:
             }
         ]
         previous: str | None = None
+        answered = bool(session.trajectory.steps)  # a step before this run counts as a reply
         client = openai.OpenAI(max_retries=SDK_RETRIES)
         try:
             while True:
@@ -289,7 +290,7 @@ class OpenAIComputerAgent:
                 ).model_dump(exclude_none=True)
                 tracker.served_models.append(response.get('model'))
                 episode.say('assistant', response)
-                incomplete = openai_incomplete(response, answered=previous is not None)
+                incomplete = openai_incomplete(response, answered=answered)
                 if incomplete and incomplete[0] not in OWN_STOPS:
                     # The provider's failure or block whatever else the response holds, which
                     # may be no usage at all: classified before accounting can fail on that.
@@ -300,7 +301,7 @@ class OpenAIComputerAgent:
                     (response.get('incomplete_details') or {}).get('reason')
                 ):
                     return episode.result('output_limit', error='Provider cut off this response')
-                previous = response['id']
+                previous, answered = response['id'], True
                 output = response['output']
                 parts = [
                     part
@@ -372,9 +373,10 @@ class OpenAIComputerAgent:
             return episode.result(reason, error=f'Session step failed: {type(exc).__name__}')
         except openai.APIError as exc:
             tracker.add_usage(None, Cost(provenance='OpenAI failed request; billing unknown'))
-            refused = self.reasoning_summary and summary_refused(exc)
-            reason = 'setup_error' if refused else tracker.failure(exc)
-            return episode.result(reason, error=f'OpenAI {api_error(exc)}')
+            reason, error = openai_failed(
+                exc, tracker, summary=self.reasoning_summary, answered=answered
+            )
+            return episode.result(reason, error=error)
         except (ValueError, KeyError, TypeError) as exc:
             return episode.result('error', error=f'Invalid OpenAI response: {exc}')
         finally:

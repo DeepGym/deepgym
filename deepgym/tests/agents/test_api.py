@@ -17,7 +17,7 @@ from deepgym.models import MultiTurnEnvironment
 from deepgym.session import LocalBackend, Session
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, TracedSession, load_trace
 from tests.http_app import API_KEY, BIG, App, app_env, app_session
-from tests.sdk_stubs import transport
+from tests.sdk_stubs import BLOCK_CODES, transport
 
 UNLIMITED = Budget(max_turns=None, max_seconds=None)
 NO_TIMEOUT = {'connect': None, 'read': None, 'write': None, 'pool': None}
@@ -873,10 +873,11 @@ def test_openai_failed_response_is_no_verdict_with_or_without_usage(app, monkeyp
         (False, (), False),  # only the task came before the block
     ],
 )
+@pytest.mark.parametrize('code', BLOCK_CODES)
 def test_openai_safety_block_is_judged_only_after_the_first_model_output(
-    app, monkeypatch, earlier, output, answered
+    app, monkeypatch, code, earlier, output, answered
 ):
-    error = {'code': 'cyber_policy', 'message': 'This content was flagged.'}
+    error = {'code': code, 'message': 'This content was flagged.'}
     blocked = response(*output, status='failed', error=error)
     acted = response(function_call('tracker', GET_BUG))
     openai(monkeypatch, *((acted, blocked) if earlier else (blocked,)))
@@ -886,7 +887,7 @@ def test_openai_safety_block_is_judged_only_after_the_first_model_output(
         result = OpenAIToolAgent('test').run(session, session.start(), task='T', budget=UNLIMITED)
         grade = session.score()
 
-    failed = 'Response did not complete: failed (cyber_policy: This content was flagged.)'
+    failed = f'Response did not complete: failed ({code}: This content was flagged.)'
     assert len(app.requests) == int(earlier)  # a call in the blocked reply never ran
     if answered:  # the conversation set it off: the state reached is judged, like a refusal
         assert (result.termination_reason, result.error) == ('safety_check', failed)

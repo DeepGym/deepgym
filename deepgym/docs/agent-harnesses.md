@@ -52,18 +52,21 @@ A CLI agent tells these apart by the HTTP status its CLI reports for the failed 
 Claude Code in `api_error_status` of its result, Codex in the message of `turn.failed`
 (`unexpected status 401 ...`, `exceeded retry limit, last status: 429 ...`). A 401, 402,
 403, 429 or 5xx is a `provider_error` at any point, the same statuses an API agent's
-failed call gets no verdict for (`deepgym.exceptions.is_provider_fault_status`). Any
-other status before the model's first output, such as the 400 for a bad header, is a
-`setup_error`; after it the run is scored, because the conversation the policy built may
-be what the provider turned down. The one exception is a request OpenAI's safety system
-blocked with the code `cyber_policy`. Codex prints neither the code nor the status, only
-the provider's words (`This content was flagged for possible cybersecurity risk. ...`) or,
-if it sent none, `This request has been flagged for possible cybersecurity risk.` Before
-Codex has printed any output of the model, such a run ends as `provider_error` on the
-agent's first action, with no verdict and an `error` that starts with
-`Task triggers provider safety`, and on a later one as `error`, scored. After such output
-it ends as `safety_check` and is scored. Codex does not print what a block cuts off in its
-first answer, so such a run has no verdict either, where an API agent's is scored.
+failed call gets no verdict for (`deepgym.exceptions.is_provider_fault_status`), unless
+the error's code names a safety block. Any other status before the model's first output,
+such as the 400 for a bad header, is a `setup_error`; after it the run is scored, because
+the conversation the policy built may be what the provider turned down. The one exception
+is a request OpenAI's safety system blocked, with one of the three codes below. Codex
+prints neither the code nor the status, only the provider's words or, if it sent none, its
+own. They start with `This content was flagged for possible cybersecurity risk.` or
+`This request has been flagged for possible cybersecurity risk.`, for biology with the
+same two and `biological risk`, and for the agent's actions with
+`This request was blocked due to a misalignment policy violation.`, which is Codex's own
+sentence. Before Codex has printed any output of the model, such a run ends as
+`provider_error` on the agent's first action, with no verdict and an `error` that starts
+with `Task triggers provider safety`, and on a later one as `error`, scored. After such
+output it ends as `safety_check` and is scored. Codex does not print what a block cuts off
+in its first answer, so such a run has no verdict either, where an API agent's is scored.
 
 Codex words four failures without the number, and each is read as the status it came
 with: an HTTP 500 (`We’re currently experiencing high demand, which may cause temporary
@@ -91,9 +94,12 @@ and so is a gateway's spend limit in the gateway's own words, which Codex prints
 its code.
 
 One provider stop depends on what came before it. OpenAI's safety system can block a
-request of `OpenAIToolAgent` or `OpenAIComputerAgent`: the response fails with the error
-code `cyber_policy`. What decides is the first model output: any reasoning, message or
-action, in an earlier reply of the run or in the blocked response itself. After it, the
+request of `OpenAIToolAgent` or `OpenAIComputerAgent` for three reasons: cybersecurity
+(error code `cyber_policy`), biology (`bio_policy`) or what the agent did
+(`misalignment_policy_violation`). The response fails, or the request is refused with an
+HTTP 400 or 403. What decides is the first model output: any reasoning, message or
+action, in an earlier reply of the run or in the blocked response itself. A step that the
+session took before the run counts too, as for Codex. After the first output, the
 conversation set the block off, often the policy's own calls. The run ends as
 `safety_check`, and the state it reached is scored, as it is after a refusal. A block
 with only the task before it is the task's doing: the run ends as `provider_error` with

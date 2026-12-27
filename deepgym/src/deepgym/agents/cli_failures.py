@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import JsonValue
 
-from deepgym.agents.base import TASK_TRIGGERS_SAFETY
+from deepgym.agents.base import safety_block
 from deepgym.exceptions import is_provider_fault_status
 from deepgym.json_reading import read_json
 
@@ -89,12 +89,16 @@ _ACCOUNT_REFUSAL = re.compile(
     r'|API Error: 400 You have reached your specified (?:workspace )?API usage limits'
 )
 
-# A safety block (error code `cyber_policy`) comes out with no status or code either: Codex
-# prints the provider's words, of which only the first sentence stays the same, or a sentence of
-# its own when the provider sent none (codex-api/src/api_bridge.rs).
+# A safety block (deepgym.agents.providers.SAFETY_BLOCK_CODES) comes out with no status or code
+# either: Codex prints the provider's words, of which only the first sentence stays the same, or
+# a sentence of its own when the provider sent none (codex-api/src/api_bridge.rs). For a block of
+# the agent's actions only the latter is known.
 _SAFETY_BLOCKS = (
     'This content was flagged for possible cybersecurity risk.',
     'This request has been flagged for possible cybersecurity risk.',
+    'This content was flagged for possible biological risk.',
+    'This request has been flagged for possible biological risk.',
+    'This request was blocked due to a misalignment policy violation.',
 )
 
 
@@ -146,9 +150,7 @@ def failed_call(
     if out_of_credit or _provider_status(status) or _account_refused(message):
         return 'provider_error', message
     if message.startswith(_SAFETY_BLOCKS):
-        if answered:
-            return 'safety_check', message
-        return 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {message}'
+        return safety_block(message, answered=answered)
     return ('setup_error' if type(status) is int and not answered else 'error'), message
 
 

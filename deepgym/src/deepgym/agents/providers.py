@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
 from deepgym.agents.base import (
-    TASK_TRIGGERS_SAFETY,
     Budget,
     BudgetTracker,
     Cost,
@@ -24,6 +23,7 @@ from deepgym.agents.base import (
     TokenPrices,
     Usage,
     provider_failed,
+    safety_block,
 )
 
 if TYPE_CHECKING:
@@ -41,8 +41,10 @@ OpenAIEffort = Literal['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max
 
 ANTHROPIC_HOST = 'api.anthropic.com'
 
-SAFETY_BLOCK_CODE = 'cyber_policy'
-"""The error code OpenAI gives a request its safety system blocked, in a failed response."""
+SAFETY_BLOCK_CODES = ('cyber_policy', 'bio_policy', 'misalignment_policy_violation')
+"""The error codes OpenAI gives a request its safety system blocked, for cybersecurity, for
+biology and for what the agent did: in a failed response, a refused request (HTTP 400, or 403
+for the agent's actions) or an error event of a stream."""
 
 # The date a dated snapshot of a model ends in: 'claude-x-20260101', 'gpt-x-2026-01-01'.
 SNAPSHOT_DATE = re.compile(r'-\d{4}(?:-\d{2}-\d{2}|\d{4})$')
@@ -353,18 +355,14 @@ def openai_incomplete(
     (``provider_error``). A response that carries an ``error`` has its code and message
     in the reason: they tell an outage, which is worth a retry, from a content block.
 
-    A failed response the provider's safety system blocked (error code ``cyber_policy``)
-    depends on whether the first model output came before the block: any reasoning,
-    message or action, in an earlier reply of the run or among the blocked response's own
-    output items. After it, the conversation set the block off, often the policy's own
-    calls: the run is scored as it stands (``safety_check``), like a refusal. With only the
-    task before it, the task itself did: still ``provider_error``, and the reason starts
-    with :data:`~deepgym.agents.base.TASK_TRIGGERS_SAFETY`.
+    A failed response the provider's safety system blocked (:data:`SAFETY_BLOCK_CODES`)
+    ends as :func:`~deepgym.agents.base.safety_block` says. The first model output counts in
+    an earlier reply of the run and among the blocked response's own output items.
 
     Args:
         response: The provider's response.
-        answered: Whether an earlier reply of this run completed. A single-turn reply has
-            none, so only its own output items count.
+        answered: Whether an earlier reply of this run completed, or the session had steps
+            before it; for a single-turn reply, whether its own output had begun.
     """
     if response.get('status') == 'completed':
         return None
@@ -378,11 +376,37 @@ def openai_incomplete(
     why = f'Response did not complete: {reason}' + (f' ({named})' if named else '')
     if response.get('status') == 'incomplete':
         return 'token_limit' if reason == 'max_output_tokens' else 'error', why
-    if isinstance(failure, dict) and failure.get('code') == SAFETY_BLOCK_CODE:
-        if answered or response.get('output'):
-            return 'safety_check', why
-        return 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {why}'
+    if isinstance(failure, dict) and failure.get('code') in SAFETY_BLOCK_CODES:
+        return safety_block(why, answered=answered or bool(response.get('output')))
     return 'provider_error', why
+
+
+def openai_blocked(exc: BaseException | None) -> bool:
+    """Whether *exc* is the SDK's error for a request OpenAI's safety system blocked."""
+    return getattr(exc, 'code', None) in SAFETY_BLOCK_CODES
+
+
+def openai_failed(
+    exc: Exception, tracker: BudgetTracker, *, summary: bool, answered: bool
+) -> tuple[TerminationReason, str]:
+    """How and why a run ends whose request to OpenAI failed with *exc*, not with a response.
+
+    Args:
+        exc: The SDK's error.
+        tracker: The run's accounting, which knows whether its time ran out.
+        summary: Whether the request asked for a reasoning summary (see
+            :func:`summary_refused`).
+        answered: Whether an earlier reply of this run completed, or the session had steps
+            before it (see :func:`~deepgym.agents.base.safety_block`).
+    """
+    why = f'OpenAI {api_error(exc)}'
+    if summary and summary_refused(exc):
+        return 'setup_error', why
+    reason = tracker.failure(exc)
+    # The code decides, not the status: a 403 is not always about the account.
+    if reason != 'time_budget' and openai_blocked(exc):
+        return safety_block(why, answered=answered)
+    return reason, why
 
 
 def account(

@@ -6,7 +6,7 @@ import pytest
 
 from deepgym.agents.completion import Reply, anthropic_reply, openai_reply, unanswered_result
 from deepgym.agents.providers import ANTHROPIC_MAX_TOKENS, stream_cut
-from tests.sdk_stubs import anthropic_sse, install, openai_sse
+from tests.sdk_stubs import BLOCK_CODES, anthropic_sse, install, openai_sse
 
 NO_TIMEOUT = {'connect': None, 'read': None, 'write': None, 'pool': None}
 LONG = 'def solve():\n    return 1\n' * 5000
@@ -109,13 +109,14 @@ def test_openai_reply_that_did_not_complete_says_why(monkeypatch, status, reason
 
 
 @pytest.mark.parametrize('text', ['def solve(', ''])
-def test_openai_reply_the_provider_failed_names_its_error(monkeypatch, text):
-    error = {'code': 'cyber_policy', 'message': 'This content was flagged.'}
+@pytest.mark.parametrize('code', BLOCK_CODES)
+def test_openai_reply_the_provider_failed_names_its_error(monkeypatch, code, text):
+    error = {'code': code, 'message': 'This content was flagged.'}
     install(monkeypatch, 'openai', 200, openai_sse(text, 'failed', error=error))
 
     reply = openai_reply('gpt-test', 'Write solve().')
 
-    failed = 'Response did not complete: failed (cyber_policy: This content was flagged.)'
+    failed = f'Response did not complete: failed ({code}: This content was flagged.)'
     assert reply.response['error'] == error
     if text:  # the model's own output came before the safety block: judged, like a refusal
         assert (reply.termination, reply.error) == ('safety_check', failed)

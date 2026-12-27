@@ -67,6 +67,22 @@ gets no verdict and the gym's owner should look at the task. A Codex run a rerou
 stopped so keeps that only on the agent's first action; on a later one it ends as ``error``,
 scored (see :meth:`~deepgym.agents.cli_events.CliEvents.finish`)."""
 
+
+def safety_block(
+    why: str, *, answered: bool
+) -> tuple[Literal['safety_check', 'provider_error'], str]:
+    """How a run ends whose request the provider's safety system blocked, and its error.
+
+    What decides is the first model output: any reasoning, message or action. Once it arrived
+    (*answered*), the conversation set the block off, often the policy's own calls: the run is
+    scored as it stands (``safety_check``), like a refusal. Before it the task itself did:
+    ``provider_error``, and :data:`TASK_TRIGGERS_SAFETY` before *why*.
+    """
+    if answered:
+        return 'safety_check', why
+    return 'provider_error', f'{TASK_TRIGGERS_SAFETY}: {why}'
+
+
 # Error types a provider names in an error body, mid-stream too (sent under the stream's 200).
 _PROVIDER_ERROR_TYPES = frozenset(
     {'api_error', 'overloaded_error', 'rate_limit_error', 'timeout_error', 'server_error'}

@@ -106,6 +106,10 @@ CODEX_SAFETY_BLOCKS = [
     'This content was flagged for possible cybersecurity risk. If this seems wrong, try '
     'rephrasing your request.',
     'This request has been flagged for possible cybersecurity risk.',
+    'This content was flagged for possible biological risk.',
+    # Codex's own screen takes these words for a biological block too.
+    'This request has been flagged for possible biological risk.',
+    'This request was blocked due to a misalignment policy violation.',
 ]
 
 

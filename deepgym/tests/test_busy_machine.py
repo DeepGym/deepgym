@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import os
 import random
 import re
@@ -131,7 +132,7 @@ def test_a_solution_wants_a_cpu_from_its_call_to_the_last_look_that_says_so() ->
 
 
 def test_a_call_ends_only_by_a_last_look(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Looks are rare where many programs run. The first one meets a solution without a call.
+    # Looks are rare where many programs run. The one before this call met a solution without any.
     looks = []
 
     def tell(passed: float) -> _Usage:
@@ -139,13 +140,13 @@ def test_a_call_ends_only_by_a_last_look(tmp_path: Path, monkeypatch: pytest.Mon
         return _told(0.0, wants=len(looks) > 1, others=passed)
 
     _pretend(monkeypatch, tell)
-    monkeypatch.setattr(solution_runtime, '_LOOK_S', 8)
     solution = load_solution(_module(tmp_path, _SLEEPS))
+    solution_runtime._clock._due = math.inf
     with case_timeout(0.5):
         for _ in range(20):
             solution.f(0)
         assert len(looks) == 1
-        assert solution.f(3) == 3
+        assert solution.f(1.5) == 1.5
 
 
 def test_a_call_that_ends_during_the_last_look_has_ended(
@@ -448,10 +449,10 @@ def test_who_lowers_its_own_rank_waits_by_its_own_doing(start: _Start, how: str)
         pytest.skip('this kernel gives a session no rank')
     if how == 'CPUs' and len(os.sched_getaffinity(0)) == 1:
         pytest.skip('it cannot have fewer CPUs')
-    process = start(f'import os, time\n{_LOWERS_ITSELF[how]}\nprint(flush=True)\ntime.sleep(60)\n')
+    process = start(f'import os\n{_LOWERS_ITSELF[how]}\nprint(flush=True)\nwhile True: pass\n')
     process.stdout.readline()
     told = solution_runtime._usage([process.pid], ()).solutions[process.pid]
-    assert bool(told.waited and told.share) == (how == 'not at all')
+    assert bool(told.waited and told.share) == told.wants == (how == 'not at all')
 
 
 @pytest.fixture

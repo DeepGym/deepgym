@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -13,6 +14,15 @@ _AGENT_ONLINE_BY_DEFAULT = (
     'warning: the task sets no agent network, so on E2B and Modal outside strict mode the '
     "agent gets public internet, Harbor's default"
 )
+SERVICES_OUT_OF_REACH = (
+    'warning: on E2B these tests run in a network of their own. Neither a service that the image '
+    'starts, such as Postgres, nor a server that an agent with internet left running answers them '
+    'there. If they need one, a right answer scores 0. The simplest way out is network_mode = '
+    '"public" under [verifier] in task.toml, which gives the tests and the code they run internet. '
+    'The others: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/'
+    'importers.md#tests-that-need-a-service'
+)
+_LOCALHOST = re.compile(rb'localhost|127\.0\.0\.1')
 
 
 class TaskSettings(BaseModel):
@@ -39,6 +49,8 @@ class TaskSettings(BaseModel):
     unknown_keys: dict[str, str | None]
     """The keys Harbor doesn't know, each with the closest known key (see
     :func:`~deepgym.harbor.task_keys.unknown_keys`). DeepGym ignores them, as Harbor does."""
+    services_out_of_reach: bool
+    """Whether the tests name localhost and are :func:`tests_apart`."""
 
     @classmethod
     def from_task(cls, task: HarborTask) -> TaskSettings:
@@ -61,11 +73,13 @@ class TaskSettings(BaseModel):
             verifier_timeout_sec=task.verifier_timeout_sec,
             verifier_timeout_set='timeout_sec' in config.verifier.model_fields_set,
             unknown_keys=unknown_keys(written),
+            services_out_of_reach=tests_apart(task)
+            and any(map(_LOCALHOST.search, task.tests.values())),
         )
 
     def lines(self) -> list[str]:
-        """One line per phase, then a warning for each unknown key and one for an agent
-        network the task leaves to Harbor's default."""
+        """One line per phase, then a warning for each unknown key, one for an agent network
+        the task leaves to Harbor's default and one for services out of the tests' reach."""
         agent_timeout = self.agent_timeout_sec
         return [
             f'agent: network={self.agent_network} ({_source(self.agent_network_set)}), '
@@ -75,7 +89,16 @@ class TaskSettings(BaseModel):
             f'({_source(self.verifier_timeout_set)})',
             *(_ignored(key, close) for key, close in self.unknown_keys.items()),
             *([] if self.agent_network_set else [_AGENT_ONLINE_BY_DEFAULT]),
+            *([SERVICES_OUT_OF_REACH] if self.services_out_of_reach else []),
         ]
+
+
+def tests_apart(task: HarborTask) -> bool:
+    """Whether E2B runs *task*'s tests in a network of their own, where a service that the
+    image starts does not answer: offline tests on a copy of the agent's machine. A task with
+    artifacts or a separate verifier environment gets a clean machine."""
+    offline = task.verifier_network == 'no-network'
+    return offline and task.shared_workdir and task.verifier_dockerfile is None
 
 
 def _ignored(key: str, close: str | None) -> str:

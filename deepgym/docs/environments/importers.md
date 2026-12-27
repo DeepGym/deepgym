@@ -248,14 +248,14 @@ grader resumes the snapshot with its own network policy.
 The result reports `metrics['snapshot_mode'] = 'full'`.
 
 Before it stages the tests, the grader stops every process of the agent's user, unless
-that user is root. Tests that need a running service start it themselves in `test.sh`.
-A process still running after the stop scores zero with `policy_sandbox_failure`: the
-agent can cause that itself, and a run with no verdict would let it skip its score. A
-root agent's background processes, and for a CLI the services it started outside the
-supervised process tree, can survive into grading, as in Harbor. Default mode is for
-trusted agents. For other agents, declare artifacts or use
-[strict mode](sessions.md#strict-mode), which stops the agent's entire process
-namespace. Use it for training on public tasks.
+that user is root. Tests that need a running service [start it
+themselves](#tests-that-need-a-service) in `test.sh`. A process still running after the
+stop scores zero with `policy_sandbox_failure`: the agent can cause that itself, and a
+run with no verdict would let it skip its score. A root agent's background processes,
+and for a CLI the services it started outside the supervised process tree, can survive
+into grading, as in Harbor. Default mode is for trusted agents. For other agents,
+declare artifacts or use [strict mode](sessions.md#strict-mode), which stops the agent's
+entire process namespace. Use it for training on public tasks.
 
 DeepGym checks the system PATH and work directory again, clears the test and reward
 directories, and stages the original tests. As with an archive, the grader takes
@@ -353,12 +353,47 @@ preserves that reward, records the solve status in `metrics['agent_exit_code']`
 and sets `error_type` to `solution_error`. Such a run cannot establish clean
 zero-reward shortcut coverage.
 
+### Tests that need a service
+
+On E2B, tests with `no-network` run in a network of their own when the grader resumes the
+agent's machine: for a task that declares no `artifacts` and has no separate verifier
+environment. Two things don't answer them on `localhost` there, so a right answer can score 0:
+
+- a service that the image starts, such as an installed Postgres. `systemctl restart` or
+  `service ... restart` in `test.sh` succeeds and changes nothing, since the machine starts the
+  service outside that network.
+- a server that an agent with internet left running.
+
+If your tests need one of them:
+
+- Ask Postgres on its socket file: `psql -h /var/run/postgresql`. It answers there.
+- Set `network_mode = "public"` in `[verifier]`. The tests then have internet, and so does the
+  code they run.
+- Or start it in `test.sh` by its own program, with its output redirected:
+  `python3 service.py > /dev/null 2>&1 &`. Without the redirection the tests don't end while it
+  runs, and at their time limit the score is 0. If the image has started a service with data, stop
+  that one first, as two can't use the same data. For the Postgres of Debian 12:
+
+  ```sh
+  systemctl stop postgresql@15-main postgresql
+  su postgres -c "/usr/lib/postgresql/15/bin/pg_ctl -w -D /var/lib/postgresql/15/main \
+    -o '-c config_file=/etc/postgresql/15/main/postgresql.conf' -l /tmp/pg.log start"
+  ```
+
+- For a service of the image, declaring `artifacts` works too. The tests then run on a clean
+  machine from the image, with the declared files. What the agent changed in a database isn't
+  there.
+
+`deepgym harbor import` warns when such tests name `localhost`, and `deepgym check` when the
+reference doesn't get full marks.
+
 ### Harbor task settings
 
 `deepgym harbor import` prints, under each task that parses, the network and the timeout its
 agent and its verifier get, each marked `set` when task.toml sets it and `default` when
-Harbor's default applies. Warnings follow, one for each key DeepGym ignores and one when
-the agent's network is Harbor's default:
+Harbor's default applies. Warnings follow, one for each key DeepGym ignores, one when the
+agent's network is Harbor's default and one when the tests may not reach
+[a service they need](#tests-that-need-a-service):
 
 ```text
   ok    hello  image=python:3.12-slim  solution=yes
@@ -617,7 +652,9 @@ it. It builds the task's image once. In fresh sandboxes from that build it runs
 `solution/solve.sh` as a run's agent script and grades what it leaves with
 `tests/test.sh`, as a run is graded: that must score 1.0. Then it grades the empty
 answer, an empty script: that must score 0.0. It prints one line with both scores, each
-check that did not pass, and where the logs are, then the ids of what it deleted:
+check that did not pass, and where the logs are, then the ids of what it deleted. If the
+reference did not score 1.0, it also says when the tests may not reach
+[a service they need](#tests-that-need-a-service):
 
 ```console
 $ deepgym check my-tasks/hello-world --mode e2b

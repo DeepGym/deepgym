@@ -1,0 +1,4 @@
+### Added
+
+- `deepgym harbor import` warns when a Harbor task's tests may get no answer on `localhost`. On E2B, tests with `no-network` run in a network of their own, unless the task declares `artifacts` or has a separate verifier environment. A service that the image starts, such as Postgres, does not answer there, nor does a server that an agent with internet left running, so a right answer can score 0. The warning says what works. `deepgym run` and `deepgym screen` print it too, and `deepgym check --mode e2b` does when the reference does not get full marks.
+  - If such a task gave 0s on E2B, change it as the guide says under [Tests that need a service](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md#tests-that-need-a-service), and score those answers again.

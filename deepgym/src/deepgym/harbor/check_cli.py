@@ -8,6 +8,7 @@ from pathlib import Path
 from deepgym.factory.approval import approval_check
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.harbor.grade_gym import GradeGym
+from deepgym.harbor.settings import SERVICES_OUT_OF_REACH, tests_apart
 from deepgym.harbor.task_check import check_task
 from deepgym.qa.report import QACheck, QAStatus, overall
 
@@ -31,8 +32,12 @@ def run(folder: Path, logs: Path | None) -> QAStatus:
     checks, cleanup = gym.run_then_clean_up(lambda: check_task(env, gym, log_dir))
     checks.append(approval_check(folder))
     status = overall(check.status for check in checks)
-    unpassed = [f'  {check.name}: {check.details}' for check in checks if not check.passed]
-    print(_line(env.name, status, checks), *unpassed, f'Logs: {log_dir}', sep='\n')
+    unpassed = {
+        check.name: f'  {check.name}: {check.details}' for check in checks if not check.passed
+    }
+    if 'reference_passes' in unpassed and tests_apart(env.harbor_task):
+        unpassed['reference_passes'] += f'\n  {SERVICES_OUT_OF_REACH}'
+    print(_line(env.name, status, checks), *unpassed.values(), f'Logs: {log_dir}', sep='\n')
     print(*cleanup.lines(), sep='\n')
     return 'fail' if cleanup.not_deleted else status
 

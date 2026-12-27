@@ -220,8 +220,11 @@ null for a provider that sets none (see
 `harbor_settings` holds each Harbor task's settings by task ID: `agent_network`,
 `verifier_network`, `agent_timeout_sec` (null when the task sets none) and
 `verifier_timeout_sec`, the `agent_network_set`, `verifier_network_set` and
-`verifier_timeout_set` flags (false where Harbor's default applies), and `unknown_keys`,
-each ignored key with the closest known key or null. Its `schema_version` is 4: version 3
+`verifier_timeout_set` flags (false where Harbor's default applies), `unknown_keys`,
+each ignored key with the closest known key or null, and `services_out_of_reach`, true when
+the tests name `localhost` and on E2B may not reach
+[a service they need](environments/importers.md#tests-that-need-a-service). Its
+`schema_version` is 4: version 3
 reports have no `sandbox_lifetime_s` or `harbor_settings`, version 2 reports also have no
 `start_state`, and version 1 reports also have no costs, no `not_run` and no summary
 record.

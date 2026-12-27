@@ -65,8 +65,9 @@ before opening the sandbox.
 Modal has no offline, unprivileged Bash mode. Use E2B strict mode for training.
 **Modal can score a correct answer 0.** For a shared task with no output
 paths, the fresh Modal grader receives only the work directory. If tests need a
-file outside it, use E2B for a full snapshot. Tests that need a running service start
-it themselves in `test.sh`: on E2B the grader stops a non-root agent's processes first.
+file outside it, use E2B for a full snapshot. Tests that need a running service
+[start it themselves](importers.md#tests-that-need-a-service) in `test.sh`: on E2B the
+grader stops a non-root agent's processes first.
 
 ### Strict mode
 

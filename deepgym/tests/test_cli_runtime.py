@@ -25,7 +25,7 @@ from pydantic import ValidationError
 from deepgym import _cli_worker, cli_runtime
 from deepgym.agents.base import Budget
 from deepgym.agents.cli import ClaudeCodeAgent, CodexAgent
-from deepgym.agents.versions import SUPPORTED_CLIS
+from deepgym.agents.versions import SUPPORTED_CLIS, cli_install_command
 from deepgym.cli_runtime import CliExecution, CliRequest
 from deepgym.exceptions import (
     ActionError,
@@ -306,21 +306,13 @@ def _staged(monkeypatch: pytest.MonkeyPatch, made: CliRequest) -> dict:
     return json.loads(staged)
 
 
-@pytest.mark.parametrize(
-    'changes,package',
-    [
-        pytest.param({}, '@anthropic-ai/claude-code', id='claude'),
-        pytest.param(_CODEX, '@openai/codex', id='codex'),
-    ],
-)
+@pytest.mark.parametrize('changes', [{}, _CODEX], ids=['claude', 'codex'])
 def test_the_supervisor_knows_what_installs_the_tested_release(
-    monkeypatch: pytest.MonkeyPatch, changes: dict[str, object], package: str
+    monkeypatch: pytest.MonkeyPatch, changes: dict[str, object]
 ) -> None:
     # A sandbox with another release is refused with this command (test_cli_versions.py).
     made = request(**changes)
-    install = (
-        f'npm install -g --prefix /usr/local {package}@{SUPPORTED_CLIS[made.provider].version}'
-    )
+    install = cli_install_command(SUPPORTED_CLIS[made.provider])
     assert _staged(monkeypatch, made)['install_command'] == install
 
 

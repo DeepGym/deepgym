@@ -19,14 +19,13 @@ from deepgym.cli_runtime import CliRequest, without_web_search
 
 
 def test_install_command_uses_supported_releases() -> None:
-    assert shlex.split(cli_install_command()) == [
-        'npm',
-        'install',
-        '-g',
-        '--prefix',
-        '/usr/local',
-        *(f'{release.package}@{release.version}' for release in SUPPORTED_CLIS.values()),
-    ]
+    npm = ['npm', 'install', '-g', '--prefix', '/usr/local']
+    # npm 12 runs an install script only if told to. Claude Code's puts its program in place.
+    allowed = '--allow-scripts=@anthropic-ai/claude-code'
+    claude, codex = (f'{cli.package}@{cli.version}' for cli in SUPPORTED_CLIS.values())
+    assert shlex.split(cli_install_command()) == [*npm, allowed, claude, codex]
+    assert shlex.split(cli_install_command(SUPPORTED_CLIS['anthropic'])) == [*npm, allowed, claude]
+    assert shlex.split(cli_install_command(SUPPORTED_CLIS['openai'])) == [*npm, codex]
 
 
 @pytest.mark.parametrize('provider', SUPPORTED_CLIS)

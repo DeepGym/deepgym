@@ -458,7 +458,10 @@ Codex's answers for a person. And it starts with `--disable statsig_gates`: Code
 otherwise ask an OpenAI host at its start for switches that change what it does, so the same
 release could run differently from one day to the next. Its model list, with the instructions
 for each model, is the one inside the release. Only with the key in a sandbox that has the
-internet, as a Harbor task's can, does Codex get the list from OpenAI instead.
+internet, as a Harbor task's can, does Codex get the list from OpenAI instead. And
+`--disable plugins` keeps it from downloading OpenAI's plugins from GitHub at its start, about
+100 MB into the agent's home wherever the sandbox has the internet. A plugin that your image
+turns on in `/etc/codex/config.toml` is off too. That file's MCP servers still load.
 
 Web search is off unless the environment asks for it. Claude Code's WebSearch tool and
 Codex's web tool (`web.run`, or `web_search` for some models) are run by the provider, not
@@ -959,6 +962,10 @@ from deepgym.agents import SUPPORTED_CLIS, cli_install_command
 print(cli_install_command())  # npm install -g, both tested releases
 print({name: release.version for name, release in SUPPORTED_CLIS.items()})
 ```
+
+Claude Code's package puts its program in place with an install script, which npm 12 runs only
+when told to. So the command has `--allow-scripts=@anthropic-ai/claude-code`; an older npm
+ignores the option or warns that it does not know it.
 
 DeepGym names no E2B template by default. Build one from the repo's definition with
 `python scripts/build_e2b_cli_template.py NAME` (Node 22, Python 3, the sqlite3 CLI,

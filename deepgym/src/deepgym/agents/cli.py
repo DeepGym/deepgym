@@ -237,9 +237,9 @@ class _CliAgent(BaseModel):
             '--color',
             'never',
             '--dangerously-bypass-approvals-and-sandbox',
-            # No switch set on a server may change a run: Codex would ask for them at its start.
-            '--disable',
-            'statsig_gates',
+            # At its start Codex would ask OpenAI for switches, which could change a run, and
+            # download 100 MB of OpenAI's plugins from GitHub.
+            *('--disable', 'statsig_gates', '--disable', 'plugins'),
             '--model',
             self.model,
             # The session sets RUST_LOG for the CLI's own log; the model's commands don't get it.

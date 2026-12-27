@@ -54,7 +54,7 @@ def start(folder: Path, *, web_search: bool = False) -> Ran:
 def test_the_command_line_holds_what_the_tests_below_show_of_the_installed_cli() -> None:
     argv = CodexAgent(model=MODEL)._argv('task', Budget())
     assert '--dangerously-bypass-approvals-and-sandbox' in argv
-    assert ('--disable', 'statsig_gates') in pairwise(argv)
+    assert {('--disable', 'statsig_gates'), ('--disable', 'plugins')} <= set(pairwise(argv))
     # Not shown below: a goal the model sets itself keeps a stored session going, never this one.
     assert '--ephemeral' in argv
 
@@ -92,3 +92,9 @@ def test_a_run_uses_current_settings_and_asks_no_server_for_switches(tmp_path: P
     printed = start(tmp_path).done.stderr
     assert 'is deprecated' not in printed
     assert 'statsig' not in printed
+
+
+def test_a_run_asks_no_other_host_for_plugins_or_anything_else(tmp_path: Path) -> None:
+    """But the one that takes Codex's metrics, which it would ask for its switches too."""
+    hosts = {line.split()[1] for line in start(tmp_path).refused}
+    assert hosts <= {'ab.chatgpt.com:443'}

@@ -83,11 +83,14 @@ class _Model(Answering):
 
 
 class _Closed(socketserver.StreamRequestHandler):
-    """A proxy that answers every request with 502."""
+    """A proxy that answers every request with 502 and keeps its first line in *refused*."""
+
+    refused: list[str]
 
     def handle(self) -> None:
-        self.rfile.readline()
-        self.wfile.write(b'HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n')
+        if line := self.rfile.readline():  # Nothing comes from a CLI that ends just then.
+            self.refused.append(line.decode())
+            self.wfile.write(b'HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n')
 
 
 def run_claude(
@@ -115,16 +118,18 @@ def run_claude(
 def stand_in(*orders: Order) -> Iterator[dict[str, str]]:
     """Serve a model that asks for each of *orders* once, and yield the variables that point
     Claude Code at it and every other request at a closed proxy."""
-    with served(type('Model', (_Model,), {'orders': orders})) as (url, proxies):
+    with served(type('Model', (_Model,), {'orders': orders})) as (url, proxies, _):
         yield {'ANTHROPIC_BASE_URL': url, **proxies}
 
 
 @contextmanager
-def served(handler: type[Answering]) -> Iterator[tuple[str, dict[str, str]]]:
-    """Serve *handler* on 127.0.0.1, and yield its address and the variables that point every
-    other request at a closed proxy."""
+def served(handler: type[Answering]) -> Iterator[tuple[str, dict[str, str], list[str]]]:
+    """Serve *handler* on 127.0.0.1, and yield its address, the variables that point every
+    other request at a closed proxy, and the first line of each request that proxy refused."""
+    refused: list[str] = []
+    closed_to_all = type('Closed', (_Closed,), {'refused': refused})
     model = ThreadingHTTPServer(('127.0.0.1', 0), handler)
-    proxy = socketserver.ThreadingTCPServer(('127.0.0.1', 0), _Closed)
+    proxy = socketserver.ThreadingTCPServer(('127.0.0.1', 0), closed_to_all)
     for server in (model, proxy):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     closed = f'http://127.0.0.1:{proxy.server_address[1]}'
@@ -135,6 +140,7 @@ def served(handler: type[Answering]) -> Iterator[tuple[str, dict[str, str]]]:
                 **dict.fromkeys(('HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy'), closed),
                 **dict.fromkeys(('NO_PROXY', 'no_proxy'), '127.0.0.1,localhost'),
             },
+            refused,
         )
     finally:
         for server in (model, proxy):

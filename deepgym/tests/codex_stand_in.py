@@ -60,10 +60,11 @@ class _Model(Answering):
 
 class Ran(NamedTuple):
     """A run of the CLI: the agent's requests to its model, what else Codex asked a model, each
-    whole, and what the CLI printed."""
+    whole, the first line of each request to another host, and what the CLI printed."""
 
     requests: list[dict]
     asked: list[dict]
+    refused: list[str]
     done: subprocess.CompletedProcess[str]
 
 
@@ -79,7 +80,7 @@ def run_codex(
     the options define the model's provider, as the host relay's can, and Codex calls it at
     once. OpenAI's it tries over a WebSocket first, for some seconds."""
     kept: dict[str, list[dict]] = {'requests': [], 'asked': []}
-    with served(type('Model', (_Model,), {'orders': orders, **kept})) as (url, proxies):
+    with served(type('Model', (_Model,), {'orders': orders, **kept})) as (url, proxies, refused):
         there = ['-c', f'openai_base_url="{url}/v1"']
         if own_provider:
             settings = {'name': 'own', 'base_url': f'{url}/v1', 'env_key': 'CODEX_API_KEY'}
@@ -95,4 +96,4 @@ def run_codex(
             text=True,
             check=True,
         )
-    return Ran(**kept, done=done)
+    return Ran(**kept, refused=refused, done=done)

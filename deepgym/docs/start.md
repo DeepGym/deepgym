@@ -4,6 +4,7 @@ A gym is something to train or test an AI model on: a task, a grader that scores
 to 1, and a solution that gets full marks.
 
 [Install DeepGym][install] first: Python 3.10 or later, one `pip install`, no account.
+On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
 
 ## What do you have?
 
@@ -56,6 +57,7 @@ Later: `deepgym register ./my_gym --as NAME` collects gyms under one name, which
 [compare two models](compare.md), and [train](training/trl.md).
 
 [install]: https://github.com/DeepGym/deepgym#quickstart
+[wsl]: https://learn.microsoft.com/en-us/windows/wsl/install
 [packages]: authoring/build-with-an-agent.md#packages-that-your-code-needs
 [request]: authoring/build-with-an-agent.md#the-request
 [files]: authoring/new-check-qa.md#the-files

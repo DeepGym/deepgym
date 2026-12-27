@@ -44,7 +44,7 @@ from os.path import commonprefix
 
 from pydantic import BaseModel, ConfigDict
 
-from deepgym.bwrap_help import bwrap_help
+from deepgym.bwrap_help import way_out
 from deepgym.core import DeepGym
 from deepgym.judge import judges_at_once, local_isolation_kind
 from deepgym.models import Environment, RunResult
@@ -552,8 +552,8 @@ def mutation_runner(dg: DeepGym, name: str) -> DeepGym | QACheck:
         if local_isolation_kind() == 'none':
             details = (
                 'local mutation runs need a sandbox around the whole run: sandbox-exec (macOS) '
-                f'or bwrap (Linux). Neither works here, so no mutant ran. {bwrap_help()}, or use '
-                '--mode docker, modal or e2b'
+                'or bwrap (Linux). Neither works here, so no mutant ran. '
+                + way_out('or use --mode docker, modal or e2b')
             )
             return QACheck(name=name, status='inconclusive', details=details)
         if dg._local_executor is not None and dg._local_executor.confined:

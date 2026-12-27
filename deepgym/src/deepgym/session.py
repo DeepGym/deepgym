@@ -70,6 +70,7 @@ from deepgym.judge import (
     SOLVER_USER,
     ids_are_exclusive,
     local_isolation,
+    refuse_on_windows,
     sandbox_python,
 )
 from deepgym.models import (
@@ -169,8 +170,9 @@ _FINAL_REPLY_FILE = 'final_reply.txt'
 _BLOCKED_ERRNOS = (
     'EACCES', 'EEXIST', 'EISDIR', 'ELOOP', 'ENAMETOOLONG', 'ENOTDIR', 'ENXIO', 'EPERM',
 )  # fmt: skip
-# Opens a write target without blocking on a FIFO the agent left there (ENXIO instead).
-_WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NONBLOCK
+# Opens a write target without blocking on a FIFO the agent left there (ENXIO instead). Windows
+# has no such flag, and has to get as far as the message that says to use WSL.
+_WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, 'O_NONBLOCK', 0)
 # Run as the session user to write stdin to argv[1]: exits 3 if the agent's files block it,
 # including a link it planted at the path, whatever the error following that link.
 _WRITE_AS_AGENT = f"""
@@ -354,6 +356,7 @@ class LocalBackend:
     python = shlex.quote(sys.executable)
 
     def __init__(self) -> None:
+        refuse_on_windows()
         _warn_unisolated_actions()
         # By their real paths, wherever TMPDIR leads: the verifier finds itself in the real one,
         # and the local sandbox on Linux has a folder only at the path that it is given.

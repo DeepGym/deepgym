@@ -50,6 +50,9 @@ eight broken versions of the fix fail.
 
 ## Quickstart
 
+On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there. Type the commands
+below in its terminal, not in PowerShell.
+
 You need Python 3.10 or later: check with `python3 --version`. A Mac's own is 3.9, and `pip`
 then says only `No matching distribution found`. [python.org](https://www.python.org/downloads/)
 has a newer one. On Linux you also need `bubblewrap` ([how to set it up][local-on-linux]), and on
@@ -343,6 +346,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [run-in-harbor]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/run-in-harbor.md
 [sandboxes]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md
 [local-on-linux]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md#local-runs-on-linux
+[wsl]: https://learn.microsoft.com/en-us/windows/wsl/install
 [harnesses]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/screen.md#select-tasks-and-a-harness
 [screen]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/screen.md
 [agents]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/agent-harnesses.md

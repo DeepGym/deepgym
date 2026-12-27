@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from deepgym.bwrap_help import ON_WINDOWS
 from deepgym.factory.build_ending import ending, qa_command, without_gym
 from deepgym.factory.build_record import (
     EXIT_INTERRUPTED,
@@ -49,6 +50,7 @@ from deepgym.factory.builder_session import Session
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_start import (
     UNSAFE_LOCAL_QA,
+    NotReadyError,
     check_ready,
     start_note,
     wait_for_enter,
@@ -146,6 +148,8 @@ def build(
         GateNotRunError: If the QA backend stopped working after the session.
         KeyboardInterrupt: If Ctrl-C stopped the build, before the CLI started or while it ran.
     """
+    if sys.platform == 'win32':
+        raise NotReadyError(f'A build needs macOS or Linux. {ON_WINDOWS}.')
     if image is None and mode in ('docker', 'apple'):
         image = os.environ.get('DEEPGYM_CONTAINER_IMAGE') or None
     elif image == '':  # An unset variable of the person's, say.

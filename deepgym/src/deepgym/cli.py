@@ -27,7 +27,7 @@ from deepgym import (
     cli_second_ai,
     cli_settle,
 )
-from deepgym.bwrap_help import bwrap_help
+from deepgym.bwrap_help import way_out
 from deepgym.error_text import error_text
 from deepgym.exceptions import SandboxUnreachableError
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
@@ -1114,10 +1114,10 @@ def _guard_local_model_code(mode: str, allowed: bool) -> None:
         sys.exit(1)
     if local_isolation_kind() == 'none':
         if not unsandboxed_allowed():
+            otherwise = f'use a sandboxed mode, or set {ALLOW_UNSANDBOXED_ENV}=1 to accept the risk'
             print(
                 'Error: no working sandbox-exec or bwrap on this machine, so model-generated '
-                f'code would run unsandboxed and could read your files. {bwrap_help()}, '
-                f'use a sandboxed mode, or set {ALLOW_UNSANDBOXED_ENV}=1 to accept the risk.',
+                f'code would run unsandboxed and could read your files. {way_out(otherwise)}.',
                 file=sys.stderr,
             )
             sys.exit(1)

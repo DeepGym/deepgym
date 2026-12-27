@@ -1,4 +1,4 @@
-"""Why bwrap, the local sandbox on Linux, does not work on this machine, and the way out."""
+"""Why no local sandbox works on this machine, such as bwrap on Linux, and the way out."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import functools
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 BWRAP_PROBE = tuple('bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all true'.split())
@@ -13,6 +14,11 @@ BWRAP_PROBE = tuple('bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all t
 
 LINUX_GUIDE = (
     'https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md#local-runs-on-linux'
+)
+
+ON_WINDOWS = (
+    'On Windows, install WSL with Ubuntu (https://learn.microsoft.com/en-us/windows/wsl/install), '
+    'and then DeepGym in it, as on Linux (https://github.com/DeepGym/deepgym#quickstart)'
 )
 
 _APPARMOR_LIMIT = Path('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')
@@ -52,3 +58,9 @@ def bwrap_help() -> str:
     else:
         what, do = 'it does not start', 'Make it work'
     return f'bwrap is installed, but {what} ({said}). {do} ({LINUX_GUIDE})'
+
+
+def way_out(otherwise: str) -> str:
+    """What to do where no local sandbox works, in words that end without a full stop: help with
+    bwrap, or *otherwise*. On Windows only WSL, as nothing else has been tried there."""
+    return ON_WINDOWS if sys.platform == 'win32' else f'{bwrap_help()}, {otherwise}'

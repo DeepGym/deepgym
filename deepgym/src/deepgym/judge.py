@@ -38,7 +38,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from deepgym import answer_clock
-from deepgym.bwrap_help import BWRAP_PROBE, bwrap_help
+from deepgym.bwrap_help import BWRAP_PROBE, ON_WINDOWS, bwrap_help
 from deepgym.exceptions import SandboxError
 from deepgym.folder_links import links_to
 from deepgym.local_reads import (
@@ -271,6 +271,12 @@ _RUNS_PREFIX = 'deepgym_runs_'
 _RUNS_LOCK = '.owner.lock'
 
 
+def refuse_on_windows() -> None:
+    """Raise there, where nothing runs locally. Each way to a local run asks this first."""
+    if sys.platform == 'win32':
+        raise SandboxError(f'A local run needs macOS or Linux. {ON_WINDOWS}.')
+
+
 def local_runs_root() -> str:
     """One parent for every local run in this process, unreadable to all solutions.
 
@@ -279,7 +285,11 @@ def local_runs_root() -> str:
     can tell a root left by one that was killed and remove it (see :func:`_remove_stale_roots`).
 
     Locked: parallel batch runs must share it.
+
+    Raises:
+        SandboxError: On Windows, where nothing runs locally.
     """
+    refuse_on_windows()
     import fcntl  # Unix only, like the local sandboxes
 
     with _runs_root_lock:
@@ -396,9 +406,10 @@ def local_isolation(expose: list[str], own: Sequence[str] = ()) -> dict:
     environment itself.
 
     Raises:
-        SandboxError: If this machine has no working sandbox-exec or bwrap, unless
+        SandboxError: On Windows, if this machine has no working sandbox-exec or bwrap, unless
             :data:`ALLOW_UNSANDBOXED_ENV` is set, or if one of *own* can't be hidden.
     """
+    refuse_on_windows()
     kind = local_isolation_kind()
     if kind == 'none':
         if unsandboxed_allowed():

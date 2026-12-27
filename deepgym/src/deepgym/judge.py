@@ -41,6 +41,13 @@ from deepgym import answer_clock
 from deepgym.bwrap_help import BWRAP_PROBE, bwrap_help
 from deepgym.exceptions import SandboxError
 from deepgym.folder_links import links_to
+from deepgym.local_reads import (
+    below,
+    loader_folders,
+    out_of_sight,
+    python_trees,
+    system_trees,
+)
 from deepgym.models import Environment
 from deepgym.verifier_template import prepare_verifier
 
@@ -127,6 +134,9 @@ class JudgeJob(BaseModel):
     env_vars: dict[str, str] | None = None
     patch_driver: bool = False
     """The environment accepts a native patch, so its staged test drivers need call receipts."""
+    own_folders: tuple[str, ...] = ()
+    """The folders with the environment's own files, by their real paths. No local answer may read
+    them; a sandbox does not have them."""
     consulted_mark: str = Field(default_factory=lambda: uuid4().hex)
     """A token the judge prints on stdout once the solution's output is in play (it read
     the solution or started it), so a run that then times out or loses its sandbox is
@@ -153,6 +163,7 @@ class JudgeJob(BaseModel):
             case_timeout=env.case_timeout,
             env_vars=env.env_vars,
             patch_driver=reference is not None and reference.suffix == '.diff',
+            own_folders=env.own_folders,
         )
 
     @property
@@ -251,47 +262,6 @@ every file this user can, verifiers and answer keys included."""
 def unsandboxed_allowed() -> bool:
     """Whether the user opted in to local runs with no sandbox (:data:`ALLOW_UNSANDBOXED_ENV`)."""
     return os.environ.get(ALLOW_UNSANDBOXED_ENV, '').lower() in ('1', 'true', 'yes')
-
-
-# What a local solution may read besides the Python installation and its own run: the
-# operating system and the software trees a Python links against (Homebrew's, MacPorts',
-# Nix's, Apple's developer tools). Nothing else is readable, so nothing a user or another
-# process wrote is: home, temp directories (other runs and their verifiers), mounted
-# volumes, daemon sockets in /run and /var/run.
-_SYSTEM_READ = {
-    'darwin': (
-        '/System',
-        '/usr',
-        '/bin',
-        '/sbin',
-        '/dev',
-        '/private/etc',
-        '/private/var/db/timezone',
-        '/private/var/select',
-        '/private/var/db/xcode_select_link',
-        '/Library/Frameworks',
-        '/Library/Developer/CommandLineTools',
-        '/Applications/Xcode.app/Contents/Developer',
-        '/opt/homebrew',
-        '/opt/local',
-        '/nix/store',
-    ),
-    'linux': (
-        '/usr',
-        '/bin',
-        '/sbin',
-        '/lib',
-        '/lib32',
-        '/lib64',
-        '/libx32',
-        '/etc',
-        '/sys',
-        '/nix/store',
-        '/gnu/store',
-    ),
-}
-# Service data inside those trees (databases, logs), hidden again.
-_SYSTEM_HIDE = ('/opt/homebrew/var', '/opt/local/var', '/usr/local/var')
 
 
 _runs_root_lock = threading.Lock()
@@ -400,33 +370,33 @@ def _warn_secrets_readable_on_macos() -> None:
         )
 
 
-def _python_links(shown: Sequence[str]) -> list[str]:
-    """The links on the way to this Python that lie in none of the *shown* paths, such as uv's
-    link of a minor version, which the python of an environment from uv leads through. bwrap
-    makes each one again as a link alone, so what lies beside it stays hidden. Each is named
-    once, as bwrap before 0.9 refuses a link that is there: the way passes one twice where the
-    home folder is a link, as uv's own links hold whole paths. A link that a shown path goes
-    through, such as a /nix above /nix/store, is left out: bwrap makes a folder there."""
+def _links(shown: Sequence[str]) -> list[str]:
+    """The links on the way to this Python, and to the folders that libraries are loaded from, that
+    lie in none of the *shown* paths, such as uv's link of a minor version, which the python of an
+    environment from uv leads through. bwrap makes each one again as a link alone, so what lies
+    beside it stays hidden. Each is named once, as bwrap before 0.9 refuses a link that is there:
+    the way passes one twice where the home folder is a link, as uv's own links hold whole paths. A
+    link that a shown path goes through, such as a /nix above /nix/store, is left out: bwrap makes
+    a folder there."""
     # The way as it was given too: a Python that pyenv built looks for its library there.
-    ways = Path(sandbox_python()), Path(os.path.abspath(sys.executable))
-    way = dict.fromkeys(link for path in ways for link in links_to(path))
+    ways = sandbox_python(), os.path.abspath(sys.executable), *loader_folders()
+    way = dict.fromkeys(str(link) for path in ways for link in links_to(Path(path)))
     return [
-        str(link)
-        for link in way
-        if not any(link.is_relative_to(path) or Path(path).is_relative_to(link) for path in shown)
+        link for link in way if not any(below(link, path) or below(path, link) for path in shown)
     ]
 
 
-def local_isolation(expose: list[str]) -> dict:
+def local_isolation(expose: list[str], own: Sequence[str] = ()) -> dict:
     """Isolation spec for a local run: what its solution may read.
 
-    Only the operating system and the software trees a Python links against (see
-    :data:`_SYSTEM_READ`), the Python installation and this run's own *expose*
-    directories. Every deepgym package stays unreadable even inside those.
+    Only what programs need of the operating system and of this Python (see
+    :mod:`deepgym.local_reads`), and this run's own *expose* directories. Every deepgym package
+    stays unreadable even inside those, and so do the folders *own*, which hold the files of the
+    environment itself.
 
     Raises:
         SandboxError: If this machine has no working sandbox-exec or bwrap, unless
-            :data:`ALLOW_UNSANDBOXED_ENV` is set.
+            :data:`ALLOW_UNSANDBOXED_ENV` is set, or if one of *own* can't be hidden.
     """
     kind = local_isolation_kind()
     if kind == 'none':
@@ -441,17 +411,14 @@ def local_isolation(expose: list[str]) -> dict:
         )
     if kind == 'macos':
         _warn_secrets_readable_on_macos()
-    system = _SYSTEM_READ['darwin' if kind == 'macos' else 'linux']
-    pythons = {os.path.realpath(p) for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)}
-    hidden = [path for path in _SYSTEM_HIDE if os.path.exists(path)]
-    # Unresolved: bwrap recreates a symlinked tree (/bin -> usr/bin) as the link.
-    read = [path for path in system if os.path.lexists(path)] + sorted(pythons)
+    system = system_trees(kind)
+    read = [*system, *python_trees(system)]
     if kind == 'bwrap':
-        read += _python_links(read)
+        read += _links(read)
     return {
         'kind': kind,
         'read': read + expose,
-        'hide': [*deepgym_packages(), *hidden],
+        'hide': [*deepgym_packages(), *out_of_sight(own, read)],
     }
 
 
@@ -503,7 +470,7 @@ def local_judge(
         if confined:
             if local_isolation_kind() == 'none':  # never unsandboxed, opt-in or not
                 raise SandboxError('confining the judge needs sandbox-exec or bwrap')
-            outer = local_isolation([run_dir])
+            outer = local_isolation([run_dir], job.own_folders)
             python = sandbox_python()
             env = {
                 'PATH': os.environ.get('PATH', os.defpath),
@@ -513,7 +480,7 @@ def local_judge(
             confine = [sys.executable, '-I', '-B', runtime_path, '--confine', tmp_dir]
             yield [*confine, python, *judge[1:]], env, judge_dir
             return
-        isolation = local_isolation([runtime_dir, solution_dir])
+        isolation = local_isolation([runtime_dir, solution_dir], job.own_folders)
         # Verifier temp files (and solution scratch dirs) stay inside this run.
         runtime_env = job.runtime_env(isolation, runtime_path, sandbox_python(), solution_dir)
         kept = {name: os.environ[name] for name in _LOCAL_JUDGE_KEEP if name in os.environ}

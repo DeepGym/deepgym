@@ -189,16 +189,13 @@ class Code:
             for script, states in inputs
         ]
         most = max((len(states) for _, states in inputs), default=0)
-        judge = env.model_copy(
-            update={
-                'verifier_path': None,
-                'verifier_code': _JUDGE.read_text(encoding='utf-8'),
-                'verifier_mode': 'verify_function',
-                'test_cases': None,
-                'support_files': {'code.zip.txt': self._packed},
-                # Each run has a limit of its own, so this one is never reached.
-                'timeout': most * _RUNS * (_SECONDS + _COPYING_SECONDS),
-            }
+        judge = env.with_verifier(
+            _JUDGE.read_text(encoding='utf-8'),
+            verifier_mode='verify_function',
+            test_cases=None,
+            support_files={'code.zip.txt': self._packed},
+            # Each run has a limit of its own, so this one is never reached.
+            timeout=most * _RUNS * (_SECONDS + _COPYING_SECONDS),
         )
         return [
             Shown(printed=json.loads(run.output))

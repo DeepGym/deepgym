@@ -242,9 +242,9 @@ def _macos_profile(
     spec: dict, writable: Sequence[str], allow_fork: bool, loopback_port: int | None
 ) -> str:
     def paths(items: Sequence[str]) -> str:
-        return ' '.join(f'(subpath {json.dumps(os.path.realpath(p))})' for p in items) or (
-            '(literal "/nonexistent")'
-        )
+        # In a string the profile's language takes every letter as it is, but for these two.
+        names = [os.path.realpath(path).replace('\\', r'\\').replace('"', r'\"') for path in items]
+        return ' '.join(f'(subpath "{name}")' for name in names) or '(literal "/nonexistent")'
 
     loopback = (
         f'(allow network-outbound (remote ip "localhost:{int(loopback_port)}"))'
@@ -349,12 +349,20 @@ def _launch_argv(
                 argv += ['--ro-bind', _import_blocker(), init]
         for path in writable:
             argv += ['--bind', path, path]
-        argv += ['--remount-ro', '/', '--unshare-all', '--die-with-parent', '--new-session']
+        # Started as root, as in many a container, bwrap leaves its capabilities to what it runs.
+        argv += ['--cap-drop', 'ALL', '--remount-ro', '/', '--unshare-all']
+        argv += ['--die-with-parent', '--new-session']
         argv += ['--chdir', workdir]
         return [*argv, *clean, *command]
     if spec.get('no_fork'):
         return [*clean, _python(), '-I', '-S', '-c', _NO_FORK, *command]
     return [*clean, *command]
+
+
+def _launchers_env() -> dict[str, str]:
+    """What a solution's launcher gets of this judge's environment: where programs are. The solution
+    sees that: the first process of its PID namespace is bwrap."""
+    return {'PATH': os.environ.get('PATH', os.defpath)}
 
 
 def _relay(listener: socket.socket, connect: Callable[[], socket.socket]) -> None:
@@ -1359,6 +1367,7 @@ def run_solution(
                 stdout=out,
                 stderr=err,
                 cwd=workdir,
+                env=_launchers_env(),
                 start_new_session=True,
                 pass_fds=signal_fds,
             )
@@ -2053,6 +2062,7 @@ class _Runner:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 cwd=workdir,
+                env=_launchers_env(),
                 start_new_session=True,
             )
             self._meter = _Meter(self._proc.pid)

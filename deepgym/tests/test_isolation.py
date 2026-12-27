@@ -12,6 +12,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 from collections.abc import Iterator
@@ -336,12 +337,13 @@ def test_local_sandboxes_read_nothing_a_user_or_process_wrote(
 
     read = deepgym.judge.local_isolation(['/the/run'])['read']
 
-    pythons = {os.path.realpath(p) for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)}
     places = [Path.home(), Path(tempfile.gettempdir()), Path('/tmp'), Path('/run'), Path('/var')]
     for place in (Path(os.path.realpath(p)) for p in places):
         covering = [path for path in read if place.is_relative_to(os.path.realpath(path))]
         assert not covering, (place, covering)
-    assert pythons <= set(read)
+    for needed in (os.__file__, sysconfig.get_path('purelib'), Path(sys.prefix, 'bin')):
+        needed = Path(os.path.realpath(needed))
+        assert any(needed.is_relative_to(os.path.realpath(path)) for path in read), needed
     assert read[-1] == '/the/run'
 
 
@@ -1646,7 +1648,7 @@ def test_a_link_that_the_way_to_python_passes_twice_is_made_once(
     read = deepgym.judge.local_isolation([])['read']
 
     ours = [path for path in read if Path(path).is_relative_to(root)]
-    folders = [str(real / version), str(real / 'venv')]
+    folders = [str(real / version / 'bin'), str(real / 'venv/bin')]
     assert ours == [*folders, str(home), str(real / 'python/cpython-3.12')]
 
 
@@ -1656,6 +1658,7 @@ def test_a_link_that_a_shown_folder_goes_through_is_left_out(
     """A Python of Nix where /nix is a link. To show /nix/store, bwrap makes the folder /nix,
     and it then refuses to make a link there."""
     import deepgym.judge
+    from deepgym import local_reads
 
     root = tmp_path.resolve()
     installed, venv = root / 'data/store/python', root / 'venv'
@@ -1666,12 +1669,14 @@ def test_a_link_that_a_shown_folder_goes_through_is_left_out(
     (venv / 'bin').mkdir(parents=True)
     (venv / 'bin/python3').symlink_to(store / 'python/bin/python3')
     monkeypatch.setattr(deepgym.judge, 'local_isolation_kind', lambda: 'bwrap')
-    monkeypatch.setitem(deepgym.judge._SYSTEM_READ, 'linux', (str(store),))
+    monkeypatch.setitem(local_reads._SYSTEM, 'bwrap', (str(store),))
+    monkeypatch.setattr(local_reads, 'loader_folders', tuple)
+    monkeypatch.setattr(deepgym.judge, 'loader_folders', tuple)
     _run_from(venv, store / 'python', monkeypatch)
 
     read = deepgym.judge.local_isolation([])['read']
 
-    assert read == [str(store), str(installed), str(venv)]
+    assert read == [str(store), str(installed / 'bin'), str(venv / 'bin')]
 
 
 def test_the_way_to_python_counts_as_it_was_given_too(
@@ -1691,7 +1696,8 @@ def test_the_way_to_python_counts_as_it_was_given_too(
 
     read = deepgym.judge.local_isolation([])['read']
 
-    assert [path for path in read if Path(path).is_relative_to(root)] == [str(installed), str(home)]
+    ours = [path for path in read if Path(path).is_relative_to(root)]
+    assert ours == [str(installed / 'bin'), str(home)]
 
 
 def test_a_link_that_climbs_out_of_its_folder_leads_to_the_next(tmp_path: Path) -> None:

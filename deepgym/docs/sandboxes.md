@@ -178,9 +178,10 @@ one for anything shared or untrusted.
   [separate network settings](environments/importers.md#harbor-images-and-network)
   for the agent and grader.
 - **Locally:** the answer runs under `sandbox-exec` (macOS) or `bwrap` (Linux) and can
-  read only the operating system, the software trees a Python links against, the Python
-  installation and its own run's files: not your home directory, temp directories
-  (another run's verifier), daemon sockets or any deepgym package, and on macOS it can't
+  read only its own run's files and what programs need: the parts of the operating system,
+  of Homebrew, MacPorts and Nix, and of the Python that runs DeepGym. It can't read the
+  files of its own environment, wherever they lie, nor your home directory, temp directories
+  (another run's verifier), daemon sockets or any deepgym package. On macOS it can't
   signal anything outside its sandbox, its judge included. macOS has no way to contain a
   child that detaches, so there the answer never starts subprocesses and
   `run_solution(..., allow_subprocess=True)` ends the run with no verdict: run such

@@ -125,16 +125,15 @@ def _look(
     probe = before + Path(reach_probe.__file__).read_text(encoding='utf-8')
     probe += f'\n\nimport json\n\nfound = look(*json.loads({asked!r}))\n'
     probe += "print(json.dumps({**found, 'left': left}))\n"
-    place = {
-        'verifier_path': None,
-        'verifier_code': _VERIFIER,
-        'verifier_mode': 'verify_function',
-        'support_files': {},
-        'test_cases': None,
-        'timeout': _SECONDS,
-        'case_timeout': _SECONDS,
-    }
-    (run,) = dg.run_batch(env.model_copy(update=place), [probe]).results
+    place = env.with_verifier(
+        _VERIFIER,
+        verifier_mode='verify_function',
+        support_files={},
+        test_cases=None,
+        timeout=_SECONDS,
+        case_timeout=_SECONDS,
+    )
+    (run,) = dg.run_batch(place, [probe]).results
     return run
 
 

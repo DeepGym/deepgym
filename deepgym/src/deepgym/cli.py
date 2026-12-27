@@ -31,7 +31,7 @@ from deepgym.bwrap_help import bwrap_help
 from deepgym.error_text import error_text
 from deepgym.exceptions import SandboxUnreachableError
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
-from deepgym.models import DIFFICULTIES, RunResult
+from deepgym.models import DIFFICULTIES, Environment, RunResult
 from deepgym.open_files import allow_many_open_files
 
 if TYPE_CHECKING:
@@ -651,12 +651,22 @@ def _qa_target(name: str) -> str | Path:
     return target
 
 
+def _given_environment(args: argparse.Namespace, **settings: object) -> Environment:
+    """The environment that --task and --verifier make. If the verifier is a file, no answer may
+    read what lies beside it."""
+    code = _read_file_or_string(args.verifier)
+    env = Environment(task=_read_file_or_string(args.task), verifier_code=code, **settings)
+    if not os.path.exists(args.verifier):
+        return env
+    return env.model_copy(update={'verifier_path': Path(args.verifier)}).with_verifier(code)
+
+
 def _cmd_run(args: argparse.Namespace) -> None:
     from deepgym import cli_sets
     from deepgym.core import DeepGym
     from deepgym.harbor import HarborEnvironment
     from deepgym.harbor.settings import TaskSettings
-    from deepgym.models import Environment, MultiTurnEnvironment
+    from deepgym.models import MultiTurnEnvironment
     from deepgym.registry import load_environment, load_environment_dir
     from deepgym.sandbox import error_result
 
@@ -684,11 +694,7 @@ def _cmd_run(args: argparse.Namespace) -> None:
             if isinstance(env, HarborEnvironment):
                 print(*TaskSettings.from_task(env.harbor_task).lines(), sep='\n', file=notices)
         else:
-            env = Environment(
-                task=_read_file_or_string(args.task),
-                verifier_code=_read_file_or_string(args.verifier),
-                difficulty='medium',
-            )
+            env = _given_environment(args)
         dg = DeepGym(mode=args.mode)
         if has_env and not isinstance(env, MultiTurnEnvironment):  # which takes no single answer
             cli_mode.warn_of_agents_graders(dg, [target])
@@ -712,9 +718,8 @@ def _cmd_run(args: argparse.Namespace) -> None:
 
 def _cmd_run_batch(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
-    from deepgym.models import Environment
 
-    verifier_code = _read_file_or_string(args.verifier)
+    env = _given_environment(args, timeout=args.timeout, snapshot=args.snapshot)
     solutions_dir = Path(args.solutions_dir)
 
     if not solutions_dir.is_dir():
@@ -727,16 +732,6 @@ def _cmd_run_batch(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     outputs = [f.read_text(encoding='utf-8') for f in solution_files]
-
-    task_value = _read_file_or_string(args.task)
-
-    env = Environment(
-        task=task_value,
-        verifier_code=verifier_code,
-        difficulty='medium',
-        timeout=args.timeout,
-        snapshot=args.snapshot,
-    )
 
     dg = DeepGym(mode=args.mode)
     start = time.perf_counter()
@@ -788,8 +783,6 @@ def _cmd_eval(args: argparse.Namespace) -> None:
 
 
 def _cmd_create(args: argparse.Namespace) -> None:
-    from deepgym.models import Environment
-
     env = Environment(
         name=args.name,
         task=_read_file_or_string(args.task),
@@ -807,13 +800,9 @@ def _cmd_create(args: argparse.Namespace) -> None:
 
 def _cmd_audit(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
-    from deepgym.models import Environment
     from deepgym.reward_qa import RewardAuditor
 
-    task_value = _read_file_or_string(args.task)
-    verifier_code = _read_file_or_string(args.verifier)
-    env = Environment(task=task_value, verifier_code=verifier_code)
-
+    env = _given_environment(args)
     auditor = RewardAuditor(DeepGym(mode='local'))
     report = auditor.audit(
         env,

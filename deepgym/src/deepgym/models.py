@@ -6,6 +6,7 @@ import base64
 import hashlib
 import logging
 import math
+import os
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
@@ -18,6 +19,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    PrivateAttr,
     SerializationInfo,
     computed_field,
     field_serializer,
@@ -28,6 +30,7 @@ from pydantic import (
 from deepgym.exceptions import InvalidScoreError
 from deepgym.file_content import FileContent
 from deepgym.hidden_kept import HiddenKept
+from deepgym.local_reads import kept_by_repositories
 from deepgym.tools import HttpTool
 
 logger = logging.getLogger(__name__)
@@ -207,6 +210,29 @@ class Environment(BaseModel):
         if self.verifier_path is not None:
             return self.verifier_path.read_text(encoding='utf-8')
         return self.verifier_code
+
+    _kept_folders: tuple[str, ...] = PrivateAttr(default=())
+
+    @property
+    def own_folders(self) -> tuple[str, ...]:
+        """The real paths of the folders with the environment's own files: that of the verifier,
+        those where the verifier and the reference really lie if they are links, and where the
+        repository around them keeps the same files."""
+        if self.verifier_path is None:
+            return self._kept_folders
+        files = [file for file in (self.verifier_path, self.reference_solution_path) if file]
+        folders = [self.verifier_path.parent, *(Path(os.path.realpath(f)).parent for f in files)]
+        real = dict.fromkeys(map(os.path.realpath, folders))
+        kept = (path for folder in real for path in kept_by_repositories(folder))
+        return tuple(real | dict.fromkeys(kept))
+
+    def with_verifier(self, code: str, **changes: object) -> Environment:
+        """This environment with the verifier *code* in place of its own, and with *changes*. Its
+        own files stay hidden from the answers."""
+        verifier = {'verifier_path': None, 'verifier_code': code}
+        copy = self.model_copy(update={**verifier, **changes})
+        copy._kept_folders = self.own_folders
+        return copy
 
     @property
     def reference_solution_path(self) -> Path | None:

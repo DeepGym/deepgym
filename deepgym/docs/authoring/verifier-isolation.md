@@ -39,7 +39,8 @@ flowchart LR
   an opaque handle, not as the object, so the judge's comparison never runs the solution's
   code.
 - **The judge's files stay behind**: a solution reads its own directory and the runtime next
-  to it, plus the directories a `run_solution` call is given as `cwd`, not the judge's files.
+  to it, plus the directories a `run_solution` call is given as `cwd`, not the judge's files
+  and not the folder of its own environment.
 - **deepgym stays hidden**: locally, no deepgym package on the solution's import path can be
   imported, so imported helpers can't reach the judge's code.
 - **Time counts as the solution's** once the verifier reads the solution or starts it
@@ -51,8 +52,8 @@ flowchart LR
 | Backend | The solution gets |
 |---|---|
 | Daytona, Modal, E2B, Docker, Apple container | A separate unprivileged user, never the judge's, with every capability dropped and `no-new-privs`. No network: the provider blocks it, or the solution gets its own network namespace with loopback only, and a sandbox that can do neither is refused. It can't read the judge's files. |
-| `local` on macOS | `sandbox-exec`: no network, read access to the operating system, the Python installation, the software trees it links against and this run's own directories only, and no forking. |
-| `local` on Linux | `bwrap`: the same read set bound read-only into a fresh root, `--unshare-all`, so no network and no access to the host's processes or sockets. |
+| `local` on macOS | `sandbox-exec`: no network, read access to this run's own directories and to what programs need of the operating system, of Homebrew and MacPorts and of the Python installation only, and no forking. |
+| `local` on Linux | `bwrap`: the same read set bound read-only into a fresh root, `--unshare-all`, so no network and no access to the host's processes or sockets, and no capabilities, also if DeepGym runs as root. |
 | `local` with no sandbox | Refused with `SandboxError` unless `DEEPGYM_ALLOW_UNSANDBOXED=1` is set; the solution can then read every file you can, and the run records that. |
 
 With a sandbox provider the solution runs as the solver user, never as root and never as the
@@ -66,7 +67,9 @@ writes outside the run's directories, denies `mach-lookup`, AppleEvents and sign
 processes outside the sandbox, and denies `process-fork`, so the solution can't start other
 processes. On macOS the solution still runs as your user, so keep local macOS runs for code
 you trust and use a sandbox provider or Linux for untrusted code. A local macOS run warns
-once when the environment you start DeepGym with holds secret-looking names.
+once when the environment you start DeepGym with holds secret-looking names. An answer there can
+also read what an environment gives its verifier through `env_vars`: if there is a key in it, use
+Docker mode for answers that you do not trust.
 
 Both local backends start the solution with an empty environment (`env -i`) and `HOME` and
 `TMPDIR` set to its own scratch directory (or the `cwd` the verifier passes), so the judge's

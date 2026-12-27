@@ -237,6 +237,9 @@ class _CliAgent(BaseModel):
             '--color',
             'never',
             '--dangerously-bypass-approvals-and-sandbox',
+            # No switch set on a server may change a run: Codex would ask for them at its start.
+            '--disable',
+            'statsig_gates',
             '--model',
             self.model,
             # The session sets RUST_LOG for the CLI's own log; the model's commands don't get it.

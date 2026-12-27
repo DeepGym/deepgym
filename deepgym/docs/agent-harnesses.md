@@ -77,11 +77,14 @@ in flight as 0. Claude Code reports no credit as an HTTP 400 like any bad reques
 names it only in `error` of the message it writes about the failed call (`billing_error`).
 A spend limit the account's owner set is a 400 too, with the provider's words
 (`API Error: 400 You have reached your specified API usage limits ...`). Codex prints a
-sentence of its own with no status (`Quota exceeded. Check your plan and billing
-details.`, `Your API project has reached its spend limit.`), and for an HTTP 400 the
-provider's error body, whose `type` or `code` names the refusal (`insufficient_quota`,
-`billing_hard_limit_reached`, a spend limit code). Any other failure the CLI reports with
-no status, a dropped stream for one, is still scored.
+sentence of its own with no status, for an API key's account (`Quota exceeded. Check your
+plan and billing details.`, `Your API project has reached its spend limit.`) and for a
+ChatGPT plan that is used up, out of credits or at its spend cap (`You’ve hit your usage
+limit. ...`). For an HTTP 400 it prints the provider's error body, whose `type` or `code`
+names the refusal (`insufficient_quota`, `billing_hard_limit_reached`, a spend limit code).
+Any other failure the CLI reports with no status, a dropped stream for one, is still scored,
+and so is a gateway's spend limit in the gateway's own words, which Codex prints without
+its code.
 
 One provider stop depends on what came before it. OpenAI's safety system can block a
 request of `OpenAIToolAgent` or `OpenAIComputerAgent`: the response fails with the error
@@ -240,7 +243,7 @@ Codex still has its agent tools, and is told to use them only where the task, an
 ranks last: it is a mode, not a depth, which Codex sends to the API as the effort
 `disabled`, and in which the catalog gives the model a 24 hour time budget.
 The supervisor also asks Codex for the largest context window the catalog lists for the
-model (`max_context_window`): 872,000 tokens for `gpt-6.3-astra` in Codex 0.177.4, which
+model (`max_context_window`): 872,000 tokens for `gpt-6.3-astra` in Codex 0.180.0, which
 uses 272,000 unless told. A model whose entry lists none gets the window in
 `deepgym._cli_worker.CONTEXT_WINDOWS` (1,000,000 for `gpt-6.3-astra`), or keeps the CLI's.
 Codex compacts the conversation before it fills that window.
@@ -257,7 +260,12 @@ ending, one whose message mentions a summary too, and with the switch off nothin
 For computer agents,
 a turn is one provider request. For Claude Code it is a unique assistant message;
 for Codex it is a completed activity item (message, reasoning, or tool), because
-Codex's JSON `turn` covers the entire invocation. These units are deliberately
+Codex's JSON `turn` covers the entire invocation. An item in which Codex names a call and
+nothing else (`tool_call`, `sub_agent_activity`) is no turn, nor is a notice of the CLI's
+own. Codex prints such items since 0.178.0: one around the commands its code tool runs,
+which have items of their own, and one for each call it printed nothing of before, such as
+a wait or a look at an image. So a run has the same turns, and `max_turns` stops it at the
+same one, whichever release ran it. These units are deliberately
 different and are not suitable for cross-provider model-call comparisons.
 
 `TokenPrices` requires all four token-category rates and a dated source. Each rate
@@ -276,6 +284,11 @@ the run, a subagent's included, the same calls that `total_cost_usd` prices. The
 in a `result` is one turn of the main thread only. Claude Code runs a subagent in the
 background unless the model asks otherwise, and such a run has a `result` for each of its
 turns.
+
+A Codex run's token totals are those of its main agent. In recordings of 0.177.4 and 0.180.0
+the calls of an agent it started are not in them, nor is the call in which OpenAI shortens a
+conversation that fills the context window, so a cost estimated from them is too low for such
+a run.
 
 Codex rejects every finite `max_cost_usd` before launch: usage arrives only at the
 end of its task. Claude accepts a dollar cap only with explicit `TokenPrices` and
@@ -417,7 +430,8 @@ followed by that interpreter's own `TypeError`.
 The tested releases are in `deepgym.agents.SUPPORTED_CLIS`. Each run checks the
 installed version inside the sandbox before launching the task: the tested release or a
 later one in its major version (below 1.0, its minor version) runs; anything else is
-refused, with an error that names the version the sandbox has and the releases accepted.
+refused, with an error that names the version the sandbox has, the releases accepted and
+the command that installs the tested one in an image.
 On the agent's first action, before the CLI starts, that refusal is a `setup_error`, with
 no verdict. Once the agent has acted, a version error is graded 0
 (`policy_sandbox_failure`), even for a wrong image, since an earlier step may be why the
@@ -438,14 +452,20 @@ not loaded: no user, project or local settings, none of their hooks, no `CLAUDE.
 no auto-memory and no MCP servers. A managed policy settings file on the machine still
 applies. Codex starts with `--ignore-user-config`, which skips only its `config.toml`:
 `AGENTS.md` files and skills in the sandbox, the user's and the work folder's, are still
-loaded.
+loaded. It also starts with `--dangerously-bypass-approvals-and-sandbox`, since DeepGym's
+sandbox holds it: its approval policy is `never`, so it asks nobody, and no second model of
+Codex's answers for a person. And it starts with `--disable statsig_gates`: Codex would
+otherwise ask an OpenAI host at its start for switches that change what it does, so the same
+release could run differently from one day to the next. Its model list, with the instructions
+for each model, is the one inside the release. Only with the key in a sandbox that has the
+internet, as a Harbor task's can, does Codex get the list from OpenAI instead.
 
 Web search is off unless the environment asks for it. Claude Code's WebSearch tool and
 Codex's web tool (`web.run`, or `web_search` for some models) are run by the provider, not
 in the sandbox, so the network rule below does not stop them, and a search can find an
 answer that is on the web: the later fix of a real bug, say. The session therefore starts
 Claude Code with `--disallowedTools WebSearch` and Codex with
-`--config web_search="disabled"`. `MultiTurnEnvironment.cli_web_search=True` leaves the
+`--web-search disabled`. `MultiTurnEnvironment.cli_web_search=True` leaves the
 tool on for a task that needs the web. It requires `cli_provider_egress` and
 allows provider search through the host relay while the sandbox stays offline.
 Strict mode rejects this opt-in before allocating a sandbox. Imported Harbor
@@ -655,7 +675,7 @@ for Codex the platform binary its npm launcher would hand over to, started direc
 the variables the launcher sets and its other program copied beside it. Before any of the
 CLI runs, its supervisor copies them into a new folder under `/opt` that only root can
 write, which is removed after the run: the sandbox needs that much free disk while it runs,
-320 MB for Claude Code 2.1.352 and 360 MB for Codex 0.177.4's two programs.
+320 MB for Claude Code 2.1.352 and 380 MB for Codex 0.180.0's two programs.
 `/usr/bin/env`, which enters the work folder between the drop to `dgagent` and the CLI, is
 copied and run the same way. The kernel keeps a process started from a program its user
 can't read away from that user's other processes, so no process of the CLI's start is one
@@ -949,10 +969,12 @@ CLI: for a task that needs one, build a new template from this definition.
 
 To upgrade, change the version in that mapping, record sanitized stream fixtures
 under `tests/agents/fixtures/<command>/<version>/stream.jsonl` with capture
-provenance, run `python -m pytest tests/agents/test_cli_compat.py tests/agents/test_cli.py -q`,
+provenance, run `python -m pytest tests/agents -q` with the new release installed,
 then rebuild sandbox images using `cli_install_command()`. The compatibility test
 checks the installed CLI's version and every flag supplied by the adapter against
-its help; it skips a CLI absent locally and never invokes a model. The stream
+its help. `test_cli_codex_request.py` starts the installed Codex as a sandbox does, with a
+stand-in for its model, and reads what it asks for. Both skip a CLI absent locally and never
+invoke a model. The stream
 fixtures of the two pinned releases are sanitized recordings of one completed run
 each, made with a stand-in for the provider and no model, with a provenance note beside
 them; the other samples are schema-derived, as

@@ -73,12 +73,19 @@ _ACCOUNT_CODES = frozenset(
     }
 )
 # Where a pinned CLI gives such a refusal no status, category or code, its words are all
-# there is to read. Codex puts one of its own two sentences in place of the codes it knows
-# (protocol/src/error.rs), and `exec --json` drops the code. Claude Code prints a spend
-# limit the account's owner set as an HTTP 400 like any other, with the provider's words.
+# there is to read. Codex puts a sentence of its own in place of the codes it knows
+# (protocol/src/error.rs), and `exec --json` drops the code: for an API key's account, for a
+# ChatGPT plan that is used up, out of credits, at its spend cap or without Codex, and for a
+# gateway's spend limit that came with no words. Claude Code prints a spend limit the
+# account's owner set as an HTTP 400 like any other, with the provider's words.
 _ACCOUNT_REFUSAL = re.compile(
     r'Quota exceeded\. Check your plan and billing details\.'
     r'|Your API (?:key|project|organization) has reached its spend limit\.'
+    r'|You’ve hit your usage limit\b'
+    r'|Your workspace is out of credits\.'
+    r'|You hit your spend cap set (?:in|by the owner of) your workspace\.'
+    r'|To use Codex with your ChatGPT plan, upgrade to Plus\b'
+    r"|You've reached your spend limit\. Contact your administrator for more access\."
     r'|API Error: 400 You have reached your specified (?:workspace )?API usage limits'
 )
 

@@ -8,8 +8,8 @@ back, and the final reply, last. Claude Code's ``stream-json`` events and Codex'
 
 Everything else is the CLI's own bookkeeping and no turn: system events (the session's start,
 hooks, task notifications, token estimates, API retries), rate limit events, tool progress,
-Claude Code's notices worded as a message of its own, Codex's reconnect notices and its error
-items. The step keeps every event whole.
+Claude Code's notices worded as a message of its own, Codex's reconnect notices, and the Codex
+items in :data:`CODEX_NO_TURNS`. The step keeps every event whole.
 """
 
 from __future__ import annotations
@@ -25,6 +25,15 @@ from deepgym.models import Action
 
 # What Claude Code names as the model of a message it wrote itself, such as an API error.
 _SYNTHETIC_MODEL = '<synthetic>'
+CODEX_NOTICES = frozenset({'error', 'hook_prompt', 'function_call_output'})
+"""The Codex items that hold nothing of the model's: a notice of the CLI's own, a hook's text,
+and a result that something else put into the conversation."""
+CODEX_NO_TURNS = CODEX_NOTICES | {'tool_call', 'sub_agent_activity'}
+"""The Codex items that are no turn: those, and the two that name what was done and nothing else,
+neither what a tool was given nor what came back. Codex prints a ``tool_call`` around the
+commands its code tool runs and beside a message the model sends with a tool, which have items
+of their own, and for calls it printed nothing of before 0.178.0, such as a wait: so a run has
+the same turns whichever release ran it."""
 # A Codex item's fields that its turn holds apart from its input.
 _CODEX_OWN = frozenset({'id', 'type', 'status', 'aggregated_output', 'exit_code'})
 # The line Claude Code's Bash starts the answer of a command that exited non-zero with.
@@ -178,15 +187,14 @@ class _Reader:
         )
 
     def _codex_item(self, item: JsonValue, *, completed: bool) -> None:
-        """Add a Codex item as its turn, or put its newer state in place of the older one.
-        An error item is the CLI's own notice, no turn."""
+        """Add a Codex item as its turn, or put its newer state in place of the older one."""
         if not isinstance(item, dict) or not isinstance(kind := item.get('type'), str):
             return
         if kind in ('agent_message', 'reasoning'):
             if text := _words(item.get('text')):
                 self._add(CliTurn(kind='said' if kind == 'agent_message' else 'thought', text=text))
             return
-        if kind == 'error':
+        if kind in CODEX_NO_TURNS:
             return
         exit_code = item.get('exit_code')
         code = exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None

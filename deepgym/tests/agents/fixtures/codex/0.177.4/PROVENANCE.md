@@ -6,7 +6,8 @@ the same machine answered the CLI's requests, so no key was used, no model ran a
 was spent. They show how this release prints a run and words a failure. They are not proof
 of what the provider sends. The two error scenarios beside them (`retry-then-success.jsonl`,
 `terminal-provider-error.jsonl`) are the 0.173.0 ones, unchanged and still derived from the
-source, as the README one folder up says.
+source, as the README one folder up says. `every-tool.jsonl` was recorded later, on
+2026-12-26, for a comparison with 0.180.0: `codex/0.180.0/PROVENANCE.md` says how.
 
 - **Captured:** 2026-12-17, from 22:17 to 22:19 UTC, on macOS, with the release from npm,
   whose `--version` reports `codex-cli 0.177.4`.

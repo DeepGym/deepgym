@@ -43,6 +43,8 @@ export type SessionEvent =
   | (Call & { kind: 'command'; command: string; exitCode: number | null })
   | (Call & { kind: 'edit'; changes: FileChange[]; content: string | null; replacements: Replacement[] })
   | (Call & { kind: 'tool' })
+  /** A line beside the point: a notice of Codex's own, or that it started a helper agent. */
+  | { kind: 'notice'; text: string }
   | { kind: 'error'; message: string }
   | {
       kind: 'end';
@@ -61,7 +63,7 @@ export type SessionEvent =
     }
   /** A line the CLI printed that was not JSON. */
   | { kind: 'stdout'; text: string }
-  /** An event, or a part of one, that this page does not know or cannot read: shown as it is. */
+  /** An event, or a part of one, that this page does not know or cannot read: named, all of it behind a fold. */
   | { kind: 'raw'; value: JsonValue };
 
 /** The session so far, while its events are read one by one. */

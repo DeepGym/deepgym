@@ -5,7 +5,9 @@ import json
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+from typing import NamedTuple
 
+from deepgym.cli_codex_login import toml_value
 from tests.claude_stand_in import Answering, served
 
 _PROMPT = 'Go on.'
@@ -22,11 +24,13 @@ def _says(text: str) -> dict:
 
 class _Model(Answering):
     """Asks for each of *orders*, the text of one call of Codex's tool `exec`, one per turn, then
-    ends the turn. A request of any other session is Codex asking a model whether the agent may
-    do something: it is written down in *asked*, and the answer is yes."""
+    ends the turn. Each request of the agent's goes to *requests*. A request of any other session
+    is Codex asking a model whether the agent may do something: it is written down in *asked*,
+    and the answer is yes."""
 
     orders: Sequence[str]
-    asked: list[str]
+    requests: list[dict]
+    asked: list[dict]
 
     def do_GET(self) -> None:  # noqa: N802
         self.send('application/json', b'{}', 426)  # Codex asks for a WebSocket first.
@@ -36,8 +40,8 @@ class _Model(Answering):
         items = body.get('input') or []
         texts = [part.get('text') for item in items for part in item.get('content') or []]
         done = sum(item.get('type') == 'custom_tool_call_output' for item in items)
+        (self.requests if _PROMPT in texts else self.asked).append(body)
         if _PROMPT not in texts:
-            self.asked.append(json.dumps(items[-1:]))
             item = _says(json.dumps(_ALLOWED))
         elif done < len(self.orders):
             call = {'type': 'custom_tool_call', 'id': f'ctc_{done}', 'call_id': f'call_{done}'}
@@ -54,20 +58,41 @@ class _Model(Answering):
         self.send('text/event-stream', stream.encode())
 
 
+class Ran(NamedTuple):
+    """A run of the CLI: the agent's requests to its model, what else Codex asked a model, each
+    whole, and what the CLI printed."""
+
+    requests: list[dict]
+    asked: list[dict]
+    done: subprocess.CompletedProcess[str]
+
+
 def run_codex(
-    options: Sequence[str], workspace: Path, env: dict[str, str], *orders: str
-) -> list[str]:
-    """Run the real Codex with *options* and the environment *env* of a build that has ended,
-    and a model that asks for each of *orders*. Return what else Codex asked a model."""
-    asked: list[str] = []
-    with served(type('Model', (_Model,), {'orders': orders, 'asked': asked})) as (url, proxies):
-        command = [*options, '-c', f'openai_base_url="{url}/v1"', '--', _PROMPT]
-        subprocess.run(
-            command,
+    options: Sequence[str],
+    workspace: Path,
+    env: dict[str, str],
+    *orders: str,
+    own_provider: bool = False,
+) -> Ran:
+    """Run the real Codex with *options* and the environment *env*, those of a build that has
+    ended or of an agent's run, and a model that asks for each of *orders*. With *own_provider*
+    the options define the model's provider, as the host relay's can, and Codex calls it at
+    once. OpenAI's it tries over a WebSocket first, for some seconds."""
+    kept: dict[str, list[dict]] = {'requests': [], 'asked': []}
+    with served(type('Model', (_Model,), {'orders': orders, **kept})) as (url, proxies):
+        there = ['-c', f'openai_base_url="{url}/v1"']
+        if own_provider:
+            settings = {'name': 'own', 'base_url': f'{url}/v1', 'env_key': 'CODEX_API_KEY'}
+            settings['supports_standalone_web_search'] = True  # as OpenAI's does
+            there = ['-c', 'model_provider="own"']
+            there += ['-c', f'model_providers.own={toml_value(settings)}']
+        done = subprocess.run(
+            [*options, *there, '--', _PROMPT],
             cwd=workspace,
             env=env | proxies,
             stdin=subprocess.DEVNULL,
             capture_output=True,
+            text=True,
             check=True,
         )
-    return asked
+    return Ran(**kept, done=done)

@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from deepgym import _cli_worker, cli_runtime
 from deepgym.agents.base import Budget
 from deepgym.agents.cli import ClaudeCodeAgent, CodexAgent
+from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.cli_runtime import CliExecution, CliRequest
 from deepgym.exceptions import (
     ActionError,
@@ -293,8 +294,8 @@ def test_the_key_enters_the_sandbox_in_one_staged_file_and_no_other_host_key_doe
 _CODEX = {'provider': 'openai', 'argv': ('codex',), 'env': {'CODEX_API_KEY': 'test-key'}}
 
 
-def _staged_env(monkeypatch: pytest.MonkeyPatch, made: CliRequest) -> dict[str, str]:
-    """The environment the supervisor is given for *made*, as staged in request.json."""
+def _staged(monkeypatch: pytest.MonkeyPatch, made: CliRequest) -> dict:
+    """What the supervisor is given for *made*, as staged in request.json."""
     box = FakeSandbox(False, [_USERS])
     uploads: dict[str, bytes] = {}
     monkeypatch.setattr(box, 'upload', lambda content, path: uploads.update({path: content}))
@@ -302,7 +303,25 @@ def _staged_env(monkeypatch: pytest.MonkeyPatch, made: CliRequest) -> dict[str, 
     monkeypatch.setattr(cli_runtime, '_poll', lambda *args: packet)
     SandboxBackend(box).run_cli(made, lambda event: None)
     (staged,) = [content for path, content in uploads.items() if path.endswith('request.json')]
-    return json.loads(staged)['env']
+    return json.loads(staged)
+
+
+@pytest.mark.parametrize(
+    'changes,package',
+    [
+        pytest.param({}, '@anthropic-ai/claude-code', id='claude'),
+        pytest.param(_CODEX, '@openai/codex', id='codex'),
+    ],
+)
+def test_the_supervisor_knows_what_installs_the_tested_release(
+    monkeypatch: pytest.MonkeyPatch, changes: dict[str, object], package: str
+) -> None:
+    # A sandbox with another release is refused with this command (test_cli_versions.py).
+    made = request(**changes)
+    install = (
+        f'npm install -g --prefix /usr/local {package}@{SUPPORTED_CLIS[made.provider].version}'
+    )
+    assert _staged(monkeypatch, made)['install_command'] == install
 
 
 @pytest.mark.parametrize(
@@ -314,7 +333,7 @@ def test_claude_code_is_told_to_ask_no_other_model_after_a_refusal(
 ) -> None:
     # For some refusals Claude Code asks another model and goes on: a run of one model
     # must end there. tests/agents/test_cli_refusal.py replays what the CLI prints.
-    env = _staged_env(monkeypatch, request(**changes))
+    env = _staged(monkeypatch, request(**changes))['env']
     assert env.get('CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK') == switch
 
 
@@ -334,7 +353,7 @@ def test_codex_logs_the_model_that_answered(
     monkeypatch: pytest.MonkeyPatch, changes: dict[str, object], log: str | None
 ) -> None:
     # Codex's own default filter first, which RUST_LOG replaces (see deepgym.cli_codex_log).
-    assert _staged_env(monkeypatch, request(**changes)).get('RUST_LOG') == log
+    assert _staged(monkeypatch, request(**changes))['env'].get('RUST_LOG') == log
 
 
 def test_a_request_changed_after_its_checks_is_refused_before_staging() -> None:
@@ -914,7 +933,7 @@ def test_cli_is_one_action_and_never_replays_commands(monkeypatch) -> None:
     ('agent_type', 'provider', 'credential', 'switch'),
     [
         (ClaudeCodeAgent, 'anthropic', 'ANTHROPIC_API_KEY', ('--disallowedTools', 'WebSearch')),
-        (CodexAgent, 'openai', 'CODEX_API_KEY', ('--config', 'web_search="disabled"')),
+        (CodexAgent, 'openai', 'CODEX_API_KEY', ('--web-search', 'disabled')),
     ],
     ids=['claude', 'codex'],
 )

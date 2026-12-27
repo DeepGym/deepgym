@@ -53,7 +53,7 @@ def test_installed_cli_supports_adapter_flags(provider: str, tmp_path: Path) -> 
         f'The local {release.command} is {installed}, and the adapters are tested with '
         f'{release.version} (SUPPORTED_CLIS in deepgym/agents/versions.py). Upgrade it to that '
         f'release with `npm install -g {release.package}@{release.version}`. To move the pin '
-        'instead: bump SUPPORTED_CLIS, record new stream fixtures, run this test, and rebuild '
+        'instead: bump SUPPORTED_CLIS, record new stream fixtures, run tests/agents, and rebuild '
         'images.'
     )
     agent = (ClaudeCodeAgent if provider == 'anthropic' else CodexAgent)(model='compat-only')

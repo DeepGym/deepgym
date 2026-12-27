@@ -10,6 +10,17 @@ const STATUS = new Map<string, CallStatus>([
   ['failed', 'failed'],
 ]);
 
+/**
+ * Items that name what was done and say nothing else of it. Codex prints a `tool_call` around the
+ * commands its code tool runs, which have rows of their own. A trace leaves both kinds out too
+ * (`CODEX_NO_TURNS` in deepgym/traces/cli_turns.py).
+ */
+const ONLY_NAMED = new Set(['tool_call', 'sub_agent_activity']);
+
+/** An item the page knows and gives no row: one that is only a name, or a later call about a helper agent. */
+const isBookkeeping = ({ type, tool }: Fields): boolean =>
+  ONLY_NAMED.has(text(type) ?? '') || (type === 'collab_tool_call' && tool !== 'spawn_agent');
+
 /** An ending that reports nothing about itself. */
 const BARE = { text: null, turns: null, durationMs: null, costUsd: null, usage: null };
 
@@ -48,6 +59,13 @@ function itemRow(item: Fields): SessionEvent | null {
   const status = sent === null ? null : (STATUS.get(sent) ?? sent);
   if (item.type === 'agent_message' && said !== null) return { kind: 'message', text: said };
   if (item.type === 'reasoning' && said !== null) return { kind: 'thinking', text: said };
+  const notice = text(item.message);
+  if (item.type === 'error' && notice !== null) return { kind: 'notice', text: notice };
+  if (item.type === 'collab_tool_call') {
+    const started = status === 'failed' ? 'Could not start a helper agent' : 'Started a helper agent';
+    const prompt = text(item.prompt);
+    return { kind: 'notice', text: prompt === null ? started : `${started}: ${prompt}` };
+  }
   if (item.type === 'command_execution' && command !== null && status !== null) {
     const output = text(item.aggregated_output);
     const exitCode = count(item.exit_code);
@@ -87,12 +105,16 @@ function errorLine(error: Fields | null): string | null {
     : JSON.stringify(error);
 }
 
-/** An item's row: added when the item is first seen, then replaced by each newer state of it. */
+/**
+ * An item's row: added when the item is first seen, then replaced by each newer state of it. One
+ * the page does not know has a row too, with all of its event.
+ */
 function readItem(event: Fields, { rows, open }: Session): boolean {
   const item = fields(event.item);
-  const row = item === null ? null : itemRow(item);
-  if (row === null) return false;
-  const id = text(item?.id) ?? '';
+  if (item === null) return false;
+  if (isBookkeeping(item)) return true;
+  const row = itemRow(item) ?? { kind: 'raw' as const, value: event };
+  const id = text(item.id) ?? '';
   const at = open.get(id);
   if (at === undefined) {
     if (id && event.type === 'item.started') open.set(id, rows.length);
@@ -112,6 +134,7 @@ export function readCodexEvent(event: Fields, session: Session): boolean {
     case 'turn.started':
       return true;
     case 'item.started':
+    case 'item.updated':
     case 'item.completed':
       return readItem(event, session);
     case 'turn.completed': {

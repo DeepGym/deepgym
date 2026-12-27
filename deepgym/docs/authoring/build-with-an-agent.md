@@ -283,10 +283,11 @@ Not covered:
   user, all but the logins that this page names, such as `~/.ssh` and `~/.aws`. A headless
   build ran only a short list of commands, which in a terminal ran without a question too. The
   [release notes](https://github.com/DeepGym/deepgym/releases/tag/v0.8.19) say what to look at.
-- On Linux the rules for Codex were checked with the real CLI too, 0.177.4 on Debian 12, for
-  what its commands read, with DeepGym's Python installed in six ways. The isolation is weaker
-  there: build a source you don't trust on a machine or account that holds no keys. A source in
-  `/tmp` does not work with Codex on Linux, for Codex denies all of `/tmp` to its commands.
+- On Linux the rules for Codex were checked with the real CLI too, 0.177.4 and 0.180.0 on
+  Debian 12, for what its commands read, with DeepGym's Python installed in six ways. The
+  isolation is weaker there: build a source you don't trust on a machine or account that holds
+  no keys. A source in `/tmp` does not work with Codex on Linux, for Codex denies all of `/tmp`
+  to its commands.
 - With `--unsafe-local-qa`, the agent's verifiers and actions run as you.
 
 #### Agent home
@@ -443,14 +444,17 @@ credential it can pass.
   the sandbox. A command you approve there runs with no sandbox too. The headless
   command leaves your config and rules out, and turns off Codex's apps, which with a
   ChatGPT login add an MCP server, `codex_apps`, to the session, and its plugins, which
-  it would list from the account at start. Its commands read only the paths in
+  it would list from the account at start. It turns off web search too, which runs at
+  OpenAI and not in the sandbox, and the switches that Codex would ask an OpenAI host for
+  at start. Codex still gets its model list, with the instructions for each model, from
+  OpenAI. Its commands read only the paths in
   [What commands can read](#what-commands-can-read). It uses a permission profile that makes
   the workspace its only writable root; its temporary directory is the workspace's
   `.tmp`. If the profile refuses something, it fails: Codex asks neither you nor a model
-  to allow it (seen with Codex 0.177.4 and 0.180.0 on macOS). Only an organization's own
-  rules for Codex stand above that. Its shell has no network for a local source. For an
-  HTTP(S) source, Codex's network proxy allows only the source host. Of the builder's
-  variables, its shell gets only `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `TMPPREFIX`, `GIT_CEILING_DIRECTORIES`,
+  to allow it (seen with Codex 0.177.4 and 0.180.0 on macOS and Debian 12). Only an
+  organization's own rules for Codex stand above that. Its shell has no network for a local
+  source. For an HTTP(S) source, Codex's network proxy allows only the source host. Of the
+  builder's variables, its shell gets only `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `TMPPREFIX`, `GIT_CEILING_DIRECTORIES`,
   the Git settings and identity above, `GIT_NO_LAZY_FETCH`, `DEEPGYM_BUILD_CHANNEL` and
   `DEEPGYM_QA_DIR`. Codex and its shell add `CODEX_*` variables, pager, color, terminal
   and locale settings, `LOGNAME`, the shell's `PWD`, `SHLVL` and `_`, and on macOS

@@ -169,6 +169,13 @@ def test_a_codex_build_never_asks_to_leave_its_sandbox(tmp_path: Path) -> None:
     assert {'approval_policy="never"', 'approvals_reviewer="user"'} <= set(options)
 
 
+def test_a_codex_build_has_no_web_search_and_asks_for_no_switches(tmp_path: Path) -> None:
+    """A web search runs at OpenAI (the real Codex: test_builder_codex_cli.py), and a switch
+    set on a server could change Codex's sandbox."""
+    options = _options(tmp_path / 'home', tmp_path)
+    assert {'web_search="disabled"', 'features.statsig_gates=false'} <= set(options)
+
+
 def test_a_codex_build_lists_no_plugins_of_the_account(tmp_path: Path) -> None:
     """With a ChatGPT login, Codex would list the account's installed plugins at start."""
     assert 'features.plugins=false' in _options(tmp_path / 'home', tmp_path)

@@ -1,8 +1,8 @@
 Version compatibility streams live at `<command>/<version>/stream.jsonl`. Tests
 resolve the command and version through `deepgym.agents.SUPPORTED_CLIS`; a version
 bump fails until its fixture exists. The streams of the two pinned releases,
-`claude/2.1.352/stream.jsonl` and `codex/0.177.4/stream.jsonl`, are sanitized
-recordings of one completed run each, made on 2026-12-17 against a stand-in for the
+`claude/2.1.352/stream.jsonl` and `codex/0.180.0/stream.jsonl`, are sanitized
+recordings of one completed run each, made against a stand-in for the
 provider, with no model. The `PROVENANCE.md` beside each gives the command, the capture
 date and what was sanitized. The separate
 `claude.jsonl` and `codex.jsonl` schema samples remain fixed inputs for detailed
@@ -24,8 +24,8 @@ Sanitize credentials, user paths, and identifiers without changing event shape o
 usage fields. Add a provenance note beside the fixture with the command, capture
 date, and sanitizations. Never relabel a schema-derived sample as a recording.
 The compatibility parser check accepts any completed task with nonempty final
-text and reported output-token usage. Run
-`python -m pytest tests/agents/test_cli_compat.py tests/agents/test_cli.py -q`.
+text and reported output-token usage. Run `python -m pytest tests/agents -q` with the new
+release installed: some of these tests start it.
 
 Commands in these samples must only be preserved as nested observations. Tests
 fail if an adapter tries to execute them again through `Session.step`.
@@ -93,6 +93,27 @@ included: a model the provider does not know has no words of the CLI's own to re
 such a run is still scored.
 
 `codex/0.173.0/server-error.jsonl` is the 500 after one tool call.
+
+## Codex 0.180.0 (2026-12-26)
+
+The pin moved from Codex 0.177.4. This was checked without a model call:
+
+- `codex/0.180.0/` has a new recording of each run 0.177.4 has, of a used-up ChatGPT plan
+  (`plan-used-up.jsonl`), and of a run that calls every tool the CLI offers
+  (`every-tool.jsonl`). 0.177.4 has the last one too, from the same script, so
+  `tests/agents/test_cli_codex_turns.py` can hold the two against each other.
+- Since 0.178.0 `exec --json` prints items that name what was done and nothing else
+  (`tool_call`, `sub_agent_activity`): the run of every tool has 26 completed items, and 9 of
+  them are all that 0.177.4 prints. Everything else kept its shape, but for a `severity` on a
+  warning.
+- `codex exec --help` lists every flag the adapter passes, now with `--effort`,
+  `--web-search` and `--disable`. The first two replace a `--config` setting whose use this
+  release calls deprecated.
+- `tests/agents/test_cli_codex_request.py` starts the installed release with the adapter's
+  command line and reads its first request: the effort, the approval policy, no web tool.
+- The bundled model catalog is byte for byte the one of 0.177.4.
+
+The two Codex error scenarios moved over unchanged, still schema-derived.
 
 ## Claude Code 2.1.352 and Codex 0.177.4 (2026-12-18)
 

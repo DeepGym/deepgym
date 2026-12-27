@@ -63,7 +63,7 @@ CLI_EGRESS_HOSTS: tuple[str, ...] = tuple(PROVIDER_HOSTS.values())
 # that tool, so a search leaves the sandbox whatever its network rule says.
 _WEB_SEARCH_OFF = {
     'anthropic': ('claude', ('--disallowedTools', 'WebSearch')),
-    'openai': ('codex', ('--config', 'web_search="disabled"')),
+    'openai': ('codex', ('--web-search', 'disabled')),
 }
 # Runs in the sandbox on every poll. The supervisor holds its lock from before its launch
 # returns until its process ends, and writes status.json before that. So the lock is
@@ -294,6 +294,9 @@ def execute_cli(
         ValueError: If the request changed since it was made and no longer passes
             :meth:`CliRequest.check_credentials`; nothing is staged then.
     """
+    # Not at the top: deepgym.agents imports this module.
+    from deepgym.agents.versions import SUPPORTED_CLIS, cli_install_command
+
     # A session checks the request before it records the step; what is staged below is
     # checked again, as it is now.
     backend.check_cli(request)
@@ -330,6 +333,7 @@ def execute_cli(
         'protect': Path(request.argv[0]).name == _WEB_SEARCH_OFF[request.provider][0],
         'program_dir': programs,
         'supported_version': request.supported_version,
+        'install_command': cli_install_command(SUPPORTED_CLIS[request.provider]),
         'codex_maximum_effort': request.codex_maximum_effort,
         'version_env': backend._agent_env,
     }

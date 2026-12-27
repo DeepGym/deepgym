@@ -14,6 +14,8 @@ from deepgym.models import Observation
 from deepgym.session import Session
 from tests.agents.test_cli import RecordingSession
 
+INSTALL = 'npm install -g the-tested-release'  # what the host says installs it in an image
+
 
 @pytest.mark.parametrize('provider', SUPPORTED_CLIS)
 def test_version_probe_is_unprivileged_keyless_and_bounded(monkeypatch, provider: str) -> None:
@@ -55,7 +57,8 @@ def test_a_protected_cli_is_checked_from_its_copy_and_named_as_asked(monkeypatch
     copy = '/opt/deepgym-cli-run/bin/claude.exe'
     tested = SUPPORTED_CLIS['anthropic'].version
     config = {'prefix': ['setpriv'], 'argv': [copy], 'command': 'claude', 'cwd': '/workspace',
-              'version_env': {}, 'supported_version': tested}  # fmt: skip
+              'version_env': {}, 'supported_version': tested,
+              'install_command': INSTALL}  # fmt: skip
     status = {}
     _cli_worker._check_version(config, status, 10)
     assert captured['argv'] == ['setpriv', copy, '--version']
@@ -84,6 +87,7 @@ def test_unavailable_version_has_launch_diagnostic(monkeypatch, failure: Excepti
             'cwd': '/',
             'version_env': {},
             'supported_version': release.version,
+            'install_command': INSTALL,
         },
         status,
         10,
@@ -91,6 +95,7 @@ def test_unavailable_version_has_launch_diagnostic(monkeypatch, failure: Excepti
     assert status['cli_version'] is None
     assert 'Cannot start' in status['version_error']
     assert 'Unsupported' not in status['version_error']
+    assert f'`{INSTALL}`' in status['version_error']
     assert 'cli_install_command()' in status['version_error']
     assert '/usr/local/bin/node' in status['version_error']
 
@@ -106,6 +111,7 @@ def test_supervisor_rejects_wrong_version_before_egress_or_inference(monkeypatch
         'cwd': str(tmp_path),
         'version_env': {},
         'supported_version': release.version,
+        'install_command': INSTALL,
     }
     (tmp_path / 'request.json').write_text(json.dumps(config))
     server = SimpleNamespace(
@@ -164,6 +170,7 @@ def test_a_refused_version_names_what_it_found_and_what_is_accepted(
             'cwd': '/',
             'version_env': {},
             'supported_version': tested,
+            'install_command': INSTALL,
         },
         status,
         10,
@@ -173,6 +180,7 @@ def test_a_refused_version_names_what_it_found_and_what_is_accepted(
     assert found in error
     assert f'tested with {command} {tested} and accepts {tested} or later, ' in error
     assert accepted in error
+    assert f'`{INSTALL}`' in error
     assert 'cli_install_command()' in error
 
 
@@ -193,6 +201,7 @@ def test_missing_binary_or_node_is_not_reported_as_version_mismatch(monkeypatch,
             'cwd': '/',
             'version_env': {},
             'supported_version': release.version,
+            'install_command': INSTALL,
         },
         status,
         10,

@@ -1,0 +1,5 @@
+2026-12-26T10:13:48.562314Z  INFO codex_core::session: step_preparation_us thread_id=00000000-0000-4000-8000-000000000001 turn_id=00000000-0000-4000-8000-000000000002 preparation_id=00000000-0000-4000-8000-000000000003 retained=true instructions_us=9083 tools_us=8766 joined_us=9084 resumed_us=9087
+2026-12-26T10:13:48.581569Z  INFO codex_core::session: server reported model gpt-6.3-astra (matches requested model)
+2026-12-26T10:13:48.696098Z  INFO codex_core::session: step_preparation_us thread_id=00000000-0000-4000-8000-000000000001 turn_id=00000000-0000-4000-8000-000000000002 preparation_id=00000000-0000-4000-8000-000000000004 retained=true instructions_us=549 tools_us=489 joined_us=550 resumed_us=567
+2026-12-26T10:13:48.698790Z  INFO codex_core::session: server reported model gpt-6.3-astra (matches requested model)
+2026-12-26T10:13:48.704287Z  INFO session_loop{thread_id=00000000-0000-4000-8000-000000000001}:submission_dispatch{otel.name="op.dispatch.shutdown" submission.id="00000000-0000-4000-8000-000000000005" codex.op="shutdown"}: codex_core::session::handlers: Shutting down Codex instance

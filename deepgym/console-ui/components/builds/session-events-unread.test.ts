@@ -2,7 +2,7 @@
 
 import { expect, test } from 'bun:test';
 import type { JsonValue } from '@/lib/types';
-import { assistant } from './samples/events';
+import { assistant, item } from './samples/events';
 import { sessionEvents } from './session-events';
 import type { RawEvent } from './types';
 
@@ -33,6 +33,12 @@ test('an event the page does not know stays visible, and a line that was not JSO
     { kind: 'raw', value: redacted },
     { kind: 'message', text: 'Still here.' },
   ]);
+});
+
+test('an item the page does not know is one row, in its newest state', () => {
+  const search = { id: 'i1', type: 'web_search', query: '' };
+  const found = item('item.completed', { ...search, query: 'decimal rounding' });
+  expect(sessionEvents([item('item.started', search), found])).toEqual([{ kind: 'raw', value: found }]);
 });
 
 test('a malformed event does not throw: it becomes a raw row', () => {

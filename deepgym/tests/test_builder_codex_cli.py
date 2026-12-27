@@ -1,6 +1,6 @@
 """What a Codex build's profile refuses fails: the real Codex with a build's arguments and
 environment, and a stand-in model (test_builder_reads_cli.py says how). Skipped without Codex. Run
-with Codex 0.177.4 and 0.180.0 on macOS.
+with Codex 0.177.4 and 0.180.0 on macOS and Debian 12.
 """
 
 import json
@@ -43,7 +43,7 @@ def test_what_the_profile_of_a_codex_build_refuses_fails_and_nobody_is_asked(
     outside.mkdir()
     more = {'sandbox_permissions': 'require_escalated', 'justification': 'The build needs it.'}
 
-    asked = run_codex(
+    ran = run_codex(
         [codex, command, *_REVIEWED, *options, *rules],
         workspace,
         env,
@@ -56,4 +56,19 @@ def test_what_the_profile_of_a_codex_build_refuses_fails_and_nobody_is_asked(
     made = [(workspace / name).read_text() for name in ('edit.txt', 'command.txt')]
     assert made == ['made\n', 'made\n']  # The agent works in its workspace as before.
     assert list(outside.iterdir()) == []
-    assert asked == []
+    assert ran.asked == []
+
+
+def test_a_codex_build_offers_its_agent_no_web_search(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A search runs at OpenAI, so the profile does not cover it. With the setting turned back the
+    same request offers the tool."""
+    _cli('codex')
+    workspace, argv, env = _record('codex', source, tmp_path, monkeypatch)
+    options = argv[: argv.index('--')]
+    offered = [
+        'web__run' in json.dumps(run_codex([*options, *more], workspace, env).requests)
+        for more in ((), ('-c', 'web_search="live"'))
+    ]
+    assert offered == [False, True]

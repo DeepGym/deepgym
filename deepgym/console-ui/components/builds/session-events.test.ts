@@ -4,6 +4,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Glob } from 'bun';
+import { fields } from '@/lib/json-fields';
 import { BUILDS, recorded } from './fixtures';
 import { assistant } from './samples/events';
 import { sessionEvents } from './session-events';
@@ -25,11 +26,12 @@ function sample(pattern: string): RawEvent[] {
     .map((line) => JSON.parse(line));
 }
 
-// Fixed schema samples, then one recorded run of each pinned CLI.
+// Fixed schema samples, then one recorded run of each pinned CLI, and one with every tool of Codex's.
 const CLAUDE = sample('claude.jsonl');
 const CODEX = sample('codex.jsonl');
 const LIVE_CLAUDE = sample('claude/*/stream.jsonl');
 const LIVE_CODEX = sample('codex/*/stream.jsonl');
+const EVERY_TOOL = sample('codex/*/every-tool.jsonl');
 const CODEX_RETRY = sample('codex/*/retry-then-success.jsonl');
 const CODEX_FAILURE = sample('codex/*/terminal-provider-error.jsonl');
 
@@ -106,7 +108,7 @@ test('a Codex session folds into the same rows, a started command joined with it
 });
 
 test('a recorded run of each CLI reads as calls and messages, with no event shown raw', () => {
-  for (const events of [LIVE_CLAUDE, LIVE_CODEX]) {
+  for (const events of [LIVE_CLAUDE, LIVE_CODEX, EVERY_TOOL]) {
     const rows = sessionEvents(events);
     expect(rows.filter((row) => row.kind === 'raw')).toEqual([]);
     expect(rows.some((row) => row.kind === 'message')).toBe(true);
@@ -249,7 +251,10 @@ const WORDY = [
 
 test('nothing an event says is dropped: every text, command, output, path, message and input is in a row', () => {
   const sessions = BUILDS.filter((build) => build.session !== null).map(recorded);
-  const all = [...sessions, CLAUDE, CODEX, LIVE_CLAUDE, LIVE_CODEX, CODEX_RETRY, CODEX_FAILURE, WORDY];
+  // What a helper agent did is a `kind` here, a name and no file change: it gets no row.
+  const everyTool = EVERY_TOOL.filter((event) => fields(event.item)?.type !== 'sub_agent_activity');
+  const live = [LIVE_CLAUDE, LIVE_CODEX, everyTool];
+  const all = [...sessions, CLAUDE, CODEX, ...live, CODEX_RETRY, CODEX_FAILURE, WORDY];
   // The start row says the model; the rest of the start event lists the CLI's setup (its tools and
   // plugins), which the session trace keeps.
   const setupLeftOut = (event: RawEvent): RawEvent =>

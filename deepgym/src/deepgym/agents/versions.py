@@ -23,19 +23,22 @@ SUPPORTED_CLIS: Mapping[Literal['anthropic', 'openai'], CliVersion] = MappingPro
         'anthropic': CliVersion(
             command='claude', package='@anthropic-ai/claude-code', version='2.1.352'
         ),
-        'openai': CliVersion(command='codex', package='@openai/codex', version='0.177.4'),
+        'openai': CliVersion(command='codex', package='@openai/codex', version='0.180.0'),
     }
 )
 
 
-def cli_install_command() -> str:
+def cli_install_command(*releases: CliVersion) -> str:
     """Return the npm installation command for the tested releases, for image builders.
 
     It installs under /usr/local, so the binaries land on the standard PATH the sandbox
     agent gets even when the image's Node comes from nvm or another custom prefix.
 
+    Args:
+        releases: The releases to install; both supported CLIs when none is given.
+
     Returns:
-        A shell command installing both supported CLI releases; nothing is executed.
+        A shell command that installs them; nothing is executed.
     """
     return shlex.join(
         [
@@ -44,6 +47,6 @@ def cli_install_command() -> str:
             '-g',
             '--prefix',
             '/usr/local',
-            *(f'{release.package}@{release.version}' for release in SUPPORTED_CLIS.values()),
+            *(f'{cli.package}@{cli.version}' for cli in releases or SUPPORTED_CLIS.values()),
         ]
     )

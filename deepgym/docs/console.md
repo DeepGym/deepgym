@@ -365,7 +365,8 @@ Routes:
   whole `output` (null when nothing came back), whether it `returned`, whether the CLI
   said it `failed`, and a command's `exit_code` where the CLI reported one (Claude Code
   reports only codes other than 0). The CLI's own events (session
-  start, hooks, retries, rate limits) are not turns. `cli_turns` is null for any other
+  start, hooks, retries, rate limits) are not turns, nor are the items in which Codex names a
+  call and nothing else (`tool_call`, `sub_agent_activity`). `cli_turns` is null for any other
   trace. Screenshots are inline base64;
   `?screenshots=url` puts in their place the URL of
   `GET /api/traces/{trace_id}/steps/{n}/screenshot`, which serves the PNG (0 the initial

@@ -107,6 +107,19 @@ function readAnswers(blocks: JsonValue[], { rows, open }: Session): void {
 }
 
 /**
+ * A refusal Claude Code tells before the answer of the call it refused, which says the same: it goes
+ * into that call's row. False when the call is not open, so the event stays as it arrived.
+ */
+function readRefusal(event: Fields, { rows, open }: Session): boolean {
+  const at = open.get(text(event.tool_use_id) ?? '');
+  const call = at === undefined ? undefined : rows[at];
+  const message = text(event.message);
+  if (at === undefined || !call || !('status' in call) || message === null) return false;
+  rows[at] = { ...call, output: message, status: 'failed' };
+  return true;
+}
+
+/**
  * The token counts of a result: each field at the top of its usage that holds a number, under the
  * CLI's own name for it. A Claude Code usage also holds parts that are no count (a service tier,
  * counts nested under a name of their own): those are left to the session trace.
@@ -148,6 +161,7 @@ export function readClaudeEvent(event: Fields, session: Session): boolean {
       // A running estimate of the tokens spent thinking is bookkeeping, sent many times a turn,
       // and so is a notice that Claude Code redraws its own screen.
       if (event.subtype === 'thinking_tokens' || event.subtype === 'ui_invalidate') return true;
+      if (event.subtype === 'permission_denied') return readRefusal(event, session);
       if (event.subtype !== 'init') return false;
       session.rows.push({ kind: 'start', model: text(event.model) });
       return true;

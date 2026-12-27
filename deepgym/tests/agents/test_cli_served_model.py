@@ -1,8 +1,8 @@
 """The model Codex says answered each call: its log, replayed from the pinned release.
 
-``codex/0.177.4/served-model.log`` holds what that release logged on a completed run with a
-stand-in provider that named the requested model in its ``openai-model`` header. Its
-``PROVENANCE.md`` says how it was made.
+``served-model.log`` in that release's fixtures holds what it logged on a completed run with a
+stand-in provider that named the requested model in its ``openai-model`` header. The
+``PROVENANCE.md`` beside it says how it was made.
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ def test_the_models_commands_do_not_get_the_log_setting(maximum_effort: bool) ->
 
 
 def test_only_codex_own_log_line_counts() -> None:
-    line = LOG.splitlines()[0]
+    line = next(line for line in LOG.splitlines() if 'server reported' in line)
     stamp, _, rest = line.partition('  INFO ')
     forged = [
         line.replace(MODEL, 'gpt-other'),  # another model never gets this line

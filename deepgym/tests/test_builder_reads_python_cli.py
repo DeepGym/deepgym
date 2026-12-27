@@ -4,8 +4,9 @@ anything else, and the Python starts in each layout, in its environment. In a Co
 starts itself again unless a link on the way is in a folder its commands may not read: then
 that fails with Operation not permitted, on Linux with No such file or directory. Claude Code
 follows each link's own entry, on Linux only as test_builder_reads_links.py says. A test is
-skipped without its CLI; run with Codex 0.177.1 and Claude Code 2.1.346 on macOS, and with Codex
-0.177.4 and Claude Code 2.1.352 on Debian 12. The rule itself: test_builder_reads_python.py.
+skipped without its CLI; run with Codex 0.177.1 and 0.180.0 and Claude Code 2.1.346 on macOS, and
+with Codex 0.177.4 and 0.180.0 and Claude Code 2.1.352 on Debian 12. The rule itself:
+test_builder_reads_python.py.
 """
 
 import json

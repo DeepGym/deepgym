@@ -3,8 +3,9 @@
 import { expect, test } from 'bun:test';
 import type { Fields } from '@/lib/json-fields';
 import type { JsonValue } from '@/lib/types';
-import { answered, called } from './samples/events';
+import { answered, called, item } from './samples/events';
 import { sessionEvents } from './session-events';
+import type { RawEvent } from './types';
 
 /** Claude Code: a Bash call with id `id`. */
 const bash = (id: string) => called(id, 'Bash', { command: 'make test' });
@@ -50,6 +51,67 @@ test('a failed command is failed, with its exit code when the event has one', ()
     { type: 'item.completed', item: { ...item, aggregated_output: 'boom', exit_code: 2, status: 'failed' } },
   ]);
   expect(rows).toMatchObject([{ kind: 'command', output: 'boom', exitCode: 2, status: 'failed' }]);
+});
+
+test('what Codex only names gets no row; the command inside it does', () => {
+  const code = { type: 'tool_call', tool: 'exec' };
+  const make = { id: 'i2', type: 'command_execution', command: 'make', status: 'in_progress' };
+  const rows = sessionEvents([
+    item('item.started', { id: 'i1', ...code }),
+    item('item.started', make),
+    item('item.completed', { ...make, aggregated_output: 'ok', exit_code: 0, status: 'completed' }),
+    item('item.completed', { id: 'i1', ...code }),
+    item('item.completed', { id: 'i3', type: 'tool_call', tool: 'wait' }),
+    item('item.completed', { id: 'i4', type: 'sub_agent_activity', kind: 'interacted' }),
+  ]);
+  expect(rows).toEqual([
+    {
+      kind: 'command',
+      name: 'command_execution',
+      command: 'make',
+      output: 'ok',
+      exitCode: 0,
+      status: 'done',
+      rest: {},
+    },
+  ]);
+});
+
+test('a notice of Codex is a line, and a helper agent one line however many calls are about it', () => {
+  const lines = (...events: RawEvent[]) => sessionEvents(events);
+  const message = 'Falling back from WebSockets to HTTPS transport.';
+  const start = { id: 'i1', type: 'collab_tool_call', tool: 'spawn_agent', prompt: null };
+  const wait = { ...start, id: 'i2', tool: 'wait' };
+
+  expect(
+    lines(
+      item('item.completed', { id: 'i0', type: 'error', message, severity: 'warning' }),
+      item('item.started', { ...start, status: 'in_progress' }),
+      item('item.completed', { ...start, status: 'completed' }),
+      item('item.started', { ...wait, status: 'in_progress' }),
+      item('item.completed', { ...wait, status: 'completed' }),
+    ),
+  ).toEqual([
+    { kind: 'notice', text: message },
+    { kind: 'notice', text: 'Started a helper agent' },
+  ]);
+  // What it was told, when Codex says that, and that it did not start.
+  expect(
+    lines(item('item.completed', { ...start, prompt: 'Read the source.', status: 'completed' })),
+  ).toEqual([{ kind: 'notice', text: 'Started a helper agent: Read the source.' }]);
+  expect(lines(item('item.completed', { ...start, status: 'failed' }))).toEqual([
+    { kind: 'notice', text: 'Could not start a helper agent' },
+  ]);
+});
+
+test('a refused call says why once, in its own row, also when no answer follows', () => {
+  const message = 'This part requires approval: make test';
+  const refusal = { type: 'system', subtype: 'permission_denied', tool_use_id: 'b1', message };
+  const refused = { kind: 'command', output: message, status: 'failed' };
+  const answer = answered('b1', { content: message, is_error: true });
+  expect(sessionEvents([bash('b1'), refusal, answer])).toMatchObject([refused]);
+  expect(sessionEvents([bash('b1'), refusal])).toMatchObject([refused]);
+  expect(sessionEvents([refusal])).toEqual([{ kind: 'raw', value: refusal }]);
 });
 
 test('an edit carries its path and the text it wrote or swapped', () => {

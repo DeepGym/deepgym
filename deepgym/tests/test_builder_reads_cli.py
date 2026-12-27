@@ -5,7 +5,8 @@ A build with test_builder's stand-in CLI records the arguments and environment t
 gives the CLI. The real CLI then runs a probe script in the workspace with them: Codex through
 `codex sandbox`, with no model, and Claude Code through a stand-in model on 127.0.0.1 behind a
 closed proxy. No request reaches a model and every key is made up. Run with Codex 0.177.1 and
-Claude Code 2.1.358 on macOS, and with Codex 0.177.4 and Claude Code 2.1.352 on Debian 12.
+0.180.0 and Claude Code 2.1.358 on macOS, and with Codex 0.177.4 and 0.180.0 and Claude Code
+2.1.352 on Debian 12.
 """
 
 import json

@@ -20,13 +20,18 @@ from tests.agents.test_cli import PRICES, RecordingSession, parser, stream
 
 @pytest.mark.parametrize(
     'provider,filename',
-    [('anthropic', 'out-of-credit'), ('openai', 'out-of-quota'), ('openai', 'server-error')],
+    [
+        ('anthropic', 'out-of-credit'),
+        ('openai', 'out-of-quota'),
+        ('openai', 'plan-used-up'),
+        ('openai', 'server-error'),
+    ],
 )
 def test_a_recorded_provider_failure_after_the_first_output_is_a_provider_error(
     provider: str, filename: str
 ) -> None:
-    """What the pinned CLIs print when the account runs dry, or the provider answers with
-    HTTP 500, after the model has acted.
+    """What the pinned CLIs print when the account or the plan runs dry, or the provider answers
+    with HTTP 500, after the model has acted.
 
     PROVENANCE.md beside each file says how it was recorded.
     """

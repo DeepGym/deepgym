@@ -100,7 +100,7 @@ def test_codex_web_search_uses_the_relay(
     (received,) = upstream.requests
     assert received.endswith(body) and SECRET.encode() in received
     (config,) = [json.loads(v) for path, v in box.files.items() if path.endswith('/request.json')]
-    assert config['namespace'] and 'web_search="disabled"' not in config['argv']
+    assert config['namespace'] and '--web-search' not in config['argv']
 
 
 def test_strict_web_search_is_refused_before_allocation(monkeypatch: pytest.MonkeyPatch) -> None:

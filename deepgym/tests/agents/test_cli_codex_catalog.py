@@ -36,12 +36,7 @@ def test_gpt_6_3_astra_starts_at_max_with_the_largest_window(
     # Its levels end with `persistent`; it uses 272,000 tokens unless told, of 872,000.
     level, settings = maximum(monkeypatch, CATALOG, 'gpt-6.3-astra')
     assert level == 'max'
-    assert settings == [
-        '--config',
-        'model_reasoning_effort="max"',
-        '--config',
-        'model_context_window=872000',
-    ]
+    assert settings == ['--effort', 'max', '--config', 'model_context_window=872000']
 
 
 @pytest.mark.parametrize(
@@ -54,4 +49,4 @@ def test_an_entry_with_no_largest_window(
     (entry,) = CATALOG['models']
     listed = {**entry, 'slug': model, 'max_context_window': None}
     _, settings = maximum(monkeypatch, {'models': [listed]}, model)
-    assert settings == ['--config', 'model_reasoning_effort="max"', *window]
+    assert settings == ['--effort', 'max', *window]

@@ -30,7 +30,7 @@ PROVIDER_HOSTS = {'anthropic': 'api.anthropic.com', 'openai': 'api.openai.com'}
 # agents of its own unasked, and its requests ask for the model's multi-agent level, which
 # can be under `max`. `persistent` is a mode, not a depth: Codex sends it to the API as
 # the effort "disabled" (codex-rs/protocol/src/openai_models/reasoning_effort.rs at
-# rust-v0.177.4), and its catalog gives the model a 24 hour time budget.
+# rust-v0.180.0), and its catalog gives the model a 24 hour time budget.
 REASONING_EFFORTS = (
     'max',
     'ultra',
@@ -45,7 +45,7 @@ REASONING_EFFORTS = (
 # Context windows in tokens, for a model whose catalog entry lists no max_context_window.
 # GPT-6.3 Astra's is 1,000,000 (owner, 2026-12-18); OpenAI's model page
 # (developers.openai.com/api/docs/models/gpt-6.3-astra) lists 1,050,000, at most 922,000
-# of it input. Codex 0.177.4's catalog lists 872,000 for it, the most that CLI allows.
+# of it input. Codex 0.180.0's catalog lists 872,000 for it, the most that CLI allows.
 CONTEXT_WINDOWS = {'gpt-6.3-astra': 1_000_000}
 # With no wall deadline, the supervisor loses the credential-bearing CLI, as provider_error, when
 # its host goes this many seconds without a poll. Four 30s transport windows leave room for a
@@ -350,33 +350,38 @@ def _check_version(config: dict, status: dict, deadline: float) -> None:
         if time.monotonic() >= deadline:
             status['stop_reason'] = 'time_budget'
     status['cli_version'] = version
-    expected = config['supported_version']
     if failure:
         status['version_error'] = (
-            f'Cannot start {command}: {failure}. Rebuild the sandbox image using '
-            'deepgym.agents.cli_install_command() and ensure its root-owned Node '
-            'interpreter is executable on the same unprivileged PATH (for example '
+            f'Cannot start {command}: {failure}. {_rebuild(config)} and ensure its root-owned '
+            'Node interpreter is executable on the same unprivileged PATH (for example '
             '/usr/local/bin/node); do not load interactive nvm profiles.'
         )
     elif version is None:
         status['version_error'] = (
             f'Unsupported {command} in the sandbox: `{command} --version` printed {banner!r}, '
-            f'which is not one x.y.z release. {_accepted(command, expected)}'
+            f'which is not one x.y.z release. {_accepted(command, config)}'
         )
-    elif not cli_version_supported(version, expected):
+    elif not cli_version_supported(version, config['supported_version']):
         status['version_error'] = (
-            f'Unsupported {command} {version} in the sandbox. {_accepted(command, expected)}'
+            f'Unsupported {command} {version} in the sandbox. {_accepted(command, config)}'
         )
 
 
-def _accepted(command: str, tested: str) -> str:
+def _rebuild(config: dict) -> str:
+    return (
+        f'Rebuild the sandbox image with `{config["install_command"]}` '
+        '(deepgym.agents.cli_install_command() returns the command for both CLIs)'
+    )
+
+
+def _accepted(command: str, config: dict) -> str:
+    tested = config['supported_version']
     major, minor, _ = map(int, tested.split('.'))
     # The first release cli_version_supported refuses for being a new line.
     end = f'{major + 1}.0.0' if major else f'0.{minor + 1}.0'
     return (
         f'This DeepGym release was tested with {command} {tested} and accepts {tested} or '
-        f'later, below {end}. Rebuild the sandbox image using '
-        'deepgym.agents.cli_install_command(), or use a DeepGym release tested with the '
+        f'later, below {end}. {_rebuild(config)}, or use a DeepGym release tested with the '
         'version the sandbox has.'
     )
 
@@ -398,7 +403,7 @@ def _codex_maximum(config: dict) -> str:
     return the level.
 
     Unless told, Codex uses a smaller window (272,000 of 872,000 for gpt-6.3-astra in
-    0.177.4). A model whose entry lists none gets one from CONTEXT_WINDOWS, or keeps the
+    0.180.0). A model whose entry lists none gets one from CONTEXT_WINDOWS, or keeps the
     CLI's own.
     """
     args = config['argv']
@@ -417,7 +422,7 @@ def _codex_maximum(config: dict) -> str:
                 raise ValueError(f'unknown reasoning levels for {model}: {supported!r}')
             for level in REASONING_EFFORTS:
                 if level in supported:
-                    settings = ['--config', f'model_reasoning_effort="{level}"']
+                    settings = ['--effort', level]
                     if window := row.get('max_context_window') or CONTEXT_WINDOWS.get(model):
                         settings += ['--config', f'model_context_window={window}']
                     index = args.index('--')

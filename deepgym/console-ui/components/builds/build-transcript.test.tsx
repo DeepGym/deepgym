@@ -5,9 +5,9 @@ import { cleanup, render } from '@/test/dom';
 import { agentLabel } from './build';
 import { BuildTranscript } from './build-transcript';
 import { CRASHED, PASSED, RUNNING, recorded, UNRECORDED, withEvents } from './fixtures';
-import { assistant } from './samples/events';
+import { assistant, item } from './samples/events';
 import { page } from './test-kit';
-import type { BuildStatus, RawEvent } from './types';
+import type { BuildDetail, BuildStatus, RawEvent } from './types';
 
 const { IntersectionObserver: RealObserver } = globalThis;
 
@@ -62,14 +62,41 @@ test('a recorded session with nothing to show says so in one line', async () => 
   expect(page()).toBe('The agent wrote nothing to its output');
 });
 
-test('an event the page does not know and a line that was not JSON stay on it, as they arrived', async () => {
+test('an event the page does not know is named, with all of it behind a fold; a plain line stays as printed', async () => {
   const unknown = { type: 'rate_limit_event', resets_at: 1 };
-  const events = [unknown, { stdout: 'warning: slow network' }];
-  await render(<BuildTranscript build={withEvents(PASSED, events)} />);
-
-  expect(page()).toBe(
-    `Event the page cannot read: ${JSON.stringify(unknown)}CLI output: warning: slow network`,
+  await render(
+    <BuildTranscript build={withEvents(PASSED, [unknown, { stdout: 'warning: slow network' }])} />,
   );
+  const fold = document.querySelector('details');
+  expect(fold?.open).toBe(false);
+  expect(fold?.querySelector('summary')?.textContent).toBe(
+    "Claude Code event we don't know yet: rate_limit_event",
+  );
+  expect(fold?.querySelector('p')?.textContent).toBe(JSON.stringify(unknown, null, 2));
+  expect(page()).toEndWith('CLI output: warning: slow network');
+});
+
+test('an unknown event is named by what Codex wraps in it, and by its subtype when it has one', async () => {
+  const names = async (build: BuildDetail, ...events: RawEvent[]) => {
+    cleanup();
+    await render(<BuildTranscript build={withEvents(build, events)} />);
+    return [...document.querySelectorAll('summary')].map((name) => name.textContent);
+  };
+  const search = item('item.completed', { id: 'i1', type: 'web_search', query: 'rounding' });
+  expect(await names(RUNNING, search, { type: 'thread.paused' }, {})).toEqual([
+    "Codex event we don't know yet: web_search",
+    "Codex event we don't know yet: thread.paused",
+    "Codex event we don't know yet: no type",
+  ]);
+  expect(await names(PASSED, { type: 'system', subtype: 'hook_response' })).toEqual([
+    "Claude Code event we don't know yet: system hook_response",
+  ]);
+});
+
+test('a notice of the CLI is a quiet line, told from the agent for a reader who cannot see its tone', async () => {
+  const notice = { id: 'i0', type: 'error', message: 'Falling back to HTTPS.', severity: 'warning' };
+  await render(<BuildTranscript build={withEvents(RUNNING, [item('item.completed', notice)])} />);
+  expect(page()).toStartWith('Notice: Falling back to HTTPS.');
 });
 
 test('a row that is not the agent speaking says what it is in a word, for a reader who cannot see its tone', async () => {

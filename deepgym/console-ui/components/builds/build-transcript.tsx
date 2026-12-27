@@ -3,9 +3,12 @@
 import type { ReactNode } from 'react';
 import { ThinkingLoader } from '@/components/affect/thinking-loader-clean';
 import { ExpandableText } from '@/components/traces/expandable-text';
+import { MoreLines } from '@/components/traces/more-lines';
 import { CommandLine } from '@/components/ui/command-line';
 import { EmptyState } from '@/components/ui/empty-state';
 import { formatCost, formatDuration, plural } from '@/lib/format';
+import { fields, text } from '@/lib/json-fields';
+import type { JsonValue } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { agentLabel, isBuilding } from './build';
 import { SessionCall } from './session-call';
@@ -57,8 +60,16 @@ function Labeled({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** What an event or a part of one is, in the CLI's words: Codex names it on the item inside the event. */
+function eventType(value: JsonValue): string {
+  const event = fields(value);
+  const type = text(fields(event?.item)?.type) ?? text(event?.type) ?? 'no type';
+  const subtype = text(event?.subtype);
+  return subtype === null ? type : `${type} ${subtype}`;
+}
+
 /** One row: plain text for what the agent said, a line that opens for what it did, quiet text for the rest. */
-function Row({ row, over, workspace }: { row: SessionEvent; over: boolean; workspace: string }) {
+function Row({ row, over, build }: { row: SessionEvent; over: boolean; build: BuildDetail }) {
   switch (row.kind) {
     case 'start':
       return (
@@ -86,7 +97,13 @@ function Row({ row, over, workspace }: { row: SessionEvent; over: boolean; works
     case 'command':
     case 'edit':
     case 'tool':
-      return <SessionCall row={row} over={over} workspace={workspace} />;
+      return <SessionCall row={row} over={over} workspace={build.workspace} />;
+    case 'notice':
+      return (
+        <Labeled label="Notice">
+          <ExpandableText text={row.text} className={cx(TEXT_TONE.caption, TEXT_TONE.tertiary)} />
+        </Labeled>
+      );
     case 'error':
       return <ExpandableText text={`Error: ${row.message}`} className={TEXT_TONE.fail} />;
     case 'end':
@@ -99,9 +116,12 @@ function Row({ row, over, workspace }: { row: SessionEvent; over: boolean; works
       );
     case 'raw':
       return (
-        <Labeled label="Event the page cannot read">
-          <ExpandableText text={JSON.stringify(row.value)} mono className={TEXT_TONE.tertiary} />
-        </Labeled>
+        <MoreLines
+          summary={`${agentLabel(build.agent)} event we don't know yet: ${eventType(row.value)}`}
+          text={JSON.stringify(row.value, null, 2)}
+          mono
+          className={QUIET_TEXT}
+        />
       );
   }
 }
@@ -118,7 +138,7 @@ function Rows({ build, events }: { build: BuildDetail; events: RawEvent[] }) {
       {rows.length === 0 && <EmptyState title={live ? WAITING : 'The agent wrote nothing to its output'} />}
       {/* ponytail: each poll reads every event again. Window the list if sessions reach thousands of rows. */}
       {rows.map((row, index) => (
-        <Row key={index} row={row} over={!live} workspace={build.workspace} />
+        <Row key={index} row={row} over={!live} build={build} />
       ))}
       {live && rows.length > 0 && (
         <div>

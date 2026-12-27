@@ -11,14 +11,14 @@ from __future__ import annotations
 import re
 
 # RUST_LOG for the Codex CLI, which replaces its default for `codex exec`
-# (EXEC_DEFAULT_LOG_FILTER, codex-rs/exec/src/lib.rs at rust-v0.177.4), so that default
+# (EXEC_DEFAULT_LOG_FILTER, codex-rs/exec/src/lib.rs at rust-v0.180.0), so that default
 # comes first. The session target adds the served-model line.
 CODEX_LOG = (
     'error,codex_mcp_startup=warn,opentelemetry_sdk=off,opentelemetry_otlp=off,'
     'codex_core::session=info'
 )
 # The line maybe_warn_on_server_model_mismatch logs (codex-rs/core/src/session/mod.rs at
-# rust-v0.177.4), after the timestamp, level and any span names tracing prints.
+# rust-v0.180.0), after the timestamp, level and any span names tracing prints.
 _SERVED = re.compile(
     r'^\d{4}-\d\d-\d\dT[\d:.]+Z +INFO (?:\S.*: )?codex_core::session: '
     r'server reported model (?P<model>\S+) \(matches requested model\)$',

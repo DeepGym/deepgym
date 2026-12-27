@@ -70,6 +70,12 @@ def codex_args(
         'features.apps=false',
         '-c',
         'features.plugins=false',
+        # The profile covers no web search either, which runs at OpenAI. And no switch set on a
+        # server may change the sandbox: Codex 0.180.0 would ask for them at its start.
+        '-c',
+        'web_search="disabled"',
+        '-c',
+        'features.statsig_gates=false',
         '-c',
         f'default_permissions="{_CODEX_PROFILE}"',
         '-c',

@@ -35,6 +35,7 @@ from deepgym.agents.cli_usage import result_usage, token_usage
 from deepgym.agents.providers import same_model
 from deepgym.json_reading import json_dict
 from deepgym.redaction import MARK
+from deepgym.traces.cli_turns import CODEX_NO_TURNS, CODEX_NOTICES
 
 # What Claude Code names as the model of a message it wrote itself, such as an API error.
 _SYNTHETIC_MODEL = '<synthetic>'
@@ -102,7 +103,8 @@ _Outcome = tuple[Literal['model_mismatch', 'safety_check', 'refusal', 'provider_
 class CliEvents:
     """Track a CLI stream while leaving all side effects to the CLI process.
 
-    Turns are unique Claude assistant messages or completed Codex activity items.
+    Turns are unique Claude assistant messages or completed Codex activity items, less those
+    that are no turn (:data:`~deepgym.traces.cli_turns.CODEX_NO_TURNS`).
     Neither JSON stream exposes every request before it executes; caps are enforced
     at observed event boundaries with supervisor polling latency. A cancelled run's
     token usage can be incomplete. Cost provenance states that limitation.
@@ -446,8 +448,9 @@ class CliEvents:
             if identity in self._seen:
                 return
             self._seen.add(identity)
-            self.tracker.turns += 1
-            if item.get('type') != 'error':  # an error item is the CLI's own notice
+            if item.get('type') not in CODEX_NO_TURNS:
+                self.tracker.turns += 1
+            if item.get('type') not in CODEX_NOTICES:
                 self._answered = True
             if item.get('type') == 'agent_message':
                 if not isinstance(item.get('text'), str):
@@ -457,7 +460,7 @@ class CliEvents:
                 if reroute := _CODEX_REROUTE.fullmatch(item['message']):
                     self._served(reroute['served'], self._rerouted(**reroute.groupdict()))
         elif kind == 'item.started':  # printed before the CLI runs the model's command
-            if json_dict(event.get('item'), 'started item').get('type') != 'error':
+            if json_dict(event.get('item'), 'started item').get('type') not in CODEX_NOTICES:
                 self._answered = True
         elif kind == 'turn.completed':
             usage = token_usage(json_dict(event.get('usage'), 'turn usage'), self.provider)

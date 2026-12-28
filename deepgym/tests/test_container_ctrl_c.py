@@ -22,13 +22,23 @@ esac
 """
 _COMMAND = """
 import signal
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from deepgym.sandboxes.docker import DockerContainer
 
 signal.signal(signal.SIGINT, signal.default_int_handler)  # pytest may have had it ignored.
+ready = threading.Event()
+
+
+def grade():
+    ready.wait()  # So that Ctrl-C can't come while this thread is being started.
+    return DockerContainer('image').exec('grade')
+
+
 with ThreadPoolExecutor(1) as pool:
-    run = pool.submit(DockerContainer('image').exec, 'grade')
+    run = pool.submit(grade)
     try:
+        ready.set()
         run.result()
     except KeyboardInterrupt:
         print('interrupted', run.result().output)

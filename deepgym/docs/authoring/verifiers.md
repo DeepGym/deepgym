@@ -34,8 +34,8 @@ Never import or run the solution yourself. Use the helpers in `deepgym_solution`
   `sol.parse_amount("1,234.50 USD")` runs there and returns plain data. The process ends when
   your verifier loads the next one, unless it still keeps the module, or a function or an object
   of it. So if an answer has started a server that you still need, keep the module in a variable.
-  A module works on one call at a time: calls from several threads wait for their turn, and the
-  time limit of each begins with it.
+  A module works on one call at a time: calls from several threads take turns in the order in
+  which they came, and the time limit of each begins with its turn.
 - `run_solution(path, cwd=..., env=...)` runs it as a script and returns a
   `subprocess.CompletedProcess`; check its `returncode`. Locally it can write only inside
   `cwd`; in a sandbox it runs as the solver user, which can still write world-writable

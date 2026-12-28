@@ -2985,6 +2985,39 @@ def _patched(patch: str, files: dict[str, str]) -> tuple[dict[str, str], list[st
 # ---------------------------------------------------------------------------
 
 
+class _Turns:
+    """Lets the threads of the verifier in one by one, in the order in which they came. With a lock
+    alone, the one that has just left is often the next again, while another waits for all the rest.
+
+    An alarm of the verifier may cut off whoever is in or waits. So only ``with`` holds the locks.
+    """
+
+    def __init__(self) -> None:
+        self._inside = threading.RLock()
+        self._last = threading.Lock()
+        """Which the one that came last holds until it has left."""
+        self._here: set[int] = set()
+        """The threads that wait or are inside. A signal handler that calls in one of them does not
+        wait in line: the one before it may wait for that very thread."""
+
+    def take(self, call: Callable[[], Any]) -> Any:
+        """Give what *call* does, when it is its turn."""
+        thread = threading.get_ident()
+        if thread in self._here:
+            with self._inside:
+                return call()
+        try:
+            self._here.add(thread)
+            with (mine := threading.Lock()):
+                before, self._last = self._last, mine
+                with before:
+                    pass
+                with self._inside:  # If the one before was cut off, another may still be in.
+                    return call()
+        finally:
+            self._here.discard(thread)
+
+
 class _Runner:
     """One solution-side server process, restarted after a timeout or crash.
 
@@ -3005,7 +3038,7 @@ class _Runner:
         self._meter: _Meter
         self._replies: queue.Queue[str | None] = queue.Queue()
         self._next_id = 0
-        self.turn = threading.RLock()
+        self.turns = _Turns()
         """For who calls: a server works on one call at a time."""
         self.exports: dict[str, str] = {}
         try:
@@ -3122,14 +3155,16 @@ class _Runner:
         """Send *message*, restarting the server first if a previous call killed it. Each thread of
         the verifier waits for its turn, or it would take the reply that another one waits for. Its
         time begins with the turn."""
-        with self.turn:
-            if not self._is_own():  # none, or that of the process which forked this one
-                _until_it_starts(self._start)
-            elif (proc := self._proc).poll() is not None:
-                # It keeps its meter, as what it left behind may still be at work.
-                proc.stdin.close()
-                _until_it_starts(self._start)
-            return self._send(message, _call_timeout())
+        return self.turns.take(lambda: self._request(message))
+
+    def _request(self, message: dict) -> Any:
+        if not self._is_own():  # none, or that of the process which forked this one
+            _until_it_starts(self._start)
+        elif (proc := self._proc).poll() is not None:
+            # It keeps its meter, as what it left behind may still be at work.
+            proc.stdin.close()
+            _until_it_starts(self._start)
+        return self._send(message, _call_timeout())
 
     def _send(self, message: dict, timeout: float) -> Any:
         if _is_over():
@@ -3234,7 +3269,7 @@ _many = _FEW
 def _free_turns() -> None:
     """Let nobody have a turn in a forked process, as it does not have the thread that did."""
     for runner in _modules:
-        runner.turn = threading.RLock()
+        runner.turns = _Turns()
 
 
 if hasattr(os, 'register_at_fork'):

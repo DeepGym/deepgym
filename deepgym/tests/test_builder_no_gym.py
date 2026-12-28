@@ -16,7 +16,7 @@ from tests import test_builder
 pytestmark = test_builder.pytestmark  # The host's home is the test's folder, as there.
 
 _KEY = 'plainProviderKey'  # Only the build knows it is a key: it looks like none.
-_SAID = f'No change here has a request.\n\x1b[2JI looked at 40 commits with {_KEY}.'
+_SAID = 'No change here has a request.\n\x1b[2JI looked at 40 commits with plain\u200bProviderKey.'
 _SHOWN = 'No change here has a request.\n[2JI looked at 40 commits with [REDACTED].'
 _FIRST = {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': 'I start.'}]}}
 _CLAUDE = [_FIRST, {'type': 'result', 'subtype': 'success', 'result': _SAID}]

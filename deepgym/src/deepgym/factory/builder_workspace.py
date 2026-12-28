@@ -8,7 +8,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from deepgym.factory.builder_gate import open_directory, open_regular_file
-from deepgym.qa.evidence import printable
+from deepgym.qa.evidence import shown
+from deepgym.redaction import Scrub
 
 SET_ASIDE = 'SET_ASIDE.md'
 """The file by which the agent gives up a gym under ``envs/``, with the reason in its first line.
@@ -56,9 +57,9 @@ def new_workspace(source: str, out: Path | None) -> Path:
     return workspace.resolve()
 
 
-def only_gym(envs: Path) -> tuple[Path, dict[str, str]]:
+def only_gym(envs: Path, scrub: Scrub) -> tuple[Path, dict[str, str]]:
     """Return the one gym folder the agent left under *envs*, and why it set aside each other
-    one, by name.
+    one, by name. The reasons are redacted by *scrub*, also in an error.
 
     Raises:
         SeveralGymsError: If more than one is not set aside.
@@ -67,7 +68,7 @@ def only_gym(envs: Path) -> tuple[Path, dict[str, str]]:
     if envs.is_symlink() or not envs.is_dir():
         raise ValueError(f'Expected a directory at {envs}. QA did not run.')
     folders = sorted(path for path in envs.iterdir() if path.is_dir())
-    aside = {path.name: why for path in folders if (why := _set_aside(path)) is not None}
+    aside = {path.name: why for path in folders if (why := _set_aside(path, scrub)) is not None}
     gyms = [path for path in folders if path.name not in aside]
     if len(gyms) > 1:
         names = ', '.join(path.name for path in gyms)
@@ -86,11 +87,11 @@ def only_gym(envs: Path) -> tuple[Path, dict[str, str]]:
     return gym, aside
 
 
-def _set_aside(gym: Path) -> str | None:
+def _set_aside(gym: Path, scrub: Scrub) -> str | None:
     """Why the agent set *gym* aside, or None if it did not. A link is no such file."""
     try:
         with open_directory(gym) as folder, open_regular_file(SET_ASIDE, folder) as file:
             line = file.readline().decode('utf-8', errors='replace')
     except (OSError, ValueError):
         return None
-    return printable(line.strip()) or 'no reason given'
+    return shown(line.strip(), scrub) or 'no reason given'

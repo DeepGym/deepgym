@@ -10,6 +10,7 @@ from pydantic import computed_field
 from deepgym.exceptions import DeepGymError, is_infrastructure_failure
 from deepgym.glossary import no_verdict_reason
 from deepgym.models import AMBIGUOUS_FAULT_ERRORS, SCORE_TOLERANCE, RunResult
+from deepgym.redaction import Scrub
 from deepgym.sandbox import error_result
 
 _SIGNALS = range(1, 65)
@@ -201,6 +202,12 @@ def printable(text: str) -> str:
     """*text* that a gym or its agent wrote, line by line as it is, but without the characters
     that would move a terminal's cursor."""
     return ''.join(c for c in text if c == '\n' or c.isprintable())
+
+
+def shown(text: str, scrub: Scrub) -> str:
+    """*text* that an agent wrote as a person may see it: :func:`printable`, and redacted by *scrub*
+    both before and after that."""
+    return scrub([printable(scrub([text])[0])])[0]
 
 
 def quoted(said: str) -> str:

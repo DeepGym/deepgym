@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from deepgym.qa.evidence import printable, quoted
+from deepgym.qa.evidence import quoted, shown
 from deepgym.redaction import Scrub
 
 _HEADING = re.compile(r'^#+ *check before you approve\b.*$', re.I | re.M)
@@ -24,5 +24,5 @@ def open_points(note: Path, scrub: Scrub, last_words: str) -> str:
         return f'The agent left no list of what to check before you approve the gym.{notes}{said}'
     return (
         f'Check this before you approve the gym. The agent wrote it in {note}:\n\n'
-        f'{quoted(printable(scrub([points])[0]))}'
+        f'{quoted(shown(points, scrub))}'
     )

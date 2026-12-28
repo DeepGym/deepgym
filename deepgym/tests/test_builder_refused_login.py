@@ -81,6 +81,6 @@ def test_a_reason_that_repeats_the_key_is_shown_without_it(
 ) -> None:
     _install('claude', tmp_path, '', tmp_path, monkeypatch)
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'my-own-key')
-    refused = {'type': 'result', 'is_error': True, 'result': 'Not a key: my-own-key'}
+    refused = {'type': 'result', 'is_error': True, 'result': 'It came with my-own\u200b-key'}
 
-    assert 'It said: Not a key: [REDACTED].' in _error('claude', refused, tmp_path, monkeypatch)
+    assert 'It said: It came with [REDACTED].' in _error('claude', refused, tmp_path, monkeypatch)

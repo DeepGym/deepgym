@@ -205,6 +205,7 @@ def test_its_last_words_are_shown_whole_also_if_no_answer_waits(
         '**Check this first:** the fix breaks the task.',
         '',
         *map(str, range(200)),
+        'It ran with my-own\u200b-key.',
         'The end.\x1b[2J\rApproved.',  # No such character reaches the terminal.
     ]
     program = claude.program
@@ -214,7 +215,7 @@ def test_its_last_words_are_shown_whole_also_if_no_answer_waits(
     code, said = qa(gym, capsys, '--second-ai', 'claude')
 
     quoted = '\n'.join(f'> {line}'.rstrip() for line in words)
-    quoted = quoted.replace('\x1b[2J\r', '[2J')
+    quoted = quoted.replace('\x1b[2J\r', '[2J').replace('my-own\u200b-key', '[REDACTED]')
     assert code == 0 and f'\n\n{quoted}\n' in said
     assert said.partition(quoted)[2].strip() == ''  # Nothing on the screen comes behind them.
     _cli('qa', str(gym), '--reruns', '0', '--second-ai', 'claude', '--json')
@@ -225,12 +226,13 @@ def test_its_last_words_are_shown_whole_also_if_no_answer_waits(
 def test_one_that_was_stopped_in_the_middle_says_so(
     gym: Path, claude: StandIn, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    claude.does(answers={'right_1.diff': ANSWERS['right_1.diff']}, error='Your credit is used up.')
+    error = 'Your credit is used up: my-own\0-key.'
+    claude.does(answers={'right_1.diff': ANSWERS['right_1.diff']}, error=error)
 
     code, said = qa(gym, capsys, '--second-ai', 'claude')
 
     early = 'The second AI ended early, so some of its answers can be missing. '
-    assert code == 0 and f'{early}Your credit is used up.\n' in said
+    assert code == 0 and f'{early}Your credit is used up: [REDACTED].\n' in said
     assert 'Read first what the second AI says of' not in said
     assert '1 meant as right, with full marks: claude/right_1.diff' in said
 

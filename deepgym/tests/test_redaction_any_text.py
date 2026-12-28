@@ -12,8 +12,10 @@ import pytest
 from deepgym import DeepGym, redaction
 from deepgym.json_redaction import redact_run
 from deepgym.models import Action
+from deepgym.qa.evidence import shown
 from deepgym.redaction import MARK, redact_text, redactor
 from deepgym.traces import AgentMeta, load_trace
+from tests.agents.test_trace_redaction import KEY
 from tests.linear_time import assert_linear_time
 from tests.trace_samples import ENV
 
@@ -104,6 +106,23 @@ PIECES = [
         ' value: ',
     ),
 ]
+
+
+@pytest.mark.parametrize('sign', ['\u200b', '\0', '\x1b', '\t', '\r'])
+@pytest.mark.parametrize('at', ['before it', 'in it', 'behind it'])
+@pytest.mark.parametrize(
+    ('key', 'known'), [('plainProviderKey', True), (KEY, False)], ids=['known', 'by its form']
+)
+def test_a_key_is_hidden_in_what_an_agent_wrote(key: str, known: bool, at: str, sign: str) -> None:
+    written = {
+        'before it': f'a{sign}{key} b',
+        'in it': f'a {key[:9]}{sign}{key[9:]} b',
+        'behind it': f'a {key}{sign}b',
+    }
+
+    said = shown(written[at], redactor({key} if known else ()))
+
+    assert key not in said and said.startswith('a') and said.endswith('b')
 
 
 def test_no_text_makes_it_raise() -> None:

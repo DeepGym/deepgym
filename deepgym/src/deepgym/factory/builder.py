@@ -176,7 +176,7 @@ def build(
         if image:
             name_image(envs, image)
         try:
-            gym, aside = only_gym(envs)
+            gym, aside = only_gym(envs, new.scrub)
         except SeveralGymsError as exc:
             chosen = qa_command(f'{envs}/NAME', mode)
             raise AgentStoppedError(str(exc), f'Next: choose one of them and run {chosen}') from exc

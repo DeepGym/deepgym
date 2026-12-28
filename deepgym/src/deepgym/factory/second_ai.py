@@ -44,7 +44,7 @@ from deepgym.json_redaction import redact_json
 from deepgym.judge import deepgym_packages
 from deepgym.models import Environment
 from deepgym.qa.answer_files import WORDS
-from deepgym.qa.evidence import printable, quoted
+from deepgym.qa.evidence import printable, quoted, shown
 from deepgym.registry import support_file_paths
 from deepgym.solution_runtime import apply_patch
 
@@ -237,8 +237,8 @@ def _run(session: BlindSession, record: Path, say: Callable[[str], None]) -> tup
     events = redact_json(session_events(result.stdout), scrub)
     write_atomically(record, ''.join(f'{json.dumps(event)}\n' for event in events))
     ended = f'It exited with code {result.returncode}.' if result.returncode else ''
-    error = printable(own_error(events)) or ended
-    if last := '' if error else _last_words(events):
+    error = shown(own_error(events), scrub) or ended
+    if last := '' if error else shown(_last_words(events), scrub):
         record.with_name(SAID).write_text(f'{last}\n', encoding='utf-8')
     return _model(events), error
 
@@ -251,7 +251,7 @@ def _model(events: Sequence[Mapping[str, JsonValue]]) -> str:
 
 def _last_words(events: Sequence[Mapping[str, JsonValue]]) -> str:
     last = [event.get('result') for event in events if event.get('type') == 'result']
-    return printable(str(last[-1] or '').expandtabs(4)) if last else ''
+    return str(last[-1] or '').expandtabs(4) if last else ''
 
 
 def _take(answers: Path, out: Path) -> list[str]:

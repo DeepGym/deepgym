@@ -93,7 +93,8 @@ if config['kind'] != 'empty':
         assert checked.returncode == 1 and 'use deepgym qa envs/NAME' in checked.stderr
     if config['kind'] == 'set_aside':  # A first try the agent gave up. It may not delete it.
         Path('envs/first_try').mkdir()
-        Path('envs/first_try/SET_ASIDE.md').write_text('Its cases need a network.\\n')
+        why = 'It has not-a-real-\\x00ANTHROPIC_API_KEY.\\n'
+        Path('envs/first_try/SET_ASIDE.md').write_text(why)
     if config['kind'] == 'two_gyms':
         Path('envs/first_try').mkdir()
     if config['kind'] in ('survivor', 'escaped'):  # Left running after the CLI exits.
@@ -331,7 +332,7 @@ def test_build(
     assert report['status'] == {0: 'pass', 1: 'fail', 2: 'inconclusive'}[code], out
     checks = {c['name']: c for c in report['checks']}
     assert checks['reference_passes']['passed'] and checks['empty_fails']['passed']
-    assert ('Set aside: first_try: Its cases need a network.' in out) == (kind == 'set_aside')
+    assert ('Set aside: first_try: It has [REDACTED].\n' in out) == (kind == 'set_aside')
     if kind == 'good':
         assert checks['controls']['passed'] and '1 must_zero' in checks['controls']['details']
     if kind == 'bad':

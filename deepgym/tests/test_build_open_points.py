@@ -21,7 +21,7 @@ From commit 3a5f086. The person has to check before you approve it.
 ## Check before you approve
 
 - An empty amount: the task leaves it open, so 0 and None both pass.\x1b[2J
-- I wrote the request myself, with made-up.
+- I wrote the request myself, with made\u200b-up.
 """
 _SHOWN = (
     '> - An empty amount: the task leaves it open, so 0 and None both pass.[2J\n'

@@ -21,7 +21,7 @@ from deepgym.console import record_episode
 from deepgym.factory.build_store import BuildLog, session_events
 from deepgym.json_redaction import redact_json
 from deepgym.models import Action, MultiTurnEnvironment, Observation
-from deepgym.qa.evidence import printable
+from deepgym.qa.evidence import printable, shown
 from deepgym.redaction import Scrub
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, Trace, TraceStep
 from deepgym.traces.checkout import deepgym_checkout
@@ -46,7 +46,7 @@ class Session:
         self._log = log
         self._scrub = scrub
         self.last_words = ''
-        """The agent's last message, redacted and :func:`printable`, once :meth:`store` has it:
+        """The agent's last message, as :func:`shown` makes it, once :meth:`store` has it:
         '' before, and if it wrote none."""
         self.error = ''
         """Why the CLI says that the session failed, made like :attr:`last_words`."""
@@ -104,8 +104,8 @@ class Session:
         try:
             events = redact_json(session_events(result.stdout), self._scrub)
             said = [turn.text for turn in cli_turns(events) if turn.kind in ('said', 'reply')]
-            self.last_words = printable(''.join(said[-1:]))
-            self.error = printable(own_error(events))
+            self.last_words = shown(''.join(said[-1:]), self._scrub)
+            self.error = shown(own_error(events), self._scrub)
             self._log.session(events)
             trace = self._trace(env, initial, result, events, started)
             record_episode(trace)

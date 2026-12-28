@@ -2873,13 +2873,27 @@ def load_files(files: dict[str, str], entry: str) -> _RemoteModule:
 # ---------------------------------------------------------------------------
 
 
+def _module_name(path: str) -> str:
+    """The name by which Python finds the file at *path*, whose folder is the first it looks in.
+
+    A process that a solution starts anew finds it by that too, as ``joblib`` needs. A file that
+    Python doesn't find so, or whose name a module has already, gets one that nothing else has.
+    """
+    name = os.path.basename(path).partition('.')[0]
+    if name != '__init__' and name not in sys.modules:
+        found = importlib.util.find_spec(name)
+        if found is not None and found.origin == os.path.abspath(path):
+            return name
+    return 'loaded_solution'
+
+
 def _serve(solution_path: str, root: str | None = None) -> None:
     """Load the solution and answer calls over the original stdin/stdout pipes.
 
     With *root* (files from :func:`load_files`), the entry is imported the normal way
     with *root* on the path, so its packages run their ``__init__``, it sits in
     ``sys.modules`` under its dotted name and import cycles resolve; otherwise it is
-    module ``solution`` with its own directory on the path.
+    imported by its own name (see :func:`_module_name`), with its own directory on the path.
 
     It exits when the judge closes the pipe, even if the solution left threads
     running, and within half a second of the judge dying mid-call (its parent
@@ -2928,8 +2942,11 @@ def _serve(solution_path: str, root: str | None = None) -> None:
                     patch_targets = set(message.get('patch_targets', ()))
                 if root is None:
                     sys.path.insert(0, os.path.dirname(os.path.abspath(solution_path)))
-                    spec = importlib.util.spec_from_file_location('solution', solution_path)
+                    # Entered as by an import, since dataclasses, pickle and others look for it.
+                    name = _module_name(solution_path)
+                    spec = importlib.util.spec_from_file_location(name, solution_path)
                     module = importlib.util.module_from_spec(spec)
+                    sys.modules[name] = module
                     spec.loader.exec_module(module)
                 else:
                     # A top-level file named like a module this process already loaded

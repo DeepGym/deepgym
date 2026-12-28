@@ -204,6 +204,7 @@ def main():
     try:
         spec = importlib.util.spec_from_file_location("solution", solution_file)
         mod = importlib.util.module_from_spec(spec)
+        sys.modules["solution"] = mod  # as by an import: dataclasses, pickle and others look there
         spec.loader.exec_module(mod)
     except Exception as e:
         return report("fail", f"Import error: {type(e).__name__}: {e}")

@@ -469,6 +469,27 @@ def test_a_namedtuple_answer_still_passes(dg: DeepGym) -> None:
     assert (result.score, result.output) == (1.0, '6/6 tests passed')
 
 
+def test_an_answer_finds_its_own_module(env: Environment, dg: DeepGym) -> None:
+    """dataclasses and pickle look for it, as after an import."""
+    answer = """
+from __future__ import annotations
+
+import pickle
+from dataclasses import dataclass
+
+
+@dataclass
+class Square:
+    side: int
+
+
+def task_func(x):
+    return pickle.loads(pickle.dumps(Square(x))).side ** 2
+"""
+    result = dg.run(env, answer)
+    assert result.score == 1.0, result.output
+
+
 def test_a_redefined_test_method_counts_once() -> None:
     """Python keeps only the last definition of a name (BigCodeBench/804 has 8 for 5 tests)."""
     tests = (

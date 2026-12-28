@@ -55,9 +55,9 @@ export const qaReport = (gate: BuildGate, gym: string | null | undefined): QARep
 
 /**
  * Why a gate whose three rows (reference, empty and shortcut answer) all passed is still undecided,
- * in the gate's own words: the builder wants evidence or a review that no row stands for. A build
- * that exits 3 is one: nothing independent of the agent's controls covered the data file the gym
- * delivers. Empty when the gate decided, and when a row did not pass: the card says that at the row.
+ * in the gate's own words: the builder wants evidence or a review that no row stands for, such as
+ * where nothing independent of the agent's controls covered the data file the gym delivers. Empty
+ * when the gate decided, and when a row did not pass: the card says that at the row.
  */
 export function reviewNotes(gate: BuildGate | null | undefined): string[] {
   if (gate?.status !== 'inconclusive') return [];

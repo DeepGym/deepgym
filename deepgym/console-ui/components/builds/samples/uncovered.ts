@@ -86,7 +86,7 @@ const BOOKS_SESSION: RawEvent[] = [
 ];
 
 /**
- * Gate inconclusive (exit 3): every check that ran passed, and nothing independent of the agent's
+ * Gate inconclusive (exit 2): every check that ran passed, and nothing independent of the agent's
  * own controls covers the data file the gym delivers, so a person has to review the verifier.
  */
 export const UNCOVERED: BuildDetail = {
@@ -101,7 +101,7 @@ export const UNCOVERED: BuildDetail = {
   command: 'deepgym build /home/demo/books/exports/2026-q3 --agent claude --headless --mode docker',
   workspace: BOOKS,
   ...delivered(`${BOOKS}-gym-hmxwxhov/envs/account_totals`),
-  exit_code: 3,
+  exit_code: 2,
   error: null,
   session: { trace_id: 'c1e4a7f03b6d49e2a5f8c0d3b6e9a214', events: BOOKS_SESSION },
   files: listed(ACCOUNT_FILES),

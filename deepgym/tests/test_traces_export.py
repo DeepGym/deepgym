@@ -775,7 +775,7 @@ class TestCli:
             self._run(monkeypatch, '--format', 'jsonl', '--out', str(out), '--db', str(db),
                       '--traces', str(tmp_path / 'other.jsonl'))  # fmt: skip
 
-        assert exit_info.value.code == 1
+        assert exit_info.value.code == 2
         assert 'trace0001' in capsys.readouterr().err
         assert not out.exists()
 
@@ -813,7 +813,7 @@ class TestCli:
             self._run(monkeypatch, '--format', 'jsonl', '--out', str(tmp_path / 'o.jsonl'),
                       '--db', str(tmp_path / 'nope.db'))  # fmt: skip
 
-        assert exit_info.value.code == 1
+        assert exit_info.value.code == 2
         assert 'not found' in capsys.readouterr().err
 
     def test_refuses_to_overwrite_an_input(

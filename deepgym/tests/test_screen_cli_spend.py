@@ -243,7 +243,7 @@ def test_screen_refuses_a_setting_it_cannot_honour_before_any_attempt(
     with pytest.raises(SystemExit) as stopped:
         screen(monkeypatch, 'coin_change', *arguments)
 
-    assert stopped.value.code == 1
+    assert stopped.value.code == 2
     assert f'Error: {problem}' in capsys.readouterr().err
     assert requests == [] and not Path('screen.jsonl').exists()
 

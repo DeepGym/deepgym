@@ -109,7 +109,7 @@ def test_a_second_export_adds_to_the_manifest_and_a_foreign_one_stops_it(
     exported, failed = export_set(['coin_change', 'two_sum'], out)
 
     assert [task.folder for task in exported] == ['coin_change']
-    assert 'already exists' in failed['two_sum']
+    assert 'already exists' in str(failed['two_sum'])
     assert [task['folder'] for task in _listed(out)] == ['coin_change', 'two_sum']
     (out / MANIFEST_FILE).write_text(foreign, encoding='utf-8')
     with pytest.raises(ValueError, match='was not written by deepgym harbor export'):
@@ -174,6 +174,6 @@ def test_a_gym_that_cannot_be_read_is_named_and_the_next_one_still_exports(
     finally:
         (bad / APPROVAL_FILE).chmod(0o644)
 
-    assert list(failed) == [str(bad)] and 'Permission denied' in failed[str(bad)]
+    assert list(failed) == [str(bad)] and 'Permission denied' in str(failed[str(bad)])
     assert [task.folder for task in exported] == ['good']
     assert [task['folder'] for task in _listed(tmp_path / 'out')] == ['good']

@@ -13,6 +13,7 @@ import pytest
 
 from deepgym.cli import main
 from deepgym.console.episode_store import read_held_traces
+from deepgym.exceptions import SandboxDiedError
 from deepgym.factory.build_store import load_builds, read_events
 from deepgym.factory.builder_process import run_cli
 from deepgym.registry import load_environment_dir
@@ -25,6 +26,7 @@ pytestmark = pytest.mark.usefixtures('bare_host')
 _SOURCE = 'https://github.com/DeepGym/deepgym/commit/3a5f086e950453e56389d8c5f673b007f7900e96'
 _NO_SDK = "No module named 'modal'"
 _DISK_FULL = 'No space left on device'
+_OUT_OF_MEMORY = 'the verifier ran the sandbox out of memory'
 _CASES = [[10, 3, 1, 0.3], [10, 3, 2, 1 - 21 / 45]]
 _REFERENCE = """from math import comb
 def pass_at_k(n, c, k):
@@ -90,7 +92,7 @@ if config['kind'] != 'empty':
         # Only the builder can grade: its sandbox keeps the agent from running the gym itself.
         checked = subprocess.run(['deepgym', 'check', 'envs/pass_at_k'], capture_output=True,
                                  text=True)
-        assert checked.returncode == 1 and 'use deepgym qa envs/NAME' in checked.stderr
+        assert checked.returncode == 2 and 'use deepgym qa envs/NAME' in checked.stderr
     if config['kind'] == 'set_aside':  # A first try the agent gave up. It may not delete it.
         Path('envs/first_try').mkdir()
         why = 'It has not-a-real-\\x00ANTHROPIC_API_KEY.\\n'
@@ -189,13 +191,13 @@ def _install(
         ('codex', True, 'good', 0),
         ('claude', False, 'good', 0),  # The interactive CLI asks the builder for QA too.
         ('claude', True, 'set_aside', 0),
-        ('claude', False, 'two_gyms', 1),
+        ('claude', False, 'two_gyms', 2),
         ('claude', True, 'bad', 1),
-        ('claude', False, 'crash', 1),
-        ('codex', True, 'empty', 1),
+        ('claude', False, 'crash', 2),
+        ('codex', True, 'empty', 2),
         ('claude', True, 'missing_shortcut', 2),
         ('claude', False, 'missing_source', 2),
-        ('codex', True, 'crash', 1),
+        ('codex', True, 'crash', 2),
     ],
 )
 def test_build(
@@ -431,16 +433,26 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
             2,
         ),
         (
+            {'builder.gate_build': Mock(side_effect=SandboxDiedError(_OUT_OF_MEMORY))},
+            _OUT_OF_MEMORY,
+            'gate_failed',
+            1,
+        ),
+        (
             {
                 'builder.gate_build': Mock(return_value=a_report('pass')),
                 'builder_steps.write_report': Mock(side_effect=OSError(_DISK_FULL)),
             },
             _DISK_FULL,
             'gate_passed',
-            1,
+            2,
         ),
     ],
-    ids=['a QA backend that cannot start', 'the gate passed but its report cannot be saved'],
+    ids=[
+        'a QA backend that cannot start',
+        'a sandbox that the gym stopped',
+        'the gate passed but its report cannot be saved',
+    ],
 )
 def test_an_error_after_the_agent_left_its_gym_keeps_what_the_gate_said(
     patches: dict[str, Mock],

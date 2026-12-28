@@ -91,7 +91,7 @@ def test_run_again_starts_the_same_build_headless_in_its_own_process(
         'codex',
         True,
     )
-    assert (ended['status'], ended['exit_code']) == ('agent_crashed', 1)
+    assert (ended['status'], ended['exit_code']) == ('agent_crashed', 2)
     assert ended['error'] == 'codex exited with code 17. QA did not run.'
     assert ended['session']['events'] == [{'type': 'message', 'text': 'Reading the source'}]
     assert ended['session']['trace_id'] is not None

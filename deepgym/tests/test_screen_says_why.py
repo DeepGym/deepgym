@@ -84,7 +84,7 @@ MINE = load_environment('fizzbuzz')
 """
     Path('gyms.py').write_text(file, encoding='utf-8')
 
-    assert screen('gyms.py:MINE') == 1
+    assert screen('gyms.py:MINE') == 2
 
     assert capsys.readouterr().err == 'Error: it starts\n'  # and no warning
 
@@ -193,8 +193,8 @@ def test_the_host_relay_needs_the_login_of_the_hosts_cli(
 def test_the_check_before_the_start_knows_of_the_host_relay(
     no_sdk: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # Without the relay, the missing SDK ends the screen here, with exit code 2.
-    assert screen('fizzbuzz', '--agent', 'claude-code', '--host-relay') == 1
+    # Without the relay, the missing SDK ends the screen here, and no warning is needed.
+    assert screen('fizzbuzz', '--agent', 'claude-code', '--host-relay') == 2
 
     told, _ = capsys.readouterr().err.splitlines()  # the second line is about the gym
     assert told.startswith('Warning: --agent claude-code may fail to call some-model: ')

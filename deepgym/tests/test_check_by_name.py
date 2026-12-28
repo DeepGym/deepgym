@@ -35,9 +35,9 @@ def test_a_folder_here_is_checked_before_an_environment_of_its_name(
     """As it was before a name could be given: no script gets another gym than its own."""
     (tmp_path / 'fizzbuzz').mkdir()
     monkeypatch.chdir(tmp_path)
-    assert _cli('check', 'fizzbuzz') == 1
-    out = capsys.readouterr().out
-    assert 'task.md is missing' in out and 'Using the folder' not in out
+    assert _cli('check', 'fizzbuzz') == 2
+    out, err = capsys.readouterr()
+    assert out == '' and err.startswith(f'Error: {tmp_path}/fizzbuzz is no gym: ')
 
 
 @pytest.mark.parametrize(
@@ -52,6 +52,6 @@ def test_a_folder_here_is_checked_before_an_environment_of_its_name(
 def test_a_name_without_a_folder_to_check_is_an_error(
     name: str, said: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _cli('check', name) == 1
+    assert _cli('check', name) == 2
     out, err = capsys.readouterr()
     assert out == '' and err.startswith(f'Error: {said}')

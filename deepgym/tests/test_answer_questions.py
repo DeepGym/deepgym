@@ -169,7 +169,7 @@ def test_words_that_cannot_be_read_are_named(
 ) -> None:
     mine = _folder(tmp_path / 'mine', ['two'], two=patch('2'))
 
-    assert _cli('qa', str(gym), '--answers', str(mine)) == 1
+    assert _cli('qa', str(gym), '--answers', str(mine)) == 2
 
     said = capsys.readouterr().err
     assert 'mine/answers.json does not hold what is wrong with each answer: ' in said

@@ -137,15 +137,15 @@ def test_a_registry_that_does_not_answer_leaves_only_its_gym_undecided(
     assert [row.split()[0] for row in rows] == ['?', 'FAIL', 'ok']
 
 
-def test_a_gym_whose_folder_is_gone_fails_alone(
+def test_a_gym_whose_folder_is_gone_is_undecided_alone(
     forsale: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     shutil.rmtree(forsale / _GYMS[1])
 
-    assert _cli('check', 'forsale') == 1
+    assert _cli('check', 'forsale') == 2
 
     rows = capsys.readouterr().out.splitlines()[:3]
-    assert [row.split()[0] for row in rows] == ['ok', 'FAIL', 'ok']
+    assert [row.split()[0] for row in rows] == ['ok', '?', 'ok']
     assert f"Environment '{_GYMS[1]}' not found" in rows[1]
 
 

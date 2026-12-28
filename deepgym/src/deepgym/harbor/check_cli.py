@@ -24,7 +24,8 @@ def run(folder: Path, logs: Path | None) -> QAStatus:
         logs: The folder for the logs; None for ``~/.deepgym/checks/<task>``.
 
     Returns:
-        The checks' combined result, or 'fail' when something could not be deleted.
+        The checks' combined result, or 'inconclusive' for a pass when something could not be
+        deleted.
     """
     env = HarborEnvironment.from_dir(folder.resolve())
     log_dir = logs or Path.home() / '.deepgym' / 'checks' / env.name
@@ -39,7 +40,7 @@ def run(folder: Path, logs: Path | None) -> QAStatus:
         unpassed['reference_passes'] += f'\n  {SERVICES_OUT_OF_REACH}'
     print(_line(env.name, status, checks), *unpassed.values(), f'Logs: {log_dir}', sep='\n')
     print(*cleanup.lines(), sep='\n')
-    return 'fail' if cleanup.not_deleted else status
+    return 'inconclusive' if cleanup.not_deleted and status == 'pass' else status
 
 
 def _line(task: str, status: QAStatus, checks: list[QACheck]) -> str:

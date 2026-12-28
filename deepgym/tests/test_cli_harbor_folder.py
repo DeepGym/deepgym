@@ -34,13 +34,13 @@ BY_NAME = (
 
 
 @pytest.mark.parametrize(
-    ('command', 'exit_code', 'more'),
+    ('command', 'more'),
     [
-        ('check tasks', 1, BY_NAME),
-        ('check tasks --mode local', 1, BY_NAME),
-        ('qa tasks --mode local', 1, BY_NAME),
-        ('run tasks --solution solve.sh --mode local', 2, BY_NAME),
-        ('harbor grade tasks --patch solve.sh', 1, ''),
+        ('check tasks', BY_NAME),
+        ('check tasks --mode local', BY_NAME),
+        ('qa tasks --mode local', BY_NAME),
+        ('run tasks --solution solve.sh --mode local', BY_NAME),
+        ('harbor grade tasks --patch solve.sh', ''),
     ],
 )
 def test_a_folder_of_harbor_tasks_says_how_to_use_them(
@@ -48,7 +48,6 @@ def test_a_folder_of_harbor_tasks_says_how_to_use_them(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     command: str,
-    exit_code: int,
     more: str,
 ) -> None:
     _tasks(tmp_path / 'tasks', 'shop', 'cart')
@@ -58,7 +57,7 @@ def test_a_folder_of_harbor_tasks_says_how_to_use_them(
 
     code, said = _said(monkeypatch, capsys, *command.split())
 
-    assert code == exit_code
+    assert code == 2
     line = next(line for line in said.splitlines() if 'It holds' in line)
     assert line.endswith(f'It holds 2 Harbor tasks: name one, such as tasks/cart{more}')
 
@@ -71,12 +70,13 @@ def test_a_command_to_copy_works_for_a_name_with_a_blank(tmp_path: Path) -> None
     assert f"deepgym harbor import '{folder}' --register NAME, " in harbor_tasks_in(folder)
 
 
-def test_any_other_folder_is_checked_as_a_gym_that_is_not_finished(
+def test_a_folder_with_a_part_of_a_gym_is_checked_as_one_that_is_not_finished(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / 'empty').mkdir()
+    (tmp_path / 'begun').mkdir()
+    (tmp_path / 'begun/metadata.json').write_text('{"name": "begun"}')
     monkeypatch.chdir(tmp_path)
 
-    code, said = _said(monkeypatch, capsys, 'check', 'empty', '--mode', 'local')
+    code, said = _said(monkeypatch, capsys, 'check', 'begun', '--mode', 'local')
 
     assert code == 1 and 'task.md is missing or empty' in said and 'Harbor' not in said

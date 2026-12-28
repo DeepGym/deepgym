@@ -46,7 +46,7 @@ test('each build is a row: gym and id, status in words, source, agent, when it s
     [PASSED, 'invoice_total', 'gate passed', 'Claude Code', '27 min. ago', '6m 32s'],
     [FAILED, 'invoice_total', 'gate failed', 'Claude Code', '1 hr. ago', '11m 47s'],
     [INCONCLUSIVE, 'invoice_total', 'gate inconclusive', 'Codex', '2 hr. ago', '7m 32s'],
-    // The build that exits 3 is the same status in the list: the reason is on its page.
+    // The build that needs a review is the same status in the list: the reason is on its page.
     [UNCOVERED, 'account_totals', 'gate inconclusive', 'Claude Code', '2 hr. ago', '4m 28s'],
     [CRASHED, 'No gym to check', 'agent crashed', 'Codex', '2 hr. ago', '19.0s'],
     [INTERRUPTED, 'No gym to check', 'interrupted', 'Claude Code', '3 hr. ago', '1m 24s'],

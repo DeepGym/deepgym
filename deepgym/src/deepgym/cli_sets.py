@@ -12,7 +12,7 @@ from deepgym.harbor import check_cli
 from deepgym.qa.evidence import first_line
 from deepgym.qa.outage import QAClient
 from deepgym.qa.report import QACheck, QAStatus, format_check, overall
-from deepgym.registry import environment_dir, load_environment_dir
+from deepgym.registry import UnknownEnvironmentError, environment_dir, load_environment_dir
 
 _NAMED = 20
 """How many environments of a set an error names. An imported benchmark can have 1,140."""
@@ -69,7 +69,8 @@ def _row(name: str, dg: QAClient, logs: Path | None) -> QACheck:
             return QACheck(name=name, status=status, details='in full above')
         checks, warnings = check_env(folder, dg), lint_env(folder)
     except (ValueError, OSError) as exc:  # its folder is gone, or its Harbor task does not load
-        return QACheck(name=name, status='fail', details=first_line(str(exc)))
+        status = 'inconclusive' if isinstance(exc, UnknownEnvironmentError) else 'fail'
+        return QACheck(name=name, status=status, details=first_line(str(exc)))
     status = overall(check.status for check in checks)
     if status in ('fail', 'inconclusive'):
         shown, *more = [check for check in checks if check.status == status]

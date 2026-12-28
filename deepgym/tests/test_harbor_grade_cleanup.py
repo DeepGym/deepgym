@@ -66,7 +66,7 @@ def test_the_command_prints_the_tests_logs_a_row_per_patch_and_the_ids_it_delete
 
     e2b.act = act
 
-    # Exit 1: not every patch was graded.
+    # Exit 1: one patch did not apply. It would be 2 for the lost connection alone.
     assert grade_command(monkeypatch, tmp_path, FIX, STALE, OTHER) == 1
 
     lines = capsys.readouterr().out.splitlines()
@@ -122,7 +122,7 @@ def test_a_build_that_fails_or_is_interrupted_is_deleted(
 
     monkeypatch.setattr(Template, 'build', classmethod(lambda cls, *a, **k: build(*a, **k)))
 
-    assert grade_command(monkeypatch, tmp_path, FIX) == (130 if stop == 'Ctrl-C' else 1)
+    assert grade_command(monkeypatch, tmp_path, FIX) == (130 if stop == 'Ctrl-C' else 2)
 
     assert e2b.deleted_templates == started and len(started) == 1 and not e2b.boxes
     assert f'Deleted templates: {started[0]}' in capsys.readouterr().err
@@ -131,7 +131,7 @@ def test_a_build_that_fails_or_is_interrupted_is_deleted(
 def test_no_concurrency_is_refused_before_anything_starts(
     e2b: E2B, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert grade_command(monkeypatch, tmp_path, FIX, options='--concurrency 0') == 1
+    assert grade_command(monkeypatch, tmp_path, FIX, options='--concurrency 0') == 2
 
     assert 'Error: --concurrency must be >= 1' in capsys.readouterr().err
     assert not Template.builds and not e2b.deleted_templates and not e2b.boxes
@@ -198,7 +198,7 @@ def test_what_could_not_be_deleted_is_named_and_fails_the_command(
     monkeypatch.setattr(sys.modules['e2b'].Sandbox, 'delete_snapshot', refuse)
     e2b.act = lambda box, diff: setattr(box, 'delete_result', False)
 
-    assert grade_command(monkeypatch, tmp_path, FIX, options='--json') == 1
+    assert grade_command(monkeypatch, tmp_path, FIX, options='--json') == 2
 
     printed = json.loads(capsys.readouterr().out)
     (agent,) = e2b.agents()

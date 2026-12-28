@@ -95,8 +95,8 @@ def test_a_folder_that_does_not_load_is_refused_and_nothing_is_registered(
     with pytest.raises(SystemExit) as exit_info:
         _register(monkeypatch, _gym(tmp_path / 'ledger'), broken)
 
-    assert exit_info.value.code == 1
-    assert capsys.readouterr().err == f'Error: task.md not found in {broken}\n'
+    assert exit_info.value.code == 2
+    assert capsys.readouterr().err.startswith(f'Error: {broken} is no gym: it has no task.md, ')
     assert _ids() == []
 
 
@@ -224,7 +224,7 @@ def test_a_set_whose_registry_does_not_read_is_named_and_left_as_it_is(
     with pytest.raises(SystemExit) as exit_info:
         _register(monkeypatch, *args)
 
-    assert exit_info.value.code == 1
+    assert exit_info.value.code == 2
     assert capsys.readouterr().err.startswith(f'Error: The registry {file} ')
     assert [link.name for link in file.parent.iterdir() if link.is_symlink()] == ['first']
     assert file.read_text() == written

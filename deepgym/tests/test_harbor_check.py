@@ -202,20 +202,28 @@ def test_ctrl_c_deletes_what_the_check_started_and_names_it(
     assert f'Deleted templates: {template}' in err and not Template.builds
 
 
-def test_a_check_that_could_not_delete_what_it_started_fails(
-    e2b: E2B, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(('reference', 'code'), [('1', 2), ('0', 1)])
+def test_a_check_that_could_not_delete_what_it_started_is_no_pass(
+    e2b: E2B,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reference: str,
+    code: int,
 ) -> None:
+    """But if the task fails, that counts for more."""
+
     def refuse(name: str) -> None:
         raise sys.modules['e2b'].SandboxException('E2B is down')
 
     monkeypatch.setattr(sys.modules['e2b'].Sandbox, 'delete_snapshot', refuse)
-    _rewards(e2b, reference='1', empty='0')
+    _rewards(e2b, reference=reference, empty='0')
 
-    assert check_command(monkeypatch, tmp_path) == 1
+    assert check_command(monkeypatch, tmp_path) == code
 
     out = capsys.readouterr().out.splitlines()
     (template,) = Template.builds
-    assert out[0] == 'task: PASS  reference 1.00, empty 0.00'
+    assert out[0].endswith(f'  reference {reference}.00, empty 0.00')
     assert out[-1] == f'Not deleted (delete them in E2B): {template}'
 
 

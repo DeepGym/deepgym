@@ -104,7 +104,7 @@ def test_none_is_started_where_it_is_of_no_use(
 ) -> None:
     function = scaffold('cents', 'function', tmp_path)
     code, said = qa(function, capsys, '--second-ai', 'claude')
-    assert code == 1 and 'cents takes no patches, and a second AI writes nothing else yet' in said
+    assert code == 2 and 'cents takes no patches, and a second AI writes nothing else yet' in said
 
     (gym / 'verifier.py').write_text('return 0.0\n')
     code, said = qa(gym, capsys, '--second-ai', 'claude')
@@ -149,6 +149,6 @@ def test_a_fix_of_files_that_are_not_under_repo_is_refused(
 
     code, said = qa(gym, capsys, '--second-ai', 'claude')
 
-    assert code == 1
+    assert code == 2
     assert 'gets the files under repo/ and no other, and the fix of halves needs more' in said
     assert not claude.ran()

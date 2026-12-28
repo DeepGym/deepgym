@@ -8,17 +8,18 @@
 import type { JsonValue, QACheck, QAStatus } from '@/lib/types';
 
 /**
- * How `deepgym build` ended, or that it has not, in the order the list's filter offers them:
+ * How `deepgym build` ended, or that it has not, in the order the list's filter offers them. The
+ * codes are those of 0.8.24: a build of an earlier one can have another, which the page shows.
  * running: the agent is still writing, or the gate is still checking.
  * gate_passed, gate_failed: the gate judged the gym (the command exits 0 or 1). An error in
  * reading, copying or checking the gym the agent left is gate_failed too, with no gate report.
  * gate_inconclusive: the gate ran but could not decide, so it is neither a pass nor a failure
- * (exit 2, or 3 when nothing independent covered what the gym delivers).
+ * (exit 2).
  * gate_not_run: the QA runner failed before the gate reported, such as a QA backend that could
- * not start (exit 1). `error` says why, and there is no verdict.
+ * not start (exit 2). `error` says why, and there is no verdict.
  * agent_crashed: the agent's CLI failed, or the build did before it started one, so the gate did
- * not run (exit 1).
- * agent_stopped: the session ended without an error and left no gym to check, or several (exit 1).
+ * not run (exit 2).
+ * agent_stopped: the session ended without an error and left no gym to check, or several (exit 2).
  * `error` holds the agent's reason.
  * interrupted: the build was stopped (Ctrl-C, exit 130), or its record still said running after
  * its process was gone. There is no gate report.

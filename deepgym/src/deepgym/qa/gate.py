@@ -39,7 +39,12 @@ from deepgym.qa.protocol import answer_protocol_check, protocol_check
 from deepgym.qa.reach import wrong_place
 from deepgym.qa.report import DIFFICULTY_CHECK, SKIPPED, QACheck, QAReport
 from deepgym.qa.single_turn import single_turn_checks_with_results
-from deepgym.registry import environment_dir, load_environment, load_environment_dir
+from deepgym.registry import (
+    UnknownEnvironmentError,
+    environment_dir,
+    load_environment,
+    load_environment_dir,
+)
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -119,8 +124,9 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     try:
         env = load_environment_dir(target) if isinstance(target, Path) else load_environment(target)
     except (ValueError, OSError) as exc:
-        check = QACheck(name='load', status='fail', details=str(exc))
-        return QAReport.from_run(label, [check])
+        # Nothing is judged where there is no gym, as when the folder of a registered one is gone.
+        status = 'inconclusive' if isinstance(exc, UnknownEnvironmentError) else 'fail'
+        return QAReport.from_run(label, [QACheck(name='load', status=status, details=str(exc))])
     client = dg if isinstance(dg, QAClient) else QAClient(dg)
     report = _judge(env, label, target, client, options)
     if options.answers:

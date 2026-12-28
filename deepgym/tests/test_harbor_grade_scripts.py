@@ -210,6 +210,6 @@ def test_a_script_that_is_no_text_is_refused_before_anything_starts(
     e2b: E2B, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (tmp_path / 'odd.sh').write_bytes(b'echo \xff\n')
-    assert grade_command(monkeypatch, tmp_path, options='--patch odd.sh') == 1
+    assert grade_command(monkeypatch, tmp_path, options='--patch odd.sh') == 2
     assert 'Error: odd.sh could not be read: it is not UTF-8 text' in capsys.readouterr().err
     assert not Template.builds and not e2b.boxes

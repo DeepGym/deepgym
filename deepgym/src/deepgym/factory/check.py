@@ -69,7 +69,10 @@ def check_env(env_dir: Path, dg: DeepGym | QAClient) -> list[QACheck]:
             'deepgym check covers verifier.py folders such as deepgym new --kind repo-patch'
         )
         return [QACheck(name='files', status='skip', details=details), approval_check(env_dir)]
-    checks = static_checks(env_dir)
+    try:
+        checks = static_checks(env_dir)
+    except OSError as exc:
+        return [QACheck(name='files', status='fail', details=f'a file cannot be read: {exc}')]
     if all(check.status == 'pass' for check in checks):
         client = dg if isinstance(dg, QAClient) else QAClient(dg)
         checks += client.told(_run_checks(env_dir, client))
@@ -109,9 +112,11 @@ def _metadata_check(env_dir: Path) -> tuple[EnvMetadata | None, QACheck]:
         if any(error['type'] == 'extra_forbidden' for error in exc.errors()):
             errors += f' (known keys: {", ".join(EnvMetadata.model_fields)})'
         return None, QACheck(name='metadata', status='fail', details=f'metadata.json: {errors}')
-    except ValueError as exc:
-        details = f'metadata.json is not valid JSON: {exc}'
-        return None, QACheck(name='metadata', status='fail', details=details)
+    except (OSError, ValueError) as exc:
+        wrong = 'cannot be read' if isinstance(exc, OSError) else 'is not valid JSON'
+        return None, QACheck(
+            name='metadata', status='fail', details=f'metadata.json {wrong}: {exc}'
+        )
     details = f'{metadata.type} env {metadata.name!r}, {_difficulty(metadata)}'
     return metadata, QACheck(name='metadata', status='pass', details=details)
 
@@ -196,7 +201,7 @@ def lint_env(env_dir: Path) -> list[str]:
         warnings = lint_verifier(read_text(path), support, prepended=prepended)
     except SyntaxError as exc:
         warnings = [f'{exc.filename}:{exc.lineno}: {exc.msg}; the lint could not read it']
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         warnings = [f'{exc}; the lint could not read it']
     return [*warnings, *_answer_in_task(env_dir)]
 
@@ -217,7 +222,7 @@ def _answer_in_task(env_dir: Path) -> list[str]:
         return []
     try:
         source, prompt = read_text(reference), read_text(task)
-    except ValueError:  # the files check says so
+    except (OSError, ValueError):  # the files check says so
         return []
     if reference.suffix == '.diff':
         changes = [line for line in source.splitlines() if line[:3] not in ('+++', '---')]

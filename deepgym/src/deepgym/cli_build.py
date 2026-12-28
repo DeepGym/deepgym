@@ -62,9 +62,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def run(args: argparse.Namespace) -> None:
     """Run the build, then say its verdict, why, and what to do next.
 
-    Exits with the build's code: 0 when the gate passed, 64 for a CLI, or a mode of one, that no
-    build starts and for --mode local without --unsafe-local-qa, and 2 when something it needs is
-    missing here, before anything started.
+    Exits with the build's code: 0 when the gate passed, 1 when it failed the gym, and else 2.
     """
     from deepgym import cli_repair
     from deepgym.error_text import error_text
@@ -72,15 +70,12 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.factory.build_record import AgentStoppedError, NoGymError, error_exit_code
     from deepgym.factory.builder import build
     from deepgym.factory.builder_gate import GateNotRunError
-    from deepgym.factory.builder_request import RequestError
-    from deepgym.factory.builder_sandbox import AgentRefusedError
-    from deepgym.factory.builder_start import NotReadyError
 
     try:
         if args.repair is not None:
             record = cli_repair.run(args)
         elif args.source is None:
-            raise AgentRefusedError('Give a source, or a gym with --repair')
+            raise ValueError('Give a source, or a gym with --repair')
         else:
             record = build(
                 args.source,
@@ -92,9 +87,6 @@ def run(args: argparse.Namespace) -> None:
                 request=args.request,
                 image=args.image,
             )
-    except (AgentRefusedError, RequestError, NotReadyError) as exc:
-        print(f'Error: {exc}', file=sys.stderr)
-        sys.exit(2 if isinstance(exc, NotReadyError) else 64)  # 64 is EX_USAGE.
     except (NoGymError, GateNotRunError) as exc:
         failed = '' if isinstance(exc, AgentStoppedError) else 'Error: '
         print(f'{failed}{error_text(exc)}\n{exc.following}', file=sys.stderr)

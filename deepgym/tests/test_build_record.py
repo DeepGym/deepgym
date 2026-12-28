@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from deepgym.factory.build_record import build_exit_code
+from deepgym.factory.build_record import BadGymError, build_exit_code
 from deepgym.factory.build_store import (
     BuildLog,
     build_file,
@@ -19,7 +19,7 @@ from deepgym.factory.build_store import (
     read_events,
     session_events,
 )
-from deepgym.factory.builder_gate import ARTIFACT_COVERAGE, GateNotRunError
+from deepgym.factory.builder_gate import GateNotRunError
 from deepgym.factory.builder_session import Session
 from deepgym.qa.report import QAReport
 from deepgym.redaction import MARK, redactor
@@ -34,8 +34,6 @@ from tests.trace_samples import TOO_DEEP
         (a_report('fail'), 'gate_failed', 1),
         (a_report('inconclusive'), 'gate_inconclusive', 2),
         (a_report('skip'), 'gate_inconclusive', 2),
-        (a_report('inconclusive', ARTIFACT_COVERAGE), 'gate_inconclusive', 3),
-        (a_report('skip', ARTIFACT_COVERAGE), 'gate_inconclusive', 2),
     ],
 )
 def test_a_gate_report_ends_the_build_with_its_status_and_exit_code(
@@ -55,8 +53,8 @@ def test_a_gate_report_ends_the_build_with_its_status_and_exit_code(
 @pytest.mark.parametrize(
     ('gym', 'error', 'status', 'code'),
     [
-        (None, AGENT_CRASH, 'agent_crashed', 1),
-        ('ledger', ValueError('Stale builder control: controls/x'), 'gate_failed', 1),
+        (None, AGENT_CRASH, 'agent_crashed', 2),
+        ('ledger', BadGymError('Stale builder control: controls/x', 'Next: '), 'gate_failed', 1),
         ('ledger', GateNotRunError("No module named 'modal'"), 'gate_not_run', 2),
         (None, KeyboardInterrupt(), 'interrupted', 130),
         ('ledger', KeyboardInterrupt(), 'interrupted', 130),
@@ -78,7 +76,7 @@ def test_an_error_ends_the_build_by_what_the_agent_had_left(
 
 
 @pytest.mark.parametrize(
-    ('error', 'code'), [(OSError('No space left on device'), 1), (KeyboardInterrupt(), 130)]
+    ('error', 'code'), [(OSError('No space left on device'), 2), (KeyboardInterrupt(), 130)]
 )
 def test_an_error_after_the_gate_reported_keeps_the_gates_status(
     error: BaseException, code: int, builds_dir: Path

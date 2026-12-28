@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from string import Template
 
+from deepgym.case_text import some
 from deepgym.computer_use import ComputerUseEnvironment
 from deepgym.exceptions import DeepGymError
 from deepgym.file_writing import take_lock, write_atomically
@@ -769,6 +770,32 @@ def harbor_tasks_in(folder: Path, *, by_name: bool = True) -> str:
     )
 
 
+def refuse_no_gym(folder: Path) -> None:
+    """Refuse a *folder* with nothing of a gym in it, as where a person stands in the wrong one. One
+    that has a part of a gym is a gym that is not finished: its checks say what it lacks.
+
+    Raises:
+        UnknownEnvironmentError: It says what was looked for, and what is there.
+    """
+    if any((folder / name).exists() for name in ('task.md', 'task.toml')):
+        return
+    said = f'{folder.resolve()} is no gym: it has no task.md, nor the task.toml of a Harbor task'
+    if tasks := harbor_tasks_in(folder):
+        raise UnknownEnvironmentError(said + tasks)
+    if any((folder / name).exists() for name in ('verifier.py', 'metadata.json')):
+        return
+    places = ('*/task.md', 'envs/*/task.md')  # A build leaves its gym under envs/.
+    if gyms := sorted(task.parent for place in places for task in folder.glob(place)):
+        named = 'a gym:' if len(gyms) == 1 else f'{len(gyms)} gyms: name one, such as'
+        said += f'. It holds {named} {shlex.quote(str(gyms[0]))}'
+    else:
+        # What is hidden comes last: a person knows a project by its other names.
+        found = sorted(folder.iterdir(), key=lambda path: (path.name.startswith('.'), path.name))
+        names = [path.name + '/' * path.is_dir() for path in found]
+        said += f'. It holds {some(names)}' if names else '. It is empty'
+    raise UnknownEnvironmentError(said)
+
+
 def _load_env_from_dir(
     env_dir: Path, metadata: dict | None = None, variant: int = 0
 ) -> Environment | MultiTurnEnvironment:
@@ -784,8 +811,9 @@ def _load_env_from_dir(
 
     Raises:
         ValueError: If required files are missing, or one of the folder's files cannot be
-            used.
+            used. An UnknownEnvironmentError if it is no gym (see :func:`refuse_no_gym`).
     """
+    refuse_no_gym(env_dir)
     _refuse_linked_controls(env_dir)
     if (env_dir / 'task.toml').is_file():
         if variant:
@@ -802,7 +830,7 @@ def _load_env_from_dir(
     metadata_path = env_dir / 'metadata.json'
 
     if not task_path.exists():
-        raise ValueError(f'task.md not found in {env_dir}{harbor_tasks_in(env_dir)}')
+        raise ValueError(f'task.md not found in {env_dir}')
     test_patch_path = env_dir / 'test_patch.diff'
     if test_patch_path.exists():
         return _load_repo_patch_env(env_dir, test_patch_path, metadata)
@@ -987,7 +1015,8 @@ def load_environment(name: str, variant: int = 0) -> Environment | MultiTurnEnvi
 
 
 class UnknownEnvironmentError(ValueError):
-    """Raised for a name the registry does not hold: a path, or a name no environment has."""
+    """Raised for a name the registry does not hold, a path or a name no environment has, and for a
+    folder that is no gym: there is nothing to judge."""
 
 
 def environment_dir(name: str) -> Path | None:

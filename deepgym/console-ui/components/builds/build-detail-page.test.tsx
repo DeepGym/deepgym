@@ -90,7 +90,7 @@ test('a crashed build says why and names no gym', async () => {
   // A crash left no verdict, so its reason is a plain notice, not the red of a failure.
   expect(statuses()).toEqual(['agent crashed', 'codex exited with code 1. QA did not run.']);
   expect(document.querySelector('[role="alert"]')).toBeNull();
-  expect(fact('Exit code')).toBe('1');
+  expect(fact('Exit code')).toBe('2');
   expect(page()).not.toContain('Gym folder');
 });
 
@@ -116,7 +116,7 @@ test('a gym the builder refused after the agent left it is a failed gate with th
 
 test('a gate that never ran says why in a plain notice: no verdict, so nothing on the page is red', async () => {
   const reason = 'Docker is not running. Start Docker, or run with --mode local.';
-  await open({ ...PASSED, status: 'gate_not_run', exit_code: 1, gate: null, error: reason });
+  await open({ ...PASSED, status: 'gate_not_run', exit_code: 2, gate: null, error: reason });
 
   expect(statuses()).toEqual(['gate not run', reason]);
   expect(document.querySelector('[role="alert"]')).toBeNull();
@@ -130,17 +130,17 @@ test('a gate that never ran says why in a plain notice: no verdict, so nothing o
 const statuses = () =>
   [...document.querySelectorAll('[role="status"]')].flatMap((item) => item.textContent || []);
 
-/** The gate's own line about the data file nothing independent covered, in the sample that exits 3. */
+/** The gate's own line about the data file nothing independent covered, in the sample of one. */
 const uncoveredLine = (): string =>
   UNCOVERED.gate?.checks.find((one) => one.name === 'wrong_artifact_coverage')?.details ?? '';
 
-test('a gate left undecided though its three rows passed says up top what to review, and its exit code is 3', async () => {
+test('a gate left undecided though its three rows passed says up top what to review, and its exit code is 2', async () => {
   await open(UNCOVERED);
 
   expect(document.querySelector('h1')?.textContent).toBe('account_totals');
   expect(uncoveredLine()).toStartWith('No independent wrong-artifact check covered report.json.');
   expect(statuses()).toEqual(['gate inconclusive', uncoveredLine()]);
-  expect(fact('Exit code')).toBe('3');
+  expect(fact('Exit code')).toBe('2');
   expect(page()).not.toContain('gate failed');
 });
 
@@ -149,7 +149,7 @@ test('each thing the builder still wants is a line of that one notice', async ()
   if (!gate) throw new Error('the sample has a gate report');
   const evidence = 'Missing: historical evidence in SOURCE.md at the workspace root';
   const checks = [...gate.checks, check('build_evidence', 'inconclusive', evidence)];
-  await open({ ...UNCOVERED, exit_code: 2, gate: { ...gate, checks } });
+  await open({ ...UNCOVERED, gate: { ...gate, checks } });
 
   expect(statuses()).toEqual(['gate inconclusive', uncoveredLine() + evidence]);
 });

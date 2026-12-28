@@ -264,7 +264,7 @@ def test_local_build_requires_consent_before_launch(
     monkeypatch.setattr(sys, 'argv', [*args, '--out', str(workspace)])
     with pytest.raises(SystemExit) as error:
         main()
-    assert error.value.code == 64  # As for each mode or agent the builder refuses.
+    assert error.value.code == 2
     assert '--unsafe-local-qa' in capsys.readouterr().err
     assert not workspace.exists()
 
@@ -302,7 +302,7 @@ def test_a_cli_the_builder_cannot_confine_is_refused_and_never_started(
     monkeypatch.setattr(sys, 'argv', args)
     with pytest.raises(SystemExit) as error:
         main()
-    assert error.value.code == 64  # A usage error, like a name the builder does not know.
+    assert error.value.code == 2
     assert reason in capsys.readouterr().err
     # The builder refuses on its own too, for a caller that skips the command line.
     with pytest.raises(AgentRefusedError, match=reason):
@@ -319,7 +319,7 @@ def test_an_unknown_agent_is_offered_only_the_clis_that_can_build(
     with pytest.raises(SystemExit) as error:
         main()
     err = capsys.readouterr().err
-    assert error.value.code == 64
+    assert error.value.code == 2
     assert "Unknown agent 'wrong'. Use --agent claude or --agent codex." in err
     assert 'gemini' not in err.lower() and 'opencode' not in err
 
@@ -336,4 +336,4 @@ def test_build_usage_error(args: list[str], monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(sys, 'argv', ['deepgym', 'build', *args])
     with pytest.raises(SystemExit) as error:
         main()
-    assert error.value.code == 64
+    assert error.value.code == 2

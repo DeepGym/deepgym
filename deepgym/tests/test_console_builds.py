@@ -149,7 +149,7 @@ def test_a_build_with_no_session_no_gym_and_no_gate_says_so_with_nulls(tmp_path:
     not_run = client.get(f'/api/builds/{unchecked.id}').json()
     gate = client.get(f'/api/builds/{undecided.id}').json()['gate']
 
-    assert (crash['status'], crash['exit_code']) == ('agent_crashed', 1)
+    assert (crash['status'], crash['exit_code']) == ('agent_crashed', 2)
     assert (crash['error'], crash['session'], crash['gate']) == (str(AGENT_CRASH), None, None)
     assert crash['files'] == []
     assert (crash['gym'], crash['gym_path'], crash['environment']) == (None, None, None)

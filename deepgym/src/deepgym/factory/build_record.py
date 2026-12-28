@@ -11,7 +11,7 @@ from typing import Literal, get_args
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from deepgym.factory.builder_gate import ARTIFACT_COVERAGE, GateNotRunError
+from deepgym.factory.builder_gate import GateNotRunError
 from deepgym.factory.builder_sandbox import AgentName
 from deepgym.json_redaction import redact_json
 from deepgym.json_walk import KeyPath
@@ -20,9 +20,6 @@ from deepgym.redaction import Scrub
 
 BUILD_ID_PATTERN = r'^[0-9a-f]{32}$'
 """What a build's id is: 32 lowercase hex digits. It names the build's files."""
-
-EXIT_ERROR = 1
-"""What ``deepgym`` exits with when a command raises: it prints ``Error: ...``."""
 
 EXIT_INTERRUPTED = 130
 """What ``deepgym`` exits with when Ctrl-C stops it."""
@@ -68,21 +65,15 @@ def _written(path: KeyPath) -> bool:
 
 
 def build_exit_code(report: QAReport) -> int:
-    """Return what ``deepgym build`` exits with for the gate's *report*.
-
-    0 on a pass and 1 on a failure. When the gate could not decide: 3 if nothing independent
-    covered what the gym delivers, else 2, which is also the code for a skipped report.
-    """
-    if report.status in ('pass', 'fail'):
-        return int(report.status == 'fail')
-    uncovered = any(check.name == ARTIFACT_COVERAGE for check in report.checks)
-    return 3 if report.status == 'inconclusive' and uncovered else 2
+    """Return what ``deepgym build`` exits with for the gate's *report*: 0 on a pass, 1 on a failure
+    and 2 when the gate could not decide."""
+    return {'pass': 0, 'fail': 1}.get(report.status, 2)
 
 
 def error_exit_code(error: BaseException) -> int:
-    """Return what ``deepgym build`` exits with for the *error* that ended it: 2 if the gate could
-    not run, which says nothing of the gym."""
-    return 2 if isinstance(error, GateNotRunError) else EXIT_ERROR
+    """Return what ``deepgym build`` exits with for the *error* that ended it: 1 only if it says
+    that the gym is bad."""
+    return 1 if isinstance(error, BadGymError) else 2
 
 
 class NoGymError(ValueError):
@@ -100,6 +91,13 @@ class AgentStoppedError(NoGymError):
     """The session ended without an error and without one gym, for the reason in the message."""
 
     status = 'agent_stopped'
+
+
+class BadGymError(NoGymError):
+    """The gate cannot judge the one gym that the agent left, and the gym is why: it holds a link,
+    say, or its verifier stops the sandbox."""
+
+    status = 'gate_failed'
 
 
 class BuildRecord(BaseModel):

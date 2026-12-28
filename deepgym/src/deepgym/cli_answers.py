@@ -51,7 +51,7 @@ def keep(given: Path, target: str | Path) -> str:
         ValueError: If *target* does not load or takes no answers from a folder, or *given* holds
             none.
     """
-    env = _loaded(target)
+    env = loaded(target)
     suffix = answer_suffix(env)
     given = given.resolve()
     if not given.is_dir():
@@ -97,7 +97,7 @@ def kept(target: str | Path) -> Kept:
     """The answers that are kept for *target*, for a run of QA on what it holds now. None if it does
     not load, as QA says."""
     try:
-        env, beside = _loaded(target), answers_place(target)
+        env, beside = loaded(target), answers_place(target)
     except (OSError, ValueError):
         return Kept((), [])
     try:
@@ -127,7 +127,7 @@ def kept_answers(target: str | Path) -> tuple[Environment | MultiTurnEnvironment
     Raises:
         ValueError: If *target* does not load, or an answer cannot be read.
     """
-    env = _loaded(target)
+    env = loaded(target)
     folders = kept(target).folders
     return env, [a for folder in folders for a in read_answers(folder, answer_suffix(env))]
 
@@ -220,7 +220,7 @@ def _folders(beside: Path) -> tuple[Path, ...]:
     return tuple(folder for folder in _shown(beside) if _shown(folder))
 
 
-def _loaded(target: str | Path) -> Environment | MultiTurnEnvironment:
+def loaded(target: str | Path) -> Environment | MultiTurnEnvironment:
     return load_environment_dir(target) if isinstance(target, Path) else load_environment(target)
 
 

@@ -125,7 +125,7 @@ def test_the_build_gate_grades_each_wrong_version_of_a_json_answer(
         # This one pays the report with the accounts swapped.
         (_WEAK, _write(_TOTALS), 1, 'fail', 'mutants_killed', 'survived: report.json, swap A'),
         # QA can make no wrong version of what a command writes, so a reviewer has to.
-        (_WEAK, _echo(_TOTALS), 3, 'inconclusive', ARTIFACT_COVERAGE, 'covered all of report.json'),
+        (_WEAK, _echo(_TOTALS), 2, 'inconclusive', ARTIFACT_COVERAGE, 'covered all of report.json'),
     ],
 )
 def test_build_checks_a_ledger_report_for_wrong_versions(
@@ -164,7 +164,7 @@ def test_build_checks_a_ledger_report_for_wrong_versions(
 
     out, _ = capfd.readouterr()
     advice = 'review verifier.py and add discriminating must_zero controls before approving'
-    assert (advice in out) == (code == 3)
+    assert (advice in out) == (code == 2)
     (saved,) = (tmp_path / 'qa').glob('ledger-*.json')
     report = json.loads(saved.read_text())
     assert report['status'] == status and report['passed'] == (code == 0)

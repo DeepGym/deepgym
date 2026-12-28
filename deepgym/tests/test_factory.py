@@ -2,6 +2,7 @@
 
 import ast
 import json
+import os
 import runpy
 import shutil
 import stat
@@ -146,7 +147,7 @@ def test_cli_new_lists_the_files(tmp_path: Path, capsys: pytest.CaptureFixture) 
     assert out.startswith(f'Created {folder} from the to_cents example (--kind script):\n')
     assert '  verifier.py\n' in out
     assert f'deepgym check {tmp_path / "word_stats"}' in out
-    assert _cli('new', 'word_stats', '--kind', 'script', '--dir', str(tmp_path)) == 1
+    assert _cli('new', 'word_stats', '--kind', 'script', '--dir', str(tmp_path)) == 2
 
 
 @pytest.mark.parametrize('command', ['new', 'check'])
@@ -669,7 +670,7 @@ def test_cli_check_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture) -> 
     assert capsys.readouterr().out.rstrip().endswith('result: PASS')
     (path / 'task.md').write_text('', encoding='utf-8')
     assert _cli('check', str(path)) == 1
-    assert _cli('check', str(tmp_path / 'missing')) == 1
+    assert _cli('check', str(tmp_path / 'missing')) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -756,7 +757,7 @@ def test_qa_approve_needs_a_name_and_one_folder(
 ) -> None:
     path = scaffold('env', 'function', tmp_path)
 
-    assert _cli('qa', str(path), *others, *flags) == 1
+    assert _cli('qa', str(path), *others, *flags) == 2
     assert '--approve needs --by NAME and exactly one environment folder' in capsys.readouterr().err
 
 
@@ -765,7 +766,7 @@ def test_qa_approve_needs_a_rerun_to_check_determinism(
 ) -> None:
     path = scaffold('env', 'function', tmp_path)
 
-    assert _cli('qa', str(path), '--reruns', '0', '--approve', '--by', 'Jane') == 1
+    assert _cli('qa', str(path), '--reruns', '0', '--approve', '--by', 'Jane') == 2
 
     assert '--approve needs --reruns 1 or more' in capsys.readouterr().err
     assert not (path / APPROVAL_FILE).exists()
@@ -781,7 +782,7 @@ def test_qa_approves_nothing_when_a_requested_check_did_not_run(
     monkeypatch.setattr('deepgym.qa.client_from_env', lambda model: client)
 
     probe = ('--model', 'unused', '--allow-local-exec')
-    assert _cli('qa', str(path), '--reruns', '1', *probe, '--approve', '--by', 'J') == 1
+    assert _cli('qa', str(path), '--reruns', '1', *probe, '--approve', '--by', 'J') == 2
 
     assert 'Not approved: needed checks did not run: difficulty' in capsys.readouterr().err
     assert not (path / APPROVAL_FILE).exists()
@@ -902,6 +903,19 @@ def test_old_qa_evidence_cannot_approve_unchanged_files(
         approve(folder, old, 'Jane', hashes, [])
     assert all(part in str(refused.value) for part in said)
     assert not path.exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root reads any file')
+def test_an_approval_of_a_gym_with_a_file_that_cannot_be_read_does_not_hold(tmp_path: Path) -> None:
+    folder = scaffold('env', 'function', tmp_path)
+    (folder / 'notes').touch()
+    approve(folder, _passing_report(), 'Jane', content_hashes(folder), [])
+    (folder / 'notes').chmod(0)
+
+    check = approval_check(folder)
+
+    assert check.status == 'fail'
+    assert check.details.startswith('a file cannot be read: ') and 'env/notes' in check.details
 
 
 def test_qa_evidence_under_newer_rules_asks_for_an_upgrade(tmp_path: Path) -> None:
@@ -1091,7 +1105,7 @@ def test_qa_approves_nothing_when_qa_changed_its_copy(
 
     monkeypatch.setattr('deepgym.qa.run_qa', qa_that_writes)
 
-    assert _cli('qa', str(path), '--reruns', '1', '--approve', '--by', 'Jane') == 1
+    assert _cli('qa', str(path), '--reruns', '1', '--approve', '--by', 'Jane') == 2
 
     assert 'changed during QA' in capsys.readouterr().err
     assert not (path / APPROVAL_FILE).exists()

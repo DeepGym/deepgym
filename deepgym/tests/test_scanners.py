@@ -1200,7 +1200,7 @@ class TestCli:
             self._run(monkeypatch, '--config', config, '--traces', folder, '--db', str(db),
                       '--write-labels')  # fmt: skip
 
-        assert exit_info.value.code == 3
+        assert exit_info.value.code == 2
         captured = capsys.readouterr()
         assert '0 findings in 0 groups, 1 errors' in captured.out
         assert 'stored 1 labels (0 findings, 1 scan errors)' in captured.out

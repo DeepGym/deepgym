@@ -164,5 +164,5 @@ def test_nothing_starts_without_a_hole(
 def test_it_takes_a_source_or_a_gym(
     arguments: list[str], why: str, agent: Agent, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _cli('build', *arguments, '--agent', 'claude') == 64
+    assert _cli('build', *arguments, '--agent', 'claude') == 2
     assert why in capsys.readouterr().err

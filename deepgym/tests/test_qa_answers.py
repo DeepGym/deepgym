@@ -120,7 +120,7 @@ def test_a_name_that_can_mean_both_is_refused(
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
     mine = _answers(tmp_path / 'mine', zero=_ZERO, **{name: _SWAPPED})
 
-    assert _cli('qa', str(gym), '--answers', str(mine)) == 1
+    assert _cli('qa', str(gym), '--answers', str(mine)) == 2
 
     assert f'mine/{name}.py can be meant as right or as wrong. Name a ' in capsys.readouterr().err
     assert not (tmp_path / 'reports').exists()
@@ -300,7 +300,7 @@ def test_the_answers_belong_to_the_folder_by_whatever_name(
     row = next(line for line in out.splitlines() if line.startswith('local/sums '))
     assert row.split().count('?') == 1  # The table shows which check is undecided.
     shutil.rmtree(gym)
-    assert _cli('qa', 'local/sums', '--reruns', '0') == 1
+    assert _cli('qa', 'local/sums', '--reruns', '0') == 2
     assert 'local/sums: load: ' in capsys.readouterr().out  # Its answers are no reason to stop.
 
 
@@ -348,7 +348,7 @@ def test_kept_answers_that_cannot_be_read_are_no_pass(
     capsys.readouterr()
     place.chmod(0)
     try:
-        assert _cli('qa', str(gym)) == 1
+        assert _cli('qa', str(gym)) == 2
     finally:
         place.chmod(0o700)
 
@@ -379,7 +379,7 @@ def test_the_command_says_why_it_takes_no_answers(
     _answers(tmp_path / 'mine', zero=_ZERO)
     (tmp_path / 'empty').mkdir()
 
-    assert _cli('qa', *names) == 1
+    assert _cli('qa', *names) == 2
 
     assert said in capsys.readouterr().err
     assert not (tmp_path / 'reports').exists()  # Nothing ran, and nothing was kept.
@@ -395,7 +395,7 @@ def test_the_agent_of_a_build_gives_no_answers(
         ['--answers', str(_answers(tmp_path / 'mine', zero=_ZERO))],
         ['--second-ai', 'claude'],
     ):
-        assert _cli('qa', str(gym), *more) == 1
+        assert _cli('qa', str(gym), *more) == 2
 
         assert (
             'In a build (DEEPGYM_BUILD_CHANNEL is set), use deepgym qa ' in capsys.readouterr().err

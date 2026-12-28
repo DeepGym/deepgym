@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import NoReturn
 
 from deepgym.case_text import written_out
-from deepgym.error_text import error_text
 from deepgym.factory.approval import FROZEN_FILE, folder_argument
 from deepgym.file_hashing import changes, file_sha256
 from deepgym.file_writing import write_atomically
@@ -40,16 +39,12 @@ def run(args: argparse.Namespace) -> None:
     """Write the list of ``args.folder`` into it, or with ``--check`` compare the two. That exits 1
     only if something differs, and 2 if it could not compare them."""
     folder, held = args.folder, args.folder / FROZEN_FILE
-    try:
-        if not folder.is_dir():
-            raise ValueError(f'{folder} is no folder')
-        if not args.check:
-            _freeze(folder, held)
-        elif _differs(folder, held):
-            sys.exit(1)
-    except (OSError, ValueError) as exc:
-        print(f'Error: {error_text(exc)}', file=sys.stderr)
-        sys.exit(2 if args.check else 1)
+    if not folder.is_dir():
+        raise ValueError(f'{folder} is no folder')
+    if not args.check:
+        _freeze(folder, held)
+    elif _differs(folder, held):
+        sys.exit(1)
 
 
 def _freeze(folder: Path, held: Path) -> None:

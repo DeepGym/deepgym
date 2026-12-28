@@ -380,7 +380,10 @@ def approve(
 
 def approval_check(env_dir: Path) -> QACheck:
     """Check that approval.json, if any, still matches every file in *env_dir*."""
-    return read_approval(env_dir)[0]
+    try:
+        return read_approval(env_dir)[0]
+    except OSError as exc:
+        return QACheck(name='approval', status='fail', details=f'a file cannot be read: {exc}')
 
 
 def read_approval(env_dir: Path) -> tuple[QACheck, Approval | None]:

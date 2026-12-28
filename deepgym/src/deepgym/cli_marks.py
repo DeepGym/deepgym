@@ -46,7 +46,7 @@ def since(target: str | Path, held: Mapping[str, str], report: QAReport) -> list
         if folder is None or report.outage:
             return []
         answers, controls = kept_answers(target)[1], read_controls(folder)[0]
-    except ValueError:  # The report says so, as for a name whose folder is gone.
+    except (OSError, ValueError):  # The report says so, as for a name whose folder is gone.
         return []
     if not answers:
         return []

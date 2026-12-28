@@ -78,7 +78,7 @@ class ExportManifest(BaseModel):
 
 def export_set(
     targets: Sequence[str | Path], out_dir: Path
-) -> tuple[list[ExportedTask], dict[str, str]]:
+) -> tuple[list[ExportedTask], dict[str, Exception]]:
     """Export each of *targets* once into *out_dir*, listing each new task in its
     manifest.json, beside those it already lists, as soon as it is written. A registered
     name stands for its registry label, so two names of one environment export it once. A
@@ -98,7 +98,7 @@ def export_set(
     manifest = out_dir / MANIFEST_FILE
     tasks = {task.folder: task for task in _listed(manifest)}
     exported: list[ExportedTask] = []
-    failed: dict[str, str] = {}
+    failed: dict[str, Exception] = {}
     seen: set[str | Path] = set()
     for target in targets:
         try:
@@ -108,7 +108,7 @@ def export_set(
             seen.add(name)
             task = _export(name, out_dir)
         except (DeepGymError, ValueError, OSError) as exc:
-            failed[str(target)] = str(exc)
+            failed[str(target)] = exc
             continue
         exported.append(task)
         tasks[task.folder] = task

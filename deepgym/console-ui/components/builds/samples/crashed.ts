@@ -2,7 +2,7 @@
 
 import type { BuildDetail } from '@/components/builds/types';
 
-/** Agent crashed (exit 1): Codex stopped before leaving a gym, so the gate never ran. */
+/** Agent crashed (exit 2): Codex stopped before leaving a gym, so the gate never ran. */
 export const CRASHED: BuildDetail = {
   id: '2f71b9d3a5c04e7d8f1b6a2e9c0d4f73',
   source: '/home/demo/notes/empty-export.md',
@@ -15,7 +15,7 @@ export const CRASHED: BuildDetail = {
   command: 'deepgym build /home/demo/notes/empty-export.md --agent codex --headless --mode docker',
   workspace: '/home/demo/deepgym-build-h2k6rb1s',
   gym_path: null,
-  exit_code: 1,
+  exit_code: 2,
   error: 'codex exited with code 1. QA did not run.',
   environment: null,
   session: {

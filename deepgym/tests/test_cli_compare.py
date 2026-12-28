@@ -375,7 +375,7 @@ def test_a_gate_is_refused(said: Said) -> None:
     """It stops at the first high reward, so 1 of 1 is what it says of a model that solves half."""
     gate = _screen('gated', _single(1, 3), protocol='rule17-screen')
     code, out, err = said('compare', _screen('old', _single(1, 3)), gate)
-    assert (code, out) == (1, '')
+    assert (code, out) == (2, '')
     assert err.startswith('Error: gated.jsonl is from `deepgym screen --gate`')
 
 
@@ -391,7 +391,7 @@ def test_a_gate_is_refused(said: Said) -> None:
 def test_another_file_is_refused(content: str, error: str, said: Said) -> None:
     Path('other').write_text(content)
     code, _, err = said('compare', 'other', _screen('new', _single(1, 3)))
-    assert code == 1 and error in err
+    assert code == 2 and error in err
 
 
 def test_two_reports_in_one_file_are_refused(said: Said) -> None:
@@ -399,11 +399,11 @@ def test_two_reports_in_one_file_are_refused(said: Said) -> None:
     a, b = _screen('old', _single(1, 3)), _screen('new', _single(3, 3))
     Path('both.jsonl').write_text(Path(a).read_text() + Path(b).read_text())
     code, _, err = said('compare', 'both.jsonl', b)
-    assert (code, err) == (1, 'Error: both.jsonl holds more than one report\n')
+    assert (code, err) == (2, 'Error: both.jsonl holds more than one report\n')
 
 
 def test_a_folder_without_traces_is_refused(said: Said) -> None:
     Path('runs').mkdir()
     _screen('new', _single(1, 3))
     code, _, err = said('compare', 'runs', 'new.jsonl')
-    assert (code, err) == (1, 'Error: runs has no trace files in it\n')
+    assert (code, err) == (2, 'Error: runs has no trace files in it\n')

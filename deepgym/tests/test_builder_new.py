@@ -75,7 +75,7 @@ def test_a_variable_left_in_a_shell_is_named_by_what_it_changes(
         gym = workspace / 'envs' / 'cents'
         shutil.rmtree(channel)
 
-    assert _cli(command[0], str(gym), '--mode', 'docker', *command[1:]) == 1
+    assert _cli(command[0], str(gym), '--mode', 'docker', *command[1:]) == 2
 
     told = capsys.readouterr().err
     assert 'DEEPGYM_BUILD_CHANNEL' in told

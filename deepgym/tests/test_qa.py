@@ -370,7 +370,7 @@ def test_run_qa_skips_envs_it_cannot_check(name: str, local_dg: DeepGym) -> None
 def test_run_qa_reports_an_unloadable_env(local_dg: DeepGym) -> None:
     report = run_qa('no_such_env', local_dg)
 
-    assert report.status == 'fail'
+    assert report.status == 'inconclusive'  # There is nothing to judge.
     assert report.checks[0].name == 'load'
     assert 'not found' in report.checks[0].details
 

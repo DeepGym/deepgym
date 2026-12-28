@@ -100,7 +100,7 @@ def test_an_answer_whose_first_line_means_something_in_a_control_is_refused(
     hers = _answers(tmp_path / 'hers', six=f'# expect: 6\n{_FIVE}')
     _cli('qa', str(gym), '--reruns', '0', '--answers', str(hers))
 
-    assert _cli('settle', str(gym), 'five', 'six', '--as', 'right', *_WORD) == 1
+    assert _cli('settle', str(gym), 'five', 'six', '--as', 'right', *_WORD) == 2
 
     assert 'hers/six.py begins with "# expect:"' in capsys.readouterr().err
     assert not (gym / 'controls').exists()  # Not the first one either.
@@ -203,7 +203,7 @@ def test_several_are_settled_at_once_and_the_last_line_names_the_repair(
     monkeypatch.setattr('deepgym.cli_settle.shutil.which', lambda name: f'/bin/{name}')
     capsys.readouterr()
 
-    assert _cli('settle', str(gym), 'five', 'six', '--as', 'wrong', *_WORD) == 1
+    assert _cli('settle', str(gym), 'five', 'six', '--as', 'wrong', *_WORD) == 2
     assert not (gym / 'controls').exists()  # With a slip in one name, none is settled.
     assert capsys.readouterr().err.endswith('. Nothing was settled\n')
     assert _cli('settle', str(gym), 'five', 'mine/zero.py', '--as', 'wrong', *_WORD) == 0
@@ -245,7 +245,7 @@ def test_it_needs_a_reason_and_a_name_that_only_one_answer_has(
     _cli('qa', str(gym), '--answers', str(_answers(tmp_path / 'hers', five=_ZERO)))
     capsys.readouterr()
 
-    assert _cli('settle', str(gym), answer, '--as', 'open', '--by', 'Ada', '--why', why) == 1
+    assert _cli('settle', str(gym), answer, '--as', 'open', '--by', 'Ada', '--why', why) == 2
 
     assert said in capsys.readouterr().err
     assert not (gym / 'controls').exists()
@@ -270,7 +270,7 @@ def test_an_environment_of_deepgyms_own_is_left_as_it_is(
     _cli('qa', 'coin_change', '--reruns', '0', '--answers', str(mine))
     capsys.readouterr()
 
-    assert _cli('settle', 'coin_change', 'five', '--as', 'wrong', *_WORD) == 1
+    assert _cli('settle', 'coin_change', 'five', '--as', 'wrong', *_WORD) == 2
 
     assert 'coin_change is a part of DeepGym. Copy its folder first: ' in capsys.readouterr().err
 
@@ -294,7 +294,7 @@ def test_the_agent_of_a_build_settles_nothing(
 ) -> None:
     monkeypatch.setenv('DEEPGYM_BUILD_CHANNEL', 'preview')
 
-    assert _cli('settle', str(gym), 'mine/five.py', '--as', 'open', *_WORD) == 1
+    assert _cli('settle', str(gym), 'mine/five.py', '--as', 'open', *_WORD) == 2
 
     assert 'In a build (DEEPGYM_BUILD_CHANNEL is set)' in capsys.readouterr().err
     assert not (gym / 'controls').exists()

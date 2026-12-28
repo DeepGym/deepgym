@@ -182,11 +182,11 @@ def test_a_taskset_exports_what_it_can_and_names_what_it_cannot(
 
 
 @pytest.mark.parametrize(
-    ('args', 'error'),
+    ('args', 'ends', 'error'),
     [
-        ([], 'Error: name the environments to export, or a --taskset\n'),
-        (['--taskset', 'nope'], "Error: No task set 'nope' in "),
-        (['signup_form'], 'Not exported: signup_form: signup_form needs a desktop'),
+        ([], 2, 'Error: name the environments to export, or a --taskset\n'),
+        (['--taskset', 'nope'], 2, "Error: No task set 'nope' in "),
+        (['signup_form'], 1, 'Not exported: signup_form: signup_form needs a desktop'),
     ],
 )
 def test_export_needs_something_to_export(
@@ -194,13 +194,14 @@ def test_export_needs_something_to_export(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     args: list[str],
+    ends: int,
     error: str,
 ) -> None:
     TaskSetStore(tmp_path / 'console.db')  # an empty database
 
     code = _export(monkeypatch, *args, '--db', tmp_path / 'console.db', '--out', tmp_path / 'out')
 
-    assert code == 1
+    assert code == ends
     assert error in capsys.readouterr().err
     assert not (tmp_path / 'out').exists()
 
@@ -215,8 +216,8 @@ def test_a_taskset_is_read_without_changing_the_database(
     conn.close()
     before = db.read_bytes()
 
-    assert _export(monkeypatch, '--taskset', 'abc', '--db', db, '--out', out) == 1
-    assert _export(monkeypatch, '--taskset', 'abc', '--db', gone, '--out', out) == 1
+    assert _export(monkeypatch, '--taskset', 'abc', '--db', db, '--out', out) == 2
+    assert _export(monkeypatch, '--taskset', 'abc', '--db', gone, '--out', out) == 2
 
     assert db.read_bytes() == before
     assert not gone.exists()

@@ -172,7 +172,7 @@ def test_an_error_that_is_neither_the_task_nor_e2b_failing_stops_the_check(
     """Such an error is a bug in the check, so it is reported as one, not as a result."""
     Template.failure = RuntimeError('a bug')
 
-    assert check_command(monkeypatch, tmp_path) == 1
+    assert check_command(monkeypatch, tmp_path) == 2
 
     out, err = capsys.readouterr()
     assert 'Error: a bug' in err and 'image not built' not in out

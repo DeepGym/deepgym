@@ -703,6 +703,7 @@ class TestCLIQASubcommand:
         monkeypatch.setenv('DEEPGYM_QA_DIR', str(saved))
         empty = tmp_path / 'empty_gym'
         empty.mkdir()
+        (empty / 'metadata.json').write_text('{}')
 
         with (
             patch.object(sys, 'argv', ['deepgym', 'qa', str(empty)]),
@@ -727,9 +728,22 @@ class TestCLIQASubcommand:
             main()
 
         out, err = capsys.readouterr()
-        assert (exc_info.value.code, out) == (1, '')
+        assert (exc_info.value.code, out) == (2, '')
         assert err.startswith('Error: no_such_env is neither a folder here nor a registered')
         assert list(tmp_path.iterdir()) == []
+
+    def test_qa_stops_at_a_folder_without_a_gym_and_saves_no_report(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        """Whoever stands in the wrong folder is told so at once, before the other gyms run."""
+        monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+        (tmp_path / 'notes').mkdir()
+
+        assert _cli('qa', 'reverse_string', str(tmp_path / 'notes'), '--json') == 2
+
+        out, err = capsys.readouterr()
+        assert out == '' and err.startswith(f'Error: {tmp_path}/notes is no gym: ')
+        assert not (tmp_path / 'reports').exists()
 
     @pytest.mark.parametrize('name', ['debug_fix', 'swebench_pro', 'local/moved_gym'])
     def test_qa_still_checks_a_name_the_registry_knows_but_does_not_load(
@@ -760,7 +774,7 @@ class TestCLIQASubcommand:
         with patch.object(sys, 'argv', ['deepgym', 'qa']), pytest.raises(SystemExit) as exc_info:
             main()
 
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 2
 
     def test_qa_table_says_where_the_report_was_saved(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
@@ -815,7 +829,7 @@ class TestCLIQASubcommand:
         ran: list[tuple[object, ...]] = []
         monkeypatch.setattr('deepgym.qa.run_qa', lambda *args: ran.append(args))
 
-        assert _cli('qa', 'two_sum', name, '--reruns', '0') == 1
+        assert _cli('qa', 'two_sum', name, '--reruns', '0') == 2
 
         assert capsys.readouterr().err == f'Error: {_BOTH.format(name=name)}\n'
         assert not ran and not (tmp_path / 'reports').exists()
@@ -873,7 +887,7 @@ class TestCLIQALocalExecGuard:
         with patch.object(sys, 'argv', args), pytest.raises(SystemExit) as exc_info:
             main()
 
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 2
         err = capsys.readouterr().err
         assert '--allow-local-exec' in err
         assert '--mode docker' in err
@@ -888,7 +902,7 @@ class TestCLIQALocalExecGuard:
         with patch.object(sys, 'argv', args), pytest.raises(SystemExit) as exc:
             main()
 
-        assert exc.value.code == 1
+        assert exc.value.code == 2
         assert 'DEEPGYM_ALLOW_UNSANDBOXED=1' in capsys.readouterr().err
 
     @pytest.mark.parametrize('isolation', ['bwrap', 'none'])

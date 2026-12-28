@@ -11,7 +11,7 @@ import os
 import socket
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -30,7 +30,7 @@ from deepgym import (
 )
 from deepgym.bwrap_help import way_out
 from deepgym.error_text import error_text
-from deepgym.exceptions import SandboxUnreachableError
+from deepgym.exceptions import DeepGymError
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
 from deepgym.models import DIFFICULTIES, Environment, RunResult
 from deepgym.open_files import allow_many_open_files
@@ -48,6 +48,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='deepgym',
         description='DeepGym: managed RL training and evaluation infrastructure',
+        epilog='Exits 0 if all is well, 1 if a gym or an answer is bad, and 2 if nothing was '
+        'judged, also because the command was called wrongly. eval, run-batch and screen only '
+        'measure: they exit 0 even if every answer is wrong.',
     )
     parser.add_argument('--version', action='version', version=f'deepgym {__version__}')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -304,8 +307,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help='Write environments as Harbor task folders',
         description='Write each environment as a Harbor task folder in --out and list it in '
         "the folder's manifest.json. A registered set, such as oss_python_fixes or a "
-        'deepgym register --as name, stands for every environment in it. Exits 1 when any '
-        'did not export.',
+        'deepgym register --as name, stands for every environment in it. Exits 1 when one cannot '
+        'be exported, and 2 when a name is wrong or a task folder is there already.',
     )
     harbor_export_p.add_argument(
         'envs',
@@ -331,9 +334,9 @@ def _build_parser() -> argparse.ArgumentParser:
         'patch, such as a report, give a script that writes it. For most tasks '
         'the second one starts from a snapshot of the first, a copy of its disk and memory, '
         'which E2B keeps as a template. Deletes every sandbox, snapshot and template it made, '
-        'also on an error or Ctrl-C, and prints their ids. Exits 1 when a patch did not apply, an '
-        'answer got no verdict, the reference did not score 1, or something could not be deleted, '
-        "and 2 when E2B can't be used at all.",
+        'also on an error or Ctrl-C, and prints their ids. Exits 1 when a patch did not apply or '
+        'the reference did not score 1, and 2 when an answer got no verdict, something could not '
+        "be deleted or E2B can't be used.",
     )
     harbor_grade_p.add_argument('task', help='Harbor task folder')
     harbor_grade_p.add_argument(
@@ -436,7 +439,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help='Run rule scanners over traces and print their findings, grouped',
         description='Reads traces as traces export does: --db and --traces name the sources. '
         '--config is a JSON list of one or more scanners, each {"kind": "pattern", ...} or '
-        '{"kind": "protected_paths", ...}. Exits 3 when a scanner failed on a trace: that '
+        '{"kind": "protected_paths", ...}. Exits 2 when a scanner failed on a trace: that '
         'trace is not cleared.',
     )
     scan_p.add_argument('--config', required=True, help='JSON list of rule scanners')
@@ -640,14 +643,15 @@ def _qa_target(name: str) -> str | Path:
     """Return *name* as :func:`_env_target` does, if it is a folder or the registry knows it.
 
     Raises:
-        ValueError: As :func:`_env_target`, or if *name* is neither: a report on it would be
-            taken for one on a gym that ran from a folder of that name.
+        ValueError: As :func:`_env_target`, or if *name* is neither or the folder is no gym: a
+            report on it would be taken for one on a gym that ran from a folder of that name.
     """
     from deepgym.registry import (
         UnknownEnvironmentError,
         entry_label,
         environment_dir,
         list_environments,
+        refuse_no_gym,
     )
 
     target = _env_target(name)
@@ -663,6 +667,8 @@ def _qa_target(name: str) -> str | Path:
                 ) from exc
         except ValueError:  # registered but not loadable, or it fits several: the report says so
             pass
+    else:
+        refuse_no_gym(target)
     return target
 
 
@@ -739,12 +745,12 @@ def _cmd_run_batch(args: argparse.Namespace) -> None:
 
     if not solutions_dir.is_dir():
         print(f'Error: {solutions_dir} is not a directory', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
 
     solution_files = sorted(solutions_dir.glob('*.py'))
     if not solution_files:
         print(f'Error: no .py files found in {solutions_dir}', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
 
     outputs = [f.read_text(encoding='utf-8') for f in solution_files]
 
@@ -769,7 +775,7 @@ def _cmd_eval(args: argparse.Namespace) -> None:
     solutions_dir = Path(args.solutions_dir)
     if not solutions_dir.is_dir():
         print(f'Error: {solutions_dir} is not a directory', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
 
     model_outputs: dict[str, str] = {}
     for f in sorted(solutions_dir.iterdir()):
@@ -781,7 +787,7 @@ def _cmd_eval(args: argparse.Namespace) -> None:
 
     if not model_outputs:
         print(f'Error: no .py or .jq files found in {solutions_dir}', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
 
     dg = DeepGym(mode=args.mode)
     start = time.perf_counter()
@@ -843,7 +849,6 @@ def _cmd_audit(args: argparse.Namespace) -> None:
 def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym import cli_answers, cli_marks, cli_sets
     from deepgym.core import DeepGym
-    from deepgym.exceptions import DeepGymError
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
     from deepgym.factory.check import lint_env
     from deepgym.harbor.settings import ignored_keys
@@ -878,45 +883,44 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         print(json.dumps([report.model_dump(mode='json')]) if args.json else format_table([report]))
         if cases and not args.json:
             print(f'{FAILED_CASES}: {cases}')
-        _exit_for_build(report)
+        _exit_for(report.status)
         return
 
     of_sets: set[str | Path] = set()
     if args.all:
         targets: list[str | Path] = [entry_label(entry) for entry in list_environments()]
     else:
-        try:
-            targets = []
-            for name in args.envs:
-                members = _set_members(name)
-                of_sets.update(members)
-                targets += members or [_qa_target(name)]
-            targets = list(dict.fromkeys(targets))  # one that two sets have is run once
-        except ValueError as exc:
-            print(f'Error: {exc}', file=sys.stderr)
-            sys.exit(1)
+        targets = []
+        for name in args.envs:
+            members = _set_members(name)
+            of_sets.update(members)
+            targets += members or [_qa_target(name)]
+        targets = list(dict.fromkeys(targets))  # one that two sets have is run once
     if not targets:
         print('Error: name at least one environment or pass --all', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
     if args.reruns < 0 or args.samples < 2:
         print('Error: --reruns must be >= 0 and --samples >= 2', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
     if args.approve and not (args.by and len(targets) == 1 and isinstance(targets[0], Path)):
         print(
             'Error: --approve needs --by NAME and exactly one environment folder', file=sys.stderr
         )
-        sys.exit(1)
+        sys.exit(2)
     if args.approve and args.reruns < 1:
         print('Error: --approve needs --reruns 1 or more to check determinism', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
     if (args.answers or args.second_ai) and len(targets) != 1:
         option = '--answers' if args.answers else '--second-ai'
         print(f'Error: {option} needs exactly one environment', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
     if args.model and args.mode in ('local', 'auto'):
         _guard_local_model_code(args.mode, args.allow_local_exec)
 
     notices = sys.stderr if args.json else sys.stdout  # --json keeps stdout pure JSON
+    if args.answers or args.second_ai:
+        with _at_fault():  # A gym that does not load is bad, whatever is given for it.
+            cli_answers.loaded(targets[0])
     if args.answers:
         print(cli_answers.keep(args.answers, targets[0]), file=notices)
     for target in targets:
@@ -946,8 +950,9 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         named = targets
         if args.approve:
             # QA runs on a private copy, so the approval names exactly the files tested.
-            targets = [stack.enter_context(snapshot(folder))]
-            tested = content_hashes(targets[0])
+            with _at_fault(DeepGymError):  # It may hold no link, say.
+                targets = [stack.enter_context(snapshot(folder))]
+                tested = content_hashes(targets[0])
         reports, saved, cases, asked = [], [], [], []
         for target, origin in zip(targets, named):
             asking = QAClient(dg)
@@ -1030,7 +1035,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             print(f'Checks that did not run: {", ".join(not_run)}', file=sys.stderr)
     elif args.approve and reports[0].passed:
         print(f'Not approved: needed checks did not run: {", ".join(unproven)}', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
     elif args.approve:
         print(f'Not approved: QA result is {reports[0].status}', file=sys.stderr)
     # One that QA skips was not checked, so its set is undecided, as `check` has it.
@@ -1067,12 +1072,16 @@ def _exit_for(status: QAStatus | Literal['error']) -> None:
         sys.exit(1 if status == 'fail' else 2)
 
 
-def _exit_for_build(report: QAReport) -> None:
-    """Exit with the build's code for *report*, unless it passed."""
-    from deepgym.factory.build_record import build_exit_code
-
-    if code := build_exit_code(report):
-        sys.exit(code)
+@contextlib.contextmanager
+def _at_fault(*errors: type[Exception]) -> Iterator[None]:
+    """Exit 1, as where a check fails, if what is to be judged is broken itself: one of its files
+    cannot be read, or one of *errors* says so."""
+    broken: tuple[type[Exception], ...] = (OSError, ValueError, *errors)
+    try:
+        yield
+    except broken as exc:
+        print(f'Error: {error_text(exc)}', file=sys.stderr)
+        sys.exit(1)
 
 
 def _cmd_check(args: argparse.Namespace) -> None:
@@ -1080,7 +1089,7 @@ def _cmd_check(args: argparse.Namespace) -> None:
     from deepgym.core import DeepGym
     from deepgym.factory.check import check_env, lint_env
     from deepgym.qa.report import format_checks, overall
-    from deepgym.registry import harbor_tasks_in, set_entries
+    from deepgym.registry import load_environment_dir, refuse_no_gym, set_entries
     from deepgym.verifier_lint import ADVISORY_NOTE
 
     if os.environ.get('DEEPGYM_BUILD_CHANNEL'):
@@ -1096,11 +1105,12 @@ def _cmd_check(args: argparse.Namespace) -> None:
     elif not any((path / name).exists() for name in ('task.md', 'task.toml')):
         if set_entries(args.path):
             _env_target(args.path)  # no gym, but the name of a set: an error, as in qa and run
-        if tasks := harbor_tasks_in(path):
-            raise ValueError(f'{path} is no gym{tasks}')
+        refuse_no_gym(path)
     if args.mode == 'e2b' and (path / 'task.toml').is_file():
         from deepgym.harbor import check_cli
 
+        with _at_fault():
+            load_environment_dir(path)
         _exit_for(check_cli.run(path, args.logs))
         return
     dg = DeepGym(mode=args.mode)
@@ -1127,7 +1137,7 @@ def _guard_local_model_code(mode: str, allowed: bool) -> None:
             'or pass --allow-local-exec to accept the risk.',
             file=sys.stderr,
         )
-        sys.exit(1)
+        sys.exit(2)
     if local_isolation_kind() == 'none':
         if not unsandboxed_allowed():
             otherwise = f'use a sandboxed mode, or set {ALLOW_UNSANDBOXED_ENV}=1 to accept the risk'
@@ -1136,7 +1146,7 @@ def _guard_local_model_code(mode: str, allowed: bool) -> None:
                 f'code would run unsandboxed and could read your files. {way_out(otherwise)}.',
                 file=sys.stderr,
             )
-            sys.exit(1)
+            sys.exit(2)
         print(
             'WARNING: no sandbox-exec or bwrap on this machine. Model-generated code will run '
             'with only process separation and can read your files.',
@@ -1163,11 +1173,11 @@ def _harbor_import(args: argparse.Namespace) -> None:
 
     if args.limit is not None and args.limit < 1:
         print('Error: --limit must be >= 1', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
     dirs = task_dirs(dataset_root(args.source))[: args.limit]
     if not dirs:
         print(f'Error: no Harbor tasks (task.toml folders) in {args.source}', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
     width = max(len(task_dir.name) for task_dir in dirs)
     valid: list[Path] = []
     for check in check_tasks(dirs):
@@ -1193,21 +1203,17 @@ def _harbor_import(args: argparse.Namespace) -> None:
 
 
 def _harbor_export(args: argparse.Namespace) -> None:
-    """Print each new task folder, then why any environment did not export; exit 1 if any."""
+    """Print each new task folder, then why any environment did not export. Exit 1 if one of these
+    is at fault, and 2 if only its name was wrong or its task folder is there already."""
     from deepgym.console.db import DEFAULT_DB_PATH
     from deepgym.console.taskset_store import taskset_environments
     from deepgym.harbor.export_set import export_set
+    from deepgym.registry import UnknownEnvironmentError
 
     if not args.envs and args.taskset is None:
         print('Error: name the environments to export, or a --taskset', file=sys.stderr)
-        sys.exit(1)
-    try:
-        targets = [
-            target for name in args.envs for target in _set_members(name) or [_env_target(name)]
-        ]
-    except ValueError as exc:
-        print(f'Error: {exc}', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
+    targets = [target for name in args.envs for target in _set_members(name) or [_env_target(name)]]
     if args.taskset is not None:
         db = Path(args.db) if args.db else DEFAULT_DB_PATH
         targets += taskset_environments(args.taskset, db)
@@ -1215,10 +1221,11 @@ def _harbor_export(args: argparse.Namespace) -> None:
     exported, failed = export_set(targets, out)
     for task in exported:
         print(out / task.folder)
-    for target, reason in failed.items():
-        print(f'Not exported: {target}: {reason}', file=sys.stderr)
+    for target, error in failed.items():
+        print(f'Not exported: {target}: {error}', file=sys.stderr)
     if failed:
-        sys.exit(1)
+        call = (UnknownEnvironmentError, FileExistsError)
+        sys.exit(2 if all(isinstance(error, call) for error in failed.values()) else 1)
 
 
 def _cmd_benchmark_audit(args: argparse.Namespace) -> None:
@@ -1227,12 +1234,12 @@ def _cmd_benchmark_audit(args: argparse.Namespace) -> None:
     root = Path(args.env_dir)
     if not root.is_dir():
         print(f'Error: {root} is not a directory', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
 
     environments = load_environments_from_dir(root)
     if not environments:
         print(f'Error: no environments found under {root}', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
 
     report = build_benchmark_audit(
         environments,
@@ -1269,7 +1276,7 @@ def _trace_sources(args: argparse.Namespace) -> tuple[Path | None, list[Path], i
         missing = [str(path) for path in [db, *paths] if path and not path.exists()]
         if missing:
             print(f'Error: not found: {", ".join(missing)}', file=sys.stderr)
-            sys.exit(1)
+            sys.exit(2)
 
     # In a directory, read only trace files: an export written there must not break the next.
     found = [sorted(path.glob('*.jsonl')) if path.is_dir() else [path] for path in paths]
@@ -1290,14 +1297,10 @@ def _read_traces(db: Path | None, files: Sequence[Path]) -> tuple[list[Trace], i
     traces, untraced = read_traces(db) if db else ([], 0)
     traces += [load_trace(file) for file in files]
     # A trace can be both on disk and in the console: keep the copy that got furthest.
-    try:
-        unique = merge_copies(traces)
-    except ValueError as exc:
-        print(f'Error: {exc}', file=sys.stderr)
-        sys.exit(1)
+    unique = merge_copies(traces)
     if not unique:
         print('Error: no traces found', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
     return unique, untraced, len(traces) - len(unique)
 
 
@@ -1312,7 +1315,7 @@ def _refuse_input(out: Path, db: Path | None, files: Sequence[Path]) -> None:
     """Exit if *out* is one of the trace sources."""
     if out.exists() and any(out.samefile(source) for source in [db, *files] if source):
         print(f'Error: {out} is one of the inputs; write elsewhere', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
 
 
 def _cmd_traces(args: argparse.Namespace) -> None:
@@ -1381,7 +1384,7 @@ def _traces_scan(args: argparse.Namespace) -> None:
         )
     _print_unread(untraced, others)
     if report.errors:
-        sys.exit(3)  # 2 is argparse's
+        sys.exit(2)
 
 
 def _citation(finding: Finding) -> str:
@@ -1408,7 +1411,10 @@ def _cmd_dataset(args: argparse.Namespace) -> None:
 
     if args.dataset_command == 'verify':
         folder = Path(args.folder)
-        manifest = verify_dataset(folder, sha256=args.sha256)
+        if not (folder / 'manifest.json').exists():
+            raise ValueError(f'{folder} is no dataset: it has no manifest.json')
+        with _at_fault(DeepGymError):
+            manifest = verify_dataset(folder, sha256=args.sha256)
         about = f'{manifest.name} {manifest.version}, {len(manifest.entries)} traces'
         if args.sha256:
             print(f'{folder} matches the published sha256 {args.sha256.lower()}: {about}')
@@ -1800,12 +1806,7 @@ _COMMANDS = {
 def main() -> None:
     """CLI entry point."""
     parser = _build_parser()
-    try:
-        args = parser.parse_args()
-    except SystemExit as exc:
-        if exc.code == 2 and sys.argv[1:2] == ['build']:
-            sys.exit(64)  # EX_USAGE; build reserves 2 for an inconclusive QA result.
-        raise
+    args = parser.parse_args()
     handler = _COMMANDS.get(args.command)
     if handler is None:
         parser.print_help()
@@ -1823,5 +1824,5 @@ def main() -> None:
         sys.exit(130)
     except Exception as exc:
         print(f'Error: {error_text(exc)}', file=sys.stderr)
-        # Without its sandbox provider the command judged nothing.
-        sys.exit(2 if isinstance(exc, SandboxUnreachableError) else 1)
+        # Nothing was judged. A 1 says that the gym is bad, but of a server only that it ended.
+        sys.exit(1 if handler in (_cmd_console, _cmd_serve) else 2)

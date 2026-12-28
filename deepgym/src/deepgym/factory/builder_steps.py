@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from deepgym.factory.build_ending import ending, unchecked
-from deepgym.factory.build_record import EXIT_INTERRUPTED, BuildRecord, NoGymError
+from deepgym.factory.build_record import EXIT_INTERRUPTED, BadGymError, BuildRecord, NoGymError
 from deepgym.factory.build_store import BuildLog, builds_dir, new_build_id, remove_left_folders
 from deepgym.factory.builder_credentials import (
     HostCredential,
@@ -189,7 +189,8 @@ def check_delivered(build: Opened, name: str, gate: Callable[[Path], QAReport]) 
     save and print its report. The build ends with it.
 
     Raises:
-        NoGymError: If the gym holds what no gym may, such as a link or an approval.
+        BadGymError: If the gym holds what no gym may, such as a link or an approval, or stops the
+            gate in another way.
         GateNotRunError: If the QA backend stopped working.
     """
     log = build.log
@@ -201,9 +202,9 @@ def check_delivered(build: Opened, name: str, gate: Callable[[Path], QAReport]) 
     except GateNotRunError as exc:
         exc.following = ending(log.record)
         raise
-    except ValueError as exc:
+    except Exception as exc:
         gym = log.record.gym_path or str(build.workspace / 'envs' / name)
-        raise NoGymError(str(exc), unchecked(log.record, gym)) from exc
+        raise BadGymError(str(exc), unchecked(log.record, gym)) from exc
     # Recorded first, so an error saving the report leaves the gate's own status.
     log.gated(report, _environment_hash(delivered))
     # Saved as `deepgym qa FOLDER` saves a folder's report: by the folder that was tested.

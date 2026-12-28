@@ -109,7 +109,7 @@ def test_claude_code_is_refused_a_local_source_that_no_read_rule_names_alone(
     monkeypatch.setattr(sys, 'argv', [*args, '--unsafe-local-qa', '--out', str(workspace)])
     with pytest.raises(SystemExit) as error:
         main()
-    assert error.value.code == 64
+    assert error.value.code == 2
     reason, advice = refusal
     err = capsys.readouterr().err
     assert reason in err and f'Move or rename the source {advice}' in err

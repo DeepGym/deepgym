@@ -284,4 +284,4 @@ def test_the_last_line_of_a_command(
         cli.main()
 
     said = capsys.readouterr().err
-    assert ended.value.code == 1 and said.startswith('Error: ') and repeated.hidden_in(said)
+    assert ended.value.code == 2 and said.startswith('Error: ') and repeated.hidden_in(said)

@@ -371,7 +371,7 @@ def test_a_bug_still_raises(
     error = bug(monkeypatch)
     no_sandbox(monkeypatch, error)
 
-    assert _cli('qa', str(scaffold('gym', kind, tmp_path)), '--mode', 'e2b') == 1
+    assert _cli('qa', str(scaffold('gym', kind, tmp_path)), '--mode', 'e2b') == 2
 
     assert f'Error: {error}' in capsys.readouterr().err and saved() == []
 
@@ -414,7 +414,7 @@ def test_a_bug_still_raises_once_the_reference_passed(
     task = _harbor_task_that_passes(tmp_path, monkeypatch)
     no_sandbox(monkeypatch, TypeError('a wrong argument'))
 
-    assert _cli('qa', str(task), '--mode', 'e2b', '--reruns', '0') == 1
+    assert _cli('qa', str(task), '--mode', 'e2b', '--reruns', '0') == 2
     assert saved() == []
 
 

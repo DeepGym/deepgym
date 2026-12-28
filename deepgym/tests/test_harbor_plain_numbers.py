@@ -185,7 +185,8 @@ def test_a_reference_without_full_marks_ends_the_command_and_says_why(
         e2b.act = down
     (tmp_path / 'fix.diff').write_bytes(fix)
 
-    assert grade_command(monkeypatch, tmp_path, OTHER, OTHER, options='--reference fix.diff') == 1
+    code = grade_command(monkeypatch, tmp_path, OTHER, OTHER, options='--reference fix.diff')
+    assert code == (1 if right else 2)  # Without a verdict on the reference, nothing was judged.
 
     out = capsys.readouterr().out
     first, *others = _rows(out)

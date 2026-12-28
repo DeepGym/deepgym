@@ -18,17 +18,14 @@ _APPLIED = {True: 'yes', False: 'no', None: '-'}
 def run(args: argparse.Namespace) -> None:
     """Grade the ``--reference``, then each ``--patch``, and print the grades, then the ids of the
     sandboxes and templates deleted and of the templates kept, which an error or Ctrl-C prints
-    too. Exit 1 unless every answer got a verdict, the reference full marks, and everything was
-    deleted."""
+    too. Exit 1 if an answer was not applied or the reference got less than full marks, else 2 if
+    an answer got no verdict or something was not deleted."""
     if args.concurrency < 1:
-        print('Error: --concurrency must be >= 1', file=sys.stderr)
-        sys.exit(1)
+        raise ValueError('--concurrency must be >= 1')
     if '' in (args.reference, *args.patch):  # a shell variable that is not set
-        print('Error: the name of a file is empty', file=sys.stderr)
-        sys.exit(2)
+        raise ValueError('the name of a file is empty')
     if not args.patch and not args.reference:
-        print('Error: give a --patch, or the right one as --reference', file=sys.stderr)
-        sys.exit(2)
+        raise ValueError('give a --patch, or the right one as --reference')
     folder = Path(args.task)
     if not (folder / 'task.toml').is_file() and (tasks := harbor_tasks_in(folder, by_name=False)):
         raise ValueError(f'{folder} is no Harbor task{tasks}')
@@ -47,8 +44,12 @@ def run(args: argparse.Namespace) -> None:
         print(json.dumps({'task': env.name, 'patches': patches, **cleanup.model_dump()}, indent=2))
     else:
         _print_text(grades, cleanup)
-    if cleanup.not_deleted or _stopped(grades[0]) or any(g.verdict != 'scored' for g in grades):
+    stopped = _stopped(grades[0])  # Then nothing else was graded.
+    verdicts = {grade.verdict for grade in (grades[:1] if stopped else grades)}
+    if 'not graded' in verdicts or (stopped and 'scored' in verdicts):
         sys.exit(1)
+    if 'no verdict' in verdicts or cleanup.not_deleted:
+        sys.exit(2)
 
 
 def _read(name: str, env: HarborEnvironment) -> bytes:

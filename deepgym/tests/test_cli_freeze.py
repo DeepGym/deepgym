@@ -98,7 +98,7 @@ def test_a_list_is_never_replaced(frozen: Path, capsys: pytest.CaptureFixture[st
     before = (frozen / 'frozen.sha256').read_bytes()
     (frozen / 'new').touch()
 
-    assert _cli('freeze', str(frozen)) == 1
+    assert _cli('freeze', str(frozen)) == 2
 
     assert (
         'is there already. Delete it to freeze the folder as it is now' in capsys.readouterr().err
@@ -134,7 +134,7 @@ def test_what_it_cannot_do_it_says(
     if listed is not None:
         (tmp_path / 'frozen.sha256').write_text(listed)
 
-    assert _cli('freeze', str(tmp_path), *words) == (2 if words else 1)
+    assert _cli('freeze', str(tmp_path), *words) == 2
 
     assert said in capsys.readouterr().err
     assert (tmp_path / 'frozen.sha256').exists() == (listed is not None)
@@ -144,7 +144,7 @@ def test_what_it_cannot_do_it_says(
 def test_a_slip_in_the_name_of_the_folder_is_said(
     words: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _cli('freeze', str(tmp_path / 'tsaks'), *words) == (2 if words else 1)
+    assert _cli('freeze', str(tmp_path / 'tsaks'), *words) == 2
     assert capsys.readouterr().err == f'Error: {tmp_path}/tsaks is no folder\n'
 
 
@@ -161,7 +161,7 @@ def test_a_folder_that_cannot_be_read_is_not_left_out_in_silence(
         assert _cli('freeze', str(tmp_path)) == 0
     closed.chmod(0)
     try:
-        assert _cli('freeze', str(tmp_path), *words) == (2 if words else 1)
+        assert _cli('freeze', str(tmp_path), *words) == 2
     finally:
         closed.chmod(0o700)
     assert (tmp_path / 'frozen.sha256').exists() == bool(words)
@@ -202,7 +202,7 @@ def test_a_file_that_cannot_be_reached_is_not_left_out_in_silence(tmp_path: Path
     (tmp_path / 'listed/a').touch()
     (tmp_path / 'listed').chmod(0o444)
     try:
-        assert _cli('freeze', str(tmp_path)) == 1
+        assert _cli('freeze', str(tmp_path)) == 2
     finally:
         (tmp_path / 'listed').chmod(0o700)
 

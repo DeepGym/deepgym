@@ -1569,7 +1569,7 @@ class TestCli:
                       str(tmp_path / 'trace.jsonl'), '--spec', self._spec(tmp_path), '--name',
                       'n', '--version', '1', '--out', str(tmp_path / 'ds'))  # fmt: skip
 
-        assert exit_info.value.code == 1
+        assert exit_info.value.code == 2
         assert 'is not a label record' in capsys.readouterr().err
         assert not (tmp_path / 'ds').exists()
 

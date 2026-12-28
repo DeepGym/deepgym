@@ -119,7 +119,7 @@ def test_a_request_without_words_is_wrong_usage_and_starts_nothing(
     with pytest.raises(SystemExit) as ended:
         main()
 
-    assert ended.value.code == 64 and said in capsys.readouterr().err
+    assert ended.value.code == 2 and said in capsys.readouterr().err
     ready.assert_not_called()  # Nor is a sandbox started for it.
     assert not (tmp_path / 'out').exists() and not load_builds(builds_dir)
 

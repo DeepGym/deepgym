@@ -51,6 +51,10 @@ _INSTALL_JQ = (
 later, which the default image lacks. An image whose own jq is older fails to build."""
 
 
+class TaskExistsError(DeepGymError, FileExistsError):
+    """Raise where something is already at the place of the task folder to write."""
+
+
 def export_environment(env: Environment | MultiTurnEnvironment, out_dir: Path) -> Path:
     """Write *env* as a Harbor task folder named after it inside *out_dir*.
 
@@ -132,10 +136,10 @@ def _refuse_existing(task_dir: Path) -> None:
     broken one.
 
     Raises:
-        DeepGymError: If anything is there.
+        TaskExistsError: If anything is there.
     """
     if task_dir.is_symlink() or task_dir.exists():
-        raise DeepGymError(f'{task_dir} already exists; remove it to export again')
+        raise TaskExistsError(f'{task_dir} already exists; remove it to export again')
 
 
 def _single_turn_files(env: Environment) -> dict[str, str]:

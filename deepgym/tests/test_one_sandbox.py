@@ -7,6 +7,7 @@ import errno
 import json
 import os
 import struct
+import subprocess
 import sys
 from contextlib import nullcontext
 from pathlib import Path
@@ -115,6 +116,25 @@ def test_bubblewrap_sets_it_only_where_that_slows_no_answer(
         assert (bool(_filter()), bool(_own_process_1())) == (by_bwrap, by_itself)
     machine.machine = 's390x'
     assert (_filter(), _own_process_1()) == (b'', '')
+
+
+@pytest.mark.parametrize('closed', [0, 1, 2])
+def test_bubblewrap_gets_it_with_a_standard_file_closed(tmp_path: Path, closed: int) -> None:
+    """A pipe takes the first free number, and the new process has files of its own at these."""
+    reads = 'import os, sys; os.write(1, os.read(int(sys.argv[2]), 99))'
+    (bwrap := tmp_path / 'bwrap').write_text(f'#!{sys.executable}\n{reads}\n')
+    bwrap.chmod(0o755)
+    verifier = f"""
+import os
+from subprocess import PIPE
+from deepgym import solution_runtime as runtime
+runtime._filter = lambda: b'the filter'
+os.close({closed})
+options = {{'stdin': PIPE, 'stdout': PIPE, 'stderr': PIPE, 'env': {{'PATH': {str(tmp_path)!r}}}}}
+assert runtime._popen(['bwrap'], **options).communicate() == (b'the filter', b'')
+"""
+    given = os.environ | {'DEEPGYM_ISOLATION': json.dumps({'kind': 'bwrap'})}
+    subprocess.run([sys.executable, '-c', verifier], env=given, check=True, timeout=60)
 
 
 def test_our_own_way_sets_the_same_filter_and_slows_nothing(

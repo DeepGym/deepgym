@@ -620,6 +620,11 @@ def _popen(argv: list[str], pass_fds: Sequence[int] = (), **options: Any) -> sub
     if not program:
         return _start(argv, pass_fds=pass_fds, **options)
     with _start_lock:
+        # If the verifier has closed its stderr, say, the pipe must not get that number: the new
+        # process has a file of its own there.
+        while (null := os.open(os.devnull, os.O_RDWR)) < 3:
+            pass
+        os.close(null)
         read_end, write_end = os.pipe()
         try:
             with open(write_end, 'wb') as pipe:  # which holds far more than this

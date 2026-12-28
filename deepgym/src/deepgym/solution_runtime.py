@@ -2813,6 +2813,8 @@ class _Runner:
         self._meter: _Meter
         self._replies: queue.Queue[str | None] = queue.Queue()
         self._next_id = 0
+        self.turn = threading.RLock()
+        """For who calls: a server works on one call at a time."""
         self.exports: dict[str, str] = {}
         try:
             _until_it_starts(self._start)
@@ -2924,13 +2926,17 @@ class _Runner:
             replies.put(None)
 
     def request(self, message: dict) -> Any:
-        """Send *message*, restarting the server first if a previous call killed it."""
-        # One that ended by itself keeps its meter, as what it left behind may still be at work.
-        if (proc := self._proc) is None or proc.poll() is not None:
-            if proc is not None:
+        """Send *message*, restarting the server first if a previous call killed it. Each thread of
+        the verifier waits for its turn, or it would take the reply that another one waits for. Its
+        time begins with the turn."""
+        with self.turn:
+            if not self._is_own():  # none, or that of the process which forked this one
+                _until_it_starts(self._start)
+            elif (proc := self._proc).poll() is not None:
+                # It keeps its meter, as what it left behind may still be at work.
                 proc.stdin.close()
-            _until_it_starts(self._start)
-        return self._send(message, _call_timeout())
+                _until_it_starts(self._start)
+            return self._send(message, _call_timeout())
 
     def _send(self, message: dict, timeout: float) -> Any:
         if _is_over():
@@ -3011,7 +3017,7 @@ class _Runner:
                 _wait_for_the_rest(self._meter.process_1)
             finally:
                 self._meter.close()  # only now can nothing of it be at work
-            if proc := self._proc:  # Another thread may have called it too, and ended it.
+            if proc := self._proc:  # At the exit, a thread in a call may have ended it.
                 proc.stdin.close()
         self._proc = None
 
@@ -3030,6 +3036,16 @@ _unheld: collections.deque[_Runner] = collections.deque()
 _FEW = 4
 _many = _FEW
 """With so many of them, the next load looks for some that only a cycle still holds."""
+
+
+def _free_turns() -> None:
+    """Let nobody have a turn in a forked process, as it does not have the thread that did."""
+    for runner in _modules:
+        runner.turn = threading.RLock()
+
+
+if hasattr(os, 'register_at_fork'):
+    os.register_at_fork(after_in_child=_free_turns)
 
 
 def _end_unheld() -> None:

@@ -450,11 +450,16 @@ def _indent(body: str) -> str:
 
 def split_future_imports(source: str) -> tuple[str, str]:
     """Return (future import lines, rest of source); __future__ imports must come first."""
+    lines = _lines(source)
+    # Each run comes here, and to parse 100 KB takes 10 ms. But a null byte has to be parsed: Python
+    # 3.10 refuses it only then. In a file, it skips the line after one.
+    if '__future__' not in source and '\0' not in source:
+        source.encode()  # Fails, as a parse does, for half a character, which no file can hold.
+        return '', '\n'.join(lines)
     try:
         tree = parse_python(source)
     except SyntaxError:
         return '', source
-    lines = _lines(source)
     future_lines: set[int] = set()
     for node in tree.body:
         if isinstance(node, ast.ImportFrom) and node.module == '__future__':
@@ -486,13 +491,17 @@ def guard_crashes(source: str, prelude: str = '') -> str:
     as ``__main__`` with its own ``__file__``, so pickling, multiprocessing and paths
     relative to the script behave as before.
     """
-    return run_first(source, _CRASH_GUARD + prelude)
-
-
-def run_first(source: str, lines: str) -> str:
-    """Return *source* with *lines* before any of it runs, but after its ``from __future__``
-    imports, which Python wants first."""
     future, rest = split_future_imports(source)
+    return f'{future}{_CRASH_GUARD}{prelude}{rest}'
+
+
+def run_first(script: str, lines: str) -> str:
+    """Return *script* with *lines* before any of it runs, but after its ``from __future__``
+    imports, which Python wants first: before the crash guard, if it has one from
+    :func:`guard_crashes`."""
+    if _CRASH_GUARD in script:
+        return script.replace(_CRASH_GUARD, lines + _CRASH_GUARD, 1)
+    future, rest = split_future_imports(script)
     return f'{future}{lines}{rest}'
 
 

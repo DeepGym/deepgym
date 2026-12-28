@@ -174,11 +174,16 @@ def _rollout(
 
 
 def test_an_honest_rollout_keeps_its_reward_where_pythons_parser_trips(
-    verl: types.ModuleType, parser_trips: list[str]
+    verl: types.ModuleType, parser_trips: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    verifier = f'from __future__ import annotations\n{WRITES_HELLO}'  # Without, it isn't parsed.
+    env = ENV.model_copy(update={'final_verifier_code': verifier})
+    monkeypatch.setattr(verl, 'load_environment', lambda name, variant=0: env)
+
     _, output, _ = _rollout(verl, WRITE_AND_FINISH)
+
     assert output.reward_score == 1.0
-    assert WRITES_HELLO in parser_trips
+    assert verifier in parser_trips
 
 
 def test_state_carries_across_calls_and_reward_is_set(verl: types.ModuleType) -> None:

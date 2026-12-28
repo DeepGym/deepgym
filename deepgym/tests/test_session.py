@@ -243,8 +243,9 @@ class TestLocalEpisodes:
     def test_an_honest_episode_keeps_its_score_where_pythons_parser_trips(
         self, dg: DeepGym, parser_trips: list[str]
     ) -> None:
-        """Our own process reads each verifier. Its failure there passed for the agent's."""
-        step, final = 'print(0.5)\n', PASS_VERIFIER
+        """Our own process parses such a verifier. Its failure there passed for the agent's."""
+        future = 'from __future__ import annotations\n'
+        step, final = f'{future}print(0.5)\n', f'{future}{PASS_VERIFIER}'
         env = MultiTurnEnvironment(task='t', step_verifier_code=step, final_verifier_code=final)
         with dg.session(env) as session:
             session.start()

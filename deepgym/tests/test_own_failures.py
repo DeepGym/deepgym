@@ -113,6 +113,17 @@ def test_a_verifier_that_deepgym_cannot_prepare_gives_no_verdict(
     assert (result.has_verdict, result.error_type) == (False, 'verifier_error')
 
 
+@pytest.mark.parametrize('verifier', ['step_verifier_code', 'final_verifier_code'])
+def test_a_verifier_that_no_file_can_hold_gives_no_verdict(verifier: str) -> None:
+    broken = _ENV.model_copy(update={verifier: f'{getattr(_ENV, verifier)}# \ud800\n'})
+
+    with DeepGym(mode='local').session(broken) as session:
+        session.start()
+        with pytest.raises(VerifierError, match='Could not prepare the verifier: UnicodeEncode'):
+            session.step(_WRITES)
+            session.score()
+
+
 @pytest.mark.parametrize('verifier', ['step', 'final'])
 def test_verl_keeps_a_rollout_out_whose_verifier_deepgym_cannot_prepare(
     rollout: Callable[..., Any], unprepared: Callable[[str, BaseException], None], verifier: str

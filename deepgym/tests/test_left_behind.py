@@ -4,6 +4,7 @@ the next one starts the run's clock stands still, so nobody may work then."""
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 
@@ -82,19 +83,24 @@ def verify(path, test_cases_path=None):
         program.kill()
 
 def look(path):
-    left, goes_on = 0, 0
-    for _ in range(3):
+    rounds, left, goes_on, limit = 0, 0, 0, 0.5
+    while rounds < 3:
         try:
-            with case_timeout(0.5):
+            with case_timeout(limit):
                 WAY(path, 'DOES')
         except SolutionError:
             pass
         ended = time.time()
         time.sleep(0.1)
-        for beat in Path(tempfile.gettempdir()).glob('*/beat'):  # each works in a folder there
+        beats = [*Path(tempfile.gettempdir()).glob('*/beat')]  # each works in a folder there
+        for beat in beats:
             left, goes_on = left + 1, goes_on + (float(beat.read_text()) > ended)
             beat.unlink()
-    details = {'on': sys.platform, 'left behind': left, 'goes on': goes_on}
+        if beats or NONE:
+            rounds += 1
+        else:  # its time was over before it had begun to work: there is nothing to look at
+            limit *= 2
+    details = {'left behind': left, 'goes on': goes_on}
     return {'score': float(goes_on == 0), 'details': json.dumps(details)}
 """
 
@@ -110,10 +116,10 @@ def dg() -> DeepGym:
     [('script', 'leave'), ('call', 'leave_and_end'), ('script', 'work'), ('call', 'work')],
 )
 def test_nothing_of_an_answer_goes_on_when_it_has_ended(dg: DeepGym, way: str, does: str) -> None:
-    verifier = _LOOKS.replace('WAY', way).replace('DOES', does)
+    # In the sandbox of macOS it can start no process to begin with.
+    none = sys.platform == 'darwin' and does != 'work'
+    verifier = _LOOKS.replace('WAY', way).replace('DOES', does).replace('NONE', str(none))
     result = dg.run(Environment(task='t', verifier_code=verifier), _LEAVES)
     assert result.score == 1.0, result.output + result.stderr
     said = json.loads(result.output)
-    # In the sandbox of macOS it can start no process to begin with.
-    none = said['on'] == 'darwin' and does != 'work'
     assert (said['left behind'], said['goes on']) == (0 if none else 3, 0)

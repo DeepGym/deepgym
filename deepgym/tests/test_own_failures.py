@@ -48,6 +48,11 @@ _OWN = [
 _MARKED = 'DeepGym scored 0 for a failed step or sandbox: '
 
 
+def _marks(log: list[str]) -> list[str]:
+    """The lines of *log* with it. Others come once in a process, or from a run of another test."""
+    return [line for line in log if _MARKED in line]
+
+
 @pytest.fixture
 def unprepared(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, BaseException], None]:
     """Let DeepGym fail with an error of its own when it prepares the verifier with a word."""
@@ -194,7 +199,8 @@ def test_a_score_that_the_verifier_gave_has_no_mark(rollout: Callable[..., Any],
 
     reward, info, _, log = rollout([writes, {'action_type': 'done'}])
 
-    assert (reward, info['sandbox_failure'], log) == (float(text == 'hello'), 0.0, [])
+    assert (reward, info['sandbox_failure']) == (float(text == 'hello'), 0.0)
+    assert not _marks(log)
 
 
 _DIED = {'failure_kind': 'SandboxDiedError'}
@@ -233,7 +239,7 @@ def test_a_single_answer_in_verl_has_the_mark_only_if_its_sandbox_may_have_faile
 
     assert _reward(result)['sandbox_failure'] == float(marked)
     named = 'SandboxDiedError' if metrics == _DIED else error_type
-    assert caplog.messages == [f'{_MARKED}{named}: it stopped'] * marked
+    assert _marks(caplog.messages) == [f'{_MARKED}{named}: it stopped'] * marked
 
 
 @pytest.mark.parametrize('died', [False, True], ids=['a wrong answer', 'the sandbox died'])
@@ -255,7 +261,8 @@ def test_a_harbor_answer_has_the_mark_only_if_its_sandbox_failed(
     result, _ = _graded(local_dg, monkeypatch, 'none', answer)
 
     assert (result.score, result.error_type) == (0.0, 'policy_sandbox_failure')
-    assert (_reward(result)['sandbox_failure'], len(caplog.messages)) == (float(died), int(died))
+    assert _reward(result)['sandbox_failure'] == float(died)
+    assert len(_marks(caplog.messages)) == died
 
 
 def test_a_broken_sandbox_keeps_its_name_also_as_a_cause() -> None:

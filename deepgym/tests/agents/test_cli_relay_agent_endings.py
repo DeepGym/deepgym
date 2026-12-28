@@ -26,6 +26,7 @@ from tests.agents.test_cli_relay_agent import (
     _session,
 )
 from tests.cli_relay_stand_ins import polled, unreachable_url
+from tests.test_cli_runtime import _eventually
 
 
 def test_a_failed_request_of_the_agent_own_leaves_the_verdict_to_the_cli(
@@ -43,14 +44,24 @@ def test_a_failed_request_of_the_agent_own_leaves_the_verdict_to_the_cli(
     finished = _finished(CLAUDE)()
     claimed = polled(claimed=[['0', 40]])
     polls = iter([{'data': '', 'status': None, 'alive': True, 'started': True, 'relay': claimed}])
-    monkeypatch.setattr(cli_runtime, '_poll', lambda *args: next(polls, finished))
+
+    def answers() -> list[bytes]:
+        return [content for path, content in [*sandbox.files.items()] if path.endswith('/0.0')]
+
+    def poll(*args: object) -> dict:
+        if first := next(polls, None):
+            return first
+        assert _eventually(answers)  # the CLI does not end before
+        return finished
+
+    monkeypatch.setattr(cli_runtime, '_poll', poll)
     agent = ClaudeCodeAgent(model='claude-opus-5-5', host_relay=True)
 
     result = agent.run(session, session.start(), task='task', budget=Budget())
 
     assert result.termination_reason == 'completed', result.error
     assert session.score().has_verdict is True
-    (answered,) = [content for path, content in sandbox.files.items() if path.endswith('/0.0')]
+    (answered,) = answers()
     assert b'"status": 502' in answered  # the caller alone got the failure
 
 

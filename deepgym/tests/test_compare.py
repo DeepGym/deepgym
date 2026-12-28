@@ -305,9 +305,9 @@ def test_pass_at_k_sized_suite_runs_in_seconds() -> None:
                        100, sum(rng.random() < rate for _ in range(100))))  # fmt: skip
     a, b = _sides(counts)
 
-    started = time.perf_counter()
+    started = time.process_time()  # what a busy machine takes longer for is not its own
     significance = compare(a, b).significance
-    elapsed = time.perf_counter() - started
+    elapsed = time.process_time() - started
 
     assert 0.0 <= significance.p_value <= 1.0
     assert elapsed < 5.0, f'{elapsed:.1f} s'

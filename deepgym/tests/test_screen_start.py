@@ -200,7 +200,7 @@ def test_skipping_the_start_state_spends_attempts_on_a_task_that_is_already_solv
     local = ['--mode', 'local', '--allow-local-exec', '--skip-start-state']
     (row,), calls = _screen_cli(tmp_path, monkeypatch, ['SOLVED'], *local)
 
-    assert calls == [('solved', 1), ('solved', 2)] and row['start_state'] is None
+    assert sorted(calls) == [('solved', 1), ('solved', 2)] and row['start_state'] is None
 
 
 def test_a_session_whose_verifier_prints_details_as_a_dict_stops_before_any_attempt(

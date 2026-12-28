@@ -4,9 +4,9 @@ here under the names of the modules by which DeepGym knows them."""
 from __future__ import annotations
 
 import sys
-import threading
 import types
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -97,19 +97,17 @@ class Provider:
         """What the next runs of a gym end with, by its name, while the provider works."""
         self.requests = self.asked = 0
         """How many runs asked for a sandbox, and how often QA asked whether it works."""
-        self._one_at_a_time = threading.Lock()
 
     def give(self, gym: str) -> None:
         """Raise if a run of *gym* gets no sandbox."""
-        with self._one_at_a_time:  # a batch asks from several threads
-            self.requests += 1
-            if self.fails and self.after <= 0:
-                raise self.fails
-            self.after -= 1
-            if self.requests in self.loses:
-                raise self.loses_with
-            if self.gyms.get(gym):
-                raise self.gyms[gym].pop(0)
+        self.requests += 1
+        if self.fails and self.after <= 0:
+            raise self.fails
+        self.after -= 1
+        if self.requests in self.loses:
+            raise self.loses_with
+        if self.gyms.get(gym):
+            raise self.gyms[gym].pop(0)
 
     def try_plain(self) -> None:
         """Raise if no gym gets a sandbox."""
@@ -135,6 +133,10 @@ def provider_fixture(monkeypatch: pytest.MonkeyPatch) -> Provider:
     """What ``--mode local`` runs on."""
     provider = Provider()
     monkeypatch.setattr('deepgym.qa.outage._PAUSE_S', 0)
+    # A batch has one run after the other, so that they ask the provider in their order.
+    monkeypatch.setattr(
+        'deepgym.core.ThreadPoolExecutor', lambda max_workers: ThreadPoolExecutor(1)
+    )
     for name in ('run', 'session'):
         real = getattr(DeepGym, name)
 

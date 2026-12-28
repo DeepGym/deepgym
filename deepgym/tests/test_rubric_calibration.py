@@ -62,9 +62,11 @@ def expert(passed: bool, blind: bool = True, **checks: bool) -> ExpertLabel:
     return ExpertLabel(passed=passed, blind=blind, checks=checks)
 
 
-def run(judge: JudgeClient, answers: list[LabeledAnswer], **kwargs: object) -> CalibrationReport:
+def run(
+    judge: JudgeClient, answers: list[LabeledAnswer], max_parallel: int = 10, **kwargs: object
+) -> CalibrationReport:
     return calibrate(
-        RubricReward(TASK, RUBRIC, judge),
+        RubricReward(TASK, RUBRIC, judge, max_parallel),
         answers,
         judge_id='stub-judge',
         built_from=['the rubric author draft'],
@@ -315,11 +317,8 @@ def test_the_report_round_trips_through_json() -> None:
         'kappa': 1.0,
     }
     assert data['no_verdict_by_type'] == {'provider_error': 1}
-    assert data['answers'][0]['runs'][0] == {
-        'score': None,
-        'verdicts': None,
-        'error_type': 'provider_error',
-    }
+    refused = {'score': None, 'verdicts': None, 'error_type': 'provider_error'}
+    assert data['answers'][0]['runs'].count(refused) == 1  # whichever run called first
     with pytest.raises(ValidationError):
         report.runs = 5  # type: ignore[misc]
 
@@ -890,6 +889,7 @@ def test_a_report_saved_before_kappa_and_experts_still_loads() -> None:
     expected = run(
         by_call(first_good_call_refused),
         labeled(good={'c1': True}, partial={'c2': False}),
+        max_parallel=1,  # so that the first call is that of the first run, as in the saved one
         runs=2,
     )
     assert report == expected

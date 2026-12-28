@@ -80,21 +80,27 @@ def test_a_call_waits_for_a_cpu_at_no_cost(
         with pytest.raises(SolutionTimeoutError, match=r'^solution call exceeded 0\.5s$'):
             solution.f(60)
     assert not solution_runtime._clock.meters  # it is ended, so no look need ask for it
-    had = r'0\.5s' if waits else r'0\.[5-9]s'  # On a busy machine the look that ends it comes late.
+    had = r'0\.[5-9]s'  # On a busy machine the look that ends it comes late.
     said = rf'Time limit: a call reached its limit\. The call had {had} and used 0\.\ds of CPU time'
     more = r'; it waited [3-6]\.\ds more for a CPU, which does not count' if waits else ''
     assert re.fullmatch(f'{said}{more}\\.\n', capsys.readouterr().err)
 
 
 @pytest.mark.parametrize(
-    'tell',
+    ('tell', 'wrong'),
     [
-        lambda passed: _told(passed, wants=True),
-        lambda passed: _told(passed, wants=True, group=passed, others=passed),
-        lambda passed: _told(0.0 if passed < 0.5 else 60.0, others=passed),
-        lambda passed: _told(passed, others=passed, share=0.0),
-        lambda passed: _told(passed, others=passed)._replace(solutions={1: _Solution({}, False)}),
-        lambda passed: None,
+        (lambda passed: _told(passed, wants=True), 'waited'),
+        (lambda passed: _told(passed, wants=True, group=passed, others=passed), 'waited'),
+        # The time between two looks may count, and no more of the 60 seconds.
+        (lambda passed: _told(0.0 if passed < 0.5 else 60.0, others=passed), r'waited \d\d'),
+        (lambda passed: _told(passed, others=passed, share=0.0), 'waited'),
+        (
+            lambda passed: _told(passed, others=passed)._replace(
+                solutions={1: _Solution({}, False)}
+            ),
+            'waited',
+        ),
+        (lambda passed: None, 'waited'),
     ],
     ids=['nobody else', 'its own doing', 'saved up', 'no share', 'a lower rank', 'unknown'],
 )
@@ -102,17 +108,19 @@ def test_a_call_waits_for_a_cpu_at_no_cost(
 def test_waiting_counts_only_if_others_had_the_cpus(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     tell: Callable[[float], _Usage | None],
+    wrong: str,
     limit: str,
 ) -> None:
     _pretend(monkeypatch, tell)
     solution = load_solution(_module(tmp_path, _SLEEPS))
-    start = time.monotonic()
     if limit == 'run':
         monkeypatch.setenv('DEEPGYM_DEADLINE', str(time.time() + 1))
     with case_timeout(1 if limit == 'call' else 60), pytest.raises(SolutionTimeoutError):
         solution.f(60)
-    assert time.monotonic() - start < 2
+    said = capsys.readouterr().err
+    assert 'Time limit: ' in said and not re.search(wrong, said)
 
 
 def test_a_solution_wants_a_cpu_from_its_call_to_the_last_look_that_says_so() -> None:
@@ -210,19 +218,19 @@ def test_a_call_has_nothing_of_the_time_before_it(monkeypatch: pytest.MonkeyPatc
     looks = []
 
     def tell(passed: float) -> _Usage:
-        looks.append(passed)
-        return _told(0.0, wants=len(looks) == 2, others=passed)
+        looks.append(_told(0.0, wants=len(looks) == 1, others=passed))
+        return looks[-1]
 
     _pretend(monkeypatch, tell)
-    monkeypatch.setattr(solution_runtime, '_LOOK_S', 2)
     monkeypatch.setattr(solution_runtime._clock, 'reported', True)
     meter = solution_runtime._Meter(1)
     assert meter.allow(1, lambda wait: True) is None
+    solution_runtime._clock._due = math.inf
     time.sleep(0.9)
     start = time.monotonic()
     assert meter.allow(0.3, lambda wait: bool(time.sleep(wait))) >= 0.3
-    assert time.monotonic() - start < 1.9
-    assert 0 < solution_runtime._clock.wait.seconds < 0.8
+    for wait in (meter.wait, solution_runtime._clock.wait):
+        assert 0 < wait.seconds <= looks[1].at - start
 
 
 @pytest.mark.parametrize('failed', [0, 1, 2], ids=['at once', 'after a pause', 'after two'])
@@ -287,13 +295,14 @@ def test_a_run_waits_for_a_cpu_up_to_its_stretch(
 ) -> None:
     _pretend(monkeypatch, lambda passed: _told(passed * busy, wants=busy, others=passed))
     if kind == 'calls':
-        solution = load_solution(_module(tmp_path, _SLEEPS))
-        step = functools.partial(solution.f, 0.05)
+        solution, takes = load_solution(_module(tmp_path, _SLEEPS)), 0.05
+        step = functools.partial(solution.f, takes)
     else:
+        takes = 1
         step = functools.partial(run_solution, _module(tmp_path, 'import time\ntime.sleep(1)\n'))
         step()  # so that this machine has shown that it can start one
-    start = time.monotonic()
-    monkeypatch.setattr(solution_runtime._clock.wait, 'seconds', 0.0)
+    start, done, clock = time.monotonic(), 0, solution_runtime._clock
+    clock._idle = clock.wait.seconds = 0.0  # as if the run began now
     monkeypatch.setenv('DEEPGYM_BEGAN', str(time.time()))
     monkeypatch.setenv('DEEPGYM_DEADLINE', str(time.time() + 2))
     monkeypatch.setenv('DEEPGYM_STRETCH', '2')
@@ -301,12 +310,14 @@ def test_a_run_waits_for_a_cpu_up_to_its_stretch(
     with pytest.raises(SolutionTimeoutError):
         while time.monotonic() - start < 10:
             step()
+            done += 1
 
-    # Two seconds of its own if the machine is free, else as long as it may last.
-    assert (4 if busy else 2) <= time.monotonic() - start < (5.5 if busy else 3.5)
-    if kind == 'scripts':
-        ended = 'longest time by the clock' if busy else 'limit'
-        assert f'Time limit: the run reached its {ended}. ' in capsys.readouterr().err
+    # Two seconds of its own if the machine is free, else as long as it may last. What it did shows
+    # that it had no more, also where a slow machine ends it late.
+    lasts = 4 if busy else 2
+    assert time.monotonic() - start >= lasts and done <= lasts / takes
+    ended = 'longest time by the clock' if busy else 'limit'
+    assert f'Time limit: the run reached its {ended}. ' in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

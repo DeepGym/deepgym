@@ -35,28 +35,31 @@ _JUDGE_USERS = ('useradd', '0 999 987 /usr/bin/python3 0')
 
 class E2B:
     """E2B for one run, on a stand-in SDK. It gives no answer to the step named *silent*, until the
-    test ends: the ``creation``, the start of the ``boot`` command, of the ``setup`` command or of
-    the ``answer``, an ``upload``, or the ``end`` of the answer's command, which it reported to have
-    started. If it ``lost`` the answer's start, it lists that command as running."""
+    *clock* ends: the ``creation``, the start of the ``boot`` command, of the ``setup`` command or
+    of the ``answer``, an ``upload``, or the ``end`` of the answer's command, which it reported to
+    have started. If it ``lost`` the answer's start, it lists that command as running, once."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, silent: str) -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, silent: str, clock: Clock) -> None:
         box, fake, _ = provider_box(monkeypatch, 'e2b')
         fake.answers.insert(0, _JUDGE_USERS)
         monkeypatch.setattr(sys.modules['deepgym.sandboxes.e2b'], 'E2BSandbox', type(box))
         self._sdk, self._silent = sys.modules['e2b'], silent
         self._client = client = self._sdk.Sandbox.create()
-        self._answer, self.over = client.commands.run, threading.Event()
+        self._answer, self._clock = client.commands.run, clock
         self._commands = iter(('boot', 'setup', 'answer'))
-        self._running: list[types.SimpleNamespace] = []
+        self._running: Iterator[types.SimpleNamespace] = iter(())
         client.commands.run, client.commands.connect = self._run, self._connect
-        client.commands.list = lambda **options: self._running
+        client.commands.list = lambda **options: [*self._running]
         client.files.write = lambda *args, **options: self._step('upload')
         monkeypatch.setattr(self._sdk.Sandbox, 'create', self._create)
 
     def _step(self, step: str) -> None:
         if step == self._silent:
-            self.over.wait(30)
-            raise ConnectionResetError('the test is over')
+            self._hang()
+
+    def _hang(self) -> None:
+        self._clock.sleep(math.inf)
+        raise RuntimeError('the test is over')  # after a lost connection it would ask on
 
     def _create(self, **options: object) -> object:
         self._step('creation')
@@ -70,24 +73,21 @@ class E2B:
         step = next(self._commands)
         self._step(step)
         if step == 'answer' and self._silent == 'lost':
-            self._running = [types.SimpleNamespace(pid=1, args=['-l', '-c', script])]
+            self._running = iter([types.SimpleNamespace(pid=1, args=['-l', '-c', script])])
             raise self._sdk.SandboxUnreachableException('502 Bad Gateway')
         if step == 'answer':
             return types.SimpleNamespace(pid=1, wait=lambda **heard: self._step('end'))
         return self._answer(script, **options)
 
     def _connect(self, pid: int, **options: object) -> object:
-        self.over.wait(30)
-        raise ConnectionResetError('the test is over')
+        self._hang()
 
 
 @pytest.fixture
-def ended() -> Iterator[list[E2B]]:
-    """The stand-ins of a test, whose runs end with it."""
-    made: list[E2B] = []
-    yield made
-    for e2b in made:
-        e2b.over.set()
+def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[Clock]:
+    """The time of an endpoint with one run."""
+    with Clock.of_the_endpoint(monkeypatch) as clock:
+        yield clock
 
 
 def _graded(dg: DeepGym, env: Environment = _ENV, output: str = 'x = 1') -> tuple[float, str]:
@@ -101,11 +101,10 @@ def _graded(dg: DeepGym, env: Environment = _ENV, output: str = 'x = 1') -> tupl
 
 @pytest.mark.parametrize('silent', ['creation', 'boot', 'setup', 'upload', 'answer'])
 def test_a_run_that_waits_for_e2b_before_its_answer_starts_has_no_verdict(
-    monkeypatch: pytest.MonkeyPatch, ended: list[E2B], silent: str
+    monkeypatch: pytest.MonkeyPatch, clock: Clock, silent: str
 ) -> None:
     """The answer may be right: nothing of it can be why the run still goes."""
-    monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 1.0)
-    ended.append(E2B(monkeypatch, silent))
+    E2B(monkeypatch, silent, clock)
 
     reward, error_type = _graded(DeepGym(mode='e2b'))
 
@@ -113,10 +112,10 @@ def test_a_run_that_waits_for_e2b_before_its_answer_starts_has_no_verdict(
 
 
 def test_a_sandbox_that_e2b_cannot_start_has_no_verdict(
-    monkeypatch: pytest.MonkeyPatch, ended: list[E2B]
+    monkeypatch: pytest.MonkeyPatch, clock: Clock
 ) -> None:
     monkeypatch.setattr(openrlhf, '_RETRY_DELAY_S', 0.0)
-    ended.append(E2B(monkeypatch, 'a 504'))
+    E2B(monkeypatch, 'a 504', clock)
 
     reward, error_type = _graded(DeepGym(mode='e2b'))
 
@@ -125,10 +124,9 @@ def test_a_sandbox_that_e2b_cannot_start_has_no_verdict(
 
 @pytest.mark.parametrize('silent', ['end', 'lost'], ids=['it started', 'E2B found it running'])
 def test_an_answer_that_hangs_scores_zero(
-    monkeypatch: pytest.MonkeyPatch, ended: list[E2B], silent: str
+    monkeypatch: pytest.MonkeyPatch, clock: Clock, silent: str
 ) -> None:
-    monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 1.0)
-    ended.append(E2B(monkeypatch, silent))
+    E2B(monkeypatch, silent, clock)
 
     assert _graded(DeepGym(mode='e2b')) == (0.0, 'deadline_exceeded')
 
@@ -153,6 +151,22 @@ class Clock:
         self._awaited: list[float] = []
         self._moved = threading.Condition()
 
+    @classmethod
+    @contextlib.contextmanager
+    def of_the_endpoint(cls, patch: pytest.MonkeyPatch, slots: int = 1) -> Iterator[Clock]:
+        """In the block, the endpoint goes by this clock. The runs that still wait end with it."""
+        clock = cls(slots)
+        patch.setattr(answer_clock, 'time', clock)
+        patch.setattr(openrlhf, 'time', clock)
+        waits = types.SimpleNamespace(**{**vars(asyncio), 'wait': clock.wait})
+        patch.setattr(openrlhf, 'asyncio', waits)
+        try:
+            yield clock
+        finally:
+            with clock._moved:
+                clock._over = True
+                clock._moved.notify_all()
+
     def monotonic(self) -> float:
         return self._now
 
@@ -176,11 +190,6 @@ class Clock:
             await asyncio.sleep(0.001)
             turns += 1  # and no seconds, which a machine that stands still would use up
             assert turns < 100_000, 'fewer runs go on than have a slot'
-
-    def stop(self) -> None:
-        with self._moved:
-            self._over = True
-            self._moved.notify_all()
 
 
 class Timed(DeepGym):
@@ -214,19 +223,12 @@ def test_an_answer_scores_zero_only_for_time_it_had_to_itself(
     monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 3.0)
     monkeypatch.setattr(answer_clock, 'SLOW_S', 1.0)
     dg, app = Timed(mode='local'), FastAPI()
-    dg.clock = clock = Clock(slots)
-    monkeypatch.setattr(answer_clock, 'time', clock)
-    monkeypatch.setattr(openrlhf, 'time', clock)
-    waits = types.SimpleNamespace(**{**vars(asyncio), 'wait': clock.wait})
-    monkeypatch.setattr(openrlhf, 'asyncio', waits)
     router = openrlhf.create_openrlhf_router(
         _ENV, dg, infra_failure_score='nan', max_parallel=slots
     )
     app.include_router(router)
-    try:
+    with Clock.of_the_endpoint(monkeypatch, slots) as dg.clock:
         reply = TestClient(app).post('/reward/score', json={'prompts': outputs, 'outputs': outputs})
-    finally:
-        clock.stop()
 
     rewards = reply.json()['rewards']
     assert ['none' if math.isnan(reward) else reward for reward in rewards] == said

@@ -65,8 +65,8 @@ def test_the_reason_of_a_diff_that_changes_nothing_is_that_of_its_run(
     tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env = load_environment_dir(scaffold('gym', 'repo-patch', tmp_path))
-    runs = iter([_ZERO, _BROKE])
-    monkeypatch.setattr(local_dg, 'run', lambda env, diff, **kwargs: next(runs))
+    runs = [_ZERO, _BROKE]
+    monkeypatch.setattr(local_dg, 'run_batch', lambda env, diffs: build_batch_result(runs, 0))
 
     check = unchanged_fails(env, env.reference_solution, local_dg)
 

@@ -8,6 +8,7 @@ import contextlib
 import errno
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -606,10 +607,10 @@ return {'score': ok / 20, 'passed': False}
             case_timeout=5,
             timeout=2,
         )
-        start = time.monotonic()
         result = dg.run(env, 'def spin(n):\n    while True:\n        pass\n')
         assert result.score == 0.0
-        assert time.monotonic() - start < 12
+        # It ended the first of the 20 calls, which had 5 seconds.
+        assert re.search(r'the run reached its .*\. The call had', result.stderr)
 
     def test_request_to_a_solution_that_stopped_reading_fails_alone(self, dg: DeepGym) -> None:
         """Sending the request counts against the case timeout, not just awaiting the reply."""
@@ -633,9 +634,9 @@ return 0.0
             'def size(text):\n'
             '    return len(text)\n'
         )
-        start = time.monotonic()
-        assert dg.run(env, solution).score == 1.0
-        assert time.monotonic() - start < 6
+        result = dg.run(env, solution)
+        assert result.score == 1.0
+        assert 'a call reached its limit' in result.stderr  # and not the run
 
     def test_crash_in_one_case_recovers(self, dg: DeepGym) -> None:
         env = _env(

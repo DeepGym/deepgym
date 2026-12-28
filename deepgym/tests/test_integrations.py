@@ -5,6 +5,7 @@ import logging
 import math
 import threading
 import time
+import types
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
@@ -52,9 +53,11 @@ from deepgym.integrations.verl import (
 from deepgym.models import BatchResult, Environment, RunResult
 from deepgym.sandbox import error_result
 from deepgym.sandboxes import ExecResult
+from tests.linear_time import assert_linear_time
 from tests.test_harbor import HELLO
 from tests.test_harbor_isolation import _ENCODED, _box
 from tests.test_harbor_isolation import _PASS as _HARBOR_PASS
+from tests.test_openrlhf_deadline import Clock
 
 ENVS_DIR = Path(__file__).resolve().parent.parent / 'src' / 'deepgym' / 'envs'
 REVERSE_DIR = ENVS_DIR / 'reverse_string'
@@ -722,8 +725,8 @@ class _ScriptedDeepGym(DeepGym):
             step = steps.pop(0) if steps else 0.0
             self.running += 1
             self.most_running = max(self.most_running, self.running)
-        self.started.set()
         answer_next()
+        self.started.set()  # by the clock of its request too
         try:
             time.sleep(self.seconds)
             if isinstance(step, BaseException):
@@ -866,8 +869,6 @@ class TestOpenRLHFIntegration:
         Failures without a verdict (provider, invalid score, verifier) get NaN; the model's
         own judged failure and a run still going at the deadline score 0.
         """
-        monkeypatch.setattr(openrlhf, '_RETRY_DELAY_S', 0.0)
-        monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 0.5)
         fault = RunResult(
             score=0.0,
             passed=False,
@@ -883,13 +884,15 @@ class TestOpenRLHFIntegration:
             'right invalid': [InvalidScoreError('score nan')],
             'right verifier': [VerifierError('no JSON')],
             'right fault': [fault],
-            'right slow': [2.0],
+            'right slow': [math.inf],
         }
         outputs = list(script)
 
-        data = _post(
-            MIXED, _ScriptedDeepGym(script), {'prompts': outputs, 'outputs': outputs}, 'nan'
-        )
+        with Clock.of_the_endpoint(monkeypatch, slots=len(outputs)) as clock:
+            monkeypatch.setattr(f'{__name__}.time', clock)  # the slow run waits by it too
+            data = _post(
+                MIXED, _ScriptedDeepGym(script), {'prompts': outputs, 'outputs': outputs}, 'nan'
+            )
 
         rewards = dict(zip(outputs, data['rewards']))
         assert not any(reward > 0 for reward in rewards.values())
@@ -1005,16 +1008,17 @@ class TestOpenRLHFIntegration:
         The run still going scores 0, as the model's code may be what slows it. The next
         request's run can't start at all, so it gets the infrastructure score (NaN here).
         """
-        monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 0.3)
-        dg = _ScriptedDeepGym({'right': [1.0]})
+        dg = _ScriptedDeepGym({'right': [math.inf]})
         app = FastAPI()
         app.include_router(
             create_openrlhf_router(MIXED, dg, infra_failure_score='nan', max_parallel=1)
         )
         client = TestClient(app)
 
-        first = client.post('/reward/score', json={'prompts': ['p'], 'outputs': ['right']})
-        second = client.post('/reward/score', json={'prompts': ['p'], 'outputs': ['wrong']})
+        with Clock.of_the_endpoint(monkeypatch) as clock:
+            monkeypatch.setattr(f'{__name__}.time', clock)  # the run waits by it too
+            first = client.post('/reward/score', json={'prompts': ['p'], 'outputs': ['right']})
+            second = client.post('/reward/score', json={'prompts': ['p'], 'outputs': ['wrong']})
 
         assert first.json() == {'rewards': [0.0], 'error_types': ['deadline_exceeded']}
         assert math.isnan(second.json()['rewards'][0])
@@ -1088,11 +1092,14 @@ class TestOpenRLHFIntegration:
     ) -> None:
         """A busy event loop that reads the outcomes late changes none of them.
 
-        With one slot and the loop held past the 0.3 s deadline, the first run ends after it
-        and scores 0, and the second, whose slot only came after it, never starts.
+        With one slot, the first run ends after the deadline and scores 0, and the second,
+        whose slot only came after it, never starts.
         """
-        monkeypatch.setattr(openrlhf, '_REQUEST_BUDGET_S', 0.3)
-        dg = _ScriptedDeepGym(seconds=0.6)
+        clock = types.SimpleNamespace(now=0.0, monotonic=lambda: clock.now)
+        monkeypatch.setattr(openrlhf, 'time', clock)
+        monkeypatch.setattr('deepgym.answer_clock.time', clock)
+        release = threading.Event()
+        dg = _ScriptedDeepGym({'right': [release]})
         app = FastAPI()
         app.include_router(
             create_openrlhf_router(MIXED, dg, infra_failure_score='nan', max_parallel=1)
@@ -1103,7 +1110,8 @@ class TestOpenRLHFIntegration:
         async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
             reply = asyncio.create_task(client.post('/reward/score', json=payload))
             assert await asyncio.to_thread(dg.started.wait, 5)
-            time.sleep(1.0)  # holds the event loop past the deadline and both slots' turns
+            clock.now = 1000.0  # past the deadline
+            release.set()
             data = (await reply).json()
 
         assert data['rewards'][0] == 0.0
@@ -1172,12 +1180,9 @@ class TestUntrustedInputSize:
         assert elapsed < 0.5
 
     def test_one_megabyte_of_trailing_tokens_extracts_fast(self, env: Environment) -> None:
-        start = time.perf_counter()
-        code = extract_code('x = 1\n' + '<|im_end|> ' * 100_000, env)
-        elapsed = time.perf_counter() - start
+        short, long = ('x = 1\n' + '<|im_end|> ' * count for count in (6_250, 100_000))
 
-        assert code == 'x = 1\n'
-        assert elapsed < 0.5
+        assert assert_linear_time(lambda text: extract_code(text, env), short, long) == 'x = 1\n'
 
     def test_oversized_texts_are_rejected_before_matching(
         self, env: Environment, local_dg: DeepGym

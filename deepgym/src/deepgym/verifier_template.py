@@ -433,8 +433,14 @@ def guard_crashes(source: str, prelude: str = '') -> str:
     as ``__main__`` with its own ``__file__``, so pickling, multiprocessing and paths
     relative to the script behave as before.
     """
+    return run_first(source, _CRASH_GUARD + prelude)
+
+
+def run_first(source: str, lines: str) -> str:
+    """Return *source* with *lines* before any of it runs, but after its ``from __future__``
+    imports, which Python wants first."""
     future, rest = split_future_imports(source)
-    return f'{future}{_CRASH_GUARD}{prelude}{rest}'
+    return f'{future}{lines}{rest}'
 
 
 def render_verifier(source: str, mode: VerifierMode = 'auto') -> str:

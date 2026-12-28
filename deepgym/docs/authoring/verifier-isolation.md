@@ -67,9 +67,12 @@ writes outside the run's directories, denies `mach-lookup`, AppleEvents and sign
 processes outside the sandbox, and denies `process-fork`, so the solution can't start other
 processes. On macOS the solution still runs as your user, so keep local macOS runs for code
 you trust and use a sandbox provider or Linux for untrusted code. A local macOS run warns
-once when the environment you start DeepGym with holds secret-looking names. An answer there can
-also read what an environment gives its verifier through `env_vars`: if there is a key in it, use
-Docker mode for answers that you do not trust.
+once when the environment you start DeepGym with holds secret-looking names. The solution
+can't read the `env_vars` that an environment gives its verifier. But programs that the verifier
+starts get them too, as do the processes of `multiprocessing`, and on macOS a solution that runs
+at the same time, in this run or another, can read them there. If yours starts any, take each key
+out first: `key = os.environ.pop('API_KEY', None)`. Keep the `None`, since the processes of
+`multiprocessing` run the top of `verifier.py` again, without the key.
 
 Both local backends start the solution with an empty environment (`env -i`) and `HOME` and
 `TMPDIR` set to its own scratch directory (or the `cwd` the verifier passes), so the judge's

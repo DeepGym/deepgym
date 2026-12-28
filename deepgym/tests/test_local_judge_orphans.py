@@ -177,16 +177,26 @@ def test_the_watcher_kills_no_group_it_was_not_given() -> None:
         given.kill()
 
 
-def test_the_watcher_kills_no_sandbox_users_processes(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ('watch', 'sweeps'),
+    [
+        ('from deepgym.process_groups import watch_group as watch', False),
+        ('from deepgym.solution_runtime import _start_watcher, _watch_group as watch', True),
+    ],
+    ids=['of a host', 'of a judge'],
+)
+def test_only_a_judges_watcher_kills_a_sandbox_users_processes(
+    tmp_path: Path, watch: str, sweeps: bool
+) -> None:
     # With a sandbox user in DEEPGYM_ISOLATION, the runtime's watcher runs `kill -9 -1` as
     # that user through the spec's prefix. Here the prefix only leaves a mark.
     mark = tmp_path / 'swept'
     prefix = [sys.executable, '-c', 'import sys; open(sys.argv[1], "w")', str(mark)]
     host = (
-        'import subprocess\n'
-        'from deepgym.process_groups import watch_group\n'
+        f'import subprocess\n{watch}\n'
         'child = subprocess.Popen(["sleep", "600"], start_new_session=True)\n'
-        'watch_group(child.pid)\n'
+        f'{"_start_watcher()" if sweeps else ""}\n'
+        'watch(child.pid)\n'
         'print(child.pid)\n'
     )
     env = {
@@ -198,7 +208,7 @@ def test_the_watcher_kills_no_sandbox_users_processes(tmp_path: Path) -> None:
     pids = [int(done.stdout)]
     try:
         _assert_gone(pids)  # the host exited: the watcher killed the group it was given
-        assert not mark.exists()
+        assert mark.exists() == sweeps
     finally:
         for pid in _alive(pids):
             os.kill(pid, signal.SIGKILL)

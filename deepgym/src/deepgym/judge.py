@@ -50,7 +50,7 @@ from deepgym.local_reads import (
     system_trees,
 )
 from deepgym.models import Environment
-from deepgym.verifier_template import prepare_verifier
+from deepgym.verifier_template import prepare_verifier, run_first
 
 logger = logging.getLogger(__name__)
 
@@ -469,8 +469,40 @@ def local_isolation(expose: list[str], own: Sequence[str] = ()) -> dict:
 
 # What an unconfined local verifier keeps of the host's environment: where its tools are, its
 # home and locale. Not the rest (provider keys, tokens): on macOS the solution it starts can
-# read the verifier's environment back from its process arguments (KERN_PROCARGS2).
+# read what the verifier was started with from its process arguments (KERN_PROCARGS2).
 _LOCAL_JUDGE_KEEP = ('PATH', 'HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TZ')
+_FROM_THE_START = ('PYTHON', 'LD_', 'DYLD_', 'OBJC_', 'MALLOC_', 'GLIBC_')
+"""How the variables begin that Python, the system's loader and its libraries look at only as a
+process starts."""
+
+# A local verifier begins with these lines. They do nothing in a child that multiprocessing spawns,
+# which runs them again, as it has the variables already.
+_TAKE_VARIABLES = """\
+import json as _dg_json
+import os as _dg_os
+
+if "DEEPGYM_ENV_FILE" in _dg_os.environ:
+    _dg_path = _dg_os.environ.pop("DEEPGYM_ENV_FILE")
+    with open(_dg_path, encoding="utf-8") as _dg_file:
+        _dg_os.environ.update(_dg_json.load(_dg_file))
+    _dg_os.remove(_dg_path)
+"""
+
+
+def _hand_over(variables: dict[str, str], folder: str, *early: str) -> dict[str, str]:
+    """Leave *variables* for the judge in a file in *folder*, which it deletes as it begins. Return
+    what to start it with: the path of that file, and the variables that it needs from the start.
+    *early* says how the names of more of those begin."""
+
+    def at_once(name: str) -> bool:
+        first = name in _LOCAL_JUDGE_KEEP or name.startswith((*_FROM_THE_START, *early))
+        return first and not _SECRET_NAME.search(name)
+
+    start = {name: value for name, value in variables.items() if at_once(name)}
+    later = {name: value for name, value in variables.items() if name not in start}
+    path = Path(folder, 'variables.json')
+    path.write_text(json.dumps(later), encoding='utf-8')
+    return {**start, 'DEEPGYM_ENV_FILE': str(path)}
 
 
 @contextlib.contextmanager
@@ -502,7 +534,8 @@ def local_judge(
     for path in (judge_dir, runtime_dir, solution_dir, tmp_dir):
         os.mkdir(path)
     try:
-        for rel, content in job.judge_files().items():
+        files = job.judge_files() | {'verifier.py': run_first(job.verifier, _TAKE_VARIABLES)}
+        for rel, content in files.items():
             target = Path(judge_dir, rel)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding='utf-8')
@@ -522,20 +555,18 @@ def local_judge(
             'DEEPGYM_LIMIT': str(job.timeout),
             'TMPDIR': tmp_dir,
         }
+        python = sandbox_python()
+        variables = job.runtime_env(isolation, runtime_path, python, solution_dir) | deadline
         if confined:
-            python = sandbox_python()
-            env = {
-                'PATH': os.environ.get('PATH', os.defpath),
-                **job.runtime_env(isolation, runtime_path, python, solution_dir),
-                **deadline,
-            }
+            path = os.environ.get('PATH', os.defpath)
+            # The confiner reads the judge's own as it starts.
+            env = {'PATH': path, **_hand_over(variables, tmp_dir, 'DEEPGYM_')}
             confine = [sys.executable, '-I', '-B', runtime_path, '--confine', tmp_dir]
             yield [*confine, python, *judge[1:]], env, judge_dir
             return
         # Verifier temp files (and solution scratch dirs) stay inside this run.
-        runtime_env = job.runtime_env(isolation, runtime_path, sandbox_python(), solution_dir)
         kept = {name: os.environ[name] for name in _LOCAL_JUDGE_KEEP if name in os.environ}
-        env = {'PATH': os.defpath, **kept, **runtime_env, **deadline}
+        env = {'PATH': os.defpath, **kept, **_hand_over(variables, tmp_dir)}
         yield judge, env, judge_dir
     finally:
         shutil.rmtree(run_dir, ignore_errors=True)

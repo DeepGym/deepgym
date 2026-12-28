@@ -1,11 +1,13 @@
 """One run at a time looks up what its local sandbox shows and hides. Runs that started at once took
 Python from each other at each question to the system: a batch of 16 took half as long again."""
 
+import json
 import os
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -51,6 +53,7 @@ def test_waiting_for_the_others_takes_nothing_from_a_run_s_limit(
 
     job = judge.JudgeJob(verifier='', solution='', timeout=3)
     with judge.local_judge(job, confined=confined) as (_, env, _):
+        env |= json.loads(Path(env['DEEPGYM_ENV_FILE']).read_text())
         assert float(env['DEEPGYM_DEADLINE']) >= done[0] + 3
         assert env['DEEPGYM_LIMIT'] == '3'
 

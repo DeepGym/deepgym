@@ -764,6 +764,7 @@ def _preflight() -> None:
     probe = subprocess.Popen(
         _launch_argv([_python(), '-I', '-S', '-c', 'pass'], workdir),
         cwd=workdir,
+        env=_launchers_env(),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         start_new_session=True,
@@ -832,6 +833,8 @@ def _start_watcher() -> None:
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            # What _sweep_solver_user needs. The rest of the judge's variables are its alone.
+            env={**_launchers_env(), 'DEEPGYM_ISOLATION': json.dumps(_isolation())},
             start_new_session=True,
         )
         atexit.register(_stop_watcher)

@@ -65,7 +65,8 @@ docker run --security-opt seccomp=unconfined --security-opt apparmor=unconfined 
 moment get in each other's way. Since 0.8.24 DeepGym takes care of that. Before, a right answer could
 score 0 there, lose some of its cases or get no verdict. If you kept the results, look for
 `could not start the solution again` in the `output` of each run and in the errors of its cases, and
-grade those answers again.
+grade those answers again. Each start takes about twice as long there now. So raise a short
+`timeout`, above all if your verifier starts the answer several times.
 
 ### Right answers that score 0 after some minutes
 

@@ -14,6 +14,7 @@ import pytest
 from deepgym import DeepGym, solution_runtime
 from deepgym.judge import RUNTIME_SOURCE, local_isolation_kind
 from deepgym.models import Environment, RunResult
+from tests.test_one_sandbox import needs_bwrap
 
 _SAID = (
     'bwrap: Creating new namespace failed: nesting depth or /proc/sys/user/max_*_namespaces '
@@ -127,6 +128,54 @@ def test_in_gvisor_a_judge_loses_one_start_and_then_makes_the_network(
     result = _run(way)
     assert result.score == 1.0, result
     assert starts() == 5 + 1
+
+
+@needs_bwrap
+@pytest.mark.parametrize('way', _WAYS.values(), ids=_WAYS)
+def test_bubblewrap_is_told_to_make_no_network_then(launcher: Launcher, way: str) -> None:
+    starts = launcher("'--share-net' not in argv", _IN_GVISOR)
+    result = _run(way)
+    assert result.score == 1.0, result
+    assert starts() == 5 + 1
+
+
+@needs_bwrap
+def test_a_kernel_without_namespaces_is_no_reason_to_make_the_network(launcher: Launcher) -> None:
+    launcher("'--share-net' in argv or len(starts) in (1, 2, 4)")
+    result = _run(_WAYS['scripts'])
+    assert result.score == 1.0, result
+
+
+_LEAVES_MODULES = """
+import os
+
+for name in ('_ctypes', 'fcntl', 'os', 'socket', 'struct'):
+    with open(f'{name}.py', 'w') as file:
+        file.write('raise SystemExit("this is of the answer")')
+print(os.getuid())
+"""
+_TWICE_IN_ONE_FOLDER = """
+import os, tempfile
+from deepgym_solution import run_solution
+
+def verify(path, test_cases_path=None):
+    folder = tempfile.mkdtemp()
+    said = [run_solution(path, cwd=folder).stdout for _ in range(2)]
+    return {'score': float(said == [f'{os.getuid()}\\n'] * 2), 'details': repr(said)}
+"""
+
+
+@needs_bwrap
+def test_what_makes_the_network_loads_nothing_of_the_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It begins outside the sandbox, in the answer's folder. The answer stays the same user."""
+    source = RUNTIME_SOURCE.replace('_makes_network = False', '_makes_network = True')
+    assert source != RUNTIME_SOURCE
+    monkeypatch.setattr('deepgym.judge.RUNTIME_SOURCE', source)
+    env = Environment(task='t', verifier_code=_TWICE_IN_ONE_FOLDER)
+    result = DeepGym(mode='local').run(env, _LEAVES_MODULES)
+    assert result.score == 1.0, result
 
 
 @pytest.mark.parametrize('said', [_SAID, _IN_GVISOR], ids=['on Linux', 'in gVisor'])

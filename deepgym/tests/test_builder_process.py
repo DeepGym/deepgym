@@ -116,6 +116,31 @@ def test_a_headless_builder_told_to_stop_kills_the_cli_group_first(
     assert code == 130  # The builder raised KeyboardInterrupt, as Ctrl-C does.
 
 
+@pytest.mark.usefixtures('default_stops')
+@pytest.mark.parametrize('stops', [['SIGTERM'], ['SIGHUP', 'SIGTERM']], ids=' and '.join)
+def test_a_stop_that_another_thread_is_sent_ends_the_cli_too(
+    tmp_path: Path, stops: list[str]
+) -> None:
+    """The system picks the thread, and may pick any in a builder that stood still. bash sends
+    such a build two signals when its terminal is closed."""
+    marker = tmp_path / 'the CLI ended by itself'
+    cli = 'import os, pathlib, sys, time; print(os.getpid(), flush=True); time.sleep(20); '
+    argv = [sys.executable, '-c', f'{cli}pathlib.Path(sys.argv[1]).touch()', str(marker)]
+    groups = []
+
+    def stop(line: str) -> None:  # on the thread that reads what the CLI prints
+        groups.append(int(line))
+        for name in stops:
+            signal.pthread_kill(threading.get_ident(), getattr(signal, name))
+
+    with pytest.raises(KeyboardInterrupt):
+        run_cli(argv, tmp_path, dict(os.environ), headless=True, on_line=stop)
+
+    assert not marker.exists()
+    with pytest.raises(ProcessLookupError):
+        os.killpg(groups[0], 0)
+
+
 def test_a_stop_as_the_cli_starts_still_kills_its_group(tmp_path: Path) -> None:
     ticks = tmp_path / 'ticks'
 
@@ -183,31 +208,30 @@ def test_a_closed_terminal_ends_an_interactive_build_in_order(tmp_path: Path) ->
 def default_stops() -> Iterator[list[signal.Signals]]:
     """Put the stop signals at their default for one test, whatever pytest was started with."""
     stops = [getattr(signal, stop) for stop in _STOPS]
-    before = [signal.signal(stop, signal.SIG_DFL) for stop in stops]
+    before = {stop: signal.signal(stop, signal.SIG_DFL) for stop in stops}
+    before[signal.SIGINT] = signal.signal(signal.SIGINT, signal.default_int_handler)
     yield stops
-    for stop, handler in zip(stops, before, strict=True):
+    for stop, handler in before.items():
         signal.signal(stop, handler)
 
 
 @pytest.mark.usefixtures('default_stops')
-@pytest.mark.parametrize(
-    ('headless', 'handler'), [(True, signal.default_int_handler), (False, signal.SIG_DFL)]
-)
+@pytest.mark.parametrize('headless', [True, False])
 def test_only_a_headless_builder_takes_sigterm_while_its_cli_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, headless: bool, handler: object
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, headless: bool
 ) -> None:
     seen = []
     wait = subprocess.Popen.wait
 
     def look_and_wait(process: subprocess.Popen[str]) -> int:
-        seen.append(signal.getsignal(signal.SIGTERM))
+        seen.append(signal.getsignal(signal.SIGTERM) != signal.SIG_DFL)
         return wait(process)
 
     monkeypatch.setattr(subprocess.Popen, 'wait', look_and_wait)
 
     run_cli([sys.executable, '-c', 'pass'], tmp_path, dict(os.environ), headless=headless)
 
-    assert set(seen) == {handler}  # The handler in place each time the builder waited.
+    assert set(seen) == {headless}  # Each time the builder waited.
 
 
 @pytest.mark.usefixtures('default_stops')

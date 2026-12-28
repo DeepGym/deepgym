@@ -76,21 +76,32 @@ def test_the_copy_is_removed_when_the_build_stops_while_the_cli_runs(
 
 
 @pytest.mark.usefixtures('default_stops')
-def test_run_cli_keeps_what_runs_with_the_cli_inside_its_stop_handling(tmp_path: Path) -> None:
-    """A stop while the copy is written is held, and one while it is removed raises."""
-    seen = []
+@pytest.mark.parametrize('stopped', ['written', 'removed'])
+def test_run_cli_keeps_what_runs_with_the_cli_inside_its_stop_handling(
+    tmp_path: Path, stopped: str
+) -> None:
+    """A stop while the copy is written or removed is held until that is done."""
+    done = []
+
+    def step(name: str) -> None:
+        if name == stopped:
+            signal.raise_signal(signal.SIGINT)
+            signal.raise_signal(signal.SIGTERM)
+        done.append(name)
 
     @contextlib.contextmanager
     def copy() -> Iterator[None]:
-        seen.append(signal.getsignal(signal.SIGTERM))
-        yield
-        seen.append(signal.getsignal(signal.SIGTERM))
+        step('written')
+        try:
+            yield
+        finally:
+            step('removed')
 
     argv = [sys.executable, '-c', 'pass']
-    run_cli(argv, tmp_path, dict(os.environ), headless=True, while_running=copy())
+    with pytest.raises(KeyboardInterrupt):
+        run_cli(argv, tmp_path, dict(os.environ), headless=True, while_running=copy())
 
-    assert seen[0] not in (signal.SIG_DFL, signal.default_int_handler)  # Held.
-    assert seen[1] is signal.default_int_handler
+    assert done == ['written', 'removed']
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
 
 

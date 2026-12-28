@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -81,11 +82,11 @@ def run_cli(
             _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
 
     # A headless CLI has a session of its own and hears nothing the builder is sent, so
-    # while it runs, Ctrl-C and the signals that would end the builder at once raise
-    # KeyboardInterrupt, which reaches the kill below. One that comes while the CLI starts is
-    # held until there is a group to kill. An interactive CLI holds the terminal, and killing
-    # it there would leave the terminal in its modes: that builder takes only the hangup that
-    # says the terminal is gone.
+    # Ctrl-C and the signals that would end the builder at once end the wait below. They raise
+    # KeyboardInterrupt only once the group is dead: a second one would cut the kill short, and
+    # bash sends a stopped build two when its terminal is closed. An interactive CLI holds the
+    # terminal, and killing it there would leave the terminal in its modes: that builder takes
+    # only the hangup that says the terminal is gone.
     stops = _stop_signals(headless)
     previous = {stop: signal.getsignal(stop) for stop in stops}
     held: list[int] = []
@@ -115,11 +116,10 @@ def run_cli(
             reader = threading.Thread(target=read, daemon=True)
             reader.start()
             try:
-                for stop in stops:
-                    signal.signal(stop, signal.default_int_handler)
-                if held:
-                    raise KeyboardInterrupt
-                process.wait()
+                # The system may give a signal to another thread, as it does if the builder stood
+                # still. Python handles it in this one, but not before this one goes on.
+                while process.poll() is None and not held:
+                    time.sleep(0.1)
             finally:
                 # The kernel keeps a group's id from new processes while any member lives, and
                 # gives out ids in sequence, so the kill reaches only processes the CLI left.
@@ -132,6 +132,8 @@ def run_cli(
     finally:
         for stop, handler in previous.items():
             signal.signal(stop, handler)
+    if held:
+        raise KeyboardInterrupt
     # Killing the group closes every copy of stdout but one a process outside it holds.
     reader.join(_DRAIN_SECONDS)
     if reader.is_alive():

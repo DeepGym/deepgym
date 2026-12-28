@@ -19,6 +19,7 @@ import shutil
 import stat
 import tempfile
 import unicodedata
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timezone
 from functools import partial
@@ -272,16 +273,20 @@ def _anywhere(entry: str) -> str:
 
 
 def _each_once(hashes: dict[str, str], listed: Sequence[str]) -> dict[str, str]:
-    """*hashes* without the second name of a file. Apps on a Mac save an ``ü`` as two characters. If
-    metadata.json lists that file, or its folder, as *listed* with the one that was typed,
-    :func:`content_hashes` finds it by both names. A clone has only one of them."""
-
-    def file(name: str) -> tuple[str, str]:
-        return unicodedata.normalize('NFC', name), hashes[name]
-
-    typed = {name for name in hashes if any(PurePosixPath(name).is_relative_to(x) for x in listed)}
-    saved = {file(name) for name in hashes if name not in typed}
-    return {name: hashes[name] for name in hashes if name not in typed or file(name) not in saved}
+    """*hashes* without the second name of a file. Many apps on a Mac save an ``ü`` as two
+    characters. If metadata.json has the one that was typed, in the name of that file or of its
+    folder (*listed*), :func:`content_hashes` finds the file by both names. A clone has only one.
+    Three names that look the same are no such case, but files on Linux."""
+    letters = {name: unicodedata.normalize('NFC', name) for name in hashes}
+    count = Counter(letters.values())
+    twice = [name for name in hashes if count[letters[name]] == 2]
+    typed = {name for name in twice if any(PurePosixPath(name).is_relative_to(x) for x in listed)}
+    saved = {(letters[name], hashes[name]) for name in twice if name not in typed}
+    return {
+        name: entry
+        for name, entry in hashes.items()
+        if name not in typed or (letters[name], entry) not in saved
+    }
 
 
 def _closed(hashes: dict[str, str]) -> set[str]:
@@ -431,11 +436,11 @@ def _check_approval(env_dir: Path, approval: Approval) -> QACheck:
     rerun = f'delete {APPROVAL_FILE}, then run {_approve_command(env_dir)}'
     if problem := _rules_problem(approval.report.rules_version, rerun):
         return QACheck(name='approval', status='fail', details=f'{APPROVAL_FILE}: {problem}')
-    files, listed = content_hashes(env_dir), _support_files(env_dir)
+    files, support = content_hashes(env_dir), _support_files(env_dir)
     now, then = (
         {
             name: _anywhere(entry)
-            for name, entry in _each_once(hashes, listed).items()
+            for name, entry in _each_once(hashes, support).items()
             if name != FROZEN_FILE
         }
         for hashes in (files, approval.hashes)

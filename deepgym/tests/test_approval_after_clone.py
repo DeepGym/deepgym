@@ -7,7 +7,7 @@ import json
 import shutil
 import subprocess
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -138,10 +138,21 @@ def test_a_support_file_that_has_two_names_on_a_mac_is_one_file(
     assert f'(removed: {saved})' in approval_check(clone).details
 
 
-def test_two_files_whose_names_look_the_same_stay_two() -> None:
+def test_files_whose_names_look_the_same_stay_as_many() -> None:
     """Linux can hold them. Only a support file has a second name, and only for the same content."""
-    saved, typed = _saved_and_typed('data/größe.txt')
+    saved, typed = _saved_and_typed('data/größe für alle.txt')
     same, other = {saved: 'a', typed: 'a'}, {saved: 'a', typed: 'b'}
-    for hashes, listed in ((same, []), (same, ['data']), (other, [typed])):
+    three = same | {typed.replace('ü', 'u\u0308'): 'b'}
+    for hashes, listed in ((same, []), (same, ['data']), (other, [typed]), (three, [typed])):
         assert _each_once(hashes, listed) == hashes
     assert _each_once(same, [typed]) == {saved: 'a'}
+
+
+def test_a_name_that_is_there_once_is_not_looked_up() -> None:
+    """The list of the support files can have thousands."""
+
+    def unread() -> Iterator[str]:
+        yield pytest.fail('the list was read')
+
+    hashes = {'data/größe.txt': 'a', 'data/other.txt': 'a'}
+    assert _each_once(hashes, unread()) == hashes

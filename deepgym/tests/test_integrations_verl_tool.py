@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from deepgym.core import DeepGym
 from deepgym.exceptions import DeepGymError, SandboxError
 from deepgym.exceptions import TimeoutError as DeepGymTimeout
 from deepgym.models import MODEL_FAULT_ERRORS, MultiTurnEnvironment
@@ -642,6 +643,19 @@ def test_parquet_nulls_fall_back_to_the_tool_default(verl: types.ModuleType) -> 
     create_kwargs = {'episode': 'e', 'environment': None, 'variant': None}
     asyncio.run(tool.create(create_kwargs=create_kwargs))
     assert tool._specs['e'] == ('x', 0)
+
+
+@pytest.mark.parametrize('config', [{}, {'mode': None}, {'mode': ''}])
+def test_a_tool_without_a_mode_runs_in_daytona(
+    verl: types.ModuleType, monkeypatch: pytest.MonkeyPatch, config: dict[str, str | None]
+) -> None:
+    """An empty ``mode:`` too. Taken for ``auto``, it is this machine if there is no key."""
+    monkeypatch.delenv('DAYTONA_API_KEY', raising=False)
+    monkeypatch.setattr(DeepGym, '_init_daytona', staticmethod(lambda *args: object()))
+
+    tool = verl.DeepGymSessionTool({'environment': 'x', **config}, None)
+
+    assert tool._dg.backend == 'daytona'
 
 
 def test_reward_extra_info_keys_match_compute_score(verl: types.ModuleType) -> None:

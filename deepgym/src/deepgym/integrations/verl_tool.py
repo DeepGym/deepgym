@@ -169,7 +169,7 @@ class DeepGymSessionTool(BaseTool):
 
     def __init__(self, config: dict, tool_schema: OpenAIFunctionToolSchema | None) -> None:
         super().__init__(config, tool_schema or OpenAIFunctionToolSchema(**TOOL_SCHEMA))
-        self._dg = DeepGym(mode=config.get('mode', 'daytona'))
+        self._dg = DeepGym(mode=config.get('mode') or 'daytona')  # an empty `mode:` is None
         self._episode_of: dict[str, str] = {}
         self._specs: dict[str, tuple[str, int]] = {}
         self._envs: dict[str, MultiTurnEnvironment] = {}

@@ -3,7 +3,6 @@ hard the tasks are."""
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from collections.abc import Sequence
 
@@ -104,21 +103,20 @@ def difficulty_line(rows: Sequence[dict], model: str, *, harbor: bool = False) -
 
 def no_verdict_lines(rows: Sequence[dict]) -> list[str]:
     """Say why attempts of the finished tasks *rows* got no verdict, each reason once with how
-    many it left without one. Reasons that differ only in words with a digit, such as an id or an
-    exit code, are one: the line gives the first and says so."""
+    many it left without one. Of reasons that are :func:`~deepgym.case_text.alike`, the line gives
+    the first and says so."""
     # Imported here: every command loads this module.
-    from deepgym.case_text import written_out
+    from deepgym.case_text import alike, written_out
     from deepgym.qa.evidence import first_line
 
     attempts = [attempt for row in rows for attempt in row['attempts']]
-    alike: dict[str, list[str]] = {}
+    whys = []
     for attempt in attempts:
         if attempt['score'] is None:
             said = first_line(attempt['details'] or '') or attempt['reason']
-            said = written_out(said.removeprefix('Not graded: '))
-            alike.setdefault(re.sub(r'\S*\d\S*', '#', said), []).append(said)
+            whys.append(written_out(said.removeprefix('Not graded: ')))
     return [
         f'No verdict in {len(said)} of {len(attempts)} attempts'
         f'{", for example" if len(set(said)) > 1 else ""}: {said[0]}'
-        for said in alike.values()
+        for said in alike(whys)
     ]

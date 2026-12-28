@@ -25,10 +25,13 @@ from collections.abc import Mapping, Sequence
 
 from deepgym.async_core import AsyncDeepGym
 from deepgym.benchmark_envs import route_batch
+from deepgym.case_text import alike, written_out
 from deepgym.core import DeepGym
 from deepgym.integrations.verl import extract_code
 from deepgym.models import BatchResult, Environment, RunResult, of_harbor
 from deepgym.passk import hypergeometric_pmf
+from deepgym.qa.evidence import why_unscored
+from deepgym.traces.redacted import redact_error
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +47,10 @@ MASKED_BATCH = 100
 _LENGTH_ALPHA = 0.05
 """Per-block significance level for the one-sided test of concentration among long samples."""
 
+_ERROR_CHARS = 500
+"""Characters of the error in that warning: DeepGym's own are shorter, a provider can send a page. A
+longer one ends in three dots."""
+
 
 class MaskedRate:
     """Warn about missing verdicts across a block and among its longest answers.
@@ -51,27 +58,29 @@ class MaskedRate:
     Only failures that aren't the policy's doing are masked (see
     :func:`~deepgym.exceptions.is_infrastructure_failure`), so a masked rate that climbs
     means a provider outage, or a policy that found a way to get its failures masked and
-    escape their penalty. Each block holds ``MASKED_BATCH`` consecutive samples.
+    escape their penalty. So it names the most frequent error. Each block holds ``MASKED_BATCH``
+    consecutive samples.
     """
 
     def __init__(self, source: str) -> None:
         self._source = source
         self._lock = threading.Lock()
         self._masked = self._total = 0
-        self._block: list[tuple[int | None, bool]] = []
+        self._block: list[tuple[int | None, bool, str]] = []
 
-    def record(self, *, masked: bool, length: int | None = None) -> None:
-        """Report each block, warning on a high overall rate or excess masking in its long tail."""
+    def record(self, *, masked: bool, length: int | None = None, why: str = '') -> None:
+        """Report each block, warning on a high overall rate or excess masking in its long tail.
+        *why* is the error of a masked sample (see :func:`~deepgym.qa.evidence.why_unscored`)."""
         with self._lock:
             self._masked += masked
             self._total += 1
-            self._block.append((length, masked))
+            self._block.append((length, masked, why))
             if len(self._block) < MASKED_BATCH:
                 return
             block, self._block = self._block, []
             run_masked, run_total = self._masked, self._total
-        batch_masked = sum(mask for _, mask in block)
-        known = sorted((size, mask) for size, mask in block if size is not None)
+        batch_masked = sum(mask for _, mask, _ in block)
+        known = sorted((size, mask) for size, mask, _ in block if size is not None)
         tail = 'longest quarter unavailable'
         enriched = False
         if known:
@@ -92,12 +101,13 @@ class MaskedRate:
         logger.log(
             logging.WARNING if high_overall or enriched else logging.INFO,
             '%s: %d of the last %d samples got no verdict and were kept out of training '
-            '(%d of %d this run). %s, %d lengths unknown.%s%s',
+            '(%d of %d this run).%s %s, %d lengths unknown.%s%s',
             self._source,
             batch_masked,
             len(block),
             run_masked,
             run_total,
+            _errors([why for _, mask, why in block if mask and why], batch_masked),
             tail,
             len(block) - len(known),
             ' Overall masked rate exceeds 5%.' if high_overall else '',
@@ -112,7 +122,26 @@ class MaskedRate:
             raise ValueError('Expected one completion per batch result')
         for i, result in enumerate(batch.results):
             length = len(_answer_text(completions[i])) if completions is not None else None
-            self.record(masked=not result.has_verdict, length=length)
+            why = '' if result.has_verdict else why_unscored(result)
+            self.record(masked=not result.has_verdict, length=length, why=why)
+
+
+def _errors(whys: Sequence[str], masked: int) -> str:
+    """The most frequent of the errors in *whys*, which cost *masked* samples their verdict, and how
+    many others there were."""
+    if not whys:
+        return ''
+    most, *others = sorted(alike(whys), key=len, reverse=True)
+    error = written_out(redact_error(most[0])).removesuffix('.')
+    if len(error) > _ERROR_CHARS:
+        error = f'{error[:_ERROR_CHARS]}...'
+    where = f'Error in all {masked}'
+    if len(most) < masked:
+        where = f'Most frequent error, in {len(most)} of the {masked}'
+    example = ', for example' if len(set(most)) > 1 else ''
+    count = '1 other error' if len(others) == 1 else f'{len(others)} other errors'
+    more = f' {count}, in {sum(map(len, others))} of the {masked}.' if others else ''
+    return f' {where}{example}: "{error}".{more}'
 
 
 def _answer_text(completion: Completion) -> str:

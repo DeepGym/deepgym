@@ -611,6 +611,7 @@ def test_reward_fns_warn_when_too_many_samples_get_no_verdict(
 
     assert rewards == [None if output == 'down' else 1.0 for output in outputs]
     assert f'{source}: 10 of the last {MASKED_BATCH} samples got no verdict' in caplog.text
+    assert ' Error in all 10: "provider down". ' in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -639,7 +640,7 @@ def test_a_teardown_without_a_verdict_counts_as_masked(
     monkeypatch.setattr(local_dg, 'open_sandbox', lambda env: next(boxes))
     counted: list[bool] = []
     monkeypatch.setattr(
-        MaskedRate, 'record', lambda self, *, masked, length=None: counted.append(masked)
+        MaskedRate, 'record', lambda self, *, masked, length=None, why: counted.append(masked)
     )
 
     assert score(HarborEnvironment.from_task(HarborTask.from_dir(HELLO)), local_dg) == [None]
@@ -1034,6 +1035,7 @@ class TestOpenRLHFIntegration:
             _post(MIXED, dg, {'prompts': outputs, 'outputs': outputs})
 
         assert f'6 of the last {MASKED_BATCH} samples got no verdict' in caplog.text
+        assert ' Error in all 6: "down". ' in caplog.text
 
     async def test_a_slow_verification_does_not_hold_up_other_requests(
         self, env: Environment

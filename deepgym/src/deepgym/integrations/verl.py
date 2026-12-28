@@ -167,9 +167,11 @@ def _reward(result: RunResult) -> dict[str, float]:
     Raises:
         NoVerdictError: If *result* got no verdict, so it has no reward to give.
     """
+    from deepgym.qa.evidence import why_unscored  # QA imports this module
+
     if not result.has_verdict:
         reason = f'No verdict ({result.error_type}): {result.output}'
-        raise NoVerdictError(reason, _NO_VERDICT_ADVICE)
+        raise NoVerdictError(reason, _NO_VERDICT_ADVICE, why_unscored(result))
     failed = log_sandbox_failures([result])
     return reward_metrics(result.score, result.passed, sandbox_failure=failed)
 

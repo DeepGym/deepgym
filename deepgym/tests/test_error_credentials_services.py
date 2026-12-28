@@ -215,4 +215,5 @@ def test_what_openrlhf_logs(
 
     outcome = openrlhf._grade(local_dg, sorting_env, 'x', time.monotonic() + 60, AnswerClock())
 
-    assert outcome == 'unknown_error' and repeated.hidden_in(caplog.text)
+    assert outcome.error_type == 'unknown_error'
+    assert repeated.hidden_in(caplog.text) and repeated.hidden_in(outcome.why)

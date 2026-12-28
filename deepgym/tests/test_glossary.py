@@ -81,7 +81,7 @@ def test_the_scan_finds_names_wherever_they_are_written() -> None:
         'model_mismatch',  # the Literal hint of Session.abandon
         'validation_uncertain',  # a helper's argument by position, in a runner's script
         'deadline_exceeded',  # a module constant
-        'prompt_mismatch',  # a constant, through a .get default and a local name
+        'prompt_mismatch',  # a constant, in a field of a NamedTuple
     } <= written_error_types()
 
 

@@ -120,7 +120,7 @@ class DeepGymSingleTurnAgentLoop(SingleTurnAgentLoop):
         try:
             result = await self._score(output.response_ids, kwargs)
         except NoVerdictError as exc:
-            _MASKED.record(masked=True, length=len(output.response_ids))
+            _MASKED.record(masked=True, length=len(output.response_ids), why=exc.why)
             output.reward_score = 0.0
             output.extra_fields['reward_extra_info'] = reward_metrics(0.0, False, error=True)
             exclude_unscored(output, self.config, f'scoring {kwargs["data_source"]}: {exc.reason}')

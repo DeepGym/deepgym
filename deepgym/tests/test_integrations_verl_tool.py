@@ -315,7 +315,7 @@ def test_a_step_verifier_failure_is_not_a_zero(
 def masked(verl: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """What the loop reports to the masked-rate warning, one entry per rollout."""
     reports: list[bool] = []
-    recorder = types.SimpleNamespace(record=lambda *, masked, length: reports.append(masked))
+    recorder = types.SimpleNamespace(record=lambda *, masked, length, why: reports.append(masked))
     monkeypatch.setattr(verl, '_MASKED', recorder)
     return reports
 
@@ -557,7 +557,7 @@ def test_length_warning_uses_original_prompt_on_outage(
     loop = verl.DeepGymAgentLoop([_tool(verl)], WRITE_AND_FINISH, False)
     output = asyncio.run(loop.run({}, prompt_ids=[11, 17, 21, 25]))
     assert failing_start and output.num_turns != 4
-    assert observations == [{'masked': True, 'length': 4}]
+    assert observations == [{'masked': True, 'length': 4, 'why': 'Setup script exited 3:'}]
 
 
 def test_later_turn_cannot_turn_an_outage_into_a_judged_zero(

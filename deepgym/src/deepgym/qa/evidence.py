@@ -242,6 +242,18 @@ def short_why(result: RunResult) -> str:
     return why_unproven(result)
 
 
+_SAY_MORE = frozenset({'provider_error', 'incompatible_task'})
+"""More errors whose first line says more than the glossary: a provider or DeepGym wrote it."""
+
+
+def why_unscored(result: RunResult) -> str:
+    """:func:`short_why` for a trainer's log. It repeats no output but what a provider or DeepGym
+    wrote: a verifier can put what the answer printed into the words of an error of its own."""
+    if result.error_type in _SAY_MORE and (said := first_line(result.output)):
+        return said
+    return short_why(result)
+
+
 def error_names(results: Iterable[RunResult]) -> str:
     """Name the errors that left some of *results* without a verdict, each once."""
     names = {result.error_type or 'verifier_error' for result in results if not result.has_verdict}

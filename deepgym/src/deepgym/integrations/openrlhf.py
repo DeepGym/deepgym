@@ -71,7 +71,7 @@ import logging
 import math
 import time
 from collections.abc import Mapping
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 
 try:
     from fastapi import APIRouter, Response
@@ -89,6 +89,7 @@ from deepgym.exceptions import VerifierError, error_type_for, is_infrastructure_
 from deepgym.integrations.reward import MaskedRate
 from deepgym.integrations.verl import extract_code
 from deepgym.models import Environment, RunResult
+from deepgym.qa.evidence import first_line, why_unscored
 from deepgym.sandbox import build_run_result, error_result
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,24 @@ DEADLINE_EXCEEDED = 'deadline_exceeded'
 """error_type of a sample not graded by its request's deadline. If the model's code had all of that
 time to itself but 20 s, it scores 0. If not, as when the run still waited for its sandbox or had
 not begun, it gets the router's infra_failure_score."""
+
+
+class _Ungraded(NamedTuple):
+    """A sample without a result."""
+
+    error_type: str
+    why: str
+    """The same in one line for a log."""
+
+
+_MISMATCHED = _Ungraded(
+    error_type=PROMPT_MISMATCH,
+    why="The query doesn't contain its prompt, so its response can't be told from it",
+)
+_LATE = _Ungraded(
+    error_type=DEADLINE_EXCEEDED,
+    why="Not graded before the request's deadline, for example because no sandbox was free",
+)
 
 _RETRY_DELAY_S = 1.0
 """Pause before the one re-run of a provider or network failure."""
@@ -190,20 +209,20 @@ class OpenRLHFRewardResponse(BaseModel):
 
 def _grade(
     dg: DeepGym, env: Environment, code: str, deadline: float, clock: AnswerClock
-) -> RunResult | str:
+) -> RunResult | _Ungraded:
     """Grade *code* in one of the router's slots, on *clock*, as it stands at *deadline*.
 
     Its outcome turns on when the run started and ended, never on when the request reads it.
     A run the provider or the network failed (see
     :func:`~deepgym.exceptions.is_infrastructure_failure`), or one whose slot came after
-    *deadline* (``time.monotonic``), which then doesn't start, comes back as its error_type:
+    *deadline* (``time.monotonic``), which then doesn't start, comes back as :class:`_Ungraded`:
     there is no score to give, but a second grading may give one. A run that raised for any
     other reason comes back as a result without a verdict, and is never graded again; one
     that ended after *deadline* comes back as :func:`_unfinished`.
     """
     if time.monotonic() >= deadline:
-        return DEADLINE_EXCEEDED
-    outcome: RunResult | str
+        return _LATE
+    outcome: RunResult | _Ungraded
     try:
         with clocked(clock):
             outcome = dg.run(env, code)
@@ -212,17 +231,17 @@ def _grade(
     except (Exception, asyncio.CancelledError) as exc:
         if is_infrastructure_failure(exc):
             logger.warning('OpenRLHF: the provider or network failed a run: %s', error_text(exc))
-            outcome = error_type_for(exc)
+            outcome = _Ungraded(error_type=error_type_for(exc), why=first_line(error_text(exc)))
         else:
             outcome = error_result(exc)
     return _unfinished(clock, deadline) if time.monotonic() > deadline else outcome
 
 
-def _unfinished(clock: AnswerClock, deadline: float) -> RunResult | str:
+def _unfinished(clock: AnswerClock, deadline: float) -> RunResult | _Ungraded:
     """Return the outcome of a run still going at its request's *deadline*: its grade, if by its
     *clock* that was there and only the clean-up still went; a result without a verdict, which
     scores 0, if the model's code may be why (see
-    :meth:`~deepgym.answer_clock.AnswerClock.may_be_why`); else its error_type."""
+    :meth:`~deepgym.answer_clock.AnswerClock.may_be_why`); else :data:`_LATE`."""
     if graded := clock.grade(deadline):
         if isinstance(graded, RunResult):
             return graded
@@ -231,15 +250,20 @@ def _unfinished(clock: AnswerClock, deadline: float) -> RunResult | str:
         except VerifierError as exc:
             return error_result(exc)
     if not clock.may_be_why(deadline, _REQUEST_BUDGET_S):
-        return DEADLINE_EXCEEDED
+        return _LATE
     unfinished = error_result(TimeoutError('still running at the request deadline'))
     return unfinished.model_copy(update={'error_type': DEADLINE_EXCEEDED})
 
 
+def _why(outcome: RunResult | _Ungraded) -> str:
+    """Why the *outcome* of a run got no verdict, for the masked-rate warning."""
+    return outcome.why if isinstance(outcome, _Ungraded) else why_unscored(outcome)
+
+
 async def _settle(
-    runs: Mapping[int, tuple[concurrent.futures.Future[RunResult | str], AnswerClock]],
+    runs: Mapping[int, tuple[concurrent.futures.Future[RunResult | _Ungraded], AnswerClock]],
     deadline: float,
-) -> dict[int, RunResult | str]:
+) -> dict[int, RunResult | _Ungraded]:
     """Wait for *runs*, each with its clock, until *deadline* (``time.monotonic``), then return
     each one's outcome.
 
@@ -310,13 +334,13 @@ def create_openrlhf_router(
         responses = request.responses
         codes = {i: extract_code(r, env) for i, r in enumerate(responses) if r is not None}
 
-        def start(i: int) -> tuple[concurrent.futures.Future[RunResult | str], AnswerClock]:
+        def start(i: int) -> tuple[concurrent.futures.Future[RunResult | _Ungraded], AnswerClock]:
             clock = AnswerClock(final, deadline)
             return slots.submit(_grade, dg, env, codes[i], deadline, clock), clock
 
         outcomes = await _settle({i: start(i) for i in codes}, deadline)
         # A provider or network failure is graded once more, in the same slots and time.
-        retry = [i for i, o in outcomes.items() if isinstance(o, str) and o != DEADLINE_EXCEEDED]
+        retry = [i for i, o in outcomes.items() if isinstance(o, _Ungraded) and o != _LATE]
         if retry and time.monotonic() + _RETRY_DELAY_S < deadline:
             await asyncio.sleep(_RETRY_DELAY_S)
             for i, outcome in (await _settle({i: start(i) for i in retry}, deadline)).items():
@@ -325,8 +349,8 @@ def create_openrlhf_router(
         rewards: list[float] = []
         error_types: list[str | None] = []
         for i in range(len(responses)):
-            outcome = outcomes.get(i, PROMPT_MISMATCH)
-            error_type = outcome if isinstance(outcome, str) else outcome.error_type
+            outcome = outcomes.get(i, _MISMATCHED)
+            error_type = outcome.error_type
             judged = isinstance(outcome, RunResult) and outcome.has_verdict
             # The model's code may be why the run still went at the deadline.
             unfinished = isinstance(outcome, RunResult) and error_type == DEADLINE_EXCEEDED
@@ -334,6 +358,7 @@ def create_openrlhf_router(
             masked.record(
                 masked=not (judged or unfinished),
                 length=len(response) if response is not None else None,
+                why='' if judged or unfinished else _why(outcome),
             )
             reward = outcome.score if judged else 0.0 if unfinished else fallback
             if not judged:

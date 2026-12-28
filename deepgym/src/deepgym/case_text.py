@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import re
+from collections.abc import Callable, Iterable, Sequence
 
 from deepgym.models import CaseResult
 
@@ -46,6 +47,15 @@ def written_out(text: str) -> str:
     """*text* with what does not print as Python writes it, such as ``\\n``. So nothing in it moves
     the cursor, and two texts that differ do not look alike."""
     return ''.join(char if char.isprintable() else repr(char)[1:-1] for char in text)
+
+
+def alike(said: Iterable[str]) -> list[list[str]]:
+    """The errors in *said* in groups: those that differ only in words with a digit, such as an id
+    or an exit code, are one."""
+    groups: dict[str, list[str]] = {}
+    for text in said:
+        groups.setdefault(re.sub(r'\S*\d\S*', '#', text), []).append(text)
+    return list(groups.values())
 
 
 _NAMED = 5

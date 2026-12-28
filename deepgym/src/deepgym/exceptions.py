@@ -195,11 +195,13 @@ class NoVerdictError(DeepGymError):
     Args:
         reason: What failed, kept as ``reason``.
         advice: What the caller can do about it, added to the message.
+        why: What failed in one line for a log, kept as ``why``.
     """
 
-    def __init__(self, reason: str, advice: str = '') -> None:
+    def __init__(self, reason: str, advice: str = '', why: str = '') -> None:
         super().__init__(f'{reason} {advice}'.strip())
         self.reason = reason
+        self.why = why
 
 
 def error_type_for(exc: BaseException) -> str:

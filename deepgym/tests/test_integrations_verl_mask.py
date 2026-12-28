@@ -20,6 +20,7 @@ import yaml
 from deepgym import load_environment
 from deepgym.core import DeepGym
 from deepgym.exceptions import DeepGymError
+from deepgym.glossary import NO_VERDICT_REASONS
 from deepgym.integrations import verl as verl_reward
 from deepgym.integrations.dapo import generate_dapo_verl_config
 from deepgym.models import MODEL_FAULT_ERRORS, Environment
@@ -172,9 +173,9 @@ def test_the_loop_scores_with_the_configured_reward_function(
     The loop scores with it, as verl's reward step would, keeps its failures out too, and
     reports each sample to the masked-rate warning.
     """
-    reports: list[tuple[bool, int]] = []
+    reports: list[tuple[bool, int, str]] = []
     recorder = types.SimpleNamespace(
-        record=lambda *, masked, length: reports.append((masked, length))
+        record=lambda *, masked, length, why='': reports.append((masked, length, why))
     )
     monkeypatch.setattr(verl, '_MASKED', recorder)
     local = DeepGym(mode='local')
@@ -203,7 +204,8 @@ def test_the_loop_scores_with_the_configured_reward_function(
     assert masked.response_mask == [0] * len('anything')
     with pytest.raises(DeepGymError, match='No verdict'):
         _rollout(verl, 'anything', use_v1=True, reward_fn=fails)
-    assert reports == [(False, 8), (True, 8), (True, 8)]
+    crashed = NO_VERDICT_REASONS['verifier_error'].removesuffix('.')
+    assert reports == [(False, 8, ''), (True, 8, crashed), (True, 8, crashed)]
 
 
 async def _async_reward(**kwargs: object) -> dict:

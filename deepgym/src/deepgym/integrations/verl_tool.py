@@ -86,6 +86,7 @@ from deepgym.integrations.verl import log_sandbox_failures, reward_metrics
 from deepgym.integrations.verl_mask import exclude_unscored
 from deepgym.json_reading import read_json
 from deepgym.models import Action, ActionType, MultiTurnEnvironment, Observation, RunResult
+from deepgym.qa.evidence import why_unscored
 from deepgym.registry import load_environment
 from deepgym.sandbox import error_result
 from deepgym.session import Session, failure_result
@@ -446,7 +447,8 @@ class DeepGymAgentLoop(ToolAgentLoop):
         results = [result for result in finished if result is not None]
         failed = [result for result in results if not result.has_verdict]
         # verl returns the original prompt IDs even if an outage cut the episode short.
-        _MASKED.record(masked=bool(failed), length=len(output.prompt_ids))
+        why = why_unscored(failed[0]) if failed else ''
+        _MASKED.record(masked=bool(failed), length=len(output.prompt_ids), why=why)
         score = sum((result.score for result in results), 0.0)
         passed = bool(results) and all(result.passed for result in results)
         output.reward_score = float(passed) if self.reward == 'passed' else score

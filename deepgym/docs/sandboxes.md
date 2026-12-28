@@ -75,8 +75,8 @@ Before DeepGym 0.8.24, right answers then scored 0 or got no verdict. Now each s
   `got no verdict and were kept out of training`. From 0.8.24 on, grading gets slow instead.
 
 To be sure, run the `bwrap` command from [the section above](#local-runs-on-linux) a few times while
-the machine is at work, as the same user. It then says one of these, the second on Ubuntu 22.04. It
-is not about your disk:
+the machine is at work, as the same user. It then says one of these. The second comes on Ubuntu
+22.04, and is not about your disk:
 
 ```text
 bwrap: Creating new namespace failed: nesting depth or /proc/sys/user/max_*_namespaces exceeded (ENOSPC)

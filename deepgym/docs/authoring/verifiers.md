@@ -92,10 +92,36 @@ that is a `TimeoutError`: catch it per case to keep partial credit, since an unc
 makes the whole run a judged 0.
 
 **A limit counts the seconds in which the answer could work.** It stands still while the
-answer wants to go on and other programs have every CPU. So a limit that is right on a free
-machine is right on a busy one. Nor does a run's limit count the time in which no line of the
-answer can run: while its process starts, and what your verifier waited for a CPU before the
-first start.
+answer wants to go on and other programs have every CPU. So for most gyms a limit that is right
+on a free machine is right on a busy one. Nor does a run's limit count the time in which no line
+of the answer can run: while its process starts, and what your verifier waited for a CPU before
+the first start.
+
+**In some gyms a busy machine can still cost right answers their score.** Yours is one of them if
+one of these is true:
+
+- **Your verifier calls `load_solution` or `load_files` for each case.** Only the first start is
+  free then. Every later one counts against the `timeout`, since a module stays loaded until the
+  run ends. Load the answer once, before the first case. If each case needs a fresh one, give the
+  gym a longer `timeout`.
+- **Answers start programs of their own,** as a script may with `allow_subprocess=True`. Give the
+  gym a longer limit, most of all if an answer runs several times in one run.
+- **Answers keep several CPUs at work.** On a busy machine such an answer gets fewer of them and
+  takes longer, and that counts. Give the gym a longer limit.
+- **Answers are graded in a [session](../environments/sessions.md), on Modal, or after an
+  [export to Harbor](../environments/run-in-harbor.md).** What an answer waits for a CPU counts
+  there. Give the gym a longer limit.
+
+`RunResult.stderr` says which limit to raise:
+
+- **`the run reached its limit`:** raise `timeout`, or `timeout_per_step` in a multi-turn or
+  computer-use gym. You set it in `metadata.json`, or as an argument of the environment.
+- **`a call reached its limit`:** raise `case_timeout`, which you set in the same place. If your
+  verifier gives the call a limit of its own, as in `run_solution(path, timeout=15)`, raise that
+  one instead. A multi-turn or computer-use gym has no `case_timeout`. There, put the call into
+  `with case_timeout(seconds):`, which you import from `deepgym_solution`.
+
+In detail:
 
 - By the clock a run may last three times its `timeout`, or 10 seconds more than it if that is
   longer: 90 s with the default of 30 s, and 12 s with one of 2 s. It ends within 5 seconds after
@@ -107,23 +133,17 @@ first start.
   a short `timeout`.
 - A start does count while a module of the answer is loaded, or once another process of your
   verifier has started the answer too, as it could go on working there. Without a sandbox only the
-  first start is left out. A module stays loaded until the run ends, so a verifier that loads the
-  answer anew for each case needs a longer `timeout`.
+  first start is left out.
 - An answer gets no more time to work by sleeping, by starting processes, by lowering its priority
   or by ending its process at each call.
-- What all its threads and processes use counts together. An answer that keeps several CPUs at
-  work can still run out of time because the machine is busy.
-- An answer that starts programs of its own can still run out of time because the machine is busy,
-  most of all if your verifier runs it as a script several times in one run. Give such a gym a
-  longer `timeout`.
 - `RunResult.stderr` says what ended a call, its own limit or one of the run: `Time limit: a call
   reached its limit. The call had 10.0s and used 9.9s of CPU time; it waited 14.2s more for a
   CPU, which does not count.` For a run that is over between two calls it says the same of the run.
-- Where the system does not tell enough, what an answer waits for a CPU counts: on Modal, on a
-  Linux without control groups of version 2, and when a host takes a CPU from a whole virtual
-  machine.
-- Every second counts too in a [session](../environments/sessions.md), in an environment that
-  was [exported to Harbor](../environments/run-in-harbor.md) and in a benchmark's own runner.
+- What an answer waits for a CPU also counts on a Linux without control groups of version 2, and
+  when a host takes a CPU from a whole virtual machine, since the system does not tell enough
+  there.
+- Every second counts in a session, in an environment that was exported to Harbor and in a
+  benchmark's own runner.
 
 ## Isolation
 

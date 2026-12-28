@@ -46,14 +46,15 @@ STRING_DIR = ENVS_DIR / 'string_manipulation'
 @pytest.fixture(autouse=True)
 def fresh_solution_runtime(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Start each test as a fresh verifier: no solution code run yet, no preflight done,
-    no watcher started. Its watcher would live as long as this process, so it ends with the
-    test."""
+    no watcher started. Its watcher and modules would live as long as this process, so they
+    end with the test."""
     monkeypatch.setattr(solution_runtime, '_consulted', False)
     monkeypatch.setattr(solution_runtime, '_preflight_passed', False)
     monkeypatch.setattr(solution_runtime, '_clock', solution_runtime._Clock())
     monkeypatch.setattr(solution_runtime, '_watcher', None)
     monkeypatch.setattr(solution_runtime, '_announced', False)
     yield
+    solution_runtime._end_modules()
     solution_runtime._stop_watcher()
 
 

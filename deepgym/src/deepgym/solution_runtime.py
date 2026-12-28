@@ -68,6 +68,7 @@ import contextlib
 import contextvars
 import errno
 import functools
+import gc
 import importlib.util
 import json
 import math
@@ -1007,28 +1008,30 @@ def _check_room(path: str) -> None:
         raise SandboxFullError(f'only {free_bytes} bytes and {disk.f_favail} inodes free')
 
 
-def _kill_group(group: int) -> None:
-    """Kill every process in process group *group*: an isolated solution and its children."""
-    _sweep_solver_user()
+def _kill_group(group: int, *, alone: bool = False) -> None:
+    """Kill every process in process group *group*: an isolated solution and its children. With a
+    sandbox user, all others at work end too, unless it is to end *alone*."""
+    _sweep_solver_user(-group if alone else -1)
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(group, signal.SIGKILL)
 
 
-def _sweep_solver_user() -> None:
+def _sweep_solver_user(whom: int = -1) -> None:
     """With a sandbox user, kill every process it runs, not just one group: children that
     call setsid() would otherwise outlive the call and could tamper with files the judge
-    reads next. A concurrent load_solution server restarts on its next call."""
+    reads next. A concurrent load_solution server restarts on its next call. *whom* is for
+    kill: with the negative of a group, only that ends."""
     spec = _isolation()
     if spec['kind'] == 'user':
-        kill_all = [*spec['prefix'], 'bash', '-c', 'kill -9 -1']
+        kill = [*spec['prefix'], 'bash', '-c', f'kill -9 {whom}']
         env = _launchers_env()  # The rest of the judge's variables are its alone.
         with _start_lock:
-            subprocess.run(kill_all, env=env, capture_output=True, check=False)
+            subprocess.run(kill, env=env, capture_output=True, check=False)
 
 
-def _kill(proc: subprocess.Popen) -> None:
-    """Kill an isolated process and everything in its process group, and reap it."""
-    _kill_group(proc.pid)
+def _kill(proc: subprocess.Popen, *, alone: bool = False) -> None:
+    """Kill an isolated process as :func:`_kill_group` does, and reap it."""
+    _kill_group(proc.pid, alone=alone)
     with contextlib.suppress(Exception):
         proc.kill()
     with contextlib.suppress(Exception):
@@ -1073,6 +1076,7 @@ def _start_watcher() -> None:
                 start_new_session=True,
             )
             atexit.register(_stop_watcher)
+            atexit.register(_end_modules)  # before that: the last one registered runs first
 
 
 def _stop_watcher() -> None:
@@ -2785,20 +2789,41 @@ def _patched(patch: str, files: dict[str, str]) -> tuple[dict[str, str], list[st
 
 
 class _Runner:
-    """One solution-side server process, restarted after a timeout or crash."""
+    """One solution-side server process, restarted after a timeout or crash.
+
+    The module, and each function and object of it, holds this. Once the verifier has none of them
+    any more, the next load ends the process. A verifier that loads the answer anew for each case
+    would fill the sandbox otherwise.
+    """
+
+    _proc: subprocess.Popen | None = None
 
     def __init__(self, solution_path: str, files: dict[str, str] | None = None) -> None:
         self._path = solution_path if files is not None else os.path.abspath(solution_path)
         self._files = files
         self._nonce = os.environ.get('DEEPGYM_CONSULTED')
         self._vouches: str | None = None
-        self._proc: subprocess.Popen | None = None
+        self._judge = 0
+        """The process that has started the server. One that it forks has a copy of this."""
         self._meter: _Meter
         self._replies: queue.Queue[str | None] = queue.Queue()
         self._next_id = 0
         self.exports: dict[str, str] = {}
-        _until_it_starts(self._start)
-        atexit.register(self.close)
+        try:
+            _until_it_starts(self._start)
+        except BaseException:  # So there is no module that anybody could hold.
+            self.close()
+            raise
+        _modules.add(self)
+
+    def __del__(self) -> None:
+        # This may be at any moment, even while the thread has a lock. So the next load ends it.
+        if self._is_own():
+            _unheld.append(self)
+
+    def _is_own(self) -> bool:
+        """Whether there is a server, and this process has started it."""
+        return self._proc is not None and self._judge == os.getpid()
 
     def _start(self) -> None:
         global _consulted
@@ -2806,6 +2831,7 @@ class _Runner:
             raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
         _clock.starts()
         with _launching():
+            _end_unheld()
             _preflight()
             _start_watcher()
             workdir = _scratch_dir()
@@ -2832,7 +2858,7 @@ class _Runner:
                 env=_launchers_env(),
                 start_new_session=True,
             )
-            launcher = self._proc.stderr
+            launcher, self._judge = self._proc.stderr, os.getpid()
             self._meter = _Meter(self._proc.pid)
             try:
                 _watch_group(self._proc.pid)
@@ -2966,20 +2992,49 @@ class _Runner:
             self._dead()
             raise SolutionError('the solution process exited') from exc
 
-    def _dead(self) -> None:
+    def _dead(self, *, alone: bool = False) -> None:
         if self._proc is not None:
             try:
-                _kill(self._proc)
+                _kill(self._proc, alone=alone)
                 _wait_for_the_rest(self._meter.process_1)
             finally:
                 self._meter.close()  # only now can nothing of it be at work
         self._proc = None
 
     def close(self) -> None:
-        if self._proc is not None:
+        """End it, and nothing else at work."""
+        if self._is_own():
             with contextlib.suppress(Exception):
                 self._proc.stdin.close()
-            self._dead()
+            self._dead(alone=True)
+
+
+_modules: weakref.WeakSet[_Runner] = weakref.WeakSet()
+"""Those that have loaded, as long as the verifier has something of them."""
+_unheld: collections.deque[_Runner] = collections.deque()
+"""Those of which it has nothing any more, for the next load to end."""
+_FEW = 4
+_many = _FEW
+"""With so many of them, the next load looks for some that only a cycle still holds."""
+
+
+def _end_unheld() -> None:
+    """End each module of which the verifier has nothing any more."""
+    global _many
+    if looks := len(_modules) >= _many:
+        gc.collect()  # Test code that runs in the namespace of a module makes a cycle, say.
+    while _unheld:
+        with contextlib.suppress(IndexError):  # Another thread has taken the last one.
+            _unheld.popleft().close()
+    if looks:  # That takes long in a big program, so not again before there are twice as many.
+        _many = max(_FEW, 2 * len(_modules))
+
+
+def _end_modules() -> None:
+    """At the judge's own exit, end its modules. All that is left then ends with its watcher."""
+    _end_unheld()
+    for runner in list(_modules):
+        runner.close()
 
 
 def _remote_exception(name: str, message: str) -> SolutionError:

@@ -41,6 +41,7 @@ from deepgym.bwrap_help import BWRAP_PROBE, ON_WINDOWS, bwrap_help
 from deepgym.exceptions import SandboxError
 from deepgym.folder_links import links_to
 from deepgym.fork_locks import lock_over_forks
+from deepgym.leftovers import delete_folder
 from deepgym.local_reads import (
     below,
     linked_programs,
@@ -340,7 +341,7 @@ def local_runs_root() -> str:
 
 def _remove_runs_root() -> None:
     for root in _runs_root:
-        shutil.rmtree(root, ignore_errors=True)
+        delete_folder(root)
 
 
 def _remove_stale_roots() -> None:
@@ -361,7 +362,7 @@ def _remove_stale_roots() -> None:
             continue  # its process is alive
         finally:
             os.close(fd)
-        shutil.rmtree(root, ignore_errors=True)
+        delete_folder(root)
 
 
 def deepgym_packages() -> list[str]:
@@ -581,7 +582,7 @@ def local_judge(
         env = {'PATH': os.defpath, **kept, **_hand_over(variables, tmp_dir)}
         yield judge, env, judge_dir
     finally:
-        shutil.rmtree(run_dir, ignore_errors=True)
+        delete_folder(run_dir)
 
 
 # ---------------------------------------------------------------------------

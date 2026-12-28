@@ -19,7 +19,6 @@ import os
 import posixpath
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -73,6 +72,7 @@ from deepgym.judge import (
     refuse_on_windows,
     sandbox_python,
 )
+from deepgym.leftovers import delete_folder
 from deepgym.models import (
     NON_ACTING,
     Action,
@@ -455,11 +455,12 @@ class LocalBackend:
         command = _inline_python(self.python, code)
         # That code runs in here. The verifier's own temporary folder stays the agent's, since it
         # may look there for a file of the agent's.
-        with tempfile.TemporaryDirectory(
-            prefix='deepgym_scratch_', ignore_cleanup_errors=True
-        ) as scratch:
-            runtime['DEEPGYM_SCRATCH'] = os.path.realpath(scratch)
+        scratch = tempfile.mkdtemp(prefix='deepgym_scratch_')
+        runtime['DEEPGYM_SCRATCH'] = os.path.realpath(scratch)
+        try:
             return self._run(command, timeout + DEADLINE_GRACE_S, {**runtime, **(env or {})})
+        finally:
+            delete_folder(scratch)
 
     def write_reply(self, content: bytes) -> str:
         """Write *content* beside the runtime, outside the work directory; return its path."""
@@ -497,8 +498,8 @@ class LocalBackend:
     def close(self) -> None:
         """Kill leftover background processes and delete the temp directory."""
         self.stop_agent_processes()
-        shutil.rmtree(self._dir, ignore_errors=True)
-        shutil.rmtree(self._runtime.parent, ignore_errors=True)
+        delete_folder(self._dir)
+        delete_folder(self._runtime.parent)
 
 
 # Runs as root inside a fresh network namespace: bring loopback up (it starts down and

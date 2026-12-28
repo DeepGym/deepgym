@@ -387,10 +387,43 @@ def _launch_argv(
         if as_process_1:
             argv.append('--as-pid-1')
         argv += ['--chdir', workdir]
+        if _makes_network:
+            argv = [sys.executable, '-I', '-S', '-c', _OWN_NETWORK, *argv, '--share-net']
         return [*argv, *clean, *command]
     if spec.get('no_fork'):
         return [*clean, _python(), '-I', '-S', '-c', _NO_FORK, *command]
     return [*clean, *command]
+
+
+LOOPBACK_UP = """
+import fcntl, os, socket, struct, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+flags = struct.unpack('16sH', fcntl.ioctl(s, 0x8913, struct.pack('16sH', b'lo', 0)))[1]
+fcntl.ioctl(s, 0x8914, struct.pack('16sH', b'lo', flags | 1))
+"""
+"""Bring up ``lo`` in a fresh network namespace, where it is down. Slim images have no ``ip``."""
+_OWN_NETWORK = (
+    """
+import _ctypes, os
+user, group = os.geteuid(), os.getegid()
+unshare = _ctypes.dlsym(_ctypes.dlopen(None, 0), 'unshare')
+if _ctypes.call_function(unshare, (0x50000000,)):
+    raise OSError('no network for the sandbox')
+for name, said in (
+    ('setgroups', 'deny'), ('uid_map', f'{user} {user} 1'), ('gid_map', f'{group} {group} 1')
+):
+    with open(f'/proc/self/{name}', 'w') as file:
+        file.write(said)
+"""
+    + LOOPBACK_UP
+    + 'os.execvp(sys.argv[1], sys.argv[1:])\n'
+)
+"""Run as a prefix of bubblewrap: make the network of its sandbox, which has ``lo`` alone. That
+takes a user namespace too (0x50000000 is CLONE_NEWUSER and CLONE_NEWNET). It is around the sandbox,
+so nothing in there has a right over that network."""
+_makes_network = False
+"""Whether this judge makes the network of its sandboxes itself, since bubblewrap could not (see
+:data:`_NOT_ALONE`)."""
 
 
 _NEW_USER_NAMESPACE = 0x10000000
@@ -467,8 +500,8 @@ _PROCESS_1 = """
 import _ctypes, _signal, array, os, struct
 program = array.array('B', bytes.fromhex('{program}'))
 given = struct.pack('HP', len(program) // 8, program.buffer_info()[0])
-seccomp = _ctypes.dlsym(_ctypes.dlopen(None, 0), 'syscall')
-if _ctypes.call_function(seccomp, ({number}, 1, 4, given)):
+call, syscall = _ctypes.call_function, _ctypes.dlsym(_ctypes.dlopen(None, 0), 'syscall')
+if call(syscall, ({number}, 1, 4, given)) and call(syscall, ({number}, 1, 0, given)):
     raise OSError('no filter')
 wait, closed = os.pipe()
 solution = os.fork()
@@ -485,7 +518,8 @@ os.read(wait, 1)
 """What the first process of a sandbox runs in place of bubblewrap's own. It sets the filter for
 itself and all that it starts, leaves the code after this to a child, the solution, and ends as that
 does. The 4 is SECCOMP_FILTER_FLAG_SPEC_ALLOW, with which a filter slows nothing on any kernel:
-bubblewrap has no option for it. The whole ``ctypes`` would take three times as long to load."""
+bubblewrap has no option for it. A kernel that refuses it, as gVisor's, slows nothing without it.
+The whole ``ctypes`` would take three times as long to load."""
 
 
 def _own_process_1() -> str:
@@ -504,14 +538,15 @@ _guard = ''
 def _popen(argv: list[str], pass_fds: Sequence[int] = (), **options: Any) -> subprocess.Popen:
     """Start *argv*, a command of :func:`_launch_argv`. What runs under bwrap stays in the one
     sandbox that it was given, by :func:`_filter` here or by :data:`_guard` in there."""
-    program = _filter() if argv[0] == 'bwrap' else b''
+    program = _filter() if _isolation()['kind'] == 'bwrap' else b''
     if not program:
         return subprocess.Popen(argv, pass_fds=pass_fds, **options)
     read_end, write_end = os.pipe()
     try:
         with open(write_end, 'wb') as pipe:  # which holds far more than this
             pipe.write(program)
-        argv = [argv[0], '--seccomp', str(read_end), *argv[1:]]
+        at = argv.index('bwrap') + 1
+        argv = [*argv[:at], '--seccomp', str(read_end), *argv[at:]]
         return subprocess.Popen(argv, pass_fds=(*pass_fds, read_end), **options)
     finally:
         os.close(read_end)
@@ -736,6 +771,10 @@ _NO_NAMESPACE = re.compile(
     'bwrap: (Creating new namespace failed|unshare user ns).*(ENOSPC|No space left on device)'
 )
 """What bubblewrap says if the kernel gives it no namespace. Of a full disk it says other things."""
+_NOT_ALONE = 'bwrap: loopback: Failed RTM_NEWADDR: No such file or directory'
+"""What it says in gVisor if another sandbox starts at the same moment. Each asks for its network
+under one number, which all namespaces there share. So a process of the container, or code of a
+solution, can also hold it for good."""
 _NAMESPACE_GUIDE = (
     'https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md'
     '#right-answers-that-score-0-after-some-minutes'
@@ -752,11 +791,13 @@ def _launch_failure(reason: str, said: bytes = b'') -> BaseException:
     """
     if words := said.decode('utf-8', 'replace').strip():
         reason = f'{reason}: {words}'
-    if _NO_NAMESPACE.search(reason):
+    if _NO_NAMESPACE.search(words):
         return NoNamespaceError(
             'could not start the solution: the kernel has no namespace left for its sandbox. It '
             f'frees them late, so run fewer at once, or see {_NAMESPACE_GUIDE} ({reason})'
         )
+    if _NOT_ALONE in words:
+        return NoNamespaceError(f'could not start the solution: no network for it ({reason})')
     if _consulted:
         return SolutionError(f'could not start the solution again: {reason}')
     return LaunchError(f'could not start the solution: {reason}')
@@ -765,26 +806,36 @@ def _launch_failure(reason: str, said: bytes = b'') -> BaseException:
 _Started = TypeVar('_Started')
 
 
+_ONE_MORE_START_S = 0.2
+"""Seconds that must be left for one more start. Without them it would end as one that was too slow,
+which is laid at the solution's door once its code has run."""
+
+
 def _until_it_starts(start: Callable[[], _Started]) -> _Started:
     """What *start* gives, which starts a solution. While the kernel has no namespace for its
     sandbox, do it again after a pause: no line of the solution has run, so the run's deadline is
-    put off by all that time.
+    put off by all that time. If bubblewrap was not alone (see :data:`_NOT_ALONE`), do it again at
+    once, and from then on give each sandbox its network, so that it cannot happen again.
 
     Raises:
         NoNamespaceError: If it cannot be put off that long.
         SolutionError: If it cannot, and the solution may have used them up: solution code has run,
             and on this machine nothing keeps it from making some (see :func:`_popen`).
     """
+    global _makes_network
     pause = 0.05
     while True:
-        began = time.time()
+        began, by_bwrap = time.time(), not _makes_network
         try:
             return start()
         except NoNamespaceError as exc:
             _clock.leave_out(began)
+            if by_bwrap and _NOT_ALONE in str(exc):
+                _makes_network = True
+                continue
             # Each one waits longer than the last, and no two alike: many runs may wait here.
             pause = min(1.0, 2 * pause) * (0.5 + os.urandom(1)[0] / 255)
-            if _put_off() + pause > _stretch():
+            if _put_off() + pause + _ONE_MORE_START_S > _stretch():
                 if _consulted and not _filter() and not _guard:
                     raise SolutionError(str(exc)) from exc
                 raise
@@ -818,7 +869,7 @@ def _preflight() -> None:
 
     Raises:
         SandboxFullError: If space or inodes are short.
-        OSError: If the launcher can't start code.
+        LaunchError: If the launcher can't start code (see :func:`_launch_failure`).
         subprocess.TimeoutExpired: If the launcher doesn't finish in time.
     """
     global _guard, _preflight_passed
@@ -848,7 +899,7 @@ def _preflight() -> None:
             _kill(probe)  # with all that it has started, which would wait for it for ever
             raise
         error = said.decode('utf-8', 'replace').rstrip()
-        if probe.returncode == 0 or _NO_NAMESPACE.search(error):
+        if probe.returncode == 0 or _NO_NAMESPACE.search(error) or _NOT_ALONE in error:
             break
     if probe.returncode != 0:
         if probe.returncode == 127 and _isolation()['kind'] == 'bwrap':
@@ -856,7 +907,7 @@ def _preflight() -> None:
                 '. The local sandbox does not have the Python that runs DeepGym at that path. '
                 'Install DeepGym in an environment that `/usr/bin/python3 -m venv` makes'
             )
-        raise OSError(f'the isolation launcher exited {probe.returncode}: {error}')
+        raise _launch_failure(f'the isolation launcher exited {probe.returncode}', error.encode())
     _guard, _preflight_passed = guard, True
 
 

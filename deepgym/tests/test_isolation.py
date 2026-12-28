@@ -1185,8 +1185,15 @@ for host, port in [('127.0.0.1', sys.argv[1]), ('127.0.0.1', sys.argv[2]), ('1.1
 
 
 @needs_sandbox
-def test_solution_reaches_only_the_judges_loopback_port(dg: DeepGym) -> None:
+@pytest.mark.parametrize('ours', [False, True], ids=['anywhere', 'in a network that we made'])
+def test_solution_reaches_only_the_judges_loopback_port(
+    dg: DeepGym, monkeypatch: pytest.MonkeyPatch, ours: bool
+) -> None:
     """loopback_port opens that one judge port; other ports and egress stay shut."""
+    from deepgym.judge import RUNTIME_SOURCE
+
+    source = RUNTIME_SOURCE.replace('_makes_network = False', f'_makes_network = {ours}')
+    monkeypatch.setattr('deepgym.judge.RUNTIME_SOURCE', source)
     env = Environment(task='t', verifier_code=LOOPBACK_PROBE_VERIFIER)
 
     assert dg.run(env, LOOPBACK_PROBE).output == 'open closed closed'
@@ -1752,9 +1759,9 @@ def test_a_local_sandbox_without_its_python_says_what_to_do(
     for kind in ('bwrap', 'user'):
         spec = {'kind': kind, 'read': [], 'hide': [], 'prefix': []}
         monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps(spec))
-        with pytest.raises(OSError) as raised:
+        with pytest.raises(solution_runtime.LaunchError) as raised:
             solution_runtime._preflight()
-        said[kind] = str(raised.value)
+        said[kind] = str(raised.value).removeprefix('could not start the solution: ')
 
     launcher = "the isolation launcher exited 127: env: '/x/python': No such file"
     assert said['user'] == launcher  # A provider's sandbox has a Python of its own.

@@ -61,6 +61,12 @@ docker run --security-opt seccomp=unconfined --security-opt apparmor=unconfined 
   --security-opt systempaths=unconfined IMAGE
 ```
 
+**In gVisor,** which Modal runs its containers on by default, two bubblewraps that start at the same
+moment get in each other's way. Since 0.8.24 DeepGym takes care of that. Before, a right answer could
+score 0 there, lose some of its cases or get no verdict. If you kept the results, look for
+`could not start the solution again` in the `output` of each run and in the errors of its cases, and
+grade those answers again.
+
 ### Right answers that score 0 after some minutes
 
 On an older Linux, a long training or a big evaluation in local mode can use up the kernel's

@@ -1,5 +1,6 @@
 """A machine that starts many solutions can run out of namespaces for their sandboxes, since Linux
-frees them late. That is never an answer's fault: it waits, or it gets no verdict."""
+frees them late. In gVisor two that start at the same moment get in each other's way. That is never
+an answer's fault: it starts again, or it gets no verdict."""
 
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ _SAID = (
     'exceeded (ENOSPC)'
 )
 _SAID_TOO = 'bwrap: unshare user ns: No space left on device'
+_IN_GVISOR = 'bwrap: loopback: Failed RTM_NEWADDR: No such file or directory'
 _FULL_DISK = "bwrap: Can't create file at /tmp/x: No space left on device"
 
 _WAYS = {
@@ -29,7 +31,7 @@ _WAYS = {
 _ANSWER = 'import os\n\n\ndef f():\n    os._exit(0)\n\n\nif __name__ == "__main__":\n    print(1)\n'
 
 _VERIFIER = """
-from deepgym_solution import SolutionError, load_solution, run_solution
+from deepgym_solution import SolutionError, load_files, load_solution, run_solution
 
 def calls(solution):
     for _ in range(2):  # Each one ends its process, so the next one starts it again.
@@ -51,7 +53,7 @@ def _launch_argv(*args, **options):
         log.seek(0)
         starts = [float(line) for line in log]
     if {fails}:
-        return ['/bin/sh', '-c', 'echo "$0" >&2; exit 1', {said!r}]
+        return ['/bin/sh', '-c', 'echo "$0" >&2; exit 1', {said!r}, 'bwrap']
     return argv
 
 
@@ -115,8 +117,23 @@ def test_where_none_comes_there_is_no_verdict(
     assert 3 <= starts() - last < 12
 
 
-def test_a_trial_without_a_namespace_says_nothing_of_our_own_filter(launcher: Launcher) -> None:
-    launcher('len(starts) == 1', filters='own')
+@pytest.mark.parametrize('first', [1, 2, 5], ids=['the trial', 'the first', 'a later one'])
+@pytest.mark.parametrize('way', _WAYS.values(), ids=_WAYS)
+def test_in_gvisor_a_judge_loses_one_start_and_then_makes_the_network(
+    launcher: Launcher, way: str, first: int
+) -> None:
+    """Also if none works ever, as where the container's first process holds the number."""
+    starts = launcher(f'len(starts) >= {first} and not _makes_network', _IN_GVISOR)
+    result = _run(way)
+    assert result.score == 1.0, result
+    assert starts() == 5 + 1
+
+
+@pytest.mark.parametrize('said', [_SAID, _IN_GVISOR], ids=['on Linux', 'in gVisor'])
+def test_a_trial_without_a_namespace_says_nothing_of_our_own_filter(
+    launcher: Launcher, said: str
+) -> None:
+    launcher('len(starts) == 1', said, filters='own')
     result = _run(_WAYS['scripts'], _ANSWER.replace('print(1)', 'print(os.environ["OWN"])'))
     assert result.score == 1.0, result
 
@@ -140,6 +157,23 @@ def test_the_time_without_a_namespace_puts_off_the_run(launcher: Launcher, way: 
     launcher('starts[-1] - starts[0] < 4.5')
     result = _run(way, _ANSWER.replace('import os\n', 'import os, time\n\ntime.sleep(0.4)\n'), 4)
     assert result.score == 1.0, result
+
+
+def test_the_last_start_still_has_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Else it ends as one that was too slow, and once the answer's code has run that scores 0."""
+    monkeypatch.setenv('DEEPGYM_STRETCH', '0.75')
+    monkeypatch.setattr(solution_runtime, '_clock', solution_runtime._Clock())
+    monkeypatch.setattr(solution_runtime.os, 'urandom', lambda n: b'\x80' * n)  # 0.1, 0.2, 0.4 s
+    left = []
+
+    def start() -> None:
+        left.append(0.75 - solution_runtime._clock.put_off())
+        raise solution_runtime.NoNamespaceError('none yet')
+
+    with pytest.raises(solution_runtime.NoNamespaceError, match='none yet'):
+        solution_runtime._until_it_starts(start)
+
+    assert len(left) == 3 and left[-1] > 0.2
 
 
 def test_starts_that_wait_at_once_count_once(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -168,13 +202,23 @@ def test_a_full_disk_stays_the_answers_doing_once_it_ran(launcher: Launcher, way
     assert said in result.output
 
 
-@pytest.mark.parametrize('said', [_SAID, _SAID_TOO])
-@pytest.mark.parametrize(('limit', 'kind'), [(31801, 'bwrap'), (0, 'none')])
+@pytest.mark.parametrize(
+    ('said', 'limit', 'kind'),
+    [
+        (_SAID, 31801, 'bwrap'),
+        (_SAID, 0, 'none'),
+        (_SAID_TOO, 31801, 'bwrap'),
+        (_SAID_TOO, 0, 'none'),
+        (_IN_GVISOR, 31801, 'bwrap'),
+        (_IN_GVISOR.replace('No such file or directory', 'Operation not permitted'), 31801, 'none'),
+    ],
+)
 def test_a_program_that_begins_at_such_a_moment_still_has_its_sandbox(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, said: str, limit: int, kind: str
 ) -> None:
     """It asks once, and would run nothing until its end. But where the limit is 0, as on a hardened
-    server, each run would wait for a namespace that never comes."""
+    server, each run would wait for a namespace that never comes. On Ubuntu 24.04 AppArmor stops
+    bwrap in words much like gVisor's."""
     (bwrap := tmp_path / 'bwrap').write_text(f'#!/bin/sh\necho "{said}" >&2\nexit 1\n')
     bwrap.chmod(0o755)
     monkeypatch.setenv('PATH', str(tmp_path))
@@ -188,6 +232,17 @@ def test_an_answer_that_says_the_same_words_is_judged() -> None:
     says = f'import sys\n\nprint({_SAID!r}, file=sys.stderr)\nsys.exit(1)\n'
     result = _run(_WAYS['scripts'], says)
     assert (result.score, result.has_verdict) == (0.0, True), result
+
+
+@pytest.mark.parametrize('words', [_SAID_TOO, _IN_GVISOR], ids=['on Linux', 'in gVisor'])
+def test_a_file_that_the_answer_names_so_is_judged(launcher: Launcher, words: str) -> None:
+    """A verifier can take files out of the answer. The system's error has the name that it refuses,
+    here one that is too long."""
+    launcher('False')
+    name = repr(words + 300 * 'x')
+    result = _run(f'bool(run_solution(path) and load_files({{{name}: ""}}, {name}))')
+    assert (result.score, result.has_verdict) == (0.0, True), result
+    assert 'could not start the solution again: ' in result.output
 
 
 def test_what_a_loaded_answer_prints_goes_nowhere() -> None:

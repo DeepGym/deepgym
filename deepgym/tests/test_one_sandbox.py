@@ -8,6 +8,7 @@ import json
 import os
 import struct
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -122,12 +123,12 @@ def test_our_own_way_sets_the_same_filter_and_slows_nothing(
     (place := tmp_path / 'says').write_text(f'{_VIA} and seccomp\n')
     monkeypatch.setattr(solution_runtime, '_SLOWS', str(place))
     monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps({'kind': 'bwrap'}))
-    calls = []
+    calls, refused = [], set()
 
     def call(address: int, given: tuple[int, int, int, bytes]) -> int:
         steps, program = struct.unpack('HP', given[3])
         calls.append((*given[:3], ctypes.string_at(program, 8 * steps)))
-        return 0
+        return -1 if given[2] in refused else 0
 
     kernel = SimpleNamespace(dlopen=lambda *_: 0, dlsym=lambda *_: 0, call_function=call)
     monkeypatch.setitem(sys.modules, '_ctypes', kernel)
@@ -135,22 +136,25 @@ def test_our_own_way_sets_the_same_filter_and_slows_nothing(
     for machine, number in (('x86_64', 317), ('aarch64', 277)):
         uname = SimpleNamespace(machine=machine, release='5.15.0')
         monkeypatch.setattr(solution_runtime.os, 'uname', lambda uname=uname: uname)
-        exec(_own_process_1())
-        # The 4 is the flag SECCOMP_FILTER_FLAG_SPEC_ALLOW.
-        assert calls.pop() == (number, 1, 4, _one_sandbox(machine))
-    assert calls == []
+        # The 4 is the flag SECCOMP_FILTER_FLAG_SPEC_ALLOW, which gVisor refuses.
+        for refused, flags in ((set(), [4]), ({4}, [4, 0]), ({4, 0}, [4, 0])):
+            calls.clear()
+            with pytest.raises(OSError, match='no filter') if 0 in refused else nullcontext():
+                exec(_own_process_1())
+            assert calls == [(number, 1, flag, _one_sandbox(machine)) for flag in flags]
 
 
 def _kernel(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str, module: str = '_ctypes'
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str, *lacks: tuple[str, str]
 ) -> None:
-    """Have the judge find a kernel that *says* this of the CPU, and a Python with this *module*. A
-    first process of our own gets no CPU there for a while after it has started the answer's."""
+    """Have the judge find a kernel that *says* this of the CPU, and *lacks* something. A first
+    process of our own gets no CPU there for a while after it has started the answer's."""
     (place := tmp_path / 'says').write_text(says)
     source = RUNTIME_SOURCE.replace(_SLOWS, str(place))
-    source = source.replace('import _ctypes', f'import {module}')
-    assert source.count('if solution:\n') == 1
-    source = source.replace('if solution:\n', "if solution:\n    __import__('time').sleep(0.5)\n")
+    late = ('if solution:\n', "if solution:\n    __import__('time').sleep(0.5)\n")
+    for has, instead in (late, *lacks):
+        assert source.count(has) == 1, has
+        source = source.replace(has, instead)
     monkeypatch.setattr('deepgym.judge.RUNTIME_SOURCE', source)
 
 
@@ -187,20 +191,28 @@ def f():
 """
 _REFUSED = f'{"EPERM " * 7}thread program 3 2'
 _NOT_REFUSED = 'thread program 3 0'
+_CTYPES = ('import _ctypes, _signal', 'import _no_such_module')
+_FLAG = (', 1, 4, given', ', 1, 1 << 10, given')  # Which no kernel knows.
+_NETWORK = ('_makes_network = False', '_makes_network = True')
 
 
 @needs_bwrap
 @pytest.mark.parametrize('way', ['run_solution(path).stdout.strip()', 'load_solution(path).f()'])
 @pytest.mark.parametrize(
-    ('says', 'confined', 'module', 'ends'),
+    ('says', 'confined', 'lacks', 'ends'),
     [
-        (_VIA, False, '_ctypes', _REFUSED),
-        (_VIA, True, '_ctypes', _REFUSED),
-        (f'{_VIA} and seccomp', False, '_ctypes', _REFUSED),
-        (f'{_VIA} and seccomp', True, '_ctypes', _NOT_REFUSED),
-        (f'{_VIA} and seccomp', False, '_no_such_module', _NOT_REFUSED),
+        (_VIA, False, [], _REFUSED),
+        (_VIA, False, [_NETWORK], _REFUSED),
+        (_VIA, True, [], _REFUSED),
+        (f'{_VIA} and seccomp', False, [], _REFUSED),
+        (f'{_VIA} and seccomp', False, [_FLAG, _NETWORK], _REFUSED),
+        (f'{_VIA} and seccomp', True, [], _NOT_REFUSED),
+        (f'{_VIA} and seccomp', False, [_CTYPES], _NOT_REFUSED),
     ],
-    ids=['bwrap', 'a mutant, bwrap', 'our own way', 'a mutant, no way', 'without ctypes'],
+    ids=[
+        *('bwrap', 'bwrap in our network', 'a mutant, bwrap'),
+        *('our own way', 'in gVisor', 'a mutant, no way', 'no ctypes'),
+    ],
 )
 def test_what_is_refused_is_an_ordinary_error_and_all_else_works(
     tmp_path: Path,
@@ -208,10 +220,10 @@ def test_what_is_refused_is_an_ordinary_error_and_all_else_works(
     way: str,
     says: str,
     confined: bool,
-    module: str,
+    lacks: list[tuple[str, str]],
     ends: str,
 ) -> None:
-    _kernel(tmp_path, monkeypatch, says, module)
+    _kernel(tmp_path, monkeypatch, says, *lacks)
     code = (
         'from deepgym_solution import load_solution, run_solution\n\n'
         f'def verify(path, test_cases_path=None):\n    said = {way}\n'

@@ -50,6 +50,7 @@ from deepgym.local_reads import (
     system_trees,
 )
 from deepgym.models import Environment
+from deepgym.solution_runtime import _NOT_ALONE, LOOPBACK_UP
 from deepgym.verifier_template import prepare_verifier, run_first
 
 logger = logging.getLogger(__name__)
@@ -253,7 +254,9 @@ def local_isolation_kind() -> Literal['macos', 'bwrap', 'none']:
                 encoding='utf-8',
                 errors='replace',
             )
-            if done.returncode == 0 or _has_none_for_now(done.stderr):
+            # If bwrap was not alone, each judge makes the network of its sandboxes itself.
+            works = done.returncode == 0 or _NOT_ALONE in done.stderr
+            if works or _has_none_for_now(done.stderr):
                 return kind  # type: ignore[return-value]
     return 'none'
 
@@ -590,12 +593,8 @@ def local_judge(
 # down and slim images have no `ip`), then exec the rest of the command, which drops root.
 # Its working directory is the solution's, so it runs with `python -I -S` (no cwd, site
 # or PYTHON* variables on the import path) and execs with a fixed PATH and nothing else.
-_LOOPBACK_UP_THEN_EXEC = """
-import fcntl, os, socket, struct, sys
-s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-flags = struct.unpack('16sH', fcntl.ioctl(s, 0x8913, struct.pack('16sH', b'lo', 0)))[1]
-fcntl.ioctl(s, 0x8914, struct.pack('16sH', b'lo', flags | 1))
-os.execvpe(sys.argv[1], sys.argv[1:], {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'})
+_LOOPBACK_UP_THEN_EXEC = f"""{LOOPBACK_UP}
+os.execvpe(sys.argv[1], sys.argv[1:], {{'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'}})
 """
 
 

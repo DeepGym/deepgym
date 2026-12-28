@@ -366,9 +366,6 @@ class LocalBackend:
         runtime = Path(tempfile.mkdtemp(prefix='deepgym_runtime_')).resolve()
         self._runtime = runtime / RUNTIME_FILE
         self._runtime.write_text(RUNTIME_SOURCE, encoding='utf-8')
-        # Where the agent's code runs that a verifier loads. The verifier's own temporary folder
-        # stays the agent's, since it may look there for a file of the agent's.
-        self._scratch = Path(tempfile.mkdtemp(prefix='deepgym_scratch_')).resolve()
 
     def exec(self, command: str, timeout: int, env: dict[str, str] | None = None) -> ExecResult:
         """Run *command* with bash in the temp directory; output is stdout, then stderr.
@@ -451,13 +448,18 @@ class LocalBackend:
         runtime = {
             'DEEPGYM_ISOLATION': json.dumps(isolation),
             'DEEPGYM_RUNTIME': str(self._runtime),
-            'DEEPGYM_SCRATCH': str(self._scratch),
             'DEEPGYM_PYTHON': sandbox_python(),
             'DEEPGYM_LIMIT': str(timeout),
             'DEEPGYM_POLICY_DIR': str(self._dir),
         }
         command = _inline_python(self.python, code)
-        return self._run(command, timeout + DEADLINE_GRACE_S, {**runtime, **(env or {})})
+        # That code runs in here. The verifier's own temporary folder stays the agent's, since it
+        # may look there for a file of the agent's.
+        with tempfile.TemporaryDirectory(
+            prefix='deepgym_scratch_', ignore_cleanup_errors=True
+        ) as scratch:
+            runtime['DEEPGYM_SCRATCH'] = os.path.realpath(scratch)
+            return self._run(command, timeout + DEADLINE_GRACE_S, {**runtime, **(env or {})})
 
     def write_reply(self, content: bytes) -> str:
         """Write *content* beside the runtime, outside the work directory; return its path."""
@@ -493,10 +495,10 @@ class LocalBackend:
             kill_group(group)
 
     def close(self) -> None:
-        """Kill leftover background processes and delete the temp directories."""
+        """Kill leftover background processes and delete the temp directory."""
         self.stop_agent_processes()
-        for folder in (self._dir, self._runtime.parent, self._scratch):
-            shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(self._dir, ignore_errors=True)
+        shutil.rmtree(self._runtime.parent, ignore_errors=True)
 
 
 # Runs as root inside a fresh network namespace: bring loopback up (it starts down and

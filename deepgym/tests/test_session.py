@@ -193,12 +193,13 @@ class TestLocalEpisodes:
         assert len(shown) == 2 and [os.path.realpath(path) for path in shown] == shown
 
     @needs_sandbox
-    def test_what_the_agents_code_wrote_for_a_check_goes_with_the_session(
+    def test_what_the_agents_code_wrote_for_a_check_goes_with_the_check(
         self, dg: DeepGym, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """No other run of it sees that before. The verifier's temporary folder is the agent's, as
-        an answer may name a file in it."""
-        monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+        """No other run of it sees that before, and no step can delete the folder. The verifier's
+        temporary folder is the agent's, as an answer may name a file in it."""
+        (link := tmp_path / 'link').symlink_to(tmp_path)  # Older bwrap mounts nothing behind one.
+        monkeypatch.setattr(tempfile, 'tempdir', str(link))
         check = (
             'import json, pathlib, tempfile\nfrom deepgym_solution import run_solution\n'
             "runs = [run_solution('answer.py').stdout.split() for _ in range(2)]\n"
@@ -207,8 +208,9 @@ class TestLocalEpisodes:
             "print(json.dumps({'score': float(fine), 'passed': fine, 'details': runs[0][0]}))"
         )
         answer = (
-            'import os\nfrom pathlib import Path\n'
-            "print(os.getcwd(), len([*Path().glob('wrote'), *Path('..').glob('*/wrote')]))\n"
+            'import tempfile\nfrom pathlib import Path\n'
+            "saw = [*Path().glob('wrote'), *Path('..').glob('*/wrote')]\n"
+            'print(tempfile.gettempdir(), len(saw))\n'
             "Path('wrote').write_text('x')"
         )
         temp = "import tempfile\nopen('temp', 'w').write(tempfile.gettempdir())"
@@ -216,11 +218,27 @@ class TestLocalEpisodes:
             session.start()
             session.step(Action(action_type='write_file', path='answer.py', content=answer))
             session.step(Action(content=temp))
+            before = set(os.listdir(tmp_path))
             result = session.score()
             place = Path(result.output)
-            assert result.score == 1 and (place / 'wrote').exists()
+            assert result.score == 1 and place.parents[1] == tmp_path.resolve()
+            assert place.parent.name not in before and set(os.listdir(tmp_path)) == before
 
-        assert not place.exists() and not list(tmp_path.iterdir())
+        assert os.listdir(tmp_path) == ['link']
+
+    def test_a_folder_that_can_not_be_deleted_costs_no_check_its_score(
+        self, dg: DeepGym, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def stays(*_: object, **__: object) -> None:
+            raise OSError(errno.ENOTEMPTY, os.strerror(errno.ENOTEMPTY))
+
+        monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+        env = MultiTurnEnvironment(task='t', final_verifier_code=PASS_VERIFIER)
+        with dg.session(env) as session:
+            session.start()
+            with monkeypatch.context() as patched:
+                patched.setattr(os, 'rmdir', stays)
+                assert session.score().score == 1
 
     def test_an_honest_episode_keeps_its_score_where_pythons_parser_trips(
         self, dg: DeepGym, parser_trips: list[str]

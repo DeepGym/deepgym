@@ -389,6 +389,10 @@ Each event is appended to `~/.deepgym/traces/<trace_id>.jsonl` (or
 keeps the steps taken so far, and a trace that was never scored is `incomplete`.
 `deepgym.traces.load_trace(path)` reads one back; `path` is a `pathlib.Path`.
 
+`deepgym screen` and the jobs of the DeepGym UI save their traces there too. An attempt with
+a single answer is written once it ends, so a killed process leaves nothing of it. A trainer,
+`deepgym run` and `deepgym run-batch` save no traces.
+
 `record_episode(tr.trace)` from `deepgym.console` also stores it in the
 [DeepGym UI](console.md), where episodes can be replayed step by step. Scores and expert
 marks on a trace or one of its steps are stored as [labels](labels.md).

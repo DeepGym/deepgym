@@ -32,8 +32,9 @@ repository to a gym that you can trust.
   empty answer, cheat answers and broken versions of the reference must fail.
 - Runs models and agents in isolated sandboxes, on your machine or in the cloud, with the
   grader kept apart from the model's code.
-- Records model and agent runs as step-by-step traces, with token usage, the verdict and
-  the cost when it is known.
+- Records the runs of `deepgym screen`, of jobs in the DeepGym UI and of your own agent loop
+  under `dg.trace()` as step-by-step traces, with token usage, the verdict and the cost when
+  it is known.
 - Exports traces for training and evaluation, and provides gyms as reward functions for
   verl, TRL, OpenRLHF and Axolotl.
 - Imports tasks in the Harbor task format and exports gyms as Harbor tasks.
@@ -241,11 +242,12 @@ like a crash in its own code or a patch that doesn't apply, scores 0
 ## Traces
 
 When DeepGym runs a model or agent, through `deepgym screen`, a job in the DeepGym UI or
-your own loop under `dg.trace()`, it records each attempt as a trace. The trace is written
-as the run goes, so a crash keeps the steps taken so far. It holds the provenance (hashes
-of the gym's files, the sandbox image, the library version, the model and its settings),
-every step with the model messages, token usage and cost behind it where these are known,
-and the verdict ([traces][traces]).
+your own loop under `dg.trace()`, it records each attempt as a trace. A trainer,
+`deepgym run` and `deepgym run-batch` save none. In a session, each step is written as it
+happens, so a crash keeps the steps taken so far. An attempt with a single answer is written
+once it ends. A trace holds the provenance (hashes of the gym's files, the sandbox image, the
+library version, the model and its settings), every step with the model messages, token usage
+and cost behind it where these are known, and the verdict ([traces][traces]).
 
 Traces are JSONL files in `~/.deepgym/traces/`, and the DeepGym UI shows them step by step.
 Export them as training data:

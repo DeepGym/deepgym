@@ -21,12 +21,16 @@ overrides whatever was printed before it (see :func:`guard_crashes`).
 from __future__ import annotations
 
 import ast
+import io
 import textwrap
 from typing import Literal
 
 from deepgym.models import VerifierMode
 
 ResolvedMode = Literal['script', 'verify_function', 'body']
+
+# The kinds of node that a string can be; the last one is new in Python 3.14.
+_STRINGS = (ast.Constant, ast.JoinedStr, getattr(ast, 'TemplateStr', ast.JoinedStr))
 
 _REPORT = textwrap.dedent('''\
     import json as _dg_json
@@ -400,13 +404,57 @@ def detect_verifier_mode(source: str) -> ResolvedMode:
     return 'body'
 
 
+def _lines(source: str) -> list[str]:
+    """The lines of *source* where Python ends them. ``str.splitlines`` also ends one at a form
+    feed, at U+2028 and at others that a string may hold."""
+    return [line.removesuffix('\n') for line in io.StringIO(source, newline=None)]
+
+
+def _begin_in_a_string(source: str, lines: list[str]) -> set[int]:
+    """Which *lines* of *source*, counted from 0, begin inside a string.
+
+    Where strings stand side by side, also those that begin between two of them. There the
+    spaces before a line mean nothing."""
+    # A string goes on after the end of a line only in triple quotes or behind a backslash.
+    runs_on = ['"""' in line or "'''" in line or line.endswith('\\') for line in lines]
+    if not any(runs_on):
+        return set()
+    return {
+        number
+        for node in ast.walk(parse_python(source))
+        if isinstance(node, _STRINGS) and any(runs_on[node.lineno - 1 : node.end_lineno])
+        for number in range(node.lineno, node.end_lineno or node.lineno)
+    }
+
+
+def _further_in(line: str) -> str:
+    """*line* with four spaces more: behind a form feed, where Python begins to count anew."""
+    if not (code := line.lstrip()):
+        return line
+    start = line.rfind('\f', 0, -len(code)) + 1
+    return f'{line[:start]}    {line[start:]}'
+
+
+def _indent(body: str) -> str:
+    """*body* four spaces further in, but for the lines that begin inside a string, since the
+    spaces would become part of it."""
+    lines = _lines(body)
+    try:
+        kept = _begin_in_a_string(body, lines)
+    except SyntaxError:
+        kept = set()
+    return '\n'.join(
+        line if number in kept else _further_in(line) for number, line in enumerate(lines)
+    )
+
+
 def split_future_imports(source: str) -> tuple[str, str]:
     """Return (future import lines, rest of source); __future__ imports must come first."""
     try:
         tree = parse_python(source)
     except SyntaxError:
         return '', source
-    lines = source.splitlines()
+    lines = _lines(source)
     future_lines: set[int] = set()
     for node in tree.body:
         if isinstance(node, ast.ImportFrom) and node.module == '__future__':
@@ -458,7 +506,7 @@ def render_verifier(source: str, mode: VerifierMode = 'auto') -> str:
     if resolved == 'body':
         future, body = split_future_imports(source)
         return _BODY_TEMPLATE.format(
-            future=future, body=textwrap.indent(body.rstrip() or 'pass', '    '), report=_REPORT
+            future=future, body=_indent(body.rstrip() or 'pass'), report=_REPORT
         )
     if resolved == 'verify_function':
         return _VERIFY_FUNCTION_TEMPLATE.format(source=source.rstrip(), report=_REPORT)

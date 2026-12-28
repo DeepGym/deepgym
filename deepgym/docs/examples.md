@@ -195,8 +195,9 @@ deepgym register ./my_gym
 change one thing at a time. `deepgym qa` tries the reference several times, an empty answer, a
 stub and reward hacks. `--mutants` fails a verifier that passes any small mutation
 of the reference (locally a code mutant runs under `sandbox-exec` on macOS or `bwrap` on Linux;
-elsewhere use `docker`, `modal` or `e2b`). `--approve` writes a read-only `approval.json` with the QA report and a hash of
-every file, and `deepgym check` fails once the folder changes. `deepgym register` links
+elsewhere use `docker`, `modal` or `e2b`, and for a `multi-turn` gym always `e2b`). `--approve`
+writes a read-only `approval.json` with the QA report and a hash of every file, and
+`deepgym check` fails once the folder changes. `deepgym register` links
 the folder as `local/my_gym`, the name the training examples below load. More in
 [authoring][authoring], [the QA gate][qa-gate] and [approvals][approvals].
 

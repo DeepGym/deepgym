@@ -94,10 +94,10 @@ expected outputs, print a fake score or patch the verifier. That holds only for 
 that use these helpers; `deepgym check` warns about ones that don't, but can't prove it.
 
 The verifier can report each test case with a reason (`cases`), which gives a trainer a
-denser signal than pass or fail; one that returns a bare float or bool reports none. Its
-exit code backs the result: 0 passed, 1 failed, 2 verifier error. Built-in verifiers use
-fixed seeds, so the same answer gets the same score; seed your own verifiers the same way. See
-[writing verifiers](authoring/verifiers.md).
+denser signal than pass or fail. One that returns a bare float or bool reports none, and
+`deepgym check` fails it. The verifier's exit code backs the result: 0 passed, 1 failed, 2 verifier
+error. Built-in verifiers use fixed seeds, so the same answer gets the same score; seed your own
+verifiers the same way. See [writing verifiers](authoring/verifiers.md).
 
 ## Sandbox providers
 

@@ -31,9 +31,9 @@ else 0.0.
 
 The settings are meant for one GPU with 80 GB, such as an A100 or H100, and you need a
 sandbox provider key. The tool config uses E2B, so set `E2B_API_KEY`. For another
-provider, change `mode` in `tools.yaml`. The sandbox image needs sudo: the hidden tests
-run the model's code as a separate user, and without sudo every episode gets no verdict
-and is kept out of training.
+provider, change `mode` in `tools.yaml`. The sandbox image needs sudo, which Docker blocks in
+any image: the hidden tests run the model's code as a separate user, and without sudo every
+episode gets no verdict and is kept out of training.
 
 1. Install verl 0.9.1 from its lockfile, then deepgym 0.8.17 or later from PyPI in the same
    environment. The next steps run files from a checkout of this repository

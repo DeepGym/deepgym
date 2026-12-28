@@ -81,7 +81,7 @@ multi-turn scaffolds each include a working shortcut under `controls/must_zero/`
   outside the folder is refused rather than copied in. Local sessions aren't isolated; use
   a sandbox mode for untrusted agents. The final verifier loads the agent's code with
   `load_solution`, which a sandbox session provides only on an image with `sudo` (a
-  separate user runs that code).
+  separate user runs that code), and in Docker never.
 
 Every verifier scores 1.0 only when all of its cases pass and 0.0 otherwise, since partial
 credit would pay a shortcut that gets a few cases right, such as a float parser with the

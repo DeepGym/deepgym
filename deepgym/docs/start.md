@@ -47,7 +47,8 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
 and make a folder `mine` there too. In the copy, run `git init` and `git add .`, change the code, and run
 `git diff --output=../mine/wrong_1.diff`. Do this before you read the grader: once you know it, you no
 longer see what it misses, and the checks of a build do not find every hole. If a wrong answer gets full
-marks, repair `verifier.py` and repeat step 3 ([more on such answers][answers]).
+marks, repair `verifier.py` and repeat step 3 ([more on such answers][answers]), or
+[let an agent repair it][repair].
 
 **Without Docker,** step 1 takes `--mode local --unsafe-local-qa`, step 4 `--mode local --allow-local-exec`,
 and each `qa` goes without `--mode docker`. The grader then runs on your own machine as you, so read
@@ -73,3 +74,4 @@ Later: `deepgym register ./my_gym --as NAME` collects gyms under one name, which
 [desktop]: environments/computer-use.md#an-episode
 [answers]: authoring/qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier
 [second]: authoring/second-ai.md
+[repair]: authoring/second-ai.md#let-an-agent-repair-the-verifier

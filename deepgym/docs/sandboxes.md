@@ -70,7 +70,7 @@ Before DeepGym 0.8.24, right answers then scored 0 or got no verdict. Now each s
 **This is your case if all three hold:**
 
 - `uname -r` shows a version before 6.3. Ubuntu 22.04, Debian 12 and Amazon Linux 2023 often have one.
-- The answers run in local mode on that machine: `mode='local'`, or `auto` without a Daytona key.
+- The answers run in local mode on that machine: `mode='local'`, or `auto` if it does not use Daytona.
 - It began after some minutes of full load: rewards fell to 0, or a trainer logged that many samples
   `got no verdict and were kept out of training`. From 0.8.24 on, grading gets slow instead.
 
@@ -141,6 +141,8 @@ the VM-based providers (Apple container, E2B, Daytona).
 - Each sandbox is capped at 2 CPUs and 2 GB, and Docker also at 512 processes. If the machine
   that runs Docker has only one CPU, a sandbox gets that one.
 - Sessions run offline; servers inside the sandbox still work on localhost.
+- In Docker, DeepGym can't grade code that an agent wrote in a session
+  ([why](environments/sessions.md#writing-a-multi-turn-environment)). Take [E2B](#e2b) for that.
 - Stop Apple's service with `container system stop`.
 
 ### E2B

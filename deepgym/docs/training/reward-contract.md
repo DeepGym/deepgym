@@ -241,10 +241,10 @@ The warning also says why, with the most frequent error and how many samples it 
 TRL reward function: 75 of the last 100 samples got no verdict and were kept out of training (75 of 100 this run). Most frequent error, in 71 of the 75: "Docker does not answer. Start it (`docker info` says what is wrong)". 2 other errors, in 4 of the 75. ...
 ```
 
-Errors that differ only in an id count as one. If the verifier itself failed, the line says only how,
-such as "The verifier could not import a module it needs". It leaves out the verifier's own words, since
-these can repeat what an answer printed. To read them, run `deepgym check` on the gym, or score one of
-the answers with `deepgym run`.
+Errors that differ only in a number or an id count as one. If the verifier itself failed, the line says
+only how, such as "The verifier could not import a module it needs". It leaves out the verifier's own
+words, since these can repeat what an answer printed. To read them, run `deepgym check` on the gym, or
+score one of the answers with `deepgym run`.
 
 Every completed block reports the masked share among the
 longest quarter, including ties. Unknown lengths count toward the overall rate and

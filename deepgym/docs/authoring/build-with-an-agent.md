@@ -91,8 +91,8 @@ a multi-turn gym that writes data files gets a verdict.
 The gate begins with the checks of [`deepgym check`](new-check-qa.md) that run nothing: every
 file is there, `metadata.json` holds only keys that DeepGym knows, and `verifier.py` parses. Nor
 may a control begin with a line on who settled it (see [controls](qa-gate.md#controls)): an agent
-can write that as well as a person can. If one fails, the gate ends there. Otherwise it runs QA, and the report also says whether the
-verifier's output has the form that DeepGym reads and gives a reason for each failed case.
+can write that as well as a person can. If one fails, the gate ends there. Otherwise it runs
+[QA](qa-gate.md).
 For coding deliveries, the builder exits 0 when QA passes with a deterministic reference,
 a zero-reward empty answer, a zero-reward shortcut in `controls/must_zero/` and a nonempty
 `SOURCE.md`. Core QA requires the authored `must_zero` shortcut to change a
@@ -208,7 +208,8 @@ you, so read it once your answers are written, and before you score them.
 
 `deepgym qa ./my_gym --mode docker --answers FOLDER` grades a whole folder of them, right ones too, and
 keeps them for each later QA. The [page of the QA gate](qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier)
-says how to name them.
+says how to name them. If a wrong one gets full marks, repair `verifier.py`, or
+[let the agent repair it](second-ai.md#let-an-agent-repair-the-verifier).
 
 Take the `--mode` of the build, which is Docker unless you gave another. If you built with an
 image of your own, the gym names it. Score the gym's own `reference_solution.py` or

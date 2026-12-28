@@ -118,10 +118,10 @@ tools:
   verifier grades it there (`deepgym.session_env.as_session_env`). The env's time limit
   bounds each command and the final verifier. Every process the agent left running is
   killed before that verifier runs, so none can change the answer or starve the verifier,
-  and a disk the agent filled is its 0. The image needs sudo: without it the verifier
-  can't load the answer (`deepgym_solution` is missing in sessions), so every episode
-  gets no verdict and is kept out of training, and the loop warns for every 100 samples
-  in which more than 5% got none.
+  and a disk the agent filled is its 0. The image needs sudo, which Docker blocks in any
+  image: without it the verifier can't load the answer (`deepgym_solution` is missing in
+  sessions), so every episode gets no verdict and is kept out of training, and the loop
+  warns for every 100 samples in which more than 5% got none.
   [`examples/verl_grpo`](../../examples/verl_grpo/README.md) sets up GRPO on these envs
   for one GPU: the rows, both configs and a launch script.
 - verl cuts tool output to 256 characters by default; raise

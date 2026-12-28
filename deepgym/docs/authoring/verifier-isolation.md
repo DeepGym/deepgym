@@ -53,7 +53,7 @@ flowchart LR
 |---|---|
 | Daytona, Modal, E2B, Docker, Apple container | A separate unprivileged user, never the judge's, with every capability dropped and `no-new-privs`. No network: the provider blocks it, or the solution gets its own network namespace with loopback only, and a sandbox that can do neither is refused. It can't read the judge's files. |
 | `local` on macOS | `sandbox-exec`: no network, read access to this run's own directories and to what programs need of the operating system, of Homebrew and MacPorts and of the Python installation only, and no forking. |
-| `local` on Linux | `bwrap`: the same read set bound read-only into a fresh root, `--unshare-all`, so no network and no access to the host's processes or sockets, and no capabilities, also if DeepGym runs as root. On ARM64, and on x86-64 from Linux 5.16 on, the solution can't make namespaces of its own, as in Docker. |
+| `local` on Linux | `bwrap`: the same read set bound read-only into a fresh root, `--unshare-all`, so no network and no access to the host's processes or sockets, and no capabilities, also if DeepGym runs as root. On ARM64, and on x86-64 from Linux 5.16 on, the solution can't make namespaces of its own, as in Docker. So a program that starts a sandbox by itself, such as Chromium, needs `--no-sandbox`. |
 | `local` with no sandbox | Refused with `SandboxError` unless `DEEPGYM_ALLOW_UNSANDBOXED=1` is set; the solution can then read every file you can, and the run records that. |
 
 With a sandbox provider the solution runs as the solver user, never as root and never as the

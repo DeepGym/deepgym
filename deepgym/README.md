@@ -123,10 +123,9 @@ resolutions, an app's recorded workflows or a URL ([build with an agent][build-w
 - `deepgym new NAME --kind KIND` writes a template gym that passes every check, for you to
   rewrite. `function` and `script` gyms grade a function or a stdin/stdout program,
   `repo-patch` gyms grade a diff to the files in the gym's `repo/` folder, and `multi-turn`
-  gyms grade what an agent leaves in its work folder ([new, check, qa][authoring]). With
-  `--mutants`, `function`, `script` and `repo-patch` gyms can pass on your own machine. A
-  `multi-turn` gym that grades code needs `--mode e2b`: in Docker, DeepGym cannot grade code
-  that an agent wrote in a session.
+  gyms grade what an agent leaves in its work folder ([new, check, qa][authoring]). All four
+  can pass on your own machine, but a `multi-turn` gym that grades code needs `--mode e2b` for
+  `deepgym qa --mutants`. In Docker, DeepGym cannot grade code that an agent wrote in a session.
 - In Python, `Environment`, `MultiTurnEnvironment` and `ComputerUseEnvironment` define a
   gym in code, desktop tasks included ([concepts][concepts], [computer use][computer-use]).
 - `deepgym harbor import` reads tasks in the Harbor task format ([Harbor tasks](#harbor-tasks)).
@@ -155,6 +154,8 @@ deepgym run ./my_gym --solution wrong.py --mode docker
   scores the reference first, names those that get full marks, and tries them all again in each
   later `deepgym qa` of the gym ([answers from outside][answers]). For a gym that takes patches,
   `--second-ai claude` lets Claude Code write them, without seeing the grader ([how][second-ai]).
+- If a wrong one gets full marks, repair `verifier.py` and score it again, or
+  [let an agent repair the grader][repair].
 
 Then put the gym to use:
 
@@ -340,6 +341,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [qa-gate]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md
 [answers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier
 [second-ai]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/second-ai.md
+[repair]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/second-ai.md#let-an-agent-repair-the-verifier
 [approvals]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/approvals.md
 [sessions]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/sessions.md
 [computer-use]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/computer-use.md

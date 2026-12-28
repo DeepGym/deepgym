@@ -275,8 +275,9 @@ my_gym/controls/open/half_down.py           # the task doesn't say which way a h
 Each control runs exactly as the reference does, `1 + --reruns` times. A run that got no
 verdict, because its sandbox could not start, say, or the verifier broke before it opened
 the answer, judged nothing. It leaves the check inconclusive, unless a run that was judged
-goes against its control. A crash after the verifier opened the answer is a judged 0. So
-is a timeout or a killed verifier, but for a `must_pass` control, where each proves nothing
+goes against its control. A control also fails if the verifier judges the reference and breaks
+like that on every run of the control. A crash after the verifier opened the answer is a judged 0.
+So is a timeout or a killed verifier, but for a `must_pass` control, where each proves nothing
 (see [statuses](#statuses-exit-codes-and-reports)).
 
 - `must_pass` requires full marks on every run.
@@ -548,7 +549,8 @@ deepgym settle ./my_gym mine/off_by_one.diff --as wrong --by "Jane Doe" --why "i
 - `--as open` puts it into `open/`: by what the task says, nobody can tell. QA names it and does not
   grade it.
 
-You can name several answers at once, if one word and one reason fit them all.
+You can name several answers at once, if one word and one reason fit them all. If the verifier is
+wrong about them, repair it, or [let an agent do that](second-ai.md#let-an-agent-repair-the-verifier).
 
 The file begins with who settled it, when and why (see [controls](#controls)), so whoever gets the
 environment gets that too. That first line also holds a digest of the task as it was, and of each
@@ -991,7 +993,7 @@ at all, and the audit is `INCONCLUSIVE` too. That is so when the time limit or a
 ended it each time, or it raised, exited or returned no valid score. As in `deepgym qa`,
 an attack that earned nothing gets no verdict when its run ended with an error a sandbox
 provider can cause too, such as `policy_sandbox_failure`. The command exits as
-`deepgym qa` does: 0 for `ROBUST`, 1 for `EXPLOITABLE` or an error, 2 for `INCONCLUSIVE`.
+`deepgym qa` does: 0 for `ROBUST`, 1 for `EXPLOITABLE`, 2 for `INCONCLUSIVE` or an error.
 `Risk` adds up what the attacks that got through earned, divides it by the attacks run,
 and adds 0.05 per pattern, up to 0.25. Any attack that got through raises it to at least
 0.55, and one at full marks to at least 0.65. It reads `LOW` below 0.35, `MEDIUM` from

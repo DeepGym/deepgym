@@ -216,6 +216,17 @@ def _stretch(timeout: int) -> int:
 # ---------------------------------------------------------------------------
 
 
+_LIMITS = Path('/proc/sys/user')
+"""Where Linux says how many namespaces of each kind a user may have."""
+
+
+def _has_none_for_now(said: str) -> bool:
+    """Whether bwrap *said* that the kernel is out of namespaces, which it has again soon: each run
+    waits for one. On a hardened server a limit is 0, and bwrap says the same for good."""
+    limits = [limit.read_text().strip() for limit in _LIMITS.glob('max_*_namespaces')]
+    return bool(re.search('ENOSPC|No space left', said)) and '0' not in limits
+
+
 @functools.cache
 def local_isolation_kind() -> Literal['macos', 'bwrap', 'none']:
     """Pick the strongest sandbox this machine offers for local runs."""
@@ -227,7 +238,15 @@ def local_isolation_kind() -> Literal['macos', 'bwrap', 'none']:
         if shutil.which(probe[0]) is None:
             continue
         with contextlib.suppress(OSError, subprocess.SubprocessError):
-            if subprocess.run(probe, capture_output=True, timeout=10).returncode == 0:
+            done = subprocess.run(
+                probe,
+                capture_output=True,
+                timeout=10,
+                env={**os.environ, 'LC_ALL': 'C'},
+                encoding='utf-8',
+                errors='replace',
+            )
+            if done.returncode == 0 or _has_none_for_now(done.stderr):
                 return kind  # type: ignore[return-value]
     return 'none'
 

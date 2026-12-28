@@ -41,8 +41,11 @@ Every outcome of a solution call gets exactly one classification:
   launch or hand-shake before then. That raises :class:`LaunchError`, which a verifier
   lets propagate (it isn't an ``Exception``); the crash guard then ends the run with no
   verdict. A full disk is :class:`SandboxFullError`, which a session charges to an agent
-  that has acted. Provider and transport failures, and the verifier's own setup failing
-  before it starts the solution, are no verdict outside this file.
+  that has acted. A kernel that has no namespace left for the launcher is
+  :class:`NoNamespaceError`, also after solution code has run, and only once the run can
+  wait no longer (see :func:`_until_it_starts`). Provider and transport failures, and the
+  verifier's own setup failing before it starts the solution, are no verdict outside this
+  file.
 * Anything else, once solution code has run (see :func:`consulted`): solution fault.
 
 So a solution can't dodge its score by breaking the verifier. Load test data before
@@ -74,6 +77,7 @@ import selectors
 import shlex
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -81,7 +85,7 @@ import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from types import CodeType, FrameType
-from typing import IO, Any, NamedTuple
+from typing import IO, Any, NamedTuple, TypeVar
 
 _PATH = '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin'
 # Huge ints (e.g. EvalPlus inputs) must survive json round trips on both sides.
@@ -141,6 +145,11 @@ class SandboxFullError(LaunchError):
     session's agent shares the disk, so once it has acted it may have filled it: the
     session then scores it 0 (see ``deepgym.session.Session.score``).
     """
+
+
+class NoNamespaceError(LaunchError):
+    """Raise when the kernel has no namespace left for the solution's sandbox, whatever has run
+    before: it frees them late, so a machine that starts many solutions runs out of them."""
 
 
 # ---------------------------------------------------------------------------
@@ -359,6 +368,79 @@ def _launch_argv(
     return [*clean, *command]
 
 
+_NEW_USER_NAMESPACE = 0x10000000
+"""The flag that asks ``clone`` or ``unshare`` for one."""
+_CLONE3 = 435
+_CALLS = {
+    'x86_64': {0xC000003E: (56, 272), 0x40000003: (120, 310)},
+    'aarch64': {0xC00000B7: (220, 97), 0x40000028: (120, 337)},
+}
+"""For the machines that we know, the numbers of ``clone`` and ``unshare``, by what the kernel calls
+the kind of a program: one of 64 bits and one of 32."""
+
+
+def _one_sandbox(machine: str) -> bytes:
+    """A seccomp program that refuses a user namespace, and so any other kind, which needs one
+    first. Nothing for a *machine* that we don't know.
+
+    The kernel gives a program the number of a call, its kind and its arguments, in that order. Of
+    ``clone3`` it shows no flags. So that one is said not to exist, and a C library takes ``clone``.
+    """
+    load, keep, equal, has, end = 0x20, 0x54, 0x15, 0x45, 0x06  # what each instruction does
+    allow, refuse, unknown = 0x7FFF0000, 0x50000 | errno.EPERM, 0x50000 | errno.ENOSYS
+    steps: list[tuple[int, int, int, int]] = []
+    for kind, (clone, unshare) in _CALLS.get(machine, {}).items():
+        steps += [
+            (load, 0, 0, 4),
+            (equal, 0, 10, kind),  # else on to the next kind, behind these twelve
+            (load, 0, 0, 0),
+            (keep, 0, 0, 0xBFFFFFFF),  # x86-64 has each call twice, once with the bit left out here
+            (equal, 6, 0, _CLONE3),
+            (equal, 1, 0, clone),
+            (equal, 0, 2, unshare),
+            (load, 0, 0, 16),
+            (has, 1, 0, _NEW_USER_NAMESPACE),
+            (end, 0, 0, allow),
+            (end, 0, 0, refuse),
+            (end, 0, 0, unknown),
+        ]
+    if steps:
+        steps.append((end, 0, 0, refuse))
+    return b''.join(struct.pack('=HBBI', *step) for step in steps)
+
+
+_SLOWS = '/sys/devices/system/cpu/vulnerabilities/spec_store_bypass'
+"""What the kernel says of a protection of the CPU. It names seccomp where each program with a
+filter has it for good, as on most x86-64 before Linux 5.16. Python then takes up to 1.6 times as
+long."""
+
+
+def _filter() -> bytes:
+    """What :func:`_one_sandbox` gives for this machine if that slows no solution."""
+    try:
+        with open(_SLOWS, encoding='utf-8') as said:
+            slows = 'seccomp' in said.read()
+    except OSError:
+        slows = [int(number) for number in re.findall(r'\d+', os.uname().release)[:2]] < [5, 16]
+    return b'' if slows else _one_sandbox(os.uname().machine)
+
+
+def _popen(argv: list[str], pass_fds: Sequence[int] = (), **options: Any) -> subprocess.Popen:
+    """Start *argv*, a command of :func:`_launch_argv`. What runs under bwrap stays in the one
+    sandbox that it was given, where that costs it nothing (see :func:`_filter`)."""
+    program = _filter() if argv[0] == 'bwrap' else b''
+    if not program:
+        return subprocess.Popen(argv, pass_fds=pass_fds, **options)
+    read_end, write_end = os.pipe()
+    try:
+        with open(write_end, 'wb') as pipe:  # which holds far more than this
+            pipe.write(program)
+        argv = [argv[0], '--seccomp', str(read_end), *argv[1:]]
+        return subprocess.Popen(argv, pass_fds=(*pass_fds, read_end), **options)
+    finally:
+        os.close(read_end)
+
+
 def _launchers_env() -> dict[str, str]:
     """What a solution's launcher gets of this judge's environment: where programs are. The solution
     sees that: the first process of its PID namespace is bwrap."""
@@ -570,15 +652,73 @@ def consulted() -> bool:
     return _consulted
 
 
-def _launch_failure(reason: str) -> BaseException:
+_NO_NAMESPACE = re.compile(
+    'bwrap: (Creating new namespace failed|unshare user ns).*(ENOSPC|No space left on device)'
+)
+"""What bubblewrap says if the kernel gives it no namespace. Of a full disk it says other things."""
+_NAMESPACE_GUIDE = (
+    'https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md'
+    '#right-answers-that-score-0-after-some-minutes'
+)
+
+
+def _launch_failure(reason: str, said: bytes = b'') -> BaseException:
     """Return the error for the judge failing to start the solution, as the module says.
 
     Before any solution code has run, the machine failed: :class:`LaunchError`. After, the
-    solution may be why (a full disk, processes it used up): :class:`SolutionError`.
+    solution may be why (a full disk, processes it used up): :class:`SolutionError`. But what
+    the launcher *said* can show that it was not. No solution code ran in that process, so none
+    can have written it.
     """
+    if words := said.decode('utf-8', 'replace').strip():
+        reason = f'{reason}: {words}'
+    if _NO_NAMESPACE.search(reason):
+        return NoNamespaceError(
+            'could not start the solution: the kernel has no namespace left for its sandbox. It '
+            f'frees them late, so run fewer at once, or see {_NAMESPACE_GUIDE} ({reason})'
+        )
     if _consulted:
         return SolutionError(f'could not start the solution again: {reason}')
     return LaunchError(f'could not start the solution: {reason}')
+
+
+_Started = TypeVar('_Started')
+_held_up = 0.0
+"""Seconds of the run in which a solution could not start for want of a namespace."""
+_held_until = 0.0
+_holding = threading.Lock()
+
+
+def _until_it_starts(start: Callable[[], _Started]) -> _Started:
+    """What *start* gives, which starts a solution. While the kernel has no namespace for its
+    sandbox, do it again after a pause: no line of the solution has run, so the run's deadline is
+    put off by all that time.
+
+    Raises:
+        NoNamespaceError: If it cannot be put off that long.
+        SolutionError: If it cannot, and the solution may have used them up: solution code has run,
+            and on this machine nothing keeps it from making some (see :func:`_filter`).
+    """
+    global _held_up, _held_until
+    pause = 0.05
+    while True:
+        began = time.monotonic()
+        try:
+            return start()
+        except NoNamespaceError as exc:
+            # Each one waits longer than the last, and no two alike: many runs may wait here.
+            pause = min(1.0, 2 * pause) * (0.5 + os.urandom(1)[0] / 255)
+            if _put_off() + time.monotonic() - began + pause > _stretch():
+                if _consulted and not _filter():
+                    raise SolutionError(str(exc)) from exc
+                raise
+        time.sleep(pause)
+        with _holding:  # A verifier may start several at once, whose time counts once.
+            now = time.monotonic()
+            held = now - max(began, _held_until)
+            _held_up += held
+            _held_until = now
+        _clock.leave_out(held)
 
 
 @contextlib.contextmanager
@@ -826,6 +966,13 @@ class _Clock:
             pause = _LOOK_S * (0.5 + os.urandom(1)[0] / 255)
             self._due = time.monotonic() + max(pause, 100 * cost)
 
+    def leave_out(self, seconds: float) -> None:
+        """Have these last *seconds* be no wait for a CPU. What was waited since the last look, but
+        before them, is still to be counted."""
+        with self._lock:
+            if self.told and self.wait.since is not None:
+                self.wait.since = max(self.wait.since, self.told.at) + seconds
+
     def _count(self, was: _Usage, now: _Usage, meters: dict[int, _Meter]) -> None:
         """Add what happened between two looks."""
         free = max(0.0, now.at - was.at - self._spend(was, now))
@@ -929,8 +1076,9 @@ def _stretch() -> float:
 
 
 def _put_off() -> float:
-    """Seconds by which the run's solutions put off its deadline: what they waited for a CPU."""
-    return max(0.0, min(_clock.wait.seconds, _clock.others, _stretch()))
+    """Seconds by which the run's deadline is put off: what its solutions waited for a CPU, and what
+    their starts waited for a namespace."""
+    return min(_held_up + max(0.0, min(_clock.wait.seconds, _clock.others)), _stretch())
 
 
 def _remaining() -> float:
@@ -1316,9 +1464,25 @@ def run_solution(
             or the run was out of time before it started and the verifier had read the
             solution's text (see :func:`solution_source`); a :class:`SolutionError` too.
         LaunchError: If the process can't be started, or never got Python going, before
-            any solution code has run; after that, a :class:`SolutionError`. Also for
-            *allow_subprocess* in the macOS sandbox, whatever has run.
+            any solution code has run; after that, a :class:`SolutionError`. Whatever has
+            run, also for *allow_subprocess* in the macOS sandbox, and for a machine that has
+            no namespace left (:class:`NoNamespaceError`).
     """
+    options = (cwd, env, input, timeout, allow_subprocess, loopback_port)
+    return _until_it_starts(lambda: _run_solution(solution_path, args, *options))
+
+
+def _run_solution(
+    solution_path: str,
+    args: Sequence[str],
+    cwd: str | None,
+    env: dict[str, str] | None,
+    input: str | None,
+    timeout: float | None,
+    allow_subprocess: bool,
+    loopback_port: int | None,
+) -> subprocess.CompletedProcess:
+    """Try :func:`run_solution` once."""
     global _consulted
     if allow_subprocess and _isolation()['kind'] == 'macos':
         raise LaunchError(
@@ -1366,7 +1530,7 @@ def run_solution(
             prefix, signal_fds, started, release = stack.enter_context(_start_signal())
             launch = [*prefix, *forwarder, *script]
             argv = _launch_argv(launch, workdir, env, allow_subprocess, loopback_port)
-            proc = subprocess.Popen(
+            proc = _popen(
                 argv,
                 stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
                 stdout=out,
@@ -1410,10 +1574,10 @@ def run_solution(
         # Solution code used up the time, this launch's or earlier calls' (it may never start).
         if had is not None and _consulted:
             raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(argv, min(had, limit))
-        if not ran:  # a launcher that never got Python going ran no solution code
-            raise _launch_failure('the solution process did not start')
-        out.seek(0)
         err.seek(0)
+        if not ran:  # a launcher that never got Python going ran no solution code
+            raise _launch_failure('the solution process did not start', err.read(2000))
+        out.seek(0)
         stdout, stderr = _captured(out, 'stdout'), _captured(err, 'stderr')
     if mark:
         pattern = rf'\n{mark} ([a-f0-9]{{64}})\n'
@@ -2038,7 +2202,7 @@ class _Runner:
         self._replies: queue.Queue[str | None] = queue.Queue()
         self._next_id = 0
         self.exports: dict[str, str] = {}
-        self._start()
+        _until_it_starts(self._start)
         atexit.register(self.close)
 
     def _start(self) -> None:
@@ -2061,15 +2225,16 @@ class _Runner:
             command = [_python(), '-I', '-B', _runtime(), '--serve', path]
             if self._files is not None:
                 command.append(workdir)
-            self._proc = subprocess.Popen(
+            self._proc = _popen(
                 _launch_argv(command, workdir),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,  # the launcher's words: the server closes its end
                 cwd=workdir,
                 env=_launchers_env(),
                 start_new_session=True,
             )
+            launcher = self._proc.stderr
             self._meter = _Meter(self._proc.pid)
             try:
                 _watch_group(self._proc.pid)
@@ -2094,7 +2259,9 @@ class _Runner:
             self._dead()
             if _consulted and _remaining() <= 0:  # earlier calls used up the run
                 raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
-            raise _launch_failure('the solution process did not start')
+            os.set_blocking(launcher.fileno(), False)
+            said = launcher.read(2000) or b''
+            raise _launch_failure('the solution process did not start', said)
         _consulted = True
         _announce()
         load: dict[str, Any] = {'op': 'load'}
@@ -2123,7 +2290,7 @@ class _Runner:
     def request(self, message: dict) -> Any:
         """Send *message*, restarting the server first if a previous call killed it."""
         if self._proc is None or self._proc.poll() is not None:
-            self._start()
+            _until_it_starts(self._start)
         return self._send(message, _call_timeout())
 
     def _send(self, message: dict, timeout: float) -> Any:
@@ -2346,8 +2513,8 @@ def _serve(solution_path: str, root: str | None = None) -> None:
     requests = os.fdopen(os.dup(0), 'r', encoding='utf-8')
     replies = os.fdopen(os.dup(1), 'w', encoding='utf-8')
     null = os.open(os.devnull, os.O_RDWR)
-    os.dup2(null, 0)
-    os.dup2(2, 1)
+    for output in range(3):  # what it prints is lost, and it reads nothing
+        os.dup2(null, output)
     handles: dict[int, Any] = {}
     module: Any = None
     calls: _FileCalls | None = None
@@ -2537,7 +2704,7 @@ def _confine(workdir: str, command: list[str]) -> int:
     argv = _launch_argv(command, workdir, {**env, 'DEEPGYM_ISOLATION': inner}, allow_fork=True)
     if '--chdir' in argv:  # bwrap: start where an unconfined judge would, not in workdir
         argv[argv.index('--chdir') + 1] = os.getcwd()
-    judge = subprocess.Popen(argv, start_new_session=True, pass_fds=report[1:])
+    judge = _popen(argv, report[1:], start_new_session=True)
     try:
         status = judge.wait(timeout=limit)
     except subprocess.TimeoutExpired:

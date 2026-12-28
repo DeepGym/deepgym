@@ -21,6 +21,7 @@ import pytest
 from deepgym import DeepGym, solution_runtime
 from deepgym.models import Environment, RunResult
 from deepgym.solution_runtime import (
+    NoNamespaceError,
     SolutionTimeoutError,
     _Solution,
     _Usage,
@@ -209,6 +210,36 @@ def test_a_call_has_nothing_of_the_time_before_it(monkeypatch: pytest.MonkeyPatc
     assert meter.allow(0.3, lambda wait: bool(time.sleep(wait))) >= 0.3
     assert time.monotonic() - start < 1.9
     assert solution_runtime._clock.wait.seconds > 0.9
+
+
+@pytest.mark.parametrize('failed', [0, 1, 2], ids=['at once', 'after a pause', 'after two'])
+def test_each_moment_from_one_script_to_the_next_counts_once(
+    monkeypatch: pytest.MonkeyPatch, failed: int
+) -> None:
+    """What a script waits for a CPU behind its last look is counted by the next one's first look.
+    A pause in between, for want of a namespace, puts off the deadline by itself."""
+    _pretend(monkeypatch, lambda passed: _told(0.0, wants=True, others=9 * passed))
+    monkeypatch.setattr(solution_runtime, '_LOOK_S', 60)  # No looks but the two of this test.
+    monkeypatch.setattr(solution_runtime, '_held_up', 0.0)
+    failures = iter([NoNamespaceError] * failed)
+
+    def start() -> None:
+        time.sleep(0.2)
+        if failure := next(failures, None):
+            raise failure
+
+    meter = solution_runtime._Meter(1)
+    assert meter.allow(1, lambda wait: True) is None
+    began = solution_runtime._clock.told.at
+    time.sleep(0.3)
+    meter.close()
+    solution_runtime._until_it_starts(start)
+    solution_runtime._Meter(2)
+    time.sleep(0.3)
+    solution_runtime._clock.look(at_once=True)
+
+    passed = solution_runtime._clock.told.at - began
+    assert solution_runtime._put_off() == pytest.approx(passed, abs=0.1)
 
 
 def test_without_a_stretch_every_limit_goes_by_the_clock(

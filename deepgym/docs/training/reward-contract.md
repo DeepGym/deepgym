@@ -232,7 +232,8 @@ got no verdict (`deepgym.integrations.reward.MaskedRate`); the OpenRLHF endpoint
 only the samples it gave `infra_failure_score`, and the TRL, Axolotl and DAPO reward
 functions share one count. verl's `compute_score` and the lm-eval task don't log this
 warning. The warning changes no reward. A rate that climbs means a
-provider outage, or a policy that found such a failure.
+provider outage, or a policy that found such a failure. In local mode on Linux, the kernel can also
+have [run out of namespaces](../sandboxes.md#right-answers-that-score-0-after-some-minutes).
 
 The warning also says why, with the most frequent error and how many samples it cost:
 

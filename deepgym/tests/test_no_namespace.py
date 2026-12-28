@@ -1,0 +1,182 @@
+"""A machine that starts many solutions can run out of namespaces for their sandboxes, since Linux
+frees them late. That is never an answer's fault: it waits, or it gets no verdict."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from deepgym import DeepGym, solution_runtime
+from deepgym.judge import RUNTIME_SOURCE, local_isolation_kind
+from deepgym.models import Environment, RunResult
+
+_SAID = (
+    'bwrap: Creating new namespace failed: nesting depth or /proc/sys/user/max_*_namespaces '
+    'exceeded (ENOSPC)'
+)
+_SAID_TOO = 'bwrap: unshare user ns: No space left on device'
+_FULL_DISK = "bwrap: Can't create file at /tmp/x: No space left on device"
+
+_WAYS = {
+    'scripts': 'all(run_solution(path).stdout == "1\\n" for _ in range(4))',
+    'a module that ends': 'sum(calls(load_solution(path)) for _ in range(2)) == 0',
+}
+"""How a verifier can start the answer that it finds at *path* four times or more."""
+_ANSWER = 'import os\n\n\ndef f():\n    os._exit(0)\n\n\nif __name__ == "__main__":\n    print(1)\n'
+
+_VERIFIER = """
+from deepgym_solution import SolutionError, load_solution, run_solution
+
+def calls(solution):
+    for _ in range(2):  # Each one ends its process, so the next one starts it again.
+        try:
+            solution.f()
+        except SolutionError as exc:
+            assert 'exited during the call' in str(exc), exc
+    return 0
+
+def verify(path, test_cases_path=None):
+    return float({way})
+"""
+
+_LAUNCHER = """
+def _launch_argv(*args, **options):
+    argv = _real_argv(*args, **options)
+    with open({log!r}, 'a+') as log:
+        log.write(f'{{time.monotonic()}}\\n')
+        log.seek(0)
+        starts = [float(line) for line in log]
+    if {fails}:
+        return ['/bin/sh', '-c', 'echo "$0" >&2; exit 1', {said!r}]
+    return argv
+
+
+def _filter():
+    return {filters} and (_one_sandbox(os.uname().machine) or b'on a Mac')
+
+
+if __name__ == '__main__' and"""
+
+Launcher = Callable[..., Callable[[], int]]
+
+
+@pytest.fixture
+def launcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Launcher:
+    """Have the launcher say *said* and exit whenever *fails* holds of the list of its *starts*, by
+    their times. What it returns counts them. Without *filters* the machine is one where nothing
+    keeps an answer from making namespaces."""
+
+    def fail(fails: str, said: str = _SAID, filters: bool = True) -> Callable[[], int]:
+        log = tmp_path / 'starts'
+        source = RUNTIME_SOURCE.replace('def _launch_argv(', 'def _real_argv(')
+        ours = _LAUNCHER.format(log=str(log), fails=fails, said=said, filters=filters)
+        source = source.replace("\n\nif __name__ == '__main__' and", ours, 1)
+        monkeypatch.setattr('deepgym.judge.RUNTIME_SOURCE', source)
+        return lambda: len(log.read_text().splitlines())
+
+    return fail
+
+
+def _run(way: str, answer: str = _ANSWER, timeout: int = 30) -> RunResult:
+    env = Environment(task='t', verifier_code=_VERIFIER.format(way=way), timeout=timeout)
+    return DeepGym(mode='local').run(env, answer)
+
+
+@pytest.mark.parametrize('said', [_SAID, _SAID_TOO], ids=['at once', 'in the second step'])
+@pytest.mark.parametrize('way', _WAYS.values(), ids=_WAYS)
+def test_a_start_without_a_namespace_is_made_again(launcher: Launcher, way: str, said: str) -> None:
+    starts = launcher('len(starts) in (1, 2, 4, 5, 7)', said)  # The first ones are only a trial.
+    result = _run(way)
+    assert result.score == 1.0, result
+    assert starts() == 5 + 5  # The trial and four of the answer.
+
+
+@pytest.mark.parametrize('last', [0, 3], ids=['before the answer ran', 'after it ran'])
+@pytest.mark.parametrize('way', _WAYS.values(), ids=_WAYS)
+def test_where_none_comes_there_is_no_verdict(launcher: Launcher, way: str, last: int) -> None:
+    starts = launcher(f'len(starts) > {last}')
+    result = _run(way, timeout=1)
+    assert (result.has_verdict, result.error_type) == (False, 'sandbox_error'), result
+    assert 'NoNamespaceError: could not start the solution: the kernel has no' in result.output
+    # Each pause is longer than the last: many runs may wait on one machine.
+    assert 3 <= starts() - last < 12
+
+
+@pytest.mark.parametrize('last', [0, 3], ids=['before the answer ran', 'after it ran'])
+@pytest.mark.parametrize('way', _WAYS.values(), ids=_WAYS)
+def test_where_an_answer_can_make_some_it_may_be_why(
+    launcher: Launcher, way: str, last: int
+) -> None:
+    """But its start is tried as often as elsewhere."""
+    starts = launcher(f'len(starts) > {last}', filters=False)
+    result = _run(way, timeout=1)
+    assert (result.score, result.has_verdict) == (0.0, last > 0), result
+    assert 'could not start the solution: the kernel has no' in result.output
+    assert 3 <= starts() - last < 12
+
+
+@pytest.mark.parametrize('way', _WAYS.values(), ids=_WAYS)
+def test_the_time_without_a_namespace_puts_off_the_run(launcher: Launcher, way: str) -> None:
+    """Else a right answer runs out of time where the machine had no start for it."""
+    launcher('starts[-1] - starts[0] < 4')
+    result = _run(way, _ANSWER.replace('import os\n', 'import os, time\n\ntime.sleep(0.4)\n'), 3)
+    assert result.score == 1.0, result
+
+
+def test_starts_that_wait_at_once_count_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Else an answer that a verifier starts four times at once would get four times the time."""
+    monkeypatch.setenv('DEEPGYM_STRETCH', '60')
+    monkeypatch.setattr(solution_runtime, '_held_up', 0.0)
+    began = time.monotonic()
+
+    def start(_: int) -> None:
+        if time.monotonic() < began + 1:
+            raise solution_runtime.NoNamespaceError('none yet')
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda n: solution_runtime._until_it_starts(lambda: start(n)), range(4)))
+
+    assert 0.5 < solution_runtime._held_up <= time.monotonic() - began
+
+
+@pytest.mark.parametrize('way', _WAYS.values(), ids=_WAYS)
+def test_a_full_disk_stays_the_answers_doing_once_it_ran(launcher: Launcher, way: str) -> None:
+    """It can have filled the disk itself."""
+    launcher('len(starts) == 3', _FULL_DISK)
+    result = _run(way)
+    assert (result.score, result.has_verdict) == (0.0, True), result
+    said = f'could not start the solution again: the solution process did not start: {_FULL_DISK}'
+    assert said in result.output
+
+
+@pytest.mark.parametrize('said', [_SAID, _SAID_TOO])
+@pytest.mark.parametrize(('limit', 'kind'), [(31801, 'bwrap'), (0, 'none')])
+def test_a_program_that_begins_at_such_a_moment_still_has_its_sandbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, said: str, limit: int, kind: str
+) -> None:
+    """It asks once, and would run nothing until its end. But where the limit is 0, as on a hardened
+    server, each run would wait for a namespace that never comes."""
+    (bwrap := tmp_path / 'bwrap').write_text(f'#!/bin/sh\necho "{said}" >&2\nexit 1\n')
+    bwrap.chmod(0o755)
+    monkeypatch.setenv('PATH', str(tmp_path))
+    (tmp_path / 'max_mnt_namespaces').write_text('31801\n')
+    (tmp_path / 'max_user_namespaces').write_text(f'{limit}\n')
+    monkeypatch.setattr('deepgym.judge._LIMITS', tmp_path)
+    assert local_isolation_kind.__wrapped__() == kind
+
+
+def test_an_answer_that_says_the_same_words_is_judged() -> None:
+    says = f'import sys\n\nprint({_SAID!r}, file=sys.stderr)\nsys.exit(1)\n'
+    result = _run(_WAYS['scripts'], says)
+    assert (result.score, result.has_verdict) == (0.0, True), result
+
+
+def test_what_a_loaded_answer_prints_goes_nowhere() -> None:
+    """Not into the pipe for the launcher's words either, which nobody empties."""
+    prints = "print('x' * 1_000_000)\nimport os\nos.write(2, b'x' * 1_000_000)\n"
+    result = _run('load_solution(path).f() == 1', f'{prints}\n\ndef f():\n    return 1\n')
+    assert result.score == 1.0, result

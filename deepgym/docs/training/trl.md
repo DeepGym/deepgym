@@ -36,8 +36,9 @@ trainer.train()
   returns a number for that completion, so TRL keeps it in the baseline. Older TRL treats
   the `None` as 0.0. See [the reward contract](reward-contract.md).
 - When more than 5 completions in a block of 100 get `None`, it logs a warning: a
-  provider outage, or a policy that found a failure that gets masked. The count is shared
-  by every TRL, Axolotl and DAPO reward function in the process.
+  provider outage, or a policy that found a failure that gets masked. In local mode on Linux, the
+  kernel can also have [run out of namespaces](../sandboxes.md#right-answers-that-score-0-after-some-minutes).
+  The count is shared by every TRL, Axolotl and DAPO reward function in the process.
 - `max_parallel` (default 32) caps the sandbox runs at once.
 - `component='correctness'` returns one reward component instead of the score (a result
   without it falls back to its score), for one reward function per component.

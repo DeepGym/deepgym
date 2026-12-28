@@ -61,6 +61,61 @@ docker run --security-opt seccomp=unconfined --security-opt apparmor=unconfined 
   --security-opt systempaths=unconfined IMAGE
 ```
 
+### Right answers that score 0 after some minutes
+
+On an older Linux, a long training or a big evaluation in local mode can use up the kernel's
+namespaces. They keep each answer apart from your machine, and every start of an answer takes a few.
+Before DeepGym 0.8.24, right answers then scored 0 or got no verdict. Now each start waits for one.
+
+**This is your case if all three hold:**
+
+- `uname -r` shows a version before 6.3. Ubuntu 22.04, Debian 12 and Amazon Linux 2023 often have one.
+- The answers run in local mode on that machine: `mode='local'`, or `auto` without a Daytona key.
+- It began after some minutes of full load: rewards fell to 0, or a trainer logged that many samples
+  `got no verdict and were kept out of training`. From 0.8.24 on, grading gets slow instead.
+
+To be sure, run the `bwrap` command from [the section above](#local-runs-on-linux) a few times while
+the machine is at work, as the same user. It then says:
+
+```text
+bwrap: Creating new namespace failed: nesting depth or /proc/sys/user/max_*_namespaces exceeded (ENOSPC)
+```
+
+**Scores from before 0.8.24:** if this was your case, grade those answers again. A right one can have
+scored 0, lost some of its cases, or got no verdict. If you kept the results, look for
+`could not start the solution again` in the `output` of each run and in the errors of its cases. If you
+trained on such scores, go back to a checkpoint from before they began.
+
+**One setting has the kernel free them at once.** Somebody with `sudo` on the machine itself runs:
+
+```bash
+sudo sh -c "echo 1 > /sys/kernel/rcu_expedited"
+```
+
+- **What it costs:** the kernel uses more CPU time and power, and reacts less evenly. So leave it off
+  on a machine that also does work with strict timing, such as sound or live video. The same line
+  with `echo 0` turns it off.
+- **It is gone after a restart.** Run it again then, or add `rcupdate.rcu_expedited=1` to the kernel's
+  command line.
+- **In a container** you usually can't set it, only on the machine that runs the container. If you
+  have no access there, run fewer answers at once (`max_parallel`), or run them on [E2B](#e2b) or
+  [Daytona](#daytona).
+
+**Without the setting,** such a kernel frees the namespaces of about 50 starts a second, and many
+verifiers start the answer once for each case. The other starts wait. That costs an answer nothing of
+its time, but grading gets slow. A run that has waited for twice its `timeout` ends with no verdict:
+`NoNamespaceError: could not start the solution: the kernel has no namespace left for its sandbox`.
+
+**On some machines such a run still loses marks,** often all, if code of the answer has run before.
+Its `output` or the error of a case then says `the kernel has no namespace left`, so you can tell it
+from a wrong answer. Grade it again. It concerns you if this line names `seccomp`, as on most machines
+with Ubuntu 22.04's own kernel, or if the processor is neither x86-64 nor ARM64. The setting above
+prevents it there too.
+
+```bash
+cat /sys/devices/system/cpu/vulnerabilities/spec_store_bypass
+```
+
 ### Daytona
 
 Cloud: get a key from [app.daytona.io](https://app.daytona.io) and set `DAYTONA_API_KEY`.

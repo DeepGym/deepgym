@@ -338,6 +338,7 @@ class PatchVerifier:
         )
         return header + textwrap.dedent(
             """
+            import contextlib
             import fnmatch
             import json
             import os
@@ -991,7 +992,7 @@ class PatchVerifier:
                         else:
                             path.write_bytes(state[1])
                             os.chmod(path, state[2])
-                except OSError as exc:
+                except (OSError, RecursionError) as exc:
                     return str(exc)
                 return None
 
@@ -1052,7 +1053,9 @@ class PatchVerifier:
                 test_patch = task.get('test_patch', '')
                 apply_credit = float(task.get('apply_credit', 0.0))
 
-                with tempfile.TemporaryDirectory(prefix='deepgym_patch_repo_') as temp_dir_name:
+                # Never deleted, as the sandbox goes as a whole. Deleting can fail, because of what
+                # the tests left there or left running, and a right fix would then get 0.
+                with contextlib.nullcontext(tempfile.mkdtemp(prefix='deepgym_patch_repo_')) as temp_dir_name:
                     temp_dir = Path(temp_dir_name)
                     # A repo_dir is already checked out (e.g. baked into the task's image).
                     repo_dir = Path(task.get('repo_dir') or temp_dir / 'repo')

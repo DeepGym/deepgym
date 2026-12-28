@@ -2,6 +2,7 @@
 
 import tests.home_guard  # noqa: F401  # isort: skip  # first: DeepGym comes in with the run's HOME
 import ast
+import os
 import shlex
 import shutil
 import subprocess
@@ -290,7 +291,11 @@ class RunnerSandbox:
         command = command.replace('/home/user/', f'{self.root}/home/user/')
         command = command.replace('python3 ', f'{shlex.quote(self.python)} ', 1)
         proc = subprocess.run(
-            ['sh', '-c', command], capture_output=True, text=True, timeout=timeout
+            ['sh', '-c', command],
+            env={**os.environ, 'TMPDIR': str(self.root)},  # What it leaves goes with the sandbox.
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
         return ExecResult(proc.returncode, proc.stdout + proc.stderr)
 

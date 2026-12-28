@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+import tempfile
 import time
 import types
 from pathlib import Path
@@ -40,6 +41,12 @@ _PYPROJECT_QUOTED_PLUGIN = _PYPROJECT.replace(
     '[tool.pytest.ini_options]', '[tool."pytest".ini_options]\naddopts = "-p dg_exit"'
 )
 _PACKAGE = '{\n  "name": "calc",\n  "version": "1.0.0",\n  "scripts": {"test": "pytest"}\n}\n'
+
+
+@pytest.fixture(autouse=True)
+def _temp_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runner leaves its folder to the sandbox. One in this process leaves it here."""
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
 
 
 def _git(repo: Path, *args: str) -> str:

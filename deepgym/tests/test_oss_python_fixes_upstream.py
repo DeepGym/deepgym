@@ -122,30 +122,48 @@ def outcome():
         return str(exc)
 print(json.dumps([outcome() for _ in range(5)]))
 """
+_MACHINES = {
+    'free': '',
+    # The first of the 20 threads could be done before the second one began.
+    'busy': """
+import itertools, threading, time
+start, number = threading.Thread.start, itertools.count()
+def late(thread):
+    time.sleep(0.5 * (next(number) % 20 == 1))
+    start(thread)
+threading.Thread.start = late
+""",
+}
+_ON_EACH_MACHINE = pytest.mark.parametrize('machine', _MACHINES.values(), ids=_MACHINES)
 
 
+@_ON_EACH_MACHINE
 @pytest.mark.parametrize('test', [_SERIALIZE, _TEE])
 @pytest.mark.parametrize('name', ['empty_range', 'inexact_range', 'range_equality'])
 def test_a_right_answer_passes_the_lock_tests_and_one_without_a_lock_never_does(
-    tmp_path: Path, name: str, test: str
+    tmp_path: Path, name: str, test: str, machine: str
 ) -> None:
     env = load_environment(f'oss_python_fixes/{name}')
     case = _case(env, test)
     no_lock = 'import contextlib\nmi.more.Lock = contextlib.nullcontext\n'
 
-    assert _run_beside_adapter(_OUTCOMES, case, env, tmp_path) == ['passed'] * 5
-    assert 'passed' not in _run_beside_adapter(no_lock + _OUTCOMES, case, env, tmp_path)
+    outcomes = machine + _OUTCOMES
+    assert _run_beside_adapter(outcomes, case, env, tmp_path) == ['passed'] * 5
+    assert 'passed' not in _run_beside_adapter(no_lock + outcomes, case, env, tmp_path)
 
 
+@_ON_EACH_MACHINE
 @pytest.mark.parametrize('version', _VERSIONS)
-def test_a_lock_that_does_not_hold_fails_in_every_run(tmp_path: Path, version: str) -> None:
+def test_a_lock_that_does_not_hold_fails_in_every_run(
+    tmp_path: Path, version: str, machine: str
+) -> None:
     env = load_environment('oss_python_fixes/range_equality')
     case = _case(env, _TEE if version.startswith('tee_') else _SERIALIZE)
     change = (
         f'exec(open({str(_WRONG_LOCKS)!r}).read(), vars(mi.more))\n'
         f'mi.more.put_in_place({version!r}, mi.more)\n'
     )
-    assert 'passed' not in _run_beside_adapter(change + _OUTCOMES, case, env, tmp_path)
+    assert 'passed' not in _run_beside_adapter(change + machine + _OUTCOMES, case, env, tmp_path)
 
 
 _SLOWDOWN = """

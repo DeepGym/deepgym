@@ -1301,11 +1301,15 @@
     "TestConcurrentTee.test_concurrent_consumers": {
       "limit = 10**5": "limit = 1_000",
       "num_threads = 100": "num_threads = 20",
-      "                yield x": "                if x % 10 == 0:\n                    sleep(0.001 if x else 0.05)\n                yield x"
+      "        result = 0\n": "        result, here, workers = 0, [], []\n",
+      "            nonlocal result\n": "            nonlocal result\n            here.append(1)\n",
+      "                yield x": "                while len(here) < len(workers):\n                    sleep(0.001)\n                if x % 10 == 0:\n                    sleep(0.001 if x else 0.05)\n                yield x"
     },
     "TestSerialize.test_concurrent_calls": {
       "limit = 10**6": "limit = 1_000",
-      "                yield x": "                if x % 10 == 0:\n                    sleep(0.001 if x else 0.05)\n                yield x"
+      "        result = 0\n": "        result, here, workers = 0, [], []\n",
+      "            nonlocal result\n": "            nonlocal result\n            here.append(1)\n",
+      "                yield x": "                while len(here) < len(workers):\n                    sleep(0.001)\n                if x % 10 == 0:\n                    sleep(0.001 if x else 0.05)\n                yield x"
     }
   }
 }

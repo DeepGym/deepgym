@@ -809,24 +809,28 @@ UPSTREAM_EXCLUSIONS = {
 #   draws every length from 0 to 34.
 # - The LOCK_TESTS take 9 to 23 s. Their threads pass one lock around, and with a CPU free for the
 #   next thread, each item costs two switches. Fewer items alone would hide a missing lock. So
-#   the source sleeps at the first item until all threads have started, and at every tenth, and
-#   the threads meet there. With 100 threads at one lock, that is slow from Python 3.13 on, so
+#   the source holds its first item back until every thread is there, and sleeps at every tenth,
+#   and the threads meet there. With 100 threads at one lock, that is slow from Python 3.13 on, so
 #   there are 20.
-_PAUSE = {
+_ALL_MEET = {
+    '        result = 0\n': '        result, here, workers = 0, [], []\n',
+    '            nonlocal result\n': '            nonlocal result\n            here.append(1)\n',
     '                yield x': (
+        '                while len(here) < len(workers):\n'
+        '                    sleep(0.001)\n'
         '                if x % 10 == 0:\n'
         '                    sleep(0.001 if x else 0.05)\n'
         '                yield x'
-    )
+    ),
 }
 QUICKER_UPSTREAM_TESTS = {
     'DiscreteFourierTransformTests.test_roundtrip': {'range(1_000)': 'range(120)'},
     'TestConcurrentTee.test_concurrent_consumers': {
         'limit = 10**5': 'limit = 1_000',
         'num_threads = 100': 'num_threads = 20',
-        **_PAUSE,
+        **_ALL_MEET,
     },
-    'TestSerialize.test_concurrent_calls': {'limit = 10**6': 'limit = 1_000', **_PAUSE},
+    'TestSerialize.test_concurrent_calls': {'limit = 10**6': 'limit = 1_000', **_ALL_MEET},
 }
 LOCK_TESTS = ('TestConcurrentTee.test_concurrent_consumers', 'TestSerialize.test_concurrent_calls')
 

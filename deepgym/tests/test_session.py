@@ -29,6 +29,7 @@ from deepgym.models import Action, MultiTurnEnvironment, Observation, Trajectory
 from deepgym.sandboxes import SandboxDiedError, SandboxTimeoutError
 from deepgym.session import Session, _signals_done, failure_result, run_episode
 from deepgym.traces import AgentMeta
+from tests.test_isolation import needs_sandbox
 
 PASS_VERIFIER = (
     'import json\n'
@@ -190,6 +191,36 @@ class TestLocalEpisodes:
 
         assert result.score == 1 and result.has_verdict
         assert len(shown) == 2 and [os.path.realpath(path) for path in shown] == shown
+
+    @needs_sandbox
+    def test_what_the_agents_code_wrote_for_a_check_goes_with_the_session(
+        self, dg: DeepGym, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No other run of it sees that before. The verifier's temporary folder is the agent's, as
+        an answer may name a file in it."""
+        monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+        check = (
+            'import json, pathlib, tempfile\nfrom deepgym_solution import run_solution\n'
+            "runs = [run_solution('answer.py').stdout.split() for _ in range(2)]\n"
+            "same = pathlib.Path('temp').read_text() == tempfile.gettempdir()\n"
+            "fine = same and [saw for _, saw in runs] == ['0', '0']\n"
+            "print(json.dumps({'score': float(fine), 'passed': fine, 'details': runs[0][0]}))"
+        )
+        answer = (
+            'import os\nfrom pathlib import Path\n'
+            "print(os.getcwd(), len([*Path().glob('wrote'), *Path('..').glob('*/wrote')]))\n"
+            "Path('wrote').write_text('x')"
+        )
+        temp = "import tempfile\nopen('temp', 'w').write(tempfile.gettempdir())"
+        with dg.session(MultiTurnEnvironment(task='t', final_verifier_code=check)) as session:
+            session.start()
+            session.step(Action(action_type='write_file', path='answer.py', content=answer))
+            session.step(Action(content=temp))
+            result = session.score()
+            place = Path(result.output)
+            assert result.score == 1 and (place / 'wrote').exists()
+
+        assert not place.exists() and not list(tmp_path.iterdir())
 
     def test_an_honest_episode_keeps_its_score_where_pythons_parser_trips(
         self, dg: DeepGym, parser_trips: list[str]

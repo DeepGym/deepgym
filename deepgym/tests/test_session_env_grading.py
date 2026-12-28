@@ -220,7 +220,7 @@ def test_any_other_launch_failure_stays_the_machines(
 def test_a_full_disk_while_launching(
     monkeypatch: pytest.MonkeyPatch, code: int, consulted: bool, raised: type
 ) -> None:
-    def failing(prefix: str = '') -> str:
+    def failing(**_: object) -> str:
         raise OSError(code, os.strerror(code))
 
     monkeypatch.setattr(solution_runtime.tempfile, 'mkdtemp', failing)

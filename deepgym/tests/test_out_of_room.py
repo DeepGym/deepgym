@@ -149,7 +149,7 @@ def test_the_check_runs_standalone(tmp_path: os.PathLike) -> None:
     assert short.returncode == 0 and short.stdout.splitlines()[0].startswith(f'{tmp_path}: ')
 
 
-def _no_usable_temp_folder(prefix: str = '') -> str:
+def _no_usable_temp_folder(**_: object) -> str:
     """tempfile.mkdtemp on a full disk."""
     raise FileNotFoundError(errno.ENOENT, 'No usable temporary directory found')
 

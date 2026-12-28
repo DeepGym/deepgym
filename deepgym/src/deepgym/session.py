@@ -366,6 +366,9 @@ class LocalBackend:
         runtime = Path(tempfile.mkdtemp(prefix='deepgym_runtime_')).resolve()
         self._runtime = runtime / RUNTIME_FILE
         self._runtime.write_text(RUNTIME_SOURCE, encoding='utf-8')
+        # Where the agent's code runs that a verifier loads. The verifier's own temporary folder
+        # stays the agent's, since it may look there for a file of the agent's.
+        self._scratch = Path(tempfile.mkdtemp(prefix='deepgym_scratch_')).resolve()
 
     def exec(self, command: str, timeout: int, env: dict[str, str] | None = None) -> ExecResult:
         """Run *command* with bash in the temp directory; output is stdout, then stderr.
@@ -448,6 +451,7 @@ class LocalBackend:
         runtime = {
             'DEEPGYM_ISOLATION': json.dumps(isolation),
             'DEEPGYM_RUNTIME': str(self._runtime),
+            'DEEPGYM_SCRATCH': str(self._scratch),
             'DEEPGYM_PYTHON': sandbox_python(),
             'DEEPGYM_LIMIT': str(timeout),
             'DEEPGYM_POLICY_DIR': str(self._dir),
@@ -489,10 +493,10 @@ class LocalBackend:
             kill_group(group)
 
     def close(self) -> None:
-        """Kill leftover background processes and delete the temp directory."""
+        """Kill leftover background processes and delete the temp directories."""
         self.stop_agent_processes()
-        shutil.rmtree(self._dir, ignore_errors=True)
-        shutil.rmtree(self._runtime.parent, ignore_errors=True)
+        for folder in (self._dir, self._runtime.parent, self._scratch):
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 # Runs as root inside a fresh network namespace: bring loopback up (it starts down and

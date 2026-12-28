@@ -634,8 +634,9 @@ def _loopback(port: int | None) -> Iterator[list[str]]:
 
 
 def _scratch_dir() -> str:
-    """A fresh directory the solution may write in, separate from its own (read-only) file."""
-    return tempfile.mkdtemp(prefix='deepgym_run_')
+    """A fresh directory the solution may write in, separate from its own (read-only) file. It is
+    in DEEPGYM_SCRATCH, if whoever started the judge deletes that afterwards."""
+    return tempfile.mkdtemp(prefix='deepgym_run_', dir=os.environ.get('DEEPGYM_SCRATCH'))
 
 
 @contextlib.contextmanager

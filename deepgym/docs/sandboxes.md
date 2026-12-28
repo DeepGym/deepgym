@@ -75,10 +75,12 @@ Before DeepGym 0.8.24, right answers then scored 0 or got no verdict. Now each s
   `got no verdict and were kept out of training`. From 0.8.24 on, grading gets slow instead.
 
 To be sure, run the `bwrap` command from [the section above](#local-runs-on-linux) a few times while
-the machine is at work, as the same user. It then says:
+the machine is at work, as the same user. It then says one of these, the second on Ubuntu 22.04. It
+is not about your disk:
 
 ```text
 bwrap: Creating new namespace failed: nesting depth or /proc/sys/user/max_*_namespaces exceeded (ENOSPC)
+bwrap: Creating new namespace failed: No space left on device
 ```
 
 **Scores from before 0.8.24:** if this was your case, grade those answers again. A right one can have
@@ -107,15 +109,9 @@ its time, but grading gets slow. A run that has waited for twice its `timeout`, 
 least, ends with no verdict: `NoNamespaceError: could not start the solution: the kernel has no
 namespace left for its sandbox`.
 
-**On some machines such a run still loses marks,** often all, if code of the answer has run before.
-Its `output` or the error of a case then says `the kernel has no namespace left`, so you can tell it
-from a wrong answer. Grade it again. It concerns you if this line names `seccomp`, as on most machines
-with Ubuntu 22.04's own kernel, or if the processor is neither x86-64 nor ARM64. The setting above
-prevents it there too.
-
-```bash
-cat /sys/devices/system/cpu/vulnerabilities/spec_store_bypass
-```
+**On a processor other than x86-64 and ARM64 such a run still loses marks,** often all, if code of
+the answer has run before. Its `output` or the error of a case then says `the kernel has no namespace
+left`, so you can tell it from a wrong answer. Grade it again. The setting above prevents it there too.
 
 ### Daytona
 

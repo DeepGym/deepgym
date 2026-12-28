@@ -56,7 +56,11 @@ def _launch_argv(*args, **options):
 
 
 def _filter():
-    return {filters} and (_one_sandbox(os.uname().machine) or b'on a Mac')
+    return {filters!r} == 'bwrap' and (_one_sandbox(os.uname().machine) or b'on a Mac')
+
+
+def _own_process_1():
+    return {filters!r} == 'own' and 'import os; os.environ["OWN"] = "1"; ' or ''
 
 
 if __name__ == '__main__' and"""
@@ -67,12 +71,12 @@ Launcher = Callable[..., Callable[[], int]]
 @pytest.fixture
 def launcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Launcher:
     """Have the launcher say *said* and exit whenever *fails* holds of the list of its *starts*, by
-    their times. What it returns counts them. Without *filters* the machine is one where nothing
-    keeps an answer from making namespaces. So that no test takes long, a run with a short limit
-    lasts no longer here than three times that."""
+    their times. What it returns counts them. *filters* says what keeps an answer from making
+    namespaces on this machine: bubblewrap, a filter of its own, or nothing. So that no test takes
+    long, a run with a short limit lasts no longer here than three times that."""
     monkeypatch.setattr('deepgym.judge.longest_run', lambda timeout: 3 * timeout)
 
-    def fail(fails: str, said: str = _SAID, filters: bool = True) -> Callable[[], int]:
+    def fail(fails: str, said: str = _SAID, filters: str | None = 'bwrap') -> Callable[[], int]:
         log = tmp_path / 'starts'
         source = RUNTIME_SOURCE.replace('def _launch_argv(', 'def _real_argv(')
         ours = _LAUNCHER.format(log=str(log), fails=fails, said=said, filters=filters)
@@ -97,15 +101,24 @@ def test_a_start_without_a_namespace_is_made_again(launcher: Launcher, way: str,
     assert starts() == 5 + 5  # The trial and four of the answer.
 
 
+@pytest.mark.parametrize('filters', ['bwrap', 'own'])
 @pytest.mark.parametrize('last', [0, 3], ids=['before the answer ran', 'after it ran'])
 @pytest.mark.parametrize('way', _WAYS.values(), ids=_WAYS)
-def test_where_none_comes_there_is_no_verdict(launcher: Launcher, way: str, last: int) -> None:
-    starts = launcher(f'len(starts) > {last}')
+def test_where_none_comes_there_is_no_verdict(
+    launcher: Launcher, way: str, last: int, filters: str
+) -> None:
+    starts = launcher(f'len(starts) > {last}', filters=filters)
     result = _run(way, timeout=1)
     assert (result.has_verdict, result.error_type) == (False, 'sandbox_error'), result
     assert 'NoNamespaceError: could not start the solution: the kernel has no' in result.output
     # Each pause is longer than the last: many runs may wait on one machine.
     assert 3 <= starts() - last < 12
+
+
+def test_a_trial_without_a_namespace_says_nothing_of_our_own_filter(launcher: Launcher) -> None:
+    launcher('len(starts) == 1', filters='own')
+    result = _run(_WAYS['scripts'], _ANSWER.replace('print(1)', 'print(os.environ["OWN"])'))
+    assert result.score == 1.0, result
 
 
 @pytest.mark.parametrize('last', [0, 3], ids=['before the answer ran', 'after it ran'])
@@ -114,7 +127,7 @@ def test_where_an_answer_can_make_some_it_may_be_why(
     launcher: Launcher, way: str, last: int
 ) -> None:
     """But its start is tried as often as elsewhere."""
-    starts = launcher(f'len(starts) > {last}', filters=False)
+    starts = launcher(f'len(starts) > {last}', filters=None)
     result = _run(way, timeout=1)
     assert (result.score, result.has_verdict) == (0.0, last > 0), result
     assert 'could not start the solution: the kernel has no' in result.output

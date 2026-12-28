@@ -324,6 +324,7 @@ def _launch_argv(
     extra_env: dict[str, str] | None = None,
     allow_fork: bool = False,
     loopback_port: int | None = None,
+    as_process_1: bool = False,
 ) -> list[str]:
     """Wrap *command* to run as the isolated solution: empty env, writes only in *workdir*,
     reads only what the spec allows (see :func:`deepgym.judge.local_isolation`).
@@ -332,7 +333,7 @@ def _launch_argv(
     network stack; elsewhere :func:`_loopback` forwards the port. A ``none`` spec with
     ``no_fork`` (inside a macOS-confined judge, see :func:`_confine`) lets the command
     start no processes at all, *allow_fork* or not, as a macOS solution never may (see
-    :func:`run_solution`).
+    :func:`run_solution`). *as_process_1* says that the command begins with :data:`_PROCESS_1`.
     """
     spec = _isolation()
     writable = [workdir]
@@ -362,6 +363,8 @@ def _launch_argv(
         # Started as root, as in many a container, bwrap leaves its capabilities to what it runs.
         argv += ['--cap-drop', 'ALL', '--remount-ro', '/', '--unshare-all']
         argv += ['--die-with-parent', '--new-session']
+        if as_process_1:
+            argv.append('--as-pid-1')
         argv += ['--chdir', workdir]
         return [*argv, *clean, *command]
     if spec.get('no_fork'):
@@ -373,16 +376,24 @@ _NEW_USER_NAMESPACE = 0x10000000
 """The flag that asks ``clone`` or ``unshare`` for one."""
 _CLONE3 = 435
 _CALLS = {
-    'x86_64': {0xC000003E: (56, 272), 0x40000003: (120, 310)},
-    'aarch64': {0xC00000B7: (220, 97), 0x40000028: (120, 337)},
+    'x86_64': {
+        0xC000003E: (56, 272, 248, 249, 250, 103),
+        0x40000003: (120, 310, 286, 287, 288, 103),
+    },
+    'aarch64': {
+        0xC00000B7: (220, 97, 217, 218, 219, 116),
+        0x40000028: (120, 337, 309, 310, 311, 103),
+    },
 }
-"""For the machines that we know, the numbers of ``clone`` and ``unshare``, by what the kernel calls
-the kind of a program: one of 64 bits and one of 32."""
+"""For the machines that we know, the numbers of ``clone``, ``unshare``, ``add_key``,
+``request_key``, ``keyctl`` and ``syslog``, by what the kernel calls the kind of a program: one of
+64 bits and one of 32."""
 
 
 def _one_sandbox(machine: str) -> bytes:
     """A seccomp program that refuses a user namespace, and so any other kind, which needs one
-    first. Nothing for a *machine* that we don't know.
+    first. It also refuses the kernel's keyring and its log. Nothing for a *machine* that we don't
+    know.
 
     The kernel gives a program the number of a call, its kind and its arguments, in that order. Of
     ``clone3`` it shows no flags. So that one is said not to exist, and a C library takes ``clone``.
@@ -390,13 +401,15 @@ def _one_sandbox(machine: str) -> bytes:
     load, keep, equal, has, end = 0x20, 0x54, 0x15, 0x45, 0x06  # what each instruction does
     allow, refuse, unknown = 0x7FFF0000, 0x50000 | errno.EPERM, 0x50000 | errno.ENOSYS
     steps: list[tuple[int, int, int, int]] = []
-    for kind, (clone, unshare) in _CALLS.get(machine, {}).items():
+    for kind, (clone, unshare, *for_all) in _CALLS.get(machine, {}).items():
+        more = len(for_all)
         steps += [
             (load, 0, 0, 4),
-            (equal, 0, 10, kind),  # else on to the next kind, behind these twelve
+            (equal, 0, 10 + more, kind),  # else on to the next kind, behind all of these
             (load, 0, 0, 0),
             (keep, 0, 0, 0xBFFFFFFF),  # x86-64 has each call twice, once with the bit left out here
-            (equal, 6, 0, _CLONE3),
+            (equal, 6 + more, 0, _CLONE3),
+            *((equal, 4 + more - at, 0, call) for at, call in enumerate(for_all)),
             (equal, 1, 0, clone),
             (equal, 0, 2, unshare),
             (load, 0, 0, 16),
@@ -417,7 +430,8 @@ long."""
 
 
 def _filter() -> bytes:
-    """What :func:`_one_sandbox` gives for this machine if that slows no solution."""
+    """What :func:`_one_sandbox` gives for this machine if bubblewrap can set it: it slows no
+    solution."""
     try:
         with open(_SLOWS, encoding='utf-8') as said:
             slows = 'seccomp' in said.read()
@@ -426,9 +440,49 @@ def _filter() -> bytes:
     return b'' if slows else _one_sandbox(os.uname().machine)
 
 
+_SECCOMP = {'x86_64': 317, 'aarch64': 277}
+"""The number of ``seccomp``."""
+_PROCESS_1 = """
+import _ctypes, _signal, array, os, struct
+program = array.array('B', bytes.fromhex('{program}'))
+given = struct.pack('HP', len(program) // 8, program.buffer_info()[0])
+seccomp = _ctypes.dlsym(_ctypes.dlopen(None, 0), 'syscall')
+if _ctypes.call_function(seccomp, ({number}, 1, 4, given)):
+    raise OSError('no filter')
+wait, closed = os.pipe()
+solution = os.fork()
+if solution:
+    _signal.signal(_signal.SIGINT, _signal.SIG_DFL)
+    os.closerange(3, max(map(int, os.listdir('/proc/self/fd'))) + 1)
+    while (ended := os.wait())[0] != solution:
+        pass
+    code = os.waitstatus_to_exitcode(ended[1])
+    os._exit(code if code >= 0 else 128 - code)
+os.close(closed)
+os.read(wait, 1)
+"""
+"""What the first process of a sandbox runs in place of bubblewrap's own. It sets the filter for
+itself and all that it starts, leaves the code after this to a child, the solution, and ends as that
+does. The 4 is SECCOMP_FILTER_FLAG_SPEC_ALLOW, with which a filter slows nothing on any kernel:
+bubblewrap has no option for it. The whole ``ctypes`` would take three times as long to load."""
+
+
+def _own_process_1() -> str:
+    """:data:`_PROCESS_1` for this machine where bubblewrap would slow a solution by the filter.
+    Else nothing."""
+    machine = os.uname().machine
+    if _isolation()['kind'] != 'bwrap' or _filter() or not (program := _one_sandbox(machine)):
+        return ''
+    return _PROCESS_1.format(program=program.hex(), number=_SECCOMP[machine])
+
+
+_guard = ''
+"""What :func:`_own_process_1` gave, if it works here: the preflight has tried."""
+
+
 def _popen(argv: list[str], pass_fds: Sequence[int] = (), **options: Any) -> subprocess.Popen:
     """Start *argv*, a command of :func:`_launch_argv`. What runs under bwrap stays in the one
-    sandbox that it was given, where that costs it nothing (see :func:`_filter`)."""
+    sandbox that it was given, by :func:`_filter` here or by :data:`_guard` in there."""
     program = _filter() if argv[0] == 'bwrap' else b''
     if not program:
         return subprocess.Popen(argv, pass_fds=pass_fds, **options)
@@ -522,6 +576,7 @@ _STARTED = (
     'os.write(fd, b"1"); os.close(fd); os.read(go, 1) or os._exit(1); os.close(go); '
     'os.execvp(sys.argv[3], sys.argv[3:])'
 )
+_EXEC = 'import os, sys; os.execv(sys.argv[1], sys.argv[1:])'
 
 # Run in a child: bind the inherited socket (argv[1]) at argv[2] with umask 0.
 _BIND_ANY_USER = (
@@ -616,7 +671,7 @@ def _start_signal() -> Iterator[
     def release() -> None:
         os.write(go_write, b'1')
 
-    prefix = [_python(), '-I', '-S', '-c', _STARTED, str(go_read), str(write_end)]
+    prefix = [_python(), '-I', '-S', '-c', _guard + _STARTED, str(go_read), str(write_end)]
     try:
         yield prefix, (go_read, write_end), up, release
     finally:
@@ -696,7 +751,7 @@ def _until_it_starts(start: Callable[[], _Started]) -> _Started:
     Raises:
         NoNamespaceError: If it cannot be put off that long.
         SolutionError: If it cannot, and the solution may have used them up: solution code has run,
-            and on this machine nothing keeps it from making some (see :func:`_filter`).
+            and on this machine nothing keeps it from making some (see :func:`_popen`).
     """
     pause = 0.05
     while True:
@@ -708,7 +763,7 @@ def _until_it_starts(start: Callable[[], _Started]) -> _Started:
             # Each one waits longer than the last, and no two alike: many runs may wait here.
             pause = min(1.0, 2 * pause) * (0.5 + os.urandom(1)[0] / 255)
             if _put_off() + pause > _stretch():
-                if _consulted and not _filter():
+                if _consulted and not _filter() and not _guard:
                     raise SolutionError(str(exc)) from exc
                 raise
         time.sleep(pause)
@@ -744,7 +799,7 @@ def _preflight() -> None:
         OSError: If the launcher can't start code.
         subprocess.TimeoutExpired: If the launcher doesn't finish in time.
     """
-    global _preflight_passed
+    global _guard, _preflight_passed
     if _preflight_passed:
         return
     try:
@@ -755,28 +810,32 @@ def _preflight() -> None:
         _check_room(os.environ.get('TMPDIR') or '/tmp')
         raise
     _check_room(workdir)
-    probe = subprocess.Popen(
-        _launch_argv([_python(), '-I', '-S', '-c', 'pass'], workdir),
-        cwd=workdir,
-        env=_launchers_env(),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    )
-    try:
-        _, said = probe.communicate(timeout=_left_to_start())
-    except BaseException:
-        _kill(probe)  # with all that it has started, which would wait for it for ever
-        raise
-    if probe.returncode != 0:
+    for guard in dict.fromkeys((_own_process_1(), '')):
+        empty = [_python(), '-I', '-S', '-c', f'{guard}pass']
+        probe = subprocess.Popen(
+            _launch_argv(empty, workdir, as_process_1=bool(guard)),
+            cwd=workdir,
+            env=_launchers_env(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+        try:
+            _, said = probe.communicate(timeout=_left_to_start())
+        except BaseException:
+            _kill(probe)  # with all that it has started, which would wait for it for ever
+            raise
         error = said.decode('utf-8', 'replace').rstrip()
+        if probe.returncode == 0 or _NO_NAMESPACE.search(error):
+            break
+    if probe.returncode != 0:
         if probe.returncode == 127 and _isolation()['kind'] == 'bwrap':
             error += (
                 '. The local sandbox does not have the Python that runs DeepGym at that path. '
                 'Install DeepGym in an environment that `/usr/bin/python3 -m venv` makes'
             )
         raise OSError(f'the isolation launcher exited {probe.returncode}: {error}')
-    _preflight_passed = True
+    _guard, _preflight_passed = guard, True
 
 
 def _check_room(path: str) -> None:
@@ -1806,7 +1865,7 @@ def _run_solution(
             forwarder = stack.enter_context(_loopback(loopback_port))
             prefix, signal_fds, up, release = stack.enter_context(_start_signal())
             launch = [*prefix, *forwarder, *script]
-            argv = _launch_argv(launch, workdir, env, allow_subprocess, loopback_port)
+            argv = _launch_argv(launch, workdir, env, allow_subprocess, loopback_port, bool(_guard))
             proc = _popen(
                 argv,
                 stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
@@ -2533,8 +2592,10 @@ class _Runner:
             command = [_python(), '-I', '-B', _runtime(), '--serve', path]
             if self._files is not None:
                 command.append(workdir)
+            if _guard:
+                command = [_python(), '-I', '-S', '-c', _guard + _EXEC, *command]
             self._proc = _popen(
-                _launch_argv(command, workdir),
+                _launch_argv(command, workdir, as_process_1=bool(_guard)),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,  # the launcher's words: the server closes its end

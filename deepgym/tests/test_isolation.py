@@ -1747,7 +1747,7 @@ def test_a_local_sandbox_without_its_python_says_what_to_do(
     from deepgym import solution_runtime
 
     missing = ['/bin/sh', '-c', """echo "env: '/x/python': No such file" >&2; exit 127"""]
-    monkeypatch.setattr(solution_runtime, '_launch_argv', lambda command, workdir: missing)
+    monkeypatch.setattr(solution_runtime, '_launch_argv', lambda *_, **__: missing)
     said = {}
     for kind in ('bwrap', 'user'):
         spec = {'kind': kind, 'read': [], 'hide': [], 'prefix': []}

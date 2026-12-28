@@ -53,7 +53,7 @@ flowchart LR
 |---|---|
 | Daytona, Modal, E2B, Docker, Apple container | A separate unprivileged user, never the judge's, with every capability dropped and `no-new-privs`. No network: the provider blocks it, or the solution gets its own network namespace with loopback only, and a sandbox that can do neither is refused. It can't read the judge's files. |
 | `local` on macOS | `sandbox-exec`: no network, read access to this run's own directories and to what programs need of the operating system, of Homebrew and MacPorts and of the Python installation only, and no forking. |
-| `local` on Linux | `bwrap`: the same read set bound read-only into a fresh root, `--unshare-all`, so no network and no access to the host's processes or sockets, and no capabilities, also if DeepGym runs as root. On ARM64, and on x86-64 from Linux 5.16 on, the solution can't make namespaces of its own, as in Docker. So a program that starts a sandbox by itself, such as Chromium, needs `--no-sandbox`. |
+| `local` on Linux | `bwrap`: the same read set bound read-only into a fresh root, `--unshare-all`, so no network and no access to the host's processes or sockets, and no capabilities, also if DeepGym runs as root. On x86-64 and ARM64 the solution can't make namespaces of its own, as in Docker. So a program that starts a sandbox by itself, such as Chromium, needs `--no-sandbox`. Under `deepgym qa --mutants` so does one that the verifier starts. |
 | `local` with no sandbox | Refused with `SandboxError` unless `DEEPGYM_ALLOW_UNSANDBOXED=1` is set; the solution can then read every file you can, and the run records that. |
 
 With a sandbox provider the solution runs as the solver user, never as root and never as the
@@ -73,6 +73,9 @@ starts get them too, as do the processes of `multiprocessing`, and on macOS a so
 at the same time, in this run or another, can read them there. If yours starts any, take each key
 out first: `key = os.environ.pop('API_KEY', None)`. Keep the `None`, since the processes of
 `multiprocessing` run the top of `verifier.py` again, without the key.
+
+In local mode on Linux, an answer can't use the kernel's keyring or read its log any more, as in
+Docker. This holds on x86-64 and ARM64.
 
 Both local backends start the solution with an empty environment (`env -i`) and `HOME` and
 `TMPDIR` set to its own scratch directory (or the `cwd` the verifier passes), so the judge's

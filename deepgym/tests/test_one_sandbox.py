@@ -1,9 +1,13 @@
-"""An answer stays in the one sandbox that it was given: it makes no namespaces of its own."""
+"""An answer stays in the one sandbox that it was given, as in Docker."""
 
 from __future__ import annotations
 
+import ctypes
 import errno
+import json
+import os
 import struct
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,7 +16,7 @@ import pytest
 from deepgym import DeepGym, solution_runtime
 from deepgym.judge import RUNTIME_SOURCE, local_isolation_kind
 from deepgym.models import Environment
-from deepgym.solution_runtime import _CALLS, _SLOWS, _filter, _one_sandbox
+from deepgym.solution_runtime import _CALLS, _SLOWS, _filter, _one_sandbox, _own_process_1
 
 needs_bwrap = pytest.mark.skipif(local_isolation_kind() != 'bwrap', reason='needs bwrap')
 
@@ -43,29 +47,31 @@ def _says(program: bytes, kind: int, call: int, *arguments: int) -> int:
 
 
 @pytest.mark.parametrize(
-    ('machine', 'kind', 'clone', 'unshare', 'read'),
+    ('machine', 'kind', 'bit', 'clone', 'unshare', 'keys', 'syslog'),
     [
-        ('x86_64', _X86_64, 56, 272, 0),
-        ('x86_64', _X86_64, 56 | 1 << 30, 272 | 1 << 30, 0),
-        ('x86_64', _X86, 120, 310, 3),
-        ('aarch64', _ARM64, 220, 97, 63),
-        ('aarch64', _ARM, 120, 337, 3),
+        ('x86_64', _X86_64, 0, 56, 272, 248, 103),
+        ('x86_64', _X86_64, 1 << 30, 56, 272, 248, 103),
+        ('x86_64', _X86, 0, 120, 310, 286, 103),
+        ('aarch64', _ARM64, 0, 220, 97, 217, 116),
+        ('aarch64', _ARM, 0, 120, 337, 309, 103),
     ],
     ids=['x86-64', 'x32', 'x86', 'arm64', 'arm'],
 )
-def test_the_program_refuses_a_user_namespace_and_nothing_else(
-    machine: str, kind: int, clone: int, unshare: int, read: int
+def test_the_program_refuses_these_calls_and_no_other(
+    machine: str, kind: int, bit: int, clone: int, unshare: int, keys: int, syslog: int
 ) -> None:
     program = _one_sandbox(machine)
-    clone3 = 435 | clone & 1 << 30
 
-    assert _says(program, kind, clone, _USER | 17) == _REFUSE
-    assert _says(program, kind, unshare, _USER | 0x20000) == _REFUSE
-    assert _says(program, kind, clone3, 0x7F0000001000, 88) == _UNKNOWN
-    assert _says(program, kind, clone, _THREAD) == _ALLOW
-    assert _says(program, kind, clone, 17) == _ALLOW  # A plain fork.
-    assert _says(program, kind, unshare, 0x400) == _ALLOW  # Files of its own.
-    assert _says(program, kind, read, _USER, _USER, _USER) == _ALLOW
+    def calls(says: int, *arguments: int) -> set[int]:
+        """Which calls it answers like this if they get these arguments."""
+        return {n for n in range(600) if _says(program, kind, n | bit, *arguments) == says}
+
+    always = {keys, keys + 1, keys + 2, syslog}
+    assert calls(_REFUSE, _USER | 17, _USER, _USER) == {clone, unshare, *always}
+    for other in (0, _THREAD, 17, 0x400):  # A thread, a plain fork, files of its own.
+        assert calls(_REFUSE, other) == always
+        assert calls(_UNKNOWN, other) == {435}  # clone3
+    assert len(calls(_ALLOW)) == 600 - 5
 
 
 def test_it_refuses_a_program_of_a_kind_that_this_machine_does_not_run() -> None:
@@ -78,7 +84,7 @@ _VIA = 'Mitigation: Speculative Store Bypass disabled via prctl'
 
 
 @pytest.mark.parametrize(
-    ('says', 'release', 'filters'),
+    ('says', 'release', 'by_bwrap'),
     [
         (f'{_VIA} and seccomp', '5.15.0-91-generic', False),
         (f'{_VIA} and seccomp', '6.8.0', False),  # As somebody can set it by hand.
@@ -92,9 +98,10 @@ _VIA = 'Mitigation: Speculative Store Bypass disabled via prctl'
         (None, '10.0', True),
     ],
 )
-def test_there_is_none_where_it_would_slow_an_answer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str | None, release: str, filters: bool
+def test_bubblewrap_sets_it_only_where_that_slows_no_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str | None, release: str, by_bwrap: bool
 ) -> None:
+    """Elsewhere the answer's first process does, and never both. Without a sandbox nobody does."""
     place = tmp_path / 'says'
     if says is not None:
         place.write_text(f'{says}\n')
@@ -102,7 +109,49 @@ def test_there_is_none_where_it_would_slow_an_answer(
     machine = SimpleNamespace(machine='x86_64', release=release)
     monkeypatch.setattr(solution_runtime.os, 'uname', lambda: machine)
 
-    assert bool(_filter()) is filters
+    for kind, by_itself in (('bwrap', not by_bwrap), ('none', False)):
+        monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps({'kind': kind}))
+        assert (bool(_filter()), bool(_own_process_1())) == (by_bwrap, by_itself)
+    machine.machine = 's390x'
+    assert (_filter(), _own_process_1()) == (b'', '')
+
+
+def test_our_own_way_sets_the_same_filter_and_slows_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (place := tmp_path / 'says').write_text(f'{_VIA} and seccomp\n')
+    monkeypatch.setattr(solution_runtime, '_SLOWS', str(place))
+    monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps({'kind': 'bwrap'}))
+    calls = []
+
+    def call(address: int, given: tuple[int, int, int, bytes]) -> int:
+        steps, program = struct.unpack('HP', given[3])
+        calls.append((*given[:3], ctypes.string_at(program, 8 * steps)))
+        return 0
+
+    kernel = SimpleNamespace(dlopen=lambda *_: 0, dlsym=lambda *_: 0, call_function=call)
+    monkeypatch.setitem(sys.modules, '_ctypes', kernel)
+    monkeypatch.setattr(os, 'fork', lambda: 0)
+    for machine, number in (('x86_64', 317), ('aarch64', 277)):
+        uname = SimpleNamespace(machine=machine, release='5.15.0')
+        monkeypatch.setattr(solution_runtime.os, 'uname', lambda uname=uname: uname)
+        exec(_own_process_1())
+        # The 4 is the flag SECCOMP_FILTER_FLAG_SPEC_ALLOW.
+        assert calls.pop() == (number, 1, 4, _one_sandbox(machine))
+    assert calls == []
+
+
+def _kernel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str, module: str = '_ctypes'
+) -> None:
+    """Have the judge find a kernel that *says* this of the CPU, and a Python with this *module*. A
+    first process of our own gets no CPU there for a while after it has started the answer's."""
+    (place := tmp_path / 'says').write_text(says)
+    source = RUNTIME_SOURCE.replace(_SLOWS, str(place))
+    source = source.replace('import _ctypes', f'import {module}')
+    assert source.count('if solution:\n') == 1
+    source = source.replace('if solution:\n', "if solution:\n    __import__('time').sleep(0.5)\n")
+    monkeypatch.setattr('deepgym.judge.RUNTIME_SOURCE', source)
 
 
 _TRIES = """
@@ -110,41 +159,109 @@ import ctypes, errno, multiprocessing, os, subprocess, sys, threading
 
 libc = ctypes.CDLL(None, use_errno=True)
 said = []
-for flags in (0x10000000, 0x10000000 | 0x08000000, 0x08000000):  # user, both, IPC
-    said.append(errno.errorcode[ctypes.get_errno()] if libc.unshare(flags) else 'made')
+add_key, request_key, keyctl, syslog = {calls}
+own = -2  # The keyring of this process alone.
+for call in (
+    (add_key, b'user', b'one', b'text', 4, own),
+    (request_key, b'user', b'one', None, own),
+    (keyctl, 0, own, 1),
+    (syslog, 10, None, 0),
+    (unshare := {unshare}, 0x10000000),  # A user namespace.
+    (unshare, 0x10000000 | 0x08000000),
+    (unshare, 0x08000000),  # An IPC namespace.
+):
+    said.append(errno.errorcode[ctypes.get_errno()] if libc.syscall(*call) < 0 else 'done')
 threading.Thread(target=said.append, args=['thread']).start()
 said.append(subprocess.run(['echo', 'program'], capture_output=True, text=True).stdout.strip())
 with multiprocessing.get_context('fork').Pool(2) as pool:
     said.append(sum(pool.map(abs, [-1, 2])))
-with open('/proc/self/status') as status:
-    said.append(dict(line.split(':', 1) for line in status)['Seccomp'].strip())
-print(*said)
+filters = set()
+for process in filter(str.isdigit, os.listdir('/proc')):  # All that are in there, its first too.
+    with open(f'/proc/{{process}}/status') as status:
+        filters.add(dict(line.split(':', 1) for line in status)['Seccomp'].strip())
+print(*said, *sorted(filters))
 
 
 def f():
-    return ' '.join(map(str, said))
+    return ' '.join(map(str, [*said, *sorted(filters)]))
 """
+_REFUSED = f'{"EPERM " * 7}thread program 3 2'
+_NOT_REFUSED = 'thread program 3 0'
 
 
 @needs_bwrap
 @pytest.mark.parametrize('way', ['run_solution(path).stdout.strip()', 'load_solution(path).f()'])
-@pytest.mark.parametrize('confined', [False, True], ids=['a run', 'a mutant'])
 @pytest.mark.parametrize(
-    ('says', 'ends'),
-    [(_VIA, 'EPERM EPERM EPERM thread program 3 2'), (f'{_VIA} and seccomp', 'thread program 3 0')],
-    ids=['with the filter', 'where it would slow it'],
+    ('says', 'confined', 'module', 'ends'),
+    [
+        (_VIA, False, '_ctypes', _REFUSED),
+        (_VIA, True, '_ctypes', _REFUSED),
+        (f'{_VIA} and seccomp', False, '_ctypes', _REFUSED),
+        (f'{_VIA} and seccomp', True, '_ctypes', _NOT_REFUSED),
+        (f'{_VIA} and seccomp', False, '_no_such_module', _NOT_REFUSED),
+    ],
+    ids=['bwrap', 'a mutant, bwrap', 'our own way', 'a mutant, no way', 'without ctypes'],
 )
-def test_an_answer_makes_none_and_all_else_works(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, way: str, confined: bool, says: str, ends: str
+def test_what_is_refused_is_an_ordinary_error_and_all_else_works(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    way: str,
+    says: str,
+    confined: bool,
+    module: str,
+    ends: str,
 ) -> None:
-    (place := tmp_path / 'says').write_text(says)
-    source = RUNTIME_SOURCE.replace(_SLOWS, str(place))
-    monkeypatch.setattr('deepgym.judge.RUNTIME_SOURCE', source)
+    _kernel(tmp_path, monkeypatch, says, module)
     code = (
         'from deepgym_solution import load_solution, run_solution\n\n'
         f'def verify(path, test_cases_path=None):\n    said = {way}\n'
         "    return {'score': 1.0, 'details': said}\n"
     )
+    _, unshare, *calls = next(iter(_CALLS[os.uname().machine].values()))
     env = Environment(task='t', verifier_code=code, case_timeout=30)
-    result = DeepGym(mode='local', confine_local_judge=confined).run(env, _TRIES)
+    result = DeepGym(mode='local', confine_local_judge=confined).run(
+        env, _TRIES.format(calls=calls, unshare=unshare)
+    )
+    assert result.output.endswith(ends), result
+
+
+_ENDS = """
+import os, signal, subprocess, sys, time
+
+signal.signal(signal.SIGINT, lambda *_: print('interrupted'))
+os.killpg(0, signal.SIGINT)  # The first process in there is in this group too.
+said, says = os.pipe()
+if os.fork() == 0:
+    orphan = os.fork()
+    if orphan:
+        os.write(says, str(orphan).encode())
+    os._exit(0)
+os.wait()
+orphan = os.read(said, 9).decode()
+while os.path.exists(f'/proc/{orphan}'):  # Until somebody has taken note of its end.
+    time.sleep(0.01)
+held = [os.readlink(f'/proc/1/fd/{file}') for file in os.listdir('/proc/1/fd')]
+print(os.getpid(), os.getppid(), os.getsid(0), any('pipe' in file for file in held), flush=True)
+subprocess.Popen(['sleep', '60'])
+"""
+
+
+@needs_bwrap
+@pytest.mark.parametrize(
+    ('end', 'code'), [('sys.exit(3)', 3), ('os.kill(os.getpid(), signal.SIGKILL)', 137)]
+)
+@pytest.mark.parametrize('says', [_VIA, f'{_VIA} and seccomp'], ids=['bwrap', 'our own way'])
+def test_a_script_finds_the_same_and_ends_the_same_in_both_ways(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str, end: str, code: int
+) -> None:
+    _kernel(tmp_path, monkeypatch, says)
+    verifier = (
+        'import time\nfrom deepgym_solution import run_solution\n\n'
+        'def verify(path, test_cases_path=None):\n'
+        '    began, run = time.monotonic(), run_solution(path, timeout=20)\n'
+        '    said = run.returncode, run.stdout, run.stderr, time.monotonic() - began < 10\n'
+        "    return {'score': 1.0, 'details': repr(said)}\n"
+    )
+    result = DeepGym(mode='local').run(Environment(task='t', verifier_code=verifier), _ENDS + end)
+    ends = repr((code, 'interrupted\n2 1 1 False\n', '', True))
     assert result.output.endswith(ends), result

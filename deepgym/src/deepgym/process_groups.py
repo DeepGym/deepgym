@@ -15,7 +15,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from deepgym.fork_locks import lock_over_forks
+from deepgym.solution_runtime import lock_over_forks
 
 _RUNTIME = Path(__file__).with_name('solution_runtime.py')
 _lock = lock_over_forks()

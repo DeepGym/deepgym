@@ -161,6 +161,21 @@ def test_a_watcher_ends_with_the_judge_that_it_watches() -> None:
     _assert_gone([watcher])
 
 
+def test_a_judge_has_one_watcher_for_all_its_threads(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = []
+
+    def popen(*args: object, real: type = subprocess.Popen, **options: object) -> object:
+        started.append(args)
+        time.sleep(0.1)
+        return real(*args, **options)
+
+    monkeypatch.setattr(subprocess, 'Popen', popen)
+    with ThreadPoolExecutor(4) as pool:
+        for _ in range(4):
+            pool.submit(solution_runtime._start_watcher)
+    assert len(started) == 1
+
+
 def test_the_watcher_kills_no_group_it_was_not_given() -> None:
     # 0 is the watcher's own group, as is its pid: killing it would leave the rest alive.
     runtime = Path(deepgym.__file__).with_name('solution_runtime.py')

@@ -1,11 +1,17 @@
-"""A program may fork while its threads grade, as a trainer does that starts workers. A child has
-only the thread that forked, so a lock that another one held would be held forever."""
+"""A program may fork while its threads grade, as a trainer does that starts workers, and so may a
+verifier. A child has only the thread that forked, so a lock that another one held would be held
+forever."""
 
+import io
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from deepgym import solution_runtime
 
 _FORKS = """
 import os, threading, time
@@ -46,6 +52,10 @@ _MODULES = {
     'the look at the file system': ('from deepgym import judge', 'judge._in_turn'),
     'the folder of all runs': ('from deepgym import judge', 'judge._runs_root_lock'),
     'the watcher': ('from deepgym import process_groups', 'process_groups._lock'),
+    'the clock of a verifier': (
+        'from deepgym import solution_runtime',
+        'solution_runtime._clock._lock',
+    ),
 }
 _IMAGES = {
     'a registry': (
@@ -100,3 +110,165 @@ print(own)
     command = [sys.executable, '-W', 'ignore', '-c', script]
     ran = subprocess.run(command, check=True, timeout=60, capture_output=True, text=True)
     assert not Path(ran.stdout.strip()).exists()
+
+
+def test_the_clock_of_a_verifier_goes_on_while_a_fork_waits_for_a_start() -> None:
+    script = """
+import os, threading, time
+from deepgym import solution_runtime as runtime
+
+def start():
+    with runtime._start_lock:
+        starts.set()
+        in_time.append(looked.wait(10))
+
+def look():
+    time.sleep(0.2)  # The fork waits by then.
+    with runtime._clock._lock:
+        looked.set()
+
+starts, looked, in_time = threading.Event(), threading.Event(), []
+threads = [threading.Thread(target=start), threading.Thread(target=look)]
+threads[0].start()
+starts.wait()
+threads[1].start()
+if not (child := os.fork()):
+    os._exit(0)
+os.waitpid(child, 0)
+for thread in threads:
+    thread.join()
+assert in_time == [True]
+"""
+    subprocess.run([sys.executable, '-W', 'ignore', '-c', script], check=True, timeout=60)
+
+
+def test_what_a_verifier_tells_its_watcher_waits_in_no_buffer() -> None:
+    """A buffer has a lock of its own, which no fork waits for."""
+    solution_runtime._start_watcher()
+    assert isinstance(solution_runtime._watcher.stdin, io.RawIOBase)
+
+
+_HOLDS = {
+    'a start': """
+import _posixsubprocess
+real = _posixsubprocess.fork_exec
+_posixsubprocess.fork_exec = subprocess._fork_exec = slow  # Python 3.10 uses the first name.
+""",
+    'the first use of tempfile': (
+        'real, tempfile._get_default_tempdir = tempfile._get_default_tempdir, slow'
+    ),
+    'an import': """
+import ast, fcntl, hashlib
+from importlib.machinery import ModuleSpec
+real = lambda *_: None
+those = {name: sys.modules.pop(name) for name in ('ast', 'fcntl', 'hashlib')}
+loader = types.SimpleNamespace(create_module=lambda spec: those[spec.name], exec_module=slow)
+find = lambda name, *_: ModuleSpec(name, loader) if name in those else None
+sys.meta_path.insert(0, types.SimpleNamespace(find_spec=find))
+""",
+}
+"""How to hold a thread there. The program that starts has a pipe then that Popen waits for."""
+_FORKS_DURING_IT = """
+import os, select, subprocess, sys, tempfile, threading, time, types
+from deepgym import solution_runtime as runtime
+
+def slow(*args):
+    done = real(*args)
+    begun.set()
+    forks.wait(10)
+    time.sleep(0.3)  # The fork has begun by then.
+    return done
+
+begun, forks = threading.Event(), threading.Event()
+runtime._filter = lambda: b'for bwrap'
+{holds}
+thread = threading.Thread(target=lambda: runtime.{it})
+thread.start()
+assert begun.wait(10)
+hears, says = os.pipe()
+forks.set()
+if not (child := os.fork()):
+    runtime.{it}
+    runtime._start_watcher()
+    runtime._kill(runtime._popen(['bwrap'], start_new_session=True))
+    os.write(says, b'1')
+    time.sleep(60)
+    os._exit(0)
+works = select.select([hears], [], [], 10)[0] == [hears]
+thread.join(10)
+goes_on = not thread.is_alive()
+os.kill(child, 9)
+assert works and goes_on, (works, goes_on)
+"""
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='only in a Linux sandbox')
+@pytest.mark.parametrize(
+    ('kind', 'holds', 'it'),
+    [
+        ('none', 'a start', '_preflight()'),
+        ('none', 'a start', "_popen(['bwrap'])"),
+        ('bwrap', 'a start', "_popen(['bwrap'])"),
+        ('none', 'a start', '_start_watcher()'),
+        ('bwrap', 'a start', '_loopback(1).__enter__()'),
+        ('user', 'a start', '_sweep_solver_user()'),
+        ('none', 'the first use of tempfile', '_scratch_dir()'),
+        ('none', 'the first use of tempfile', '_output_file()'),
+        ('none', 'an import', '_output_file()'),
+        ('none', 'an import', "file_witness_id('solution.py', b'')"),
+        ('none', 'an import', "solution_source(runtime.__file__, 'lock_over_forks')"),
+    ],
+)
+def test_a_worker_that_a_verifier_forks_during_it_can_start_solutions(
+    tmp_path: Path, kind: str, holds: str, it: str
+) -> None:
+    """And no thread of the verifier waits for the end of that worker."""
+    for program in ('bash', 'bwrap'):  # stand-ins, so that nothing here ends anything else
+        (tmp_path / program).write_text('#!/bin/sh\n')
+        (tmp_path / program).chmod(0o755)
+    prefix = [sys.executable, '-c', 'pass']  # A launcher that starts nothing, for the same reason.
+    given = {
+        'PATH': f'{tmp_path}:{os.environ["PATH"]}',
+        'TMPDIR': str(tmp_path),
+        'DEEPGYM_ISOLATION': json.dumps({'kind': kind, 'prefix': prefix}),
+    }
+    script = _FORKS_DURING_IT.format(holds=_HOLDS[holds], it=it)
+    subprocess.run([sys.executable, '-c', script], env=os.environ | given, check=True, timeout=60)
+
+
+@pytest.mark.parametrize('it', ['_inputs.add', '_feed', '_inputs.discard'])
+def test_a_script_gets_the_end_of_its_input_while_a_forked_process_lives(
+    tmp_path: Path, it: str
+) -> None:
+    """Whether the fork comes as the input is noted, before it is written, or as it is closed."""
+    (tmp_path / 'solution.py').write_text('import sys; print(sys.stdin.read())')
+    script = f"""
+import os, sys, threading, time
+from deepgym import solution_runtime as runtime
+
+def slow(*args):
+    if {it == '_inputs.discard'}:
+        real(*args)
+    begun.set()
+    forks.wait(10)
+    time.sleep(0.3)  # The fork has begun by then.
+    if {it != '_inputs.discard'}:
+        real(*args)
+
+real, runtime.{it} = runtime.{it}, slow
+begun, forks, ran = threading.Event(), threading.Event(), []
+run = lambda: ran.append(runtime.run_solution(sys.argv[1], input='all of it', timeout=10))
+thread = threading.Thread(target=run)
+thread.start()
+assert begun.wait(10)
+forks.set()
+if not (child := os.fork()):
+    time.sleep(60)
+    os._exit(0)
+thread.join()
+os.kill(child, 9)
+assert [each.stdout for each in ran] == ['all of it\\n']
+"""
+    command = [sys.executable, '-W', 'ignore', '-c', script, str(tmp_path / 'solution.py')]
+    given = {'TMPDIR': str(tmp_path), 'DEEPGYM_ISOLATION': json.dumps({'kind': 'none'})}
+    subprocess.run(command, env=os.environ | given, check=True, timeout=60)

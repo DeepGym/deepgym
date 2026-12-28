@@ -42,7 +42,6 @@ from deepgym import answer_clock
 from deepgym.bwrap_help import BWRAP_PROBE, ON_WINDOWS, bwrap_help
 from deepgym.exceptions import SandboxError
 from deepgym.folder_links import links_to
-from deepgym.fork_locks import lock_over_forks
 from deepgym.leftovers import delete_folder
 from deepgym.local_reads import (
     below,
@@ -53,7 +52,7 @@ from deepgym.local_reads import (
     system_trees,
 )
 from deepgym.models import Environment
-from deepgym.solution_runtime import _NOT_ALONE, LOOPBACK_UP
+from deepgym.solution_runtime import _NOT_ALONE, LOOPBACK_UP, lock_over_forks
 from deepgym.verifier_template import prepare_verifier, run_first
 
 logger = logging.getLogger(__name__)

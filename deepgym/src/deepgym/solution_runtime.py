@@ -84,6 +84,7 @@ import sys
 import tempfile
 import threading
 import time
+import weakref
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from types import CodeType, FrameType
 from typing import IO, Any, NamedTuple, TypeVar
@@ -365,9 +366,10 @@ def _open_by_path(stream: IO[bytes]) -> None:
 def _output_file() -> IO[bytes]:
     """A file for what a script prints. All goes to its end, so what the script writes to
     /dev/stdout by path does not get overwritten."""
-    import fcntl  # Unix only, like the sandboxes
+    with _first_lock:
+        import fcntl  # Unix only, like the sandboxes
 
-    file = tempfile.TemporaryFile()
+        file = tempfile.TemporaryFile()
     fcntl.fcntl(file, fcntl.F_SETFL, os.O_APPEND)
     _open_by_path(file)
     return file
@@ -569,21 +571,69 @@ _guard = ''
 """What :func:`_own_process_1` gave, if it works here: the preflight has tried."""
 
 
+def lock_over_forks() -> threading.RLock:
+    """A lock for whose turn a fork waits as well. Otherwise its child could find the lock held by a
+    thread that it does not have, and wait forever. A signal handler may fork while its own thread
+    has the lock, so that may take it twice."""
+    lock = threading.RLock()
+    if hasattr(os, 'register_at_fork'):  # not on Windows
+        os.register_at_fork(
+            before=lock.acquire, after_in_parent=lock.release, after_in_child=lock.release
+        )
+    return lock
+
+
+# No thread may take one of these locks inside of another: a fork takes all, the last one first.
+_clock_lock = lock_over_forks()
+"""For what the clock counts."""
+_first_lock = lock_over_forks()
+"""For what takes a moment: an import and each use of tempfile, as Python takes a lock of its own at
+the first one, and no fork waits for that. And the end of a script's input, see :data:`_inputs`."""
+_start_lock = lock_over_forks()
+"""For each start of a solution or of the watcher, and each sweep. A process that is forked during
+one would inherit its pipes, and whoever waits for these to close would wait for that process too. A
+fork may wait long for this lock. The clock goes on meanwhile, as that takes the others later."""
+
+_inputs: weakref.WeakSet[IO[bytes]] = weakref.WeakSet()
+"""The pipes through which scripts still get their input. One comes in while :data:`_start_lock` is
+held, and is closed while :data:`_first_lock` is."""
+
+
+def _leave_inputs() -> None:
+    """Hold none of :data:`_inputs` open in a forked process. Else a script would wait for the end
+    of its input until that process has ended."""
+    null = os.open(os.devnull, os.O_WRONLY)
+    for pipe in _inputs:
+        os.dup2(null, pipe.fileno(), inheritable=False)  # so that no other file gets its number
+    os.close(null)
+
+
+if hasattr(os, 'register_at_fork'):
+    os.register_at_fork(after_in_child=_leave_inputs)
+
+
 def _popen(argv: list[str], pass_fds: Sequence[int] = (), **options: Any) -> subprocess.Popen:
     """Start *argv*, a command of :func:`_launch_argv`. What runs under bwrap stays in the one
     sandbox that it was given, by :func:`_filter` here or by :data:`_guard` in there."""
     program = _filter() if _isolation()['kind'] == 'bwrap' else b''
     if not program:
-        return subprocess.Popen(argv, pass_fds=pass_fds, **options)
-    read_end, write_end = os.pipe()
-    try:
-        with open(write_end, 'wb') as pipe:  # which holds far more than this
-            pipe.write(program)
-        at = argv.index('bwrap') + 1
-        argv = [*argv[:at], '--seccomp', str(read_end), *argv[at:]]
-        return subprocess.Popen(argv, pass_fds=(*pass_fds, read_end), **options)
-    finally:
-        os.close(read_end)
+        return _start(argv, pass_fds=pass_fds, **options)
+    with _start_lock:
+        read_end, write_end = os.pipe()
+        try:
+            with open(write_end, 'wb') as pipe:  # which holds far more than this
+                pipe.write(program)
+            at = argv.index('bwrap') + 1
+            argv = [*argv[:at], '--seccomp', str(read_end), *argv[at:]]
+            return subprocess.Popen(argv, pass_fds=(*pass_fds, read_end), **options)
+        finally:
+            os.close(read_end)
+
+
+def _start(argv: list[str], **options: Any) -> subprocess.Popen:
+    """Start *argv* while no process can be forked."""
+    with _start_lock:
+        return subprocess.Popen(argv, **options)
 
 
 def _launchers_env() -> dict[str, str]:
@@ -708,12 +758,13 @@ def _loopback(port: int | None) -> Iterator[list[str]]:
             # another user, so it must be created 0o777. umask is process-wide, so a child
             # binds the shared socket with umask 0 rather than the judge loosening its own.
             fileno = listener.fileno()
-            subprocess.run(
-                [sys.executable, '-I', '-S', '-c', _BIND_ANY_USER, str(fileno), path],
-                pass_fds=(fileno,),
-                capture_output=True,
-                check=True,
-            )
+            with _start_lock:
+                subprocess.run(
+                    [sys.executable, '-I', '-S', '-c', _BIND_ANY_USER, str(fileno), path],
+                    pass_fds=(fileno,),
+                    capture_output=True,
+                    check=True,
+                )
             listener.listen()
             _relay(listener, lambda: socket.create_connection(('127.0.0.1', port)))
             yield [_python(), *_runtime_argv('--forward', str(port), path)]
@@ -726,7 +777,8 @@ def _loopback(port: int | None) -> Iterator[list[str]]:
 def _scratch_dir() -> str:
     """A fresh directory the solution may write in, separate from its own (read-only) file. It is
     in DEEPGYM_SCRATCH, if whoever started the judge deletes that afterwards."""
-    return tempfile.mkdtemp(prefix='deepgym_run_', dir=os.environ.get('DEEPGYM_SCRATCH'))
+    with _first_lock:
+        return tempfile.mkdtemp(prefix='deepgym_run_', dir=os.environ.get('DEEPGYM_SCRATCH'))
 
 
 @contextlib.contextmanager
@@ -919,7 +971,7 @@ def _preflight() -> None:
     _check_room(workdir)
     for guard in dict.fromkeys((_own_process_1(), '')):
         empty = [_python(), '-I', '-S', '-c', f'{guard}pass']
-        probe = subprocess.Popen(
+        probe = _start(
             _launch_argv(empty, workdir, as_process_1=bool(guard)),
             cwd=workdir,
             env=_launchers_env(),
@@ -970,7 +1022,8 @@ def _sweep_solver_user() -> None:
     if spec['kind'] == 'user':
         kill_all = [*spec['prefix'], 'bash', '-c', 'kill -9 -1']
         env = _launchers_env()  # The rest of the judge's variables are its alone.
-        subprocess.run(kill_all, env=env, capture_output=True, check=False)
+        with _start_lock:
+            subprocess.run(kill_all, env=env, capture_output=True, check=False)
 
 
 def _kill(proc: subprocess.Popen) -> None:
@@ -1005,17 +1058,21 @@ _watcher: subprocess.Popen | None = None
 def _start_watcher() -> None:
     """Start this judge's watcher (see :func:`_watch`) once, before its first solution."""
     global _watcher
-    if _watcher is None:
-        _watcher = subprocess.Popen(
-            [sys.executable, *_runtime_argv('--watch')],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            # What _sweep_solver_user needs. The rest of the judge's variables are its alone.
-            env={**_launchers_env(), 'DEEPGYM_ISOLATION': json.dumps(_isolation())},
-            start_new_session=True,
-        )
-        atexit.register(_stop_watcher)
+    if _watcher is not None:
+        return
+    with _start_lock:  # Threads may have their first solutions at once.
+        if _watcher is None:
+            _watcher = subprocess.Popen(
+                [sys.executable, *_runtime_argv('--watch')],
+                bufsize=0,  # A buffer has a lock too, and a forked process could find it held.
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                # What _sweep_solver_user needs. The rest of the judge's variables are its alone.
+                env={**_launchers_env(), 'DEEPGYM_ISOLATION': json.dumps(_isolation())},
+                start_new_session=True,
+            )
+            atexit.register(_stop_watcher)
 
 
 def _stop_watcher() -> None:
@@ -1037,7 +1094,6 @@ def _watch_group(group: int) -> None:
         OSError: If the watcher can't be told (it died, say).
     """
     _watcher.stdin.write(f'{group}\n'.encode())
-    _watcher.stdin.flush()
 
 
 # ---------------------------------------------------------------------------
@@ -1150,7 +1206,7 @@ class _Clock:
         self.told: _Usage | None = None
         self._alone = True
         self._due = self._glance_due = 0.0
-        self._lock = threading.Lock()
+        self._lock = _clock_lock
 
     def starts(self) -> None:
         """Take note that a solution is about to be started."""
@@ -1804,7 +1860,8 @@ def _session_workspace() -> str | None:
 
 def file_witness_id(name: str, source: bytes) -> str:
     """Identify the submitted bytes at a particular relative path."""
-    import hashlib
+    with _first_lock:
+        import hashlib
 
     digest = hashlib.sha256(name.encode('utf-8') + b'\0')
     digest.update(source)
@@ -2007,16 +2064,19 @@ def _run_solution(
             prefix, signal_fds, up, release = stack.enter_context(_start_signal())
             launch = [*prefix, *forwarder, *script]
             argv = _launch_argv(launch, workdir, env, allow_subprocess, loopback_port, bool(_guard))
-            proc = _popen(
-                argv,
-                stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-                stdout=out,
-                stderr=err,
-                cwd=workdir,
-                env=_launchers_env(),
-                start_new_session=True,
-                pass_fds=signal_fds,
-            )
+            with _start_lock:
+                proc = _popen(
+                    argv,
+                    stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                    stdout=out,
+                    stderr=err,
+                    cwd=workdir,
+                    env=_launchers_env(),
+                    start_new_session=True,
+                    pass_fds=signal_fds,
+                )
+                if input is not None:
+                    _inputs.add(proc.stdin)
             meter = _Meter(proc.pid)
             with _held(proc, meter):
                 _watch_group(proc.pid)
@@ -2119,8 +2179,12 @@ def _await_start(
 
 def _feed(pipe: IO[bytes], data: bytes) -> None:
     """Write a script's input, however late it reads it, or until it ends."""
-    with contextlib.suppress(OSError), pipe:
+    with contextlib.suppress(OSError):
         pipe.write(data)
+        pipe.flush()
+    with _first_lock, contextlib.suppress(OSError):
+        _inputs.discard(pipe)
+        pipe.close()
 
 
 def _captured(stream: Any, name: str) -> str:
@@ -2201,7 +2265,8 @@ def solution_source(solution_path: str, name: str | None = None) -> str:
     _source_read = _source_read or _remaining() > 0
     if name is None:
         return source
-    import ast
+    with _first_lock:
+        import ast
 
     try:
         tree = ast.parse(source)

@@ -284,7 +284,9 @@ from deepgym import solution_runtime as runtime
 
 runtime._inputs.add(pipe := open(os.pipe()[1], 'wb'))
 if not os.fork():
-    os.dup2(os.open(sys.argv[1], os.O_CREAT | os.O_WRONLY), pipe.fileno())
+    own = os.open(sys.argv[1], os.O_CREAT | os.O_WRONLY)
+    assert own != pipe.fileno()  # It gets that number only if the verifier says so.
+    os.dup2(own, pipe.fileno())
     if not os.fork():
         os.write(pipe.fileno(), b'its own')
         os._exit(0)

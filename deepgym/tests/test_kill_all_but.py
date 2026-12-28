@@ -57,3 +57,16 @@ def test_whom_an_end_beside_others_ends(session: int, started_by: int, ends: boo
     argv = [sys.executable, '-I', '-S', '-c', code, '5', '10', json.dumps([session, started_by])]
     done = subprocess.run(argv, capture_output=True, text=True, timeout=30)
     assert (done.stdout, done.stderr) == (f'{[20, 15] if ends else [15]}\n', '')  # the newest first
+
+
+def test_an_end_gives_up_on_one_that_forks_faster_than_it_is_ended() -> None:
+    forks_on = """
+def one_more(path):
+    there[len(there) + 99] = (20, 1)
+    return [*map(str, there)]
+os.listdir = one_more
+"""
+    code = f'{_MADE_UP}{forks_on}{runtime._KILL_ALL_BUT}print(len(ended) > 2)'
+    argv = [sys.executable, '-I', '-S', '-c', code, '0.2', '10', '[20, 1]']
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=30)
+    assert (done.stdout, done.stderr) == ('True\n', '')

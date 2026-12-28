@@ -276,6 +276,8 @@ def _macos_profile(
         f'(allow file-read-data (literal "/") {paths([*spec["read"], *writable])})'
         f'(deny file-read-data {paths(spec["hide"])})'
         f'(deny file-write*)(allow file-write* {paths(writable)} (literal "/dev/null"))'
+        # What it has open already, such as /dev/stdout.
+        '(allow file-write-data (subpath "/dev/fd"))'
         # Without a separate user nothing contains a child that calls setsid(), so the
         # solution never forks (see run_solution); only a confined judge may.
         + ('' if allow_fork else '(deny process-fork)')
@@ -316,6 +318,25 @@ def _share_with_solution(workdir: str) -> None:
                 os.fchmod(fd, mode if mode is not None else os.fstat(fd).st_mode | 0o644)
             finally:
                 os.close(fd)
+
+
+def _open_by_path(stream: IO[bytes]) -> None:
+    """Let a solution that runs as a user of its own open *stream* by path too, such as /dev/stdin.
+    It is the judge's, and the solution has it open already."""
+    if _isolation()['kind'] == 'user':
+        with contextlib.suppress(OSError):  # not every kernel has a mode for a pipe
+            os.fchmod(stream.fileno(), 0o666)
+
+
+def _output_file() -> IO[bytes]:
+    """A file for what a script prints. All goes to its end, so what the script writes to
+    /dev/stdout by path does not get overwritten."""
+    import fcntl  # Unix only, like the sandboxes
+
+    file = tempfile.TemporaryFile()
+    fcntl.fcntl(file, fcntl.F_SETFL, os.O_APPEND)
+    _open_by_path(file)
+    return file
 
 
 def _launch_argv(
@@ -1861,8 +1882,8 @@ def _run_solution(
             workdir = os.path.abspath(cwd or _scratch_dir())
             # Output goes to files, not pipes: a forked child holding a pipe open would
             # keep us waiting (and alive to tamper) after the script itself exits.
-            out = stack.enter_context(tempfile.TemporaryFile())
-            err = stack.enter_context(tempfile.TemporaryFile())
+            out = stack.enter_context(_output_file())
+            err = stack.enter_context(_output_file())
             forwarder = stack.enter_context(_loopback(loopback_port))
             prefix, signal_fds, up, release = stack.enter_context(_start_signal())
             launch = [*prefix, *forwarder, *script]
@@ -1881,6 +1902,7 @@ def _run_solution(
             with _held(proc, meter):
                 _watch_group(proc.pid)
                 if input is not None:
+                    _open_by_path(proc.stdin)
                     feed = threading.Thread(target=_feed, args=(proc.stdin, input.encode()))
                     feed.daemon = True
                     feed.start()

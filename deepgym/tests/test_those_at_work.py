@@ -194,7 +194,7 @@ def test_an_alarm_of_the_verifier_stays_its_own_while_an_end_waits(
         raise TimeoutError('my own')
 
     one, before = start(), signal.signal(signal.SIGALRM, ring)
-    held = os.open(tmp_path, os.O_RDONLY)
+    held = os.open(tmp_path / '.in-line', os.O_RDWR)
     fcntl.flock(held, fcntl.LOCK_EX)  # as another process of the verifier does
     try:
         with pytest.raises(TimeoutError, match='my own'):

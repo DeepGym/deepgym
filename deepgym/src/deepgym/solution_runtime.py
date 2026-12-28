@@ -1069,7 +1069,11 @@ def _sweep_solver_user(*ended: int, alone: bool = False) -> None:
         if others and not alone:
             kill = [_python(), '-I', '-S', '-c', _KILL_ALL_BUT, str(_KILL_S), *others]
         env = _launchers_env()  # The rest of the judge's variables are its alone.
-        subprocess.run([*spec['prefix'], *kill], env=env, capture_output=True, check=False)
+        # Its input is the file with the lock, which so stays locked until it has ended. Perhaps
+        # nobody waits for it by then: this process was killed, or cut off by the verifier's alarm.
+        subprocess.run(
+            [*spec['prefix'], *kill], stdin=_in_line(), env=env, capture_output=True, check=False
+        )
 
 
 _KILL_S = 5
@@ -1118,28 +1122,56 @@ def _one_by_one() -> Iterator[tuple[str, str] | None]:
     """
     notes = _notes('at-work') if _isolation()['kind'] == 'user' else None
     with _start_lock, contextlib.ExitStack() as stack:
-        if notes and not _ours:
-            stack.callback(_ours.clear)
-            if _ask(lambda: _lock(notes[0], stack)):
-                _ours.append(notes)
-        yield _ours[0] if _ours else None
+        yield notes if notes and _ask(lambda: _lock(notes[0], stack)) else None
 
 
-_ours: list[tuple[str, str]] = []
-"""The notes, while :func:`_one_by_one` holds back others. A signal handler of the verifier may go
-off in there, and fork. Both may go in too, as they would wait for their own thread for good."""
+_line: list[weakref.ref[IO[bytes]]] = []
+"""The file whose lock this process has or waits for. That is not kept here: if an alarm of the
+verifier comes before it is closed, it has to go with the exception."""
+_may_wait = True
+"""Whether it may wait for the lock, see :func:`_leave_line`."""
+
+
+def _in_line() -> IO[bytes] | None:
+    """That file, if a thread is in :func:`_one_by_one`."""
+    return next((file for line in _line if (file := line()) and not file.closed), None)
 
 
 def _lock(folder: str, until: contextlib.ExitStack) -> bool:
-    """Wait for the lock on *folder*, and hold it *until* that ends."""
+    """Wait for the lock in *folder*, and hold it *until* that ends.
+
+    A signal handler of the verifier may go off at any moment of that, and come here too. It takes
+    the same file, as by another one it would wait for its own thread.
+    """
+    global _may_wait
     import fcntl  # Unix only, like the sandboxes
 
-    opened = os.open(folder, os.O_RDONLY)
-    until.callback(os.close, opened)
-    fcntl.flock(opened, fcntl.LOCK_EX)
-    # Closing is not enough: a process that another thread has just forked holds it too.
-    until.callback(fcntl.flock, opened, fcntl.LOCK_UN)
+    if not (file := _in_line()):
+        private = functools.partial(os.open, mode=0o600)
+        file = until.enter_context(open(f'{folder}/.in-line', 'w+b', 0, opener=private))
+        _line[:] = [weakref.ref(file)]
+        # A process that was forked before that line holds it too, so closing is not enough. But if
+        # this is cut off, a sweep may still be at work.
+        until.push(lambda cut_off, *_: None if cut_off else fcntl.flock(file, fcntl.LOCK_UN))
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX if _may_wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _may_wait = True
+    except BlockingIOError:
+        pass
     return True
+
+
+def _leave_line() -> None:
+    """In a process that such a handler forks: hold nobody back. And wait for nobody until the lock
+    was free once, as its parent may wait for this process while it has it."""
+    global _may_wait
+    if file := _in_line():
+        file.close()
+        _may_wait = False
+
+
+if hasattr(os, 'register_at_fork'):
+    os.register_at_fork(after_in_child=_leave_line)
 
 
 def _others_at_work(notes: tuple[str, str] | None, ended: Collection[int]) -> list[str]:
@@ -1411,7 +1443,9 @@ class _Clock:
         self._idle += self._not_yet_out(self._since, until)
         self._left_until, self._since = max(self._left_until, until), None
 
-    def _not_yet_out(self, since: float, until: float) -> float:
+    def _not_yet_out(self, since: float | None, until: float) -> float:
+        if since is None:  # A signal handler has started one meanwhile, which left it all out.
+            return 0.0
         return max(0.0, until - max(since, self._left_until))
 
     def _may_work(self) -> bool:

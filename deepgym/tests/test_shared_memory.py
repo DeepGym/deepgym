@@ -11,6 +11,7 @@ import pytest
 
 from deepgym import _shared_memory
 from deepgym.session import _standalone
+from tests.deep_folders import deep_folder
 
 AGENT, OTHER = 997, 0
 # The headers Linux 6.1 writes in /proc/sysvipc (E2B's kernel), cut to the columns read
@@ -37,9 +38,7 @@ def shm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         uid = OTHER if Path(path).name.startswith('other') else AGENT
         return SimpleNamespace(st_uid=uid, st_mode=os.lstat(path).st_mode)
 
-    helper_os = SimpleNamespace(
-        walk=os.walk, path=os.path, lstat=owned, unlink=os.unlink, rmdir=os.rmdir
-    )
+    helper_os = SimpleNamespace(walk=os.walk, path=os.path, lstat=owned)
     monkeypatch.setattr(_shared_memory, 'os', helper_os)
     monkeypatch.setattr(_shared_memory, 'SHM_DIR', str(tmp_path / 'shm'))
     monkeypatch.setattr(_shared_memory, 'SYSVIPC_DIR', str(tmp_path / 'sysvipc'))
@@ -50,17 +49,88 @@ def shm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_the_agents_entries_go_and_others_stay(shm: Path, tmp_path: Path) -> None:
     (shm / 'hog' / 'deeper').mkdir(parents=True)
     (shm / 'hog' / 'deeper' / 'fill').write_bytes(b'x' * 64)
+    (shm / 'hog' / 'other-file').write_bytes(b'x')  # goes with the folder that it is in
     (shm / 'top').write_bytes(b'x')
     (shm / 'other-service').write_bytes(b'kept')
     outside = tmp_path / 'outside'
     outside.mkdir()
     (outside / 'kept').write_bytes(b'kept')
     (shm / 'link').symlink_to(outside, target_is_directory=True)
+    (shm / 'other-link').symlink_to(outside, target_is_directory=True)
+    (shm / 'to-other').symlink_to(shm / 'other-service')
 
     _shared_memory.release(AGENT)
 
-    assert sorted(path.name for path in shm.iterdir()) == ['other-service']
+    assert sorted(path.name for path in shm.iterdir()) == ['other-link', 'other-service']
     assert (outside / 'kept').read_bytes() == b'kept'  # the link went, not what it names
+
+
+@pytest.mark.parametrize(('levels', 'name'), [(1000, 'd'), (40, 'n' * 200)], ids=['many', 'long'])
+def test_folders_in_one_another_go(shm: Path, levels: int, name: str) -> None:
+    """More of them than os.walk can follow in some Pythons, or than a path can name."""
+    shm.mkdir()
+    deep_folder(shm / 'hog', levels, name)
+
+    _shared_memory.release(AGENT)
+
+    assert not list(shm.iterdir())
+
+
+def test_no_command_names_too_many_entries(shm: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    shm.mkdir()
+    for number in range(5):
+        (shm / str(number)).touch()
+    run, named = subprocess.run, []
+
+    def counted(command: list[str], check: bool) -> None:
+        named.append(len(command[command.index('--') + 1 :]))
+        run(command, check=check)
+
+    monkeypatch.setattr(_shared_memory, '_AT_ONCE', 2)
+    monkeypatch.setattr(_shared_memory.subprocess, 'run', counted)
+
+    _shared_memory.release(AGENT)
+
+    assert named == [2, 2, 1]
+    assert not list(shm.iterdir())
+
+
+def test_the_agents_entries_in_a_folder_of_others_go(shm: Path) -> None:
+    (shm / 'other-service' / 'hog' / 'deeper').mkdir(parents=True)
+    (shm / 'other-service' / 'fill').write_bytes(b'x')
+    (shm / 'other-service' / 'other-file').write_bytes(b'kept')
+
+    _shared_memory.release(AGENT)
+
+    assert [path.name for path in shm.rglob('*')] == ['other-service', 'other-file']
+
+
+def test_what_another_removes_meanwhile_is_no_failure(
+    shm: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (shm / 'hog').mkdir(parents=True)
+    (shm / 'other-service').touch()
+    lstat = _shared_memory.os.lstat
+
+    def later(path: str) -> SimpleNamespace:
+        (shm / 'other-service').unlink(missing_ok=True)  # once it was listed
+        return lstat(path)
+
+    monkeypatch.setattr(_shared_memory.os, 'lstat', later)
+
+    _shared_memory.release(AGENT)
+
+    assert not list(shm.iterdir())
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root may remove anything there')
+def test_what_cannot_be_removed_fails_the_stop(shm: Path) -> None:
+    (shm / 'other-service').mkdir(parents=True)
+    (shm / 'other-service' / 'stuck').write_bytes(b'x')
+    (shm / 'other-service').chmod(0o500)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        _shared_memory.release(AGENT)
 
 
 def test_the_agents_system_v_objects_go(shm: Path, monkeypatch: pytest.MonkeyPatch) -> None:

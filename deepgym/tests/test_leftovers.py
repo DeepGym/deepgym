@@ -15,6 +15,7 @@ import deepgym.judge
 from deepgym import DeepGym
 from deepgym.leftovers import delete_folder
 from deepgym.models import Action, Environment, MultiTurnEnvironment, RunResult
+from tests.deep_folders import deep_folder
 
 ANSWER = """
 import os
@@ -54,19 +55,6 @@ def rmtree_gives_up(monkeypatch: pytest.MonkeyPatch) -> None:
         real(path, *args, **kwargs)
 
     monkeypatch.setattr(shutil, 'rmtree', rmtree)
-
-
-def _deep(folder: Path, levels: int, name: str = 'd') -> Path:
-    """Make *folder* with so many levels in it, step by step, as no path may be that long."""
-    folder.mkdir()
-    at = os.open(folder, os.O_RDONLY)
-    for _ in range(levels):
-        os.mkdir(name, dir_fd=at)
-        inner = os.open(name, os.O_RDONLY, dir_fd=at)
-        os.close(at)
-        at = inner
-    os.close(at)
-    return folder
 
 
 def _run(verifier: str, answer: str) -> RunResult:
@@ -111,7 +99,7 @@ def test_what_is_left_of_a_program_fails_neither_its_end_nor_a_later_one(
     deleted: bool, clean_up: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
-    left = _deep(tmp_path / 'deepgym_runs_dead', 40)
+    left = deep_folder(tmp_path / 'deepgym_runs_dead', 40)
     (left / '.owner.lock').touch()
     monkeypatch.setattr(deepgym.judge, '_runs_root', [left])
     if not deleted:
@@ -129,10 +117,10 @@ def test_only_the_folder_goes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     (kept / 'file').touch(0o400)
     before = [path.stat().st_mode for path in (kept, kept / 'file')]
     monkeypatch.chdir(tmp_path)
-    folder, link, file = _deep(Path('-i'), 40), Path('link'), Path('file')
+    folder, link, file = deep_folder(Path('-i'), 40), Path('link'), Path('file')
     link.symlink_to(kept)
     os.link(kept / 'file', file)
-    _deep(folder / 'out of reach', 25, 'n' * 200)
+    deep_folder(folder / 'out of reach', 25, 'n' * 200)
     for name in ('-rf', '--', '..\n', 'd/-rf'):
         (folder / name).symlink_to(kept)
     for name, mode in {'unwritable': 0o500, 'closed': 0, 'd/' * 40 + 'closed': 0}.items():
@@ -151,7 +139,7 @@ def test_only_the_folder_goes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_a_thousand_levels_go(tmp_path: Path) -> None:
-    folder = _deep(tmp_path / 'deep', 1000)
+    folder = deep_folder(tmp_path / 'deep', 1000)
 
     delete_folder(folder)
 
@@ -161,7 +149,7 @@ def test_a_thousand_levels_go(tmp_path: Path) -> None:
 def test_an_ordinary_folder_needs_no_other_program(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    folder = _deep(tmp_path / 'ordinary', 5)
+    folder = deep_folder(tmp_path / 'ordinary', 5)
     (folder / 'to_itself').symlink_to('.')
     monkeypatch.setenv('PATH', '')
 
@@ -174,7 +162,7 @@ def test_an_ordinary_folder_needs_no_other_program(
 def test_other_answers_can_still_open_files_meanwhile(
     name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    folder, real, opened = _deep(tmp_path / 'deep', 200, name), os.open, []
+    folder, real, opened = deep_folder(tmp_path / 'deep', 200, name), os.open, []
 
     def counted(*args: object, **kwargs: object) -> int:
         opened.append(real(*args, **kwargs))

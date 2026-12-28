@@ -10,7 +10,6 @@ that made them, so left in place they could starve the verifier of the memory it
 from __future__ import annotations
 
 import os
-import stat
 import subprocess
 import sys
 
@@ -18,6 +17,8 @@ SHM_DIR = '/dev/shm'
 SYSVIPC_DIR = '/proc/sysvipc'
 # Each kind of System V object: its /proc/sysvipc table and ipcrm's flag for it.
 _SYSV = (('shm', '-m'), ('msg', '-q'), ('sem', '-s'))
+_AT_ONCE = 1000
+"""How many entries one ``rm`` is given: the system takes a command only up to some length."""
 
 
 def release(uid: int) -> None:
@@ -26,8 +27,7 @@ def release(uid: int) -> None:
 
     Raises:
         ValueError: If *uid* is root's.
-        OSError: If an entry can't be removed.
-        subprocess.CalledProcessError: If ipcrm can't remove an object.
+        subprocess.CalledProcessError: If an entry or an object can't be removed.
     """
     if uid <= 0:
         raise ValueError('Refusing to release root as an agent')
@@ -38,13 +38,26 @@ def release(uid: int) -> None:
 
 
 def _remove_owned(top: str, uid: int) -> None:
-    """Remove every entry *uid* owns under *top*, deepest first, never following a link."""
-    for folder, folders, files in os.walk(top, topdown=False):
-        for name in folders + files:
-            path = os.path.join(folder, name)
-            entry = os.lstat(path)
-            if entry.st_uid == uid:
-                (os.rmdir if stat.S_ISDIR(entry.st_mode) else os.unlink)(path)
+    """Remove every entry *uid* owns under *top* with all that is in it, never following a link.
+
+    ``rm`` does that, as folders in one another can go deeper than a path can be long, and
+    than :func:`os.walk` can follow in some versions of Python.
+    """
+    owned = []
+    for folder, folders, files in os.walk(top):
+        names = {n for n in folders + files if _owner(os.path.join(folder, n)) == uid}
+        owned += [os.path.join(folder, name) for name in names]
+        folders[:] = set(folders) - names  # what is in the others goes with them
+    for start in range(0, len(owned), _AT_ONCE):
+        subprocess.run(['rm', '-rf', '--', *owned[start : start + _AT_ONCE]], check=True)
+
+
+def _owner(path: str) -> int | None:
+    """The uid that owns *path*. None if it is gone: a service may remove its own meanwhile."""
+    try:
+        return os.lstat(path).st_uid
+    except FileNotFoundError:
+        return None
 
 
 def _sysv_ids(table: str, uid: int) -> list[str]:

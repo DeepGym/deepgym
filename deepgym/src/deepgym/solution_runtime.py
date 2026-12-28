@@ -621,11 +621,6 @@ def _popen(argv: list[str], pass_fds: Sequence[int] = (), **options: Any) -> sub
     if not program:
         return _start_noted(argv, pass_fds=pass_fds, **options)
     with _start_lock:
-        # If the verifier has closed its stderr, say, the pipe must not get that number: the new
-        # process has a file of its own there.
-        while (null := os.open(os.devnull, os.O_RDWR)) < 3:
-            pass
-        os.close(null)
         read_end, write_end = os.pipe()
         try:
             with open(write_end, 'wb') as pipe:  # which holds far more than this
@@ -857,6 +852,21 @@ def _announce() -> None:
         with contextlib.suppress(AttributeError, OSError, ValueError):
             sys.__stdout__.flush()
         os.write(1, f'\n{mark}\n'.encode())
+
+
+def _fill_standard_files() -> None:
+    """Let a standard file that the verifier has closed lead to ``/dev/null``. Otherwise a pipe of
+    ours could get its number, and whatever is still printed there would go into it."""
+    while (null := os.open(os.devnull, os.O_RDWR)) < 3:
+        pass
+    os.close(null)
+
+
+def _say(line: str) -> None:
+    """Write *line* to the judge's stderr, which the run's result holds. It is left out if the
+    verifier has closed that: a print would raise an error, or fail again as the verifier ends."""
+    with contextlib.suppress(OSError):
+        os.write(2, f'{line}\n'.encode())
 
 
 def consulted() -> bool:
@@ -1592,7 +1602,7 @@ def _tell(who: str, had: float, waited: float, used: float, *, by_run: bool) -> 
     if waited >= _LOOK_S:
         first = '' if who == 'call' else 'for its start and '
         said += f'; it waited {waited:.1f}s more {first}for a CPU, which does not count'
-    print(f'{said}.', file=sys.stderr)
+    _say(f'{said}.')
 
 
 def _stretch() -> float:
@@ -2191,6 +2201,7 @@ def _run_solution(
     _clock.starts()
     with contextlib.ExitStack() as stack:
         with _launching():
+            _fill_standard_files()
             _preflight()
             _start_watcher()
             workdir = os.path.abspath(cwd or _scratch_dir())
@@ -2243,7 +2254,7 @@ def _run_solution(
             finally:
                 meter.close()  # only now can nothing of it be at work
         if witness:  # the file ran as a script, however it ended
-            os.write(2, f'\n{nonce} {witness} call\n'.encode())
+            _say(f'\n{nonce} {witness} call')
         if had is not None:
             raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(argv, min(had, limit))
         out.seek(0)
@@ -2252,7 +2263,7 @@ def _run_solution(
     if mark:
         pattern = rf'\n{mark} ([a-f0-9]{{64}})\n'
         for identity in re.findall(pattern, stderr):
-            os.write(2, f'\n{nonce} {identity} exit {proc.returncode}\n'.encode())
+            _say(f'\n{nonce} {identity} exit {proc.returncode}')
         stderr = re.sub(pattern, '', stderr)
     return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
 
@@ -2855,7 +2866,7 @@ def apply_patch(patch: str, files: dict[str, str]) -> dict[str, str]:
         )
         if miscounted:
             said = f'Hunks read by their lines, as their header counts wrong: {len(miscounted)}.'
-            print(f'{said} The first: {miscounted[0]}.', file=sys.stderr)
+            _say(f'{said} The first: {miscounted[0]}.')
     return {**files, **patched}
 
 
@@ -2967,6 +2978,7 @@ class _Runner:
             raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
         _clock.starts()
         with _launching():
+            _fill_standard_files()
             _end_unheld()
             _preflight()
             _start_watcher()
@@ -3102,9 +3114,9 @@ class _Runner:
                 if self._nonce and message['op'] != 'load':
                     for identity in reply.get('called_files', ()):
                         if isinstance(identity, str) and re.fullmatch('[0-9a-f]{64}', identity):
-                            os.write(2, f'\n{self._nonce} {identity} call\n'.encode())
+                            _say(f'\n{self._nonce} {identity} call')
                     if self._vouches:  # a call or a value read: the loaded file answered
-                        os.write(2, f'\n{self._nonce} {self._vouches} call\n'.encode())
+                        _say(f'\n{self._nonce} {self._vouches} call')
                         self._vouches = None
                 return value
         raise _remote_exception(str(reply.get('type', '')), str(reply.get('message', '')))

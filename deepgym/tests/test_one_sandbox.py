@@ -131,6 +131,7 @@ from deepgym import solution_runtime as runtime
 runtime._filter = lambda: b'the filter'
 os.close({closed})
 options = {{'stdin': PIPE, 'stdout': PIPE, 'stderr': PIPE, 'env': {{'PATH': {str(tmp_path)!r}}}}}
+runtime._fill_standard_files()
 assert runtime._popen(['bwrap'], **options).communicate() == (b'the filter', b'')
 """
     given = os.environ | {'DEEPGYM_ISOLATION': json.dumps({'kind': 'bwrap'})}

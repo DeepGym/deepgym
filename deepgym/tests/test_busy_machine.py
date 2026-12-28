@@ -73,7 +73,7 @@ def _module(folder: Path, source: str) -> str:
 def test_a_call_waits_for_a_cpu_at_no_cost(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    capfd: pytest.CaptureFixture[str],
     waits: float,
 ) -> None:
     looks = []
@@ -87,7 +87,7 @@ def test_a_call_waits_for_a_cpu_at_no_cost(
     with case_timeout(0.5):
         if waits:
             assert solution.f(1.5) == 1.5
-            assert not capsys.readouterr().err
+            assert not capfd.readouterr().err
         looks.clear()
         solution_runtime._clock._due = 0.0  # so the first look comes as the call begins
         with pytest.raises(SolutionTimeoutError, match=r'^solution call exceeded 0\.5s$'):
@@ -99,7 +99,7 @@ def test_a_call_waits_for_a_cpu_at_no_cost(
     had = r'0\.[5-9]s' if waits else r'(?!0\.[0-4])\d\.\ds'
     said = rf'Time limit: a call reached its limit\. The call had {had} and used 0\.\ds of CPU time'
     more = r'; it waited [3-6]\.\ds more for a CPU, which does not count' if waits else ''
-    assert re.fullmatch(f'{said}{more}\\.\n', capsys.readouterr().err)
+    assert re.fullmatch(f'{said}{more}\\.\n', capfd.readouterr().err)
 
 
 @pytest.mark.parametrize(
@@ -124,7 +124,7 @@ def test_a_call_waits_for_a_cpu_at_no_cost(
 def test_waiting_counts_only_if_others_had_the_cpus(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    capfd: pytest.CaptureFixture[str],
     tell: Callable[[float], _Usage | None],
     wrong: str,
     limit: str,
@@ -135,7 +135,7 @@ def test_waiting_counts_only_if_others_had_the_cpus(
         monkeypatch.setenv('DEEPGYM_DEADLINE', str(time.time() + 1))
     with case_timeout(1 if limit == 'call' else 60), pytest.raises(SolutionTimeoutError):
         solution.f(60)
-    said = capsys.readouterr().err
+    said = capfd.readouterr().err
     assert 'Time limit: ' in said and not re.search(wrong, said)
 
 
@@ -305,7 +305,7 @@ def test_a_script_waits_for_a_cpu_at_no_cost(tmp_path: Path, waits: float) -> No
 def test_a_run_waits_for_a_cpu_up_to_its_stretch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    capfd: pytest.CaptureFixture[str],
     busy: bool,
     kind: str,
 ) -> None:
@@ -333,7 +333,7 @@ def test_a_run_waits_for_a_cpu_up_to_its_stretch(
     lasts = 4 if busy else 2
     assert time.monotonic() - start >= lasts and done <= lasts / takes
     ended = 'longest time by the clock' if busy else 'limit'
-    assert f'Time limit: the run reached its {ended}. ' in capsys.readouterr().err
+    assert f'Time limit: the run reached its {ended}. ' in capfd.readouterr().err
 
 
 @pytest.mark.parametrize(

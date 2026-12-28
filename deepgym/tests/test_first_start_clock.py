@@ -219,7 +219,7 @@ def test_a_later_start_has_what_its_run_is_put_off_meanwhile(
 
 
 def test_a_run_that_is_over_between_two_calls_says_what_it_had(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock = solution_runtime._Clock()
     monkeypatch.setattr(solution_runtime, '_clock', clock)
@@ -236,7 +236,7 @@ def test_a_run_that_is_over_between_two_calls_says_what_it_had(
         with pytest.raises(solution_runtime.SolutionTimeoutError):
             call()
 
-    said = capsys.readouterr().err
+    said = capfd.readouterr().err
     assert said.count('Time limit: ') == 1  # not again for each call that is left
     had = (
         r'Time limit: the run reached its limit\. The run had 1\d\.\ds and used \d\.\ds of CPU time'
@@ -246,7 +246,7 @@ def test_a_run_that_is_over_between_two_calls_says_what_it_had(
 
 
 def test_a_run_whose_beginning_nobody_noted_ends_without_a_word(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(solution_runtime, '_clock', solution_runtime._Clock())
     (path := tmp_path / 'solution.py').write_text(_RIGHT, encoding='utf-8')
@@ -255,4 +255,4 @@ def test_a_run_whose_beginning_nobody_noted_ends_without_a_word(
     monkeypatch.setenv('DEEPGYM_DEADLINE', str(time.time() - 1))
     with pytest.raises(solution_runtime.SolutionTimeoutError):
         solution.f()
-    assert 'Time limit' not in capsys.readouterr().err  # which could only say -inf seconds
+    assert 'Time limit' not in capfd.readouterr().err  # which could only say -inf seconds

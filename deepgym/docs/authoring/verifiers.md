@@ -63,6 +63,12 @@ Never import or run the solution yourself. Use the helpers in `deepgym_solution`
   line would be left out, such as a context line that lost its leading space and has changed
   lines behind it.
 
+Don't start a reference solution with these helpers to get the expected values. In a sandbox it
+runs as the same user as the answer, so an answer that is loaded can read it, and with
+`run_solution` also read and change what it prints. And if the reference fails, the answer scores
+0, even if you start the reference first. Compute the expected values in the verifier itself, or
+keep them in its data.
+
 Whatever a `load_solution` call does (raise, exit, hang, die, return garbage) reaches the
 verifier as a `deepgym_solution.SolutionError`, still of the builtin type the solution raised, so
 `except ValueError` keeps working. If the verifier doesn't handle it, the run is a judged

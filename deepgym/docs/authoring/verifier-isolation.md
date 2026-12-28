@@ -68,8 +68,11 @@ processes outside the sandbox, and denies `process-fork`, so the solution can't 
 processes. On macOS the solution still runs as your user, so keep local macOS runs for code
 you trust and use a sandbox provider or Linux for untrusted code. A local macOS run warns
 once when the environment you start DeepGym with holds secret-looking names. The solution
-can't read the `env_vars` that an environment gives its verifier. But programs that the verifier
-starts get them too, as do the processes of `multiprocessing`, and on macOS a solution that runs
+can't read the `env_vars` that an environment gives its verifier, except on macOS a few that
+Python or the system needs as a process starts: `PATH`, `TZ` and names that begin with `PYTHON`,
+for example. One with `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL` in its name is never
+among them, so give a secret such a name. Programs that the verifier starts get all `env_vars`
+too, as do the processes of `multiprocessing`, and on macOS a solution that runs
 at the same time, in this run or another, can read them there. If yours starts any, take each key
 out first: `key = os.environ.pop('API_KEY', None)`. Keep the `None`, since the processes of
 `multiprocessing` run the top of `verifier.py` again, without the key.

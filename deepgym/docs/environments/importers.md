@@ -1053,6 +1053,6 @@ than drop an environment. Needs `pip install "deepgym[hf]"`.
 A Hub dataset is untrusted, so pushes and loads run the same checks. A row still supplies
 the verifier, test cases and timeouts, but it can't change the sandbox the environment
 runs in: fields must be known and of the right type, the verifier is inlined (no host
-path), there are no `env_vars` (they reach the verifier and the solution, and may hold
-credentials), `verifier_mode` must match the verifier, support file names are plain
-relative paths, and a custom `image` or `snapshot` loads only with `trust_image=True`.
+path), there are no `env_vars` (they reach the verifier, and may hold credentials),
+`verifier_mode` must match the verifier, support file names are plain relative paths, and a
+custom `image` or `snapshot` loads only with `trust_image=True`.

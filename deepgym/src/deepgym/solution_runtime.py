@@ -237,17 +237,30 @@ def _decode(data: Any, resolve: Callable[[dict], Any]) -> Any:
 # ---------------------------------------------------------------------------
 
 
+_TOLD = getattr(sys.modules['__main__'], '_dg_told', {}) | {
+    name: value
+    for name, value in os.environ.items()
+    if name == 'PATH' or name.startswith('DEEPGYM_')
+}
+"""What this judge was told as it began: how to start a solution, within which limits, and where the
+programs for that are. The verifier may clear or change its own environment, and its solutions run
+as before. If it has cleared that before it loads this file, its crash guard still knows it all
+(see deepgym.verifier_template). Two of these it may set for itself: the limit of a call
+(:func:`_call_timeout`) and the Python for its solutions (:func:`_python`)."""
+
+
 def _isolation() -> dict:
-    return json.loads(os.environ.get('DEEPGYM_ISOLATION', '{"kind": "none"}'))
+    return json.loads(_TOLD.get('DEEPGYM_ISOLATION', '{"kind": "none"}'))
 
 
 def _python() -> str:
-    return os.environ.get('DEEPGYM_PYTHON', sys.executable)
+    """What runs the solutions. A verifier may put a Python of its own into DEEPGYM_PYTHON."""
+    return os.environ.get('DEEPGYM_PYTHON') or _TOLD.get('DEEPGYM_PYTHON', sys.executable)
 
 
 def _runtime() -> str:
     """Path of this file as the isolated solution can read it."""
-    return os.environ.get('DEEPGYM_RUNTIME', os.path.abspath(__file__))
+    return _TOLD.get('DEEPGYM_RUNTIME', os.path.abspath(__file__))
 
 
 _LOADS_COMPILED = """\
@@ -278,7 +291,7 @@ def _runtime_argv(what: str, *args: str) -> list[str]:
     The compiled one is loaded only if the host says that it has put it there, where no solution can
     write. Either way one frame lies below the call, so a solution can recurse as deep.
     """
-    if 'DEEPGYM_COMPILED' in os.environ:
+    if 'DEEPGYM_COMPILED' in _TOLD:
         code = _LOADS_COMPILED + _CALLED_FOR[what]
         return ['-I', '-B', '-c', code, _runtime(), what, *args]
     return ['-I', '-B', _runtime(), what, *args]
@@ -646,7 +659,7 @@ def _start_noted(argv: list[str], **options: Any) -> subprocess.Popen:
 def _launchers_env() -> dict[str, str]:
     """What a solution's launcher gets of this judge's environment: where programs are. The solution
     sees that: the first process of its PID namespace is bwrap."""
-    return {'PATH': os.environ.get('PATH', os.defpath)}
+    return {'PATH': _TOLD.get('PATH', os.defpath)}
 
 
 def _relay(listener: socket.socket, connect: Callable[[], socket.socket]) -> None:
@@ -785,7 +798,7 @@ def _scratch_dir() -> str:
     """A fresh directory the solution may write in, separate from its own (read-only) file. It is
     in DEEPGYM_SCRATCH, if whoever started the judge deletes that afterwards."""
     with _first_lock:
-        return tempfile.mkdtemp(prefix='deepgym_run_', dir=os.environ.get('DEEPGYM_SCRATCH'))
+        return tempfile.mkdtemp(prefix='deepgym_run_', dir=_TOLD.get('DEEPGYM_SCRATCH'))
 
 
 @contextlib.contextmanager
@@ -845,7 +858,7 @@ def _announce() -> None:
     """Print DEEPGYM_CONSULTED once, when solution code may start: a timeout or a sandbox
     death the host sees after it is the solution's doing (see JudgeJob.consulted_mark)."""
     global _announced
-    mark = os.environ.get('DEEPGYM_CONSULTED')
+    mark = _TOLD.get('DEEPGYM_CONSULTED')
     if mark and not _announced:
         _announced = True
         # Straight to the stdout file, past any capture of sys.stdout, after what was printed.
@@ -1200,7 +1213,7 @@ def _start_watcher() -> None:
         return
     # What _sweep_solver_user needs. The rest of the judge's variables are its alone.
     needs = 'DEEPGYM_ISOLATION', 'DEEPGYM_PYTHON', 'DEEPGYM_NOTES', 'DEEPGYM_BEGAN'
-    env = _launchers_env() | {name: os.environ[name] for name in needs if name in os.environ}
+    env = _launchers_env() | {name: _TOLD[name] for name in needs if name in _TOLD}
     with _start_lock:  # Threads may have their first solutions at once.
         if _watcher is None:
             _watcher = subprocess.Popen(
@@ -1608,7 +1621,7 @@ def _tell(who: str, had: float, waited: float, used: float, *, by_run: bool) -> 
 def _stretch() -> float:
     """Seconds that the run may last past its deadline, for all that it does not count. With none,
     every limit goes by the clock."""
-    return float(os.environ.get('DEEPGYM_STRETCH', '0'))
+    return float(_TOLD.get('DEEPGYM_STRETCH', '0'))
 
 
 def _put_off() -> float:
@@ -1618,7 +1631,7 @@ def _put_off() -> float:
 
 def _remaining() -> float:
     """Seconds left before the run's overall deadline."""
-    deadline = os.environ.get('DEEPGYM_DEADLINE')
+    deadline = _TOLD.get('DEEPGYM_DEADLINE')
     if deadline is None:
         return math.inf
     _clock.look()
@@ -1627,7 +1640,7 @@ def _remaining() -> float:
 
 def _so_far() -> float:
     """Seconds since the run began, as the verifier's crash guard noted it, or minus infinity."""
-    return time.time() - float(os.environ.get('DEEPGYM_BEGAN', 'inf'))
+    return time.time() - float(_TOLD.get('DEEPGYM_BEGAN', 'inf'))
 
 
 def _is_over() -> bool:
@@ -1636,7 +1649,7 @@ def _is_over() -> bool:
         _clock.look(at_once=True)  # which may find that a solution waited
         if _remaining() <= 0:
             _clock.over = True
-            if 'DEEPGYM_BEGAN' in os.environ:  # else nobody knows what it had
+            if 'DEEPGYM_BEGAN' in _TOLD:  # else nobody knows what it had
                 _tell('run', _so_far() - _put_off(), _put_off(), _clock.used, by_run=True)
     return _clock.over
 
@@ -1662,7 +1675,7 @@ def _notes(kind: str = 'reported') -> tuple[str, str] | None:
     """The folder with the notes of this run, which no solution can reach, and how those of a *kind*
     begin. A process number follows. This *kind* has one for each process of the verifier of which a
     solution has reported in. None if there is no such folder."""
-    folder, began = os.environ.get('DEEPGYM_NOTES'), os.environ.get('DEEPGYM_BEGAN')
+    folder, began = _TOLD.get('DEEPGYM_NOTES'), _TOLD.get('DEEPGYM_BEGAN')
     return (folder, f'.{kind}-{began}-') if began and folder else None
 
 
@@ -1985,9 +1998,14 @@ def case_timeout(seconds: float) -> Iterator[None]:
 
 
 def _call_timeout() -> float:
-    """Seconds one call may take. The run's deadline may end it before."""
+    """Seconds one call may take. The run's deadline may end it before. A verifier may put a number
+    of its own into DEEPGYM_CASE_TIMEOUT."""
     limit = _case_limit.get()
-    return float(os.environ.get('DEEPGYM_CASE_TIMEOUT', '10')) if limit is None else limit
+    if limit is not None:
+        return limit
+    with contextlib.suppress(KeyError, ValueError):
+        return float(os.environ['DEEPGYM_CASE_TIMEOUT'])
+    return float(_TOLD.get('DEEPGYM_CASE_TIMEOUT', '10'))
 
 
 def _spent() -> bool:
@@ -1998,7 +2016,7 @@ def _spent() -> bool:
 
 def _session_workspace() -> str | None:
     """A session verifier works inside the agent's directory; a single-turn judge does not."""
-    workspace = os.environ.get('DEEPGYM_POLICY_DIR', '').partition(os.pathsep)[0]
+    workspace = _TOLD.get('DEEPGYM_POLICY_DIR', '').partition(os.pathsep)[0]
     if workspace:
         root = os.path.realpath(workspace)
         if os.path.commonpath((os.getcwd(), root)) == root:
@@ -2025,7 +2043,7 @@ def _witness_id(path: str) -> str | None:
     the judge's side reports this identity as a ``call`` once it has seen the file run: a
     script that started, or a loaded module that answered a call or a read.
     """
-    if os.environ.get('DEEPGYM_WITNESS') != '1':
+    if _TOLD.get('DEEPGYM_WITNESS') != '1':
         return None
     try:
         with open(path, 'rb') as handle:
@@ -2172,10 +2190,10 @@ def _run_solution(
             'in a sandbox provider (docker, apple, daytona, modal, e2b)'
         )
     path = os.path.abspath(solution_path)
-    nonce = os.environ.get('DEEPGYM_CONSULTED')
+    nonce = _TOLD.get('DEEPGYM_CONSULTED')
     root = _session_workspace()
-    if root is None and cwd and (_applied_files or os.environ.get('DEEPGYM_PATCH_DRIVER') == '1'):
-        policy = os.environ.get('DEEPGYM_POLICY_DIR', '')
+    if root is None and cwd and (_applied_files or _TOLD.get('DEEPGYM_PATCH_DRIVER') == '1'):
+        policy = _TOLD.get('DEEPGYM_POLICY_DIR', '')
         # The standard answer is executed directly. A patch driver runs from its staged tree.
         if path not in {os.path.join(p, 'solution.py') for p in (policy, os.path.realpath(policy))}:
             root = os.path.abspath(cwd)
@@ -2946,7 +2964,7 @@ class _Runner:
     def __init__(self, solution_path: str, files: dict[str, str] | None = None) -> None:
         self._path = solution_path if files is not None else os.path.abspath(solution_path)
         self._files = files
-        self._nonce = os.environ.get('DEEPGYM_CONSULTED')
+        self._nonce = _TOLD.get('DEEPGYM_CONSULTED')
         self._vouches: str | None = None
         self._judge = 0
         """The process that has started the server. One that it forks has a copy of this."""

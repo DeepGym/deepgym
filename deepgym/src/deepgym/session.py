@@ -2679,7 +2679,8 @@ def _guarded(code: str, mark: str) -> str:
             though, so a MemoryError is raised as it is.
     """
     prelude = (
-        f'{_RUNTIME_ON_PATH}_dg_os.environ["DEEPGYM_CONSULTED"] = {mark!r}\n'
+        f'{_RUNTIME_ON_PATH}'
+        f'_dg_told["DEEPGYM_CONSULTED"] = _dg_os.environ["DEEPGYM_CONSULTED"] = {mark!r}\n'
         f'_dg_os.write(1, b"\\n{mark}:start\\n")\n'
     )
     try:

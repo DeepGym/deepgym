@@ -195,6 +195,10 @@ if "DEEPGYM_LIMIT" in _dg_os.environ:
     _dg_os.environ["DEEPGYM_BEGAN"] = str(_dg_began)
     _dg_os.environ["DEEPGYM_DEADLINE"] = str(_dg_began + _dg_limit)
 
+# What this run is told, for deepgym_solution too: the verifier may clear its environment before it
+# loads that.
+_dg_told = {k: v for k, v in _dg_os.environ.items() if k == "PATH" or k.startswith("DEEPGYM_")}
+
 # Where the policy's output lives (the solution, a session's work directory, the file with
 # an agent's final reply): opening a file there, listing a folder there or starting a
 # program there (a session verifier's own working folder is the agent's) counts as
@@ -228,7 +232,7 @@ def _dg_announce():
     Written to the stdout file itself, so a verifier that captures sys.stdout can't hide it,
     on a line of its own after whatever the verifier printed before.
     """
-    mark = _dg_os.environ.get("DEEPGYM_CONSULTED")
+    mark = _dg_told.get("DEEPGYM_CONSULTED")
     if mark:
         try:
             if _dg_sys.__stdout__ is not None:

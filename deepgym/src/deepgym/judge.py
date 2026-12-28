@@ -592,6 +592,7 @@ def local_judge(
             'DEEPGYM_DEADLINE': str(time.time() + job.timeout),
             'DEEPGYM_LIMIT': str(job.timeout),
             'TMPDIR': tmp_dir,
+            'DEEPGYM_SCRATCH': tmp_dir,
             **compiled,
         }
         # The judge's own notes, where it may write and its solution may not.

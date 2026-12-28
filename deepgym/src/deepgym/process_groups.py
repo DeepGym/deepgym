@@ -29,9 +29,11 @@ _HOLD = (
 
 
 def kill_group(group: int) -> None:
-    """SIGKILL process group *group*; it may already be gone."""
-    # ponytail: once its last process is gone, a group's id could be reused before a later
-    # kill (a session's close, say); accepted, low risk.
+    """SIGKILL process group *group*; it may have ended just before.
+
+    Once a group has no process left, the system can give its number to another program. So
+    whoever keeps a number for later, as a local session does, drops it once its group is gone.
+    """
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(group, signal.SIGKILL)
 

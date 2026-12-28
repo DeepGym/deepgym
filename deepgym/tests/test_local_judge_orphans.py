@@ -8,15 +8,18 @@ import signal
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 import deepgym
-from deepgym import solution_runtime
+from deepgym import session, solution_runtime
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, JudgeJob
 from deepgym.process_groups import Held
 from deepgym.sandbox import AsyncLocalExecutor, LocalExecutor
+from deepgym.sandboxes import SandboxTimeoutError
+from deepgym.session import LocalBackend
 
 # Starts a child in its own process group, writes both pids to $PID_FILE, then hangs.
 _HANGS = (
@@ -227,3 +230,47 @@ def test_a_check_before_the_first_start_that_is_cut_off_leaves_nothing_behind(
     with pytest.raises(subprocess.TimeoutExpired):
         solution_runtime._preflight()
     _assert_gone(_pids(pid_file, within=0))
+
+
+def test_a_session_kills_only_what_it_still_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The number of a command that has ended can be another program's by then."""
+    backend = LocalBackend()
+    try:
+        backend.exec('true', timeout=30)
+        with pytest.raises(SandboxTimeoutError):
+            backend.exec('sleep 600', timeout=1)
+        at_work = int(backend.exec('sleep 600 > /dev/null 2>&1 & echo $$', timeout=30).output)
+        killed = []
+        with monkeypatch.context() as patch:
+            patch.setattr(session, 'kill_group', killed.append)
+            backend.stop_agent_processes()
+        assert killed == [at_work]
+    finally:
+        backend.close()
+
+
+def test_a_session_ends_all_that_it_runs_when_commands_run_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each start and each end changes what it has noted, also while it goes through that."""
+    for name in ('_group_exists', 'kill_group'):
+        real = getattr(session, name)
+
+        def slow(group: int, real=real) -> bool | None:
+            time.sleep(0.01)  # In here the other commands start and end.
+            return real(group)
+
+        monkeypatch.setattr(session, name, slow)
+    backend = LocalBackend()
+    with ThreadPoolExecutor(8) as threads:
+        leaves_one = 'sleep 600 > /dev/null 2>&1 & echo $!'
+        ran = threads.map(lambda _: backend.exec(leaves_one, timeout=60), range(24))
+        left = [int(result.output) for result in ran]
+        assert _alive(left) == left
+        running = [threads.submit(backend.exec, 'sleep 30', timeout=60) for _ in range(8)]
+        deadline = time.monotonic() + 30
+        while len(backend._groups) < len(left) + len(running) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        backend.close()
+        assert {command.result().exit_code for command in running} == {-signal.SIGKILL}
+    _assert_gone(left)

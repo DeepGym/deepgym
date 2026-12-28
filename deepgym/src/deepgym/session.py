@@ -108,7 +108,7 @@ from deepgym.sandboxes import (
 )
 from deepgym.sandboxes.desktop import DISPLAY
 from deepgym.sandboxes.image_steps import setup_failure
-from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES
+from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES, _group_exists
 from deepgym.tools import HttpTool, lost_response, redact, run_command
 from deepgym.verifier_template import guard_crashes
 from deepgym.workdir_unpack import LIMIT_EXIT, SETUP_EXIT
@@ -415,7 +415,16 @@ class LocalBackend:
             kill_group(proc.pid)
             stdout, _ = proc.communicate()
             raise SandboxTimeoutError(f'Command exceeded {timeout}s timeout', stdout) from exc
+        finally:
+            self._forget_ended()
         return VerifierOutput(proc.returncode, stdout, stderr)
+
+    def _forget_ended(self) -> None:
+        """Drop each group with no process left, since the system can give its number to another
+        program, which :meth:`close` would then kill."""
+        for group in list(self._groups):  # A copy, since commands can run at once, in threads.
+            if not _group_exists(group):
+                self._groups.discard(group)
 
     def write_file(self, path: str, content: bytes) -> None:
         """Write *content* to *path* inside the temp directory.
@@ -489,10 +498,10 @@ class LocalBackend:
         return LOCAL_IMAGE
 
     def stop_agent_processes(self) -> None:
-        """Kill the process group of every command run here, the agent's background
-        processes with it. One that left its group (setsid) survives: nothing is isolated
-        here."""
-        for group in self._groups:
+        """Kill the process group of every command that still runs or has left something
+        running, such as the agent's background processes. One that left its group (setsid)
+        survives: nothing is isolated here."""
+        for group in list(self._groups):
             kill_group(group)
 
     def close(self) -> None:

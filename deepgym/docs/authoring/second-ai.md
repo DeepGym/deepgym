@@ -90,6 +90,16 @@ The repair counts only if it does no harm. For this, QA runs with every answer t
 Each settled one has to score as you said, no right one may lose its full marks, no wrong one may get
 them, and no case may be gone. Otherwise the command says what is wrong, and you still have your gym.
 
+You can let the agent start anew, or mend the repaired copy by hand until `deepgym qa` of it passes. As long
+as the repair has cost an answer or a case, that fails and says which. Once it passes, go on with the
+steps below. The same command helps if Docker, say, stopped during the last check: you do not need the
+agent again.
+
+Only you can decide that a case has to go, for example because it asks for something that the task does
+not say. If that case is all that the repair has cost, copy the repaired gym over your own all the same,
+and approve it there: `cp -Rf COPY/. ./my_gym/`, where COPY is the folder that the command names. In your
+own gym, `deepgym qa` does not fail for a case that is gone.
+
 If it counts, you have two gyms: your own as it was, and the repaired one in a folder of its own. The
 command ends with what to do then, in this order:
 

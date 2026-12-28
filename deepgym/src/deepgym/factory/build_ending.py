@@ -45,8 +45,8 @@ def ending(record: BuildRecord) -> str:
     if report is None:
         if not gym:
             return f'Next: {_again(record)}'
-        follows = _again(record) if record.repair else qa_command(gym, record.mode)
-        return f'Next, once that works: {follows}'
+        check = ', check the repaired copy' if record.repair else ''
+        return f'Next, once that works{check}: {qa_command(gym, record.mode)}'
     if report.passed:
         ran, reasons = len(report.ran), Path(gym, EQUIVALENT_FILE)
         excused = f', and the reasons in {shlex.quote(str(reasons))}' if reasons.is_file() else ''
@@ -75,11 +75,8 @@ def ending(record: BuildRecord) -> str:
         first = _NOT_THE_GYM.get(stopped.name, 'correct the gym')
         follows = f'{first}, then run {again}'
         if record.repair:
-            follows = (
-                f'{_again(record)}\nOr correct {gym} yourself. deepgym qa can pass it even if a '
-                'case is gone or the verifier breaks on an answer, so compare it with your gym: '
-                f'{_what_changed(record.source, gym)}'
-            )
+            by_hand = 'Or correct the repaired copy yourself until this passes'
+            follows = f'{_again(record)}\n{by_hand}: {again}'
         return (
             f'Gate failed: {report.environment}. This does not hold: {held} ({stopped.name}, '
             f'details above).{kept}Next: {follows}'
@@ -94,7 +91,7 @@ def ending(record: BuildRecord) -> str:
 
 def unchecked(record: BuildRecord, gym: str) -> str:
     """The last lines of the build *record* whose *gym* could not be checked at all."""
-    if record.repair:  # Its QA alone would not compare it with the person's own.
+    if record.repair:  # It can still hold what no repair may change.
         return f'{_kept(record)}\nNext: {_again(record)}'
     return f'Next: correct the gym, then run {qa_command(gym, record.mode)}'
 

@@ -970,8 +970,9 @@ def _cmd_qa(args: argparse.Namespace) -> None:
                 said.append(f'Graded too: the answers in {answers[0].parent}')
             for line in said:
                 print(line, file=notices)
-            held = cli_marks.files_of(origin) if answers else {}
+            held = cli_marks.files_of(origin, answers)
             report = run_qa(target, asking, options.model_copy(update={'answers': answers}))
+            report, changed = cli_marks.since(origin, held, report)
             reports.append(report)
             if isinstance(origin, Path):
                 # Only the saved copy names the user's folder: --json output and an
@@ -984,7 +985,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             text = ''.join(check.questions for check in report.checks)
             asked.append(None if report.outage else write_questions(text, saved[-1]))
             of = f'{report.environment}: ' if len(targets) > 1 else ''
-            after += [f'{of}{line}' for line in cli_marks.since(origin, held, report)]
+            after += [f'{of}{line}' for line in changed]
             if asking.provider_down:
                 break
         unproven = missing_evidence(reports[0])

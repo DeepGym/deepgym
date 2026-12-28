@@ -7,9 +7,7 @@ asks the same gate during its session, so it hears which hole is still open.
 
 from __future__ import annotations
 
-import re
-from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,14 +20,14 @@ from deepgym.factory.builder_start import NotReadyError
 from deepgym.factory.check import static_checks
 from deepgym.factory.repair_work import Hole, take
 from deepgym.glossary import NO_VERDICT_REASONS
-from deepgym.models import MODEL_FAULT_ERRORS, Environment, RunResult
+from deepgym.models import CONTROLS_DIR, MODEL_FAULT_ERRORS, Environment, RunResult
 from deepgym.qa import QACheck, QAOptions, QAReport, run_qa
 from deepgym.qa.answer_files import Said, answer_suffix, read_answers
 from deepgym.qa.answer_inputs import compare
 from deepgym.qa.answers import failure, to_settle
 from deepgym.qa.checks import solved
 from deepgym.qa.control_files import Control, read_controls
-from deepgym.qa.marks import Known, Marks, change, known_answers, mark, marks
+from deepgym.qa.marks import UNSTEADY, Known, Marks, change, cost, known_answers, mark, marks
 from deepgym.qa.outage import QAClient
 from deepgym.qa.reach import wrong_place
 from deepgym.qa.report import ANSWERS_CHECK, CONTROLS_CHECK, REPAIR_CHECK
@@ -37,8 +35,6 @@ from deepgym.qa.settled import word_on
 from deepgym.registry import load_environment_dir
 
 _LEFT_OUT = 'You do not get this answer, so what the verifier said of it is left out.'
-_NUMBERED = re.compile(r'\D*\d+')
-"""The id of a case that has no name of its own, such as ``case_12``."""
 
 
 @dataclass(frozen=True)
@@ -53,9 +49,6 @@ class Before:
     """Those answers and its controls."""
     marks: Marks
     """What each of them got."""
-    tried: Counter[str]
-    """The inputs of the cases that its verifier only numbers. Empty if they differ from run to
-    run, as those do that are drawn without a seed: then nobody can say what a repair has lost."""
     refused: tuple[QACheck, ...]
     """What ``deepgym check`` has against it already, which its verifier cannot change."""
 
@@ -110,7 +103,6 @@ def look(gym: Path, folders: Sequence[Path], dg: DeepGym) -> Before:
         answers=tuple(folders),
         known=tuple(known),
         marks=marks(report, grading_files(gym), known),
-        tried=_steady(report),
         refused=tuple(check for check in static_checks(gym) if check.status == 'fail'),
     )
 
@@ -184,13 +176,32 @@ def gate_repair(before: Before, made: Path, dg: DeepGym, *, for_agent: bool = Fa
         if hole.held_back
     }
     client = _Silent(dg, held) if for_agent else QAClient(dg)
+    left_out = _leave_out(made, held) if for_agent else ''
     options = QAOptions(mutants=True, protocol=True, answers=before.answers)
     with qa_backend():
         report = run_qa(made, client, options)
     if report.outage:
         raise GateNotRunError(report.outage.why)
-    checks = [_repair_check(before, made, report, besides), *static, *report.checks]
+    repair = _repair_check(before, made, report, besides)
+    repair = repair.model_copy(update={'details': repair.details + left_out})
+    checks = [repair, *static, *report.checks]
     return client.noted(QAReport.from_run(made.name, checks))
+
+
+def _leave_out(made: Path, held: Container[str]) -> str:
+    """Take each shortcut whose answer is *held* out of *made*, and say so: without a word of the
+    verifier on it nobody can tell the agent whether its 0 is another than that of doing nothing."""
+    left = [c for c in read_controls(made)[0] if c.kind == 'must_zero' and c.answer in held]
+    for control in left:
+        file = made / CONTROLS_DIR / control.label
+        for part in {file, file.with_suffix('.py')}:  # Its input goes with it.
+            part.unlink(missing_ok=True)
+    if not left:
+        return ''
+    names = some([control.label for control in left])
+    return (
+        f'. Not run here, as you do not get it: {names}. The last check does, and it must score 0'
+    )
 
 
 def _repair_check(before: Before, made: Path, report: QAReport, besides: Sequence[str]) -> QACheck:
@@ -201,54 +212,15 @@ def _repair_check(before: Before, made: Path, report: QAReport, besides: Sequenc
     holes = [hole.control for hole in before.holes]
     labels = {control.label for control in holes}
     still = [why for control in holes if (why := _still_open(control, runs.get(control.label)))]
-    harm = [
-        f'{what}: {", ".join(map(written_out, names))}'
-        for what, names in (
-            ('still open', still),
-            ('right answers that lost their full marks', did.lost),
-            ('wrong answers that get full marks now', did.paid),
-            (
-                'wrong answers on which the verifier breaks now, or that do not end',
-                [name for name in did.unjudged if name not in labels],
-            ),
-        )
-        if names
-    ]
-    # Nobody knows the cases of a verifier that breaks on its own reference.
-    lost = Counter() if now.cases is None else before.tried - _tried(report)
-    if lost:
-        such = f'{lost.total()}, such as {written_out(next(iter(lost)))}'
-        what = 'inputs that are gone from the numbered cases, or have another text there now'
-        harm.append(f'{what}: {such}')
-    # A number alone does not tell which of its inputs a verifier has lost.
-    if gone := [case for case in did.gone if not (lost and _NUMBERED.fullmatch(case))]:
-        harm.append(f'cases that are gone: {some(gone)}')
+    harm = [f'still open: {", ".join(map(written_out, still))}'] if still else []
+    harm += cost(did, labels)
     more = f'. New cases: {did.more}' if did.more else ''
     kept = f'. Right answers that still have full marks: {did.kept}' if did.kept else ''
     details = '; '.join(harm) or f'holes closed: {len(holes)}{more}{kept}'
-    if lost or gone:
-        details += '. Keep the old cases as they are, and add new ones beside them'
+    if did.unsteady:
+        details += f'. {UNSTEADY}'
     details += _other_words(before.gym, made) + _left_as_it_was(besides)
     return QACheck(name=REPAIR_CHECK, status='fail' if harm else 'pass', details=details)
-
-
-def _tried(report: QAReport) -> Counter[str]:
-    """The inputs of the cases that a verifier only numbers, as it tells those of the reference. A
-    new case can have the number of one that is gone."""
-    graded = next((c.graded for c in report.checks if c.name == 'reference_passes'), {})
-    return _inputs(graded.get('reference'))
-
-
-def _steady(report: QAReport) -> Counter[str]:
-    """What :func:`_tried` finds, if every other run of *report* names no input besides."""
-    tried = _tried(report)
-    runs = (run for check in report.checks for run in check.graded.values())
-    return tried if all(_inputs(run) <= tried for run in runs) else Counter()
-
-
-def _inputs(run: RunResult | None) -> Counter[str]:
-    cases = (run.cases if run else None) or ()
-    return Counter(c.input_summary for c in cases if c.input_summary and _NUMBERED.fullmatch(c.id))
 
 
 def _other_words(gym: Path, made: Path) -> str:
@@ -258,7 +230,7 @@ def _other_words(gym: Path, made: Path) -> str:
     other = [
         f'{written_out(control.label)} {now[control.label]!r}, before {control.expect!r}'
         for control in read_controls(gym)[0]
-        if control.expect != now[control.label]
+        if control.expect != now.get(control.label, control.expect)  # The agent may not get it.
     ]
     return f'. Changed "# expect:" lines: {"; ".join(other)}' if other else ''
 

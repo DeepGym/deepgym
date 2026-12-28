@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from deepgym.case_text import some
@@ -13,13 +13,14 @@ from deepgym.qa.control_files import read_controls
 from deepgym.qa.marks import (
     Marks,
     change,
+    cost,
     differing,
     known_answers,
     marks,
     renewed,
     told,
 )
-from deepgym.qa.report import QAReport
+from deepgym.qa.report import REPAIR_CHECK, QACheck, QAReport
 from deepgym.registry import environment_dir
 
 _BEFORE = '.marks'
@@ -27,43 +28,70 @@ _BEFORE = '.marks'
 environment is held against (see :func:`~deepgym.qa.marks.renewed`)."""
 
 
-def files_of(target: str | Path) -> dict[str, str]:
+def files_of(target: str | Path, answers: Sequence[Path]) -> dict[str, str]:
     """A digest of each file of *target* that its grades can hang on, for :func:`since` after a run.
-    Nothing if one of them cannot be read, or *target* has no folder."""
-    folder = target if isinstance(target, Path) else environment_dir(target)
+    Nothing if one of them cannot be read, *target* has no folder, or it has nothing to be held
+    against: no kept *answers*, and no marks of the gym that it is a repaired copy of."""
     try:
-        return grading_files(folder) if folder else {}
-    except OSError:
+        folder = target if isinstance(target, Path) else environment_dir(target)
+        if folder is None or not (answers or _note(target).exists()):
+            return {}
+        return grading_files(folder)
+    except (OSError, ValueError):  # QA says why a name does not load.
         return {}
 
 
-def since(target: str | Path, held: Mapping[str, str], report: QAReport) -> list[str]:
-    """What has changed at *target* by the answers that are kept for it, for whoever repairs its
-    verifier, and note what *report* gave them. Nothing if no file has, or none is kept. *held* are
-    its files as the run began."""
+def since(
+    target: str | Path, held: Mapping[str, str], report: QAReport
+) -> tuple[QAReport, list[str]]:
+    """Hold *report*, of a run on *target*, against an earlier run by the answers that are kept for
+    it, and note what it gave them. Return the report, and what has changed, for whoever repairs the
+    verifier: nothing if no file has, or there is nothing to hold it against (see :func:`files_of`).
+    If *target* is a repaired copy, its report fails as long as the repair costs something. *held*
+    are its files as the run began."""
     try:
         folder = target if isinstance(target, Path) else environment_dir(target)
         if folder is None or report.outage:
-            return []
+            return report, []
         answers, controls = kept_answers(target)[1], read_controls(folder)[0]
     except (OSError, ValueError):  # The report says so, as for a name whose folder is gone.
-        return []
-    if not answers:
-        return []
+        return report, []
+    place = _note(target)
+    if not (answers or place.exists()):
+        return report, []
     try:
         files = grading_files(folder)
     except OSError as exc:
-        return [f'What a change does to the answers stays unknown: {exc.filename} is not readable']
+        why = f'{exc.filename} is not readable'
+        return report, [f'What a change does to the answers stays unknown: {why}']
     if files != held:  # Nobody knows which of the two verifiers graded which answer.
         what = some(differing(held, files))
-        return [f'Changed while QA ran: {what}. Run it again to see what that did']
+        return report, [f'Changed while QA ran: {what}. Run it again to see what that did']
     known = known_answers(answers, controls)
-    now, place = marks(report, files, known), answers_place(target) / _BEFORE
+    now = marks(report, files, known)
     try:
         before = Marks.model_validate_json(place.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         before = now
-    write_atomically(place, renewed(before, now, passed=report.passed).model_dump_json())
     left_open = [control.answer for control in controls if control.kind == 'open']
     did = change(before, now, known, left_open)
-    return told(did) if did.files else []
+    if before.of_original and did.files and (harm := cost(did)):
+        repair = QACheck(name=REPAIR_CHECK, status='fail', details='; '.join(harm))
+        report = report.model_copy(update={'checks': [repair, *report.checks]}).redacted()
+    write_atomically(place, renewed(before, now, passed=report.passed).model_dump_json())
+    return report, told(did) if did.files else []
+
+
+def hold(target: Path, before: Marks | None) -> None:
+    """Let QA of *target*, the repaired copy of a gym, fail until the repair costs nothing by the
+    marks *before*, which the gym had. With None nothing more is to be said of that."""
+    place = _note(target)
+    if before is None:
+        place.unlink(missing_ok=True)
+        return
+    place.parent.mkdir(parents=True, exist_ok=True)
+    write_atomically(place, before.model_copy(update={'of_original': True}).model_dump_json())
+
+
+def _note(target: str | Path) -> Path:
+    return answers_place(target) / _BEFORE

@@ -9,11 +9,13 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.cli_marks import hold
 from deepgym.qa import run_qa
+from deepgym.qa.marks import Marks
 from tests import test_qa_answers, test_qa_marks
 from tests.test_factory import _cli
 from tests.test_qa_answers import _FIVE, _SWAPPED, _ZERO, _answers
-from tests.test_qa_marks import _since, _verifier
+from tests.test_qa_marks import _GONE, _numbered, _since, _verifier
 
 # The same fixtures, bound here so pytest finds them by name.
 gym_fixture, gym = test_qa_answers.gym, test_qa_marks.gym
@@ -47,6 +49,20 @@ def test_an_answer_that_came_since_is_held_against_the_verifier_that_graded_it_f
         'Wrong answers that had full marks and have less now: hers/five.py',
         'Right answers that still have full marks: 1',
     ]
+
+
+def test_a_note_from_before_inputs_were_kept_still_counts(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _since(gym, capsys, '--answers', str(_answers(tmp_path / 'mine', five=_FIVE)))
+    (note,) = (tmp_path / 'reports').glob('*.answers/.marks')
+    kept = json.loads(note.read_text())
+    assert (kept.pop('inputs'), kept.pop('unsteady')) == ({}, False)
+    note.write_text(json.dumps(kept))
+
+    (gym / 'verifier.py').write_text(_verifier((4, 4)))
+
+    assert 'Cases that are gone: 2 and 3' in _since(gym, capsys)
 
 
 def test_a_gym_that_is_changed_while_qa_runs_is_held_against_nothing(
@@ -85,6 +101,50 @@ def test_a_run_on_a_busy_machine_hides_no_loss_and_wins_nothing(
     (gym / 'verifier.py').write_text(_verifier((2, 3), one_way=True))
     lost = 'Right answers that lost their full marks: mine/right_1.py'
     assert _since(gym, capsys)[1:] == [lost]
+
+
+def test_a_run_in_which_the_reference_fails_forgets_no_input(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], graded: Callable[..., None]
+) -> None:
+    """That can be a busy machine too, and then nobody knows the cases."""
+    (gym / 'verifier.py').write_text(_numbered((2, 3), (4, 4)))
+    busy = Path(shutil.copytree(gym, tmp_path / 'busy'))
+    (busy / 'verifier.py').write_text(_numbered((2, 3)).replace('== a + b,', '== a + b + 1,'))
+    _since(gym, capsys, '--answers', str(_answers(tmp_path / 'mine', right_1=_SWAPPED)))
+    graded(busy)
+    assert _since(gym, capsys) == []
+
+    graded()
+    (gym / 'verifier.py').write_text(_numbered((2, 3), (0, 1)))
+    assert f'Inputs {_GONE}: 1, such as 4 and 4' in _since(gym, capsys)
+
+
+def test_a_repaired_copy_fails_until_the_repair_costs_nothing(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], graded: Callable[..., None]
+) -> None:
+    def said(code: int) -> str:
+        assert _cli('qa', str(gym), '--reruns', '0') == code
+        return capsys.readouterr().out
+
+    (gym / 'verifier.py').write_text(_verifier((2, 3), (4, 4)))
+    _since(gym, capsys, '--answers', str(_answers(tmp_path / 'mine', right_1=_SWAPPED)))
+    (note,) = (tmp_path / 'reports').glob('*.answers/.marks')
+    hold(gym, Marks.model_validate_json(note.read_text()))
+
+    # As long as it is what it was, only a busy machine can cost it something.
+    busy = Path(shutil.copytree(gym, tmp_path / 'busy'))
+    (busy / 'verifier.py').write_text(_verifier((2, 3), (4, 4), one_way=True))
+    graded(busy)
+    assert ': repair: ' not in said(2)
+
+    graded()
+    (gym / 'verifier.py').write_text(_verifier((2, 3), (0, 1)))
+    assert ': repair: cases that are gone: 4 and 4. Keep the old cases ' in said(1)
+
+    (gym / 'verifier.py').write_text(_verifier((2, 3), (4, 4), (0, 1)))
+    (note.parent / 'mine/right_1.py').unlink()
+    gone = 'answers that are not there any more, or were changed: mine/right_1.py\n'
+    assert f': repair: {gone}' in said(1)
 
 
 def test_answers_that_come_while_a_repair_goes_on_are_held_against_what_graded_them_first(

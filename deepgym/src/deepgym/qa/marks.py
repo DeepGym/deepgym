@@ -9,7 +9,9 @@ under another.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping, Sequence
+import re
+from collections import Counter
+from collections.abc import Container, Mapping, Sequence
 from functools import partial
 from typing import Literal, NamedTuple, get_args
 
@@ -27,6 +29,13 @@ Mark = Literal['none', 'less', 'full']
 """What an answer got, from the worst to the best. *none*: it has no verdict, or it is a wrong one
 that the verifier broke on or that did not end, which says nothing of what the verifier knows."""
 _ORDER: tuple[Mark, ...] = get_args(Mark)
+_NUMBERED = re.compile(r'\D*\d+')
+"""The id of a case that has no name of its own, such as ``case_12``. A new case can have the number
+of one that is gone, so such cases go by their inputs."""
+_INPUTS_GONE = 'that are gone from the numbered cases, or have another text there now'
+UNSTEADY = (
+    'The numbered cases name other inputs from run to run, so nobody can say whether one is gone'
+)
 
 
 class Known(NamedTuple):
@@ -53,10 +62,18 @@ class Marks(BaseModel):
     """The ids of the cases: empty if the verifier names none, None if the reference did not pass.
     They are those of the reference: a verifier can stop at the first case that fails, and only the
     reference is sure to come to the last."""
+    inputs: dict[str, int] = {}
+    """How often those that have only a number try each input, by the text that names it."""
+    unsteady: bool = False
+    """Whether another answer met other inputs there. So it is if they are drawn without a seed, or
+    named with what the answer gave: then nobody can say which of them a change has lost."""
     got: dict[str, Mark]
     """What each answer got, by a digest of its text."""
     names: dict[str, str]
     """What each of them was called."""
+    of_original: bool = False
+    """Whether the environment is a repaired copy, and these are the marks of the one that it was
+    made from. They stay until the repair costs nothing, and QA of the copy fails until then."""
 
 
 class Change(BaseModel):
@@ -71,6 +88,11 @@ class Change(BaseModel):
     """How many cases are new."""
     gone: list[str]
     """The cases that are not there any more."""
+    untried: dict[str, int]
+    """The inputs that no case with only a number names any more, and how many times less. *gone* is
+    silent on such cases then: a number alone does not tell which input it was."""
+    unsteady: bool
+    """Whether nobody can say that, by the marks from before."""
     closed: list[str]
     """The wrong answers that had full marks and have less now."""
     still: list[str]
@@ -117,6 +139,8 @@ def marks(report: QAReport, files: Mapping[str, str], known: Sequence[Known]) ->
     graded = {check.name: check.graded for check in report.checks}
     reference = graded.get('reference_passes', {}).get('reference')
     whole = reference is not None and mark(reference, right=True) == 'full'
+    inputs = _inputs(reference) if whole else Counter()
+    others = (run for check in report.checks for run in check.graded.values())
     runs = [
         (answer, run)
         for answer in known
@@ -126,6 +150,8 @@ def marks(report: QAReport, files: Mapping[str, str], known: Sequence[Known]) ->
         at=report.created_at,
         files=dict(files),
         cases=sorted({case.id for case in reference.cases or () if case.id}) if whole else None,
+        inputs=inputs,
+        unsteady=whole and not all(_inputs(run) <= inputs for run in others),
         got={_digest(answer.text): mark(run, right=answer.right) for answer, run in runs},
         names={_digest(answer.text): answer.name for answer, _ in runs},
     )
@@ -139,9 +165,11 @@ def renewed(before: Marks, now: Marks, *, passed: bool) -> Marks:
         best = now.got | before.got
         for digest, got in now.got.items():
             best[digest] = max(best[digest], got, key=_ORDER.index)
-        cases = before.cases if now.cases is None else now.cases
         names = before.names | now.names
-        return now.model_copy(update={'got': best, 'names': names, 'cases': cases})
+        update = {'got': best, 'names': names, 'of_original': before.of_original}
+        if now.cases is None:
+            update |= {name: getattr(before, name) for name in ('cases', 'inputs', 'unsteady')}
+        return now.model_copy(update=update)
     if passed:
         return now
     # Else only answers that have come since: this one is the first verifier to grade them.
@@ -174,11 +202,15 @@ def change(
     # Without a reference that passes nobody knows the cases of a verifier.
     unknown = before.cases is None or now.cases is None
     old, new = (set() if unknown else {*(run.cases or ())} for run in (before, now))
+    lost = Counter(before.inputs) - Counter(now.inputs)
+    untried = {} if unknown or before.unsteady else dict(lost)
     return Change(
         since=before.at,
         files=differing(before.files, now.files),
         more=len(new - old),
-        gone=sorted(old - new),
+        gone=sorted(c for c in old - new if not (untried and _NUMBERED.fullmatch(c))),
+        untried=untried,
+        unsteady=before.unsteady,
         closed=of_wrong(full, {'less'}),
         still=of_wrong(full, full),
         paid=of_wrong(rest, full),
@@ -189,6 +221,31 @@ def change(
         kept=len(of_right(full, full)),
         missing=[before.names[digest] for digest in before.got if digest not in there],
     )
+
+
+def cost(made: Change, besides: Container[str] = ()) -> list[str]:
+    """What no repair of a verifier may cost and the change that was *made* did. The answers in
+    *besides* are left out where the verifier breaks: of those it is said elsewhere."""
+    harm = [
+        f'{what}: {", ".join(map(written_out, names))}'
+        for what, names in (
+            ('right answers that lost their full marks', made.lost),
+            ('wrong answers that get full marks now', made.paid),
+            (
+                'wrong answers on which the verifier breaks now, or that do not end',
+                [name for name in made.unjudged if name not in besides],
+            ),
+            ('answers that are not there any more, or were changed', made.missing),
+        )
+        if names
+    ]
+    if made.untried:
+        harm.append(f'inputs {_INPUTS_GONE}: {_such(made.untried)}')
+    if made.gone:
+        harm.append(f'cases that are gone: {some(made.gone)}')
+    if made.untried or made.gone:
+        harm[-1] += '. Keep the old cases as they are, and add new ones beside them'
+    return harm
 
 
 def told(made: Change) -> list[str]:
@@ -215,8 +272,21 @@ def told(made: Change) -> list[str]:
             if names
         ),
         *([f'Right answers that still have full marks: {made.kept}'] if made.kept else []),
+        *([f'Inputs {_INPUTS_GONE}: {_such(made.untried)}'] if made.untried else []),
         *([f'Cases that are gone: {some(made.gone)}'] if made.gone else []),
+        *([UNSTEADY] if made.unsteady else []),
     ]
+
+
+def _such(lost: Mapping[str, int]) -> str:
+    """How many inputs are *lost*, and one of them."""
+    return f'{sum(lost.values())}, such as {written_out(next(iter(lost)))}'
+
+
+def _inputs(run: RunResult) -> Counter[str]:
+    """The inputs of the cases of *run* that have only a number."""
+    cases = run.cases or ()
+    return Counter(c.input_summary for c in cases if c.input_summary and _NUMBERED.fullmatch(c.id))
 
 
 def _digest(text: str) -> str:

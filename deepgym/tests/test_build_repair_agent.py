@@ -82,6 +82,23 @@ def test_the_agent_hears_whether_the_runs_of_that_answer_say_what_another_contro
     assert not [name for name in saw.files if 'earlier' in name]
 
 
+def test_a_shortcut_that_the_agent_does_not_get_is_left_to_the_last_check(
+    gym: Path, hole: str, agent: Agent, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Else its own QA would never pass: it hears no word of the verifier on that answer."""
+    (gym / 'controls/must_zero/any.diff').write_text(patch('2'))
+    (gym / 'controls/must_zero/any.py').write_text(INPUT)
+
+    assert repaired(gym) == 0
+
+    asked, left = agent.saw().asked, 'Not run here, as you do not get it: must_zero/any.diff. The '
+    assert 'repair: holes closed: 1. New cases: 3. Right' in asked
+    assert f'{left}last check does, and it must score 0\n' in asked
+    assert '\nEnvironments: 1 passed, ' in asked
+    out = capsys.readouterr().out
+    assert left not in out and 'must_zero/any.diff scored 0' in out
+
+
 def test_an_input_that_shows_nothing_here_is_not_said_to_show_the_mistake(
     gym: Path, tmp_path: Path, agent: Agent, capsys: pytest.CaptureFixture[str]
 ) -> None:

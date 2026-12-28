@@ -13,6 +13,7 @@ import pytest
 from deepgym.factory.approval import APPROVAL_FILE, approval_check, content_hashes
 from deepgym.factory.build_store import load_builds
 from deepgym.factory.builder_gate import GateNotRunError
+from deepgym.qa import QAReport, run_qa
 from tests import repair_stand_in, test_builder
 from tests.repair_stand_in import INPUT, KEEP, NUMBERS, Agent, answered, repaired, settled, verifier
 from tests.test_answer_inputs import patch
@@ -23,6 +24,9 @@ pytestmark = test_builder.pytestmark  # The host's CLI homes are the test's, as 
 gym_fixture, gym = repair_stand_in.gym_fixture, repair_stand_in.gym
 agent, hole = repair_stand_in.agent, repair_stand_in.hole
 _NEW = re.compile(r'^Gym: (.*)$', re.M)
+_BROKEN = (
+    'Wrong answers that are not judged any more, as the verifier breaks on them or they do not end'
+)
 
 
 def test_a_repair_closes_the_hole_in_a_copy(
@@ -109,30 +113,39 @@ def test_in_a_terminal_a_person_hears_what_comes_and_how_it_ends(
 
 
 @pytest.mark.parametrize(
-    ('made', 'harm'),
+    ('made', 'harm', 'told'),
     [
-        (verifier("[('four', 4, 2)]"), 'still open: {hole} (full marks)'),
+        (
+            verifier("[('four', 4, 2)]"),
+            'still open: {hole} (full marks)',
+            'Wrong answers that still have full marks: {hole}',
+        ),
         (
             verifier(first="assert 'return 2\\n' not in source, 'it knows no number'"),
             'still open: {hole} (the verifier breaks on it, or it does not end: ',
+            f'{_BROKEN}: {{hole}}',
         ),
         (
             verifier(first="files = files if 'int(' not in source else {'tool/core.py': ''}"),
             'right answers that lost their full marks: mine/right_1.diff',
+            'Right answers that lost their full marks: mine/right_1.diff',
         ),
         (
             verifier(
                 first="files = files if 'return n\\n' not in source else {'tool/core.py': fix}"
             ).replace('source = ', "fix = 'def half(n):\\n    return n // 2\\n'\nsource = "),
             'wrong answers that get full marks now: mine/caught.diff',
+            'Wrong answers that had less and have full marks now: mine/caught.diff',
         ),
         (
             verifier(first="assert 'return n\\n' not in source, 'it knows no number'"),
             'wrong answers on which the verifier breaks now, or that do not end: mine/caught.diff',
+            f'{_BROKEN}: mine/caught.diff',
         ),
         (
             verifier(NUMBERS.replace('four', '4')),
             f'cases that are gone: four. {KEEP}',
+            'Cases that are gone: four',
         ),
     ],
     ids=[
@@ -145,7 +158,13 @@ def test_in_a_terminal_a_person_hears_what_comes_and_how_it_ends(
     ],
 )
 def test_a_repair_that_does_not_help_or_does_harm_does_not_count(
-    made: str, harm: str, gym: Path, hole: str, agent: Agent, capsys: pytest.CaptureFixture[str]
+    made: str,
+    harm: str,
+    told: str,
+    gym: Path,
+    hole: str,
+    agent: Agent,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     agent.writes({'verifier.py': made})
     before = content_hashes(gym)
@@ -155,16 +174,20 @@ def test_a_repair_that_does_not_help_or_does_harm_does_not_count(
     out = capsys.readouterr().out
     harm = harm.format(hole=hole)
     assert harm in out and harm in agent.saw().asked  # The agent hears of it while it can mend it.
+    (line,) = re.findall(r'^halves: repair: .*$', out, re.M)
+    assert line.count(hole) < 2  # One fault is named once.
     assert (
         f'(repair, details above). Your gym is as it was: {gym}\nFirst read what the agent' in out
     )
-    # A QA of the copy alone would pass a lost case.
     follows, by_hand = out.splitlines()[-2:]
     assert follows.startswith(f'Next: deepgym build --repair {gym} --agent claude --headless ')
-    new = _NEW.search(out)[1]
-    assert by_hand.startswith(f'Or correct {new} yourself. deepgym qa can pass it even if a case ')
-    assert by_hand.endswith(f' so compare it with your gym: diff -r {gym} {new}')
+    until = 'Or correct the repaired copy yourself until this passes: deepgym '
+    assert by_hand.startswith(f'{until}qa ')
     assert content_hashes(gym) == before
+
+    # Without the agent it is told the same: that the repair is bad, and why.
+    assert _cli(*shlex.split(by_hand.removeprefix(until))) == 1
+    assert f'\n{told.format(hole=hole)}\n' in capsys.readouterr().out
 
 
 def test_a_copy_that_cannot_be_checked_is_no_repaired_gym(
@@ -179,24 +202,40 @@ def test_a_copy_that_cannot_be_checked_is_no_repaired_gym(
     assert f'\nYour gym is as it was: {gym}\nNext: deepgym build --repair {gym} ' in err
 
 
-def test_after_an_outage_the_whole_repair_is_next(
+@pytest.mark.parametrize(
+    ('made', 'code'),
+    [(verifier(), 0), (verifier(NUMBERS.replace('four', '4')), 1)],
+    ids=['a good repair', 'one that drops a case'],
+)
+def test_after_an_outage_the_copy_can_be_checked_without_the_agent(
+    made: str,
+    code: int,
     gym: Path,
     hole: str,
     agent: Agent,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Nothing was compared with the person's gym yet."""
+    """Its session took long. What it did is held against the person's gym all the same."""
 
-    def stops(*asked: object, **options: object) -> None:
-        raise GateNotRunError('Docker does not answer.')
+    def stops(target: Path, *asked: object) -> QAReport:
+        if target.parent.name == 'envs':  # The agent's copy.
+            raise GateNotRunError('Docker does not answer.')
+        return run_qa(target, *asked)
 
-    monkeypatch.setattr('deepgym.factory.repair.gate_repair', stops)
-
+    agent.writes({'verifier.py': made})
+    monkeypatch.setattr('deepgym.factory.repair_gate.run_qa', stops)
     assert repaired(gym) == 2
+    out, err = capsys.readouterr()
+    new = _NEW.search(out)[1]
+    follows = f'Next, once that works, check the repaired copy: deepgym qa {new} --mutants '
+    assert f'Error: Docker does not answer.\n{follows}' in err
 
-    follows = f'Next, once that works: deepgym build --repair {gym} --agent claude '
-    assert f'Error: Docker does not answer.\n{follows}' in capsys.readouterr().err
+    assert _cli('qa', new, '--reruns', '0') == code
+
+    said = capsys.readouterr().out
+    assert f'\nWrong answers that had full marks and have less now: {hole}\n' in said
+    assert '\nRight answers that still have full marks: 2\n' in said
 
 
 def test_a_mutant_that_nobody_can_kill_does_not_count_with_a_reason(

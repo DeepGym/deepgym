@@ -10,7 +10,7 @@ from __future__ import annotations
 import functools
 import shutil
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack, nullcontext
 from dataclasses import replace
 from pathlib import Path
@@ -36,8 +36,10 @@ from deepgym.factory.builder_workspace import check_out
 from deepgym.factory.host_cli import host_cli
 from deepgym.factory.repair_gate import Before, gate_repair, look
 from deepgym.factory.repair_work import Hole, lay_out
+from deepgym.qa import QAReport
 from deepgym.qa.answer_files import answer_suffix
 from deepgym.qa.evidence import quoted
+from deepgym.qa.marks import Marks
 from deepgym.registry import load_environment_dir
 
 
@@ -50,10 +52,13 @@ def repair(
     headless: bool,
     mode: str,
     unsafe_local_qa: bool = False,
+    bring: Callable[[Path, Marks], None] = lambda copy, before: None,
 ) -> BuildRecord:
     """Find what a person has settled and the verifier of *gym* grades otherwise, let *agent* repair
     a copy, and print where the repaired gym is and what QA says of it. *answers* are the folders of
-    the answers that are kept for *gym*. Return the record of the build.
+    the answers that are kept for *gym*. Before the copy is checked, *bring* is called with it and
+    with what the answers got before, so that they can be kept for the copy too, whatever comes of
+    the check. Return the record of the build.
 
     Raises:
         NotReadyError: If there is nothing to repair, or what a build needs is missing here. Nothing
@@ -119,6 +124,11 @@ def repair(
             if gym.parent.name == 'envs' and note.is_file():
                 shutil.copyfile(note, new.workspace / note.name)  # It goes on with the new gym.
             gate = functools.partial(gate_repair, before, dg=client)
+
+            def check(made: Path) -> QAReport:
+                bring(made, before.marks)
+                return gate(made)
+
             said = run_agent(
                 # It reads its workspace alone: the gym holds the answers that it does not get.
                 replace(new, source=str(new.workspace)),
@@ -133,7 +143,7 @@ def repair(
             )
             new.log.update(gym=gym.name)
             try:
-                check_delivered(new, gym.name, gate)
+                check_delivered(new, gym.name, check)
             finally:  # Behind the long table, as it names what a person should look at.
                 if said:
                     print(f'\nThe agent said last:\n\n{quoted(said)}')

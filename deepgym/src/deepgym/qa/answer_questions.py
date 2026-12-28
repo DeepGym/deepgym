@@ -26,14 +26,16 @@ QUESTIONS = 'What to settle, with what each input prints'
 _AT_LENGTH: dict[Meaning, str] = {
     'nothing': 'So this input does not show what is wrong with the answer.',
     'against': 'This answer does here what the fix does, and another right answer does not. Look '
-    'at the fix: it may break the task, or the task leaves this open.',
+    'at the fix: it may break the task. Or the other answer is not right after all, or the task '
+    'leaves this open.',
     'unclear': 'So this input shows nothing here.',
     'alone': 'No other right answer is known that could tell more.',
     'hole': 'Only this answer differs, so it looks like a hole in the verifier.',
     'changed': 'The fix changed this, and only this answer does not do it. It is a hole in the '
     'verifier if the task asks for it.',
     'fix': 'The other right answers agree with each other and not with the fix. Look at the fix.',
-    'question': 'Another right answer differs from the fix as well, so the task may leave it open.',
+    'question': 'Another right answer differs from the fix as well. So the task may leave it open, '
+    'or that answer is not right either.',
 }
 _NO_PROCESS = (
     'On a Mac, --mode local lets no input start a process. If this one does, try --mode docker.'

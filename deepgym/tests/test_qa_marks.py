@@ -191,6 +191,40 @@ def test_the_cases_of_a_verifier_that_names_none_any_more_are_gone(
     ]
 
 
+_GONE = 'that are gone from the numbered cases, or have another text there now'
+_UNSTEADY = (
+    'The numbered cases name other inputs from run to run, so nobody can say whether one is gone'
+)
+
+
+def _numbered(*sums: tuple[int, int], seed: str = "''") -> str:
+    """The same verifier without names for its cases. *seed* is what each run adds to an input."""
+    words = f"{{**case, 'id': f'case_{{i}}', 'input_summary': case['id'] + {seed}}}"
+    renamed = f'cases = [{words} for i, case in enumerate(cases)]\n'
+    return _verifier(*sums).replace('passed = all(', f'{renamed}passed = all(')
+
+
+@pytest.mark.parametrize(
+    ('seed', 'said'),
+    [
+        ("''", [f'Inputs {_GONE}: 1, such as 4 and 4']),
+        ("str(__import__('random').random())", [_UNSTEADY]),
+    ],
+    ids=['alike in each run', 'drawn without a seed'],
+)
+def test_a_case_with_the_number_of_one_that_is_gone_does_not_hide_it(
+    seed: str, said: list[str], gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (gym / 'verifier.py').write_text(_numbered((2, 3), (4, 4), seed=seed))
+    _since(gym, capsys, '--answers', str(_answers(tmp_path / 'mine', right_1=_SWAPPED)))
+
+    (gym / 'verifier.py').write_text(_numbered((2, 3), (0, 1), (1, 1), seed=seed))
+
+    changed, _, *more = _since(gym, capsys)
+    assert changed == 'this has changed: verifier.py. New cases: 1'
+    assert more == said
+
+
 @pytest.mark.parametrize('slip', ['breaks', 'refuses its own reference'])
 def test_a_verifier_with_a_slip_says_nothing_of_its_cases(
     slip: str, gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]

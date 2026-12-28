@@ -176,7 +176,7 @@ def test_the_other_right_answers_decide(others: dict[str, str], old: str, meanin
     [
         ({'a': '1'}, 'So this input does not show what is wrong with the answer.\n'),
         ({'controls/open/x.diff': '3'}, 'So this input does not show what is wrong with the an'),
-        ({'a': '1', 'b': '3'}, 'and another right answer does not. Look at the fix: it may br'),
+        ({'a': '1', 'b': '3'}, 'Or the other answer is not right after all, or the task leaves '),
         ({'a': '3', 'b': '3'}, 'and another right answer does not. Look at the fix: it may br'),
         ({'a': 'never the same'}, 'So this input does not show what is wrong with the answer.\n'),
     ],
@@ -185,15 +185,21 @@ def test_an_answer_that_does_what_the_fix_does_can_show_a_fault_of_the_fix(
     others: dict[str, str], said: str
 ) -> None:
     """As the fix itself does, given as a wrong answer."""
-    texts = {OLD: '3', FIX: '1', ANSWER: '1', **others}
+    assert said in _asked({OLD: '3', FIX: '1', ANSWER: '1', **others})
+
+
+def test_an_answer_that_is_said_to_be_right_may_be_the_wrong_one() -> None:
+    said = _asked({OLD: '3', FIX: '1', ANSWER: '2', 'a': '3'})
+    assert 'the task may leave it open, or that answer is not right either.\n' in said
+
+
+def _asked(texts: dict[str, str]) -> str:
+    """What the file of open questions says of an answer, if its input prints these *texts*."""
     printed = {
         name: Printed(text=text, ended=True, steady=text != 'never the same')
         for name, text in texts.items()
     }
-
-    text = questions('halves', [Question(title='x', path=Path('x'), shown=Shown(printed=printed))])
-
-    assert said in text
+    return questions('halves', [Question(title='x', path=Path('x'), shown=Shown(printed=printed))])
 
 
 @pytest.mark.parametrize(

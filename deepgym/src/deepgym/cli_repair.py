@@ -7,10 +7,11 @@ import argparse
 import contextlib
 from pathlib import Path
 
-from deepgym import cli_answers
+from deepgym import cli_answers, cli_marks
 from deepgym.factory.build_record import BuildRecord
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.repair import repair
+from deepgym.qa.marks import Marks
 from deepgym.registry import environment_dir
 
 
@@ -35,6 +36,11 @@ def run(args: argparse.Namespace) -> BuildRecord:
     kept = cli_answers.kept(gym)
     for line in kept.said:
         print(line)
+
+    def bring(copy: Path, before: Marks) -> None:
+        cli_answers.bring(kept.folders, copy)
+        cli_marks.hold(copy, before)
+
     record = repair(
         gym,
         kept.folders,
@@ -43,7 +49,8 @@ def run(args: argparse.Namespace) -> BuildRecord:
         headless=args.headless,
         mode=args.mode,
         unsafe_local_qa=args.unsafe_local_qa,
+        bring=bring,
     )
-    if kept.folders and record.gym_path:
-        cli_answers.bring(kept.folders, Path(record.gym_path))
+    if record.gym_path and record.report and record.report.passed:
+        cli_marks.hold(Path(record.gym_path), None)  # The table has just said what the repair did.
     return record

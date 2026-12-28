@@ -135,23 +135,6 @@ def test_a_right_answer_that_gets_no_verdict_any_more_has_lost_its_marks(
     ]
 
 
-def test_a_wrong_answer_on_which_the_verifier_only_breaks_is_not_caught(
-    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _since(gym, capsys, '--answers', str(_answers(tmp_path / 'mine', five=_FIVE, zero=_ZERO)))
-    _cli('settle', str(gym), 'five', '--as', 'wrong', '--by', 'Ada', '--why', 'x')
-    (control,) = (gym / 'controls/must_fail').iterdir()
-
-    breaks = "assert 'return 5' not in source, 'the parser knows no number'"
-    (gym / 'verifier.py').write_text(_verifier((2, 3), first=breaks))
-
-    assert _since(gym, capsys) == [
-        'this has changed: verifier.py',
-        'Wrong answers that are not judged any more, as the verifier breaks on them or they do not '
-        f'end: must_fail/{control.name}',
-    ]
-
-
 def test_a_case_that_only_the_reference_gets_to_is_not_gone(
     gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

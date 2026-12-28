@@ -479,6 +479,12 @@ the verifier refuses too much now. The list of failed cases says where, so repai
 verifier only breaks on a wrong answer, or never ends for it, that answer is named too: its 0 does not
 show that a case catches it. So is an answer or a control that was changed or taken out since.
 
+If you had [settled](#settle-an-answer) such an answer, QA is inconclusive until a case catches it again,
+and names the error. If that error is what is wrong with the answer, settle it as wrong once more, and QA
+does not ask again. If its patch does not fit the changed code any more, delete it from `controls/`,
+correct it and give it with `--answers` again. QA does not ask about an answer that has only ever crashed
+or hung. Nor does it ask on another machine, which has no earlier run to compare with.
+
 All this needs an environment that grades a single answer and has a reference solution.
 
 ### An input that shows the mistake

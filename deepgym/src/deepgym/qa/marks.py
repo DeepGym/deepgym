@@ -71,6 +71,8 @@ class Marks(BaseModel):
     """What each answer got, by a digest of its text."""
     names: dict[str, str]
     """What each of them was called."""
+    asked: list[str] = []
+    """The settled answers that the last run asked about, by a digest of their texts."""
     of_original: bool = False
     """Whether the environment is a repaired copy, and these are the marks of the one that it was
     made from. They stay until the repair costs nothing, and QA of the copy fails until then."""
@@ -175,6 +177,19 @@ def renewed(before: Marks, now: Marks, *, passed: bool) -> Marks:
     # Else only answers that have come since: this one is the first verifier to grade them.
     more = {'got': now.got | before.got, 'names': now.names | before.names}
     return before.model_copy(update=more)
+
+
+def asking(marks: Marks, answers: Sequence[str]) -> Marks:
+    """*marks* after a run that asked about these *answers*, by their texts, and no others."""
+    return marks.model_copy(update={'asked': [*map(_digest, answers)]})
+
+
+def forgotten(before: Marks, answers: Sequence[str]) -> Marks:
+    """*before* without what it gave those of these *answers*, by their texts, that were asked
+    about."""
+    gone = {*map(_digest, answers)} & {*before.asked}
+    got = {digest: mark for digest, mark in before.got.items() if digest not in gone}
+    return before.model_copy(update={'got': got})
 
 
 def differing(before: Mapping[str, str], now: Mapping[str, str]) -> list[str]:

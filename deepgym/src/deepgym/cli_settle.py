@@ -9,11 +9,12 @@ from pathlib import Path, PurePosixPath
 
 import deepgym
 from deepgym.cli_answers import kept_answers
+from deepgym.cli_marks import settled_again
 from deepgym.factory.approval import APPROVAL_FILE, folder_argument
 from deepgym.models import CONTROLS_DIR
 from deepgym.qa.answer_files import Answer
 from deepgym.qa.control_files import read_controls
-from deepgym.qa.settled import WORDS, Word, check_word, settle
+from deepgym.qa.settled import WORDS, Word, check_word, settle, word_on
 from deepgym.registry import environment_dir
 
 _FOLLOWS: dict[Word, str] = {
@@ -72,6 +73,8 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
         check_word(chosen, args.by, args.why)
     except ValueError as exc:
         raise ValueError(f'{exc}. Nothing was settled') from exc
+    said = {answer.text: word_on(answer.text, env.task, controls) for answer in chosen}
+    again = [t for t, had in said.items() if had and not had.outdated and had.word == args.word]
     for answer in chosen:
         if answer not in answers:
             # Named as a control, it is the kept answer all the same, which may have an input.
@@ -83,6 +86,7 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
             shown = path.with_suffix('.py').is_file()
             beside = ', with its input beside it' if shown else ', without the input that it had'
         print(f'{answer.name} is settled as {args.word}: {path}{beside}')
+    settled_again(target, again)
     print(_FOLLOWS[args.word])
     if (folder / APPROVAL_FILE).exists():
         print(

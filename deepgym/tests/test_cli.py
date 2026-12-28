@@ -199,7 +199,7 @@ class TestBuildParser:
         )
         assert args.command == 'create'
         assert args.name == 'test_env'
-        assert args.difficulty == 'medium'  # default
+        assert args.difficulty is None  # nobody's word
 
     def test_run_batch_subcommand_parses(self) -> None:
         parser = _build_parser()

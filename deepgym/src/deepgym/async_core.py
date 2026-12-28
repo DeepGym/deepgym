@@ -546,13 +546,14 @@ class AsyncDeepGym:
 
     async def _run_http(self, env: Environment, model_output: str) -> RunResult:
         """Execute a run via the remote DeepGym API server."""
+        unstated = {'difficulty'} - env.model_fields_set
         async with httpx.AsyncClient() as client:
             resp = await client.post(
                 f'{self._api_url}/v1/run',
                 json={
                     # The API takes no file paths, so a file-backed verifier goes inline.
                     'environment': {
-                        **env.model_dump(mode='json', exclude={'verifier_path'}),
+                        **env.model_dump(mode='json', exclude={'verifier_path', *unstated}),
                         'verifier_code': env.verifier_source,
                     },
                     'model_output': model_output,

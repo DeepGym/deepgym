@@ -122,7 +122,9 @@ spec = DatasetSpec(
   run labels match no trace. A current invalidation drops the trace, and a retracted or
   superseded label no longer counts (`deepgym.labels.current_labels`). A label match looks
   at the whole trace and its steps, and a bool value never matches a number.
-- **Bands.** A task is one environment definition (`EnvFingerprint.environment_sha256`).
+- **Bands.** A task is one environment definition (`EnvFingerprint.environment_sha256`). With another
+  word for the `difficulty` in its `metadata.json` it is another one, so write that in before you
+  collect the traces.
   Its band (`deepgym.passk.task_difficulty`) counts the verdicts of the traces in the
   population asked for that aren't marked bad (invalidated, contested, inconsistent, or
   with a label `forbid_labels` rules out), whatever the later checks drop. `require_labels` selects among them after the bands are counted, so

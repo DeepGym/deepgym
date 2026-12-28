@@ -99,7 +99,8 @@ def test_what_needs_macos_or_linux_says_to_use_wsl_and_nothing_untried(
 ) -> None:
     code, said = _on_windows(gym, 'from deepgym.cli import main; main()', *command.split())
     assert code in (1, 2) and ON_WINDOWS in said
-    assert not [word for word in ('Traceback', 'bubblewrap', 'docker', 'fcntl') if word in said]
+    untried = ('Traceback', 'bubblewrap', 'docker', 'UNSANDBOXED', 'fcntl')
+    assert not [word for word in untried if word in said]
 
 
 def test_a_multi_turn_session_says_it_too(gym: Path) -> None:

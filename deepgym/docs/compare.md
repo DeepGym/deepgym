@@ -41,9 +41,12 @@ Tasks are paired by their name, or by their content if only the name differs.
   a `DEEPGYM_TRACES_DIR` of its own writes one, or a file from
   `deepgym traces export --format jsonl`.
 - **What can't be compared is left out,** and a line says which tasks and why: they are only in
-  one of the two, one side has no verdict, or the gym changed in between. Another `difficulty` or
-  other tags in its `metadata.json` count as a change as well. If nothing is left, the command
-  says that and exits 2.
+  one of the two, one side has no verdict, or the gym changed in between. Other tags in its
+  `metadata.json` count as a change as well. If nothing is left, the command says that and exits 2.
+- **Another `difficulty` is no change:** you can write in what the first screen measured before you
+  start the second one. To see that nothing else was changed, DeepGym looks at the gym itself. So
+  compare the two on the machine where it is, under the path or the name that you gave to `screen`,
+  and before you change anything else in it.
 - It refuses the report of a [gate](screen.md#stage-a-difficulty-gate). That one stops a task at
   its first high reward, so its pass rates are too high.
 - **Run both alike:** with the same agent, sandbox and DeepGym version. If one of them differs, a

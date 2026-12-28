@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from deepgym.benchmark_envs import RepoPatchEnvironment
 from deepgym.harbor import HarborEnvironment
-from deepgym.models import Action, Environment, MultiTurnEnvironment
+from deepgym.models import Action, Environment, MultiTurnEnvironment, stated_difficulty
 from deepgym.verifier_template import render_verifier, split_future_imports
 
 SOLUTION_FILE = 'solution.py'
@@ -61,7 +61,7 @@ def as_session_env(
         timeout_per_step=env.timeout,
         image=env.image,
         snapshot=env.snapshot,
-        difficulty=env.difficulty,
+        **stated_difficulty(env),
         domain=env.domain,
         tags=env.tags,
         reference_actions=None

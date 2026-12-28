@@ -314,11 +314,11 @@ going by this model: `easy` for `solved`, `medium` for `learnable`, and `hard` f
 Difficulty, going by claude-opus-5-6: medium. To let a gym say so, put the word into its metadata.json before you approve it.
 ```
 
-Whether a gym says so is your decision, and no command writes it. An approval covers `metadata.json`,
-so do it before. And don't do it between two screens that you want to [compare](compare.md): with
-another `metadata.json` it counts as another gym. For Harbor tasks, which have no such file, the line
-ends after the word. After a [gate](#stage-a-difficulty-gate) there is no such line, since what a
-gate shows is provisional.
+Whether a gym says so is your decision, and no command writes it. An approval covers
+`metadata.json`, so do it before. You can do it between two screens that you want to
+[compare](compare.md), too: `deepgym compare` looks at the gym and sees that nothing else was
+changed. For Harbor tasks, which have no such file, the line ends after the word. After a
+[gate](#stage-a-difficulty-gate) there is no such line, since what a gate shows is provisional.
 
 For example, rewards of 0.25 and 0.75 plus a provider failure yield two valid
 attempts, one no-verdict attempt, a full-credit rate of 0 and variance of 0.0625.

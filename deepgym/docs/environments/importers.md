@@ -463,6 +463,9 @@ header (see [Read the report](../screen.md#read-the-report)).
   `[environment]`, `[agent]`, `[verifier]`, `[verifier.environment]` and the artifact
   tables, with the closest key Harbor knows when one is close. A misspelled key changes
   nothing: `timout_sec` leaves the agent's timeout unset.
+- `difficulty` under `[metadata]` is the maker's word. DeepGym shows it if it is `easy`,
+  `medium` or `hard`, and a registered task is in the [suite](built-ins.md#suites) of that
+  name. It changes nothing of a run.
 - The agent's network is public unless `[agent].network_mode`, or `network_mode` or
   `allow_internet` in `[environment]`, restricts it. That is Harbor's default, and DeepGym
   follows it on E2B and Modal outside strict mode; elsewhere the agent runs offline. The

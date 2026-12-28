@@ -135,7 +135,7 @@ def _build_parser() -> argparse.ArgumentParser:
     create_p.add_argument('--name', required=True, help='Environment name')
     create_p.add_argument('--task', required=True, help='Task description / prompt')
     create_p.add_argument('--verifier', required=True, help='Path to verifier Python file')
-    create_p.add_argument('--difficulty', default='medium', choices=DIFFICULTIES)
+    create_p.add_argument('--difficulty', choices=DIFFICULTIES)
     create_p.add_argument('--domain', default='coding', help='Task domain')
     create_p.add_argument('--tags', nargs='*', default=[], help='Freeform tags')
 
@@ -808,11 +808,12 @@ def _cmd_create(args: argparse.Namespace) -> None:
         name=args.name,
         task=_read_file_or_string(args.task),
         verifier_code=_read_file_or_string(args.verifier),
-        difficulty=args.difficulty,
         domain=args.domain,
         tags=args.tags,
+        **({'difficulty': args.difficulty} if args.difficulty else {}),
     )
-    print(json.dumps(env.model_dump(mode='json'), indent=2))
+    unstated = {'difficulty'} - env.model_fields_set
+    print(json.dumps(env.model_dump(mode='json', exclude=unstated), indent=2))
     print(
         'Not saved anywhere: POST it to /v1/environments to register it on a server.',
         file=sys.stderr,

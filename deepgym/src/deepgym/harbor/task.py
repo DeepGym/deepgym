@@ -38,7 +38,7 @@ from pydantic import (
 from deepgym.file_hashing import file_sha256
 from deepgym.folder_links import refuse_link_outside
 from deepgym.harbor.resources import ResourceTable
-from deepgym.models import fingerprinting, stays_inside
+from deepgym.models import DIFFICULTIES, Difficulty, fingerprinting, stays_inside
 from deepgym.sandboxes.protocol import SandboxResources
 from deepgym.session import check_workdir
 
@@ -520,6 +520,17 @@ def read_config(task_dir: Path) -> dict[str, Any]:
         ValueError: If it links outside the folder or isn't TOML.
     """
     return tomllib.loads(_read(task_dir, 'task.toml').decode())
+
+
+def makers_difficulty(task_dir: Path) -> Difficulty | None:
+    """What the task.toml in *task_dir* says of the difficulty under ``[metadata]``, where its maker
+    may write what they like. None if DeepGym has no such word, or the file cannot be read."""
+    try:
+        said = read_config(task_dir).get('metadata')
+    except (OSError, ValueError):
+        return None
+    word = said.get('difficulty') if isinstance(said, dict) else None
+    return word if word in DIFFICULTIES else None
 
 
 def _read(task_dir: Path, rel: str) -> bytes:

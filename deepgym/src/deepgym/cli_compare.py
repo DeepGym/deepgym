@@ -37,14 +37,23 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def run(args: argparse.Namespace) -> None:
     """Print the comparison. Exits 2 if no task could be compared."""
     from deepgym.compare import compare
-    from deepgym.compare_files import read_side, with_names_of
+    from deepgym.compare_files import gym_here, read_side, with_any_difficulty, with_names_of
 
     a, b = read_side(args.a), read_side(args.b)
-    report = compare(a.attempts, with_names_of(a.attempts, b.attempts))
+    one, other, reworded = with_any_difficulty(a.attempts, b.attempts)
+    report = compare(one, with_names_of(one, other))
     if args.json:
         print(report.model_dump_json(indent=2))
     else:
         print(*_lines(report, (a, b), (args.a, args.b)), sep='\n')
+        if reworded:
+            names = ', '.join(reworded)
+            print(f'Compared all the same, as only the difficulty was changed in between: {names}')
+        if gone := [task for task in report.changed if gym_here(task) is None]:
+            print(
+                f'Not found on this machine: {", ".join(gone)}. If only the difficulty was changed '
+                'in between, compare them on the machine where the gym is: there DeepGym can tell.'
+            )
     if not report.compared:
         sys.exit(2)
 

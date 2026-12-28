@@ -16,9 +16,10 @@ from deepgym.console.runner import Runner
 from deepgym.console.runs import run_attempt
 from deepgym.console.schemas import RunSpec, RunSummary
 from deepgym.console.security import TOKEN_HEADER
+from deepgym.factory.scaffold import scaffold
 from deepgym.harbor import HarborEnvironment
 from deepgym.models import Environment, RunResult
-from deepgym.registry import load_environment
+from deepgym.registry import load_environment, register_benchmark
 from deepgym.traces.schema import environment_sha256
 from tests.console_client import make_client
 
@@ -127,6 +128,26 @@ def test_compare_flags_a_changed_environment(tmp_path: Path) -> None:
     assert (report['changed'], report['compared'], report['significance']) == (
         ['mine/fizzbuzz'], 0, None,
     )  # fmt: skip
+
+
+def test_compare_minds_no_other_word_for_the_difficulty(
+    tmp_path: Path, registry_cache: Path
+) -> None:
+    """Somebody can write it in after the first runs, as ``deepgym screen`` advises."""
+    register_benchmark('mine', [scaffold('gym', 'function', tmp_path)], {'type': 'coding'})
+    env = load_environment('mine/gym')
+    a, b = (
+        _group(
+            RunStore(tmp_path / 'console.db'),
+            [('mine/gym', 1.0)],
+            environment_sha256(env.model_copy(update={'difficulty': word})),
+        )
+        for word in ('unmeasured', 'hard')
+    )
+
+    report = make_client(tmp_path).get(f'/api/runs/compare?a={a}&b={b}').json()
+
+    assert (report['changed'], report['compared']) == ([], 1)
 
 
 def test_compare_flags_passes_counted_by_two_rules(tmp_path: Path) -> None:

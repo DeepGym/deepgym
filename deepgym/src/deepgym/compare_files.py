@@ -3,13 +3,18 @@
 
 from __future__ import annotations
 
+import json
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
 from deepgym.compare import Attempt, attempts_from_traces, by_old_rule
+from deepgym.exceptions import DeepGymError
 from deepgym.json_reading import json_object
+from deepgym.models import DIFFICULTIES, Environment, MultiTurnEnvironment
 from deepgym.traces import Trace, is_trace_file, load_trace
+from deepgym.traces.schema import environment_sha256
 
 
 class Side(NamedTuple):
@@ -92,6 +97,58 @@ def _from_screen(path: Path, lines: Sequence[str]) -> Side:
         'DeepGym': (header['deepgym_version'],),
     }
     return Side(attempts, (model,), setup)
+
+
+def gym_here(key: str) -> Environment | MultiTurnEnvironment | None:
+    """The gym that an attempt's *key* names, if it lies here and can be read: a screen gives its
+    folder or its name in the registry, a trace its name and variant. What a Python file defines is
+    not looked up, as that would run the file."""
+    from deepgym.registry import load_environment
+    from deepgym.screen_tasks import resolve_screen_tasks
+
+    try:
+        if key.startswith('['):
+            name, variant, *_ = json.loads(key)
+            gym = load_environment(name, variant) if name else None
+        else:
+            gym = None if '.py:' in key else resolve_screen_tasks([key])[key]
+        if gym:
+            environment_sha256(gym)  # Reads the files that loading does not.
+        return gym
+    except (DeepGymError, OSError, ValueError, KeyError):
+        return None
+
+
+def with_any_difficulty(
+    a: Sequence[Attempt], b: Sequence[Attempt]
+) -> tuple[list[Attempt], list[Attempt], list[str]]:
+    """*a* and *b*, but the attempts at one gym have one hash, whatever word for its difficulty it
+    had, and the names of the gyms that had more than one. Somebody can write in what a screen
+    measured before the next one runs, and that changes nothing of a run. That nothing else was
+    changed, the gym itself tells, if it lies here (:func:`gym_here`)."""
+    found_a, found_b = ({(each.key, each.fingerprint) for each in side} for side in (a, b))
+    same: dict[str | None, str] = {}
+    for key in {key for key, _ in found_a ^ found_b}:
+        gym = gym_here(key)
+        if gym is None or hasattr(gym, 'harbor_task'):  # Its word is in no hash.
+            continue
+        ways = [gym]
+        if isinstance(gym, MultiTurnEnvironment):  # A screen lifts the step limit.
+            ways.append(gym.model_copy(update={'max_steps': None}))
+        for way in ways:
+            words = [way.model_copy(update={'difficulty': word}) for word in DIFFICULTIES]
+            hashes = [environment_sha256(each) for each in words]
+            same |= dict.fromkeys(hashes, hashes[0])
+    one, other = (
+        [
+            each.model_copy(update={'fingerprint': same.get(each.fingerprint, each.fingerprint)})
+            for each in side
+        ]
+        for side in (a, b)
+    )
+    had = {(same[was], was) for _, was in found_a | found_b if was in same}
+    several = {one for one, count in Counter(one for one, _ in had).items() if count > 1}
+    return one, other, sorted({key for key, was in found_a if same.get(was) in several})
 
 
 def with_names_of(a: Sequence[Attempt], b: Sequence[Attempt]) -> list[Attempt]:

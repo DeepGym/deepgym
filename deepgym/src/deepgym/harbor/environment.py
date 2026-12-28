@@ -17,7 +17,7 @@ from deepgym.harbor.images import agent_image, verifier_image
 from deepgym.harbor.outcomes import grader_setup, setup_zero, with_conditions
 from deepgym.harbor.output_folder import OutputsNotPlacedError
 from deepgym.harbor.snapshot import use_snapshot
-from deepgym.harbor.task import HarborTask, pack_files
+from deepgym.harbor.task import HarborTask, makers_difficulty, pack_files
 from deepgym.models import Environment, HarborConditions, RunResult
 from deepgym.sandbox import build_run_result
 from deepgym.sandboxes import Sandbox, open_sandbox
@@ -67,12 +67,13 @@ class HarborEnvironment(Environment):
 
     @classmethod
     def from_dir(cls, path: Path) -> HarborEnvironment:
-        """Read the task folder at *path* and wrap it.
+        """Read the task folder at *path* and wrap it, with the difficulty that its maker states.
 
         Raises:
             ValueError: If the folder isn't a valid Harbor task.
         """
-        return cls.from_task(HarborTask.from_dir(path))
+        env, word = cls.from_task(HarborTask.from_dir(path)), makers_difficulty(path)
+        return env.model_copy(update={'difficulty': word}) if word else env
 
     @property
     def reference_solution(self) -> str | None:

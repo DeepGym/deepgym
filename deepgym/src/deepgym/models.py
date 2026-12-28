@@ -87,6 +87,11 @@ def fingerprinting(info: SerializationInfo) -> bool:
     return isinstance(info.context, dict) and info.context.get(FINGERPRINT) is True
 
 
+def stated_difficulty(env: Environment | MultiTurnEnvironment) -> dict[str, Difficulty]:
+    """The ``difficulty`` that somebody gave *env*, as a field to pass on; empty if nobody did."""
+    return {'difficulty': env.difficulty} if 'difficulty' in env.model_fields_set else {}
+
+
 def is_verdict(exit_code: int | None, error_type: str | None) -> bool:
     """False when a verifier or sandbox failed instead of judging the solution.
 
@@ -285,8 +290,8 @@ class Environment(BaseModel):
     support_files: dict[str, str] = Field(default_factory=dict)
     """Extra files placed next to the verifier and importable by it (name -> content)."""
 
-    difficulty: Difficulty = 'medium'
-    """Task difficulty level."""
+    difficulty: Difficulty = 'unmeasured'
+    """How hard the task is, in the words of its maker."""
 
     domain: str = 'coding'
     """Task domain (e.g. coding, math, reasoning)."""
@@ -831,8 +836,8 @@ class MultiTurnEnvironment(BaseModel):
     :class:`~deepgym.windows_session.WindowsBackend` for what that keeps of Linux's isolation
     and what it can't."""
 
-    difficulty: Difficulty = 'medium'
-    """Task difficulty level."""
+    difficulty: Difficulty = 'unmeasured'
+    """How hard the task is, in the words of its maker."""
 
     domain: str = 'agentic'
     """Task domain (e.g. browser, desktop, terminal)."""

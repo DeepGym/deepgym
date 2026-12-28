@@ -181,7 +181,8 @@ def environment_to_dict(env: Environment, env_name: str = '') -> dict[str, str]:
             f'{type(env).__name__} cannot be pushed to the Hub: only a plain Environment '
             'round-trips'
         )
-    manifest = env.model_dump(mode='json', exclude={'verifier_path'})
+    unstated = {'difficulty'} - env.model_fields_set
+    manifest = env.model_dump(mode='json', exclude={'verifier_path', *unstated})
     manifest['verifier_code'] = env.verifier_source
     _hub_environment(manifest, trust_image=True)
     return {

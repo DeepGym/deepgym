@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic_core import PydanticSerializationError
 
 from deepgym.compare import Attempt, CompareReport, compare
+from deepgym.compare_files import with_any_difficulty
 from deepgym.console.deps import RunnerDep, RunStoreDep, strict_query
 from deepgym.console.environments import load_or_404, reference_solution
 from deepgym.console.run_store import RunStore
@@ -165,7 +166,8 @@ def compare_groups(runs: RunStoreDep, a: str, b: str) -> CompareReport:
             running, 422 for a missing, unknown or repeated query parameter.
     """
     sides = [_finished_group(runs, group_id) for group_id in (a, b)]
-    return compare(*sides)
+    one, other, _ = with_any_difficulty(*sides)
+    return compare(one, other)
 
 
 def _finished_group(runs: RunStore, group_id: str) -> list[Attempt]:

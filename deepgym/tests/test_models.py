@@ -39,7 +39,7 @@ class TestEnvironment:
         env = Environment(task='t', verifier_code='return 1.0')
         assert env.language == 'python'
         assert env.timeout == 30
-        assert env.difficulty == 'medium'
+        assert env.difficulty == 'unmeasured'
         assert env.domain == 'coding'
         assert env.tags == []
         assert env.test_cases is None

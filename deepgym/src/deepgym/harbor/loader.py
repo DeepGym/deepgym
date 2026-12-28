@@ -17,7 +17,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from deepgym.exceptions import DeepGymError
-from deepgym.harbor.task import HarborTask
+from deepgym.harbor.task import HarborTask, makers_difficulty
 
 _CLONE_TIMEOUT_S = 1800
 _HF_DATASET = re.compile(r'\w[\w.-]*/[\w.-]+')
@@ -121,7 +121,11 @@ def register_tasks(name: str, dirs: Sequence[Path]) -> Path:
     """
     from deepgym.registry import register_benchmark
 
-    return register_benchmark(name, dirs, _REGISTRY_METADATA)
+    entries = []
+    for task_dir in dirs:
+        word = makers_difficulty(task_dir)
+        entries.append(_REGISTRY_METADATA | ({'difficulty': word} if word else {}))
+    return register_benchmark(name, dirs, entries)
 
 
 def _cache_dir() -> Path:

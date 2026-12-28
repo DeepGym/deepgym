@@ -51,6 +51,7 @@ from deepgym.models import (
     Observation,
     RunResult,
     Trajectory,
+    stated_difficulty,
 )
 from deepgym.sandboxes import SandboxImage
 from deepgym.traces.cli_turns import trace_turns
@@ -96,6 +97,9 @@ def environment_sha256(env: MultiTurnEnvironment | Environment) -> str:
     builds its image, its ``environment/`` folder. Not covered: the files under a
     Terminal-Bench ``task_root`` or CyberGym ``artifacts``, which count by path only.
 
+    A difficulty counts if somebody stated it, as it always did, but not ``medium``: until 0.8.23
+    each environment had that by itself. Nor does that of a Harbor task, which nobody read then.
+
     Raises:
         PydanticSerializationError: If a file the environment names can't be read, or a
             Harbor build context links outside its folder; the original ``OSError`` or
@@ -103,6 +107,9 @@ def environment_sha256(env: MultiTurnEnvironment | Environment) -> str:
     """
     dump = env.model_dump(mode='json', exclude_defaults=True, context={FINGERPRINT: True})
     data = dump | {'type': env.type}
+    data.pop('difficulty', None)
+    if env.difficulty != 'medium' and 'harbor_task' not in data:
+        data |= stated_difficulty(env)
     if 'allowed_actions' in data:
         data['allowed_actions'] = sorted(data['allowed_actions'])
     return sha256_text(json.dumps(data, sort_keys=True, separators=(',', ':')))

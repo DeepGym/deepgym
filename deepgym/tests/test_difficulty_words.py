@@ -1,23 +1,31 @@
 """A gym's difficulty is a word that somebody wrote, or that nobody did. DeepGym makes none up, and
 says what measures it."""
 
+import asyncio
 import json
 import sys
+from functools import partial
 from pathlib import Path
 from typing import get_args
 
+import httpx
 import pytest
 
-from deepgym import registry
+from deepgym import AsyncDeepGym, registry
+from deepgym.api.schemas import APIEnvironment
 from deepgym.cli import main
 from deepgym.console.environments import _row, summarize
 from deepgym.factory.check import static_checks
 from deepgym.factory.scaffold import Kind, scaffold
-from deepgym.harbor import export_environment
-from deepgym.models import Environment, MultiTurnEnvironment
+from deepgym.harbor import HarborEnvironment, export_environment, register_tasks
+from deepgym.integrations.hf import environment_from_dict, environment_to_dict
+from deepgym.models import Environment, MultiTurnEnvironment, RunResult, stated_difficulty
 from deepgym.registry import load_environment, load_environment_dir
 from deepgym.screen_table import difficulty_line
+from deepgym.session_env import as_session_env
 from deepgym.traces.schema import environment_sha256
+from tests.test_harbor import HELLO
+from tests.test_harbor_task_config import task_folder
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -62,12 +70,84 @@ def test_check_says_what_the_word_is_worth(tmp_path: Path, word: str | None, sai
 
 @pytest.mark.parametrize('kind', ['function', 'multi-turn'])
 def test_a_gym_that_says_nothing_keeps_its_hash(tmp_path: Path, kind: Kind) -> None:
-    """The hash of each such gym in a trace or a screen was made with the default, `medium`."""
+    """The hash of each such gym in a trace or a screen was made with the default until 0.8.23,
+    `medium`. Now it is said to be unmeasured, and that changes no hash."""
     gyms = [_gym(tmp_path / str(word), word, kind) for word in (None, 'medium')]
     silent, medium = map(load_environment_dir, gyms)
-    assert silent.difficulty == 'medium' and 'difficulty' not in silent.model_fields_set
-    assert 'difficulty' in medium.model_fields_set
+    assert silent.difficulty == 'unmeasured' and not stated_difficulty(silent)
+    assert stated_difficulty(medium) == {'difficulty': 'medium'}
     assert environment_sha256(silent) == environment_sha256(medium)
+
+
+_MADE = {'task': 'Print 1.', 'verifier_code': 'return 1.0'}
+
+
+@pytest.mark.parametrize(
+    ('env', 'by_0_8_23'),
+    [
+        (Environment(**_MADE), 'b2d14db19a52b63f'),
+        (Environment(**_MADE, difficulty='medium'), 'b2d14db19a52b63f'),
+        (Environment(**_MADE, difficulty='unmeasured'), 'f3614c3834d3f4c9'),
+        (Environment(**_MADE, difficulty='hard'), '81cae4383cfed6d3'),
+        (as_session_env(Environment(**_MADE)), 'ebfb62a2ed5e4228'),
+        (APIEnvironment(**_MADE).to_environment(), 'b2d14db19a52b63f'),
+        (environment_from_dict(environment_to_dict(Environment(**_MADE))), 'b2d14db19a52b63f'),
+        (HarborEnvironment.from_dir(HELLO), '18679d5b529dcf5e'),
+    ],
+)
+def test_each_hash_is_the_one_that_0_8_23_made(env: Environment, by_0_8_23: str) -> None:
+    """Else nothing that ran before could be compared with what runs now."""
+    assert environment_sha256(env).startswith(by_0_8_23)
+
+
+@pytest.mark.parametrize('word', [None, 'medium', 'hard'])
+def test_only_a_word_that_somebody_gave_is_passed_on(
+    word: str | None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Whoever gets it could not tell a default from the maker's word."""
+    sent: list[dict] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)['environment'])
+        result = RunResult(score=1.0, passed=True, output='', stderr='', exit_code=0,
+                           execution_time_ms=1.0, sandbox_id='there')  # fmt: skip
+        return httpx.Response(200, json=result.model_dump(mode='json'))
+
+    client = partial(httpx.AsyncClient, transport=httpx.MockTransport(answer))
+    monkeypatch.setattr('httpx.AsyncClient', client)
+    env = Environment(**_MADE, **({'difficulty': word} if word else {}))
+    asyncio.run(AsyncDeepGym(api_url='http://there').run(env, 'x'))
+
+    given = ['--difficulty', word] if word else []
+    argv = ['deepgym', 'create', '--name', 'n', '--task', 't', '--verifier', 'return 1.0', *given]
+    monkeypatch.setattr(sys, 'argv', argv)
+    main()
+    sent.append(json.loads(capsys.readouterr().out))
+
+    assert [each.get('difficulty') for each in sent] == [word, word]
+
+
+@pytest.mark.parametrize(
+    ('metadata', 'word'),
+    [
+        ('[metadata]\ndifficulty = "hard"', 'hard'),
+        ('[metadata]\ndifficulty = "extreme"', None),
+        ('[metadata]\ndifficulty = ["hard"]', None),
+        ('metadata = "hard"', None),
+        ('', None),
+    ],
+)
+def test_a_task_of_harbors_has_the_word_of_its_maker(
+    tmp_path: Path, registry_cache: Path, metadata: str, word: str | None
+) -> None:
+    folder = task_folder(tmp_path / 'one', f'{metadata}\n[environment]\ndocker_image = "x"\n')
+    env = load_environment_dir(folder)
+    assert env.difficulty == (word or 'unmeasured') and bool(stated_difficulty(env)) == bool(word)
+
+    register_tasks('theirs', [folder])
+    (entry,) = [e for e in registry.list_environments() if e.get('benchmark') == 'theirs']
+    assert summarize(entry, []).difficulty == _row(str(folder), env, None).difficulty
+    assert entry.get('difficulty') == word
 
 
 def test_registered_it_is_listed_as_unmeasured_and_is_the_same_gym(

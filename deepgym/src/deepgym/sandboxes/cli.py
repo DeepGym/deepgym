@@ -141,7 +141,7 @@ class CliContainer:
                 'run', '--detach', '--rm', '--name', self.id, '--label', 'deepgym=1',
                 '--cpus', self.cpus, '--memory', self.memory, *self.run_flags,
                 self.image, 'sleep', 'infinity',
-                timeout=_START_TIMEOUT_S,
+                timeout=_START_TIMEOUT_S, interruptible=True,
             )  # fmt: skip
         except subprocess.TimeoutExpired as exc:
             # The container may still come up after we stop waiting; don't leak it.
@@ -162,7 +162,9 @@ class CliContainer:
         if cls._cli('image', 'inspect', tag, timeout=30).returncode == 0:
             return tag
         try:
-            built = cls._cli('build', '--tag', tag, str(context), timeout=_BUILD_TIMEOUT_S)
+            built = cls._cli(
+                'build', '--tag', tag, str(context), timeout=_BUILD_TIMEOUT_S, interruptible=True
+            )
         except subprocess.TimeoutExpired as exc:
             raise SandboxError(f'Building {context} took over {_BUILD_TIMEOUT_S}s') from exc
         if built.returncode != 0:
@@ -364,11 +366,23 @@ class CliContainer:
 
     @classmethod
     def _cli(
-        cls, *args: str, input: bytes | None = None, timeout: float
+        cls,
+        *args: str,
+        input: bytes | None = None,
+        timeout: float,
+        interruptible: bool = False,
     ) -> subprocess.CompletedProcess:
+        """Run the CLI. A terminal's Ctrl-C goes to every program of a command, but to this one only
+        if it is *interruptible*: one that may pull an image for minutes is. What grades an answer
+        is not, or its end would count as the answer's doing."""
         try:
             return subprocess.run(
-                [cls.cli, *args], input=input, capture_output=True, timeout=timeout, check=False
+                [cls.cli, *args],
+                input=input,
+                capture_output=True,
+                timeout=timeout,
+                check=False,
+                start_new_session=not interruptible,
             )
         except FileNotFoundError as exc:
             raise SandboxError(f'{cls.cli} CLI not found') from exc

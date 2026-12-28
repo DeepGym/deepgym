@@ -162,6 +162,14 @@ A gym with broken files, such as a `metadata.json` that can't be read, is a bad 
 All other commands exit 0 when they did what you asked, and 2 when they could not. Ctrl-C ends a
 command with 130.
 
+After a Ctrl-C, some commands wait first. `screen` says so, and waits for the attempts that are
+running. `check`, `qa`, `run-batch` and `eval` say nothing, and also grade the answers that are
+still in their queue. Containers and sandboxes can stay behind even so, above all if you press it
+again. Look for them once no run is going on. `docker ps -a --filter label=deepgym=1` lists those in
+Docker, and `docker rm -f ID` ends one. The page Sandboxes of the [DeepGym UI](console.md) does the
+same for containers that are running. A cloud sandbox can run on for up to a day and cost money: end
+it in your provider's own list.
+
 The two servers, `serve` and `console`, run until you stop them. Ctrl-C ends them with 0. Any other
 number says that they could not start, for example because their port is taken.
 

@@ -1,3 +1,0 @@
-### Fixed
-
-- In Docker and in cloud sandboxes, an answer that your verifier runs as a script can open `/dev/stdin`, `/dev/stdout` and `/dev/stderr` by name now. Before, that ended with `Permission denied`, so a right answer that reads its input in that way scored 0. In local mode on macOS it could not open the last two, and on Linux what it wrote to `/dev/stdout` and what it printed could overwrite each other. `grep -rl -e /dev/std -e /fd/ ~/.deepgym/traces` lists the saved results that name one of these: grade such answers again. In gVisor, which Modal runs its containers on, `/dev/stdin` still can't be opened by name. Let the task ask for `sys.stdin` there.

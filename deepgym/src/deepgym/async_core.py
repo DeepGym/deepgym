@@ -8,7 +8,7 @@ import os
 import shlex
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import httpx
@@ -49,7 +49,7 @@ from deepgym.sandbox import (
     parse_wrapped_output,
     wrap_stderr,
 )
-from deepgym.sandboxes import PROVIDERS, Provider, SandboxTimeoutError
+from deepgym.sandboxes import PROVIDERS, Mode, SandboxTimeoutError, check_mode
 from deepgym.sandboxes.availability import provider_error
 from deepgym.sandboxes.daytona import create_params
 from deepgym.sandboxes.daytona.sandbox import (
@@ -103,8 +103,10 @@ class AsyncDeepGym:
         api_key: str | None = None,
         api_url: str | None = None,
         default_timeout: int = 30,
-        mode: Literal['auto', 'daytona', 'local'] | Provider = 'auto',
+        mode: Mode | None = 'auto',
     ) -> None:
+        if api_url is None:  # else the server runs the answers, and nothing reads the mode
+            mode = check_mode(mode)
         self._mode = mode
         self._api_key = api_key
         self._api_url = api_url

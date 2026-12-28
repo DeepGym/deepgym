@@ -52,7 +52,7 @@ import asyncio
 import functools
 import inspect
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from verl.experimental.agent_loop.agent_loop import AgentLoopOutput, register
 from verl.experimental.agent_loop.single_turn_agent_loop import SingleTurnAgentLoop
@@ -61,7 +61,7 @@ from verl.trainer.ppo.reward import get_custom_reward_fn
 from deepgym.exceptions import DeepGymError, NoVerdictError
 from deepgym.integrations.reward import MaskedRate
 from deepgym.integrations.verl import compute_score, reward_metrics
-from deepgym.sandboxes import Provider
+from deepgym.sandboxes import Mode
 
 if TYPE_CHECKING:
     from omegaconf import DictConfig
@@ -86,9 +86,7 @@ def exclude_unscored(output: AgentLoopOutput, trainer_config: DictConfig, why: s
 
 
 @functools.cache
-def _reward_function(
-    trainer_config: DictConfig, mode: Literal['auto', 'daytona', 'local'] | Provider
-) -> Callable[..., object]:
+def _reward_function(trainer_config: DictConfig, mode: Mode | None) -> Callable[..., object]:
     """Return the reward function verl is configured with, loaded once per trainer config.
 
     verl builds an agent loop for every sample, and loading a reward module from a file
@@ -104,7 +102,7 @@ class DeepGymSingleTurnAgentLoop(SingleTurnAgentLoop):
     def __init__(
         self,
         *args: Any,
-        mode: Literal['auto', 'daytona', 'local'] | Provider = 'auto',
+        mode: Mode | None = 'auto',
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)

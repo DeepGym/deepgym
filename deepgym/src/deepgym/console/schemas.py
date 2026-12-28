@@ -25,6 +25,7 @@ from deepgym.labels import SQLITE_MAX_INT, Label, LabelSource, LabelType, Name, 
 from deepgym.models import Action, ActionType, RunResult, Trajectory
 from deepgym.qa.trace_checks import TraceCheck, TraceFinding
 from deepgym.review_queues import ReviewLabel
+from deepgym.sandboxes import Mode
 from deepgym.sandboxes.cli import RunningSandbox
 from deepgym.scanners import RuleScanner, ScanReport
 from deepgym.traces import Trace, Usage
@@ -32,7 +33,7 @@ from deepgym.traces.cli_turns import CliTurn, trace_turns
 from deepgym.traces.export import ExportFormat
 from deepgym.traces.schema import Usd
 
-RunMode = Literal['local', 'daytona', 'auto', 'apple', 'docker', 'modal', 'e2b']
+RunMode = Mode
 RunStatus = Literal['queued', 'running', 'completed', 'failed']
 EnvKind = Literal['single-turn', 'multi-turn', 'computer-use']
 EpisodeVerdict = Literal['passed', 'failed', 'no_verdict', 'unscored']

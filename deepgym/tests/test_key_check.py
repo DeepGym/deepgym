@@ -41,6 +41,7 @@ _VARIABLES = [
     ('modal', 'MODAL_TOKEN_SECRET'),
     ('daytona', 'DAYTONA_API_KEY'),
     ('auto', 'DAYTONA_API_KEY'),
+    (None, 'DAYTONA_API_KEY'),
 ]
 
 

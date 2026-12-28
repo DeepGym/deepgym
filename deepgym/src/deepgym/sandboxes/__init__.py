@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from deepgym.exceptions import (
     DeepGymError,
@@ -33,14 +33,21 @@ from deepgym.sandboxes.protocol import (
 Provider = Literal['apple', 'docker', 'modal', 'e2b']
 PROVIDERS: tuple[Provider, ...] = ('apple', 'docker', 'modal', 'e2b')
 
+Mode = Literal['local', 'daytona', 'auto', Provider]
+"""Where a client runs answers: ``local`` is this machine, and ``auto`` is Daytona if
+``DAYTONA_API_KEY`` is set, else local."""
+MODES: tuple[Mode, ...] = get_args(Mode)
+
 NO_LOCAL_HARBOR = "A Harbor task needs mode='e2b': local mode has no sandbox"
 """Why local mode refuses a Harbor task, whether its image has to be built or not. It names what
 a caller of the library passes; QA words it as its own option."""
 
 __all__ = [
+    'MODES',
     'NO_LOCAL_HARBOR',
     'PROVIDERS',
     'ExecResult',
+    'Mode',
     'Provider',
     'Sandbox',
     'SandboxDiedError',
@@ -48,6 +55,7 @@ __all__ = [
     'SandboxTimeoutError',
     'TRUSTED_PATH',
     'build_image',
+    'check_mode',
     'check_provider',
     'open_sandbox',
     'sandbox_class',
@@ -143,6 +151,19 @@ def build_image(
     from deepgym.sandboxes.docker import DockerContainer
 
     return (AppleContainer if backend == 'apple' else DockerContainer).build(context)
+
+
+def check_mode(mode: Mode | None) -> Mode:
+    """Return *mode*, or ``auto`` for None and '', which an empty ``mode:`` in a config gives.
+
+    Raises:
+        ValueError: If it is any other word, such as ``Docker``, so that none runs as ``auto``.
+    """
+    if mode is None or mode == '':
+        return 'auto'
+    if mode not in MODES:
+        raise ValueError(f'{mode!r} is not a mode. Use {", ".join(MODES[:-1])} or {MODES[-1]}.')
+    return mode
 
 
 def check_provider(provider: Provider) -> None:

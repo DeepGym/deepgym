@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Literal, overload
+from typing import TYPE_CHECKING, overload
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -49,8 +49,10 @@ from deepgym.sandbox import (
 from deepgym.sandboxes import (
     NO_LOCAL_HARBOR,
     PROVIDERS,
+    Mode,
     Provider,
     Sandbox,
+    check_mode,
     check_provider,
     open_sandbox,
     sandbox_class,
@@ -95,7 +97,7 @@ class DeepGym:
     def __init__(
         self,
         api_key: str | None = None,
-        mode: Literal['auto', 'daytona', 'local'] | Provider = 'auto',
+        mode: Mode | None = 'auto',
         *,
         confine_local_judge: bool = False,
         strict: bool = False,
@@ -104,14 +106,18 @@ class DeepGym:
 
         Args:
             api_key: Daytona API key; DAYTONA_API_KEY if None.
-            mode: 'auto' (Daytona if configured, else local), 'daytona', 'local', or a
+            mode: 'auto' or None (Daytona if configured, else local), 'daytona', 'local', or a
                 sandbox provider name.
             strict: Run Harbor agents offline as an isolated, unprivileged user and
                 refuse sessions that request provider web search.
             confine_local_judge: In local mode, run each whole judge inside the local
                 sandbox too, for verifiers that might run code in-process (mutation
                 testing); needs sandbox-exec or bwrap.
+
+        Raises:
+            ValueError: If *mode* is any other word.
         """
+        mode = check_mode(mode)
         self.strict = harbor_strict() or strict
         self._daytona = None
         local = LocalExecutor(confined=confine_local_judge)

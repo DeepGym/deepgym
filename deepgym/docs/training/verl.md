@@ -25,6 +25,11 @@ reward:
     reward_kwargs: {mode: daytona}   # or auto, local, modal, e2b, docker, apple
 ```
 
+- Before you start, run `deepgym check local/my_gym --mode daytona` on the training machine,
+  with the `mode` of your config. verl passes it to DeepGym only with the first answer, after
+  the model is loaded. If the mode can't work there, the v1 trainer drops every answer and
+  says why only in its log. Its synchronous trainer then stops with
+  `Sync replay buffer selected terminal groups with no materializable trajectories`.
 - `verl_rows` writes verl's standard fields (`data_source`, `prompt`, `ability`,
   `reward_model`, `extra_info`); repeat rows to train on an environment more often.
 - `compute_score` runs the [code picked from each

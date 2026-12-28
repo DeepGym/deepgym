@@ -9,14 +9,14 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from deepgym.core import DeepGym
-from deepgym.sandboxes import PROVIDERS
+from deepgym.sandboxes import MODES
 
 
 def add_mode(parser: argparse.ArgumentParser, default: str = 'local') -> None:
     parser.add_argument(
         '--mode',
         default=default,
-        choices=['local', 'daytona', 'auto', *PROVIDERS],
+        choices=MODES,
         help='Where verifiers and solutions run: local is this machine, and auto is daytona if '
         'DAYTONA_API_KEY is set, else local (default: %(default)s)',
     )

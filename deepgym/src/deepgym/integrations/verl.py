@@ -35,14 +35,14 @@ import functools
 import logging
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any, Literal
+from typing import Any
 
 from deepgym.adversarial import defined_names, loaded_names, public_names
 from deepgym.core import DeepGym
 from deepgym.exceptions import NoVerdictError
 from deepgym.models import Environment, RunResult
 from deepgym.registry import load_environment
-from deepgym.sandboxes import Provider
+from deepgym.sandboxes import Mode
 
 logger = logging.getLogger(__name__)
 
@@ -96,8 +96,8 @@ def extract_code(response: str, env: Environment) -> str:
 
 
 @functools.cache
-def _client(mode: str) -> DeepGym:
-    return DeepGym(mode=mode)  # type: ignore[arg-type]
+def _client(mode: Mode | None) -> DeepGym:
+    return DeepGym(mode=mode)
 
 
 @functools.cache
@@ -181,7 +181,7 @@ def compute_score(
     solution_str: str,
     ground_truth: Any = None,
     extra_info: dict | None = None,
-    mode: Literal['auto', 'daytona', 'local'] | Provider = 'auto',
+    mode: Mode | None = 'auto',
     **kwargs: Any,
 ) -> dict[str, float]:
     """Score one verl response with the DeepGym environment its dataset row names.
@@ -213,6 +213,7 @@ def compute_score(
             invalid score; see ``RunResult.has_verdict``), so verl keeps the sample out of
             training (see :mod:`deepgym.integrations.verl_mask`).
         DeepGymError: If the named environment doesn't exist.
+        ValueError: If *mode* is a word that is no mode.
     """
     return _reward(
         _score_one(_client(mode), row_environment(data_source, extra_info), solution_str)

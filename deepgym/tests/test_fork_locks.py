@@ -211,6 +211,7 @@ assert works and goes_on, (works, goes_on)
         ('bwrap', 'a start', "_popen(['bwrap'])"),
         ('none', 'a start', '_start_watcher()'),
         ('bwrap', 'a start', '_loopback(1).__enter__()'),
+        ('user', 'a start', "_popen(['bwrap'])"),
         ('user', 'a start', '_sweep_solver_user()'),
         ('none', 'the first use of tempfile', '_scratch_dir()'),
         ('none', 'the first use of tempfile', '_output_file()'),
@@ -231,6 +232,8 @@ def test_a_worker_that_a_verifier_forks_during_it_can_start_solutions(
         'PATH': f'{tmp_path}:{os.environ["PATH"]}',
         'TMPDIR': str(tmp_path),
         'DEEPGYM_ISOLATION': json.dumps({'kind': kind, 'prefix': prefix}),
+        'DEEPGYM_NOTES': str(tmp_path),
+        'DEEPGYM_BEGAN': '100.0',
     }
     script = _FORKS_DURING_IT.format(holds=_HOLDS[holds], it=it)
     subprocess.run([sys.executable, '-c', script], env=os.environ | given, check=True, timeout=60)
@@ -272,3 +275,21 @@ assert [each.stdout for each in ran] == ['all of it\\n']
     command = [sys.executable, '-W', 'ignore', '-c', script, str(tmp_path / 'solution.py')]
     given = {'TMPDIR': str(tmp_path), 'DEEPGYM_ISOLATION': json.dumps({'kind': 'none'})}
     subprocess.run(command, env=os.environ | given, check=True, timeout=60)
+
+
+def test_a_forked_process_may_use_the_number_of_an_input_for_another_file(tmp_path: Path) -> None:
+    script = """
+import os, sys
+from deepgym import solution_runtime as runtime
+
+runtime._inputs.add(pipe := open(os.pipe()[1], 'wb'))
+if not os.fork():
+    os.dup2(os.open(sys.argv[1], os.O_CREAT | os.O_WRONLY), pipe.fileno())
+    if not os.fork():
+        os.write(pipe.fileno(), b'its own')
+        os._exit(0)
+os.wait()
+"""
+    own = tmp_path / 'own'
+    subprocess.run([sys.executable, '-W', 'ignore', '-c', script, str(own)], check=True, timeout=60)
+    assert own.read_text() == 'its own'

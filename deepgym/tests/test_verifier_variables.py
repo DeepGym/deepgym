@@ -87,7 +87,8 @@ def verify(solution_path):
 """
     started = json.loads(_judged(run, verifier, {'PASSWORD': 'CANARY'}).details or '')
 
-    assert started and all({'PATH', 'DEEPGYM_ISOLATION'}.issuperset(names) for names in started)
+    own = {'PATH', 'DEEPGYM_ISOLATION', 'DEEPGYM_PYTHON', 'DEEPGYM_NOTES', 'DEEPGYM_BEGAN'}
+    assert started and all(own.issuperset(names) for names in started)
 
 
 def test_what_ends_an_answer_in_a_sandbox_gets_none_of_them(

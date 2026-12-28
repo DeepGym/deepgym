@@ -132,6 +132,8 @@ _ADD_USER = 'useradd --system --no-create-home --shell /usr/sbin/nologin'
 _STAGING_DIR = '/opt/deepgym-staging'
 # Verifier scripts: readable by the verifier user only.
 _VERIFIER_DIR = '/opt/deepgym-verifier'
+# What deepgym_solution notes of the code that it has at work: the verifier user's alone.
+_NOTES_DIR = f'{_VERIFIER_DIR}/notes'
 # deepgym_solution for verifiers, readable by the solver user it starts code as.
 _RUNTIME_DIR = '/opt/deepgym-runtime'
 # The loopback-only network namespace, bind-mounted so it outlives any process.
@@ -720,6 +722,7 @@ class SandboxBackend:
                     '  chmod 440 "$rule"; visudo -cqf "$rule"\n'
                     '  mv -f "$rule" /etc/sudoers.d/deepgym\n'
                     f'  harden {_RUNTIME_DIR} 755\n'
+                    f'  harden {_NOTES_DIR} 700; chown {_VERIFIER_USER} {_NOTES_DIR}\n'
                     '  solver=1\n'
                     'fi\n'
                     f'mkdir -p {quoted}\n'
@@ -791,6 +794,7 @@ class SandboxBackend:
                     ),
                     'DEEPGYM_RUNTIME': runtime,
                     'DEEPGYM_PYTHON': self.python,
+                    'DEEPGYM_NOTES': _NOTES_DIR,
                 }
             # Every image variable, cleared at the provider so the first binary of each
             # root command (sh, setpriv, ...) never loads what the image's env names.

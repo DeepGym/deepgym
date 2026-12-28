@@ -139,6 +139,7 @@ def test_an_exported_task_goes_by_the_clock() -> None:
     files = verifier_folder(job, '/app/solution.py')
     given = files['tests/judge.sh']
     assert 'DEEPGYM_CASE_TIMEOUT=2' in given and 'DEEPGYM_STRETCH' not in given
+    assert 'DEEPGYM_NOTES=' in given  # by which the end of a solution spares the others
     assert f'timeout --signal=KILL {_ENV.timeout + 5} ' in files['tests/test.sh']
 
 

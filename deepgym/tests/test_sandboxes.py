@@ -1124,6 +1124,15 @@ def test_session_hardens_its_directories_against_symlinks_and_stale_modes() -> N
         assert f'harden {directory}' in setup
 
 
+def test_session_verifier_has_a_folder_of_its_own_for_notes() -> None:
+    """By them the end of one process of the agent's code spares the others at work."""
+    box = FakeSandbox(network_blocked=True, answers=[('useradd', _DAYTONA_USERS[1])])
+    notes = SandboxBackend(box)._runtime_env['DEEPGYM_NOTES']
+    setup = next(c for c in box.commands if 'useradd' in c)
+    assert f'harden {notes} 700; chown dgverifier {notes}\n' in setup
+    assert setup.index('harden /opt/deepgym-verifier 750') < setup.index(f'harden {notes} ')
+
+
 def test_session_solver_rule_is_checked_installed_whole_and_pinned() -> None:
     """The verifier's sudo drops fully to the solver (groups cleared, no-new-privs, empty
     bounding set), and the rule is checked by visudo and renamed into place, never written

@@ -607,6 +607,7 @@ def _leave_inputs() -> None:
     for pipe in _inputs:
         os.dup2(null, pipe.fileno(), inheritable=False)  # so that no other file gets its number
     os.close(null)
+    _inputs.clear()  # It may close them all, and fork again when another file has that number.
 
 
 if hasattr(os, 'register_at_fork'):
@@ -618,7 +619,7 @@ def _popen(argv: list[str], pass_fds: Sequence[int] = (), **options: Any) -> sub
     sandbox that it was given, by :func:`_filter` here or by :data:`_guard` in there."""
     program = _filter() if _isolation()['kind'] == 'bwrap' else b''
     if not program:
-        return _start(argv, pass_fds=pass_fds, **options)
+        return _start_noted(argv, pass_fds=pass_fds, **options)
     with _start_lock:
         # If the verifier has closed its stderr, say, the pipe must not get that number: the new
         # process has a file of its own there.
@@ -636,10 +637,15 @@ def _popen(argv: list[str], pass_fds: Sequence[int] = (), **options: Any) -> sub
             os.close(read_end)
 
 
-def _start(argv: list[str], **options: Any) -> subprocess.Popen:
-    """Start *argv* while no process can be forked."""
-    with _start_lock:
-        return subprocess.Popen(argv, **options)
+def _start_noted(argv: list[str], **options: Any) -> subprocess.Popen:
+    """Start *argv*, and note that it is at work for whoever ends another (:func:`_one_by_one`)."""
+    with _one_by_one() as notes:
+        proc = subprocess.Popen(argv, **options)
+        if notes:  # of that one, and of who has started it
+            note = '-'.join(f'{pid}-{_since(pid)}' for pid in (proc.pid, os.getpid()))
+            path = f'{"/".join(notes)}{note}'
+            _ask(lambda: os.close(os.open(path, os.O_CREAT, 0o600)))  # The disk may be full.
+    return proc
 
 
 def _launchers_env() -> dict[str, str]:
@@ -977,7 +983,7 @@ def _preflight() -> None:
     _check_room(workdir)
     for guard in dict.fromkeys((_own_process_1(), '')):
         empty = [_python(), '-I', '-S', '-c', f'{guard}pass']
-        probe = _start(
+        probe = _start_noted(
             _launch_argv(empty, workdir, as_process_1=bool(guard)),
             cwd=workdir,
             env=_launchers_env(),
@@ -1015,23 +1021,137 @@ def _check_room(path: str) -> None:
 
 def _kill_group(group: int, *, alone: bool = False) -> None:
     """Kill every process in process group *group*: an isolated solution and its children. With a
-    sandbox user, all others at work end too, unless it is to end *alone*."""
-    _sweep_solver_user(-group if alone else -1)
+    sandbox user, what it has left behind ends too, unless it is to end *alone*."""
+    _sweep_solver_user(group, alone=alone)
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(group, signal.SIGKILL)
 
 
-def _sweep_solver_user(whom: int = -1) -> None:
-    """With a sandbox user, kill every process it runs, not just one group: children that
-    call setsid() would otherwise outlive the call and could tamper with files the judge
-    reads next. A concurrent load_solution server restarts on its next call. *whom* is for
-    kill: with the negative of a group, only that ends."""
+def _sweep_solver_user(*ended: int, alone: bool = False) -> None:
+    """With a sandbox user, kill all that is left of the solutions whose processes were *ended*, not
+    just their groups: children that call setsid() would otherwise outlive the call and could tamper
+    with files the judge reads next.
+
+    That is every process of the user, all at one moment. But if other solutions are at work, it is
+    each one that neither is in their sessions nor was started from there. No process can join a
+    session, so none can hide there. If they are to end *alone*, it is only their groups.
+    """
     spec = _isolation()
-    if spec['kind'] == 'user':
-        kill = [*spec['prefix'], 'bash', '-c', f'kill -9 {whom}']
+    if spec['kind'] != 'user':
+        return
+    with _one_by_one() as notes:
+        others = _others_at_work(notes, ended)
+        whom = ' '.join(f'-{group}' for group in ended) if alone else '-1'
+        kill = ['bash', '-c', f'kill -9 {whom}']
+        if others and not alone:
+            kill = [_python(), '-I', '-S', '-c', _KILL_ALL_BUT, str(_KILL_S), *others]
         env = _launchers_env()  # The rest of the judge's variables are its alone.
-        with _start_lock:
-            subprocess.run(kill, env=env, capture_output=True, check=False)
+        subprocess.run([*spec['prefix'], *kill], env=env, capture_output=True, check=False)
+
+
+_KILL_S = 5
+"""Seconds that :data:`_KILL_ALL_BUT` takes at most, if processes fork faster than it kills them.
+What is left then ends with all others, once no other solution is at work."""
+_KILL_ALL_BUT = """
+import os, sys, time
+until, spared = time.monotonic() + float(sys.argv[1]), {*map(int, sys.argv[2:])}
+met = {os.getpid()}
+def at_work(pid):  # in one of these sessions, or started from there
+    try:
+        while pid > 1 and os.getsid(pid) not in spared:
+            with open(f'/proc/{pid}/stat', 'rb') as file:
+                pid = int(file.read().rpartition(b')')[2].split()[1])
+    except OSError:  # it has ended, or one that it comes from has, or may not be read
+        return False
+    return pid > 1
+def meet(pid):
+    try:
+        if pid in met:
+            return False
+        os.kill(pid, 0)
+        if at_work(pid):
+            return False
+        os.kill(pid, 9)
+    except PermissionError:  # another user's
+        return False
+    except ProcessLookupError:  # it has ended, and may have started one that is not in the list
+        pass
+    met.add(pid)
+    return True
+while any([meet(int(pid)) for pid in reversed(os.listdir('/proc')) if pid.isdigit()]):
+    if time.monotonic() > until:
+        break
+"""
+"""Kill each process of this user, but for those in the sessions given and what they have started,
+round by round, until a whole round meets no new one. If one forks on, each next one must be met
+before it forks too. So the newest comes first, and another user's costs no look into /proc."""
+
+
+@contextlib.contextmanager
+def _one_by_one() -> Iterator[tuple[str, str] | None]:
+    """With a sandbox user, hold back whoever starts or ends a solution meanwhile, in any thread or
+    process of the verifier. Yield the notes that name the process of each one at work. Without a
+    folder for them, whoever ends one ends all. In any other sandbox none has to know of the others.
+    """
+    notes = _notes('at-work') if _isolation()['kind'] == 'user' else None
+    with _start_lock, contextlib.ExitStack() as stack:
+        if notes and not _ours:
+            stack.callback(_ours.clear)
+            if _ask(lambda: _lock(notes[0], stack)):
+                _ours.append(notes)
+        yield _ours[0] if _ours else None
+
+
+_ours: list[tuple[str, str]] = []
+"""The notes, while :func:`_one_by_one` holds back others. A signal handler of the verifier may go
+off in there, and fork. Both may go in too, as they would wait for their own thread for good."""
+
+
+def _lock(folder: str, until: contextlib.ExitStack) -> bool:
+    """Wait for the lock on *folder*, and hold it *until* that ends."""
+    import fcntl  # Unix only, like the sandboxes
+
+    opened = os.open(folder, os.O_RDONLY)
+    until.callback(os.close, opened)
+    fcntl.flock(opened, fcntl.LOCK_EX)
+    # Closing is not enough: a process that another thread has just forked holds it too.
+    until.callback(fcntl.flock, opened, fcntl.LOCK_UN)
+    return True
+
+
+def _others_at_work(notes: tuple[str, str] | None, ended: Collection[int]) -> list[str]:
+    """The processes of the solutions at work, by *notes*, but for those *ended*. Forget these, and
+    each one that is gone, or whose process of the verifier is: nobody else can use it."""
+    others = []
+    folder, run = notes or ('', '')
+    for name in _ask(lambda: os.listdir(folder)) or ():
+        if not name.startswith(run):
+            continue
+        pid, since, starter, began = name.removeprefix(run).split('-')
+        at_work = _is_there(int(pid), since) and _runs(int(starter), began)
+        if int(pid) in ended or not at_work:
+            _ask(functools.partial(os.unlink, f'{folder}/{name}'))
+        else:
+            others.append(pid)
+    return others
+
+
+def _is_there(pid: int, since: str) -> bool:
+    """Whether the process *pid* that began at *since* still is. Its number has to do if /proc hides
+    that moment, as it may for a process of another user."""
+    is_there = _ask(lambda: os.getsid(pid)) is not None
+    return is_there and (not since or _since(pid) in ('', since))
+
+
+def _runs(pid: int, since: str) -> bool:
+    """Whether that process of the verifier still does. One that has ended is there as a zombie
+    until its parent has waited for it."""
+    return _is_there(pid, since) and _ask(lambda: _stat(str(pid))[0]) not in ('Z', 'X')
+
+
+def _since(pid: int) -> str:
+    """When process *pid* began, which tells it from a later one of that number."""
+    return _ask(lambda: _stat(str(pid))[19]) or ''
 
 
 def _kill(proc: subprocess.Popen, *, alone: bool = False) -> None:
@@ -1068,6 +1188,9 @@ def _start_watcher() -> None:
     global _watcher
     if _watcher is not None:
         return
+    # What _sweep_solver_user needs. The rest of the judge's variables are its alone.
+    needs = 'DEEPGYM_ISOLATION', 'DEEPGYM_PYTHON', 'DEEPGYM_NOTES', 'DEEPGYM_BEGAN'
+    env = _launchers_env() | {name: os.environ[name] for name in needs if name in os.environ}
     with _start_lock:  # Threads may have their first solutions at once.
         if _watcher is None:
             _watcher = subprocess.Popen(
@@ -1076,8 +1199,7 @@ def _start_watcher() -> None:
                 stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                # What _sweep_solver_user needs. The rest of the judge's variables are its alone.
-                env={**_launchers_env(), 'DEEPGYM_ISOLATION': json.dumps(_isolation())},
+                env=env,
                 start_new_session=True,
             )
             atexit.register(_stop_watcher)
@@ -1526,17 +1648,19 @@ def _may_yet_start(end: float) -> bool:
     return time.monotonic() < end and (not _is_over() if _consulted else _left_to_start() > 0)
 
 
-def _notes() -> tuple[str, str] | None:
-    """The folder with the notes of this run, which no solution can reach, and how they are named.
-    There is one for each process of the verifier of which a solution has reported in."""
+def _notes(kind: str = 'reported') -> tuple[str, str] | None:
+    """The folder with the notes of this run, which no solution can reach, and how those of a *kind*
+    begin. A process number follows. This *kind* has one for each process of the verifier of which a
+    solution has reported in. None if there is no such folder."""
     folder, began = os.environ.get('DEEPGYM_NOTES'), os.environ.get('DEEPGYM_BEGAN')
-    return (folder, f'.reported-{began}-') if folder and began else None
+    return (folder, f'.{kind}-{began}-') if began and folder else None
 
 
 def _note_report() -> None:
     if notes := _notes():
-        with contextlib.suppress(FileExistsError):
-            os.close(os.open(f'{"/".join(notes)}{os.getpid()}', os.O_CREAT | os.O_EXCL, 0o600))
+        note = f'{"/".join(notes)}{os.getpid()}'
+        # It may be there already, or the disk may be full.
+        _ask(lambda: os.close(os.open(note, os.O_CREAT | os.O_EXCL, 0o600)))
 
 
 def _reported_elsewhere() -> float | None:
@@ -1544,11 +1668,10 @@ def _reported_elsewhere() -> float | None:
     if not (notes := _notes()):
         return None
     folder, run = notes
-    others = (name for name in os.listdir(folder) if name.startswith(run))
-    moments = (
-        os.stat(f'{folder}/{name}').st_mtime for name in others if name != f'{run}{os.getpid()}'
-    )
-    return min(moments, default=None)
+    names = _ask(lambda: os.listdir(folder)) or ()  # The verifier may tidy up there meanwhile.
+    others = [name for name in names if name.startswith(run) and name != f'{run}{os.getpid()}']
+    moments = [_ask(functools.partial(os.stat, f'{folder}/{name}')) for name in others]
+    return min((moment.st_mtime for moment in moments if moment), default=None)
 
 
 def _judge_waited() -> float:
@@ -1604,12 +1727,18 @@ def _ask(system: Callable[[], _Told]) -> _Told | None:
     except ImportError:  # a Python without ctypes, say
         return None
     except Exception as exc:
-        where = exc.__traceback__
-        while where.tb_next:
-            where = where.tb_next
-        if where.tb_frame.f_globals is not globals():
+        if _raised_by(exc) is not globals():
             raise  # by a verifier's own alarm
         return None
+
+
+def _raised_by(exc: Exception) -> dict[str, Any]:
+    """The names of the module that has raised *exc*. Whoever catches it may not keep the traceback:
+    that holds all who have called it, and so the module that one of them has started."""
+    where = exc.__traceback__
+    while where.tb_next:
+        where = where.tb_next
+    return where.tb_frame.f_globals
 
 
 def _linux_usage(roots: Iterable[int], beside: Iterable[int]) -> _Usage:
@@ -3026,7 +3155,7 @@ class _Runner:
         if self._is_own():
             with contextlib.suppress(Exception):
                 self._proc.stdin.close()
-            self._dead(alone=True)
+            self._dead(alone=True)  # A daemon of another module looks like one that it has left.
 
 
 _modules: weakref.WeakSet[_Runner] = weakref.WeakSet()
@@ -3350,7 +3479,7 @@ def _watch() -> None:
                 seen = seen or bool(groups)
             groups = {group for group in groups if _group_exists(group)}
     if seen:  # a child that left its group (setsid) is still the sandbox user's
-        _sweep_solver_user()
+        _sweep_solver_user(*groups)
     for group in groups:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(group, signal.SIGKILL)

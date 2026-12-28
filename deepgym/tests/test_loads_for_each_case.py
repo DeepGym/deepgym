@@ -96,6 +96,21 @@ def test_those_in_a_cycle_do_not_pile_up(answer: str, started: list[subprocess.P
     assert most <= 5
 
 
+def test_a_system_that_tells_the_clock_nothing_keeps_no_module(
+    answer: str, started: list[subprocess.Popen], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What is raised holds all who called, and a cycle with it would stay for a while."""
+    nothing = functools.partial(runtime._ask, lambda read=runtime._read: read('/nowhere'))
+    monkeypatch.setattr(runtime, '_usage', lambda *_: nothing())
+    gc.disable()
+    try:
+        for _ in range(3):
+            runtime.load_solution(answer)
+    finally:
+        gc.enable()
+    assert _at_work(started) == 1
+
+
 def test_a_verifier_that_keeps_many_pays_for_few_looks(
     answer: str, started: list[subprocess.Popen], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -177,11 +192,13 @@ def test_in_a_container_none_of_the_others_ends_with_it(
 ) -> None:
     """There all of them have one user, so only its own group is named to kill."""
     ended = []
-    monkeypatch.setattr(runtime, '_sweep_solver_user', lambda whom=-1: ended.append(whom))
+    monkeypatch.setattr(
+        runtime, '_sweep_solver_user', lambda *whom, alone=False: ended.append((*whom, alone))
+    )
     for _ in range(3):
         runtime.load_solution(answer)
     runtime._end_modules()
-    assert ended == [-proc.pid for proc in started]
+    assert ended == [(proc.pid, True) for proc in started]
 
 
 def test_as_the_answers_user_only_that_group_ends(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -189,7 +206,7 @@ def test_as_the_answers_user_only_that_group_ends(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps(isolation))
     ran = []
     monkeypatch.setattr(subprocess, 'run', lambda command, **_: ran.append(command))
-    runtime._sweep_solver_user(-4321)
+    runtime._sweep_solver_user(4321, alone=True)
     assert ran == [['as-that-user', 'bash', '-c', 'kill -9 -4321']]
 
 

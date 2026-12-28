@@ -65,7 +65,8 @@ class Running:
         now = time.monotonic()
         runs = [f'{what} ({timedelta(seconds=int(now - began))})' for what, began in self._runs]
         line = f'Running {", ".join(runs)}' if runs else ''
-        room = shutil.get_terminal_size().columns - 1
+        # Python 3.10 says 0 for a terminal without a size, as some that a program opens.
+        room = (shutil.get_terminal_size().columns or 80) - 1
         if _columns(line) > room:  # It would go on below, where the next one does not cover it.
             while line and _columns(line) > room - 3:
                 line = line[:-1]

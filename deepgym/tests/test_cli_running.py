@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import re
 import time
 from collections.abc import Callable
@@ -84,6 +85,14 @@ def test_a_line_that_is_too_long_for_the_terminal_is_cut(
 
     with Running(terminal)('a_rather_long_name/off_by_one.py'):
         assert terminal.row() == row
+
+
+def test_a_terminal_without_a_size_has_the_whole_line(
+    terminal: _Terminal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr('shutil.get_terminal_size', lambda: os.terminal_size((0, 0)))
+    with Running(terminal)('mine/two.py'):
+        assert terminal.row() == 'Running mine/two.py (0:00:00)'
 
 
 def test_a_wide_letter_takes_two_columns(terminal: _Terminal) -> None:

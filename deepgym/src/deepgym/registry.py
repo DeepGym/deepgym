@@ -832,8 +832,8 @@ def _load_env_from_dir(
     if not verifier_path.exists():
         raise ValueError(f'verifier.py not found in {env_dir}')
     for path in (verifier_path, *(env_dir / name for name in REFERENCE_FILES)):
-        if path.is_file():
-            read_text(path)  # refused here if it is not text, and not in the middle of a run
+        if path.exists():
+            read_text(path)  # refused here if it is no text, and not in the middle of a run
 
     # Merge metadata from file if no registry metadata provided.
     if metadata is None and metadata_path.exists():

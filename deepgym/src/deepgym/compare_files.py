@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
@@ -102,7 +102,8 @@ def _from_screen(path: Path, lines: Sequence[str]) -> Side:
 def gym_here(key: str) -> Environment | MultiTurnEnvironment | None:
     """The gym that an attempt's *key* names, if it lies here and can be read: a screen gives its
     folder or its name in the registry, a trace its name and variant. What a Python file defines is
-    not looked up, as that would run the file."""
+    not looked up, as that would run the file, nor what lies below a folder that is no gym itself:
+    the report can be from another machine."""
     from deepgym.registry import load_environment
     from deepgym.screen_tasks import resolve_screen_tasks
 
@@ -110,8 +111,10 @@ def gym_here(key: str) -> Environment | MultiTurnEnvironment | None:
         if key.startswith('['):
             name, variant, *_ = json.loads(key)
             gym = load_environment(name, variant) if name else None
+        elif _from_python(key) or ((folder := Path(key)).is_dir() and not _is_gym(folder)):
+            gym = None
         else:
-            gym = None if '.py:' in key else resolve_screen_tasks([key])[key]
+            gym = resolve_screen_tasks([key])[key]
         if gym:
             environment_sha256(gym)  # Reads the files that loading does not.
         return gym
@@ -119,26 +122,44 @@ def gym_here(key: str) -> Environment | MultiTurnEnvironment | None:
         return None
 
 
+def _from_python(key: str) -> bool:
+    """Whether an attempt's *key* names what a Python file defines, as ``FILE.py:NAME``."""
+    return '.py:' in key
+
+
+def _is_gym(folder: Path) -> bool:
+    return any((folder / name).is_file() for name in ('task.md', 'task.toml'))
+
+
 def with_any_difficulty(
     a: Sequence[Attempt], b: Sequence[Attempt]
-) -> tuple[list[Attempt], list[Attempt], list[str]]:
+) -> tuple[list[Attempt], list[Attempt], list[str], list[str]]:
     """*a* and *b*, but the attempts at one gym have one hash, whatever word for its difficulty it
     had, and the names of the gyms that had more than one. Somebody can write in what a screen
     measured before the next one runs, and that changes nothing of a run. That nothing else was
-    changed, the gym itself tells, if it lies here (:func:`gym_here`)."""
+    changed, the gym itself tells, if it lies here (:func:`gym_here`) as it was in one of the runs.
+    The names of those that do not come last: whether more than the word was changed is unknown."""
     found_a, found_b = ({(each.key, each.fingerprint) for each in side} for side in (a, b))
+    hashes_of: defaultdict[str, set[str | None]] = defaultdict(set)
+    for key, was in found_a | found_b:
+        hashes_of[key].add(was)
+    several = {key for key, hashes in hashes_of.items() if len(hashes) > 1}
     same: dict[str | None, str] = {}
-    for key in {key for key, _ in found_a ^ found_b}:
+    asked: list[str] = []
+    for key in sorted(several | {key for key, _ in found_a ^ found_b}):
         gym = gym_here(key)
-        if gym is None or hasattr(gym, 'harbor_task'):  # Its word is in no hash.
+        if hasattr(gym, 'harbor_task'):  # Its word is in no hash.
             continue
-        ways = [gym]
+        asked.append(key)
+        ways = [gym] if gym else []
         if isinstance(gym, MultiTurnEnvironment):  # A screen lifts the step limit.
             ways.append(gym.model_copy(update={'max_steps': None}))
         for way in ways:
             words = [way.model_copy(update={'difficulty': word}) for word in DIFFICULTIES]
             hashes = [environment_sha256(each) for each in words]
             same |= dict.fromkeys(hashes, hashes[0])
+    # Only now, as a copy of it that is still here tells the same.
+    unknown = [key for key in asked if not hashes_of[key] & same.keys() and not _from_python(key)]
     one, other = (
         [
             each.model_copy(update={'fingerprint': same.get(each.fingerprint, each.fingerprint)})
@@ -147,8 +168,9 @@ def with_any_difficulty(
         for side in (a, b)
     )
     had = {(same[was], was) for _, was in found_a | found_b if was in same}
-    several = {one for one, count in Counter(one for one, _ in had).items() if count > 1}
-    return one, other, sorted({key for key, was in found_a if same.get(was) in several})
+    reworded = {one for one, count in Counter(one for one, _ in had).items() if count > 1}
+    words = sorted({key for key, was in found_a if same.get(was) in reworded})
+    return one, other, words, unknown
 
 
 def with_names_of(a: Sequence[Attempt], b: Sequence[Attempt]) -> list[Attempt]:

@@ -131,7 +131,7 @@ The table says what a 2 stands for with each command. Many of them share these c
 - The sandbox that `--mode` names can't be used: Docker is not running, say, or a key is missing or
   refused.
 - The command was called wrongly: with a name or a file that is not there, a misspelled option, or
-  an output that exists already.
+  an output that exists already or can't be written.
 
 If several things are wrong, as in a set of gyms, 1 wins over 2.
 

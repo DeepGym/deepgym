@@ -93,7 +93,7 @@ def test_a_killed_export_is_in_no_task_listing(
     assert staging.name.startswith('.') and (staging / 'two_sum' / 'task.toml').is_file()
 
     assert task_dirs(out) == []
-    with pytest.raises(ValueError, match='No screen tasks'):
+    with pytest.raises(ValueError, match='is no gym'):
         resolve_screen_tasks([str(out)])
 
     whole = [str(export_environment(load_environment('two_sum'), out).resolve())]

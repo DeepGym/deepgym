@@ -191,7 +191,11 @@ def lint_env(env_dir: Path) -> list[str]:
         return []
     metadata, _ = _metadata_check(env_dir)
     support = {}
-    for _, rel in support_file_paths(env_dir, metadata.support_files if metadata else []):
+    try:
+        listed = support_file_paths(env_dir, metadata.support_files if metadata else [])
+    except (OSError, ValueError):  # a name that no file can have: the load check says so
+        listed = []
+    for _, rel in listed:
         try:
             support[rel] = (env_dir / rel).read_text(encoding='utf-8')
         except (OSError, UnicodeDecodeError):  # missing or not text: the files check says so

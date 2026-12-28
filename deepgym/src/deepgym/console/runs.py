@@ -166,7 +166,7 @@ def compare_groups(runs: RunStoreDep, a: str, b: str) -> CompareReport:
             running, 422 for a missing, unknown or repeated query parameter.
     """
     sides = [_finished_group(runs, group_id) for group_id in (a, b)]
-    one, other, _ = with_any_difficulty(*sides)
+    one, other, *_ = with_any_difficulty(*sides)
     return compare(one, other)
 
 

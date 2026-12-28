@@ -73,6 +73,9 @@ def test_harbor_import_and_fingerprint_cover_grader(tmp_path: Path) -> None:
 
 
 def test_invalid_folder_and_empty_population_fail(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match='is no gym: .* It is empty'):
+        resolve_screen_tasks([str(tmp_path)])
+    (tmp_path / 'metadata.json').write_text('{}')
     with pytest.raises(ValueError, match='No screen tasks'):
         resolve_screen_tasks([str(tmp_path)])
     (tmp_path / 'task.md').write_text('Missing grader.')

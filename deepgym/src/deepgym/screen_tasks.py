@@ -147,6 +147,7 @@ def resolve_screen_tasks(
             for folder in _folder_tasks(path.resolve()):
                 add_folder(folder, str(folder.resolve()))
             if len(tasks) == before:
+                registry.refuse_no_gym(path)
                 raise ValueError(f'No screen tasks in {path}')
             continue
         members = registry.set_entries(target)

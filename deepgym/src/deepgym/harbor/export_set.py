@@ -89,7 +89,8 @@ def export_set(
         out_dir: Parent folder of the task folders; created if missing.
 
     Returns:
-        The tasks exported, and why each target that did not export failed, by target.
+        The tasks exported, and why each target that did not export failed, by target: an
+        OSError if its task could not be written.
 
     Raises:
         ValueError: If *out_dir* has a manifest.json that is not one this function writes;
@@ -142,11 +143,14 @@ def _listed(manifest: Path) -> list[ExportedTask]:
 
 def _export(target: str | Path, out_dir: Path) -> ExportedTask:
     """Export *target* into *out_dir* and describe the task folder it became."""
-    if isinstance(target, Path):
-        name, env, env_dir = target.name, load_environment_dir(target), target
-    else:
-        name, env, env_dir = target, load_environment(target), environment_dir(target)
-    fingerprint, qa = environment_sha256(env), _qa(env_dir)
+    try:
+        if isinstance(target, Path):
+            name, env, env_dir = target.name, load_environment_dir(target), target
+        else:
+            name, env, env_dir = target, load_environment(target), environment_dir(target)
+        fingerprint, qa = environment_sha256(env), _qa(env_dir)
+    except OSError as exc:  # A file of its own. One that comes later is of the place to write to.
+        raise ValueError(str(exc)) from exc
     return ExportedTask(
         folder=export_environment(env, out_dir).name,
         environment=name,

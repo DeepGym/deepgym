@@ -308,7 +308,8 @@ def _build_parser() -> argparse.ArgumentParser:
         description='Write each environment as a Harbor task folder in --out and list it in '
         "the folder's manifest.json. A registered set, such as oss_python_fixes or a "
         'deepgym register --as name, stands for every environment in it. Exits 1 when one cannot '
-        'be exported, and 2 when a name is wrong or a task folder is there already.',
+        'be exported, and 2 when a name is wrong, or a task folder is there already or cannot be '
+        'written.',
     )
     harbor_export_p.add_argument(
         'envs',
@@ -1116,7 +1117,7 @@ def _cmd_check(args: argparse.Namespace) -> None:
     elif not any((path / name).exists() for name in ('task.md', 'task.toml')):
         if set_entries(args.path):
             _env_target(args.path)  # no gym, but the name of a set: an error, as in qa and run
-        refuse_no_gym(path)
+    refuse_no_gym(path)
     if args.mode == 'e2b' and (path / 'task.toml').is_file():
         from deepgym.harbor import check_cli
 
@@ -1215,7 +1216,7 @@ def _harbor_import(args: argparse.Namespace) -> None:
 
 def _harbor_export(args: argparse.Namespace) -> None:
     """Print each new task folder, then why any environment did not export. Exit 1 if one of these
-    is at fault, and 2 if only its name was wrong or its task folder is there already."""
+    is at fault, and 2 if only its name was wrong or its task could not be written."""
     from deepgym.console.db import DEFAULT_DB_PATH
     from deepgym.console.taskset_store import taskset_environments
     from deepgym.harbor.export import git_note
@@ -1238,7 +1239,7 @@ def _harbor_export(args: argparse.Namespace) -> None:
     for target, error in failed.items():
         print(f'Not exported: {target}: {error}', file=sys.stderr)
     if failed:
-        call = (UnknownEnvironmentError, FileExistsError)
+        call = (UnknownEnvironmentError, OSError)
         sys.exit(2 if all(isinstance(error, call) for error in failed.values()) else 1)
 
 

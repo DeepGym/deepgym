@@ -45,6 +45,10 @@ CALLS = {
         'qa gym notes': NO_GYM,
         'qa gone --reruns 0': "Environment 'gone/one' not found",
         'check gone': "Environment 'gone/one' not found",
+        'check emptied': 'nor the task.toml of a Harbor task. It is empty',
+        'check bare/emptied': 'nor the task.toml of a Harbor task. It is empty',
+        'check bare': '?     bare/emptied',
+        'qa bare --reruns 0': 'bare/emptied',
         'run nosuch --solution right.py': "'nosuch' not found",
         'run notes --solution right.py': NO_GYM,
         'run gym --solution nosuch.py': 'there is no file nosuch.py',
@@ -53,7 +57,7 @@ CALLS = {
         'register --remove nosuch': 'nosuch',
         'settle nosuch a.diff --as wrong --by me --why so': NEITHER,
         'screen nosuch --model m --mode docker': "'nosuch' not found",
-        'screen notes --model m --mode docker': 'No screen tasks in notes',
+        'screen notes --model m --mode docker': f'/here/notes {NO_GYM}a.txt, b/, .a\n',
         'screen --suite nosuch --model m --mode docker': "No environments match suite 'nosuch'",
         'compare nosuch nosuch': 'nosuch',
         'eval --suite nosuch --solutions-dir answers --mode local': "match suite 'nosuch'",
@@ -92,6 +96,9 @@ CALLS = {
         'qa gym --reruns 1 --approve --by me': 'approvals are never overwritten',
         'freeze frozen': 'is there already',
         'harbor export gym --out exported': 'gym already exists; remove it to export again',
+        # A folder that takes no file.
+        'harbor export gym --out locked_out': 'Not exported: gym: [Errno 13] Permission denied',
+        'harbor export gym --out locked_out/new': 'Not exported: gym: [Errno 13] Permission denied',
     },
     1: {
         # A gym that cannot be read is bad, also where that is no check but an error.
@@ -104,11 +111,15 @@ CALLS = {
         'qa no_json --reruns 0': 'metadata.json is not valid JSON',
         'qa no_answer --reruns 0': 'no_answer/reference_solution.py is not UTF-8 text',
         'qa no_folder --reruns 0': 'metadata.json',
+        'qa folder_code --reruns 0': 'Is a directory',
+        'check long_name': 'FAIL',
         'qa unfinished gone --reruns 0': "Environment 'gone/one' not found",
         'qa no_json --answers answers': 'metadata.json is not valid JSON',
         'qa linked --approve --by me': 'approval needs a self-contained folder without symlinks',
         'harbor import mixed': 'FAIL  bad',
         'harbor export unfinished gym nosuch --out exported': 'Not exported: unfinished: ',
+        'harbor export locked_files --out out': 'Not exported: locked_files: ',
+        'harbor export locked_approval --out out': 'Not exported: locked_approval: ',
         'dataset verify changed': 'validation errors for DatasetManifest',
         'freeze frozen --check': 'a.txt',
     },
@@ -130,6 +141,7 @@ def place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry_cache: Path)
     monkeypatch.chdir(here)
     gym = scaffold('gym', 'function', here)
     broken = 'no_json no_text no_answer no_folder locked locked_files unfinished linked'
+    broken += ' folder_code long_name emptied locked_approval'
     for name in (*broken.split(), 'gyms/one', 'built/envs/one'):
         shutil.copytree(gym, here / name)
     (here / 'no_json/metadata.json').write_text('{')
@@ -137,7 +149,12 @@ def place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry_cache: Path)
     (here / 'no_answer/reference_solution.py').write_bytes(b'\xff')
     (here / 'no_folder/metadata.json').unlink()
     (here / 'no_folder/metadata.json').mkdir()
+    (here / 'folder_code/verifier.py').unlink()
+    (here / 'folder_code/verifier.py').mkdir()
+    named = json.loads((gym / 'metadata.json').read_text()) | {'support_files': ['x' * 5000]}
+    (here / 'long_name/metadata.json').write_text(json.dumps(named))
     (here / 'locked/metadata.json').chmod(0)
+    (here / 'locked_approval/approval.json').touch(mode=0)
     for name in ('task.md', 'verifier.py'):
         (here / 'locked_files' / name).chmod(0)
     (here / 'unfinished/verifier.py').unlink()
@@ -146,6 +163,10 @@ def place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry_cache: Path)
     register_benchmark('gone', [here / 'gyms/one', gym], {'type': 'coding'})
     for name in ('one', 'gym'):
         (registry_cache / 'gone' / name).unlink()
+    register_benchmark('bare', [here / 'gyms/one', here / 'emptied'], {'type': 'coding'})
+    shutil.rmtree(here / 'emptied')
+    (here / 'emptied').mkdir()
+    (here / 'locked_out').mkdir(mode=0o555)
     for name in ('notes/b', 'answers', 'frozen', 'exported/gym', 'changed'):
         (here / name).mkdir(parents=True)
     (here / 'right.py').write_text('x = 1\n')

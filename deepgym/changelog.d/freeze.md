@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- An approval holds after a clone if a file of the environment has a letter such as `ü` in its name. Git on a Mac can write such a name in another way than the folder did, and `deepgym check` then named the file as added and as removed.
+- An approval holds after a clone if a file of the environment has a letter such as `ü` in its name. Git on a Mac can write such a name in another way than the folder did, and `deepgym check` then named the file as added or removed.

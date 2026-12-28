@@ -6,11 +6,19 @@ import hashlib
 import json
 import shutil
 import subprocess
+import unicodedata
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from deepgym.factory.approval import APPROVAL_FILE, approval_check, approve, content_hashes
+from deepgym.factory.approval import (
+    APPROVAL_FILE,
+    _each_once,
+    approval_check,
+    approve,
+    content_hashes,
+)
 from deepgym.factory.scaffold import scaffold
 from tests.test_factory import _passing_report
 
@@ -88,3 +96,52 @@ def test_a_record_is_written_as_deepgym_0_8_22_wrote_it(approved: Path) -> None:
 
     assert (hashes['run.sh'], hashes['task.md']) == (f'{script} 755', f'{task} 644')
     assert hashes['controls'] == 'directory 700'
+
+
+def _saved_and_typed(name: str) -> list[str]:
+    """*name* as apps on a Mac save it, with `ü` as two characters, and as a keyboard types it."""
+    return [unicodedata.normalize(form, name) for form in ('NFD', 'NFC')]
+
+
+def _gym(folder: Path, names: Sequence[str], listed: str) -> Path:
+    """A gym with a file of each of *names*, which are one file on a Mac. Its metadata.json lists
+    *listed* for the verifier."""
+    gym = scaffold('gym', 'function', folder)
+    metadata = json.loads((gym / 'metadata.json').read_text(encoding='utf-8'))
+    metadata['support_files'].append(listed)
+    (gym / 'metadata.json').write_text(json.dumps(metadata), encoding='utf-8')
+    for name in names:
+        (gym / name).parent.mkdir(exist_ok=True)
+        (gym / name).write_text('x', encoding='utf-8')
+    return gym
+
+
+@pytest.mark.parametrize(
+    ('name', 'listed'), [('data/größe.txt', 'data/größe.txt'), ('Prüfung/a.txt', 'Prüfung')]
+)
+def test_a_support_file_that_has_two_names_on_a_mac_is_one_file(
+    tmp_path: Path, name: str, listed: str
+) -> None:
+    """An approval has it as it was saved and as metadata.json lists it. A clone has the second."""
+    saved, typed = _saved_and_typed(name)
+    gym = _gym(tmp_path / 'here', [saved, typed], listed)
+    clone = _gym(tmp_path / 'clone', [typed], listed)
+    hashes = content_hashes(gym)
+    approve(gym, _passing_report(), 'Jane', hashes, [])
+    shutil.copy(gym / APPROVAL_FILE, clone)
+
+    assert hashes[saved] == hashes[typed]
+    assert [approval_check(folder).status for folder in (gym, clone)] == ['pass', 'pass']
+    (clone / typed).write_text('y', encoding='utf-8')
+    assert f'(changed: {saved})' in approval_check(clone).details
+    (clone / typed).unlink()
+    assert f'(removed: {saved})' in approval_check(clone).details
+
+
+def test_two_files_whose_names_look_the_same_stay_two() -> None:
+    """Linux can hold them. Only a support file has a second name, and only for the same content."""
+    saved, typed = _saved_and_typed('data/größe.txt')
+    same, other = {saved: 'a', typed: 'a'}, {saved: 'a', typed: 'b'}
+    for hashes, listed in ((same, []), (same, ['data']), (other, [typed])):
+        assert _each_once(hashes, listed) == hashes
+    assert _each_once(same, [typed]) == {saved: 'a'}

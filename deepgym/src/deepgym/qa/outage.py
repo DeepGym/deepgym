@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, TypeVar
 from deepgym.exceptions import ProviderUnavailableError, SandboxError
 from deepgym.judge import judges_at_once, local_isolation
 from deepgym.models import Action, Environment, MultiTurnEnvironment, Observation, RunResult
-from deepgym.qa.evidence import first_line, lost_run, verifier_broke
+from deepgym.qa.evidence import SANDBOX_ERRORS, first_line, lost_run, verifier_broke
 from deepgym.qa.report import Outage, QACheck, QAReport
 from deepgym.sandbox import error_result
 
@@ -21,9 +21,6 @@ if TYPE_CHECKING:
     from deepgym.harbor import HarborEnvironment
     from deepgym.harbor.agent import AgentRun
     from deepgym.models import Trajectory
-
-_LOST = frozenset({'sandbox_error', 'unknown_error'})
-"""The ``error_type`` of a run whose sandbox failed, or the provider's client."""
 
 _PAUSE_S = 5.0
 """How long the provider has to fail before it counts as down: the network may be gone for a moment
@@ -231,4 +228,4 @@ def _no_local_sandbox() -> str:
 def _was_lost(run: RunResult) -> bool:
     """Whether *run* may have been lost on its way, so that another may be judged. A sandbox that
     died was not: the provider knows that it stopped, and what ran in it may be why."""
-    return run.error_type in _LOST and not run._sandbox_died
+    return run.error_type in SANDBOX_ERRORS and not run._sandbox_died

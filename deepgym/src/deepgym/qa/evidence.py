@@ -112,6 +112,19 @@ def provider_cause(result: RunResult) -> str | None:
     return f'It ended with {result.error_type}, which a sandbox provider can cause too'
 
 
+SANDBOX_ERRORS = frozenset({'sandbox_error', 'unknown_error'})
+"""The ``error_type`` of a run whose sandbox failed, or the provider's client."""
+
+
+def sandbox_failed(result: RunResult) -> bool:
+    """Whether *result*, as :func:`as_evidence` gives it, has no verdict because its sandbox failed
+    or may have. Then it says nothing of the answer, nor of the verifier."""
+    if result.has_verdict:
+        return False
+    failed = result.error_type in {*SANDBOX_ERRORS, 'sandbox_full'}
+    return failed or provider_cause(result) is not None
+
+
 def machine_cause(result: RunResult) -> str | None:
     """Why *result*'s verifier did not come to an end of its own once it had read the answer,
     if it did not: the time limit or a signal ended it."""

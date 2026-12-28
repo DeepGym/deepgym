@@ -27,6 +27,7 @@ from deepgym.qa.answer_inputs import compare
 from deepgym.qa.answers import failure, to_settle
 from deepgym.qa.checks import solved
 from deepgym.qa.control_files import Control, read_controls
+from deepgym.qa.evidence import sandbox_failed
 from deepgym.qa.marks import UNSTEADY, Known, Marks, change, cost, known_answers, mark, marks
 from deepgym.qa.outage import QAClient
 from deepgym.qa.reach import wrong_place
@@ -35,6 +36,7 @@ from deepgym.qa.settled import word_on
 from deepgym.registry import load_environment_dir
 
 _LEFT_OUT = 'You do not get this answer, so what the verifier said of it is left out.'
+_UNKNOWN = 'the sandbox failed on these answers, so nobody knows yet what the repair does to them'
 
 
 @dataclass(frozen=True)
@@ -83,8 +85,15 @@ def look(gym: Path, folders: Sequence[Path], dg: DeepGym) -> Before:
         )
     controls = read_controls(gym)[0]
     runs = checks[CONTROLS_CHECK].graded if CONTROLS_CHECK in checks else {}
-    found = [c for c in controls if c.label in runs and _is_hole(c, runs[c.label], env.task)]
+    settled = [c for c in controls if c.label in runs and _is_settled(c, env.task)]
+    found = [c for c in settled if _is_hole(c, runs[c.label])]
     if not found:
+        if lost := [c.label for c in settled if sandbox_failed(runs[c.label])]:
+            why = [f'{written_out(name)} ({failure(runs[name])})' for name in lost]
+            raise NotReadyError(
+                f'The sandbox failed on {", ".join(why)}, so nobody knows whether {gym.name} has '
+                'something to repair. Run the command again'
+            )
         raise NotReadyError(
             f'{gym.name} has nothing to repair: no answer that a person has settled gets other '
             'marks than they said'
@@ -107,11 +116,15 @@ def look(gym: Path, folders: Sequence[Path], dg: DeepGym) -> Before:
     )
 
 
-def _is_hole(control: Control, run: RunResult, task: str) -> bool:
-    """Whether a person has settled the *control* and *run* says otherwise."""
+def _is_settled(control: Control, task: str) -> bool:
+    """Whether a person has settled the *control*, for the *task* as it is."""
     word = word_on(control.answer, task, [control])
-    settled = word is not None and not word.outdated
-    return settled and run.has_verdict and solved(run) != (control.kind == 'must_pass')
+    return word is not None and not word.outdated
+
+
+def _is_hole(control: Control, run: RunResult) -> bool:
+    """Whether *run* says otherwise than the person who has settled the *control*."""
+    return run.has_verdict and solved(run) != (control.kind == 'must_pass')
 
 
 class _Silent(QAClient):
@@ -216,11 +229,14 @@ def _repair_check(before: Before, made: Path, report: QAReport, besides: Sequenc
     harm += cost(did, labels)
     more = f'. New cases: {did.more}' if did.more else ''
     kept = f'. Right answers that still have full marks: {did.kept}' if did.kept else ''
-    details = '; '.join(harm) or f'holes closed: {len(holes)}{more}{kept}'
+    lost = [n for check in report.checks for n, run in check.graded.items() if sandbox_failed(run)]
+    unknown = [f'{_UNKNOWN}: {", ".join(map(written_out, lost))}'] if lost else []
+    details = '; '.join([*harm, *unknown]) or f'holes closed: {len(holes)}{more}{kept}'
     if did.unsteady:
         details += f'. {UNSTEADY}'
     details += _other_words(before.gym, made) + _left_as_it_was(besides)
-    return QACheck(name=REPAIR_CHECK, status='fail' if harm else 'pass', details=details)
+    status = 'fail' if harm else 'inconclusive' if lost else 'pass'
+    return QACheck(name=REPAIR_CHECK, status=status, details=details)
 
 
 def _other_words(gym: Path, made: Path) -> str:
@@ -241,10 +257,13 @@ def _left_as_it_was(besides: Sequence[str]) -> str:
 
 
 def _still_open(control: Control, run: RunResult | None) -> str:
-    """Name the *control*, and why its hole is open after *run*. Nothing if it is closed."""
+    """Name the *control*, and why its hole is open after *run*. Nothing if it is closed, or if
+    nobody knows, as the sandbox failed."""
     right = control.kind == 'must_pass'
     if run is None:
         return f'{control.label} (it was not graded)'
+    if sandbox_failed(run):
+        return ''
     got = mark(run, right=right)
     if got == ('full' if right else 'less'):
         return ''

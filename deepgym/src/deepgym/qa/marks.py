@@ -23,6 +23,7 @@ from deepgym.qa.answer_files import Answer
 from deepgym.qa.answers import shows_nothing
 from deepgym.qa.checks import solved
 from deepgym.qa.control_files import Control
+from deepgym.qa.evidence import sandbox_failed
 from deepgym.qa.report import ANSWERS_CHECK, CONTROLS_CHECK, QAReport
 
 Mark = Literal['none', 'less', 'full']
@@ -137,7 +138,8 @@ def mark(run: RunResult, *, right: bool) -> Mark:
 
 
 def marks(report: QAReport, files: Mapping[str, str], known: Sequence[Known]) -> Marks:
-    """What *report* gave the *known* answers, in an environment with those *files*."""
+    """What *report* gave the *known* answers, in an environment with those *files*. One whose
+    sandbox failed is left out, as if QA had not come to it."""
     graded = {check.name: check.graded for check in report.checks}
     reference = graded.get('reference_passes', {}).get('reference')
     whole = reference is not None and mark(reference, right=True) == 'full'
@@ -147,6 +149,7 @@ def marks(report: QAReport, files: Mapping[str, str], known: Sequence[Known]) ->
         (answer, run)
         for answer in known
         if (run := graded.get(answer.check, {}).get(answer.name)) is not None
+        and not sandbox_failed(run)
     ]
     return Marks(
         at=report.created_at,

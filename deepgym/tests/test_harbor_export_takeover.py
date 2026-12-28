@@ -127,6 +127,32 @@ def test_exported_multi_turn_task_pays_zero_for_a_path_too_long_to_check(tmp_pat
     assert 'has an entry that cannot be checked' in details and 'File name too long' in details
 
 
+@pytest.mark.skipif(sys.version_info >= (3, 12), reason='goes through any number of folders')
+def test_exported_multi_turn_task_pays_zero_for_folders_nested_too_deep(tmp_path: Path) -> None:
+    workdir = tmp_path / 'app'
+    workdir.mkdir()
+    nest = "import os\nfor _ in range(1200):\n    os.mkdir('a')\n    os.chdir('a')"
+    subprocess.run([sys.executable, '-c', nest], cwd=workdir, check=True)
+    try:
+        done = _take_over(tmp_path, workdir)
+    finally:
+        subprocess.run(['rm', '-rf', workdir], check=True)  # which goes that deep
+
+    assert 'has an entry that cannot be checked' in _judged_zero(tmp_path, done)
+
+
+@pytest.mark.skipif(sys.version_info >= (3, 13), reason='follows any number of links')
+def test_exported_multi_turn_task_pays_zero_for_too_many_links_in_a_row(tmp_path: Path) -> None:
+    workdir = tmp_path / 'app'
+    workdir.mkdir()
+    for number in range(1200):
+        (workdir / str(number)).symlink_to(str(number + 1))
+
+    done = _take_over(tmp_path, workdir)
+
+    assert 'has an entry that cannot be checked' in _judged_zero(tmp_path, done)
+
+
 def test_exported_multi_turn_task_pays_zero_for_a_folder_too_large_to_check(tmp_path: Path) -> None:
     """The step has a time limit of its own, inside Harbor's: a folder with entries enough
     to outlast it would leave the run with no reward. Here a slow chown stands in for one."""

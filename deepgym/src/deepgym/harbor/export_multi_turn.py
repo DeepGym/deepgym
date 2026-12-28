@@ -37,7 +37,8 @@ _SETUP_SCRIPT = '/opt/deepgym-setup.sh'
 #
 # A folder this can't be done to is never graded as it stands. Where the agent made it so,
 # that is the agent's 0, printed as a verifier prints its verdict, with the reason: an
-# entry that can't be looked at (a folder that can't be listed, a path too long; skipped,
+# entry that can't be looked at (a folder that can't be listed, a path too long, folders nested
+# too deep for Python 3.11 or older, too many links in a row for Python 3.12 or older; skipped,
 # it could hide such a link), or a folder so large that the step outruns its time limit.
 # Any other failure (a sandbox that refuses the chown, say) is not the agent's: the step
 # exits nonzero with no verdict, and the run gets no reward.
@@ -65,11 +66,11 @@ try:
         for name in folders + files
         if stat.S_ISLNK(os.lstat(os.path.join(folder, name)).st_mode)
     ]
-except OSError as error:
+    leaving = [p for p in links if os.path.commonpath((root, os.path.realpath(p))) != root]
+except (OSError, RecursionError) as error:
     judged_zero(f'{{root}} has an entry that cannot be checked: {{error}}')
-for path in links:
-    if os.path.commonpath((root, os.path.realpath(path))) != root:
-        os.unlink(path)
+for path in leaving:
+    os.unlink(path)
 subprocess.run(['chown', '-hR', '0:0', root], check=True)
 subprocess.run(['chmod', '-R', 'a-st,go-w', root], check=True)
 EOF

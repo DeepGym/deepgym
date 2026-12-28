@@ -101,6 +101,12 @@ Each call is bounded by `case_timeout` (default 10 s) and by the run's `timeout`
 that is a `TimeoutError`: catch it per case to keep partial credit, since an uncaught one
 makes the whole run a judged 0.
 
+If you wait for a case in a thread, as with `future.result(timeout=2)`, give the script that limit
+too: `run_solution(path, timeout=2)`. To give up on the thread doesn't end the script. It runs on
+until its own limit, and the cases after it get less CPU time or find no free thread. At that
+limit `run_solution` raises a `SolutionError` that is a `subprocess.TimeoutExpired`, not a
+`TimeoutError`, so catch that too.
+
 **A limit counts the seconds in which the answer could work.** It stands still while the
 answer wants to go on and other programs have every CPU. So for most gyms a limit that is right
 on a free machine is right on a busy one. Nor does a run's limit count the time in which no line
